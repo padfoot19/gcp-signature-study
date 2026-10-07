@@ -1238,15 +1238,23 @@ class TestAllPass:
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Five warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
-        # (§6.9.9) is unbuilt, and (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4). The
-        # set-level §6.8(v), §6.8.5 and (iii) controls are present and passed, so they add nothing.
+        # Six warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
+        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4), and
+        # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
+        # 2026-10-07). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
+        # passed, so they add nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 5, warnings
+        assert len(warnings) == 6, warnings
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
-        assert not any("§6.8.5" in w or "§6.8(v)" in w or "generator (iii)" in w for w in warnings)
+        (breakdown,) = [w for w in warnings if "per-summary breakdown" in w]
+        assert "offdiagonal_mean" in breakdown, breakdown
+        assert not any(
+            "§6.8.5" in w or "§6.8(v)" in w or "generator (iii)" in w
+            for w in warnings
+            if w != breakdown
+        )
         (iv,) = [w for w in warnings if "generator (iv)" in w]
         assert iv.endswith("Bonferroni over its points)") and "not monotone" not in iv, iv
         assert verdict.config_audit_passed
@@ -1432,6 +1440,94 @@ class TestAllPass:
         if needle is not None:
             o8 = [w for w in _warnings(verdict) if "reported finding of the §6.8(v)" in w]
             assert len(o8) == 1 and needle in o8[0], o8
+
+    #: The per-summary Phase-5 powers of the set-level §6.8(v) run, (offdiag, specrad, PR) at
+    #: {0.2, 0.5, 1, 3, 9, 27, 81}·ρ_w, as ``docs/phase6_diagnostics.md`` 2026-07-18 tabulates them.
+    _RECORDED_SUMMARY_POWERS: tuple[tuple[float, float, float], ...] = (
+        (0.04, 0.04, 0.03),
+        (0.02, 0.06, 0.01),
+        (0.07, 0.01, 0.03),
+        (0.05, 0.09, 0.14),
+        (0.63, 1.00, 1.00),
+        (1.00, 1.00, 1.00),
+        (1.00, 1.00, 1.00),
+    )
+
+    def _o8_with_summaries(self) -> dict[str, Any]:
+        result = _outcome8_set_result()
+        for point, powers in zip(
+            result["curve"]["points"], self._RECORDED_SUMMARY_POWERS, strict=True
+        ):
+            point["phase5_summary_powers"] = list(powers)
+        return result
+
+    def test_the_per_summary_breakdown_is_reported_at_every_point(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§6.8(v)(a) as amended 2026-10-07: each summary's power at every point, reported.
+
+        Oracle: the 2026-07-18 record's table, where at 9ρ_w the off-diagonal mean reads 0.63
+        beside the spectral pair's 1.00. The verdict carried these and the gate printed none, while
+        (a)'s text said all three detect (v) (§6.8 reconciliation, V1). Read through the gate's own
+        entry point, and it decides nothing.
+        """
+        _write(
+            verdict_dir / "outcome8_set.json",
+            _envelope(OUTCOME8_SET_CONTROL_ID, self._o8_with_summaries()),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert 8 in verdict.reachable_outcomes
+        entries = [w for w in _warnings(verdict) if "per-summary breakdown" in w]
+        assert len(entries) == 1, entries
+        for rho, (offdiag, specrad, pr) in zip(
+            _O8_GRID, self._RECORDED_SUMMARY_POWERS, strict=True
+        ):
+            assert (
+                f"rho {rho:.3e}: offdiagonal_mean {offdiag:.3f}, spectral_radius {specrad:.3f}, "
+                f"participation_ratio {pr:.3f}"
+            ) in entries[0]
+
+    @pytest.mark.parametrize(
+        "damage",
+        ["absent", "null", "two_values", "above_one", "nan", "a_bool", "no_rho"],
+    )
+    def test_a_breakdown_missing_at_one_point_is_not_recorded(self, damage: str) -> None:
+        """One unreadable point reads "not recorded", never a partial table passed as the whole."""
+        from gcpsig.controls.runners.aggregator import (
+            _warning_entries_for_outcome8_summary_breakdown,
+        )
+
+        result = self._o8_with_summaries()
+        point = result["curve"]["points"][4]
+        if damage == "absent":
+            del point["phase5_summary_powers"]
+        elif damage == "null":
+            point["phase5_summary_powers"] = None
+        elif damage == "two_values":
+            point["phase5_summary_powers"] = [0.63, 1.0]
+        elif damage == "above_one":
+            point["phase5_summary_powers"] = [0.63, 1.5, 1.0]
+        elif damage == "nan":
+            point["phase5_summary_powers"] = [math.nan, 1.0, 1.0]
+        elif damage == "a_bool":
+            point["phase5_summary_powers"] = [True, 1.0, 1.0]
+        else:
+            point["rho"] = None
+        entries = _warning_entries_for_outcome8_summary_breakdown(
+            {OUTCOME8_SET_CONTROL_ID: {"result": result}}
+        )
+        assert len(entries) == 1 and entries[0].startswith("WARNING:")
+        assert "not recorded at every point" in entries[0]
+        assert "offdiagonal_mean" not in entries[0]
+
+    def test_no_set_level_verdict_reports_no_breakdown(self) -> None:
+        """A missing verdict demotes Outcome 8 (_outcome8_set_failure); nothing is printed here."""
+        from gcpsig.controls.runners.aggregator import (
+            _warning_entries_for_outcome8_summary_breakdown,
+        )
+
+        assert _warning_entries_for_outcome8_summary_breakdown({}) == []
 
     def test_a_phase4_control_without_its_arms_does_not_read_as_cleared(self) -> None:
         """§6.8.5's (a) demotes and (b) warns; neither may pass by a missing key (review K5)."""
@@ -2959,6 +3055,9 @@ class TestTheGeneratorBatteries:
             ("no_count", {1, 4, 6}),
             ("no_points", {1, 4, 6}),
             ("two_points", {1, 4, 6}),
+            # §6.8 reconciliation V2 (2026-10-07): "at the same count" as the curve. Above the
+            # floor at another count passed, since only the floor was read.
+            ("other_count", {1, 4, 6}),
         ],
     )
     def test_iii_reads_phase5_live_off_its_positive_control(
@@ -2967,9 +3066,9 @@ class TestTheGeneratorBatteries:
         """I4 (amendment 2026-09-28, fourth entry): a Phase 5 that never rejects passed the bar.
 
         Oracle: §6.8 item 3 as amended — Phase 5 reaching 0.80 on generator (ii) at ρ_w, in the
-        same run and at (iii)'s floor, shows it live; anything else is not shown live, including
-        a control recorded at another ρ, on (iii)'s own draws, or under the floor, each of which
-        could pass where the registered one fails. The "pass" profile's Phase 5 is null on (iii),
+        same run, at the curve's count and at least (iii)'s floor, shows it live; anything else is
+        not shown live, including a control recorded at another ρ, on (iii)'s own draws, under the
+        floor or at another count, each of which could pass where the registered one fails. The "pass" profile's Phase 5 is null on (iii),
         so 0.0 here is the dead Phase 5 itself.
         """
         d = _generator_result("iii", positive_power=0.9 if isinstance(positive, str) else positive)
@@ -2986,6 +3085,9 @@ class TestTheGeneratorBatteries:
             control["points"] = []
         elif positive == "two_points":
             control["points"] = [control["points"][0], {**control["points"][0], "rho": 3 * _RHO_W}]
+        elif positive == "other_count":
+            control["config_echo"]["n_replicates"] = 1_000
+            control["points"][0]["n_replicates"] = 1_000
         _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, d))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons

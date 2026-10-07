@@ -7168,3 +7168,44 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The cuts it derived are the values now fixed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-06.
+
+## 2026-10-07 — §6.8(v)(a)'s per-summary breakdown is reported, and its text corrected to the set-scale record
+
+**Status of analysis at time of amendment:** none on the real archive. The set-level §6.8(v) control has one provisional run (2026-07-18, 100 replicates a point, below its 900 floor).
+- **Found by:** the §6.8 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), clause by clause against the code, finding V1.
+- **Verification:** I read the set-level control's record and the lock-in gate. The verdict records each summary's Phase-5 power at every grid point (`phase5_summary_powers`, in `gcpsig.network.phase5.SUMMARY_NAMES` order). Neither `derive_outcome8_window` nor any report of the gate read them.
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3, (v)(a); one sentence each in §6.7 (the RBF rationale) and §7.4 Outcome 8 (its positive-detection control).
+- **No cascade into `proposal_v2.tex`:** its synthetic-injection item defines generator (v), and its Outcome 8 records the absent window. Neither states the per-summary breakdown.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**V1 — (a) stated a per-window result at the scale (a) is read at, and nothing read it.** (a) read "the per-summary breakdown showing the N-amplified spectral radius (identical for (v) and the all-positive (ii)) and the opposite-signed off-diagonal mean (−ρ/(N−1) for (v) vs +ρ for (ii)) — all three coordinates detect (v)".
+- **Where it came from.** It is the per-window construction check's result, p = 0.002 across N = 8–48 (`docs/phase5_diagnostics.md` 2026-06-25).
+- **Where it fails.** Since the second 2026-09-25 entry, (a)'s evidence is the set-level control, and there it does not hold at the detection scale. At 9ρ_w, where Phase 5's joint power first reaches 1.00, the off-diagonal mean reads 0.63 beside the spectral pair's 1.00. All three reach 1.00 only from 27ρ_w (`docs/phase6_diagnostics.md` 2026-07-10, its set-scale Outcome-8 subsection).
+- **Why.** (v)'s off-diagonal mean is −ρ/(N−1), (N−1)× weaker than (ii)'s +ρ, so its detection rides on the spectral pair.
+- **How it survived.** The set-level record said so on 2026-07-18 ("true but does not transfer to set scale") and left §6.8(v)'s text pending. The decision of 2026-07-19 settled the routing and did not reach this sentence.
+- **What the record can show.** It holds the per-summary powers, and nothing read them. It cannot show a sign: each per-summary test is a two-sided MMD.
+
+**Decision:**
+- (a) reports the per-summary breakdown: each summary's power at every grid point of the set-level control.
+- The lock-in gate prints it on every set-level verdict, gating nothing. A verdict missing it at any point reads "not recorded".
+- The sentence is corrected to the measured reading. All three detect at per-window magnitudes, where the per-window construction check shows the opposite sign. At set scale the spectral pair carries (v)'s detection.
+- §6.7 and §7.4 say the same where they quote the per-window result.
+- (a)'s pass rule is unchanged: monotone, and reaching 0.80 at a reported scale. Its failure stays a reported finding.
+
+**Chosen over:**
+- keeping "all three detect" as a requirement read at the joint's 0.80 crossing, which on the record fires with nothing behind it but the (N−1) scaling;
+- dropping the breakdown from §6.8.
+
+**In the same commit, adding nothing to the protocol:**
+- The lock-in gate accepts (iii)'s generator-(ii) positive point only at its curve's count, the "same count" §6.8 item 3 states (V2). It had read the floor alone. The producer runs both at one count, so only a hand-assembled verdict could differ.
+- The five §6.8 item 3 generator constructions are registered (`s1-injection-generators`, V3). Each matches its definition and is tested against its defining property.
+- §6.8 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-07-10 — **basis**. Its set-scale Outcome-8 subsection is the per-summary table the corrected text quotes.
+- `docs/phase5_diagnostics.md` 2026-06-25 — **unaffected**. Its per-window result stands, now scoped to the per-window magnitudes it was measured at.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

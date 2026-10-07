@@ -39,8 +39,9 @@ and the pass-through (outcome-demoting) gates, in that order. Each finding is em
 * ``"BLOCKING: ..."`` — blocks lock-in (content gate).
 * ``"WARNING: ..."`` — does **not** block lock-in. Most name a demoted §7.4 outcome (a
   pass-through gate failed or is missing, or the outcome's infrastructure is not built); the
-  rest record a reported finding (§6.8(v), §6.8.5(b)), §7.7's attribution caveat for a
-  reachable Outcome 8, or a recognised verdict that gates nothing.
+  rest record a reported finding (§6.8(v), §6.8.5(b)), §6.8(v)(a)'s per-summary breakdown,
+  §7.7's attribution caveat for a reachable Outcome 8, or a recognised verdict that gates
+  nothing.
 
 ``lock_in_permitted`` is the conjunction of "no ``REFUSAL:``" and
 "no ``BLOCKING:``" — ``WARNING:`` entries are informational only.
@@ -235,6 +236,7 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_N_EGGS_PER_WINDOW as XOR_N_EGGS_PER_WINDOW,
 )
 from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.phase5 import SUMMARY_NAMES
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
@@ -988,6 +990,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
+    findings.extend(_warning_entries_for_outcome8_summary_breakdown(verdicts))
     findings.extend(_warning_entries_for_generator_iv(verdicts))
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
     findings.extend(_warning_entries_for_battery_attribution(reachable))
@@ -2525,7 +2528,9 @@ def _generator_battery_flags(
             n_replicates=_count(_curve_replicates(curve)),
             phase5_null_bar=float(GENERATOR_III_PHASE5_NULL_BAR),
             target_power=float(DEFAULT_TARGET_POWER),
-            phase5_positive_power=_phase5_positive_power(result.get("phase5_positive_control")),
+            phase5_positive_power=_phase5_positive_power(
+                result.get("phase5_positive_control"), n_curve=_count(_curve_replicates(curve))
+            ),
             phase5_d2_powers=_d2_powers(curve),
         )
     except ValueError:
@@ -2533,13 +2538,16 @@ def _generator_battery_flags(
         return None
 
 
-def _phase5_positive_power(curve: Any) -> float | None:
+def _phase5_positive_power(curve: Any, *, n_curve: int | None) -> float | None:
     """(iii)'s Phase-5 power on generator (ii) at ρ_w, or ``None`` unless recorded as registered.
 
     One point, at the registered ρ_w, drawn from generator (ii), at no fewer than (iii)'s replicate
-    floor (amendment 2026-09-28, fourth entry). Anything else reads as not measured, so Phase 5 is
-    not shown live: a positive control at a larger ρ, or on (iii) itself, could pass where the
-    registered one fails.
+    floor (amendment 2026-09-28, fourth entry) and at ``n_curve``, the count of the (iii) curve it
+    sits beside: §6.8 item 3 measures it "at the same count, geometry and c". Anything else reads
+    as not measured, so Phase 5 is not shown live: a positive control at a larger ρ, or on (iii)
+    itself, could pass where the registered one fails. The count was checked against the floor
+    alone, so a positive control at 900 passed beside a curve at 2,000; the producer runs both at
+    one count, so only a hand-assembled verdict could differ (§6.8 reconciliation, 2026-10-07, V2).
     """
     if not isinstance(curve, dict):
         return None
@@ -2553,6 +2561,7 @@ def _phase5_positive_power(curve: Any) -> float | None:
         or injection != EVENT_SET_INJECTION
         or n is None
         or n < GENERATOR_III_REPLICATE_FLOOR
+        or n != n_curve
     ):
         return None
     return _number(_field(points[0], "phase5_joint_power"))
@@ -2973,6 +2982,61 @@ def _warning_entries_for_outcome8_power_control(
     return [
         f"{SEVERITY_WARNING}: outcome 8 ({name}) — reported finding of the §6.8(v) control, not "
         "a calibration failure: " + "; ".join(findings)
+    ]
+
+
+def _outcome8_summary_powers(curve: Any) -> list[tuple[float, tuple[float, ...]]] | None:
+    """Each point's ρ and its per-summary Phase-5 powers, or ``None`` unless every point has them.
+
+    The powers are in :data:`~gcpsig.network.phase5.SUMMARY_NAMES` order, as the set-level control
+    records them (``BracketPoint.phase5_summary_powers``).
+    """
+    if not isinstance(curve, dict):
+        return None
+    rows: list[tuple[float, tuple[float, ...]]] = []
+    for point in curve.get("points") or []:
+        rho = _number(_field(point, "rho"))
+        raw = _field(point, "phase5_summary_powers")
+        if rho is None or not isinstance(raw, list | tuple) or len(raw) != len(SUMMARY_NAMES):
+            return None
+        powers = [_number(v) for v in raw]
+        readable = [v for v in powers if v is not None and 0.0 <= v <= 1.0]
+        if len(readable) != len(powers):
+            return None
+        rows.append((rho, tuple(readable)))
+    return rows or None
+
+
+def _warning_entries_for_outcome8_summary_breakdown(
+    verdicts: Mapping[str, dict[str, Any]],
+) -> list[str]:
+    """Report §6.8(v)(a)'s per-summary breakdown off the set-level verdict; it decides nothing.
+
+    Each summary's Phase-5 power at every grid point (amendment 2026-10-07, the owner's decision on
+    the §6.8 reconciliation's finding V1). The set-level verdict recorded them and nothing read them,
+    while (a)'s text said all three coordinates detect (v): true at per-window magnitudes, and at set
+    scale only from 27ρ_w, since (v)'s off-diagonal mean is (N − 1)× weaker than (ii)'s and its
+    detection rides on the spectral pair (``docs/phase6_diagnostics.md`` 2026-07-18). A missing
+    verdict adds nothing here: it demotes Outcome 8 (:func:`_outcome8_set_failure`).
+    """
+    envelope = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+    if envelope is None:
+        return []
+    result = envelope.get("result")
+    rows = _outcome8_summary_powers(result.get("curve") if isinstance(result, dict) else None)
+    if rows is None:
+        breakdown = "not recorded at every point of the curve"
+    else:
+        breakdown = "; ".join(
+            f"rho {rho:.3e}: "
+            + ", ".join(
+                f"{name} {power:.3f}" for name, power in zip(SUMMARY_NAMES, powers, strict=True)
+            )
+            for rho, powers in rows
+        )
+    return [
+        f"{SEVERITY_WARNING}: {OUTCOME8_SET_CONTROL_ID} — §6.8(v)(a)'s per-summary breakdown, "
+        f"reported and gating nothing: {breakdown}"
     ]
 
 

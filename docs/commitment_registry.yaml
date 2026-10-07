@@ -215,6 +215,46 @@ coverage:
                  # The three `absent` ones are owed with the Phase-3 report and one follow-up
                  # Atlas run, all reported and gating nothing.
                  "7.6",
+                 # Reconciled 2026-10-07, clause by clause against the lock-in gate
+                 # (aggregator.py), the runners and controls/synthetic.py, after controls/runners/'s
+                 # six chunks had read §6.8 from the runners' side. One E1, decided by the owner
+                 # (amendments.md 2026-10-07): (v)(a) said its per-summary breakdown shows all three
+                 # coordinates detect (v), a per-window result the set-level record contradicts, and
+                 # nothing read the breakdown (V1). One E2: (iii)'s positive point was credited at
+                 # any count over the floor, not its curve's (V2). One E4: the five generators had no
+                 # entry (V3). Its separable commitments and where each landed:
+                 #   Phase-3 calibrations block; the rest demote by §10  s1-lock-in-gate
+                 #   §6.8.1 Test A on the pseudorandom data, tuning     s1-null-control-test-a-construction,
+                 #                                                      s1-pseudorandom-archive-substrate (absent)
+                 #   §6.8.1/§6.8.2 K-S >= 200 and the rate conjunct     s1-null-control-ks-criterion
+                 #   a synthetic stand-in certifies nothing             s1-lock-in-gate
+                 #   their Phase-5 arm; D2 reported                     s1-null-control-phase5-arm
+                 #   §6.8.2 permuted dates within tuning                s1-shuffled-event-control (absent),
+                 #                                                      s1-null-control-real-substrate-replicates (absent)
+                 #   the five generators (i)-(v)                        s1-injection-generators
+                 #   monotone in each magnitude, 0.05                   s1-synthetic-injection-monotone-each-generator
+                 #                                                        (absent for (i); the others below)
+                 #   (ii) set-level power >= 0.80 at rho_w; xi0 recorded s1-synthetic-injection-power-gate
+                 #   (ii) through M_b, 0.80 at rho_w, monotone          s1-synthetic-injection-phase5-arm
+                 #   c fixed on this sweep before any real-event test   s1-phi-selection-rule
+                 #   (iii)/(iv) set level: grids, separation, live P5   s1-generator-iii-iv-set-level-battery
+                 #   (iv) calibrates D2, reported on every verdict      s1-generator-iv-d2-calibration
+                 #   (v) (a)-(c), grids, window, breakdown, dead harness s1-outcome8-positive-detection-control
+                 #   §6.8.4 directional rule, geometry, magnitudes      s1-xor-ablation-control,
+                 #                                                      s1-xor-ablation-magnitudes
+                 #   §6.8.5 (a)-(c), grid, calendar, verdict commits    s1-phase4-enrichment-control,
+                 #                                                      s1-phase4-control-span, s1-phase4-calendar,
+                 #                                                      s1-phase4-pseudorandom-arms (deferred),
+                 #                                                      s1-outcome-5-criterion
+                 #   replicate counts: the rules, every floor, refusal  s1-lock-in-gate
+                 #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
+                 # The absences are the real substrates (pseudorandom data, permuted real dates), which
+                 # are archive-gated, (i)'s power curve, and the exact-M re-run, which waits on Phase 1.
+                 # OPEN, held by the Phase-4 arc and not decided here: weekday profiles of other shapes
+                 # than (a-ii)'s weekly model inflate the §6.6 headline past (a)'s line, since the
+                 # whole-day shift null does not keep day of week (s1-phase4-enrichment-control's
+                 # note; docs/phase4_diagnostics.md 2026-10-07). It is a question for §6.6's null.
+                 "6.8",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -252,8 +292,8 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6 left 2026-10-07)":
-        ["6.1", "6.2", "6.4", "6.5", "6.8", "6.8.7"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6 and §6.8 left 2026-10-07)":
+        ["6.1", "6.2", "6.4", "6.5", "6.8.7"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -322,8 +362,9 @@ coverage:
         # under-specifications (one closed by amendment, one deferred to §9) and the D2
         # estimator convention. `finding_taxonomy.md`'s prediction held — "expect a round
         # that opens many to score high".
-        # "6.6" left this list 2026-10-07: reconciled, no E1. See `section_scope.reconciled`.
-        ["6.1", "6.2", "6.4", "6.5", "6.8", "6.8.7",
+        # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
+        # E1, decided (amendments.md 2026-10-07). See `section_scope.reconciled` for both.
+        ["6.1", "6.2", "6.4", "6.5", "6.8.7",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
@@ -391,7 +432,8 @@ coverage:
       # corrections to a bad count and a bad denominator.
       # 33 -> 32 on 2026-10-06: §7.6 reconciled (two E1s, decided).
       # 32 -> 31 on 2026-10-07: §6.6 reconciled (no E1).
-      remaining: 31
+      # 31 -> 30 the same day: §6.8 reconciled (one E1, decided).
+      remaining: 30
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -5707,6 +5749,42 @@ commitments:
       s1-generator-iii-iv-set-level-battery, with their runs owed. (i) is still runnable only as a
       verdict the aggregator refuses, so this entry stays absent.
 
+  - id: s1-injection-generators
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 3 (the five effect types (i)-(v)), as amended by
+      docs/amendments.md 2026-06-24 (generator (v)) and 2026-09-28 ((iv)'s unit)
+    statement: >
+      The §6.8 item 3 generators: (i) network mean shift, each egg's Bernoulli rate
+      0.5 + delta * sqrt(50) / 200; (ii) inter-egg correlation at a controlled pairwise rho;
+      (iii) each egg's variance scaled independently; (iv) z_i = sigma(t) eps_i with a common
+      sigma(t) and independent eps_i, omega the SD of log sigma^2, so Var(sigma^2) = e^(omega^2) - 1;
+      (v) generator (ii) with balanced loadings, half +sqrt(rho) and half -sqrt(rho), summing to
+      zero, so the network sum is null and lambda_max = 1 + rho (N - 1).
+    status: implemented
+    symbols:
+      - gcpsig.controls.synthetic.MeanShiftGenerator
+      - gcpsig.controls.synthetic.InterEggCorrelationGenerator
+      - gcpsig.controls.synthetic.VarianceInflationGenerator
+      - gcpsig.controls.synthetic.SharedVolatilityGenerator
+      - gcpsig.controls.synthetic.SignBalancedInterEggGenerator
+    exercised_by:
+      - tests/controls/test_synthetic.py
+    wired_into:
+      - src/gcpsig/controls/runners/power_sweep.py
+    note: >
+      FILED by the §6.8 reconciliation (2026-10-07, V3): the five constructions §6.8 item 3
+      defines had no registry entry, though every set-level battery draws from them through
+      power_sweep._generate_window_trial_sums. Each matches its definition, and test_synthetic.py
+      checks each against its defining property: (i) the shifted marginal mean; (ii) the recovered
+      pairwise correlation; (iii) the diagonal lift with a null off-diagonal; (iv) zero linear
+      correlation, E[sigma^2] = 1, and the squared correlation (e^(omega^2) - 1) / (3 e^(omega^2) - 1),
+      which pins omega's unit (read as the SD of log sigma, the same test expects 0.276 against
+      0.131 at omega = 0.6); (v) the sign-balanced off-diagonal, the aggregate deflation and the
+      spectral identity with (ii). (ii)-(v) draw Gaussian trial sums at Binomial(200, 1/2)'s mean
+      and variance; §6.8 names no marginal. That (i) is measured as a power curve is a separate,
+      absent commitment (s1-synthetic-injection-monotone-each-generator).
+
   - id: s1-generator-iii-iv-set-level-battery
     study: 1
     source: >
@@ -5755,7 +5833,10 @@ commitments:
       (iii)'s separation bar, so the (iii) run carries a generator-(ii) point at rho_w (seed arm
       12, same count and geometry); the gate re-derives liveness from it via
       aggregator._phase5_positive_power, credited only at the registered rho_w, with (ii)'s
-      injection and at least (iii)'s floor, and audits the point's geometry.
+      injection and at least (iii)'s floor, and audits the point's geometry. §6.8 reconciliation
+      (2026-10-07, V2): the point is credited only at its curve's count, the "same count" the text
+      states; a positive control at 1,000 beside a curve at 900 passed on the floor alone. The
+      producer runs both at one count, so only a hand-assembled verdict could differ.
 
   - id: s1-generator-iv-d2-calibration
     study: 1
@@ -5801,11 +5882,13 @@ commitments:
       docs/pre_registration.md §6.8 item 3, generator (v) paragraph (the Outcome-8 conjunction
       (a)-(c)), added by docs/amendments.md 2026-06-24/25; set-scale measurement and the binding
       consequences in §7.4 Outcome 8 (docs/amendments.md 2026-07-19); (c)'s evidence named as the
-      set-level control by docs/amendments.md 2026-09-25 (second entry)
+      set-level control by docs/amendments.md 2026-09-25 (second entry); (a)'s per-summary
+      breakdown reported, docs/amendments.md 2026-10-07
     statement: >
       Generator (v) validates the Outcome-8 conjunction on tuning-set null data: Phase-5 power
-      monotone in the (v) magnitude reaching 0.80 at a reported scale; network-path Test A null on
-      (v) (its rate at or below the 0.10 visibility bar) across that range; the {1, 6, 8} routing triad. The detection window's
+      monotone in the (v) magnitude reaching 0.80 at a reported scale, with each summary's power
+      at every grid point reported; network-path Test A null on (v) (its rate at or below the 0.10
+      visibility bar) across that range; the {1, 6, 8} routing triad. The detection window's
       bounds are reported; an absent window is a reported finding, not a calibration failure.
     status: implemented
     symbols:
@@ -5813,6 +5896,7 @@ commitments:
       - gcpsig.controls.runners.power_sweep.OUTCOME8_CONTROL_ID
       - gcpsig.controls.runners.event_set_calibration.run_outcome8_verdict_discrimination
       - gcpsig.controls.runners.event_set_calibration.derive_outcome8_window
+      - gcpsig.controls.runners.aggregator._warning_entries_for_outcome8_summary_breakdown
     exercised_by:
       - tests/controls/runners/test_outcome8_control.py
       - tests/controls/runners/test_event_set_calibration.py
@@ -5841,7 +5925,12 @@ commitments:
       whole-window Test A cannot separate the generators), and is kept as a construction check.
       (iii) -> 6 at set scale is the K4 build (s1-generator-iii-iv-set-level-battery), runs owed. Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
       said "Type-I <= 0.05" until the 2026-09-24 amendment, which states 0.10 at the owner's
-      decision and adds its Appendix A row.
+      decision and adds its Appendix A row. §6.8 RECONCILIATION (2026-10-07, V1; amendment
+      2026-10-07): (a) said its per-summary breakdown shows "all three coordinates detect (v)", the
+      per-window result; at set scale the off-diagonal mean reads 0.63 beside the spectral pair's
+      1.00 at 9ρ_w (docs/phase6_diagnostics.md 2026-07-10, its set-scale subsection). The
+      set-level verdict recorded the per-summary powers and nothing read them. The gate now prints
+      them on every set-level verdict, gating nothing, and the text states the set-scale reading.
 
   - id: s1-calibration-lock-record
     study: 1
