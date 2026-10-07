@@ -1,0 +1,863 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+
+% ---------- Colours ----------
+\definecolor{darknavy}{HTML}{1A1A2E}
+\definecolor{midnavy}{HTML}{2A2A4E}
+\definecolor{rowgrey}{HTML}{F5F5FA}
+\definecolor{accentred}{HTML}{C0392B}
+\definecolor{accentblue}{HTML}{2471A3}
+\definecolor{accentgreen}{HTML}{1E8449}
+\definecolor{accentamber}{HTML}{B9770E}
+\definecolor{failred}{HTML}{F5B7B1}
+\definecolor{passgreen}{HTML}{D5F5E3}
+
+% ---------- Section styling ----------
+\titleformat{\section}{\Large\bfseries\color{darknavy}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries\color{midnavy}}{\thesubsection}{0.5em}{}
+\captionsetup{font=small,labelfont=bf,width=0.94\textwidth}
+
+% ---------- Macros ----------
+\newcommand{\rhow}{\rho_{w}}
+\newcommand{\Zzero}{Z_0}
+\newcommand{\x}{$\times$}
+\newcommand{\fail}{\cellcolor{failred}}
+
+\title{\vspace{-1.2cm}\textbf{Phase 4, Rebuilt}\\[0.25em]
+\large Why the unsupervised scan had no power at the GCP's reported effect size,\\
+what was tried, and the calibrated test that replaced it}
+\author{Prayas Rautray}
+\date{7 October 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.8em}
+
+\noindent\fcolorbox{darknavy}{rowgrey}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Status.} Every number below comes from \emph{synthetic} archives. The GCP's data server has
+returned errors since 6 May 2026, so nothing has been run on the real archive, and the pre-registration
+is still a DRAFT, not OSF-locked. Each change described here was measured first, then decided, then
+written into the protocol as a dated amendment (\texttt{docs/amendments.md}), all before any real-data
+analysis existed that it could have been tuned to. The full record, with every job number and
+artifact, is in \texttt{docs/phase4\_diagnostics.md}; this report is a guided tour of it.
+\end{minipage}}
+
+\section*{The short version}
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=0.25em]
+\item \textbf{Phase 4 is Study 1's label-free arm.} It scores every 15-minute window of 2000--2014 for
+  how unusual it looks, without knowing where the events are, and only then asks whether the registered
+  events sit in the unusual windows.
+\item \textbf{As pre-registered, its enrichment test had no power at the GCP's reported effect size.} It
+  counted how many events were hit by the 500 most anomalous of 1.58 million windows. In September I
+  measured it at the GCP's own effect size for the first time: power was \textbf{zero in every geometry
+  tested}.
+\item \textbf{The failure was structural, not a tuning problem.} The scan's null scores are heavy-tailed,
+  so the top 500 begin about 10 standard deviations up, while an event window at the reported size moves
+  by 0.14. A theoretical bound shows that no scoring rule could have rescued a top-500 count: even an
+  ideal score would have had power 0.007.
+\item \textbf{What replaced it} came from a literature search: keep the label-free score, but
+  \emph{add it up over every event window} instead of counting the top 500, and compare against the
+  complete set of 5,478 whole-day shifts of the event calendar. At the reported size this has power
+  \textbf{0.895} against a correlation effect spread over each event.
+\item \textbf{It needed two repairs, both measured.} A fixed-date New-Year feature inflated its false-positive
+  rate fivefold; excluding the events that touch 29 December -- 4 January removed it completely. A smooth
+  seasonal swing is removed by fitting an annual and semiannual cycle, at no cost in power. One
+  anomalous cell was then re-run on 1,200 fresh archives and turned out to be chance.
+\item \textbf{The adopted test was calibrated at production scale} (the §6.8.5 control: 79,200
+  score-level null replicates, 7,000 kNN archives and four full-archive scans through the real pipeline,
+  about 12,800 core-hours on NUS Atlas). \textbf{It passed every part on 7 October 2026.}
+\item \textbf{One gap is open.} A follow-up the control prompted found that weekday structure of
+  shapes the control does not model (a low Tuesday, a high Friday) inflates the false-positive rate four-
+  to sixfold at the modelled size. Structure that strong would be glaring in a label-free statistic the
+  protocol already computes on the real archive; whether a weaker, invisible version still matters is
+  unmeasured. Choosing the remedy is my next protocol decision (\S\ref{sec:weekly}).
+\item \textbf{What it cannot do by construction:} see a directional (``push'') effect, or see an effect
+  confined to one short window of a long event. And nothing yet says anything about the real archive.
+\end{enumerate}
+
+\noindent\fcolorbox{darknavy}{white}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Four terms used throughout.}
+\textbf{GCP scale, ``1\x''}: each event window carries a $z$ of $\Zzero = 0.334$, the mean per-event $Z$
+of the GCP's formal result (Bancel 2015, 439 events). Effects are quoted as multiples of it; $\rhow =
+5.43\times10^{-4}$ is the same size expressed as a pairwise inter-RNG correlation over one 900-s window.
+\textbf{Power}: the probability a test detects an effect that is present. \textbf{Type-I rate}: how often it
+``detects'' one in data with no effect; it should sit at the nominal level (here 0.01).
+\textbf{Null}: the reference distribution an observed statistic is compared against.
+\end{minipage}}
+
+\section{What Phase 4 is for}
+
+Phases 3 and 5 compare event windows against matched baselines, so they depend on the GCP's event
+registry, which is the locus of the strongest published critique (selection of events and of windows).
+Phase 4 removes that dependence from the \emph{scoring}. It slides a 900-s window across the main set at a
+300-s stride (1,577,952 positions), computes for each window the same sub-path expected-signature feature
+the supervised tests use ($L = 5$, $\tau_s = 3$\,s), and scores it with SigMahaKNN (Shao et al.\ 2023): the
+variance-norm-weighted distance to its $k = 50$ nearest neighbours, with the variance norm fitted on a
+uniformly drawn 10\% holdout. The registry is read only after the ranking is final; a test enforces that
+no module of \texttt{gcpsig.anomaly} except the one unblinding module can import it.
+
+Two things about the scan were measured and disclosed during this work (18 September). The 1,364
+signature coordinates of a 3-second sub-path span exactly \textbf{44 dimensions}: every moment of three
+consecutive seconds up to third order, 14 of the 15 fourth-order ones and 11 of the 21 fifth-order ones.
+The scan is assumption-free \emph{within} those 44 statistics and sees nothing else of a window. And it is
+even under sign reversal, so it cannot see a consistent directional shift (\S\ref{sec:limits}).
+
+Phase 4's verdict feeds four of the pre-registered outcomes: Outcome 1 (the headline positive needs
+Phase-4 enrichment), Outcome 4 (its ``fails enrichment'' conjunct), Outcome 5 (event-independent
+anomalous structure, which rests on Phase 4 alone) and Outcome 13 (label-free enrichment without a
+supervised rejection). The proposal argues that a label-free positive would be substantially stronger
+than the GCP's existing evidence. That claim is only worth making if the test can detect an effect of the
+size the GCP reports.
+
+\section{The design as pre-registered}
+
+Figure~\ref{fig:pipeline} sets the original enrichment test beside the one that replaced it. The original
+took the 500 highest-scoring windows ($k = 500$, matched to the roughly 450 main-set events), counted the
+registered events that overlap any of them, and compared that count against a moving-block bootstrap of
+the score series ($B = 10{,}000$, block length calibrated on the tuning set under §9.3). It declared
+enrichment at bootstrap $p < 0.01$ \emph{and} a precision at least 10\x\ the chance rate. A Phase-6
+control (§6.8.5, added 8 July) fed it planted anomalies and a null path, but in units of the anomaly
+score, not of RNG data, so its power curves carried no physical scale. Nobody had asked what the test
+could detect at the GCP's own effect size.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=midnavy, rounded corners=2pt, fill=rowgrey, text width=6.5cm, align=left,
+              font=\footnotesize, inner sep=4pt, minimum height=0.8cm},
+  wide/.style={box, text width=14.2cm, fill=white},
+  old/.style={box, draw=accentred, fill=accentred!6},
+  new/.style={box, draw=accentblue, fill=accentblue!6},
+  arr/.style={-{Stealth[length=2mm]}, thick, midnavy},
+  node distance=0.42cm]
+\node[wide] (scan) {\textbf{Scan (unchanged).} 1,577,952 windows of 900\,s at a 300-s stride over 2000--2014 $\to$
+  sub-path signature feature ($L{=}5$, $\tau_s{=}3$\,s; 44 effective dimensions) $\to$ SigMahaKNN score
+  ($k{=}50$, variance norm on a 10\% holdout, which is never scored) $\to$ one ranking of every scored window.
+  \emph{No event label has been read.}};
+\node[old, below=0.55cm of scan.south west, anchor=north west] (o1) {\textbf{Original (until 25 Sep 2026)}\\
+  Take the top 500 windows (the top 0.03\%).};
+\node[old, below=of o1] (o2) {Count the registered events that overlap any of them.};
+\node[old, below=of o2] (o3) {Null: moving-block bootstrap of the score series, $B = 10{,}000$; block
+  length calibrated on the tuning set (§9.3).};
+\node[old, below=of o3] (o4) {Decide: $p < 0.01$ \textbf{and} precision $\ge 10\times$ chance
+  (an event-hit odds ratio $\ge 10$ from 19 Sep).};
+\node[new, below=0.55cm of scan.south east, anchor=north east] (n1) {\textbf{Adopted (amendment 2026-09-25)}\\
+  Convert the ranking to normal scores, $\Phi^{-1}((n - r + \tfrac12)/n)$; subtract a label-free annual +
+  semiannual cycle fitted to day means.};
+\node[new, below=of n1] (n2) {For each event: sum the scores of \emph{every} scored window overlapping its
+  registered period, standardise $\to z_e$. Combine $T = \sum_e z_e/\sqrt{M}$.};
+\node[new, below=of n2] (n3) {Null: the complete group of whole-day circular shifts of the calendar,
+  all 5,478 enumerated exactly. Headline set excludes events touching 29 Dec -- 4 Jan.};
+\node[new, below=of n3] (n4) {Decide: $p < 0.01$. No effect-size bar ($T$ is itself standardised).};
+\foreach \a/\b in {o1/o2,o2/o3,o3/o4,n1/n2,n2/n3,n3/n4} \draw[arr] (\a) -- (\b);
+\draw[arr] (scan.south -| o1.north) -- (o1.north);
+\draw[arr] (scan.south -| n1.north) -- (n1.north);
+\foreach \a/\b in {o1/o2,n1/n2}
+  \draw[dashed, accentamber, thick] ($(\a.south west)!0.5!(\b.north west)+(-0.15,0)$) --
+    ($(\a.south east)!0.5!(\b.north east)+(0.15,0)$)
+    node[pos=0.72, fill=white, font=\scriptsize\itshape, text=accentamber, inner sep=1pt]
+    {event labels enter here};
+\end{tikzpicture}
+\caption{The Phase-4 pipeline before and after the rebuild. The scan and its score are unchanged; what
+changed is how the ranking is turned into a test against the event calendar. Everything above the amber
+lines is label-free; the registry is read only below them, in the one module permitted to import it.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{The measurement that changed it: power at the GCP's reported size (19 September)}
+
+The question came up while settling how to read Outcome 3. Is a robust supervised rejection that Phase 4
+does \emph{not} enrich ``fragile'', or merely uncorroborated? That turns on whether Phase 4 can see a
+GCP-scale effect at all, and it had never been measured. Atlas job 1009265 measured it. The production
+scorer was fitted on 157,788 null windows, the production holdout size. It then scored 20,000 fresh null
+windows and 1,000 event windows in each of 11 cells, each window a 900-s network series carrying a
+correlation (``netvar'') or a directional (``push'') effect at 1\x, 3\x, 10\x\ and 30\x\ the GCP's
+size. Power was then simulated at the production geometry, 1,577,878 windows and 450 events, with 200
+replicates per cell.
+
+\textbf{The score does see the effect, weakly.} At 1\x\ a correlation-type event window scores 0.14 null
+SDs higher than a null window (AUC 0.551, 95\% CI 0.538--0.572); at 10\x\ it is 2.37 SDs (AUC 0.902). My
+analytic prior had predicted about 0.2\% of an SD. It was wrong by two orders of magnitude because it
+assumed 1,364 effective dimensions, where there are 44.
+
+\textbf{But the null's tail decides the test} (Figure~\ref{fig:tail}). The top 500 of 1.58 M windows is
+the null's $1 - 3.2\times10^{-4}$ quantile. The scan's null scores are heavily tailed (skewness 4.0, excess
+kurtosis 54), so that threshold sits \textbf{10.2 SDs} above the mean, against 3.4 for a Gaussian.
+A shift of 0.14 SD does not move an event window measurably closer to it.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.86\textwidth, height=6.6cm, ymode=log,
+  xlabel={window score, in null standard deviations above the null mean},
+  ylabel={fraction of windows scoring higher},
+  xmin=-0.5, xmax=12.5, ymin=4e-5, ymax=1.2,
+  legend pos=north east, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1},
+  grid=major, grid style={gray!20}, label style={font=\small}, tick label style={font=\scriptsize}]
+\addplot[black, very thick] coordinates {
+(-0.50,6.712e-01) (-0.25,5.171e-01) (0.00,3.911e-01) (0.25,2.905e-01) (0.50,2.102e-01) (0.75,1.559e-01)
+(1.00,1.147e-01) (1.25,8.545e-02) (1.50,6.460e-02) (1.75,5.030e-02) (2.00,3.950e-02) (2.25,3.070e-02)
+(2.50,2.365e-02) (2.75,1.815e-02) (3.00,1.420e-02) (3.25,1.100e-02) (3.50,9.200e-03) (3.75,7.350e-03)
+(4.00,6.200e-03) (4.25,5.300e-03) (4.50,4.600e-03) (4.75,3.800e-03) (5.00,3.050e-03) (5.25,2.700e-03)
+(5.50,2.400e-03) (5.75,2.150e-03) (6.00,1.700e-03) (6.25,1.450e-03) (6.50,1.350e-03) (6.75,1.150e-03)
+(7.00,1.000e-03) (7.25,8.500e-04) (7.50,8.000e-04) (7.75,7.000e-04) (8.00,6.000e-04) (8.25,6.000e-04)
+(8.50,5.500e-04) (8.75,5.500e-04) (9.00,4.500e-04) (9.25,4.000e-04) (9.50,4.000e-04) (9.75,3.500e-04)
+(10.00,3.500e-04) (10.25,3.500e-04) (10.50,3.500e-04) (10.75,3.000e-04) (11.00,3.000e-04)
+(11.25,2.500e-04) (11.50,2.500e-04) (11.75,2.500e-04) (12.00,2.000e-04) (12.25,2.000e-04)};
+\addlegendentry{null windows (20,000)}
+\addplot[accentblue, very thick, dashed] coordinates {
+(-0.50,7.410e-01) (-0.25,5.810e-01) (0.00,4.650e-01) (0.25,3.430e-01) (0.50,2.600e-01) (0.75,1.910e-01)
+(1.00,1.440e-01) (1.25,1.070e-01) (1.50,8.500e-02) (1.75,6.200e-02) (2.00,4.800e-02) (2.25,3.200e-02)
+(2.50,2.900e-02) (2.75,2.400e-02) (3.00,1.900e-02) (3.25,1.200e-02) (3.50,1.000e-02) (3.75,8.000e-03)
+(4.00,7.000e-03) (4.25,6.000e-03) (4.50,5.000e-03)};
+\addlegendentry{event windows at 1\x\ (1,000)}
+\addplot[accentgreen, very thick] coordinates {
+(-0.50,9.920e-01) (-0.25,9.710e-01) (0.00,9.430e-01) (0.25,9.210e-01) (0.50,8.600e-01) (0.75,8.000e-01)
+(1.00,7.270e-01) (1.25,6.760e-01) (1.50,6.060e-01) (1.75,5.450e-01) (2.00,4.850e-01) (2.25,4.140e-01)
+(2.50,3.610e-01) (2.75,3.200e-01) (3.00,2.860e-01) (3.25,2.450e-01) (3.50,2.070e-01) (3.75,1.840e-01)
+(4.00,1.690e-01) (4.25,1.470e-01) (4.50,1.280e-01) (4.75,1.140e-01) (5.00,1.010e-01) (5.25,9.100e-02)
+(5.50,8.100e-02) (5.75,7.100e-02) (6.00,6.100e-02) (6.25,5.000e-02) (6.50,4.200e-02) (6.75,3.700e-02)
+(7.00,3.100e-02) (7.25,2.700e-02) (7.50,2.600e-02) (7.75,2.100e-02) (8.00,1.900e-02) (8.25,1.900e-02)
+(8.50,1.600e-02) (8.75,1.500e-02) (9.00,1.400e-02) (9.25,1.400e-02) (9.50,1.200e-02) (9.75,1.100e-02)
+(10.00,1.000e-02) (10.25,1.000e-02) (10.50,1.000e-02) (10.75,9.000e-03) (11.00,9.000e-03)
+(11.25,7.000e-03) (11.50,7.000e-03) (11.75,7.000e-03) (12.00,7.000e-03) (12.25,7.000e-03)};
+\addlegendentry{event windows at 10\x\ (1,000)}
+\addplot[gray, thick, dotted] coordinates {
+(-0.50,6.915e-01) (0.00,5.000e-01) (0.50,3.085e-01) (1.00,1.587e-01) (1.50,6.681e-02) (2.00,2.275e-02)
+(2.50,6.210e-03) (3.00,1.350e-03) (3.25,5.770e-04) (3.50,2.326e-04) (3.75,8.842e-05) (3.90,4.810e-05)};
+\addlegendentry{a Gaussian null, for reference}
+\addplot[accentred, thick, dashed, forget plot] coordinates {(10.21,4e-5) (10.21,1.2)};
+\addplot[accentred, thin, forget plot] coordinates {(-0.5,3.17e-4) (12.5,3.17e-4)};
+\node[accentred, font=\scriptsize, align=right, anchor=east] at (axis cs:10.0,1.0e-4)
+  {top-500 threshold: 10.2 SD\\(a Gaussian null would put it at 3.4)};
+\end{axis}
+\end{tikzpicture}
+\caption{Why a top-500 count cannot see a GCP-scale effect (job 1009265, raw scores). The red lines mark
+the top-500 cut: 1 window in 3,156, which the heavy-tailed null reaches only 10.2 SD out. Event windows at
+the reported size (blue dashed) are nearly indistinguishable from null windows (black) in the tail; at
+10\x\ the size (green) they separate clearly. The 1\x\ curve stops where fewer than five of its 1,000
+windows remain.}
+\label{fig:tail}
+\end{figure}
+
+\textbf{Power under the pre-registered rule was zero} (Figure~\ref{fig:oldpower}). With the effect-size
+bar it was 0.000 at 1\x\ for every event length, effect type and event model, and at most 0.005 at 3\x.
+With the $p$-value alone it sat at its own false-positive rate, reaching 0.12 only for 24-h events when
+the event windows' scores were also allowed to spread. Detection began near 10\x\ and was certain only by
+30\x.
+
+\textbf{No score could have rescued it.} By the Neyman--Pearson lemma, a window carrying 0.334$\sigma$ can
+be at most 3.2\x\ over-represented in the top 500 of 1.58 M, so even an ideal score has power 0.007 under
+the adopted rule. Reaching the 10\x\ bar would need about twice the GCP's effect. The top-500 count throws
+away the information that an aggregate over every event window keeps. That, not the score, was the problem.
+
+The same run showed the 10\x\ precision bar could never bind: with no signal at all the coded multiplier
+averaged 427--458, because it divided by a per-event rather than an archive-wide base rate. It was
+replaced on 19 September by an event-hit odds ratio. That rule was itself retired a week later with the
+top-500 count it needed.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.86\textwidth, height=6.4cm, xmode=log,
+  xlabel={effect size, multiples of the GCP's reported size}, ylabel={power at $\alpha = 0.01$},
+  xmin=0.4, xmax=40, ymin=-0.03, ymax=1.06,
+  xtick={0.5,1,3,10,30}, xticklabels={$\tfrac12$,1,3,10,30},
+  legend style={font=\scriptsize, at={(0.5,-0.24)}, anchor=north, legend columns=2},
+  grid=major, grid style={gray!20}, label style={font=\small}, tick label style={font=\scriptsize}]
+\addplot[accentred, mark=square*, thick] coordinates {(1,0.000) (3,0.020) (10,0.155) (30,1.000)};
+\addlegendentry{original, $p$ alone, 15-min events}
+\addplot[accentred!70, mark=triangle*, thick] coordinates {(1,0.010) (3,0.020) (10,0.410) (30,1.000)};
+\addlegendentry{original, $p$ alone, 3-h events}
+\addplot[accentred!45, mark=diamond*, thick] coordinates {(1,0.010) (3,0.075) (10,0.990) (30,1.000)};
+\addlegendentry{original, $p$ alone, 24-h events}
+\addplot[black, mark=x, very thick, dashed] coordinates {(1,0.000) (3,0.000) (10,0.005) (30,1.000)};
+\addlegendentry{original, as decided ($p$ and the 10\x\ bar)}
+\addplot[accentblue, mark=*, very thick] coordinates {(0.5,0.325) (1,0.895)};
+\addlegendentry{adopted, spread correlation effect}
+\addplot[accentgreen, mark=*, very thick] coordinates {(0.5,0.200) (1,0.800)};
+\addlegendentry{\texttt{central} rule, concentrated effect}
+\addplot[gray, dashed, forget plot] coordinates {(0.4,0.01) (40,0.01)};
+\end{axis}
+\end{tikzpicture}
+\caption{Power of the original enrichment test against a correlation effect (job 1009265; red, black) and
+of its replacements at the same scale (blue: the adopted test, 2026-09-23; green: the calibrated
+alternative it was chosen over, 2026-09-20). The original's points come from a Monte Carlo at the
+production geometry; the replacements' from 200 synthetic archives on the real event calendar, so the two
+simulations differ in construction. Both measure power at the GCP's reported size.}
+\label{fig:oldpower}
+\end{figure}
+
+\noindent\fcolorbox{accentamber}{white}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Along the way: three costs that were wrong, each caught by measuring.} The kNN scoring kernel
+cost 1,900\x\ its own FLOP estimate, because the estimate omitted a factor equal to the rank; hoisting the
+query-independent half cut it 25\x\ (14 Aug). The scan's window count of 5.3 M had been inherited from a
+note that was 3.17\x\ too high, not derived; at the corrected 1.58 M a pass costs 547--808 core-hours, not
+5,449 (28 Aug). And a full real-scan replicate costs about 560 core-hours, ten times a first estimate from
+a 4-day archive (26 Sep). Each moved the HPC budget; none moved a result.
+\end{minipage}}
+
+\section{First attempts to raise power (19 September)}
+
+I then looked for ways to raise Phase 4's power. Three measurements followed, each with its plan
+committed before its production run (Atlas arrays 1009364[], 1009365 and 1009481[]). For these I parsed the
+public registry page (443 main-set events, durations from 1 minute to 42 days, median 6 h) so that every
+later run used the real event geometry.
+
+\textbf{Targeted statistics.} Six signed functionals of each window, such as the network mean, the GCP's
+netvar, kurtosis and lag products, each an exact linear readout of the scan's feature. Each event's
+windows were combined into one $z$, a Stouffer sum was taken over events, and the result was referred to
+whole-day shifts of the calendar. Against a spread correlation effect the batteries reached power 1.000 at 1\x\ and 0.79--0.91
+at half the size. Two lessons carried forward: \emph{aggregating over an event's windows}, not the choice of score, was
+where the power was; and the window choice mattered as much as the statistic (with a mismatched choice,
+power at 1\x\ fell to 0.06--0.30). The statistics themselves were not adopted, because they replace the
+scan's assumption-free score with statistics aimed at named effects.
+
+\textbf{Reweighting the kNN toward low signature levels} (measured at my request, though the analysis did
+not expect it to help). Literal $\varphi$-scaling before the variance norm is a no-op: scores differed by at
+most $5\times10^{-15}$. Reweighting after normalisation \emph{lowered} correlation sensitivity by up to
+half and lost volatility; no variant can see a push. At GCP scale it buys nothing.
+
+\textbf{The seasonal gap.} Whole-day shifts do not preserve the time of year, so a smooth seasonal variance
+swing in phase with the calendar's December clustering of events inflated the false-positive rate (0.027--0.035
+at a nominal 0.01). Of three fixes, a label-free annual + semiannual harmonic fit (\texttt{dsh}) was nominal
+under every smooth seasonal shape and phase, and under era, weekly, diurnal and burst structure, \textbf{at
+no power cost}. A year-shift null traded the seasonal failure for an era failure, and a
+measure-then-decide rule was dominated by always de-seasonalising.
+
+One problem defeated every method: a \textbf{New-Year variance bump}, fixed to 29 December -- 4 January,
+inflated the netvar statistic to 0.064--0.110 at 0.3\x. Thirty-four of the 443 events fall in that window.
+This is not a defect of the fixes. A recurring fixed-date event and an instrument feature on the same date
+recur on the same day every year, so no label-free method can tell them apart.
+
+\section{The route adopted: add the score up over every event window (20--21 September)}
+
+A literature search I commissioned found one supported unsupervised route (Lemercier et al.\
+2025; Magnani, Sesia \& Solari 2023): keep SigMahaKNN's label-free score, convert it to archive-wide
+normal scores, combine each event's windows into one $z$, and Stouffer-combine over events against a
+calendar-shift null. Array 1009608[] measured it with the production score computed exactly (worst
+relative gap to the production scorer $5.6\times10^{-15}$), on the same synthetic archives as the targeted
+statistics.
+
+Two ways of choosing an event's windows were compared. \texttt{full} uses every window of the event's
+registered run; \texttt{central} uses one central window per event. Figure~\ref{fig:fork} shows that the
+\textbf{power separated by window rule}. Each rule detects the effect profile it matches, at 0.925 and
+0.800, and the mismatched rule loses about 9\x. A push is invisible under both, as it must be for a
+sign-symmetric score.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.6cm},
+  height=6.0cm, ymin=0, label style={font=\small}, tick label style={font=\scriptsize},
+  grid=major, grid style={gray!20}, ybar, enlarge x limits=0.13]
+\nextgroupplot[width=0.60\textwidth, bar width=7pt, ymax=1.05, ylabel={power at 1\x, $\alpha=0.01$},
+  symbolic x coords={nvs,nvc,vls,vlc,psh}, xtick=data,
+  xticklabels={{netvar\\spread},{netvar\\concentr.},{volatility\\spread},{volatility\\concentr.},{push\\spread}},
+  xticklabel style={align=center, font=\scriptsize},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2},
+  title={\small (a) power by effect profile}]
+\addplot[fill=accentblue, draw=accentblue] coordinates {(nvs,0.925) (nvc,0.085) (vls,0.840) (vlc,0.065) (psh,0.010)};
+\addplot[fill=accentgreen, draw=accentgreen] coordinates {(nvs,0.105) (nvc,0.800) (vls,0.075) (vlc,0.675) (psh,0.015)};
+\legend{\texttt{full} (every window), \texttt{central} (one window)}
+\nextgroupplot[width=0.37\textwidth, bar width=9pt, ymax=0.058, ylabel={Type-I at nominal 0.01},
+  symbolic x coords={ny,ss}, xtick=data,
+  xticklabels={{New-Year\\bump 0.3\x},{seasonal\\swing 0.3\x}},
+  xticklabel style={align=center, font=\scriptsize}, yticklabel style={/pgf/number format/fixed},
+  scaled y ticks=false, title={\small (b) false positives}]
+\addplot[fill=accentblue, draw=accentblue] coordinates {(ny,0.050) (ss,0.018)};
+\addplot[fill=accentgreen, draw=accentgreen] coordinates {(ny,0.005) (ss,0.015)};
+\draw[accentred, thick, dashed] (rel axis cs:0,0.1724) -- (rel axis cs:1,0.1724);
+\end{groupplot}
+\end{tikzpicture}
+\caption{The fork the aggregate route exposed (job 1009608[]; 200 power and 400 Type-I replicates per
+cell; a concentrated push reads 0.005 and 0.015). (a) Each window rule detects the profile it matches. (b) The rule with power
+against spread effects, \texttt{full}, inflates to five times the nominal rate under a fixed-date New-Year
+bump (dashed line: nominal 0.01), and harmonic de-seasonalisation does not repair it (0.048).
+\texttt{central} stays nominal.}
+\label{fig:fork}
+\end{figure}
+
+The reason is mechanical. \texttt{full} averages many windows per event, which shrinks each event's noise
+but not a shift locked to the calendar, so the shift grows relative to the null's spread. \texttt{central}
+contributes one window per event, where noise still dominates. So as measured, the calibrated
+configuration was \texttt{central}, blind to spread effects, and the powerful one was \texttt{full}, not
+yet usable.
+
+\textbf{I chose \texttt{full}} (21 September). It is the only option that extends the design's reach
+past the §7.8-A4 scope limit, under which a null result is uninformative against the uniform-field
+reading of the GCP effect. That choice forced a repair \emph{inside} the headline, and the confound above decides
+its shape. Subtracting a day-of-year profile would delete exactly the elevation a real New-Year effect
+would produce. Excluding the events removes the confound and the events together, which is honest. So the
+excluded set becomes the calibrated headline, and the all-events result is reported beside it.
+
+\section{Repairing the \texttt{full} rule (21--25 September)}
+
+Array 1010189[] (40 subjobs, plan committed beforehand) measured the candidate repairs on every
+non-stationary model: the New-Year bump at three sizes, per-year era drift, the December seasonal swing and
+a mix of everything. Figure~\ref{fig:repairs} shows the result. \textbf{Excluding the New-Year events fixed
+the bump completely}, including at 1.0\x, where the unrepaired test reached 0.320. It also fixed the
+December seasonal model, but only because the excluded events sit at that model's peak. The harmonic fit
+handles a seasonal peak in any month, so the combination with the right profile is \texttt{dsh} $\cdot$ \texttt{excl}: the exclusion for the fixed-date bump, the harmonic for smooth seasonality wherever it peaks.
+Its power cost is about three points (0.925 $\to$ 0.895 against a spread correlation effect; 0.840 $\to$
+0.775 against spread volatility), what the smaller event count alone predicts.
+
+\begin{figure}[tbp]
+\centering
+\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{l cccccc}
+\toprule
+repair (score $\cdot$ events $\cdot$ rule) & NY 0.1\x & NY 0.3\x & NY 1.0\x & era 1\x & seasonal 0.3\x & mix 1\x \\
+\midrule
+\texttt{raw} $\cdot$ all $\cdot$ full (unrepaired) & \fail .022/.087 & \fail .050/.135 & \fail .320/.595 & \fail .020/.070 & \fail .010/.130 & \fail .050/.165 \\
+\texttt{raw} $\cdot$ excl $\cdot$ full & .007/.058 & .005/.043 & .000/.020 & \fail .035/.090 & .000/.015 & .000/.020 \\
+\rowcolor{accentblue!8}\texttt{dsh} $\cdot$ excl $\cdot$ full (\textbf{adopted}) & .007/.055 & .005/.048 & .000/.025 & \fail .035/.085 & .000/.030 & \fail .005/.065 \\
+\texttt{dsh} $\cdot$ all $\cdot$ full & \fail .025/.087 & \fail .048/.130 & \fail .320/.575 & \fail .020/.065 & .010/.040 & .000/.055 \\
+\texttt{dsy3} $\cdot$ all $\cdot$ full (day-of-year profile) & \fail .010/.065 & \fail .010/.065 & .010/.050 & \fail .015/.075 & .005/.030 & \fail .005/.065 \\
+\texttt{dsh} $\cdot$ all $\cdot$ central & .007/.055 & .005/.052 & \fail .010/.075 & .010/.050 & \fail .020/.060 & .005/.055 \\
+\bottomrule
+\end{tabular}
+\caption{Type-I rates of the candidate repairs at nominal 0.01 / 0.05 (job 1010189[]; 200--400 replicates
+per cell). Shaded cells fail the pre-committed adequacy bar ($\le 0.015$ / $\le 0.06$). The New-Year
+exclusion clears the bump at every size; the one serious-looking failure of the adopted row is the era
+cell, resolved in Figure~\ref{fig:era}. The bar itself turned out too tight for its replicate count: a
+perfectly calibrated repair would have failed it four times in five, which was disclosed rather than
+re-cut.}
+\label{fig:repairs}
+\end{figure}
+
+\textbf{The era cell.} Under per-year era drift the repaired test read 7 of 200 at $\alpha = 0.01$, a binomial
+tail of 0.004. Diagnosed before anything moved:
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item its whole $p$-value distribution was uniform (KS $p = 0.17$);
+\item the era drift quadruples the statistic's variance, but the observed calendar's per-year exposure is
+  within 0.3\% of its shifts', so the shift null carries the same variance;
+\item a first-order model at the measured era size predicted a nominal 0.010--0.011.
+\end{itemize}
+I chose to settle it before deciding the design, with a three-way reading pre-committed. Array
+1011217[] ran 1,200 \emph{fresh} archives that no statistic in the project had read. It first re-ran 50 of the
+flagged replicates and reproduced their $p$-values exactly. The answer was \textbf{9 of 1,200 = 0.0075}: nominal
+(Figure~\ref{fig:era}). The original 7 of 200 was the tail event the diagnosis suggested.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.78\textwidth, height=4.2cm, xmin=0, xmax=0.078, ymin=0.4, ymax=3.6,
+  ytick={1,2,3}, yticklabels={{flagged: 7/200 (1010189[])},{fresh: 9/1,200 (1011217[])},{fresh, all events: 8/1,200}},
+  xlabel={Type-I rate at nominal 0.01, with exact 95\% interval},
+  xticklabel style={/pgf/number format/fixed}, scaled x ticks=false,
+  label style={font=\small}, tick label style={font=\scriptsize}, grid=major, grid style={gray!20}]
+\addplot[accentred, only marks, mark=*, mark size=2.4pt] coordinates {(0.035,1)};
+\addplot[accentred, thick] coordinates {(0.0142,1) (0.0708,1)};
+\addplot[accentblue, only marks, mark=*, mark size=2.4pt] coordinates {(0.0075,2)};
+\addplot[accentblue, thick] coordinates {(0.0034,2) (0.0142,2)};
+\addplot[accentblue!60, only marks, mark=*, mark size=2.4pt] coordinates {(0.0067,3)};
+\addplot[accentblue!60, thick] coordinates {(0.0029,3) (0.0131,3)};
+\addplot[gray, dashed, thick] coordinates {(0.01,0.4) (0.01,3.6)};
+\end{axis}
+\end{tikzpicture}
+\caption{The era cell resolved. The flag (red) came from 200 replicates; 1,200 fresh archives put the
+adopted test's rate at 0.0075, with the nominal 0.01 (dashed) inside its interval.}
+\label{fig:era}
+\end{figure}
+
+\section{The adopted test, and what building it found (25 September onward)}
+
+I adopted the test on 25 September (amendment, fifth entry), as in Figure~\ref{fig:pipeline}. The
+decisions recorded with it:
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item \textbf{Exclusion window 29 December -- 4 January} (34 events at the 2026-09-19 snapshot: 28 recurring
+  New-Year registrations and six one-off events inside it). A $\pm$7-day window was declined. Its eight further
+  exclusions were all one-off events, among them the 2004 Indian Ocean tsunami, and none recurs.
+\item \textbf{Two sensitivity arms, reported and deciding nothing:} all events; and the headline minus
+  20--22 September. After correcting across all 365 calendar dates, the International Day of Peace is the
+  only recurring registration besides New Year that beats chance (New Year 8.5\x\ chance, $P \approx
+  10^{-18}$; Peace Day 3.6\x, $P \approx 10^{-4}$).
+\item \textbf{No effect-size bar}: $T$ is itself standardised, and its size at GCP scale is the measured power.
+\item \textbf{The exact enumeration satisfies the $B \ge 10{,}000$ rule.} That rule bounds the resampling
+  error of a \emph{sampled} null; the complete group of 5,478 shifts has none. Its smallest attainable $p$
+  is $1/5{,}479 \approx 1.8\times10^{-4}$.
+\end{itemize}
+Later amendments fixed the rest. The three events GCP's own Include column rejects (\#66, and \#81 and
+\#116, 11 September 2001 and its first anniversary) leave the headline and return as a sensitivity arm
+(26 September). Outcome 5 got a criterion: a Box--Pierce statistic on the scores' daily means. The
+calendar itself was registered: 444 accepted main-set events, 410 of them in the headline (2 October).
+
+Building it in production surfaced three things, each measured:
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item \textbf{Conformance.} At production scale (the real calendar, 1,576,512 windows), the production code
+  reproduces the measured construction: $T$ to $2.7\times10^{-15}$ relative, all 5,473 null values within
+  $4.8\times10^{-15}$, and the same $p$.
+\item \textbf{The holdout windows.} The scan never scores its 10\% variance-norm holdout, which the protocol
+  text had misstated. With those windows missing the test stays calibrated (Type-I 0.0090 on 1,000
+  replicates) at a cost of 2.75 points of power. I had predicted that each event's $z$ would shrink by
+  about 5\%; it shrank by 1.9\%, because a missing window also takes its correlated pairs out of the
+  variance.
+\item \textbf{A units defect.} pandas 3 stores the scan's timestamps in microseconds, so an off-grid guard
+  rejected every well-formed window. It was fixed, and a test kills the reverted fix.
+\end{itemize}
+
+\section{Calibrating it at production scale: the §6.8.5 control}
+
+The protocol requires Phase 4's false-positive rate to be shown nominal, and its power demonstrated, on
+synthetic data through the production pipeline before any real-data run. The obvious design, synthetic
+RNG through the real scan for every replicate, costs about 560 core-hours a replicate, or about 5.5
+million core-hours at 9,900 replicates. It was not needed, for a reason that comes from the test itself.
+The $p$-value is a permutation $p$ over the complete group of whole-day shifts, so it is valid whenever
+the score field looks the same under those shifts. Structure inside a day travels whole with a whole-day
+shift and cannot break that; only structure \emph{across} days can. I split the control
+accordingly (26 September):
+
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item \textbf{(a-i) Null substrate:} 9,900 score-level fields with the scan's exact geometry: window
+  overlap, holdout, gaps and the real calendar.
+\item \textbf{(a-ii) Structured:} seven non-stationary models (era drift; seasonality peaking in December;
+  in March; a New-Year feature; weekly; diurnal; and all of them with bursts), 9,900 fields each. Each
+  structure enters through the kNN score's response to it, as measured on designed kNN archives.
+\item \textbf{(a-iii) kNN cross-check:} each model on 1,000 per-second synthetic archives scored by the exact
+  production kNN, to catch nonlinearity the score level lacks.
+\item \textbf{(a-iv) Scan fidelity:} three full-archive null replicates through the \emph{real} scan, checked
+  for cross-day structure the score model lacks (pooled Box--Pierce $Q$ below 38.94).
+\item \textbf{(b) Positive control:} power curves for effects planted at event times against the same effects
+  planted away from events, plus one more full real-scan replicate testing whether the scan recalls both
+  placements equally.
+\item \textbf{(c) Diurnality:} reported only.
+\end{itemize}
+
+\textbf{Two findings while setting it up.} First, the generator planted for the recall check is Gaussian
+where real RNG counts are integers, and \textbf{the scan can tell}. With no correlation at all, Gaussian
+windows scored 0.144 below the binomial windows around it, nearly cancelling a plant at the GCP's size
+(net $+0.022$, about the check's tolerance; Table~\ref{tab:recall}). I chose an integer-valued
+version of the generator, each egg's count exactly Binomial(200, \textonehalf), at 10\x\ the GCP's size. I
+then checked whether the other calibrations, which compare the same Gaussian generator with binomial null
+data, see that difference. They do not: §9's Test A read 0.055 and 0.060 and Phase 5 read 0.041 and 0.046
+at a nominal 0.05. Second, the recall check's standard error treated overlapping windows as independent;
+clustering by contiguous run makes it about 1.7\x\ larger, and the rule now uses the clustered form.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+plant strength ($\times \rhow$) & 0 (splice only) & 1 & 3 & 10 & 30 & 100 \\
+\midrule
+mean score shift vs unplanted windows & $-0.144$ & $+0.022$ & $+0.320$ & $+1.000$ & $+1.996$ & $+2.700$ \\
+\bottomrule
+\end{tabular}
+\caption{The recall plant's visibility through the real scan (job 1012518; 90-day archive, Gaussian
+generator). The negative entry at zero strength is the splice itself; the integer-valued plant chosen
+for production removes it (+1.25 at 10\x\ at the replicate's own share, job 1012913).}
+\label{tab:recall}
+\end{table}
+
+\textbf{Review rounds tightened the reading rules before any result was read} (2 October). Read literally,
+``Type-I $\le 0.01$'' fails a perfectly calibrated control in one of eight arms with probability 0.987. Each
+arm is now read by an exact one-sided binomial at a family-wise size of 0.005, so an arm fails at 133 or
+more of 9,900. A KS uniformity $p$ is reported but does not gate. The verdict must also name the commit of
+the code behind each part. Records written on Atlas carried no commit, because Atlas's git 1.8.3 predates
+\texttt{git -C}, so each part's commit is now attested from its job logs.
+
+\subsection*{The result (7 October 2026): it passes every part}
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.0cm, y descriptions at=edge left},
+  xbar, height=6.0cm, /pgf/bar width=7pt, label style={font=\small}, tick label style={font=\scriptsize},
+  grid=major, grid style={gray!20}, enlarge y limits=0.07,
+  symbolic y coords={all,diurnal,weekly,newyear,march,december,era,null}, ymin=all, ymax=null,
+  ytick={all,diurnal,weekly,newyear,march,december,era,null},
+  yticklabels={all + bursts,diurnal,weekly,New Year,seasonal (Mar),seasonal (Dec),era drift,null substrate}]
+\nextgroupplot[width=0.55\textwidth, xmin=0, xmax=150,
+  xlabel={rejections at $p<0.01$, of 9,900}, title={\small (a-i), (a-ii) score level}]
+\addplot[fill=accentblue, draw=accentblue] coordinates {(98,all) (95,diurnal) (77,weekly) (48,newyear) (111,march) (92,december) (114,era) (89,null)};
+\draw[accentred, very thick] ({axis cs:133,null} |- {rel axis cs:0,0}) -- ({axis cs:133,null} |- {rel axis cs:0,1});
+\draw[gray, dashed, thick] ({axis cs:97.6,null} |- {rel axis cs:0,0}) -- ({axis cs:97.6,null} |- {rel axis cs:0,1});
+\nextgroupplot[width=0.40\textwidth, xmin=0, xmax=25,
+  xlabel={rejections, of 1,000}, title={\small (a-iii) kNN archives}]
+\addplot[fill=accentgreen, draw=accentgreen] coordinates {(10,all) (11,diurnal) (9,weekly) (1,newyear) (13,march) (12,december) (18,era)};
+\draw[accentred, very thick] ({axis cs:22,era} |- {rel axis cs:0,0}) -- ({axis cs:22,era} |- {rel axis cs:0,1});
+\draw[gray, dashed, thick] ({axis cs:9.86,era} |- {rel axis cs:0,0}) -- ({axis cs:9.86,era} |- {rel axis cs:0,1});
+\end{groupplot}
+\end{tikzpicture}
+\caption{False-positive control (a), production run. Bars: rejections at the decision level. Red: the
+failure line (133 of 9,900; 22 of 1,000). Grey dashed: the count expected under exact calibration (97.6 and
+9.9). Every arm passes. (a-iv), the real-scan fidelity check, read $Q = 10.4$, $2.1$ and $2.4$ in its three
+replicates, pooled 14.9 against the band of 38.94.}
+\label{fig:typei}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.1cm},
+  width=0.44\textwidth, height=5.4cm, ymin=-0.03, ymax=1.06, label style={font=\small},
+  tick label style={font=\scriptsize}, grid=major, grid style={gray!20},
+  legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1}]
+\nextgroupplot[xlabel={plant strength (score units)}, ylabel={power at $p<0.01$},
+  xmin=-0.004, xmax=0.084, xticklabel style={/pgf/number format/fixed}, scaled x ticks=false,
+  legend pos=south east, title={\small whole-run placement}]
+\addplot[accentblue, mark=*, very thick] coordinates {(0,0.010) (0.01,0.121) (0.02,0.480) (0.04,0.989) (0.08,1.000)};
+\addlegendentry{at event times}
+\addplot[accentred, mark=square*, very thick] coordinates {(0,0.005) (0.01,0.005) (0.02,0.010) (0.04,0.009) (0.08,0.003)};
+\addlegendentry{away from events}
+\addplot[black, dotted, thick, forget plot] coordinates {(-0.004,0.8) (0.084,0.8)};
+\nextgroupplot[xlabel={plant strength (score units)},
+  xmin=-0.2, xmax=4.2, legend pos=south east, title={\small central-window placement}]
+\addplot[accentgreen, mark=*, very thick] coordinates {(0,0.010) (0.5,0.064) (1,0.249) (2,0.824) (4,1.000)};
+\addlegendentry{at event times}
+\addplot[black, dotted, thick, forget plot] coordinates {(-0.2,0.8) (4.2,0.8)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Positive control (b), 800 replicates per point. Effects planted at event times are detected, and
+the same effects planted at random non-event times stay at chance at every strength; that contrast is what
+licenses reading a real-data null as ``no event alignment'' rather than ``no power''. A placement matched
+to the events' time-of-day distribution also stayed null (0.0025). The real-scan recall replicate scored
+the two placements' planted windows +1.157 and +1.151, equal within 0.94 clustered standard errors.}
+\label{fig:positive}
+\end{figure}
+
+The lock-in gate's own §6.8.5 audits read the verdict without failure. They check the span, the calendar
+digest, the commit behind each part, and (a) re-derived from the recorded counts. The production run used
+about 12,800 core-hours (Table~\ref{tab:cost}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{Xrr}
+\toprule
+part of the run (Atlas arrays) & core-hours reserved & CPU-hours used \\
+\midrule
+stage 1: response archives, null arm, placements, kNN cross-check (1012468[], 75 tasks) & 10,720 & 10,272 \\
+stage 2: seven structured arms, ToD-matched placement (1016959[], 1016960[]) & 129 & 124 \\
+fidelity replicates: emit and fit, then 15 scan blocks (1012516, 1012811[]) & 1,582 & 526 \\
+recall replicate: emit and fit, then 5 scan blocks (1013278, 1016961[]) & 401 & 171 \\
+\midrule
+total (104 of 105 job footers; one stage-1 footer is missing) & 12,832 & 11,092 \\
+\bottomrule
+\end{tabularx}
+\caption{What the production calibration cost. Stage 1 is almost all kNN archives (70 of its 75 tasks).}
+\label{tab:cost}
+\end{table}
+
+\section{What the control showed about weekly structure, and an open question}\label{sec:weekly}
+
+The verdict reports a KS uniformity $p$ for each arm that it does not gate on. Three arms read near zero.
+Figure~\ref{fig:weekly} shows why. For the New-Year arm the departure is conservative everywhere, as its
+exclusion from the headline predicts. For the \textbf{weekly arm} the $p$-values are calibrated in the 0.01
+tail the decision reads (0.0078), but too many fall between 0.05 and 0.5: 6.0\% below 0.05 and 13.9\% below
+0.10. The mechanism is that whole-day shifts keep time of day but not day of week. Under a weekday profile
+the statistic at each shift depends on the shifted events' weekday mix, so $p$ drifts toward where the
+real calendar's mix ranks among all its shifts. For the modelled shape (weekends raised) that rank is 0.27,
+or 0.73 if the sign is reversed, never 0.01, so the decision is protected at any amplitude.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.86\textwidth, height=6.6cm, xmin=0, xmax=1, ymin=-0.115, ymax=0.43,
+  xlabel={$q$}, ylabel={$P(p \le q) - q$},
+  yticklabel style={/pgf/number format/fixed}, scaled y ticks=false,
+  legend style={font=\scriptsize, at={(0.5,-0.22)}, anchor=north, legend columns=3},
+  grid=major, grid style={gray!20}, label style={font=\small}, tick label style={font=\scriptsize}]
+\addplot[gray!35, fill=gray!20, forget plot] coordinates {
+(0.000,0.0000) (0.025,0.0031) (0.050,0.0044) (0.100,0.0060) (0.150,0.0072) (0.200,0.0080) (0.300,0.0092)
+(0.400,0.0098) (0.500,0.0101) (0.600,0.0098) (0.700,0.0092) (0.800,0.0080) (0.850,0.0072) (0.900,0.0060)
+(0.950,0.0044) (0.975,0.0031) (1.000,0.0000) (0.975,-0.0031) (0.950,-0.0044) (0.900,-0.0060) (0.850,-0.0072)
+(0.800,-0.0080) (0.700,-0.0092) (0.600,-0.0098) (0.500,-0.0101) (0.400,-0.0098) (0.300,-0.0092)
+(0.200,-0.0080) (0.150,-0.0072) (0.100,-0.0060) (0.050,-0.0044) (0.025,-0.0031) (0.000,0.0000)} -- cycle;
+\addplot[black, thick] coordinates {
+(0.000,0.0000) (0.025,-0.0005) (0.050,0.0009) (0.075,-0.0007) (0.100,0.0000) (0.125,0.0025) (0.150,0.0043)
+(0.175,0.0027) (0.200,0.0004) (0.225,-0.0021) (0.250,-0.0024) (0.275,-0.0004) (0.300,0.0016) (0.325,-0.0014)
+(0.350,0.0012) (0.375,0.0029) (0.400,0.0013) (0.425,0.0014) (0.450,0.0000) (0.475,0.0007) (0.500,0.0015)
+(0.525,-0.0002) (0.550,-0.0008) (0.575,-0.0021) (0.600,-0.0025) (0.625,-0.0002) (0.650,0.0012) (0.675,-0.0006)
+(0.700,0.0002) (0.725,0.0004) (0.750,-0.0011) (0.775,0.0001) (0.800,0.0020) (0.825,-0.0019) (0.850,-0.0023)
+(0.875,-0.0017) (0.900,-0.0020) (0.925,-0.0013) (0.950,-0.0003) (0.975,-0.0017) (1.000,0.0000)};
+\addlegendentry{null substrate}
+\addplot[accentred, very thick] coordinates {
+(0.000,0.0000) (0.025,0.0017) (0.050,0.0099) (0.075,0.0252) (0.100,0.0390) (0.125,0.0582) (0.150,0.0784)
+(0.175,0.0948) (0.200,0.1092) (0.225,0.1242) (0.250,0.1383) (0.275,0.1527) (0.300,0.1641) (0.325,0.1737)
+(0.350,0.1842) (0.375,0.1918) (0.400,0.1979) (0.425,0.2025) (0.450,0.2070) (0.475,0.2113) (0.500,0.2137)
+(0.525,0.2127) (0.550,0.2140) (0.575,0.2161) (0.600,0.2127) (0.625,0.2101) (0.650,0.2041) (0.675,0.1982)
+(0.700,0.1898) (0.725,0.1814) (0.750,0.1717) (0.775,0.1607) (0.800,0.1469) (0.825,0.1333) (0.850,0.1191)
+(0.875,0.1038) (0.900,0.0855) (0.925,0.0667) (0.950,0.0452) (0.975,0.0230) (1.000,0.0000)};
+\addlegendentry{weekly}
+\addplot[accentamber, very thick] coordinates {
+(0.000,0.0000) (0.025,-0.0006) (0.050,0.0051) (0.075,0.0106) (0.100,0.0161) (0.125,0.0230) (0.150,0.0290)
+(0.175,0.0344) (0.200,0.0397) (0.225,0.0414) (0.250,0.0446) (0.275,0.0445) (0.300,0.0482) (0.325,0.0530)
+(0.350,0.0558) (0.375,0.0574) (0.400,0.0595) (0.425,0.0617) (0.450,0.0627) (0.475,0.0599) (0.500,0.0594)
+(0.525,0.0598) (0.550,0.0605) (0.575,0.0603) (0.600,0.0576) (0.625,0.0584) (0.650,0.0565) (0.675,0.0551)
+(0.700,0.0536) (0.725,0.0512) (0.750,0.0506) (0.775,0.0508) (0.800,0.0479) (0.825,0.0450) (0.850,0.0410)
+(0.875,0.0367) (0.900,0.0332) (0.925,0.0277) (0.950,0.0226) (0.975,0.0140) (1.000,0.0000)};
+\addlegendentry{all + bursts}
+\addplot[accentblue, very thick, dashed] coordinates {
+(0.000,0.0000) (0.025,-0.0136) (0.050,-0.0230) (0.075,-0.0334) (0.100,-0.0414) (0.125,-0.0499) (0.150,-0.0541)
+(0.175,-0.0609) (0.200,-0.0673) (0.225,-0.0725) (0.250,-0.0748) (0.275,-0.0797) (0.300,-0.0846) (0.325,-0.0882)
+(0.350,-0.0922) (0.375,-0.0955) (0.400,-0.0974) (0.425,-0.0984) (0.450,-0.0989) (0.475,-0.1003) (0.500,-0.0989)
+(0.525,-0.0967) (0.550,-0.0993) (0.575,-0.0958) (0.600,-0.0949) (0.625,-0.0923) (0.650,-0.0907) (0.675,-0.0896)
+(0.700,-0.0869) (0.725,-0.0860) (0.750,-0.0830) (0.775,-0.0799) (0.800,-0.0747) (0.825,-0.0728) (0.850,-0.0652)
+(0.875,-0.0586) (0.900,-0.0477) (0.925,-0.0372) (0.950,-0.0279) (0.975,-0.0160) (1.000,0.0000)};
+\addlegendentry{New Year}
+\addplot[purple, very thick, dotted] coordinates {
+(0.000,0.0000) (0.025,0.1045) (0.050,0.1786) (0.075,0.2297) (0.100,0.2717) (0.125,0.3046) (0.150,0.3307)
+(0.175,0.3529) (0.200,0.3690) (0.225,0.3823) (0.250,0.3906) (0.275,0.3986) (0.300,0.4031) (0.325,0.4048)
+(0.350,0.4069) (0.375,0.4071) (0.400,0.4055) (0.425,0.4008) (0.450,0.3939) (0.475,0.3839) (0.500,0.3758)
+(0.525,0.3653) (0.550,0.3529) (0.575,0.3407) (0.600,0.3283) (0.625,0.3122) (0.650,0.2956) (0.675,0.2790)
+(0.700,0.2616) (0.725,0.2438) (0.750,0.2254) (0.775,0.2060) (0.800,0.1859) (0.825,0.1650) (0.850,0.1418)
+(0.875,0.1194) (0.900,0.0960) (0.925,0.0722) (0.950,0.0484) (0.975,0.0248) (1.000,0.0000)};
+\addlegendentry{Tuesday low (follow-up)}
+\addplot[purple!55, very thick, dashdotted] coordinates {
+(0.000,0.0000) (0.025,0.0695) (0.050,0.1249) (0.075,0.1752) (0.100,0.2139) (0.125,0.2456) (0.150,0.2735)
+(0.175,0.2959) (0.200,0.3151) (0.225,0.3306) (0.250,0.3423) (0.275,0.3532) (0.300,0.3593) (0.325,0.3640)
+(0.350,0.3665) (0.375,0.3679) (0.400,0.3678) (0.425,0.3688) (0.450,0.3640) (0.475,0.3596) (0.500,0.3499)
+(0.525,0.3422) (0.550,0.3323) (0.575,0.3219) (0.600,0.3099) (0.625,0.2970) (0.650,0.2829) (0.675,0.2678)
+(0.700,0.2511) (0.725,0.2347) (0.750,0.2173) (0.775,0.1994) (0.800,0.1803) (0.825,0.1606) (0.850,0.1399)
+(0.875,0.1170) (0.900,0.0944) (0.925,0.0715) (0.950,0.0479) (0.975,0.0248) (1.000,0.0000)};
+\addlegendentry{Friday high (follow-up)}
+\addplot[accentred, thin, dashed, forget plot] coordinates {(0.01,-0.115) (0.01,0.43)};
+\end{axis}
+\end{tikzpicture}
+\caption{How each arm's $p$-values depart from uniform, 9,900 replicates per arm. A calibrated arm
+stays inside the grey band ($\pm 2$ binomial standard errors); the decision reads only the left edge
+($q = 0.01$, red dashed). The registered weekly arm's excess is in the body, not in the tail; the New-Year
+arm is conservative throughout. The two follow-up shapes (purple) rise steeply from $q = 0$, which is the
+inflation at the decision level.}
+\label{fig:weekly}
+\end{figure}
+
+\textbf{Could another weekly shape reach the decision tail?} A first-order calculation on the registered calendar, which leans toward Fridays and weekends
+(75, 69 and 64 of the 410 headline events start on Friday, Saturday and Sunday, against 45 on Tuesday),
+says some could. A Tuesday that scores low would pull $p$ toward
+0.012, and a raised Friday or Saturday toward 0.08. That was a proxy, so both shapes were measured on the
+production construction, at the modelled size (the same spread across days as the weekend shape), on the
+weekly arm's own random draws (Atlas array 1017375[], 9,900 replicates each). A built-in control
+reproduced the production weekly arm bit for bit, and the reading rule was fixed before the run: the
+same 133-of-9,900 line as the registered arms.
+
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+weekday shape, 9,900 replicates each & $p < 0.01$ & rate [95\% interval] & $p < 0.05$ & $p < 0.10$ \\
+\midrule
+weekend raised (the registered weekly arm) & 77 & 0.0078 [0.0062, 0.0097] & 0.060 & 0.139 \\
+\rowcolor{failred} Tuesday low & 606 & 0.061 [0.057, 0.066] & 0.229 & 0.372 \\
+\rowcolor{failred} Friday high & 407 & 0.041 [0.037, 0.045] & 0.175 & 0.314 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Both shapes inflate the false-positive rate far past the line}, six- and fourfold. The registered
+control still passed as registered, and no cut moves. But what the adopted test can claim narrows: its
+whole-day-shift null is protected against the modelled weekend shape, not against weekday structure in
+general.
+
+\textbf{Would such structure show in the real data?} The protocol already computes, on the real
+archive and without labels, Outcome 5's Box--Pierce $Q$ of the daily mean scores over lags of 1--7 days
+(band 18.42). On the same fields, with three replicates each, it reads 1,500--2,700 at the modelled size,
+43--107 at 0.3\x\ of it, and 3--12 at 0.1\x, indistinguishable from no structure (3--8). So structure
+strong enough to have produced the table would be unmistakable. Whether a profile too weak for $Q$ to
+see still inflates the test is the measurement that remains.
+
+\textbf{The decision this opens} will be made on measurements and registered by amendment before
+anything changes. The candidates are: a label-free day-of-week term in the de-seasonalisation,
+beside the annual and semiannual cycle; a null that shifts the calendar by whole weeks, which keeps the
+day of week (782 shifts; it is already Outcome 13's pre-committed diagnostic); or keeping the test,
+measuring the inflation at 0.1\x\ and 0.3\x\ to set a tolerance, and pre-registering a real-archive
+weekday check against it.
+
+\section{What Phase 4 can and cannot see now}\label{sec:limits}
+
+\begin{itemize}[leftmargin=1.2em,itemsep=0.2em]
+\item \textbf{At the GCP's reported size} it has power \textbf{0.895} against a correlation effect spread over
+  each registered period and \textbf{0.775} against spread volatility, and 0.33 at half that size (job
+  1010189[], synthetic). The original design had zero.
+\item \textbf{It is weak against an effect confined to one 900-s window of a long event} (about 0.09). That is
+  the price of the \texttt{full} rule, chosen deliberately over the \texttt{central} rule, whose power runs the
+  other way (0.74--0.80 concentrated, under 0.11 spread).
+\item \textbf{It is not yet protected against weekday structure of every shape} (\S\ref{sec:weekly}).
+  Structure at the modelled size inflates it four- to sixfold when the shape is a low Tuesday or a high
+  Friday; the remedy is an open decision.
+\item \textbf{It cannot see a directional push at all.} Every label-free score here is even under sign
+  reversal, a structural property, not a tuning failure; Phase 3's supervised tests cover that direction.
+\item \textbf{Everything is synthetic.} The real archive's own structure (a New-Year feature, seasonality,
+  weekday profile, clustered outages) is unknown until Phase 1 can read it. The tolerances measured here
+  are what Phase-1 diagnostics will be compared against.
+\item \textbf{Its event calendar is registered.} A registry that differs at run time needs an amendment and
+  a re-run of the control's part (a).
+\end{itemize}
+
+\section{Timeline}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+date (2026) & what happened & record \\
+\midrule
+15--16 May & Original Phase 4 built: scan, top-500 count, block bootstrap, Phase-6 runner & diagnostics \\
+8 Jul & §6.8.5 control added (null path, two-generator positive control, diurnality) & amendment \\
+14, 28 Aug & kNN kernel cost and window count corrected by measurement & diagnostics \\
+18 Sep & The feature's 44-dimensional span measured and disclosed in §6.6 & amendment (4th) \\
+19 Sep & \textbf{Power at GCP scale measured: zero} (1009265); precision bar replaced by an odds ratio & amendment \\
+19 Sep & Targeted statistics, reweighted kNN, seasonal fixes (1009364[], 1009365, 1009481[]) & diagnostics \\
+20--21 Sep & Aggregate route measured (1009608[]); I choose the \texttt{full} rule & design notes \\
+21--23 Sep & Repairs measured (1010189[]): New-Year exclusion works; era cell flagged & diagnostics \\
+23--25 Sep & Era cell resolved nominal on 1,200 fresh archives (1011217[]) & diagnostics \\
+25 Sep & \textbf{Adoption amendment}; production build; holdout scope corrected & amendments (5th, 7th) \\
+26 Sep & Control split for cost; Include column; Outcome 5 criterion; Outcome 3's arm removed & amendments \\
+27--28 Sep & Recall plant measured; Gaussian splice found; integer plant at 10\x\ adopted & amendment (5th) \\
+2 Oct & Review round: exact binomial reading, registered calendar, commit attestation & amendments \\
+26 Sep -- 7 Oct & Production calibration on Atlas, about 12,800 core-hours & diagnostics \\
+\textbf{7 Oct} & \textbf{§6.8.5 verdict composed: passes every part} & diagnostics \\
+7 Oct & Weekday follow-up (1017375[]): Tuesday-low 0.061, Friday-high 0.041 at 0.01; open & diagnostics (2nd) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section*{References}
+\small
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item Bancel, P.\,A. (2015). An analysis of the Global Consciousness Project. In D.\ Broderick \&
+  B.\ Goertzel (eds.), \emph{Evidence for Psi: Thirteen Empirical Research Reports}. McFarland. Source of
+  $\Zzero = 0.334$.
+\item Box, G.\,E.\,P. \& Pierce, D.\,A. (1970). Distribution of residual autocorrelations in
+  autoregressive-integrated moving average time series models. \emph{JASA} 65, 1509--1526.
+\item Lemercier, M., et al. (2025). arXiv:2511.08855. Label-free signature scores combined over groups of
+  windows.
+\item Magnani, E., Sesia, M. \& Solari, A. (2023). arXiv:2308.05534. Combining per-unit evidence from a
+  label-free score.
+\item Phipson, B. \& Smyth, G.\,K. (2010). Permutation p-values should never be zero. \emph{Stat.\ Appl.\
+  Genet.\ Mol.\ Biol.} 9(1), 39.
+\item Shao, Z., Chan, R.\,S.-Y., Cochrane, T., Foster, P. \& Lyons, T. (2023). Dimensionless anomaly
+  detection on multivariate streams with variance norm and path signature. arXiv:2006.03487.
+\end{itemize}
+
+\end{document}
