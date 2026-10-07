@@ -6200,7 +6200,11 @@ commitments:
       6744972 and the recall replicate at 9857518, each commit attested from its jobs' logs; the
       gate's §6.8.5 audits read it without failure. The verdict file is not committed (a lock-in
       question). Disclosed with it: the weekly arm's p is calibrated at 0.01 and hot above it
-      (0.060 at 0.05), the whole-day shift null not keeping day of week. Round 3 (amendments.md
+      (0.060 at 0.05), the whole-day shift null not keeping day of week; and (second entry, a
+      measurement the owner asked for) weekday profiles of the same size but other shapes inflate
+      the headline at 0.01 to 0.061 (Tuesday-low) and 0.041 (Friday-high), past (a)'s line. OPEN,
+      with the owner: §6.6's construction is protected against the modelled weekend shape only.
+      Round 3 (amendments.md
       2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one
       (s1-phase4-calendar); (b)'s recall rule reads equal placements unequal 0.53% of the time on

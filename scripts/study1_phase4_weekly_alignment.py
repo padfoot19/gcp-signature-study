@@ -52,8 +52,15 @@ _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _CDF_AT = (0.001, 0.005, 0.01, 0.02, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
 
 
-def event_window_days(calendar: Path) -> tuple[list[npt.NDArray[np.int64]], npt.NDArray[np.int64]]:
-    """Return each headline event's grid-window day indices, and each grid day's weekday."""
+def event_window_days(
+    calendar: Path,
+) -> tuple[list[npt.NDArray[np.int64]], npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Return the headline events' window days, each grid day's weekday, and the start counts.
+
+    The start counts are the headline events by the weekday of their earliest registered start,
+    Monday first. They are read from the events' own times: a window overlapping an event can begin up
+    to 600 s before it, so an event starting at 00:00 UTC has its first window on the day before.
+    """
     grid = production_plan().grid
     start = pd.Timestamp(grid.start)
     head = aggregate_event_arms(load_main_set_calendar(calendar)).headline
@@ -61,6 +68,7 @@ def event_window_days(calendar: Path) -> tuple[list[npt.NDArray[np.int64]], npt.
     for ew in head:
         grouped[ew.event_id].append(ew)
     days = []
+    first_starts = [min(ew.start for ew in grouped[eid]).weekday() for eid in sorted(grouped)]
     for eid in sorted(grouped):
         parts = []
         for ew in grouped[eid]:
@@ -75,7 +83,7 @@ def event_window_days(calendar: Path) -> tuple[list[npt.NDArray[np.int64]], npt.
         if parts:
             days.append(np.unique(np.concatenate(parts)) // WINDOWS_PER_DAY)
     weekday = np.array([(start + pd.Timedelta(days=d)).weekday() for d in range(grid.n_days)])
-    return days, weekday
+    return days, weekday, np.bincount(first_starts, minlength=7)
 
 
 def limit_p(
@@ -99,9 +107,8 @@ def main() -> int:
     ap.add_argument("--calendar", required=True)
     ap.add_argument("--records", default=None)
     args = ap.parse_args()
-    days, weekday = event_window_days(Path(args.calendar))
-    starts = np.bincount(weekday[[d.min() for d in days]], minlength=7)
-    print(f"headline events: {len(days)}; first-window weekday Mon..Sun: {starts.tolist()}")
+    days, weekday, starts = event_window_days(Path(args.calendar))
+    print(f"headline events: {len(days)}; start weekday Mon..Sun: {starts.tolist()}")
     weekend = np.where(np.arange(7) >= 5, WEEKEND_VALUE, WEEKDAY_VALUE)
     print(f"weekend profile (the model's), raised: {limit_p(days, weekday, weekend):.4f}")
     print(f"weekend profile (the model's), lowered: {limit_p(days, weekday, -weekend):.4f}")

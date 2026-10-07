@@ -3559,7 +3559,13 @@ The other four arms are within binomial error of uniform at every level.
 a weekday profile in the scores, the script ranks the registered calendar's own weekday mix among
 all 5,478 shifts, using a first-order proxy for the §6.6 statistic (each event's mean profile value
 over its windows, weighted by √n). That rank is where the test's p goes as the profile grows. The
-410 headline events begin on Mon–Sun 45, 50, 50, 58, **82**, 61, 64 times.
+410 headline events begin on Mon–Sun 48, 45, 51, 58, **75**, 69, 64 times. *(Corrected 2026-10-07,
+the same day: this read 45, 50, 50, 58, 82, 61, 64, which counts the weekday of each event's first
+overlapping window. That window can begin up to 600 s before the event, and 86 of the 410 start at
+00:00 UTC, so it put them on the day before. The script now counts the events' own starts. The
+limit-p table below reads every window and is unaffected. Splitting each window that straddles
+midnight across its two days by time, as the production covariate does, moves no entry by more than
+0.011: Friday 0.076 → 0.085, Saturday 0.085 → 0.075, Tuesday-low unchanged at 0.012.)*
 
 | profile | raised | lowered |
 |---|---|---|
@@ -3620,3 +3626,85 @@ over its windows, weighted by √n). That rank is where the test's p goes as the
 - **Durability of the scan chunks.** The 7.3 GB of fidelity and recall chunks the verdict reads are on
   `/hpctmp`, which is purgeable. The records and the verdict are also in home and on the laptop; the
   chunks are not.
+
+## 2026-10-07 (second entry) — weekday profiles the weekly arm does not model inflate the headline fourfold to sixfold at the modelled size; a profile that strong is glaring in Outcome 5's Q
+
+**Why this was opened.** The first entry today found the `weekly_1` arm calibrated at 0.01 and hot above
+it, and a first-order proxy put the registered calendar near the edge of its shift distribution for a
+low Tuesday (limit p 0.012) and a high Friday (0.076–0.085). The project lead asked for both shapes to
+be measured on the production construction. The reading rule was fixed in the script's docstring
+(`123a0d8`) before the run: each shape is read at 0.01 against (a)'s own arm rule, 133 of 9,900; at
+or above it, the shift null's 0.01 tail depends on the shape of weekly structure the archive may carry,
+and that is a protocol question for the lead. Neither outcome changes the registered control, which
+passed, or any cut.
+
+### Provenance
+
+- `scripts/study1_phase4_weekday_profiles.py` (`123a0d8`): `phase4_type_i_block`'s replicate for
+  `weekly_1`, on `weekly_1`'s own streams (`default_rng([seed, stream(weekly_1), r])`), with the weekly
+  day profile replaced. The three shapes therefore see the same null fields and gaps: a paired design.
+  - `weekend`: the modelled shape (+1.0 weekends, −0.4 weekdays, in units of A_W), the control.
+  - `tuesday_low`, `friday_high`: one weekday moved against the other six at the weekend shape's size —
+    zero mean over the week and the same SD across days, √0.4. The moved day sits at ∓1.549, the rest
+    at ±0.258.
+- **The control reproduced the production record bit for bit**: 12 of 12 replicates in each Atlas job
+  and 18 of 18 on the laptop (offsets 0 and 5000), largest difference 0. A 1e-15 change to the record
+  stops the run (exit 4), checked locally through the PBS file.
+- Atlas array **1017375[]** (PBS `fd2f983`, clone `~/gcpsig-p4wday` at `fd2f983`), nodes
+  `cnode-33-43-20` and `cnode-33-43-46`, 2026-10-07 07:59–08:46 +08, both exit 0, 44–46 min at 12
+  workers, 3.9 GB. The response is stage 1's (`records/response.json`), the calendar the registered one.
+- Artifacts `results/phase4_weekday_profiles_2026-10-07/` (md5 `86e67d35…` Tuesday, `f55b389e…`
+  Friday). `summarise … --baseline` reads them against the production `weekly_1` record.
+- **Visibility:** `scripts/study1_phase4_weekday_visibility.py`, laptop, the same replicate with the
+  profile scaled, through `build_aggregate_score_field` and `cross_day_structure` (Outcome 5's Q).
+
+### What it measured
+
+| arm, 9,900 replicates each | p < 0.01 | rate [Wilson 95%] | p < 0.05 | p < 0.10 | median p |
+|---|---|---|---|---|---|
+| `weekly_1` (production record, the weekend shape) | 77 | 0.0078 [0.0062, 0.0097] | 0.060 | 0.139 | — |
+| **Tuesday-low** | **606** | **0.0612** [0.0567, 0.0661] | 0.229 | 0.372 | 0.160 |
+| **Friday-high** | **407** | **0.0411** [0.0374, 0.0452] | 0.175 | 0.314 | 0.191 |
+
+Both are far past (a)'s line of 133. Paired over the 9,900 replicates, every `weekly_1` rejection is
+also a rejection under both other shapes (77 shared; 529 and 330 more; none the other way).
+
+Outcome 5's Q on the same fields (three replicates per cell; band 18.42):
+
+| size (× the modelled weekly size) | none | weekend | Tuesday-low | Friday-high |
+|---|---|---|---|---|
+| 0 | 3.2–8.3 | | | |
+| 0.1 | | 4.9–12.2 | 3.3–11.5 | 4.2–10.6 |
+| 0.3 | | 69–107 | 43–66 | 46–76 |
+| 1 | | 2,318–2,688 | 1,506–1,585 | 1,580–1,746 |
+
+### What it means
+
+- **The pre-committed rule is triggered.** The shift null's 0.01 tail is protected against the modelled
+  weekend shape and not against weekday structure in general. At the size (a-ii) already models, a low
+  Tuesday multiplies the headline's Type-I by six and a high Friday by four. The proxy picked out both
+  shapes; it says where p tends as the profile grows, not the rate at any one size.
+- **The mechanism is the one diagnosed in the first entry.** Whole-day shifts keep time of day, not
+  day of week; the registered calendar's weekday mix sits near the edge of its shifts for these shapes.
+  Nothing else in the replicate differs from `weekly_1`'s.
+- **A profile that strong is glaring on the real archive.** At the modelled size Outcome 5's Q runs
+  1,500–2,700 against a band of 18.42, and at 0.3× still 43–107. At 0.1× it is indistinguishable from
+  none. So the open question is the inflation at sizes the Q cannot see.
+- **This is the lead's decision.** The registered control passed as registered, and the verdict
+  stands. What changes is what §6.6's construction can claim. Candidate remedies, none measured here:
+  a label-free day-of-week term in the de-seasonalisation, beside the harmonic; a week-shift null (782
+  shifts, which also keeps day of week; it is already Outcome 13's diagnostic); or keeping the
+  construction, measuring the inflation at 0.1× and 0.3× to set a tolerance, and pre-registering a
+  real-archive weekday check against it.
+
+### What this does not establish
+
+- **The rate at any other size.** Only the modelled size was run. Where the inflation falls below
+  (a)'s line, against the 0.1× at which Q stops seeing the profile, is unmeasured.
+- **The size match.** The two shapes match the weekend shape's SD across days. Their moved day
+  deviates 1.55× as far as the weekend's raised days do. Matched on the largest deviation instead, they
+  would be 0.65× as large.
+- **Other shapes.** One weekday moved alone, in two cases. The proxy table of the first entry ranks the
+  others; a two-day or weekend-plus-Friday profile was not run.
+- **Anything about the real archive's weekday structure**, which is unknown until Phase 1 reads it.
+- **The Q readings' spread.** Three replicates per cell; they bound the visibility, not a rate.
