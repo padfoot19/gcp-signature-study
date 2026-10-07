@@ -7285,3 +7285,34 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its Test D chunk built the perturbation set and the zone helper; its synthetic tests, re-run here, pass under the bands and the centred durations.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-07 (fourth entry) — §6.5 states D4's reasons for removing Test E, which a stopped cascade had left out
+
+**Status of analysis at time of amendment:** none on the real archive. No code changes.
+- **Found by:** the §6.5 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), reading §6.5 against the proposal it cites.
+- **Verification:** the proposal's §5.2 note on the experimenter-selection disparity, and decision D4 of the 2026-08-16 second entry, whose "Sections affected" names `pre_registration.md` §5.1, §7.4, §7.8 and §12.1 but not §6.5.
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §6.5.
+- **No cascade into `proposal_v2.tex`:** it already carries D4's reasons, in §2.2 and §5.2. This entry brings the pre-registration to them.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** §6.5 gave two reasons for removing Test E, and D4 had retracted both:
+- **"Most parsimoniously read as a first-mover selection-order effect."** D4 found the disparity is not established on the statistic that bears on it. May and Spottiswoode's Z of 3.29 tests both groups against the null; the test of equal per-event effect gives z = 1.66, two-sided p = 0.097. D4 records the selection-order reading as a hypothesis and does not assert it, since it presupposes the effect under test.
+- **"Any salience/order ranking would import a mechanism assumption inconsistent with this study's mechanism-agnosticism."** D4 called this "not a bar this project holds": Study 2 is a frozen salience-ranked design. The honest reason is that adding a ranking axis after the fact is a new researcher degree of freedom.
+
+The pre-registration wins where it and the proposal conflict, so the binding text was stating the reasons the project had withdrawn.
+
+**Decision:** §6.5 states D4's reasons. The removal, and "no experimenter-conditioned statistic is computed", are unchanged.
+
+**Chosen over:** leaving §6.5's reasons with a note pointing to D4.
+
+**In the same commit, adding nothing to the protocol:**
+- The `gcpsig.supervised` package docstring, which repeated the retracted reasons, now gives D4's.
+- A test now pins §6.5's negative commitment: Test E's module and export are gone, and the event record carries no field naming who selected an event (`s1-test-e-removed`). Neither fact had a test.
+- §6.5 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes, and no dated diagnostics entry bears on the rationale.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

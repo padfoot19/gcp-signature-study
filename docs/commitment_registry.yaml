@@ -322,6 +322,12 @@ coverage:
                  #   lag excesses 0-2 with covariance at tau_s = 3      s1-lag-structure-reading
                  # The headline report is the Phase-3 run (s1-test-a-reporting-grid, absent).
                  "6.2",
+                 # Reconciled 2026-10-07: Test E is removed and nothing computes an
+                 # experimenter-conditioned statistic, which a new test pins (s1-test-e-removed). One
+                 # finding, decided by the owner (amendments.md 2026-10-07, fourth entry): §6.5's
+                 # reasons were the two decision D4 had retracted, its cascade having stopped short
+                 # of §6.5. The critique's prose lives in the proposal's §5.2.
+                 "6.5",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -359,8 +365,9 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7, §6.1, §6.4 and §6.2 left 2026-10-07)":
-        ["6.5"]
+      # Emptied 2026-10-07: §6.7 left this group 2026-09-08 (the `network/` round), and §6.6, §6.8,
+      # §6.8.7, §6.1, §6.4, §6.2 and §6.5 on 2026-10-07. The label is kept in this comment rather
+      # than as an empty list.
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -432,10 +439,9 @@ coverage:
         # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
         # E1, decided (amendments.md 2026-10-07). "6.8.7" left it the same day: one E1, decided
         # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1, and "6.4"
-        # with two E1s decided (third entry), and "6.2" with none. See `section_scope.reconciled`
-        # for all six.
-        ["6.5",
-         "4.1", "4.2", "4.4",
+        # with two E1s decided (third entry), "6.2" with none, and "6.5" with one decided (fourth
+        # entry). See `section_scope.reconciled` for all seven.
+        ["4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
@@ -507,7 +513,8 @@ coverage:
       # 29 -> 28 the same day: §6.1 reconciled (no E1).
       # 28 -> 27 the same day: §6.4 reconciled (two E1s, decided).
       # 27 -> 26 the same day: §6.2 reconciled (no E1).
-      remaining: 26
+      # 26 -> 25 the same day: §6.5 reconciled (one finding, decided).
+      remaining: 25
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -1511,6 +1518,31 @@ commitments:
 
   # ---------------------------------------------------------------- Study 1 spot entries
 # ------------------- Study 1 inference machinery, from the 2026-07-29 pre-reg sweep
+
+  - id: s1-test-e-removed
+    study: 1
+    source: >
+      docs/pre_registration.md §6.5, removed by docs/amendments.md 2026-06-01 and its reasons
+      restated 2026-10-07 (fourth entry, carrying decision D4 of 2026-08-16)
+    statement: >
+      Test E is removed: no experimenter-conditioned statistic is computed. The experimenter
+      critique is addressed in prose (proposal §5.2) and implicitly by the supervised tests and the
+      §6.6 scan, which use no experimenter labels.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.registry.EventRecord
+    exercised_by:
+      - tests/supervised/test_no_experimenter_statistic.py
+    wired_into:
+      - src/gcpsig/acquisition/validate.py
+    note: >
+      FILED by the §6.5 reconciliation (2026-10-07). wired_into names the Phase-1 validation that
+      consumes the record: what it reads carries nothing to condition on. A negative commitment,
+      held two ways the new test pins: no code computes such a statistic (test_e.py and its
+      exports were deleted on
+      2026-08-05, having survived the removal as importable dead code), and the event record has
+      no field naming who selected an event, so nothing could be conditioned on one. §6.5's stated
+      reasons were the ones D4 retracted; the cascade had not reached it.
 
   - id: s1-test-d-window-robustness
     study: 1

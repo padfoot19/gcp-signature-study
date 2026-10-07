@@ -480,7 +480,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #:
 #: **Lowered 27 → 26 the same day** by reconciling §6.2, Test B: no E1; its module's docstrings had
 #: described the whole-window echo as Test B's pipeline, and §10's Test-B fallback is now registered.
-E1_SURFACE_CEILING: Final[int] = 26
+#:
+#: **Lowered 26 → 25 the same day** by reconciling §6.5, Test E's removal: its stated reasons were the
+#: two decision D4 had retracted (``docs/amendments.md`` 2026-10-07, fourth entry). With it, the
+#: last of the §6 test specifications is reconciled.
+E1_SURFACE_CEILING: Final[int] = 25
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

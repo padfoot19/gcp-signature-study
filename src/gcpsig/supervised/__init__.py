@@ -11,13 +11,14 @@ Implements the four pre-registered Phase 3 tests
   under nested cross-validation.
 - :func:`run_test_d` (Test D) — window-robustness perturbation
   analysis: re-runs Test A under 12 boundary perturbations and
-  reports decision-zone consistency.
+  reports p-value-band consistency.
 
 **Test E was removed from the protocol** by the 2026-06-01
-amendment (§6.5): the May–Spottiswoode experimenter disparity is
-more parsimoniously read as a selection-*order* effect, and any
-salience ranking would import a mechanism assumption inconsistent
-with this study's mechanism-agnosticism. §6.5 states the positive
+amendment (§6.5): the May–Spottiswoode experimenter disparity is not
+established on the statistic that bears on it, and a salience- or
+order-ranked test would be a new researcher degree of freedom (the
+reasons as amended 2026-10-07, fourth entry, carrying decision D4;
+the earlier "mechanism assumption" reason is retracted). §6.5 states the positive
 fact that "no experimenter-conditioned statistic is computed", so
 ``test_e.py`` and its exports were deleted on 2026-08-05 to make
 that true of the code as well as the document. It had survived the
