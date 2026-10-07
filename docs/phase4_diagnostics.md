@@ -3708,3 +3708,75 @@ Outcome 5's Q on the same fields (three replicates per cell; band 18.42):
   others; a two-day or weekend-plus-Friday profile was not run.
 - **Anything about the real archive's weekday structure**, which is unknown until Phase 1 reads it.
 - **The Q readings' spread.** Three replicates per cell; they bound the visibility, not a rate.
+
+## 2026-10-07 (third entry) — the `full` and `central` rules combined, read from job 1010189's stored replicates: one decision buys ~60 points against a concentrated effect for ~4 against a spread one
+
+**Why this was opened.** The project lead asked whether Phase 4 should run under both window rules,
+`full` (adopted) and `central` (weak against spread effects, strong against concentrated ones). The
+answer turns on what one combined decision costs and whether two separate decisions inflate Type-I.
+Job 1010189 (2026-09-23) computed both rules on the same archives and stored every replicate's p, so
+this is a read-out of existing artifacts; nothing was run.
+
+### Provenance
+
+- `results/phase4_fullrule_rescue_2026-09-21/task_*.npz`, axis layout from
+  `scripts/study1_phase4_fullrule_rescue.py` (`p[rep, cell, variant, geometry, choice, null]`).
+  Read at `dsh` · `excl` · day null, the adopted configuration, for `full` and `central`.
+- Combined decision read conservatively as Bonferroni: reject when either rule's p ≤ 0.005. The exact
+  single-step min-p over the shift group needs every shift's statistic, which the task files do not
+  keep; it is at least as powerful.
+- The central rule's weekday exposure was ranked with
+  `scripts/study1_phase4_weekly_alignment.py --central` (one window per event, centred nearest the
+  midpoint of its first registered window, as `phase4_enrichment_control.central_position`).
+
+### What it read
+
+Power, 200 replicates per cell (±0.03), α = 0.01:
+
+| cell | `full` | `central` | combined (either ≤ 0.005) | either ≤ 0.01, uncorrected |
+|---|---|---|---|---|
+| no effect | 0.010 | 0.005 | 0.000 | 0.015 |
+| netvar spread 1× / ½× | 0.895 / 0.325 | 0.075 / 0.030 | **0.855 / 0.225** | 0.895 / 0.340 |
+| netvar concentrated 1× / ½× | 0.085 / 0.035 | 0.740 / 0.200 | **0.690 / 0.150** | 0.765 / 0.220 |
+| volatility spread 1× / ½× | 0.775 / 0.235 | 0.065 / 0.025 | **0.690 / 0.160** | 0.780 / 0.255 |
+| volatility concentrated 1× / ½× | 0.060 / 0.025 | 0.635 / 0.140 | **0.545 / 0.105** | 0.655 / 0.165 |
+| push, every cell | 0.010 | 0.005–0.010 | 0.000 | 0.015–0.020 |
+
+Type-I at α = 0.01 under 1010189's non-stationary models:
+
+| model (replicates) | `full` | `central` | combined (≤ 0.005) | either ≤ 0.01 | Spearman(p_full, p_central) |
+|---|---|---|---|---|---|
+| New Year 0.1× (400) | 0.0075 | 0.0075 | 0.0075 | 0.0125 | 0.14 |
+| New Year 0.3× (400) | 0.0050 | 0.0075 | 0.0075 | 0.0125 | 0.33 |
+| New Year 1.0× (200) | 0.000 | 0.000 | 0.000 | 0.000 | 0.24 |
+| era 1× (200) | 0.035 | 0.010 | 0.015 | 0.040 | 0.34 |
+| seasonal 0.3× (200) | 0.000 | 0.020 | 0.010 | 0.020 | 0.29 |
+| mix 1× (200) | 0.005 | 0.005 | 0.010 | 0.010 | 0.19 |
+
+(The era row's 0.035 is the cell resolved NOMINAL on 1,200 fresh archives, 2026-09-25.)
+
+The proxy's limit p for the central rule (full rule's in brackets; smaller is more exposed): Friday +
+Saturday raised 0.027 (0.032), Friday raised 0.051 (0.076), Tuesday lowered 0.075 (0.012), Saturday
+raised 0.159 (0.085), the modelled weekend shape 0.31 (0.27).
+
+### What it means
+
+- **One combined decision is the right form, two separate ones are not.** The rules are weakly
+  correlated under the null (Spearman 0.14–0.34), so their false positives largely add. "Either at
+  0.01" ran 0.010–0.040 where each rule alone ran 0.000–0.035.
+- **The trade is lopsided.** Against a concentrated correlation effect at 1×, power goes from 0.085
+  (`full`) to 0.690. Against a spread one it falls from 0.895 to 0.855. Volatility loses more (0.775 →
+  0.690 spread). At ½× each cell keeps two-thirds to three-quarters of its better rule's power.
+- **The weekday exposure differs by rule.** Friday + Saturday raised is the most exposing shape for
+  `central` and the second for `full`. At the weekend shape's size it is that shape moved one day
+  earlier (+1.0 Friday and Saturday, −0.4 otherwise).
+
+### What this does not establish
+
+- **The combined test's own calibration or power on the production construction.** These archives score
+  the holdout windows and have no production gaps; the central window is the first registered window's;
+  the combination is Bonferroni, not the exact min-p. The measurement plan in
+  `docs/preregistration_design_notes.md` (2026-10-07) is what settles them.
+- **Concentrated effects away from the event's centre.** The concentrated profile was planted in the
+  central window, which flatters `central`.
+- **Anything about the real archive.**

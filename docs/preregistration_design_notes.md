@@ -1096,3 +1096,135 @@ Whether any physical route delivers that is a question for §6.9's review. The p
 3. The mechanism is judged unrealisable and the coordinate is demoted.
 
 **Nothing changes now.** §6.9.9's rule stands as registered. This note exists so the next review of §6.9 starts from the measurement rather than from the "slow" wording.
+
+## 2026-10-07 — Phase 4's combined design (`full` + `central`) and its weekday remedy: the measurement plan
+
+**Status: DRAFT, awaiting the owner's approval. Nothing runs until it is approved; nothing in the
+protocol moves.** Once approved, this entry is committed with the code that implements it, before any
+production replicate, as the 2026-09-21 and 2026-09-23 plans were.
+
+**What prompted it.** Two findings of 2026-10-07 (`docs/phase4_diagnostics.md`):
+- *Second entry:* §6.6's whole-day-shift null is protected against the modelled weekend shape only. A
+  low Tuesday or a high Friday, at the size (a-ii) already models, inflates the headline to 0.061 and
+  0.041 at 0.01.
+- *Third entry:* adding the `central` rule to `full` as **one** decision buys about 60 points of power
+  against a concentrated effect for about 4 against a spread one. Two separate decisions would inflate
+  Type-I.
+
+The owner asked for this plan before choosing a weekday remedy, so that one measurement, one amendment
+and one re-run of §6.8.5 cover both changes.
+
+### What it answers
+
+1. **The combined design.** Is a single decision over `full` and `central` calibrated on every Type-I
+   model, weekday structure included? What power does it have at GCP scale, on the production
+   construction?
+2. **The weekday remedy.** Which of the candidates below makes each rule calibrated under weekday
+   structure, and at what power cost?
+3. **The no-remedy route.** Up to what weekday size does the current construction stay calibrated? Does
+   Outcome 5's Q see every size at which it does not?
+
+### Decisions the owner makes before the run
+
+- **D1. The combined statistic.** *Proposed:* the exact single-step min-p over the shift group (Westfall
+  & Young 1993). At every shift k (the registered calendar is k = 0), each rule's p is its statistic's
+  rank among all shifts, as `_shift_p_value` computes it. m(k) is the smaller of the two, and the
+  combined p is (1 + #{k ≠ 0 : m(k) ≤ m(0)}) / (1 + #shifts). It is exact under the same shift
+  invariance the current test rests on, and it is never less powerful than Bonferroni (either p ≤
+  0.005), which is reported beside it. Decision at p < 0.01, as now.
+- **D2. The central window of a multi-window event.** 12 of the 410 headline events have several
+  registered windows (2 to 11). §5.3 centres a window on "the registered event window's midpoint", in
+  the singular, and fixes nothing for several. The control's `central_position` and the September
+  scripts use the first registered window. Two options:
+  - (a) **the first registered window's** central 900 s, as the code does now;
+  - (b) **each registered window's** central 900 s, the event's statistic being their sum over its
+    null SD (the `full` rule's own standardisation, applied to the central windows only).
+
+  *Proposed: (b).* Each registered window is a period GCP specified, and the `full` rule already reads
+  every one of them; (a) discards the rest. Either choice must also be made for Phase 3's Test A, which
+  reads the same §5.3 window, so it is decided once for both.
+- **D2′. An unscored central window** (the 10% holdout, or an outage) drops the event at that position,
+  as the `full` rule drops an event with no scored window (§6.6). There is no search for a substitute
+  window.
+
+### The configurations
+
+Every replicate is read under **12 configurations**: rule {`full`, `central`, combined} ×
+de-seasonalisation {**H**: annual + semiannual harmonic, as now; **HW**: the same fit plus six
+day-of-week indicators} × null {**D**: all 5,478 whole-day shifts, as now; **W**: whole-week shifts}.
+`full` · H · D is the adopted test.
+
+- **HW** removes any weekday-mean profile, label-free, in the same OLS on day means. It reads the
+  calendar, never the registry.
+- **W** shifts the calendar by whole weeks, which keeps each event's day of week as well as its time of
+  day. It is Outcome 13's pre-committed diagnostic, made exact here. The 5,479-day circle is padded with
+  two unscored days to 783 whole weeks, so every shift keeps the weekday, including for events that wrap.
+  That gives 782 shifts and a smallest attainable p of 1/783.
+
+### Measurements
+
+**M1. Exactness, before any production replicate** (local, then inside every task as a fatal guard):
+- `full` · H · D reproduces the production records bit for bit: the first 12 replicates of each of the
+  eight §6.8.5 (a) arms (`~/s1_phase4_control/records`), and of job 1017375's two weekday arms.
+- `central`, W, HW and the min-p each agree with a brute-force transcription (loops over shifts, events
+  and windows) on a small grid with gaps, and each is shown able to fail on a one-line change.
+- HW removes a planted pure weekday profile exactly (residual at rounding). Under W a pure weekday
+  profile gives the same statistic at every shift, on a grid with no gaps and away from the padding.
+
+**M2. Type-I at score level.** The production score-level replicate (null field, production gaps, the
+fitted structure response), **9,900 replicates per arm**, all 12 configurations on each replicate:
+- the eight registered (a) arms, each on its own streams;
+- weekday arms on `weekly_1`'s streams, each shape at the weekend shape's size (zero mean, SD √0.4 in
+  A_W units). Shapes, chosen by the first-order proxy for either rule: Tuesday low, Friday high, Friday
+  + Saturday high, all at 1×; Tuesday low and Friday + Saturday high at 0.1×, 0.2× and 0.3×.
+
+That is 17 arms. Outcome 5's Q is recorded on every replicate, at no extra cost.
+
+**M3. Power at GCP scale.** Job 1010189's synthetic kNN archives (its frozen generators, imported
+unchanged), now scored as production scores them: the 10% holdout is the corpus and is never scored.
+The 12 effect cells (netvar, volatility and push; spread and concentrated; 1× and ½×), **400
+replicates**, all 12 configurations on each. *Control:* with the production gaps switched off,
+replicates 0–24 reproduce 1010189's `dsh` · `excl` p-values for `full` and `central` exactly.
+
+### Readings, fixed now
+
+- **Calibrated:** fewer than 133 rejections at 0.01 in each of the 17 M2 arms, (a)'s own rule. A
+  perfectly calibrated configuration fails one of 17 arms with probability about 0.006 (0.00036 per
+  arm on the day-shift lattice, `docs/phase4_diagnostics.md` 2026-10-02; less on the week-shift one).
+- **R1, the combined design.** If at least one combined configuration is calibrated on every arm, the
+  recommendation is the calibrated combined configuration with the highest mean M3 power over the
+  eight non-push cells. A paired difference under 0.02 is settled toward fewer changes: H before HW,
+  D before W.
+- **R2.** If no combined configuration is calibrated on every arm, the failing arms are reported per
+  configuration, and the options go back to the owner (`full` alone with a weekday remedy; the
+  tolerance route below).
+- **R3, the tolerance route** (H · D, no weekday remedy). Its tolerance is the largest ladder size at
+  which it stays under 133 on every weekday arm. The route is viable only if Outcome 5's Q exceeds 18.42
+  in at least 99% of replicates at every ladder size above that tolerance, so that any weekday
+  structure large enough to inflate the test would announce itself on the real archive.
+- **Push** stays invisible to every configuration by construction; its cells are reported, not read.
+- **Nothing is adopted by the measurement.** Adoption is the owner's decision, followed by an amendment
+  (§6.6; §6.8 item 5; §5.3 if D2 changes Phase 3; Outcome 13's diagnostic, if W is chosen or defined;
+  Appendix A), the production build and a full §6.8.5 re-run.
+
+### Cost
+
+- **M1:** local, minutes.
+- **M2:** about 13 s per replicate for two fields and twelve statistics (production's aggregate takes
+  4.0 s per evaluation; `all_1`'s field 8.5 s). So 17 × 9,900 replicates is roughly 600–800 core-hours,
+  to be sized on the cluster before submission.
+- **M3:** job 1010189's power tasks cost about 430 core-hours per 200 replicates, so 400 replicates are
+  about 900–1,000.
+- **Total before adoption:** about 2,000 core-hours.
+- **After adoption:** the §6.8.5 re-run is about 13,000 core-hours, nearly all of it the kNN cross-check
+  (the first run kept only p-values). This time each kNN archive's normal-score field is kept: float32,
+  about 6.3 MB an archive, 44 GB for 7,000, on `/hpctmp`. A later change to the statistic then costs
+  minutes, not 11,000 core-hours.
+
+### What this plan does not settle
+
+- **The real archive's weekday structure**, unknown until Phase 1.
+- **A concentrated effect away from the event's centre.** Neither rule sees it.
+- **Weekday shapes outside the list.** HW and W are immune to every weekday-mean profile by
+  construction, to first order. Only the no-remedy route depends on the shapes chosen, which is why R3
+  reads the worst ones.

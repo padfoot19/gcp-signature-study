@@ -19,7 +19,11 @@ with ``n_e`` grid windows: the expectation of ``T`` (``aggregate_enrichment``: `
 a positive constant. Its p over the ``n_days - 1`` circular whole-day shifts, computed exactly as
 ``_shift_p_value`` computes the test's, is the limit the test's p tends to as the profile's
 amplitude grows against the noise. It is printed for the modelled weekend profile (raised and
-lowered) and for each weekday raised or lowered alone.
+lowered), for each weekday raised or lowered alone, and for Friday and Saturday raised or lowered
+together. With ``--central`` it also ranks the *central* rule's mix: one window per event, the grid
+window centred nearest the midpoint of its first registered window
+(``phase4_enrichment_control.central_position``), weight 1 (added 2026-10-07, for the combined
+design's measurement plan, ``docs/preregistration_design_notes.md`` 2026-10-07).
 
 It is a proxy, not the test: it ignores the scored-window mask, the harmonic de-seasonalisation,
 the per-event SD's lag terms and the kNN score's non-linear response. With ``--records`` it also
@@ -29,7 +33,7 @@ controls already read.
 
 Usage::
 
-    python scripts/study1_phase4_weekly_alignment.py --calendar C [--records DIR]
+    python scripts/study1_phase4_weekly_alignment.py --calendar C [--records DIR] [--central]
 """
 
 from __future__ import annotations
@@ -86,6 +90,24 @@ def event_window_days(
     return days, weekday, np.bincount(first_starts, minlength=7)
 
 
+def central_window_days(calendar: Path) -> list[npt.NDArray[np.int64]]:
+    """Return each headline event's central-rule window day, as a one-element array per event."""
+    grid = production_plan().grid
+    start = pd.Timestamp(grid.start)
+    grouped = defaultdict(list)
+    for ew in aggregate_event_arms(load_main_set_calendar(calendar)).headline:
+        grouped[ew.event_id].append(ew)
+    out = []
+    for eid in sorted(grouped):
+        first = grouped[eid][0]
+        mid = (
+            int((first.start - start).total_seconds()) + int((first.end - start).total_seconds())
+        ) // 2
+        w = min(grid.n_windows - 1, max(0, round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS)))
+        out.append(np.array([w // WINDOWS_PER_DAY], dtype=np.int64))
+    return out
+
+
 def limit_p(
     days: list[npt.NDArray[np.int64]],
     weekday: npt.NDArray[np.int64],
@@ -101,21 +123,31 @@ def limit_p(
     return float((1 + np.count_nonzero(stat[1:] >= stat[0])) / n_days)
 
 
+def _profiles() -> list[tuple[str, npt.NDArray[np.float64]]]:
+    weekend = np.where(np.arange(7) >= 5, WEEKEND_VALUE, WEEKDAY_VALUE).astype(np.float64)
+    out = [("weekend (the model's)", weekend)]
+    out += [(f"{d} alone", (np.arange(7) == j).astype(np.float64)) for j, d in enumerate(_DAYS)]
+    out.append(("Fri+Sat together", np.isin(np.arange(7), (4, 5)).astype(np.float64)))
+    return out
+
+
 def main() -> int:
     """Print the limit p for each profile, and the records' p-value CDFs if given."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--calendar", required=True)
     ap.add_argument("--records", default=None)
+    ap.add_argument("--central", action="store_true", help="also rank the central rule's mix")
     args = ap.parse_args()
     days, weekday, starts = event_window_days(Path(args.calendar))
     print(f"headline events: {len(days)}; start weekday Mon..Sun: {starts.tolist()}")
-    weekend = np.where(np.arange(7) >= 5, WEEKEND_VALUE, WEEKDAY_VALUE)
-    print(f"weekend profile (the model's), raised: {limit_p(days, weekday, weekend):.4f}")
-    print(f"weekend profile (the model's), lowered: {limit_p(days, weekday, -weekend):.4f}")
-    for j, name in enumerate(_DAYS):
-        ind = (np.arange(7) == j).astype(np.float64)
-        up, down = limit_p(days, weekday, ind), limit_p(days, weekday, -ind)
-        print(f"{name} alone: raised {up:.4f}, lowered {down:.4f}")
+    rules = [("full", days)]
+    if args.central:
+        rules.append(("central", central_window_days(Path(args.calendar))))
+    for rule, rule_days in rules:
+        print(f"-- {rule} rule --")
+        for name, prof in _profiles():
+            up, down = limit_p(rule_days, weekday, prof), limit_p(rule_days, weekday, -prof)
+            print(f"{name}: raised {up:.4f}, lowered {down:.4f}")
     if args.records:
         print("arm".ljust(22) + "".join(f"{q:>8}" for q in _CDF_AT) + "    mean")
         for path in sorted(Path(args.records).glob("type_i_*.json")):
