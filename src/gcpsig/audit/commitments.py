@@ -513,7 +513,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: decided by the owner — §13's format was not the log's, and the status field and the Lock-in
 #: clause's post-lock field were ungated; both are now CI-gated (``docs/amendments.md``
 #: 2026-10-08, third entry). With them, every process section is reconciled.
-E1_SURFACE_CEILING: Final[int] = 16
+#:
+#: **Lowered 16 → 15 the same day** by reconciling §8: one E1, decided by the owner — the
+#: active-egg strata overlapped at 15 and 40 and left fewer than 4 eggs in none
+#: (``docs/amendments.md`` 2026-10-08, fourth entry).
+E1_SURFACE_CEILING: Final[int] = 15
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

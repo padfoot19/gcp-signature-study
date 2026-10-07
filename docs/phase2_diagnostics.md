@@ -751,7 +751,8 @@ without changing what the primary analysis computes, and F15 is a test correctio
 ### F9 — the §8 out-of-bound arm had no implementation path
 
 `pre_registration.md` §5 (as amended 2026-08-21) **retains** out-of-bound trials
-(`|sum − 100| ≥ 45`) in the primary analysis, and `proposal_v2.tex` §8 lists "out-of-bound
+(`|sum − 100| ≥ 45`) in the primary analysis, and `proposal_v2.tex` §9 *(cited as §8, the
+decision tree, until corrected 2026-10-08)* lists "out-of-bound
 trials — the primary analysis with them retained (default) and excluded" among five
 sensitivity analyses that accompany the primary results "whatever they show". `clean.py`
 stores the flag; `validate.py` exposes `exclude_out_of_bound` for the Phase-1 Stouffer-Z

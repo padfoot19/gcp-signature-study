@@ -7523,3 +7523,41 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 **Measurements affected:** none. No construction changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (fourth entry) — §8's active-egg-count strata are half-open, and events under 4 eggs are counted
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the §8 reconciliation, reading the strata's edges.
+- **Verification:** nothing in `src/` builds the stratification, and no registry entry recorded it.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §8 (the active-egg-count item).
+- **Cascade into `proposal_v2.tex` §9** (the fixed robustness set's network-size item) **and §4** (the roster paragraph, which restates the strata), rebuilt in the same commit. The §4 restatement was found by searching the rebuilt PDF for the old edges.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- **Overlapping edges.** §8 read "4-15 eggs, 15-40 eggs, 40+ eggs", so a window with exactly 15 or 40 active eggs fell in two strata.
+- **A gap below.** A window with fewer than 4 active eggs fell in none. The protocol sets no minimum egg count for the primary analysis, and the network began at 4 nodes in 1998, so early or degraded windows can have fewer.
+- **Unregistered.** Nothing built the stratification, and no registry entry recorded it.
+
+**Decision:**
+- The strata are [4, 15), [15, 40) and 40 or more, cut on the event window's active-egg count.
+- Each event is read against its own matched baselines, as `pre_registration.md` §6.9.5 reads its strata.
+- Events with fewer than 4 active eggs enter no stratum, and their count is reported.
+
+**Chosen over:**
+- a fourth stratum for 1–3 active eggs;
+- upper-inclusive edges (4–15, 16–40, 41 or more).
+
+**In the same commit, adding nothing further to the protocol:**
+- The stratification is registered as `s1-active-egg-count-sensitivity` (absent, since the Phase-3 run is post-lock).
+- **A citation corrected in three places.** `s1-out-of-bound-sensitivity` cited the fixed robustness set as `proposal_v2.tex` §8, which is the decision tree. The set has been §9 since it was written on 2026-08-16.
+  - The same citation is corrected in `Window.without_out_of_bound`'s docstring and in `docs/phase2_diagnostics.md` 2026-08-25 (second entry).
+  - The registry test that uses the entry as its oracle now reads §9.
+- §8 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase2_diagnostics.md` 2026-08-25 (second entry) — **unaffected**. Its finding F9 stands; only its section citation is corrected.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

@@ -1041,7 +1041,7 @@ def test_the_source_scan_applies_the_attribution_rule(tmp_path: Path) -> None:
         statement="s",
         note="",
         source=(
-            "docs/proposal_v2.tex §8 (fixed robustness set, item 4) and "
+            "docs/proposal_v2.tex §9 (fixed robustness set, item 4) and "
             "docs/pre_registration.md §7.2 AS AMENDED by docs/amendments.md 2026-08-21"
         ),
         symbols=(),
@@ -1063,16 +1063,18 @@ def test_a_live_entry_naming_two_documents_files_against_only_one() -> None:
     over-collected together. Found by the vacuity lens.
 
     The oracle is now the registry: `s1-out-of-bound-sensitivity`'s source names
-    `proposal_v2.tex §8` and `pre_registration.md §5`, so §8 must NOT be filed against the
-    pre-registration. (This said §7.2 until 2026-09-08 — copied from the synthetic fixture in
-    the sibling test above, so the stated oracle disagreed with the assertion beneath it.)
+    `proposal_v2.tex §9` and `pre_registration.md §8` and §5, so §9 must NOT be filed against
+    the pre-registration, which has a §9 of its own. (This said §7.2 until 2026-09-08 — copied
+    from the synthetic fixture in the sibling test above, so the stated oracle disagreed with the
+    assertion beneath it. It read proposal §8 until 2026-10-08, when the §8 reconciliation found
+    the entry citing the proposal's decision tree for its robustness set.)
     """
     from gcpsig.audit.commitments import _sections_in_source
 
     entry = next(e for e in load_registry() if e.id == "s1-out-of-bound-sensitivity")
-    assert "proposal_v2.tex" in entry.source and "§8" in entry.source  # the premise
-    assert _sections_in_source(entry) == {"5"}, (
-        f"§8 belongs to proposal_v2.tex; filed sections were {sorted(_sections_in_source(entry))}"
+    assert "proposal_v2.tex §9" in entry.source  # the premise
+    assert _sections_in_source(entry) == {"5", "8"}, (
+        f"§9 belongs to proposal_v2.tex; filed sections were {sorted(_sections_in_source(entry))}"
     )
 
 

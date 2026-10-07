@@ -336,7 +336,7 @@ class Window:
 
         ``docs/pre_registration.md`` §5 (as amended 2026-08-21) retains out-of-bound trials
         in the primary analysis and names their exclusion as a **fixed** robustness report:
-        ``proposal_v2.tex`` §8 lists "out-of-bound trials — the primary analysis with them
+        ``proposal_v2.tex`` §9 lists "out-of-bound trials — the primary analysis with them
         retained (default) and excluded" among the five sensitivity analyses that "accompany
         the primary results whatever they show".
 

@@ -426,6 +426,17 @@ coverage:
                  #   post-lock: Appendix A, §7 and §4's splits fixed       s1-post-lock-freeze (absent)
                  #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver (absent)
                  "13", "Lock-in clause",
+                 # §8, reconciled 2026-10-08 arm by arm. One E1, decided by the owner
+                 # (amendments.md 2026-10-08, fourth entry): the active-egg strata overlapped at 15
+                 # and 40 and left fewer than 4 eggs in none. Its five arms:
+                 #   depth, L in {4, 5, 6} with comparison               s1-test-a-reporting-grid (absent)
+                 #   window, Test D's full curve                          s1-test-d-window-robustness
+                 #   kernel, linear headline and RBF                      s1-test-a-rbf-robustness-arm
+                 #   out-of-bound trials retained and excluded            s1-out-of-bound-sensitivity
+                 #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity (absent)
+                 # "Reported as standard alongside primary results": every arm reaches the report
+                 # through the Phase-3 run, which is post-lock; none is wired yet.
+                 "8",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -472,8 +483,8 @@ coverage:
         ["5.2", "5.3"]
       # "inference criteria not covered by the 2026-07-29 decision-rule pass" emptied 2026-10-07:
       # §7.6 left it 2026-10-06, and §7.1, §7.5 and §7.8 on 2026-10-07.
-      "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
-        ["8"]
+      # "supplementary and robustness reporting — the §8 fixed set" emptied 2026-10-08, when §8
+      # was reconciled with all five arms registered.
       "calibration rules beyond §9.1/§9.2":
         ["9.3", "9.4"]
       # "process sections — contingencies, reproducibility, amendment procedure" emptied
@@ -545,7 +556,7 @@ coverage:
          # "7.5" left it the same day, no E1, and "7.8" with one E1 decided (sixth entry).
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
          # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
-         "8",
+         # "8" left this list 2026-10-08: one E1, decided (amendments.md 2026-10-08, fourth entry).
          "9.3", "9.4",
          # ---- added 2026-09-01 after the no_rules audit; see the note below ----
          "1.3",          # scopes what IS and is NOT pre-registered, and binds Phase 1/2 to §11
@@ -619,7 +630,8 @@ coverage:
       # 21 -> 20 the same day: §11 reconciled (two E1s, decided).
       # 20 -> 18 the same day: §12 and §12.1 reconciled together (one E1, decided).
       # 18 -> 16 the same day: §13 and the Lock-in clause reconciled together (one E1, decided).
-      remaining: 16
+      # 16 -> 15 the same day: §8 reconciled (one E1, decided).
+      remaining: 15
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -2677,9 +2689,9 @@ commitments:
   - id: s1-out-of-bound-sensitivity
     study: 1
     source: >
-      docs/proposal_v2.tex §8 (fixed robustness set, item 4) and docs/pre_registration.md §5
-      AS AMENDED by docs/amendments.md 2026-08-21 ("§5 out-of-bound trials: the
-      pre-registration was wrong, the code was right")
+      docs/proposal_v2.tex §9 (fixed robustness set, item 4) and docs/pre_registration.md §8
+      (item 4) and §5 AS AMENDED by docs/amendments.md 2026-08-21 ("§5 out-of-bound trials:
+      the pre-registration was wrong, the code was right")
     statement: >
       out-of-bound trials (|sum - 100| >= 45) are RETAINED in the primary analysis and the
       same analysis is additionally reported with them EXCLUDED — one of five sensitivity
@@ -2702,9 +2714,12 @@ commitments:
       gone). Retention remains the pre-registered DEFAULT — the excluded arm is the
       sensitivity, not the primary, and it is the arm that matches GCP's own handling
       ("removed and replaced by nulls"), which this project deliberately departs from.
-      Backlog: the other four arms of the §8 fixed set — depth L in {4,5,6}, Test D's window
-      perturbation curve, linear/RBF kernel, and active-egg-count stratification — are
-      likewise unregistered. They are not covered by this entry.
+      The other four arms of the §8 fixed set are registered separately: depth and kernel in
+      s1-test-a-reporting-grid and s1-test-a-rbf-robustness-arm, the window curve in
+      s1-test-d-window-robustness, the active-egg strata in s1-active-egg-count-sensitivity.
+      (This read "likewise unregistered" until the §8 reconciliation, 2026-10-08, which also
+      corrected this entry's citation of the fixed set from proposal_v2.tex §8, the decision
+      tree, to §9, where the set has been since it was written on 2026-08-16.)
 
   - id: s1-baseline-matching
     study: 1
@@ -6805,6 +6820,32 @@ commitments:
       nothing yet checks that a post-lock edit to Appendix A, §7 or §4 is matched by an amendment
       dated before the analysis it changes. configs/registered.yaml, which will carry the frozen
       values, is absent pre-lock.
+
+  - id: s1-active-egg-count-sensitivity
+    study: 1
+    source: >
+      docs/pre_registration.md §8 (active-egg count sensitivity), as amended by docs/amendments.md
+      2026-10-08 (fourth entry); docs/proposal_v2.tex §9 (the fixed robustness set, network size)
+    statement: >
+      The primary analysis is additionally reported stratified by the event window's active-egg
+      count into [4, 15), [15, 40) and 40 or more, each event against its own matched baselines;
+      events with fewer than 4 active eggs enter no stratum, and their count is reported.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §8 reconciliation (2026-10-08), which found the strata as written overlapping at
+      15 and 40 and leaving fewer than 4 eggs in none; one E1, decided by the owner. Unbuilt, like
+      the rest of the Phase-3 reporting (s1-test-a-reporting-grid): the run is post-lock. The count
+      is §4.5 criterion 3's, the one baselines are matched on within ±2 (s1-baseline-matching,
+      absent), and on a built window it is the column axis Window.coverage is computed over,
+      Window.egg_ids. Because a baseline's count may differ from its event's, strata are cut on the
+      event's count and its baselines travel with it. The primary analysis sets no minimum egg
+      count; this rule excludes events under 4 from the strata only. The proposal states the
+      strata twice, in §9's robustness set and §4's roster paragraph, and both were amended.
+      docs/phase4_diagnostics.md 2026-05-15 queues an exploratory Phase-4 refit on the buckets as
+      written before this amendment; it is unscheduled and outside this entry.
 
   - id: s1-calibration-failure-record
     study: 1

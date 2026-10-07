@@ -882,7 +882,7 @@ The following are reported as standard alongside primary results:
 - **Window robustness:** Test D, full curve.
 - **Kernel robustness:** Test A under linear and RBF kernels, with the linear-kernel result as headline.
 - **Out-of-bound trial sensitivity:** primary analysis with out-of-bound trials retained (default) and excluded.
-- **Active-egg count sensitivity:** stratified analysis by number of active eggs (4-15 eggs, 15-40 eggs, 40+ eggs).
+- **Active-egg count sensitivity:** stratified by the event window's number of active eggs into **[4, 15), [15, 40) and 40 or more**, each event against its own matched baselines as §6.9.5 reads its strata; events with fewer than 4 active eggs enter no stratum, and their count is reported. *(Amendment 2026-10-08, fourth entry: this read "4-15 eggs, 15-40 eggs, 40+ eggs", whose edges put a window of exactly 15 or 40 eggs in two strata and one of fewer than 4 in none; the owner's decision on the §8 reconciliation.)*
 
 ---
 
