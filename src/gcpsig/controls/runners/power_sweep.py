@@ -203,8 +203,10 @@ DEFAULT_TARGET_POWER: Final[float] = 0.80
 #: :func:`_generate_paths`), and at T = 900, L = 5, 20/20 and N = 5 its power at ρ = 0.5 is near
 #: α at every c. Measured 2026-09-24: 0.03–0.10 over the c grid (n = 40–60, two seeds), and
 #: 0.025 and 0.175 at c = 0.5 and 1.0 on a third (claims lens C1). So a run at the defaults
-#: reports its §6.8.3 gate failed. Which verdict lock-in should read is review finding K2's
-#: question, carried to the aggregator's chunk.
+#: reports its own criterion failed. It gates nothing: the lock-in gate has not read this runner's
+#: verdict since 2026-09-25 (K2), and §6.8.7 registers no separate pipeline-functionality gate,
+#: since §6.8.3's own gate fails a pipeline that does not detect (amendment 2026-10-07, second
+#: entry; §6.8.7 had called this constant that gate).
 DEFAULT_TARGET_MAGNITUDE: Final[float] = 0.5
 
 #: GCP-scale anchor at which power is *recorded* (never gated) by this
@@ -348,8 +350,9 @@ class PowerSweepResult:
         ``True`` iff §6.8.3 passes at the selected c (Phase 3, the
         network-aggregate Test A): monotonic power curve in magnitude
         (within ``monotonic_tolerance``) and power at
-        ``target_magnitude`` ≥ ``target_power``. Gates the Phase-3
-        positive-detection outcomes {1, 4, 6}.
+        ``target_magnitude`` ≥ ``target_power``. It gated the Phase-3
+        positive-detection outcomes until 2026-09-25 and gates nothing now: the
+        lock-in gate reads §6.8.3 from the event-set verdict (module docstring).
     synthetic_injection_failure_reason
         Human-readable reason; ``None`` on success.
     phase5_simulation_grid
@@ -361,8 +364,9 @@ class PowerSweepResult:
     phase5_injection_passed
         ``True`` iff the Phase-5 M_b power curve is monotonic in
         magnitude (within ``monotonic_tolerance``) and power at
-        ``target_magnitude`` ≥ ``target_power``. Gates the Phase-5
-        positive-detection outcomes {1, 6} — **not** outcome 8, whose
+        ``target_magnitude`` ≥ ``target_power``. Like
+        :attr:`synthetic_injection_passed` it gates nothing since 2026-09-25; it
+        spoke for the Phase-5 positive-detection outcomes {1, 6} — **not** outcome 8, whose
         structured-correlation-invisible-to-the-aggregate content is
         validated by the §6.8(v) Outcome-8 control
         (:func:`run_outcome8_control`; the aggregator records that gap as closed). This said
@@ -662,7 +666,8 @@ def run_power_sweep(
     # ----- Phase-5 arm: generator (ii) through the M_b primary --------------
     # The cross-egg positive-detection control. φ-scaling does not apply to
     # Phase 5 (amendment item 4 / §6.7), so there is no c dimension: one power
-    # curve over the injection magnitude. Gates outcomes {1, 6}; outcome 8's
+    # curve over the injection magnitude. It spoke for outcomes {1, 6} until the lock-in gate
+    # stopped reading this runner (2026-09-25), and gates nothing now; outcome 8's
     # structured/nonlinear-invisible-to-the-aggregate content is *not* exercised
     # by generator (ii) (uniform linear coupling the aggregate also catches), so
     # 8 gets no positive-detection gate *here*; its control is the dedicated

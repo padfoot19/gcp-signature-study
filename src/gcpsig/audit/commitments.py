@@ -466,7 +466,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 31 → 30 the same day** by reconciling §6.8, the Phase-6 controls: one E1, decided by
 #: the owner — (v)(a) stated a per-window result at the set scale it is read at, and nothing read
 #: its per-summary breakdown (``docs/amendments.md`` 2026-10-07).
-E1_SURFACE_CEILING: Final[int] = 30
+#:
+#: **Lowered 30 → 29 the same day** by reconciling §6.8.7, the GCP-scale anchor: one E1, decided by
+#: the owner — its code-constant paragraph named a pipeline-functionality gate that nothing reads
+#: and that could not pass (``docs/amendments.md`` 2026-10-07, second entry).
+E1_SURFACE_CEILING: Final[int] = 29
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

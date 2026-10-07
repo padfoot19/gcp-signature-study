@@ -7209,3 +7209,38 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase5_diagnostics.md` 2026-06-25 — **unaffected**. Its per-window result stands, now scoped to the per-window magnitudes it was measured at.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-07 (second entry) — §6.8.7's code-constant disposition names no gate: the legacy sweep gates nothing
+
+**Status of analysis at time of amendment:** none on the real archive. No code changes.
+- **Found by:** the §6.8.7 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), clause by clause against the code, finding W1.
+- **Verification:** I read the legacy sweep (`controls/runners/power_sweep.py`) and the lock-in gate. The gate has ignored the sweep's verdict, with a WARNING, since 2026-09-25 (`controls/runners/` chunk 2, K2), and reads §6.8.3, §9.1 and §9.2 from the event-set verdict.
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7 (the code-constant disposition paragraph).
+- **No cascade into `proposal_v2.tex`:** its sweep paragraph records the retired anchor's erratum and names no gate at the retired magnitudes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**W1 — §6.8.7 named a gate that nothing reads and that could not pass.** The paragraph read: `DEFAULT_TARGET_MAGNITUDE = 0.5` "is relabelled a **pipeline-functionality gate**", and prior diagnostics at the retired values "remain valid as pipeline-functionality measurements".
+- **It cannot show a pipeline works.** The legacy sweep runs Test A on the whole-window m = 1 echo, not the τ_s = 3 feature. At its defaults (T = 900, L = 5, 20 + 20 windows, N = 5), its power at ρ = 0.5 is 0.03–0.10 at every c. That is near α (`docs/controls_runners_review_2026-09-24.md`, chunk 1, C1, measured 2026-09-24 on two seeds and re-measured on a third).
+- **Nothing reads it.** Since K2 the lock-in gate does not read the sweep's verdict.
+- **How it survived.** C1 corrected the code's docstring and K2 the gate, and neither reached the binding sentence.
+
+**Decision:**
+- The paragraph says the 0.5 magnitude gates nothing, and that all three disposed constants belong to the legacy sweep, whose verdict the lock-in gate does not read.
+- No separate pipeline-functionality gate is registered: §6.8.3's own gate, power ≥ 0.80 at ρ_w on the event-set engine, fails a pipeline that does not detect.
+- The prior diagnostics at the retired values are measurements of the retired whole-window pipeline at their stated magnitudes.
+
+**Chosen over:**
+- registering a working gate on the τ_s = 3 feature (for example the event-set engine at a saturating magnitude), which would need a measurement and a new lock-in rule while §6.8.3 already covers the failure;
+- annotating the sentence and leaving it.
+
+**In the same commit, adding nothing to the protocol:**
+- The legacy sweep's result fields and one comment said its flags "gate" outcomes. They have gated nothing since 2026-09-25, and now say so (E5).
+- §6.8.7's ρ\* reading rule and §9.2(d)'s endpoint powers with Wilson CIs are registered (`s1-rho-star-reading`, `s1-bracket-endpoint-power-ci`; W2, W3). Each was built and tested, and neither had an entry.
+- §6.8.7 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes, and no dated diagnostics entry records the legacy sweep as a pipeline-functionality gate. The C1 measurement this rests on is in the review record, not a diagnostics file.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

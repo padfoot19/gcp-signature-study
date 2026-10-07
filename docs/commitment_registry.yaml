@@ -255,6 +255,30 @@ coverage:
                  # whole-day shift null does not keep day of week (s1-phase4-enrichment-control's
                  # note; docs/phase4_diagnostics.md 2026-10-07). It is a question for §6.6's null.
                  "6.8",
+                 # Reconciled 2026-10-07, clause by clause against controls/anchor.py, the
+                 # event-set engine and the lock-in gate. One E1, decided by the owner
+                 # (amendments.md 2026-10-07, second entry): the code-constant paragraph called the
+                 # legacy sweep's 0.5 magnitude "a pipeline-functionality gate", which nothing reads
+                 # and which could not pass (W1). Two E4: the rho* rule and the endpoint CIs had no
+                 # entry (W2, W3). Its separable commitments and where each landed:
+                 #   role: GCP scale for §6.8.3, §9.1, §9.2, §9.4 and   s1-gcp-scale-anchor-bracket and each
+                 #     the §6.3/§6.7/§7.2/§6.8.6 floors                 consumer's entry
+                 #   sources pinned, claim by claim                     docs/references/bancel_anchor_provenance.md
+                 #   xi0 = 4.26e-5; rho_w = Z0/((N-1) sqrt(T_w/2))     s1-gcp-scale-anchor-bracket
+                 #   the 11-point grid; other grids refused             s1-gcp-scale-anchor-bracket
+                 #   Power(rho): M events vs 10 M baselines, N_cal,
+                 #     pooled linear Test A, B, alpha 0.05              s1-synthetic-injection-power-gate,
+                 #                                                      s1-phi-selection-rule
+                 #   the rho* reading rule                              s1-rho-star-reading
+                 #   N_cal = 30 (N = 65's rho_w stated beside it here)  s1-lock-in-gate (audited echo)
+                 #   M = 450 until Phase 1, N_baseline = 10, refused
+                 #     otherwise; re-run at the exact M                 s1-lock-in-gate,
+                 #                                                      s1-calibration-exact-m-rerun (absent)
+                 #   power at both endpoints with Wilson CIs           s1-bracket-endpoint-power-ci
+                 #   the code-constant disposition                      s1-gcp-scale-anchor-bracket (note)
+                 # The signal-accounting budget and the model-dependence scope are disclosures, and
+                 # bind no code.
+                 "6.8.7",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -292,8 +316,8 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6 and §6.8 left 2026-10-07)":
-        ["6.1", "6.2", "6.4", "6.5", "6.8.7"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8 and §6.8.7 left 2026-10-07)":
+        ["6.1", "6.2", "6.4", "6.5"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -363,8 +387,9 @@ coverage:
         # estimator convention. `finding_taxonomy.md`'s prediction held — "expect a round
         # that opens many to score high".
         # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
-        # E1, decided (amendments.md 2026-10-07). See `section_scope.reconciled` for both.
-        ["6.1", "6.2", "6.4", "6.5", "6.8.7",
+        # E1, decided (amendments.md 2026-10-07). "6.8.7" left it the same day: one E1, decided
+        # (amendments.md 2026-10-07, second entry). See `section_scope.reconciled` for all three.
+        ["6.1", "6.2", "6.4", "6.5",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
@@ -433,7 +458,8 @@ coverage:
       # 33 -> 32 on 2026-10-06: §7.6 reconciled (two E1s, decided).
       # 32 -> 31 on 2026-10-07: §6.6 reconciled (no E1).
       # 31 -> 30 the same day: §6.8 reconciled (one E1, decided).
-      remaining: 30
+      # 30 -> 29 the same day: §6.8.7 reconciled (one E1, decided).
+      remaining: 29
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -6109,7 +6135,68 @@ commitments:
       §6.8(v) grids derive from them. The gate's registered grid is computed from the same code
       constants the producer uses, so a change moves both and no audit sees it; xi0 was pinned only
       through a 1% ratio test, which 4.3e-5 (the "0.000043" §6.8.7 quotes) passed. Since then
-      tests/controls/test_anchor.py pins xi0 and Z0 exactly.
+      tests/controls/test_anchor.py pins xi0 and Z0 exactly. §6.8.7's code-constant disposition is
+      executed: the retired 0.067 survives only as anchor.RETIRED_REALISTIC_RHO, the §9 engine
+      runs at N_cal = 30, and power_sweep.DEFAULT_REALISTIC_RHO is rho_w(30, 900 s). The
+      paragraph had called power_sweep.DEFAULT_TARGET_MAGNITUDE "a pipeline-functionality gate";
+      the legacy sweep cannot detect at it and the gate has not read it since 2026-09-25, so the
+      text now says it gates nothing (§6.8.7 reconciliation, W1; amendment 2026-10-07, second
+      entry).
+
+  - id: s1-rho-star-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.7 (the event-set-level power criterion: how rho* is read) and
+      Appendix A's "§6.8.7 rho* reading" row, as amended by docs/amendments.md 2026-09-30 (review
+      finding F1)
+    statement: >
+      rho* is the 80%-power crossing of a set-level power curve: the first grid interval whose
+      upper point reaches the target, interpolated linearly in log10 rho between that interval's
+      two points; the grid floor if the first point already reaches it; undefined if no point does.
+      rho*_P5 and §6.8(v)'s detection bound are read the same way, and §6.8(v)'s deflation bound on
+      the first point above its 0.10 bar. The lock-in gate re-derives every stored rho* and rho*_P5
+      from the curve's points by this rule.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.interpolate_crossing
+      - gcpsig.controls.runners.aggregator._rho_star_failures
+    exercised_by:
+      - tests/controls/runners/test_event_set_calibration.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      FILED by the §6.8.7 reconciliation (2026-10-07, W2): the rule was registered in §6.8.7 and
+      Appendix A on 2026-09-30 and had no entry. interpolate_crossing implements it, strict for the
+      deflation bound; the gate's _rho_star_failures re-derives pass 1's and the final curve's rho*
+      and the final curve's rho*_P5 (linear lens LB1, 2026-09-26), and _outcome8_window re-derives
+      §6.8(v)'s bounds. Every recorded rho* re-derives bit for bit; read linearly in rho, the
+      recorded final rho* would be 3.6% higher (docs/phase6_diagnostics.md 2026-09-30).
+
+  - id: s1-bracket-endpoint-power-ci
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.7 (the model-dependence disclosure: "Power at both bracket
+      endpoints is reported with CIs") and §9.2 deliverable (d), as amended by docs/amendments.md
+      2026-09-30 (95% Wilson score CIs)
+    statement: >
+      The event-set calibration reports set-level Test-A power at xi0 and at rho_w, each a named
+      grid point, with a 95% Wilson score interval. Reported, gating nothing.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.wilson_ci
+      - gcpsig.controls.runners.event_set_calibration.EventSetCalibrationResult
+    exercised_by:
+      - tests/controls/runners/test_event_set_calibration.py
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+    note: >
+      FILED by the §6.8.7 reconciliation (2026-10-07, W3): §9.2(d) and §6.8.7's disclosure had no
+      entry. Every grid point records test_a_power_ci by wilson_ci, and the result records
+      power_at_xi0 and power_at_rho_w off the final curve; both anchors are exact grid points
+      (bracket_grid inserts them). The interval is tested against the Wilson formula at fixed
+      (k, n, z), including k = 0 and k = n, where Wald's would collapse.
 
   - id: s1-lock-in-exploratory-join
     study: 1
