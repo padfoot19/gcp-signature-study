@@ -1196,7 +1196,13 @@ replicates 0–24 reproduce 1010189's `dsh` · `excl` p-values for `full` and `c
 - **R1, the combined design.** If at least one combined configuration is calibrated on every arm, the
   recommendation is the calibrated combined configuration with the highest mean M3 power over the
   eight non-push cells. A paired difference under 0.02 is settled toward fewer changes: H before HW,
-  D before W.
+  D before W. *(Clarified 2026-10-07, 19:40 +08, the owner's decision, before any M3 power result was
+  read: the rule above points both ways between H · W and HW · D, each one change from the adopted
+  test. Within 0.02 of each other, **H · W, the week-shift null, is preferred**. It is invariant by
+  construction to every weekday-locked structure, as the day-shift null is to time of day; HW removes
+  weekday means only; and it adds no fitted term. Its coarser lattice, 783 shifts, still resolves 0.01.
+  At this time M2 had read 16 of its 17 arms. M3's task 0 had finished, but its file had not been
+  opened.)*
 - **R2.** If no combined configuration is calibrated on every arm, the failing arms are reported per
   configuration, and the options go back to the owner (`full` alone with a weekday remedy; the
   tolerance route below).
