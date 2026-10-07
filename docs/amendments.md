@@ -7561,3 +7561,68 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/phase2_diagnostics.md` 2026-08-25 (second entry) — **unaffected**. Its finding F9 stands; only its section citation is corrected.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (fifth entry) — §9.4's power gate is re-checked under the Bonferroni fallback and its joint false-positive rate gets a count; §9.3's retired code is removed
+
+**Status of analysis at time of amendment:** none on the real archive. §9.4 has not run, and its battery is mostly unbuilt.
+- **Found by:** the §9.3 / §9.4 reconciliation.
+- **Verification:**
+  - §9.4, §7.7, §10 and Appendix A, read together;
+  - `gcpsig.anomaly.enrichment` and every caller of its top-500 API, traced through `src/`, `tests/` and `scripts/`;
+  - the git history of the one script that read the API's constants.
+- **Decided:** by the owner on 2026-10-08, three decisions; a fourth change carries an earlier decision through.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §9.4: the power re-check, the resample count, the trigger, and the §6.9.4 bullet;
+  - §7.7: the fallback's trigger;
+  - §10: the two battery rows;
+  - Appendix A: the "Battery power target" and "Joint false-positive target" rows;
+  - §9.3: a sentence recording the code's removal.
+- `proposal_study2.tex` is not affected. Study 2's enrichment α is pinned to Phase 4's in code, and only that pin's constant name changes.
+- **Cascade into `proposal_v2.tex` §5.3** (the alternative-mechanism battery's calibration item), rebuilt in the same commit.
+
+**The findings.**
+1. **The power gate ignored the fallback.**
+   - §9.4 gates each primary battery test at ≥ 80% power at α = 0.05.
+   - If the joint false-positive rate exceeds 0.10, §7.7's fallback runs the attribution rules at α/4 = 0.0125, or α/5 = 0.010 for a base Outcome 8.
+   - §9.4 then re-estimated only the joint rate, never the power. So a test certified at 80% at 0.05 could fall well short at the α it actually ran at, and still count as a powered coordinate.
+2. **The joint rate had no count, and two wordings.**
+   - §9.4 measured it "over many resamples", and no count was fixed anywhere.
+   - §9.4 adopted the fallback "if exceeded", while §7.7 said "materially exceeds".
+   - The count decides how finely 0.10 is resolved: the binomial SE at a true 0.10 is 0.0095 at 1,000 resamples and 0.0067 at 2,000.
+3. **§9.3's code survived its retirement.**
+   - Amendment 2026-09-25 (fifth entry) replaced §6.6's top-500 count with the event-aggregated test and retired §9.3's block bootstrap with it. The block-length runner and §9.3's registry entry were removed then.
+   - `gcpsig.anomaly.enrichment` kept exporting the top-500 API: the block-bootstrap verdict, the 23-hour descriptive-only rule, and a reader for a `registered.yaml` key that is never written.
+   - The module said this code would stay "until its callers (the §6.8 item 5 control and the lock-in aggregator) are re-wired". Both had moved to the aggregate test, and nothing in `src/` called it.
+4. **A cascade stopped one section short.** Amendment 2026-09-02 added a whole-egg-outage arm to §6.9.4's injection, both arms to clear the gate, and said so of §9.4's injection. §9.4's §6.9.4 bullet was never updated.
+
+**Decisions:**
+1. **The power gate is re-checked under the fallback.** If the fallback is adopted, each primary test's power is re-measured at α/5 = 0.010, the strictest per-test α the fallback applies (for §6.9.9, its self-contained validation). A test below 80% there is demoted under §10, like one failing at 0.05. Chosen over reporting the fallback power while leaving the gate at 0.05, and over leaving it as written.
+2. **At least 2,000 resamples, and the point estimate is the trigger.** The joint rate is measured over at least 2,000 synthetic-null resamples, and the fallback is adopted when the measured rate exceeds 0.10. "Materially" leaves §7.7, since it would let a battery measured above the target escape the fallback. Chosen over a one-sided binomial lower bound above 0.10, and over deferring the count to the §9 run.
+3. **The retired code is removed.**
+   - What goes: the top-500 selection and observation, the block-bootstrap verdict and its constants, and their tests; `EventWindow` and `from_event_registry` stay.
+   - Study 2's α pin now reads Phase 4's live `AGGREGATE_P_THRESHOLD`, at the same 0.01.
+   - The script behind the superseded 2026-09-19 measurement now pins the three constants it read, at the values it ran with (0.01, a bar of 10 and k = 500), so that measurement stays re-derivable.
+   - A new test pins the absence of the 17 retired names and of any reader of the block-length key.
+   - Chosen over keeping the code guarded against new callers.
+
+**Following without a new decision:**
+- **The order of the steps.** A test demoted by the re-check leaves the attribution rules, so the joint rate is re-estimated on the tests that remain, and the adopted scheme, the surviving tests and their joint rate are locked together. Re-checking at α/5 throughout stays conservative even where a demotion lowers the divisor.
+- **The §6.9.4 bullet.** It now names both arms, carrying amendment 2026-09-02 through.
+
+**In the same commit, adding nothing further to the protocol:**
+- `s1-topk-enrichment-retired` (built) and `s1-battery-power-calibration` (absent) are registered.
+- `s1-battery-joint-fp-fallback` is restated.
+- The Phase-4 entry's "should gain no new callers" now records the removal.
+- The power-checks on the new tests:
+  - restoring a retired name fails the absence test;
+  - re-exporting one from the package fails it;
+  - re-adding a block-length reader fails it.
+- **A seam kept.** The adapter test that fed the removed top-500 observation now feeds `aggregate_event_arms`. It asserts that the events touching 1 January leave the headline whole, and it fails when the arms drop windows one at a time.
+- §9.3 and §9.4 are reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-19 — **superseded**. It was superseded by amendment 2026-09-25 (fifth entry), and stays so. Its script now pins the three constants it imported, at the values it ran with, so its output is unchanged.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

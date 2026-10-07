@@ -399,8 +399,10 @@ def write_phase4_anomaly_scan_verdict(
     Thin wrapper around
     :func:`gcpsig.controls.runners._verdict.write_verdict` with
     ``control_id = :data:`CONTROL_ID`` (= ``"phase4_anomaly_scan"``).
-    Mirrors :func:`gcpsig.anomaly.write_enrichment_verdict` and the
-    §6.8 verdict writers.
+    Mirrors the §6.8 verdict writers. (It also mirrored
+    ``gcpsig.anomaly.write_enrichment_verdict``, the replaced top-``k``
+    test's writer, until that was removed, amendment 2026-10-08, fifth
+    entry.)
 
     Parameters
     ----------

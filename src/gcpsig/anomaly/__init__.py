@@ -4,13 +4,13 @@ Per ``docs/pre_registration.md`` §3.2, this package is **structurally
 blinded** to the event registry: every module under
 ``src/gcpsig/anomaly/`` is required, by a CI-enforced AST test, to have
 no direct or transitive import path that reaches
-``gcpsig.acquisition.registry``. The single exception — when it lands
-in a later chunk — will be ``enrichment.py``, the explicit unblinding
-module that joins event labels onto the finalised anomaly-score
-ranking for the §6.6 enrichment test.
+``gcpsig.acquisition.registry``. The single exception
+is ``enrichment.py``, the explicit unblinding
+module that joins event labels onto the finalised anomaly scores
+for the §6.6 enrichment test.
 
-Today's surface (Chunks 1–5a)
------------------------------
+Surface
+-------
 - :class:`VarianceNormState`, :func:`fit_variance_norm`,
   :func:`score_query`: the SVD-fit-and-score primitive of Shao 2023's
   variance norm (chunk 1). See :mod:`gcpsig.anomaly.variance_norm`.
@@ -25,17 +25,15 @@ Today's surface (Chunks 1–5a)
 - :func:`run_rank`: descending sort on score with deterministic
   tie-break on ``window_start`` ascending (chunk 4). See
   :mod:`gcpsig.anomaly.rank`.
-- :class:`EventWindow`, :data:`TOP_K_WINDOWS`,
-  :func:`select_top_k`, :func:`count_event_overlaps`,
-  :func:`compute_base_rate`, :class:`EnrichmentObservation`,
-  :func:`compute_enrichment_observation`: top-``k`` selection,
-  event-window overlap counting, base rate, and the structured
-  enrichment observation (chunk 5a — the **unblinding step**).
-  See :mod:`gcpsig.anomaly.enrichment`.
+- :class:`EventWindow`, :func:`from_event_registry`: the event-window
+  type and its registry adapter, in the **unblinding** module
+  :mod:`gcpsig.anomaly.enrichment`, which also holds the §6.6
+  event-aggregated enrichment test (imported from there directly).
 
-Deferred to later chunks: the block-bootstrap inference, p-value,
-and §7.4 Outcome-5 verdict (chunk 5b); the Phase 6 controls runner
-(chunk 6).
+The top-``k`` enrichment test and its §9.3 block bootstrap were
+re-exported here until 2026-10-08, when their code was removed
+(amendment 2026-10-08, fifth entry); the §6.6 test that replaced them
+is :func:`gcpsig.anomaly.enrichment.aggregate_enrichment`.
 
 References
 ----------
@@ -53,25 +51,8 @@ if TYPE_CHECKING:
     # Preserved verbatim so mypy and IDEs resolve these exactly as before; at runtime the
     # names come from ``__getattr__`` below, which imports the submodule on first access.
     from gcpsig.anomaly.enrichment import (
-        BLOCK_LENGTH_CAP_SECONDS,
-        BOOTSTRAP_P_THRESHOLD,
-        EVENT_ODDS_RATIO_THRESHOLD,
-        N_BOOTSTRAP_RESAMPLES,
-        TOP_K_WINDOWS,
-        CalibrationPendingError,
-        EnrichmentObservation,
-        EnrichmentVerdict,
         EventWindow,
-        VerdictZone,
-        bootstrap_enrichment_null,
-        compute_base_rate,
-        compute_enrichment_observation,
-        compute_enrichment_verdict,
-        count_event_overlaps,
-        event_odds_ratio,
         from_event_registry,
-        select_top_k,
-        write_enrichment_verdict,
     )
     from gcpsig.anomaly.rank import run_rank
     from gcpsig.anomaly.scan import (
@@ -96,41 +77,24 @@ if TYPE_CHECKING:
 #: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
 _EXPORTS: dict[str, tuple[str, str]] = {
-    "BLOCK_LENGTH_CAP_SECONDS": ("enrichment", "BLOCK_LENGTH_CAP_SECONDS"),
-    "BOOTSTRAP_P_THRESHOLD": ("enrichment", "BOOTSTRAP_P_THRESHOLD"),
-    "CalibrationPendingError": ("enrichment", "CalibrationPendingError"),
-    "EnrichmentObservation": ("enrichment", "EnrichmentObservation"),
-    "EnrichmentVerdict": ("enrichment", "EnrichmentVerdict"),
     "EventWindow": ("enrichment", "EventWindow"),
     "HOLDOUT_FRACTION": ("scan", "HOLDOUT_FRACTION"),
     "HoldoutFit": ("scan", "HoldoutFit"),
     "KNNAnomalyScorer": ("score", "KNNAnomalyScorer"),
     "K_NEIGHBORS": ("score", "K_NEIGHBORS"),
-    "N_BOOTSTRAP_RESAMPLES": ("enrichment", "N_BOOTSTRAP_RESAMPLES"),
-    "EVENT_ODDS_RATIO_THRESHOLD": ("enrichment", "EVENT_ODDS_RATIO_THRESHOLD"),
     "STRIDE_SECONDS": ("scan", "STRIDE_SECONDS"),
     "SUBSPACE_THRESHOLD": ("variance_norm", "SUBSPACE_THRESHOLD"),
     "SVD_RCOND_FACTOR": ("variance_norm", "SVD_RCOND_FACTOR"),
     "ScanResult": ("scan", "ScanResult"),
-    "TOP_K_WINDOWS": ("enrichment", "TOP_K_WINDOWS"),
     "VarianceNormState": ("variance_norm", "VarianceNormState"),
-    "VerdictZone": ("enrichment", "VerdictZone"),
     "WINDOW_SECONDS": ("scan", "WINDOW_SECONDS"),
     "ZERO_TOLERANCE": ("variance_norm", "ZERO_TOLERANCE"),
-    "bootstrap_enrichment_null": ("enrichment", "bootstrap_enrichment_null"),
-    "compute_base_rate": ("enrichment", "compute_base_rate"),
-    "compute_enrichment_observation": ("enrichment", "compute_enrichment_observation"),
-    "compute_enrichment_verdict": ("enrichment", "compute_enrichment_verdict"),
-    "event_odds_ratio": ("enrichment", "event_odds_ratio"),
-    "count_event_overlaps": ("enrichment", "count_event_overlaps"),
     "fit_holdout_scorer": ("scan", "fit_holdout_scorer"),
     "fit_variance_norm": ("variance_norm", "fit_variance_norm"),
     "from_event_registry": ("enrichment", "from_event_registry"),
     "run_rank": ("rank", "run_rank"),
     "run_scan": ("scan", "run_scan"),
     "score_query": ("variance_norm", "score_query"),
-    "select_top_k": ("enrichment", "select_top_k"),
-    "write_enrichment_verdict": ("enrichment", "write_enrichment_verdict"),
 }
 
 
@@ -151,39 +115,22 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
-    "BLOCK_LENGTH_CAP_SECONDS",
-    "BOOTSTRAP_P_THRESHOLD",
-    "EVENT_ODDS_RATIO_THRESHOLD",
     "HOLDOUT_FRACTION",
     "K_NEIGHBORS",
-    "N_BOOTSTRAP_RESAMPLES",
     "STRIDE_SECONDS",
     "SUBSPACE_THRESHOLD",
     "SVD_RCOND_FACTOR",
-    "TOP_K_WINDOWS",
     "WINDOW_SECONDS",
     "ZERO_TOLERANCE",
-    "CalibrationPendingError",
-    "EnrichmentObservation",
-    "EnrichmentVerdict",
     "EventWindow",
     "HoldoutFit",
     "KNNAnomalyScorer",
     "ScanResult",
     "VarianceNormState",
-    "VerdictZone",
-    "bootstrap_enrichment_null",
-    "compute_base_rate",
-    "compute_enrichment_observation",
-    "compute_enrichment_verdict",
-    "count_event_overlaps",
-    "event_odds_ratio",
     "fit_holdout_scorer",
     "fit_variance_norm",
     "from_event_registry",
     "run_rank",
     "run_scan",
     "score_query",
-    "select_top_k",
-    "write_enrichment_verdict",
 ]

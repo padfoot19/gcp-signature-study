@@ -437,6 +437,26 @@ coverage:
                  # "Reported as standard alongside primary results": every arm reaches the report
                  # through the Phase-3 run, which is post-lock; none is wired yet.
                  "8",
+                 # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
+                 # decided by the owner (amendments.md 2026-10-08, fifth entry): §9.4's power gate
+                 # was never re-checked at the per-test α the Bonferroni fallback applies; the joint
+                 # FP had no resample count and §7.7/§9.4 worded its trigger differently; and the
+                 # retired §9.3 rule's code, with the top-500 test it served, was still exported
+                 # with no caller. §9.4's §6.9.4 bullet also lacked the 2026-09-02 two-arm rule
+                 # (carried through, no decision). Their separable commitments:
+                 #   §9.3 retired; nothing carries its rule              s1-topk-enrichment-retired
+                 #   §9.4 on the tuning set, before the main set         s1-battery-power-calibration (absent)
+                 #   per-test power ≥ 80% at α = 0.05, five tests,       s1-battery-power-calibration (absent)
+                 #     the named injections (§6.9.4 in two arms)
+                 #   below the gate → demoted (§10)                      s1-battery-power-calibration (absent)
+                 #   joint FP ≥ 2,000 resamples ≤ 0.10, else the         s1-battery-joint-fp-fallback (absent)
+                 #     fallback, power re-checked at α/5, re-estimated
+                 #   κ ≥ 0.6 on the double coding, else recode once      s1-battery-event-category (deferred)
+                 #   provisional minimums verified; stratum occupancy    s1-battery-power-calibration (absent)
+                 #   exploratory tests carry no §9.4 gate                s1-battery-day-of-week, s1-battery-spectral-band,
+                 #                                                        s1-battery-local-time-and-distance
+                 #   §6.9.9's validation is self-contained               s1-battery-mask-family-pairwise (absent)
+                 "9.3", "9.4",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -485,8 +505,8 @@ coverage:
       # §7.6 left it 2026-10-06, and §7.1, §7.5 and §7.8 on 2026-10-07.
       # "supplementary and robustness reporting — the §8 fixed set" emptied 2026-10-08, when §8
       # was reconciled with all five arms registered.
-      "calibration rules beyond §9.1/§9.2":
-        ["9.3", "9.4"]
+      # "calibration rules beyond §9.1/§9.2" emptied 2026-10-08, when §9.3 and §9.4 were
+      # reconciled together.
       # "process sections — contingencies, reproducibility, amendment procedure" emptied
       # 2026-10-08: §10, §11, §12.1 and §13 were reconciled that day.
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
@@ -557,7 +577,8 @@ coverage:
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
          # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
          # "8" left this list 2026-10-08: one E1, decided (amendments.md 2026-10-08, fourth entry).
-         "9.3", "9.4",
+         # "9.3" and "9.4" left this list 2026-10-08: two E1s and one code decision, all decided
+         # (amendments.md 2026-10-08, fifth entry).
          # ---- added 2026-09-01 after the no_rules audit; see the note below ----
          "1.3",          # scopes what IS and is NOT pre-registered, and binds Phase 1/2 to §11
          "2", "2.1", "2.2", "2.3",   # the hypotheses, each bound to a statistic and to B;
@@ -631,7 +652,8 @@ coverage:
       # 20 -> 18 the same day: §12 and §12.1 reconciled together (one E1, decided).
       # 18 -> 16 the same day: §13 and the Lock-in clause reconciled together (one E1, decided).
       # 16 -> 15 the same day: §8 reconciled (one E1, decided).
-      remaining: 15
+      # 15 -> 13 the same day: §9.3 and §9.4 reconciled together (two E1s, decided).
+      remaining: 13
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -6847,6 +6869,60 @@ commitments:
       docs/phase4_diagnostics.md 2026-05-15 queues an exploratory Phase-4 refit on the buckets as
       written before this amendment; it is unscheduled and outside this entry.
 
+  - id: s1-topk-enrichment-retired
+    study: 1
+    source: >
+      docs/pre_registration.md §9.3, retired by docs/amendments.md 2026-09-25 (fifth entry) with
+      the top-500 test it served; the code removed by docs/amendments.md 2026-10-08 (fifth entry)
+    statement: >
+      §9.3's block bootstrap and the top-500 enrichment test are retired: §6.6's enrichment test is
+      the event-aggregated statistic under the exact whole-day-shift null, and no code computes the
+      retired test or reads its block length.
+    status: implemented
+    symbols:
+      - gcpsig.anomaly.enrichment.aggregate_enrichment
+    exercised_by:
+      - tests/anomaly/test_retired_enrichment_api.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+    note: >
+      FILED by the §9.3 reconciliation (2026-10-08). A negative commitment, like s1-test-e-removed.
+      The retired code (the top-500 selection, the block-bootstrap verdict, the 23-hour
+      descriptive-only rule and a reader for a registered.yaml block-length key that is never
+      written) had stayed exported, with its own tests, until its last callers moved to the
+      aggregate test; by 2026-10-08 nothing in src/ called it, and the owner chose removal. The
+      symbol is the live replacement, which the Phase-4 runner calls. The test pins that the 17
+      retired names are absent from the module and the package, and that no source reads the
+      block-length key; each was shown to fail when the name or reader is restored. The script
+      behind the superseded docs/phase4_diagnostics.md 2026-09-19 measurement now pins the three
+      constants it read, at the values it ran with.
+
+  - id: s1-battery-power-calibration
+    study: 1
+    source: >
+      docs/pre_registration.md §9.4 (per-test power, provisional-constant verification), as amended
+      by docs/amendments.md 2026-10-08 (fifth entry); §10 (the demotion contingency); §Appendix A
+      ("Battery power target")
+    statement: >
+      On the tuning set, before any main-set analysis, each primary battery test (§6.9.1-§6.9.4,
+      and §6.9.9 under its self-contained validation) reaches >= 80% power at alpha = 0.05 against
+      its named synthetic injection, the §6.9.4 injection in both of its arms; and, if the §7.7
+      fallback is adopted, at 0.010, the stricter of its per-test levels. A test below either is demoted to exploratory. The
+      provisional minimums are verified adequate for those targets, raised or the test demoted, and
+      each primary test is confirmed to have stratum occupancy to run.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §9.4 reconciliation (2026-10-08). Lock-time, and blocked first on the battery
+      itself: §6.9.1-§6.9.3 are deferred on lock-in auxiliaries (s1-battery-device-family,
+      -population-density, -event-category) and §6.9.9 is unbuilt (s1-battery-mask-family-pairwise);
+      only §6.9.4 is built (s1-battery-timing-archive). No injection generator for the battery
+      exists. The §6.9.4 bullet of §9.4 lacked the whole-egg-outage arm amendment 2026-09-02 had
+      added to §6.9.4, and was brought into line the same day. The joint false-positive half is
+      s1-battery-joint-fp-fallback, and the κ gate is s1-battery-event-category.
+
   - id: s1-calibration-failure-record
     study: 1
     source: >
@@ -6876,9 +6952,11 @@ commitments:
       conditional Bonferroni divisor)
     statement: >
       §9.4 measures the joint false-positive rate of the primary battery and the §7.7 attribution
-      rules under synthetic null. If it exceeds 0.10, the §7.7 Bonferroni fallback is adopted at
-      §7.7's conditional divisor (alpha/4 = 0.0125 per primary test, alpha/5 = 0.010 for a base
-      Outcome 8), its joint rate re-estimated, and the adopted scheme locked.
+      rules over at least 2,000 synthetic-null resamples. If the measured rate exceeds 0.10, the
+      §7.7 Bonferroni fallback is adopted at §7.7's conditional divisor (alpha/4 = 0.0125 per
+      primary test, alpha/5 = 0.010 for a base Outcome 8), per-test power is re-checked at
+      0.010, the stricter level, and a test below 80% there demoted, the joint rate is re-estimated on the tests that
+      remain, and the adopted scheme is locked.
     status: absent
     symbols: []
     exercised_by: []
@@ -6887,7 +6965,9 @@ commitments:
       FILED by the §10 reconciliation (2026-10-08). The battery's primary tests are mostly unbuilt
       (s1-battery-*), and nothing measures the joint rate or applies the fallback.
       s1-battery-mask-family-pairwise's note records the divisor's move from alpha/4 to alpha/5
-      for a base Outcome 8. §9.4 is not yet reconciled.
+      for a base Outcome 8. The §9.4 reconciliation (2026-10-08, amendments.md fifth entry) fixed
+      the resample count, made the measured rate exceeding 0.10 the trigger (§7.7 had read
+      "materially exceeds"), and added the power re-check at 0.010.
 
   - id: s1-auxiliary-dataset-contingency
     study: 1
@@ -6987,8 +7067,8 @@ commitments:
       (the runner claimed one from chunk 6); a verdict of the retired top-k test is refused.
       §9.3's own entry (s1-block-length-calibration) was removed with its code. Still owed, under
       their own entries: the re-specified §6.8 item 5 control and the calibration through the
-      production pipeline. The top-500 API in the same module implements the replaced test and
-      should gain no new callers.
+      production pipeline. The top-500 API in the same module, which implemented the replaced
+      test, was removed on 2026-10-08 once nothing called it (s1-topk-enrichment-retired).
 
   - id: s1-phase4-enrichment-control
     study: 1

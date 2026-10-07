@@ -400,13 +400,13 @@ def _power_task(task: tuple[int, int]) -> tuple[str, str, dict[str, Any], dict[s
 
 def cmd_analyse(args: argparse.Namespace) -> int:
     """Score shift and AUC per cell; the §6.6 decision's power by Monte Carlo."""
-    # Imported here, not at module level: `gcpsig.anomaly.enrichment` needs PyYAML, which the
-    # Atlas calibration venv lacks, and the `score` stage there has no use for these constants.
-    from gcpsig.anomaly.enrichment import (
-        BOOTSTRAP_P_THRESHOLD,
-        EVENT_ODDS_RATIO_THRESHOLD,
-        TOP_K_WINDOWS,
-    )
+    # The replaced top-k test's three constants. This read them from `gcpsig.anomaly.enrichment`
+    # until that test's code was removed (amendment 2026-10-08, fifth entry), and they are pinned
+    # here at the values it read: p < 0.01, a bar of 10 (the precision multiplier this run
+    # measured, renamed the event-hit odds ratio on 2026-09-19 at the same value) and k = 500. The
+    # measurement is superseded (amendment 2026-09-25, fifth entry), but it is the reason for that
+    # amendment, so it stays re-derivable.
+    p_threshold, ratio_bar, top_k = 0.01, 10.0, 500
 
     data = np.load(args.scores)
     null = data["null"]
@@ -445,9 +445,9 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         "per_cell": per_cell,
         "reps": args.reps,
         "null_reps": args.null_reps,
-        "p_threshold": BOOTSTRAP_P_THRESHOLD,
-        "ratio": EVENT_ODDS_RATIO_THRESHOLD,
-        "top_k": TOP_K_WINDOWS,
+        "p_threshold": p_threshold,
+        "ratio": ratio_bar,
+        "top_k": top_k,
     }
     tasks = [(t, g) for t in range(len(_TAILS)) for g in range(len(_GEOMETRIES))]
     with mp.get_context("fork").Pool(min(len(tasks), args.workers)) as pool:

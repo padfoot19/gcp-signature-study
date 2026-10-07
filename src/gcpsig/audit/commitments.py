@@ -517,7 +517,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 16 → 15 the same day** by reconciling §8: one E1, decided by the owner — the
 #: active-egg strata overlapped at 15 and 40 and left fewer than 4 eggs in none
 #: (``docs/amendments.md`` 2026-10-08, fourth entry).
-E1_SURFACE_CEILING: Final[int] = 15
+#:
+#: **Lowered 15 → 13 the same day** by reconciling §9.3 and §9.4 together: two E1s, decided by
+#: the owner — §9.4's power gate was never re-checked at the α the Bonferroni fallback applies,
+#: and its joint false-positive rate had no resample count and two wordings of its trigger — plus
+#: the removal of §9.3's retired code (``docs/amendments.md`` 2026-10-08, fifth entry).
+E1_SURFACE_CEILING: Final[int] = 13
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:
