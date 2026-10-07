@@ -470,7 +470,10 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 30 → 29 the same day** by reconciling §6.8.7, the GCP-scale anchor: one E1, decided by
 #: the owner — its code-constant paragraph named a pipeline-functionality gate that nothing reads
 #: and that could not pass (``docs/amendments.md`` 2026-10-07, second entry).
-E1_SURFACE_CEILING: Final[int] = 29
+#:
+#: **Lowered 29 → 28 the same day** by reconciling §6.1, Test A: no E1; its module's docstrings had
+#: described the whole-window echo as Test A's pipeline.
+E1_SURFACE_CEILING: Final[int] = 28
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

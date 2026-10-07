@@ -6,20 +6,24 @@ calibration.
 
 Pipeline (per pre-registration §6.1):
 
-1. For each event path ``X_i`` and each baseline path ``Y_j``,
-   compute the φ-weighted truncated signature
-   ``S^{≤L}_φ(X) = (c^n · S^{(n)}(X))_{n = 1}^{L}`` via
-   :func:`gcpsig.paths.signature.phi_scaled_signature`.
-2. Stack the per-path feature vectors into matrices
-   ``X ∈ R^{n × D}`` and ``Y ∈ R^{m × D}`` where
-   ``D = Σ_{n=1}^{L} d^n`` is the total flat-signature length
-   (``d`` is the path's channel count).
+1. For each event and baseline window, take its §5.1 feature: the
+   sub-path expected signature at depth ``L`` (the mean truncated
+   signature over the window's τ_s* = 3 s sub-paths; amendment
+   2026-07-11), e.g. from :func:`gcpsig.paths.features.stack_window_features`.
+2. Weight level ``n`` by ``c^n`` (:func:`gcpsig.paths.features.phi_weight`)
+   and stack into ``X ∈ R^{n × D}`` and ``Y ∈ R^{m × D}``, with
+   ``D = Σ_{n=1}^{L} 4^n``. :func:`run_test_a_on_features` is this entry.
 3. Compute the unbiased MMD² estimator with the chosen kernel:
    linear (the headline) or RBF (the robustness check, σ via
    median heuristic on the pooled sample).
 4. Calibrate the null via :func:`gcpsig.mmd.permutation_test`
    at ``B`` permutations; the empirical p-value follows
    ``(1 + #ge) / (B + 1)``.
+
+The path-based :func:`run_test_a` builds each window's **whole-window** φ-weighted signature
+(``m = 1``) instead. Since the 2026-07-11 amendment that is §5.1's descriptive echo with no
+confirmatory role, and nothing confirmatory calls it; this docstring described it as Test A's
+pipeline until the §6.1 reconciliation (2026-10-07).
 
 This module is the consumer of the ``gcpsig.mmd`` harness; it
 is signature- and pre-registration-aware. The harness itself
@@ -158,7 +162,11 @@ def run_test_a(
     seed: int | None = None,
     exploratory_reason: str | None = None,
 ) -> TestAResult:
-    """Run Test A on a pair of event / baseline path samples.
+    """Run Test A on whole-window paths: §5.1's descriptive ``m = 1`` echo, not the headline.
+
+    Each window's feature is its whole-window φ-weighted signature. §6.1's Test A reads the
+    sub-path expected signature (amendment 2026-07-11), which :func:`run_test_a_on_features`
+    takes; no confirmatory caller uses this entry.
 
     Parameters
     ----------

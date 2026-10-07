@@ -3,7 +3,8 @@
 Implements the four pre-registered Phase 3 tests
 (``docs/pre_registration.md`` §§6.1–6.4):
 
-- :func:`run_test_a` (Test A) — primary truncated-signature MMD.
+- :func:`run_test_a_on_features` (Test A) — primary truncated-signature MMD on the §5.1
+  sub-path features; :func:`run_test_a` is its whole-window ``m = 1`` echo, descriptive only.
 - :func:`run_test_b` (Test B) — level-decomposed MMD with
   max-statistic FWER across signature levels.
 - :func:`run_test_c` (Test C) — signature-feature classification

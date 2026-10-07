@@ -279,6 +279,22 @@ coverage:
                  # The signal-accounting budget and the model-dependence scope are disclosures, and
                  # bind no code.
                  "6.8.7",
+                 # Reconciled 2026-10-07, clause by clause against supervised/test_a.py and the mmd/
+                 # harness, with the statistic, the c^n weighting and the p-value checked against an
+                 # independent computation. No E1. One E5: test_a.py's pipeline and the package
+                 # listing described the whole-window path entry, run_test_a, as Test A; it is §5.1's
+                 # m = 1 echo and nothing confirmatory calls it. Its separable commitments:
+                 #   the §5.1 sub-path feature at depth L, iisignature  s1-path-lift-single-implementation,
+                 #                                                      s1-truncation-depths
+                 #   level n weighted by c^n at the §9.1-selected c     s1-phi-scaling-c-grid,
+                 #                                                      s1-phi-selection-rule
+                 #   unbiased MMD^2, linear kernel headline             s1-test-a-mmd-statistic
+                 #   RBF, median-heuristic sigma on the pooled features s1-test-a-rbf-robustness-arm
+                 #   B = 10,000                                         s1-permutation-count
+                 #   pooled re-assignment at the original sizes; p      s1-permutation-p-value
+                 #   headline L = 5, T = 900, linear; all 24 cells      s1-test-a-reporting-grid (absent)
+                 # The absence is the Phase-3 run itself, which is post-lock.
+                 "6.1",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -316,8 +332,8 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8 and §6.8.7 left 2026-10-07)":
-        ["6.1", "6.2", "6.4", "6.5"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7 and §6.1 left 2026-10-07)":
+        ["6.2", "6.4", "6.5"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -388,8 +404,9 @@ coverage:
         # that opens many to score high".
         # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
         # E1, decided (amendments.md 2026-10-07). "6.8.7" left it the same day: one E1, decided
-        # (amendments.md 2026-10-07, second entry). See `section_scope.reconciled` for all three.
-        ["6.1", "6.2", "6.4", "6.5",
+        # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1. See
+        # `section_scope.reconciled` for all four.
+        ["6.2", "6.4", "6.5",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
@@ -459,7 +476,8 @@ coverage:
       # 32 -> 31 on 2026-10-07: §6.6 reconciled (no E1).
       # 31 -> 30 the same day: §6.8 reconciled (one E1, decided).
       # 30 -> 29 the same day: §6.8.7 reconciled (one E1, decided).
-      remaining: 29
+      # 29 -> 28 the same day: §6.1 reconciled (no E1).
+      remaining: 28
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
