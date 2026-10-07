@@ -76,9 +76,9 @@ survivors" is a statement about E4 and about nothing else, and it is achievable.
 ## The E1 denominator is already written down
 
 `docs/commitment_registry.yaml`'s `coverage.section_scope` classifies every
-pre-registration section. As of 2026-10-08: **38 reconciled, 28 not** — but 8 of those 28 are
+pre-registration section. As of 2026-10-08: **40 reconciled, 26 not** — but 8 of those 26 are
 container headings and narrative prose that carry no rules. So E1 and E2 can only hide in
-**20 commitment-bearing sections** (34 until 2026-09-08, when the `network/` round reconciled §6.7; 33 until 2026-10-06, when §7.6 was reconciled; 32 until 2026-10-07, when §6.6 was; 31 until §6.8 was, 30 until §6.8.7 was, 29 until §6.1 was, 28 until §6.4 was, 27 until §6.2 was, 26 until §6.5 was, 25 until §7.1 was, 24 until §7.5 was, and 23 until §7.8 was, the same day; 22 until 2026-10-08, when §10 was, and 21 until §11 was, the same day). *(The first sentence read "As of 2026-09-08: 24 reconciled, 42 not" until 2026-10-07 — the count before §6.7 left that day, never updated by it or by §7.6.)*
+**18 commitment-bearing sections** (34 until 2026-09-08, when the `network/` round reconciled §6.7; 33 until 2026-10-06, when §7.6 was reconciled; 32 until 2026-10-07, when §6.6 was; 31 until §6.8 was, 30 until §6.8.7 was, 29 until §6.1 was, 28 until §6.4 was, 27 until §6.2 was, 26 until §6.5 was, 25 until §7.1 was, 24 until §7.5 was, and 23 until §7.8 was, the same day; 22 until 2026-10-08, when §10 was, 21 until §11 was, and 20 until §12 and §12.1 were, the same day). *(The first sentence read "As of 2026-09-08: 24 reconciled, 42 not" until 2026-10-07 — the count before §6.7 left that day, never updated by it or by §7.6.)*
 
 *(This read "13 reconciled, 51 not … ~30" until 2026-09-08, and both halves moved. §6.9's ten
 sections were reconciled on 2026-09-01, and the 21-carry-no-rules figure is **retracted** — it

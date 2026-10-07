@@ -401,6 +401,17 @@ coverage:
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
                  #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
                  "11",
+                 # §12 and §12.1, reconciled together 2026-10-08 by enumerating every exploratory
+                 # label in the document against the two lists. One E1, decided by the owner
+                 # (amendments.md 2026-10-08, second entry): the 2026-06-24 retirement of the
+                 # signature-kernel matrix had not reached §5.1, §7.4, §7.8-A1, §7.8's lagged
+                 # supplementary or §6.9.7, and the lagged supplementary now lags M_b. One E5: §12's
+                 # list omitted 1/IPR. Three E4s, the entries below. Their separable commitments:
+                 #   confirmatory set, exploratory remainder, labelling  s1-confirmatory-boundary (absent)
+                 #   the ledger: exhaustive, uncorrected p, count, all    s1-multiple-comparison-ledger (absent)
+                 #     results, promotion only by amendment
+                 #   no ledger entry gates a §7.4 outcome                 s1-ledger-entries-gate-nothing
+                 "12", "12.1",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -430,8 +441,8 @@ coverage:
       # says only why they are UNRECONCILED. Corrected 2026-09-08: it read "any commitment they
       # carry lives in a numbered subsection", which the 2026-09-01 audit had already refuted
       # for both, and which is the label-trusting the 30 -> 43 correction was written about.
-      "container headings — reconciling one means reconciling its subsections with it":
-        ["1", "2", "3", "4", "6", "7", "12"]
+      "container headings — reconciling one means reconciling its subsections with it (§12 left 2026-10-08 with §12.1)":
+        ["1", "2", "3", "4", "6", "7"]
       # Same correction: seven of these ten are in `carries_commitments` below — §3.2's
       # structural blinding is enforced by a CI test and named in CLAUDE.md's do-not list.
       # The label read "carries no pre-committed rule" until 2026-09-08 and asserted the
@@ -451,8 +462,8 @@ coverage:
         ["8"]
       "calibration rules beyond §9.1/§9.2":
         ["9.3", "9.4"]
-      "process sections — contingencies, reproducibility, amendment procedure (§10 and §11 left 2026-10-08)":
-        ["12.1", "13"]
+      "process sections — contingencies, reproducibility, amendment procedure (§10, §11 and §12.1 left 2026-10-08)":
+        ["13"]
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
       "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
         ["Lock-in clause"]
@@ -531,8 +542,8 @@ coverage:
          "3.4",          # the exploratory-labelling obligation
          # "10" left this list 2026-10-08: reconciled, no E1.
          # "11" left this list 2026-10-08: two E1s, decided (amendments.md 2026-10-08).
-         "12", "12.1",   # the confirmatory/exploratory definition; "no ledger entry gates
-                         # any §7.4 outcome"
+         # "12" and "12.1" left this list 2026-10-08: reconciled together, one E1 decided
+         # (amendments.md 2026-10-08, second entry).
          "13",           # amendments are not retroactive
          # ---- added 2026-09-08 with the heading-universe widening; see the note below ----
          # "Appendix A" was here from 2026-09-08 until it was reconciled the same day.
@@ -593,7 +604,8 @@ coverage:
       # 23 -> 22 the same day: §7.8 reconciled (one E1, decided).
       # 22 -> 21 on 2026-10-08: §10 reconciled (no E1).
       # 21 -> 20 the same day: §11 reconciled (two E1s, decided).
-      remaining: 20
+      # 20 -> 18 the same day: §12 and §12.1 reconciled together (one E1, decided).
+      remaining: 18
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -3140,6 +3152,73 @@ commitments:
       198), 98.0% at rho_w; a false failure at most 4e-6 at the rate's lower 95% bound; the
       pre-amendment cuts read 61.8% and fail. Unwired as the gate is (s1-lock-in-gate): the lock
       run that produces (e) is owed.
+  - id: s1-confirmatory-boundary
+    study: 1
+    source: >
+      docs/pre_registration.md §12 (the confirmatory set, the exploratory remainder, and "Every claim
+      is labelled as confirmatory or exploratory"), as amended 2026-10-08 (second entry: the 1/IPR
+      diagnostic in the exploratory list); §3.4
+    statement: >
+      Confirmatory: the §2 hypotheses, the primary §6 tests with Appendix A's parameters, the §7
+      decision criteria, the §9 calibration and the §7.4 outcomes, excluding what the document labels
+      exploratory (§6.7 D2, the 1/IPR diagnostic, §6.9.5-§6.9.8, the §7.8 supplementaries). Anything
+      else is exploratory and labelled so. The final paper labels every claim.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §12 reconciliation (2026-10-08). A write-up obligation, carried with §3.4's
+      exploratory labelling, §7.5's labels (s1-mixed-unanticipated-reporting) and D4's
+      goal-oriented statement (s1-go-scope-reporting). §12's list had omitted 1/IPR, which §12.1
+      already named; corrected the same day.
+
+  - id: s1-multiple-comparison-ledger
+    study: 1
+    source: >
+      docs/pre_registration.md §12.1 (defined 2026-08-16)
+    statement: >
+      A single exhaustive register of every analysis the protocol labels exploratory, entered when
+      so labelled (by the document or by amendment): each reported with its statistic, its
+      uncorrected p and the ledger's total entry count, whatever the result; promoted to
+      confirmatory only by amendment; one table in the final paper, mirrored in the released
+      results artifact.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §12.1 reconciliation (2026-10-08). At this date it holds 11 entries: §6.7 D2, the
+      1/IPR diagnostic, §6.9.5-§6.9.8 (four) and the five §7.8 supplementaries, plus any test a
+      lock-in contingency demotes to exploratory. Nothing assembles it. Two are built (D2 and 1/IPR
+      in s1-phase5-exploratory-arm; §6.9.5 and §6.9.6 in the battery). The no-gating property is
+      held separately and is built (s1-ledger-entries-gate-nothing).
+
+  - id: s1-ledger-entries-gate-nothing
+    study: 1
+    source: >
+      docs/pre_registration.md §12.1 ("No entry gates any §7.4 outcome") and §6.9 (the exploratory
+      battery tests emit no verdict, "enforced structurally")
+    statement: >
+      No exploratory analysis gates a §7.4 outcome or lock-in: the exploratory battery tests carry no
+      control id and appear in no gating set, and no D2 or 1/IPR result reaches the outcome assembly
+      or a gate.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.aggregator.KNOWN_CONTROL_IDS
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      FILED by the §12.1 reconciliation (2026-10-08). TestExploratoryAndBatteryNoGate asserts
+      §6.9.5 and §6.9.6 are in no gating set (§6.9.7 and §6.9.8 are unbuilt). The outcome assembly
+      reads neither D2 nor 1/IPR. The gate reads D2 only to require that generator (iv)'s verdict
+      records it at every point, a completeness check on a calibration verdict, not D2's result
+      gating anything. That check was moved off the Phase-5 null-control arm's D2 stream by
+      amendment 2026-09-26 (fifth entry), when an exploratory stream's failure had demoted four
+      outcomes.
+
   - id: s1-anchor-quarantine
     study: 1
     source: >
@@ -3191,7 +3270,8 @@ commitments:
       multiple-comparison ledger)
     statement: >
       Five exploratory analyses are reported beside the primaries, each gating nothing: the
-      lagged-kernel Phase 5 at lags {-300, -150, -60, -15, 0, 15, 60, 150, 300} s (A1); the
+      lagged M_b correlation at lags {-300, -150, -60, -15, 0, 15, 60, 150, 300} s (A1; amendment
+      2026-10-08, second entry, which moved it off the retired signature kernels); the
       sliding 120 s sub-window scan against matched maxima (A2); per-category and valence-split
       level-1 MMD (C2); the per-event ranked effect-size figure, read descriptively with no flag
       (C1); and the localised- versus diffuse-origin stratification (B1).

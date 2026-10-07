@@ -503,7 +503,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 21 → 20 the same day** by reconciling §11, reproducibility: two E1s, decided by the
 #: owner — "all randomness flows through RNG_SEED" was false of the dated measurements' seeds, and
 #: the GPW raster was registered under a name no file carried (``docs/amendments.md`` 2026-10-08).
-E1_SURFACE_CEILING: Final[int] = 20
+#:
+#: **Lowered 20 → 18 the same day** by reconciling §12 and §12.1 together, the confirmatory boundary
+#: and the multiple-comparison ledger: one E1, decided by the owner — the 2026-06-24 retirement of
+#: the signature-kernel matrix had not reached five sections, among them the lagged supplementary,
+#: which now lags M_b (``docs/amendments.md`` 2026-10-08, second entry).
+E1_SURFACE_CEILING: Final[int] = 18
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

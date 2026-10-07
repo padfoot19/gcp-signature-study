@@ -7434,3 +7434,45 @@ They are fixed in code, committed and recorded with their results, so they repro
 **Measurements affected:** none. No construction changes, and no recorded measurement's seed moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (second entry) — the 2026-06-24 retirement of the signature-kernel matrix is carried through: the lagged supplementary lags M_b
+
+**Status of analysis at time of amendment:** none on the real archive. No code changes.
+- **Found by:** the §12 / §12.1 reconciliation, while checking that the multiple-comparison ledger names every analysis the protocol labels exploratory.
+- **Verification:** the 2026-06-24 amendment, and the current §6.7. In `src/`, nothing calls `Window.per_egg_paths()` or `network.matrix.build_kernel_matrices()`.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §5.1 (the per-egg objects), §6.9.7 (the scope-boundary cross-reference), §7.4 Outcome 8, §7.8 (A1 and the lagged supplementary) and §12 (the exploratory list).
+- **Cascade into `proposal_v2.tex`:** §5.1, the per-egg item of its path construction, and §7.6, the simultaneity limit. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** The 2026-06-24 amendment did two things:
+- it retired the pairwise signature-kernel matrix as Phase 5's object, because its spectrum is pegged (λ_max ≈ N and PR ≈ 1 in every window, null or not);
+- it retired the raw-K⁽ⁿ⁾ level decomposition, keeping D⁽²⁾ as Outcome 8's order locus.
+
+Its cascade stopped short in five places that still described the retired objects:
+- §5.1 kept per-egg paths, whose pairwise signature kernels "serve the §6.7 exploratory level decomposition and the §7.8 lagged-kernel supplementary" (carried forward by the 2026-08-16 input erratum).
+- §7.4 Outcome 8 said "the §6.7 exploratory level decomposition characterises its order".
+- §7.8-A1 named "Phase 5's pairwise signature kernels".
+- §7.8's lagged supplementary recomputed "Phase 5 pairwise signature kernels" at lags and compared "its three statistics", which the pegged spectrum makes uninformative.
+- §6.9.7 attributed the lagged supplementary to §6.7.
+
+The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not catch this; this entry closes that miss. Separately, §12's list of the document's exploratory content omitted the 1/IPR diagnostic, which §12.1's ledger already names.
+
+**Decision:** the 2026-06-24 decision is carried through:
+- **The lagged supplementary lags M_b.** At each lag the cross-correlation of an egg pair's per-second z-increments is taken with one egg shifted; the per-pair maximum over the lags forms the matrix whose three summaries are compared.
+- **The rest is renamed to match.** A1 names M_b, Outcome 8's order is D⁽²⁾'s, and §5.1 keeps one per-egg object for Phase 5.
+- **§12 lists 1/IPR.**
+
+**Chosen over:**
+- keeping the supplementary on signature kernels, whose summaries the 2026-06-24 measurement found pegged;
+- dropping the supplementary, which would leave A1's mitigation to the multi-window sweep alone.
+
+**In the same commit, adding nothing further to the protocol:**
+- The §7.8 supplementaries' registry entry describes the lagged-correlation form.
+- §12 and §12.1 are registered and reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. The lagged supplementary was never built, and no recorded measurement uses per-egg signature kernels as Phase 5's object since 2026-06-24.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
