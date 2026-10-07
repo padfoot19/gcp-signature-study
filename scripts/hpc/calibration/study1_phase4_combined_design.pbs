@@ -1,0 +1,94 @@
+#!/bin/bash
+# ===========================================================================
+# Phase 4's combined design, M2: Type-I at score level under 12 configurations (NUS Atlas, PBS array)
+#
+# WHY: the measurement plan the owner approved on 2026-10-07 (docs/preregistration_design_notes.md
+# 2026-10-07): `full` + `central` under one decision (exact min-p), with and without a day-of-week term
+# in the de-seasonalisation, under whole-day and whole-week shifts. A measurement only: the registered
+# §6.8.5 verdict and every cut are unchanged.
+# WHAT: one subjob = one arm, 9,900 replicates, scripts/study1_phase4_combined_design.py. Index -> arm:
+#   0 null_substrate  1 era_1  2 seasonal_december_1  3 seasonal_march_1  4 newyear_1  5 weekly_1
+#   6 diurnal_1  7 all_1  8 tuesday_low_1  9 friday_high_1  10 fri_sat_high_1  11-13 tuesday_low_0.1/
+#   0.2/0.3  14-16 fri_sat_high_0.1/0.2/0.3
+# Each subjob first runs the M1 `check` (fatal on failure). Arms 0-9 then reproduce their production
+# record bit for bit on their first replicates (the §6.8.5 records; job 1017375's for 8-9), fatal on
+# a mismatch; every task re-checks the engine against production on its first two replicates.
+# COST: ~10 s a replicate (laptop, 3 workers) -> ~28 core-h an arm, ~2.3 h at 12 workers.
+# MEMORY: ~0.6 GB a worker, so 48 GB; index 7 (`all_1`) holds ~11 GB a worker (2026-09-26, fourth
+# entry) and is submitted on its own at 192 GB. WALLTIME 24 h.
+#
+# SUBMIT (the clone is at the pinned commit)
+#   OUT=$HOME/s1_phase4_combined_design && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4comb,OUTDIR=$OUT,CTL=$HOME/s1_phase4_control,WDAY=$HOME/s1_phase4_weekday_profiles,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4comb/scripts/hpc/calibration/study1_phase4_combined_design.pbs
+#   qsub -J 0-6 -v $V "$J"
+#   qsub -J 8-16 -v $V "$J"
+#   qsub -l select=1:ncpus=12:mem=192gb -v INDEX=7,$V "$J"        # all_1, a plain job
+# COUNT (default 9900) exists for local smoke tests only.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4comb
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CTL:?CTL not set (the §6.8.5 control directory)}"
+: "${WDAY:?WDAY not set (the weekday-profile output directory of job 1017375)}"
+IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
+: "${IDX:?neither an array subjob nor INDEX set}"
+COUNT="${COUNT:-9900}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="6f1a0da"
+SCRIPT=scripts/study1_phase4_combined_design.py
+ARMS=(null_substrate era_1 seasonal_december_1 seasonal_march_1 newyear_1 weekly_1 diurnal_1 all_1
+      tuesday_low_1 friday_high_1 fri_sat_high_1 tuesday_low_0.1 tuesday_low_0.2 tuesday_low_0.3
+      fri_sat_high_0.1 fri_sat_high_0.2 fri_sat_high_0.3)
+ARM="${ARMS[$IDX]}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/${ARM}.log"
+{
+  echo "=== Phase-4 combined design, M2, arm $ARM, index $IDX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" check 2>&1 | tee -a "$LOG"
+if [ -e "$OUTDIR/${ARM}.json" ]; then
+  echo "${ARM}: recorded already; skipping" | tee -a "$LOG"
+  exit 0
+fi
+CONTROL=()
+if [ "$IDX" -le 7 ]; then
+  CONTROL=(--control "$CTL/records/type_i_${ARM}_00000.json")
+elif [ "$IDX" -eq 8 ]; then
+  CONTROL=(--control "$WDAY/tuesday_low.json")
+elif [ "$IDX" -eq 9 ]; then
+  CONTROL=(--control "$WDAY/friday_high.json")
+fi
+"$PY" "$SCRIPT" run --arm "$ARM" --calendar "$CTL/calendar.json" \
+  --response "$CTL/records/response.json" --first 0 --count "$COUNT" --workers "${NCPUS:-12}" \
+  --out "$OUTDIR/${ARM}.json" ${CONTROL[@]+"${CONTROL[@]}"} 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
