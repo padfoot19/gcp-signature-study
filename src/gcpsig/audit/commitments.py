@@ -508,7 +508,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: and the multiple-comparison ledger: one E1, decided by the owner — the 2026-06-24 retirement of
 #: the signature-kernel matrix had not reached five sections, among them the lagged supplementary,
 #: which now lags M_b (``docs/amendments.md`` 2026-10-08, second entry).
-E1_SURFACE_CEILING: Final[int] = 18
+#:
+#: **Lowered 18 → 16 the same day** by reconciling §13 and the Lock-in clause together: one E1,
+#: decided by the owner — §13's format was not the log's, and the status field and the Lock-in
+#: clause's post-lock field were ungated; both are now CI-gated (``docs/amendments.md``
+#: 2026-10-08, third entry). With them, every process section is reconciled.
+E1_SURFACE_CEILING: Final[int] = 16
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

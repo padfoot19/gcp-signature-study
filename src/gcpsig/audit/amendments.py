@@ -24,7 +24,14 @@ That is the failure mode this gate exists for, and it has two halves:
 2. **A false claim.** An entry that names a section which does not exist is *worse* than
    silence, because it books the work as done.
 
-So the gate asks three questions of each entry:
+So the gate asks three questions of each entry, and of every entry two more that §13 and the
+Lock-in clause require of the log's format (amendment 2026-10-08, third entry):
+
+- :func:`check_status` — does the entry state the status of analysis at the time?
+- :func:`check_post_lock` — once the pre-registration's header records a lock date, does every
+  later entry describe what the unamended protocol would have produced?
+
+The cascade questions:
 
 - :func:`check_disclosure` — does the entry's sections-affected field either name a binding
   proposal, or state that there is no cascade?
@@ -105,6 +112,27 @@ _NO_CASCADE = re.compile(r"\bno\b(?:\W+\w+){0,4}?\W+cascade", re.IGNORECASE)
 #: A section reference such as `§7.3` or `§6.8.7`. Appendix refs (`App. A.1`) are not matched
 #: — they are checked by label, not number, and only `proposal_v2.tex` is number-checked.
 _SECTION_REF = re.compile(r"§\s?(\d+(?:\.\d+)*)")
+
+#: §13's status field, in either form the log uses ("at time of amendment" / "of revision").
+_STATUS_FIELD = re.compile(
+    r"\*\*Status\s+of\s+analysis\s+at\s+time\s+of\s+(?:amendment|revision)[^*]{0,40}\*\*",
+    re.IGNORECASE,
+)
+
+#: The field the Lock-in clause requires of every amendment made after lock-in.
+_UNAMENDED_FIELD = re.compile(
+    r"\*\*What\s+the\s+unamended\s+protocol\s+would\s+have\s+produced[^*]{0,40}\*\*",
+    re.IGNORECASE,
+)
+
+#: The pre-registration, whose header records the lock date.
+PREREG_PATH: Final = _REPO_ROOT / "docs" / "pre_registration.md"
+
+#: The header's date line once locked; it reads "_to be filled at submission_" until then.
+_LOCK_DATE = re.compile(r"(?m)^\*\*Date:\*\*\s*(\d{4}-\d{2}-\d{2})\b")
+
+#: An entry heading's leading date.
+_ENTRY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
 #: The date the document-cascade rule was adopted. Named here rather than left as a literal in
 #: `tests/audit/test_amendment_cascade.py`, which is where it lived until 2026-09-08 — and that
@@ -281,6 +309,46 @@ def check_disclosure(entry: AmendmentEntry) -> str | None:
     )
 
 
+def lock_date(prereg: Path | None = None) -> str | None:
+    """Return the pre-registration's lock date from its header; ``None`` while it is a draft.
+
+    The header (the text above the first ``---`` rule) carries ``**Date:**``, which reads
+    "_to be filled at submission_" until OSF lock-in and the submission date after it. Reading
+    the document's own record means the post-lock check switches on at lock with nothing else to
+    remember to set.
+    """
+    header = (prereg or PREREG_PATH).read_text(encoding="utf-8").split("\n---", 1)[0]
+    match = _LOCK_DATE.search(header)
+    return match.group(1) if match else None
+
+
+def check_status(entry: AmendmentEntry) -> str | None:
+    """Return a failure reason, or ``None`` if the entry states the status of analysis (§13)."""
+    if _STATUS_FIELD.search(entry.body):
+        return None
+    return "no 'Status of analysis at time of amendment' field, which §13 requires"
+
+
+def check_post_lock(entry: AmendmentEntry, locked: str | None) -> str | None:
+    """Return a failure reason, or ``None``: the Lock-in clause's field on a post-lock entry.
+
+    An entry dated strictly after ``locked`` must describe what the unamended protocol would
+    have produced. An entry dated on the lock day itself is not held to it, since the
+    pre-lock amendments of that day precede the registration.
+    """
+    if locked is None:
+        return None
+    match = _ENTRY_DATE.match(entry.heading)
+    if match is None or match.group(1) <= locked:
+        return None
+    if _UNAMENDED_FIELD.search(entry.body):
+        return None
+    return (
+        f"dated after the lock ({locked}) with no 'What the unamended protocol would have "
+        "produced' field, which the Lock-in clause requires"
+    )
+
+
 def check_section_refs(entry: AmendmentEntry) -> list[str]:
     """Return failure messages for section numbers that do not exist in the proposal.
 
@@ -428,13 +496,21 @@ def check_quoted_text(entry: AmendmentEntry) -> list[str]:
     return failures
 
 
-def check_all(path: Path | None = None) -> list[str]:
-    """Every failure across every non-grandfathered entry, formatted for an assert message."""
+def check_all(path: Path | None = None, prereg: Path | None = None) -> list[str]:
+    """Every failure across the log, formatted for an assert message.
+
+    The format checks (:func:`check_status`, :func:`check_post_lock`) apply to every entry; the
+    cascade checks to every non-grandfathered one.
+    """
     failures: list[str] = []
+    locked = lock_date(prereg)
     for entry in load_entries(path):
+        prefix = f"amendments.md:{entry.line}  {entry.heading[:72]}"
+        for format_reason in (check_status(entry), check_post_lock(entry, locked)):
+            if format_reason is not None:
+                failures.append(f"{prefix}\n    → {format_reason}")
         if entry.is_grandfathered:
             continue
-        prefix = f"amendments.md:{entry.line}  {entry.heading[:72]}"
         reason = check_disclosure(entry)
         if reason is not None:
             failures.append(f"{prefix}\n    → {reason}")

@@ -21,6 +21,7 @@ See :mod:`gcpsig.audit.amendments` for what the gate deliberately does not check
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -28,6 +29,7 @@ from gcpsig.audit.amendments import (
     AMENDMENTS_PATH,
     GRANDFATHERED,
     MIN_QUOTE_CHARS,
+    PREREG_PATH,
     PROPOSAL_PATHS,
     RULE_ADOPTED,
     AmendmentEntry,
@@ -37,6 +39,7 @@ from gcpsig.audit.amendments import (
     check_quoted_text,
     check_section_refs,
     load_entries,
+    lock_date,
     normalise,
     numbered_sections,
     section_texts,
@@ -519,3 +522,80 @@ def test_an_entry_s_line_number_points_at_its_own_heading() -> None:
             f"{entry.heading[:50]!r} is recorded at line {entry.line}, which holds "
             f"{lines[entry.line - 1][:60]!r}"
         )
+
+
+# --------------------------------------------------------------------------------------
+# §13's format, and the Lock-in clause's post-lock field (amendment 2026-10-08, third entry)
+# --------------------------------------------------------------------------------------
+
+_DISCLOSED = (
+    "**Sections affected:** `pre_registration.md` §6.1. No cascade into either proposal.\n\n"
+)
+_STATUS = "**Status of analysis at time of amendment:** none on the real archive.\n\n"
+_UNAMENDED = "**What the unamended protocol would have produced:** the same verdict.\n\n"
+_DRAFT_HEADER = "# Pre-Registration\n\n**Date:** _to be filled at submission_\n\n---\n\nBody.\n"
+
+
+def _log(tmp_path: Path, *entries: tuple[str, str]) -> Path:
+    """Write an amendment log of ``(heading, body)`` entries and return its path."""
+    path = tmp_path / "amendments.md"
+    path.write_text("".join(f"## {h}\n\n{b}" for h, b in entries), encoding="utf-8")
+    return path
+
+
+def _prereg(tmp_path: Path, header: str) -> Path:
+    path = tmp_path / "pre_registration.md"
+    path.write_text(header, encoding="utf-8")
+    return path
+
+
+def test_an_entry_without_a_status_of_analysis_is_caught(tmp_path: Path) -> None:
+    """§13 requires the status of analysis; four 2026-08 entries lacked it and nothing checked."""
+    prereg = _prereg(tmp_path, _DRAFT_HEADER)
+    missing = check_all(_log(tmp_path, ("2099-01-01 — x", _DISCLOSED + "Body.\n")), prereg)
+    assert len(missing) == 1 and "Status of analysis" in missing[0]
+    for form in ("amendment", "revision"):
+        body = _DISCLOSED + f"**Status of analysis at time of {form}:** none.\n\nBody.\n"
+        assert check_all(_log(tmp_path, ("2099-01-01 — x", body)), prereg) == []
+
+
+def test_a_grandfathered_entry_is_still_held_to_the_status_field(tmp_path: Path) -> None:
+    """The grandfathering is the cascade rule's, not §13's: the format check reads every entry."""
+    heading = sorted(GRANDFATHERED)[0]
+    failures = check_all(_log(tmp_path, (heading, _DISCLOSED)), _prereg(tmp_path, _DRAFT_HEADER))
+    assert len(failures) == 1 and "Status of analysis" in failures[0]
+
+
+def test_a_post_lock_entry_must_say_what_the_unamended_protocol_would_have_produced(
+    tmp_path: Path,
+) -> None:
+    """The Lock-in clause's field, required of entries dated after the header's lock date."""
+    locked = _prereg(tmp_path, "**Date:** 2099-06-01\n\n---\n")
+    after = _log(tmp_path, ("2099-06-02 — x", _DISCLOSED + _STATUS))
+    failures = check_all(after, locked)
+    assert len(failures) == 1 and "unamended protocol" in failures[0]
+    assert (
+        check_all(_log(tmp_path, ("2099-06-02 — x", _DISCLOSED + _STATUS + _UNAMENDED)), locked)
+        == []
+    )
+    # The lock day's own entries precede the registration, and a draft header switches it off.
+    assert check_all(_log(tmp_path, ("2099-06-01 — x", _DISCLOSED + _STATUS)), locked) == []
+    assert check_all(after, _prereg(tmp_path, _DRAFT_HEADER)) == []
+
+
+def test_the_real_header_reads_as_a_draft_and_switches_on_when_dated() -> None:
+    """Read against the real pre-registration, not a fixture in the pattern's own shape (§2.8).
+
+    The header is a draft today. Filling its date line the way lock-in will must make the
+    post-lock check live, or the check would stay off for the whole post-lock period.
+    """
+    assert lock_date() is None
+    text = PREREG_PATH.read_text(encoding="utf-8")
+    assert "**Date:** _to be filled at submission_" in text
+    dated = text.replace("**Date:** _to be filled at submission_", "**Date:** 2099-06-01", 1)
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "pre_registration.md"
+        path.write_text(dated, encoding="utf-8")
+        assert lock_date(path) == "2099-06-01"

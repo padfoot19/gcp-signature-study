@@ -1024,16 +1024,16 @@ Several sections above consign an analysis to "the multiple-comparison ledger" (
 
 ## 13. Amendment Log
 
-Amendments to this document are recorded in `docs/amendments.md`, with format:
+Amendments to this document are recorded in `docs/amendments.md`. Each entry carries:
 
-```
-## YYYY-MM-DD — <short title>
-**Section affected:** <section number>
-**Original text:** <quoted>
-**Amended text:** <quoted>
-**Reason:** <free text>
-**Status of analysis at time of amendment:** <e.g., "tuning set complete, main set not yet run">
-```
+- a dated heading, `## YYYY-MM-DD — <short title>`, a later entry the same day marked "(second entry)" and so on;
+- **Sections affected** — the sections changed, and either the binding-proposal sections the change cascades into or a statement that there is no cascade *(CI-gated)*;
+- **Status of analysis at time of amendment**, e.g. "tuning set complete, main set not yet run" *(CI-gated)*;
+- the original text, quoted in a field of its own or inline ("this read …"), the change, the reason, and who decided;
+- **Measurements affected** — each dated `docs/*_diagnostics.md` entry the change disturbs, with its disposition, or a statement that there are none *(CI-gated for entries from 2026-08-19)*;
+- after OSF lock-in, **What the unamended protocol would have produced**, as the Lock-in clause requires *(CI-gated for entries dated after this document's lock date)*.
+
+*(Amendment 2026-10-08, third entry: this prescribed "Section affected / Original text / Amended text / Reason / Status of analysis" in a fixed block. The log had grown the format above, which the CI gates check; four entries lacked the status of analysis and nothing checked it; and the post-lock field the Lock-in clause requires was not in the format. The owner's decision on the §13 reconciliation.)*
 
 Amendments are not retroactive: any analysis run before the amendment is reported under the original protocol.
 

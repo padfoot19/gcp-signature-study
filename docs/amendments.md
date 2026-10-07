@@ -2497,6 +2497,8 @@ follow as separate commits; no analysis is run on the real archive.
 
 ## 2026-08-21 — §5 out-of-bound trials: the pre-registration was wrong, the code was right
 
+**Status of analysis at time of amendment:** none on the real archive, which has been unreachable since 2026-05-06; synthetic data only. *(Field added 2026-10-08, third entry: §13 requires it, and this entry had none.)*
+
 **What changed.** `pre_registration.md` §5 read *"Out-of-bound trials (trial sum > 145 or
 < 55) are flagged but retained, per GCP convention."* It now reads **≥ 145 or ≤ 55**, with
 the source quoted and the project's one genuine departure from GCP named separately.
@@ -2565,6 +2567,8 @@ exists to make impossible to forget.
 
 ## 2026-08-21 — §6.3 Test C: φ-scaling removed, restoring the literal §5.1 features
 
+**Status of analysis at time of amendment:** none on the real archive, which has been unreachable since 2026-05-06; synthetic data only. *(Field added 2026-10-08, third entry: §13 requires it, and this entry had none.)*
+
 **What changed.** `run_test_c` and `run_test_c_on_features` no longer take `c_phi`;
 `TestCResult` no longer carries it; `_stack_phi_signatures` became `_stack_signatures`
 and stacks the raw truncated signature. §6.3 now says explicitly that Test C uses the
@@ -2631,6 +2635,8 @@ that was the outlier. Checked rather than assumed: the string "Test C" appears a
 ---
 
 ## 2026-08-21 — §9 calibration: `chunk_size` was a silent seeding parameter
+
+**Status of analysis at time of amendment:** none on the real archive, which has been unreachable since 2026-05-06; synthetic data only. *(Field added 2026-10-08, third entry: §13 requires it, and this entry had none.)*
 
 **What changed.** `_simulate_group` now spawns its per-window seeds **once from the
 group's SeedSequence** and calls the trial-sum generator one window at a time. It
@@ -2720,6 +2726,8 @@ the re-run the 2026-08-19 sub-path amendment already schedules, and neither
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
 ## 2026-08-22 — App A.5 human-impact: the max-vs-95th read-out is pre-committed, and one robustification claim is withdrawn
+
+**Status of analysis at time of amendment:** Study 2 — the GDELT salience series was read over the frozen span for the measurement below (379,667 KILL-bearing bins); no RNG data was read, and no salience–RNG test had run. *(Field added 2026-10-08, third entry: §13 requires it, and this entry had none.)*
 
 **What changed.** Two edits to `proposal_study2.tex` App. A.5 (human-impact magnitude).
 A new paragraph, *Reading the primary against the 95th-percentile arm*, fixes in advance
@@ -7474,5 +7482,44 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - §12 and §12.1 are registered and reconciled (`commitment_registry.yaml`).
 
 **Measurements affected:** none. The lagged supplementary was never built, and no recorded measurement uses per-egg signature kernels as Phase 5's object since 2026-06-24.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (third entry) — §13 describes the amendment format the log uses, and gates its status and post-lock fields
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the §13 / Lock-in clause reconciliation, counting the fields of the log's 121 entries against §13's prescribed format.
+- **Verification:**
+  - the field counts: "Sections affected" 119, "Status of analysis" 117, separate original/amended text about 12, "Reason" 35;
+  - `gcpsig.audit.amendments`, which checked the cascade fields and not the status;
+  - the Lock-in clause.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §13 (the format).
+- Four 2026-08 entries of this log each gain the status field they lacked.
+- **No cascade into `proposal_v2.tex`:** it does not state the amendment format.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- **§13's format was not the log's.** §13 prescribed "Section affected / Original text / Amended text / Reason / Status of analysis" in a fixed block. The log had grown a richer format, whose cascade fields the CI gates check; most entries quote the original inline ("this read …") rather than in a field.
+- **The status was unchecked.** Four entries, 2026-08-21 (three) and 2026-08-22, lacked the status of analysis that §13 requires, and nothing checked it.
+- **The post-lock field was missing.** The Lock-in clause requires every post-lock amendment to describe "what the unamended protocol would have produced". §13's format omitted it, and no gate checked it.
+
+**Decision:**
+- §13 describes the format the log uses: sections affected with the proposal cascade, status of analysis, the original text quoted, the change, the reason, who decided, measurements affected, and after lock-in what the unamended protocol would have produced.
+- The status field is CI-gated on every entry, and the four entries gain it. Three were Study 1 with no real data; the Study-2 entry had read the GDELT salience series and no RNG data.
+- The post-lock field is CI-gated on entries dated after the lock date, read from the pre-registration's own header, which reads "_to be filled at submission_" until lock. The gate therefore switches on at lock with nothing else to set.
+
+**Chosen over:**
+- converting every entry to separate Original / Amended / Reason fields;
+- describing the format without gating it.
+
+**In the same commit, adding nothing further to the protocol:**
+- `gcpsig.audit.amendments` gains `check_status`, `check_post_lock` and `lock_date`, called by `check_all`; five reverts are each killed.
+- Three commitments are registered: the format gate (built), the non-retroactive reporting rule (a write-up obligation), and the post-lock freeze of Appendix A, §7 and §4's splits (lock-time).
+- §13 and the Lock-in clause are reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

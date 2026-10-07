@@ -412,6 +412,20 @@ coverage:
                  #     results, promotion only by amendment
                  #   no ledger entry gates a §7.4 outcome                 s1-ledger-entries-gate-nothing
                  "12", "12.1",
+                 # §13 and the Lock-in clause, reconciled together 2026-10-08 by counting the log's
+                 # fields against §13's format. One E1, decided by the owner (amendments.md
+                 # 2026-10-08, third entry): §13 prescribed a format the log did not use, four
+                 # entries lacked the status of analysis, and the Lock-in clause's post-lock field
+                 # was in neither the format nor a gate; both fields are now CI-gated. Their
+                 # separable commitments:
+                 #   the amendment format, its status field               s1-amendment-format
+                 #   post-lock: what the unamended protocol would have     s1-amendment-format
+                 #     produced (switches on at the header's lock date)
+                 #   amendments are not retroactive                        s1-amendments-not-retroactive (absent)
+                 #   binding at OSF registration with the hash recorded    s1-calibration-lock-record (absent)
+                 #   post-lock: Appendix A, §7 and §4's splits fixed       s1-post-lock-freeze (absent)
+                 #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver (absent)
+                 "13", "Lock-in clause",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -462,11 +476,11 @@ coverage:
         ["8"]
       "calibration rules beyond §9.1/§9.2":
         ["9.3", "9.4"]
-      "process sections — contingencies, reproducibility, amendment procedure (§10, §11 and §12.1 left 2026-10-08)":
-        ["13"]
+      # "process sections — contingencies, reproducibility, amendment procedure" emptied
+      # 2026-10-08: §10, §11, §12.1 and §13 were reconciled that day.
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
-      "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
-        ["Lock-in clause"]
+      # "unnumbered sections — outside the universe until 2026-09-08" emptied 2026-10-08, when
+      # the Lock-in clause was reconciled with §13.
 
     # ------------------------------------------------------------------ the E1 burn-down
     # `unreconciled` above says WHY each section is unreconciled. This partitions the same
@@ -539,16 +553,15 @@ coverage:
                                      # §2.3 also states the max-statistic FWER rule
          "3.2",          # structural blinding, enforced by a CI test (CLAUDE.md do-not list)
          "3.3",          # what may run before OSF registration
-         "3.4",          # the exploratory-labelling obligation
+         "3.4"]          # the exploratory-labelling obligation
          # "10" left this list 2026-10-08: reconciled, no E1.
          # "11" left this list 2026-10-08: two E1s, decided (amendments.md 2026-10-08).
          # "12" and "12.1" left this list 2026-10-08: reconciled together, one E1 decided
          # (amendments.md 2026-10-08, second entry).
-         "13",           # amendments are not retroactive
-         # ---- added 2026-09-08 with the heading-universe widening; see the note below ----
-         # "Appendix A" was here from 2026-09-08 until it was reconciled the same day.
-         "Lock-in clause"]  # what is fixed at registration, the amendment precondition, and
-                            # the main-set gate
+         # "13" and "Lock-in clause" left this list 2026-10-08: reconciled together, one E1
+         # decided (amendments.md 2026-10-08, third entry). "Lock-in clause" had been added
+         # 2026-09-08 with the heading-universe widening; "Appendix A", added the same day, was
+         # reconciled that day.
       # Sections carrying no rule. A commitment found in one of these is misfiled, not
       # discovered — the gate fails if a registry entry cites one.
       #
@@ -605,7 +618,8 @@ coverage:
       # 22 -> 21 on 2026-10-08: §10 reconciled (no E1).
       # 21 -> 20 the same day: §11 reconciled (two E1s, decided).
       # 20 -> 18 the same day: §12 and §12.1 reconciled together (one E1, decided).
-      remaining: 18
+      # 18 -> 16 the same day: §13 and the Lock-in clause reconciled together (one E1, decided).
+      remaining: 16
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -6726,6 +6740,71 @@ commitments:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
       with no field that can say "exploratory" while the gate reports 8 unreachable. The join is
       owed where the lock-in composer or the assembly is built.
+
+  - id: s1-amendment-format
+    study: 1
+    source: >
+      docs/pre_registration.md §13 (the amendment format), as amended by docs/amendments.md
+      2026-10-08 (third entry); docs/pre_registration.md §Lock-in clause ("Any change requires a
+      dated entry ... with full justification and a description of what the unamended protocol
+      would have produced")
+    statement: >
+      Every amendment entry states the status of analysis at the time; every entry dated after the
+      pre-registration's lock date also states what the unamended protocol would have produced.
+      With the cascade fields (sections affected, measurements affected), these are checked by CI.
+    status: implemented
+    symbols:
+      - gcpsig.audit.amendments.check_status
+      - gcpsig.audit.amendments.check_post_lock
+      - gcpsig.audit.amendments.lock_date
+    exercised_by:
+      - tests/audit/test_amendment_cascade.py
+    wired_into:
+      - src/gcpsig/audit/amendments.py
+    note: >
+      FILED by the §13 reconciliation (2026-10-08). check_all applies both checks to every entry,
+      the grandfathered ones included, since grandfathering exempts the cascade rule and not §13.
+      The lock date is read from the pre-registration's header (its **Date:** line, "_to be filled
+      at submission_" until lock), so the post-lock check switches on with nothing else to set; a
+      test fills the real header's date line and confirms it does. An entry dated on the lock day
+      is not held to the post-lock field. Five reverts, including both calls in check_all, are
+      each killed. Four 2026-08 entries lacked the status field and gained it the same day.
+
+  - id: s1-amendments-not-retroactive
+    study: 1
+    source: >
+      docs/pre_registration.md §13 ("Amendments are not retroactive: any analysis run before the
+      amendment is reported under the original protocol")
+    statement: >
+      An analysis run before an amendment is reported under the protocol as it stood when it ran.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §13 reconciliation (2026-10-08). A reporting obligation. It bites only after
+      lock-in, when a real-archive analysis can precede an amendment; nothing runs on the real
+      archive before then. The amendment log's status field records which analyses an amendment
+      postdates.
+
+  - id: s1-post-lock-freeze
+    study: 1
+    source: >
+      docs/pre_registration.md §Lock-in clause (after lock-in, Appendix A's hyperparameters, the
+      decision rules and the sample splits are fixed)
+    statement: >
+      After OSF lock-in, Appendix A's hyperparameters, §7's decision rules and §4's sample splits
+      change only by a dated amendment written before the analysis it affects.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the Lock-in clause reconciliation (2026-10-08). Lock-time by design. The amendment
+      half is gated (s1-amendment-format's post-lock field); what is not is the freeze itself:
+      nothing yet checks that a post-lock edit to Appendix A, §7 or §4 is matched by an amendment
+      dated before the analysis it changes. configs/registered.yaml, which will carry the frozen
+      values, is absent pre-lock.
 
   - id: s1-calibration-failure-record
     study: 1
