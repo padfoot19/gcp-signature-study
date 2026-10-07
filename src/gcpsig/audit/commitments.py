@@ -488,7 +488,10 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 25 → 24 the same day** by reconciling §7.1, the decision zones: one E1, decided by the
 #: owner — the p ≥ 0.20 split read "CI contains zero" for Test C's AUC, whose null value is 0.5
 #: (``docs/amendments.md`` 2026-10-07, fifth entry).
-E1_SURFACE_CEILING: Final[int] = 24
+#:
+#: **Lowered 24 → 23 the same day** by reconciling §7.5, mixed and unanticipated patterns: no E1;
+#: the one routing to §7.5 now carries the label the report must use.
+E1_SURFACE_CEILING: Final[int] = 23
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

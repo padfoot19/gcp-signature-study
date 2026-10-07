@@ -334,6 +334,8 @@ class TestRefusals:
         assert result.outcome is None and result.undetermined is None
         assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
         assert "localisation" in result.section_7_5
+        # §7.5: between Outcomes 1, 4 and 6, which it meets but for the Phase-5 verdict.
+        assert result.section_7_5_label == "mixed patterns"
         # Without enrichment as well it goes to §7.5, reported as not corroborated (2026-09-26).
         both = assemble_base_outcome(
             _inputs(phase5=Phase5Resolution.NOT_RUN, phase4_enrichment=False)
@@ -370,6 +372,8 @@ class TestExhaustiveEnumeration:
             result = assemble_base_outcome(inputs)
             set_fields = [result.outcome, result.undetermined, result.section_7_5]
             assert sum(f is not None for f in set_fields) == 1
+            # §7.5 reports a routed pattern under one of its two labels, and nothing else has one.
+            assert (result.section_7_5 is None) == (result.section_7_5_label is None)
             assert result.basis
             if result.outcome is not None:
                 assert result.battery_overlay_applies == (

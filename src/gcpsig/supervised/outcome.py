@@ -26,7 +26,8 @@ What it deliberately does not do
   returned as :attr:`BaseOutcomeResult.undetermined` with the clauses that disagree quoted. They
   are protocol findings for the owner, not implementation choices; see the ``UNDETERMINED_*``
   constants below. A pattern the protocol itself sends to §7.5 is not one of them: it is
-  returned in :attr:`BaseOutcomeResult.section_7_5`, with what the report must state.
+  returned in :attr:`BaseOutcomeResult.section_7_5`, with what the report must state and the
+  §7.5 label it is reported under (:attr:`BaseOutcomeResult.section_7_5_label`).
 
   *Outcome 4, found unreachable and given its cell (2026-09-18).* As first transcribed, Outcome 4
   had no cell: written as the locus alone and subordinated to Outcome 1, its territory went to
@@ -67,7 +68,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final
+from typing import Final, Literal
 
 from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
@@ -158,6 +159,10 @@ class OutcomeInputs:
                 raise TypeError(f"{name} must be a bool; got {value!r}")
 
 
+#: §7.5's two labels for a joint pattern no named outcome takes.
+Section75Label = Literal["mixed patterns", "unanticipated patterns"]
+
+
 @dataclass(frozen=True)
 class BaseOutcomeResult:
     """The assembled outcome, a §7.5 routing the protocol itself makes, or a refusal.
@@ -180,6 +185,11 @@ class BaseOutcomeResult:
     #: report states — a rejection the scan does not enrich is "not corroborated by Phase 4"
     #: (amendment 2026-09-26, fourth entry). ``None`` for every other result.
     phase4_corroborated: bool | None = None
+    #: The §7.5 label the report uses, set exactly when :attr:`section_7_5` is: "mixed patterns"
+    #: for a pattern falling between or mixing named outcomes, "unanticipated patterns" for one
+    #: no named outcome anticipates. §7.5 makes the label part of the report, and the routing gave
+    #: only its reason until the §7.5 reconciliation (2026-10-07).
+    section_7_5_label: Section75Label | None = None
 
 
 #: §7.2 verdicts that are network-path rejections for §7.7's purposes.
@@ -311,6 +321,9 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             battery_overlay_applies=False,
             basis="§7.4 preamble — no named outcome satisfied (Outcomes 1, 4 and 6 need Phase 5)",
             section_7_5=SECTION_7_5_NO_PHASE5_VERDICT,
+            # Between Outcomes 1, 4 and 6: it meets their Phase-3 conjuncts and lacks only the
+            # Phase-5 verdict that tells them apart.
+            section_7_5_label="mixed patterns",
             phase4_corroborated=corroborated,
         )
     if inputs.phase5 is Phase5Resolution.NULL:

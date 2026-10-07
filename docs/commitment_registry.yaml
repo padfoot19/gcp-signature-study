@@ -340,6 +340,16 @@ coverage:
                  #   the CI split at p >= 0.20, each test's null value  s1-zone-effect-inputs (absent)
                  #   the tension cell: reported, indeterminate for §7.2 s1-combination-rule (zone_for_combination)
                  "7.1",
+                 # Reconciled 2026-10-07 against supervised/outcome.py, which routes the one pattern
+                 # the protocol sends to §7.5. No E1. One E2: the routing gave its reason but not
+                 # the §7.5 label the report must carry; now a typed field. One E4: §7.5 had no
+                 # entry. Its separable commitments:
+                 #   a clean one-outcome pattern under that outcome     s1-base-outcome-assembly
+                 #   between or mixing -> "mixed patterns", no fitting  s1-mixed-unanticipated-reporting
+                 #   unanticipated -> "unanticipated patterns"          s1-mixed-unanticipated-reporting
+                 #   decisions and post-hoc discussion kept distinct    s1-mixed-unanticipated-reporting
+                 #                                                      (write-up; with §3.4 and §12)
+                 "7.5",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -384,8 +394,8 @@ coverage:
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
         ["5.2", "5.3"]
-      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06, §7.1 2026-10-07)":
-        ["7.5", "7.8"]
+      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06, §7.1 and §7.5 2026-10-07)":
+        ["7.8"]
       "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
         ["8"]
       "calibration rules beyond §9.1/§9.2":
@@ -456,7 +466,8 @@ coverage:
         ["4.1", "4.2", "4.4",
          "5.2", "5.3",
          # "7.1" left this list 2026-10-07: one E1, decided (amendments.md 2026-10-07, fifth entry).
-         "7.5", "7.8",
+         # "7.5" left it the same day, no E1.
+         "7.8",
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
          # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
          "8",
@@ -528,7 +539,8 @@ coverage:
       # 27 -> 26 the same day: §6.2 reconciled (no E1).
       # 26 -> 25 the same day: §6.5 reconciled (one finding, decided).
       # 25 -> 24 the same day: §7.1 reconciled (one E1, decided).
-      remaining: 24
+      # 24 -> 23 the same day: §7.5 reconciled (no E1).
+      remaining: 23
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -3348,6 +3360,38 @@ commitments:
       accepted), and it computes the set-level linear statistic only — no Test-B per-level FWER
       pass, no RBF arm, no Phase-5 matrix statistic — so "alternative primary null" would need
       each of those built on it.
+
+  - id: s1-mixed-unanticipated-reporting
+    study: 1
+    source: >
+      docs/pre_registration.md §7.5 (mixed and unanticipated patterns), restating
+      proposal_v2.tex §7.1; §7.4's preamble, which routes a pattern no named outcome takes there
+    statement: >
+      A joint pattern falling cleanly into one named outcome is reported under it. One falling
+      between or mixing named outcomes is reported as "mixed patterns", with post-hoc discussion
+      labelled as such and no fitting to the nearest named outcome. One no named outcome anticipates
+      is reported as "unanticipated patterns", described in full, with exploratory interpretation
+      labelled. The final paper keeps pre-registered decisions and post-hoc discussion distinct.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5
+      - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5_label
+      - gcpsig.supervised.outcome.SECTION_7_5_NO_PHASE5_VERDICT
+    exercised_by:
+      - tests/supervised/test_outcome.py
+    wired_into: []
+    note: >
+      FILED by the §7.5 reconciliation (2026-10-07); no entry's source cited §7.5. The outcome
+      assembly routes one pattern there: a correlation-localised rejection with no Phase-5 verdict,
+      128 of its 7,200 enumerated cells. That pattern meets Outcomes 1, 4 and 6 but for the Phase-5
+      verdict that tells them apart, so it is a mixed pattern. Never fitted to the nearest named
+      outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
+      was added as a typed field (section_7_5_label), set exactly when the routing is, over the
+      whole enumerated space. UNWIRED as the assembly is (s1-base-outcome-assembly). The final
+      paper's labelling is a write-up obligation, carried with §3.4's exploratory-labelling
+      obligation and §12, which are not yet reconciled. §7.7's routings to §7.5 (a base Outcome 8
+      the battery cannot attribute; a mask-phase magnitude without its sign) belong to the
+      unbuilt battery overlay.
 
   - id: s1-base-outcome-assembly
     study: 1
