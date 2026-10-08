@@ -489,6 +489,20 @@ coverage:
                  #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
                  #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
                  "5.2", "5.3",
+                 # §3.2, §3.3 and §3.4, reconciled together 2026-10-08. One E1, decided by the owner
+                 # (amendments.md 2026-10-08, eighth entry): §3.2's first bullet read as if no
+                 # anomaly/ module reached the registry, which the enrichment step does by design.
+                 # Their separable commitments:
+                 #   §3.2 no anomaly/ module but enrichment reaches the registry   s1-structural-blinding
+                 #   §3.2 enrichment is the only importer                          s1-structural-blinding
+                 #   §3.2 scores computed before labels merge (new guard)          s1-structural-blinding
+                 #   §3.2 enforced at every CI run                                 gates.yml's blinding step
+                 #   §3.2 Phase 3 not blinded; static accident guards (scope)      (disclosures, no code)
+                 #   §3.3 no main-set analysis before registration                 s1-main-set-after-registration (absent)
+                 #   §3.3 pre-registration work restricted to Phases 1, 2, 6, tuning  s1-main-set-after-registration
+                 #   §3.4 confirmatory = §2 tests + §7.4 outcomes; rest exploratory, labelled   s1-confirmatory-boundary (absent)
+                 #   §3.4 joint patterns between outcomes → §7.5                   s1-mixed-unanticipated-reporting
+                 "3.2", "3.3", "3.4",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -520,12 +534,13 @@ coverage:
       # for both, and which is the label-trusting the 30 -> 43 correction was written about.
       "container headings — reconciling one means reconciling its subsections with it (§12 left 2026-10-08 with §12.1)":
         ["1", "2", "3", "4", "6", "7"]
-      # Same correction: seven of these ten are in `carries_commitments` below — §3.2's
+      # Same correction: seven of these ten were in `carries_commitments` below — §3.2's
       # structural blinding is enforced by a CI test and named in CLAUDE.md's do-not list.
+      # §3.2, §3.3 and §3.4 left this group 2026-10-08, reconciled; four of the seven remain.
       # The label read "carries no pre-committed rule" until 2026-09-08 and asserted the
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
-        ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
+        ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1"]
       # Emptied 2026-10-07: §6.7 left this group 2026-09-08 (the `network/` round), and §6.6, §6.8,
       # §6.8.7, §6.1, §6.4, §6.2 and §6.5 on 2026-10-07. The label is kept in this comment rather
       # than as an empty list.
@@ -615,11 +630,10 @@ coverage:
          # (amendments.md 2026-10-08, fifth entry).
          # ---- added 2026-09-01 after the no_rules audit; see the note below ----
          "1.3",          # scopes what IS and is NOT pre-registered, and binds Phase 1/2 to §11
-         "2", "2.1", "2.2", "2.3",   # the hypotheses, each bound to a statistic and to B;
+         "2", "2.1", "2.2", "2.3"]   # the hypotheses, each bound to a statistic and to B;
                                      # §2.3 also states the max-statistic FWER rule
-         "3.2",          # structural blinding, enforced by a CI test (CLAUDE.md do-not list)
-         "3.3",          # what may run before OSF registration
-         "3.4"]          # the exploratory-labelling obligation
+         # "3.2", "3.3" and "3.4" left this list 2026-10-08: one E1, decided (amendments.md
+         # 2026-10-08, eighth entry).
          # "10" left this list 2026-10-08: reconciled, no E1.
          # "11" left this list 2026-10-08: two E1s, decided (amendments.md 2026-10-08).
          # "12" and "12.1" left this list 2026-10-08: reconciled together, one E1 decided
@@ -689,7 +703,8 @@ coverage:
       # 15 -> 13 the same day: §9.3 and §9.4 reconciled together (two E1s, decided).
       # 13 -> 10 the same day: §4.1, §4.2 and §4.4 reconciled together (six E1s, decided).
       # 10 -> 8 the same day: §5.2 and §5.3 reconciled together (two E1s, decided).
-      remaining: 8
+      # 8 -> 5 the same day: §3.2, §3.3 and §3.4 reconciled together (one E1, decided).
+      remaining: 5
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -7054,6 +7069,59 @@ commitments:
       exists. The §6.9.4 bullet of §9.4 lacked the whole-egg-outage arm amendment 2026-09-02 had
       added to §6.9.4, and was brought into line the same day. The joint false-positive half is
       s1-battery-joint-fp-fallback, and the κ gate is s1-battery-event-category.
+
+  - id: s1-structural-blinding
+    study: 1
+    source: >
+      docs/pre_registration.md §3.2 (Blinding), as amended by docs/amendments.md 2026-10-08 (eighth
+      entry)
+    statement: >
+      Every module under src/gcpsig/anomaly/ except the enrichment step (enrichment.py) has no import
+      path to the event registry; enrichment.py is the only module that imports it; and within it
+      the half that builds the aggregate's score field reads no event, so scores are computed
+      before labels are merged. Enforced by tests at every CI run (the blinding marker).
+    status: implemented
+    symbols:
+      - gcpsig.anomaly.enrichment.build_aggregate_score_field
+    exercised_by:
+      - tests/anomaly/test_blinding_boundary.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+    note: >
+      FILED by the §3.2 reconciliation (2026-10-08). The first two guards (no other module reaches
+      the registry; exactly one imports it) predate this entry; §3.2's text read as if no anomaly/
+      module reached the registry, and the owner had it name the enrichment step as the exception
+      the test always enforced. The third guard is new: the import walk stops at the module
+      boundary, so nothing pinned that the score field inside enrichment.py is label-free. It walks
+      build_aggregate_score_field's in-module closure (six definitions, a positive control checks
+      the walk reaches them) and refuses any event or registry name or events argument; an events
+      parameter and an EventWindow reference in a helper each fail it. CI runs the marker as its
+      own step (gates.yml, -m "blinding or quarantine") and in the full suite. Accident guards, not
+      a sandbox, as §3.2 states. The Phase-4 runner builds the score field from the scan's scores
+      and only then forms the event arms.
+
+  - id: s1-main-set-after-registration
+    study: 1
+    source: >
+      docs/pre_registration.md §3.3 (Pre-registration timing); docs/pre_registration.md §Lock-in
+      clause ("The first analytical run on the main set ... begins only after this document is
+      OSF-registered")
+    statement: >
+      No analysis runs on the main set before OSF registration; work before it is restricted to
+      Phase 1, Phase 2, Phase 6 controls on synthetic and pseudorandom data, and calibration on the
+      tuning set.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §3.3 reconciliation (2026-10-08). One half is built: at lock-in a Phase-4 verdict
+      that is not a declared synthetic stand-in is refused (_audit_main_set_before_lock,
+      s1-lock-in-gate). Phases 3 and 5 have no runner whose verdict could be refused, so nothing
+      checks them; until the archive returns the guarantee is that it cannot be read
+      (docs/freeze_provenance.md §2). The Phase-4 controls read the main set's event CALENDAR
+      (registry metadata, the 2026-09-26 snapshot) over synthetic archives; that is Phase-6
+      control work on synthetic data, not a main-set analysis, and no RNG outcome was read.
 
   - id: s1-calibration-failure-record
     study: 1

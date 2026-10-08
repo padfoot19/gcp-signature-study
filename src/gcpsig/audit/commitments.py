@@ -533,7 +533,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: owner — bare times took the first date in their cell, misdating three of #96's windows, and
 #: §5.3's "midpoint" had no reading for the 15 events with several registered windows
 #: (``docs/amendments.md`` 2026-10-08, seventh entry).
-E1_SURFACE_CEILING: Final[int] = 8
+#:
+#: **Lowered 8 → 5 the same day** by reconciling §3.2, §3.3 and §3.4 together: one E1, decided by
+#: the owner — §3.2 read as if no anomaly/ module reached the registry, which the enrichment step
+#: does by design (``docs/amendments.md`` 2026-10-08, eighth entry).
+E1_SURFACE_CEILING: Final[int] = 5
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

@@ -7764,3 +7764,45 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - **The §5.3 rule disturbs no recorded measurement.** The calibrations place synthetic single-window events, and Phase 3 has not run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (eighth entry) — §3.2 names the enrichment step as the one module that reaches the registry, and a guard pins its score field label-free
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the §3.2 / §3.3 / §3.4 reconciliation.
+- **Verification:**
+  - `tests/anomaly/test_blinding_boundary.py` against `src/gcpsig/anomaly/`;
+  - the CI workflow's blinding step;
+  - the lock-in gate's main-set audit.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §3.2 (its first bullet); `CLAUDE.md`'s two statements of the rule.
+- **No cascade into `proposal_v2.tex`:** its §9 already scopes the guard to "modules implementing the Phase 4 scan", which is true as written.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- §3.2's first bullet read "Modules under `src/gcpsig/anomaly/` (Phase 4) have no import path that reaches the event registry", and CLAUDE.md repeated it. Read literally, that is false of `enrichment.py`, which imports the registry by design.
+- The second bullet admits labels at exactly that step. The CI test has always enforced the second reading: no other module reaches the registry, and `enrichment.py` is the only one that imports it.
+- Separately, nothing pinned the second bullet's "anomaly scores are computed ... before event labels are merged" inside `enrichment.py`, because the import walk stops at the module boundary.
+
+**Decision:** the first bullet names the one exception. Every module under `anomaly/` except the enrichment step has no import path to the registry, and the enrichment step is the only module that imports it. CLAUDE.md is corrected to match.
+
+**Chosen over:**
+- moving the unblinding step out of `anomaly/`;
+- leaving the bullets as written.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The new guard.**
+  - `test_the_score_field_is_built_without_events` walks `build_aggregate_score_field`'s in-module closure, six definitions, which a positive control checks it reaches.
+  - It refuses any event or registry name, and any `events` argument.
+  - An `events` parameter and an `EventWindow` reference in a helper each fail it.
+  - It carries the `blinding` marker, so CI's blinding step runs it.
+- **A stale docstring.** The test file's docstring said "today the count is zero (no enrichment module yet)"; it now reads exactly one.
+- **Two commitments registered.**
+  - `s1-structural-blinding` (built).
+  - `s1-main-set-after-registration` (absent). Its Phase-4 half is the lock-in gate's audit; Phases 3 and 5 have no runner whose verdict could be refused.
+- §3.2, §3.3 and §3.4 are reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

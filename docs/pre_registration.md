@@ -77,7 +77,7 @@ Observational, retrospective. Reanalysis of an archived public dataset.
 
 Blinding is enforced **structurally** in the codebase:
 
-- Modules under `src/gcpsig/anomaly/` (Phase 4) have no import path that reaches the event registry. A `pytest` test enforces this at every CI run.
+- Modules under `src/gcpsig/anomaly/` (Phase 4) have no import path that reaches the event registry, with one exception: the enrichment step (`enrichment.py`, §6.6), where the next bullet admits the labels, is the only module that imports it. Within that module, the half that turns scores into the aggregate's score field reads no event. `pytest` tests enforce all three at every CI run. *(Amendment 2026-10-08, eighth entry: this read as if no module under `anomaly/` reached the registry, which the enrichment step does by design; the CI test had always enforced the exception as written here. The guard on the score field was added the same day.)*
 - During development of Phase 4, anomaly scores are computed and ranked **before** event labels are merged. Event labels enter the analysis only at the enrichment-test step (§6.6).
 - Phase 3 supervised analyses use event labels by construction; blinding does not apply to them.
 

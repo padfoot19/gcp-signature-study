@@ -17,12 +17,20 @@ Two assertions:
    the registry.
 
 2. ``test_enrichment_is_the_only_unblinder`` — glob the package and
-   assert that **at most one** module directly imports the registry,
-   and if exactly one, its file name matches the hard-coded
-   ``_UNBLINDING_MODULE = "enrichment"`` sentinel below. Today the
-   count is zero (no enrichment module yet); the test passes by the
-   upper-bound clause. When ``enrichment.py`` lands, the same test
-   enforces the exactly-one invariant without modification.
+   assert that **exactly one** module directly imports the registry,
+   and that its file name matches the hard-coded
+   ``_UNBLINDING_MODULE = "enrichment"`` sentinel below. (This said
+   "at most one, today zero" until 2026-10-08; ``enrichment.py`` has
+   imported the registry since chunk 5a, and the test below has
+   enforced exactly one since then.)
+
+3. ``test_the_score_field_is_built_without_events`` — inside the one
+   module allowed to import the registry, the half that turns scores
+   into the aggregate's score field must read no event: §3.2's
+   "anomaly scores are computed ... before event labels are merged".
+   Added 2026-10-08 (the §3.2 reconciliation); until then nothing
+   pinned it, because the import walk above stops at the module
+   boundary.
 
 Pattern: ``tests/supervised/test_test_c.py::TestMmdIndependence``.
 
@@ -48,6 +56,8 @@ from collections import deque
 from pathlib import Path
 
 import pytest
+
+from gcpsig.anomaly.enrichment import build_aggregate_score_field
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SRC_DIR = _PROJECT_ROOT / "src"
@@ -219,3 +229,60 @@ class TestBlindingBoundary:
             f"Update _REGISTRY_MODULE in this file to match the registry's "
             f"new location."
         )
+
+
+#: Names through which event labels reach code in the unblinding module.
+_EVENT_NAMES = frozenset(
+    {
+        "EventWindow",
+        "EventRegistry",
+        "from_event_registry",
+        "check_include_status_consistency",
+        "_group_event_windows",
+        "aggregate_event_arms",
+        "aggregate_enrichment",
+        "events",
+        "event",
+    }
+)
+
+
+def _label_free_closure(tree: ast.Module, root: str) -> dict[str, ast.AST]:
+    """The module-level definitions ``root`` reaches by name, itself included."""
+    defs: dict[str, ast.AST] = {
+        node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+    }
+    seen: dict[str, ast.AST] = {}
+    queue = deque([root])
+    while queue:
+        name = queue.popleft()
+        if name in seen or name not in defs:
+            continue
+        seen[name] = defs[name]
+        for node in ast.walk(defs[name]):
+            if isinstance(node, ast.Name) and node.id in defs:
+                queue.append(node.id)
+    return seen
+
+
+@pytest.mark.blinding
+def test_the_score_field_is_built_without_events() -> None:
+    """§3.2: scores become the aggregate's score field before any event is read.
+
+    The import walk above cannot see inside ``enrichment.py``, which is allowed to import the
+    registry, so this follows ``build_aggregate_score_field`` through every module-level
+    definition it reaches and asserts none of them names an event or registry object or takes
+    an ``events`` argument. Like the rest of this file it is an accident guard.
+    """
+    tree = ast.parse((_ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py").read_text(encoding="utf-8"))
+    closure = _label_free_closure(tree, build_aggregate_score_field.__name__)
+    # Positive control: the walk reaches the de-seasonalising helpers, so it is not vacuous.
+    assert {"build_aggregate_score_field", "AggregateScoreField", "_deseasonalise"} <= set(closure)
+    offenders = sorted(
+        f"{name} -> {node.id if isinstance(node, ast.Name) else node.arg}"
+        for name, definition in closure.items()
+        for node in ast.walk(definition)
+        if (isinstance(node, ast.Name) and node.id in _EVENT_NAMES)
+        or (isinstance(node, ast.arg) and node.arg in _EVENT_NAMES)
+    )
+    assert not offenders, f"the label-free score field reads event names: {offenders}"
