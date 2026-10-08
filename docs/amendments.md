@@ -7844,3 +7844,63 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 **Measurements affected:** none. No construction changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (tenth entry) — Study 2's unsupervised complement: one score set, the sweep's epoch strata, a stated α, an exact distance correlation, a named roster under Holm, and an honest null
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06, so no Translation-A result on real data exists. The GDELT L2 was read only for bin counts.
+- **Found by:** the commitments lens of the `study2/gdelt/anomaly/` review round (opened `fc07058`), findings K1–K8. Every measurement was re-run before adoption.
+- **Verification:** `docs/study2_translation_a_diagnostics.md` 2026-10-08.
+- **Decided:** by the owner on 2026-10-08, six decisions in two rounds.
+
+**Sections affected:**
+- `proposal_study2.tex` §`sec:pipeline-unsupervised` (the scan, the enrichment, the strata, the distance-correlation sibling, α, the axes) and §`sec:future` (the null reading), with two new references (Huo & Székely 2016; Holm 1979). Rebuilt in the same commit.
+- `proposal_v2.tex` is not affected.
+
+**The findings and decisions:**
+1. **K2, the composition.**
+   - *Finding:* the text describes one salience-blind scan over every bin, then an enrichment per family over its defined bins. But the enrichment refused any scored bin outside the family's defined set, which forced one scan per family, and two universes differing by one bin gave different scores on every shared bin. The 10 % corpus holdout was never scored, against "every bin".
+   - *Decision:* one scan over every RNG-scorable bin. Each axis's enrichment intersects with its defined bins and reports how many it dropped. The text states that the holdout fits the corpus and is not scored, as Study 1's Phase-4 scan does.
+   - *Chosen over:* per-family scans; scoring the holdout by cross-fitting.
+2. **K3, the two nulls.**
+   - *Finding:* §`sec:future` promised to report "anomalous but not salience-tracking" and "no anomalous structure" distinctly. Nothing decides whether anomalous structure exists, and the no-anomaly null reads `not_associated`. At the 2026-09-19 power (0.11–0.18 at best), most salience-tracking effects would read the same.
+   - *Decision:* the text says the complement cannot separate the two. `not_associated` means no association was detected, and it is reported as inconclusive with its measured power beside it.
+   - *Chosen over:* defining a new "anomalous structure present" statistic.
+3. **K5, the strata.**
+   - *Finding:* the complement permuted within the 48 diurnal cells only. The sweep's strata have crossed roster epoch since 2026-08-07 (third entry, item 3), and that entry's cascade did not name §`sec:pipeline-unsupervised`. Under a mild epoch confound the 48-cell null read 'associated' at 0.550 (α = 0.01), against 0.033 crossed.
+   - *Decision:* the complement uses the sweep's strata, the 48 cells crossed with roster epoch, and carries the rule for strata too small to permute (excluded, with the excluded fraction reported).
+   - *Chosen over:* keeping 48 cells and arguing against the measurement.
+4. **K6, α.**
+   - *Finding:* the text stated no α. The code's 0.01 was pinned by a test to Study 1's `AGGREGATE_P_THRESHOLD`, so a Study-1 amendment could have moved this frozen Study-2 cut. This corrects the fifth entry of today, which called `proposal_study2.tex` unaffected because that coupling lived only in code.
+   - *Decision:* α = 0.01 is stated in §`sec:pipeline-unsupervised` as Study 2's own constant, chosen to match Study 1's Phase-4 enrichment gate, and the test now reads it from that section.
+   - *Chosen over:* 0.05 to match the sweep; leaving it unstated.
+5. **K7, the distance-correlation sibling.**
+   - *Finding:* the O(n²) estimator was skipped above 4,000 scored bins, and every real family has about 341,000, so it ran for none of 20. Its null was capped at 2,000 draws.
+   - *Decision:* compute the same V-statistic exactly in O(n log² n), since both inputs are one-dimensional, with its own null at the same B.
+   - *Chosen over:* a stratified subsample; dropping the sibling.
+6. **K8, the axes.**
+   - *Finding:* §`sec:future` read the null across salience axes, but nothing named the axes or combined their verdicts.
+   - *Decision:* the axes are the primary function of each axis the sweep sweeps (the six families' primaries, the content-novelty spoke, the market axis once built). A cross-axis claim is read under Holm at α, and "no association on any axis" requires every axis `not_associated`.
+   - *Chosen over:* per-axis statements only; all 20 L2 series.
+
+**Following without a new decision:**
+- **K4, the B floor.** B ≥ 10,000, frozen as ledger item 8, is now enforced where the verdict is produced (`require_prereg_permutations`). A sub-floor run carries an `exploratory_reason` into the verdict. Below B = 99 the Phipson–Smyth floor had exceeded α, forcing `not_associated`.
+- **K1, the registry.** The complement, ledger item 8 since 2026-08-07, is registered as `s2-r9a`–`s2-r9i`, and the registry's coverage line counts 16 ledger items.
+
+**In the same commit, adding nothing further to the protocol:**
+- `compute_enrichment_verdict` intersects, excludes strata too small to permute, enforces the B floor, and runs the exact sibling at the full B.
+- `cross_axis_reading` and `COMPLEMENT_ROSTER` implement the reading across axes.
+- `scan.py`'s holdout paragraph no longer quotes the §6.6 sentence that went with Study 1's top-k test.
+- **Tests:**
+  - the fast estimator against an independent O(n²) oracle on 40 random cases with ties;
+  - the intersection against the verdict on the intersection computed directly;
+  - the stratum exclusion, the B guard, and Holm's step-down by hand-computed thresholds;
+  - α read from the binding text.
+- **Power checks:** eleven reverts are each caught: the intersection, the exclusion, the B guard, three breaks of the merge, a re-capped sibling null, Holm weakened to Bonferroni, the "every axis" rule weakened to "any", α moved, and a roster axis dropped.
+
+**Measurements affected:**
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **basis**. The measurements behind each decision.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **re-run**. The two-generator check runs as `tests/study2/gdelt/anomaly/test_arm.py`, which passes under the new code.
+- `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **basis**. Its argument for leaving the holdout unscored is now the binding text's.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **basis**. Its power figures are carried into §`sec:future`. Its script does not call this module, so nothing here changes how they were computed.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-08.

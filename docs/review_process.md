@@ -226,6 +226,16 @@ and B, 2026-06-26; the holdout-scope divergence, 2026-08-21; power at GCP scale,
 `docs/proposal_study2_review_2026-08-07.md` and the 2026-08-07 amendment entries, which wired the
 scan's citation; `optimization_ledger.md` has no row on it.
 
+**Progress (2026-10-08):** lens 1 (commitments) is done, with 8 findings: 4 E1 (K3, K5, K6, K8) and 4 E2 (K1, K2, K4,
+K7).
+- Every finding was re-run before adoption.
+- There were six owner decisions (amendment 2026-10-08, tenth entry).
+- The surface's registry went from 0 to 9 entries (`s2-r9a`–`s2-r9i`).
+- `proposal_study2.tex` cascades, and eleven reverts of the fixes are each caught.
+- **Handed to later lenses, not reported by this one:**
+  - claims: `test_arm.py` and `test_corpus.py` call stratum flatness the null's "precondition", against `corpus.py` and the design record; and the proposal's "a no-op" for residualisation is not exact when the stratum means come from the holdout;
+  - vacuity: six `match=` assertions on message text (`test_scan.py`, `test_blind.py`, `test_synthetic.py`).
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
