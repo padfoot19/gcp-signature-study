@@ -153,9 +153,11 @@ def _power_rep(job: tuple[int, bool]) -> tuple[int, F64, F64, float]:
     scores0 = agg.score_windows(zb, everything, mu, w, corpus)
     cells = agg.power_cells()
     want_control = rep in _CTX["stored"]
-    p_all = np.empty((1 + len(cells), len(cd.CONFIGS)))
+    # A caller may read other statistics from the same scores (``study1_phase4_maxt.py``).
+    reader = _CTX.get("reader", read_cell)
+    p_all = np.empty((1 + len(cells), _CTX.get("width", len(cd.CONFIGS))))
     ctl = np.full((1 + len(cells), 2), np.nan)
-    p_all[0] = read_cell(scores0)
+    p_all[0] = reader(scores0)
     if want_control:
         ctl[0] = control_cell(scores0)
     dummy = np.empty_like(blocks)
@@ -174,7 +176,7 @@ def _power_rep(job: tuple[int, bool]) -> tuple[int, F64, F64, float]:
         aff = np.unique(np.concatenate(touched) % base.N_BLOCKS)
         scores = scores0.copy()
         scores[aff] = agg.score_windows(zc, aff, mu, w, corpus)
-        p_all[j] = read_cell(scores)
+        p_all[j] = reader(scores)
         if want_control:
             ctl[j] = control_cell(scores)
     if want_control:
@@ -214,15 +216,9 @@ def _git_head() -> str | None:
     return out.stdout.strip()
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    """Run one task's replicates and write its record."""
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / f"task_{args.task:02d}.json"
-    if path.exists():
-        print(f"task {args.task}: recorded already; skipping")
-        return 0
-    cal = base.load_calendar(Path(args.calendar))
+def setup(calendar: Path, control_dir: Path | None) -> int:
+    """Check the frozen generators and fill ``_CTX`` for :func:`_power_rep`; return the event count."""
+    cal = base.load_calendar(calendar)
     geos = rs.geometries(cal)
     agg.feature_map()
     gap = agg.reproduction_check()
@@ -244,8 +240,20 @@ def cmd_run(args: argparse.Namespace) -> int:
         off_d=cd.day_offsets(GRID.n_days),
         n_week=n_week,
         off_w=off_w,
-        stored=load_stored(Path(args.control_dir)) if args.control_dir else {},
+        stored=load_stored(control_dir) if control_dir else {},
     )
+    return int(geos["excl"].n_events)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run one task's replicates and write its record."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"task_{args.task:02d}.json"
+    if path.exists():
+        print(f"task {args.task}: recorded already; skipping")
+        return 0
+    n_events = setup(Path(args.calendar), Path(args.control_dir) if args.control_dir else None)
     reps = list(range(args.task * args.reps_per_task, (args.task + 1) * args.reps_per_task))
     jobs = [(r, i == 0) for i, r in enumerate(reps)]
     started = datetime.now(timezone.utc)
@@ -265,7 +273,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "p": [p.tolist() for _, p, _, _ in res],
         "control_reps": controlled,
         "feature_check_worst": [w for _, _, _, w in res if not math.isnan(w)],
-        "n_events": geos["excl"].n_events,
+        "n_events": n_events,
         "central_definition": "each registered window (D2 (b))",
         "provenance": {
             "git_head": _git_head(),

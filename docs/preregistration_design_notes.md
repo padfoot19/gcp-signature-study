@@ -1316,3 +1316,90 @@ the 17 M2 arms and these three. M3's powers do not change, since these are Type-
 The diurnal arms cost about 2 h each at 12 workers, about 25 core-hours each. The burst arm carries
 `all_1`'s burst arithmetic, about 11 GB a worker, so it runs at 4 workers in 64 GB: about 10 h, about
 45 core-hours. The total is about 100 core-hours.
+
+## 2026-10-09 — Phase 4: max-T under week shifts, with §5.3's centre, measured before adoption (M4)
+
+**Status: APPROVED by the owner on 2026-10-09** ("proceed with your recommendation"), after the options
+were set out:
+1. measure max-T under week shifts first, with the adopt-or-fall-back rule below fixed in advance;
+2. follow §5.3 for the centre of a multi-window event;
+3. then the amendment, the production build, and the §6.8.5 re-run on the corrected calendar, keeping
+   the kNN fields.
+
+This entry is committed with its code (`scripts/study1_phase4_maxt.py`) before any production
+replicate. It is a measurement only; nothing in the protocol moves.
+
+**Why.**
+- **The rule's reading.** After M2b, R1 reads min-p · H · W (`docs/phase4_diagnostics.md`, 2026-10-08,
+  second entry).
+- **Where the min-p loses power.** Under week shifts it lost 0.035 of mean M3 power to its day-shift
+  twin, while each rule alone lost 0.007.
+  - With 783 positions, a p-value moves in steps of 1/783, so the smaller of two p-values often ties.
+  - The min-p counts ties against the calendar, and both rules' top places count against it.
+- **The alternative.** The single-step **max-T** (Westfall & Young 1993) compares the larger of the two
+  statistics instead.
+  - Both statistics are Σ z_e / √M, standardised by construction, so the larger of the two is a
+    like-for-like comparison.
+  - That number is continuous, so it does not tie.
+  - It is exact under the same shift invariance: p = #{k : max(T_full(k), T_central(k)) ≥ the
+    calendar's} / 783.
+
+**The centre (decision 2, the owner's, 2026-10-09).** The `central` rule follows §5.3 as amended on
+2026-10-08 (seventh entry).
+- It reads one 900-s window per event: the central grid window (`central_position`) of the registered
+  window holding the event's median registered second, the window `paths.window.centred_window_start`
+  centres on.
+- One-window events are unchanged.
+- 12 of the 410 headline events have several windows. For 9 of them the selected window is not the
+  first.
+- D2 (b), each registered window's centre, is what M2, M2b and M3 measured. It is computed here as the
+  control.
+
+### The configurations (all H · W)
+
+- `full`;
+- `central`, D2 (b);
+- `minp` and `maxt` of `full` + `central`;
+- `central53`, §5.3;
+- `minp53` and `maxt53` of `full` + `central53`.
+
+The first three are M2's and M3's own `full`, `central` and `minp` under H · W, recomputed by the same
+engine on the same fields.
+
+### Measurements
+
+- **M4a, Type-I.** M2's 20 arms, the same 9,900 replicates each, from the same streams.
+- **M4b, power.** M3's 400 replicates on the same archives.
+- **Controls, fatal:**
+  - `full`, `central` and `minp` equal M2's and M3's recorded p exactly, on every replicate and in
+    every cell;
+  - M3's replicates 0–199 still reproduce job 1010189, M3's own control.
+- **M1 checks, fatal, inside every task:**
+  - max-T against a brute-force transcription, able to fail;
+  - the §5.3 window against production's `centred_window_start` on every headline event and on a
+    hand-computed case, where a first-window selection is shown to fail;
+  - `central53` is one of D2 (b)'s windows for every event, and equals it for one-window events;
+  - the week-shift engine on `central53` against brute force.
+
+### The reading, fixed now
+
+- **Calibrated:** fewer than 133 rejections at 0.01 on each of the 20 arms.
+- **max-T · H · W (`maxt53`) is adopted** if it is calibrated and its mean M3 power over the eight
+  non-push cells exceeds min-p · H · W (`minp53`)'s by at least 0.02, as a paired mean over the same
+  replicates.
+- **Otherwise min-p · H · W (`minp53`) is adopted,** if it is calibrated.
+- **If neither is calibrated,** R2 applies: the failing arms go back to the owner.
+- **The D2 (b) configurations are reported, not read.**
+- **A note on comparing the two candidates.** M3's archives (job 1010189's generators) plant a
+  concentrated effect at the *first* registered window's centre.
+  - For the 9 events whose §5.3 window is another, `central53` does not read that plant.
+  - Both candidates use `central53`, so the comparison between them stays fair.
+  - Their concentrated power reads slightly lower than under D2 (b). That reflects where the generator
+    plants the effect, not a loss on real data.
+
+### Cost
+
+- **M4a** reads only week shifts on M2's fields, but rebuilds each field: about 7 s a replicate
+  (measured locally), so about 400 core-hours.
+- **M4b** is dominated by regenerating M3's archives: about 900 core-hours.
+- **Total:** about 1,300 core-hours, roughly a day on Atlas.
