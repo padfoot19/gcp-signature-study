@@ -1246,7 +1246,12 @@ replicates 0–24 reproduce 1010189's `dsh` · `excl` p-values for `full` and `c
 ## 2026-10-08 — Phase 4's weekday remedy: three weekday-locked arms before R1's reading is adopted (M2b)
 
 **Status: APPROVED in outline by the owner on 2026-10-08** ("continue with your recommendation": add
-noisier-weekday arms, then decide). The design below was fixed after that approval and committed with
+noisier-weekday arms, then decide).
+
+**Read out 2026-10-08** (`docs/phase4_diagnostics.md`, 2026-10-08, second entry): min-p · HW · D fails
+`fri_sat_bursts_1` (139 of 133) and is not calibrated. **R1 over all 20 arms reads min-p · H · W**,
+the week-shift null (0.345; min-p · HW · W 0.346 is within 0.02, so the one with fewer changes). Adoption
+awaits the owner. The design below was fixed after that approval and committed with
 its code (`scripts/study1_phase4_combined_design.py`) before any production replicate. It is a
 measurement only. Nothing in the protocol moves, and the 2026-10-07 plan's readings stand.
 

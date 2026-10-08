@@ -3906,3 +3906,88 @@ min-p in no cell.
   410. The amendment marks the earlier Phase-4 entries **unmeasured** for this reason; this entry
   stands the same way. M2b keeps this calendar so that its arms stay comparable with these. The
   §6.8.5 re-run after adoption reads the corrected one.
+
+## 2026-10-08 (second entry) — M2b: weekday-locked structure that is not a mean profile inflates HW · D past (a)'s line; the week-shift null holds on all 20 arms, so R1 now reads min-p · H · W
+
+**Why this was opened.** This is the read-out of M2b, the plan of 2026-10-08
+(`docs/preregistration_design_notes.md`), which the owner approved in outline before any replicate.
+The first 2026-10-08 entry read **min-p · HW · D** from 17 arms. All nine of its weekday arms were
+weekday-mean profiles, which HW removes by construction. This measures HW · D on weekday-locked
+structure that is not a mean profile, where it is exposed. It adopts nothing.
+
+### Provenance
+
+- **Jobs.** Array **1018212[]** (indices 18–19, 12 workers, 48 GB) and job **1018213** (index 17, 4
+  workers, 64 GB, peak 45 GB). PBS `91d953f`, script pin `501552a`, clone `~/gcpsig-p4lock` at
+  `91d953f`, cloned from GitHub. 9,900 replicates per arm, all exit 0. 72 core-hours.
+- **Every task passed the M1 `check`.** That includes M2b's ten new checks: the diurnal covariates equal
+  production's `diurnal_1` exactly on their days, are zero elsewhere, and the two masks sum to it; the
+  locked bursts start only on Fridays and Saturdays, at the modelled rate; and W is constant on a
+  weekday-locked within-day pattern while D is not. Each check is paired with a variant shown to fail.
+- **The clone's `src/` differs from M2's `0bcd8a7`.** Every definition that survives in the drifted
+  modules M2 imports is identical in the AST, and the event digest is unchanged (`e34d7c83…`). Before
+  its arm, each task reproduced `weekly_1`'s production record on its first 12 replicates, 12 of 12
+  identical (`preflight/`).
+- **Calendar.** The same as M2's, which predates the amendment of 2026-10-08 (seventh entry; #96),
+  kept so the 20 arms are comparable. See the first 2026-10-08 entry.
+- **Local copies.** `results/phase4_combined_design_2026-10-07/`, with all 20 arms summarised in
+  `summary_m2_all20.txt`.
+
+### What it measured
+
+Rejections at 0.01 per 9,900 replicates. Bold marks a count at or above (a)'s line of 133. Across the
+17 M2 arms, min-p · HW · D averaged 92.6, `full` · HW · D 96.6 and min-p · H · W 74.4.
+
+| arm | `full.H.D` | `cen.H.D` | `min-p.H.D` | `full.H.W` | `cen.H.W` | `min-p.H.W` | `full.HW.D` | `cen.HW.D` | `min-p.HW.D` | `full.HW.W` | `cen.HW.W` | `min-p.HW.W` | Q > 18.42 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `fri_sat_bursts_1` | **219** | 110 | **183** | 108 | 87 | 103 | **143** | 95 | **139** | 108 | 88 | 102 | 0.956 |
+| `fri_sat_diurnal_1` | 70 | 68 | 69 | 90 | 85 | 79 | 68 | 68 | 67 | 90 | 85 | 79 | 0.010 |
+| `sun_thu_diurnal_1` | 127 | 112 | 121 | 92 | 80 | 76 | 131 | 113 | 125 | 92 | 79 | 76 | 0.010 |
+
+The highest count each configuration reaches over all 20 arms:
+- **Under H · W:** `full` 108, `central` 100, min-p 103.
+- **Under HW · W:** `full` 108, `central` 100, min-p 102.
+- **Under HW · D:** `full` **143**, `central` 113, min-p **139**.
+
+Under HW · D, `full` and min-p fail on `fri_sat_bursts_1` alone, and `central` does not fail.
+
+### The reading (fixed before any replicate)
+
+- **min-p · HW · D is not calibrated.** It reaches 139 on `fri_sat_bursts_1`. A test whose size is
+  exactly 0.01 does that in about 1 run in 13,000 (8e-5). `full` · HW · D reaches 143 (2e-5).
+- **R1 over all 20 arms → min-p · H · W.** The combined configurations calibrated on every arm are
+  min-p · H · W and min-p · HW · W, at 0.345 and 0.346 mean M3 power over the eight non-push cells. Their
+  paired difference is +0.0003 (SE 0.0005), inside 0.02. So the one with fewer changes wins: H · W, the
+  week-shift null, which the owner's tie-break of 2026-10-07 also prefers.
+- R2 does not apply. R3 stays ruled out.
+
+### What it means
+
+- **HW protects against weekday means, and against nothing else that is locked to the weekday.**
+  - What is left after the weekday means are removed leaks through whole-day shifts. That happens
+    because the calendar's weekday mix is uneven, and every day shift changes it.
+  - Ratios here are to the nominal 99 rejections a size-0.01 test expects.
+  - Bursts on Fridays and Saturdays inflate HW · D to 1.4× (min-p 139, `full` 143): what they leave
+    behind is extra spread on the days the calendar over-represents.
+  - The daily cycle on Sunday to Thursday inflates it to 1.26× (min-p 125, `full` 131). That is under
+    the line but above nominal: 6e-3 and 1e-3 at size 0.01.
+  - The mirror arm, Friday + Saturday only, deflates it to 0.68× (67–68), as the complement predicts.
+- **Week shifts are immune, as constructed.** Their highest count over the three arms is 108, at
+  nominal (0.19 at size 0.01). Under the burst arm, the W min-p rises from its usual conservative 0.0075
+  to 0.0104. That is at the nominal rate, not above it; why it rises was not examined.
+- **Q sees the bursts and not the cycle.** Outcome 5's Q exceeds 18.42 in 95.6% of burst replicates, so
+  structure of that kind would announce itself on the real archive. It exceeds 18.42 in 1.0% of the
+  daily-cycle replicates, so the cycle would not.
+- **The price of the week-shift null** is R1's 0.036 against min-p · HW · D, which is no longer
+  calibrated. Against today's test (`full` · H · D, 0.269), min-p · H · W gains 0.076: concentrated 1×
+  0.050 → 0.525 (netvar) and 0.040 → 0.407 (volatility); spread 1× 0.855 → 0.750 and 0.710 → 0.598.
+
+### What this does not establish
+
+- **Larger weekday-locked structure.** Not needed for H · W: the week-shift null is invariant to any
+  weekday-locked structure by construction, and the measurement agrees.
+- **The centre of a multi-window event.** M2, M2b and M3 use D2 (b), each registered window's centre.
+  §5.3 now centres a multi-window event on its median registered second (amendment 2026-10-08, seventh
+  entry). Whether Phase 4's `central` rule follows it is for the owner at adoption.
+- **Anything about the real archive**, including its weekday structure. The run is also subject to the
+  calendar caveat above.
