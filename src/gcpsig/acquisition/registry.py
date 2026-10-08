@@ -17,8 +17,13 @@ subsequent sub-tokens may be:
 - a date-only ``YYYY-MM-DD`` token (which inherits the anchor's time
   component),
 - a wall-clock time-of-day ``HH:MM:SS`` or ``+HH:MM:SS`` token (the
-  leading ``+`` is a visual continuation marker only; both forms place
-  the time on the anchor's date).
+  leading ``+`` is a visual continuation marker only).
+
+The anchor is the **most recent** token carrying a date (the first sub-token, or any later
+absolute or date-only one), and a time-of-day token takes its date; one earlier than the token
+before it has crossed midnight and rolls forward to the first day on which it is not earlier
+(§5.2 as amended 2026-10-08, seventh entry). Until then every bare time took the first token's
+date, which put three of #96's five windows five days early.
 
 Begin and End cells must produce the same number of resolved tokens; the
 windows are then ``zip``-ed. Example — event #48 "World Earth Healing Day"
@@ -47,7 +52,7 @@ import logging
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Final, Literal, cast, get_args
 
@@ -1273,7 +1278,24 @@ def _resolve_token_chain(tokens: list[str], line_no: int, label: str) -> list[da
     anchor = _datetime_from_match(anchor_match)
     resolved: list[datetime] = [anchor]
     for tok in tokens[1:]:
-        resolved.append(_resolve_token(tok, anchor, line_no, label))
+        value = _resolve_token(tok, anchor, line_no, label)
+        if _TIME_OF_DAY_RE.match(tok) is None:
+            # A token carrying a date (a full datetime, or a date-only continuation) becomes
+            # the anchor for the bare times after it. Until 2026-10-08 every bare time took
+            # the cell's FIRST date, so #96 ("2001-12-09 18:15:00 | 2001-12-14 00:06:00 |
+            # 04:35:00 | 05:03:00 | 09:10:00") put its last three windows on 9 December,
+            # before its first and five days early, with no error (§5.2 as amended
+            # 2026-10-08, seventh entry).
+            anchor = value
+        else:
+            # A bare time earlier than the token before it has crossed midnight: it rolls
+            # forward to the first day on which it is not earlier. Measured on the
+            # 2026-09-26 snapshot, no row needs it; it decides the case the I2 review
+            # finding raised, where #48's shape with a "+23:50:00 / +00:09:59" epoch
+            # produced a window running backwards.
+            while value < resolved[-1]:
+                value += timedelta(days=1)
+        resolved.append(value)
     return resolved
 
 

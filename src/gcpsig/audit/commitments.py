@@ -528,7 +528,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: dropped, the 30% rule's denominator, out-of-support trial sums, leap seconds, the acquisition
 #: endpoint, and which registry representation is read (``docs/amendments.md`` 2026-10-08, sixth
 #: entry).
-E1_SURFACE_CEILING: Final[int] = 10
+#:
+#: **Lowered 10 → 8 the same day** by reconciling §5.2 and §5.3 together: two E1s, decided by the
+#: owner — bare times took the first date in their cell, misdating three of #96's windows, and
+#: §5.3's "midpoint" had no reading for the 15 events with several registered windows
+#: (``docs/amendments.md`` 2026-10-08, seventh entry).
+E1_SURFACE_CEILING: Final[int] = 8
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

@@ -70,7 +70,7 @@ if TYPE_CHECKING:
         time_augment,
         z_score,
     )
-    from gcpsig.paths.window import Window, build_window
+    from gcpsig.paths.window import Window, build_window, centred_window_start
 
 #: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
@@ -78,6 +78,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "LOCKED_DEPTHS": ("signature", "LOCKED_DEPTHS"),
     "Window": ("window", "Window"),
     "build_window": ("window", "build_window"),
+    "centred_window_start": ("window", "centred_window_start"),
     "cumulative_sum": ("transforms", "cumulative_sum"),
     "lead_lag": ("transforms", "lead_lag"),
     "lift_to_path": ("transforms", "lift_to_path"),
@@ -111,6 +112,7 @@ __all__ = [
     "LOCKED_DEPTHS",
     "Window",
     "build_window",
+    "centred_window_start",
     "cumulative_sum",
     "lead_lag",
     "lift_to_path",

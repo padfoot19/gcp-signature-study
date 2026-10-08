@@ -76,9 +76,9 @@ survivors" is a statement about E4 and about nothing else, and it is achievable.
 ## The E1 denominator is already written down
 
 `docs/commitment_registry.yaml`'s `coverage.section_scope` classifies every
-pre-registration section. As of 2026-10-08: **48 reconciled, 18 not** — but 8 of those 18 are
+pre-registration section. As of 2026-10-08: **50 reconciled, 16 not** — but 8 of those 16 are
 container headings and narrative prose that carry no rules. So E1 and E2 can only hide in
-**10 commitment-bearing sections** (34 until 2026-09-08, when the `network/` round reconciled §6.7; 33 until 2026-10-06, when §7.6 was reconciled; 32 until 2026-10-07, when §6.6 was; 31 until §6.8 was, 30 until §6.8.7 was, 29 until §6.1 was, 28 until §6.4 was, 27 until §6.2 was, 26 until §6.5 was, 25 until §7.1 was, 24 until §7.5 was, and 23 until §7.8 was, the same day; 22 until 2026-10-08, when §10 was, 21 until §11 was, 20 until §12 and §12.1 were, 18 until §13 and the Lock-in clause were, 16 until §8 was, 15 until §9.3 and §9.4 were, and 13 until §4.1, §4.2 and §4.4 were, the same day). *(The first sentence read "As of 2026-09-08: 24 reconciled, 42 not" until 2026-10-07 — the count before §6.7 left that day, never updated by it or by §7.6.)*
+**8 commitment-bearing sections** (34 until 2026-09-08, when the `network/` round reconciled §6.7; 33 until 2026-10-06, when §7.6 was reconciled; 32 until 2026-10-07, when §6.6 was; 31 until §6.8 was, 30 until §6.8.7 was, 29 until §6.1 was, 28 until §6.4 was, 27 until §6.2 was, 26 until §6.5 was, 25 until §7.1 was, 24 until §7.5 was, and 23 until §7.8 was, the same day; 22 until 2026-10-08, when §10 was, 21 until §11 was, 20 until §12 and §12.1 were, 18 until §13 and the Lock-in clause were, 16 until §8 was, 15 until §9.3 and §9.4 were, 13 until §4.1, §4.2 and §4.4 were, and 10 until §5.2 and §5.3 were, the same day). *(The first sentence read "As of 2026-09-08: 24 reconciled, 42 not" until 2026-10-07 — the count before §6.7 left that day, never updated by it or by §7.6.)*
 
 *(This read "13 reconciled, 51 not … ~30" until 2026-09-08, and both halves moved. §6.9's ten
 sections were reconciled on 2026-09-01, and the 21-carry-no-rules figure is **retracted** — it

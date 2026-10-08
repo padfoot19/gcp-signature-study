@@ -477,6 +477,18 @@ coverage:
                  # §4.4's "majority of 500+ formal events": 448 of the snapshot's 509 events lie
                  # on the main set after the repairs (445 not rejected).
                  "4.1", "4.2", "4.4",
+                 # §5.2 and §5.3, reconciled together 2026-10-08 against the 2026-09-26 snapshot.
+                 # Two E1s, decided by the owner (amendments.md 2026-10-08, seventh entry). Their
+                 # separable commitments:
+                 #   §5.2 windows and recipe as registered, unmodified     the parser; s1-event-window-override-table
+                 #   §5.2 overrides: schema-versioned, pinned, verbatim    s1-event-window-override-table
+                 #   §5.2 repairs, and rewrites a row's own text           s1-override-parse-repair-only
+                 #   §5.2 bare times: most recent date, roll at midnight   s1-continuation-token-midnight-wrap
+                 #   §5.3 T in {60, 300, 900, 3600}, all four per event   s1-test-a-reporting-grid (absent)
+                 #   §5.3 centred; several windows: median second          s1-t-window-midpoint-placement
+                 #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
+                 #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
+                 "5.2", "5.3",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -519,8 +531,8 @@ coverage:
       # than as an empty list.
       # "event registry, inclusion rules and window grid" emptied 2026-10-08, when §4.1, §4.2 and
       # §4.4 were reconciled together.
-      "variables — the remainder of §5 beyond the path construction":
-        ["5.2", "5.3"]
+      # "variables — the remainder of §5 beyond the path construction" emptied 2026-10-08, when
+      # §5.2 and §5.3 were reconciled together.
       # "inference criteria not covered by the 2026-07-29 decision-rule pass" emptied 2026-10-07:
       # §7.6 left it 2026-10-06, and §7.1, §7.5 and §7.8 on 2026-10-07.
       # "supplementary and robustness reporting — the §8 fixed set" emptied 2026-10-08, when §8
@@ -591,8 +603,9 @@ coverage:
         # with two E1s decided (third entry), "6.2" with none, and "6.5" with one decided (fourth
         # entry). See `section_scope.reconciled` for all seven.
         # "4.1", "4.2" and "4.4" left this list 2026-10-08: six E1s, decided (amendments.md
-        # 2026-10-08, sixth entry).
-        ["5.2", "5.3",
+        # 2026-10-08, sixth entry). "5.2" and "5.3" left it the same day: two E1s, decided
+        # (seventh entry).
+        [
          # "7.1" left this list 2026-10-07: one E1, decided (amendments.md 2026-10-07, fifth entry).
          # "7.5" left it the same day, no E1, and "7.8" with one E1 decided (sixth entry).
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
@@ -675,7 +688,8 @@ coverage:
       # 16 -> 15 the same day: §8 reconciled (one E1, decided).
       # 15 -> 13 the same day: §9.3 and §9.4 reconciled together (two E1s, decided).
       # 13 -> 10 the same day: §4.1, §4.2 and §4.4 reconciled together (six E1s, decided).
-      remaining: 10
+      # 10 -> 8 the same day: §5.2 and §5.3 reconciled together (two E1s, decided).
+      remaining: 8
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -1914,12 +1928,16 @@ commitments:
       docs/pre_registration.md §5.3 ("every T-window is centred on the registered event
       window's midpoint"); placement codified by docs/amendments.md 2026-07-10
     statement: >
-      each of the four locked T-windows is placed by CENTRING T on the registered event
-      window's midpoint, uniformly across T, extending symmetrically into the surrounding
-      archive when T exceeds the event's own length.
-    status: absent
-    symbols: []
-    exercised_by: []
+      Each T-window is centred on the midpoint of the registered window holding the event's
+      median registered second (the ceil(S/2)-th of its S registered seconds, windows in start
+      order), in whole seconds: a registered window of L seconds starts its T-window
+      floor(L/2) - floor(T/2) seconds after its own start, extending into the surrounding
+      archive when T > L.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.paths.window.centred_window_start
+    exercised_by:
+      - tests/paths/test_window.py
     wired_into: []
     note: >
       FILED 2026-09-09 (review finding K2, chunk 3). The rule has no implementation
@@ -1928,6 +1946,15 @@ commitments:
       start, never an EventRecord. LOCKED_WINDOW_SIZES_SECONDS guards the DURATION set and
       nothing computes the PLACEMENT, so the guarded constant reads as coverage for a rule
       it does not touch — the split_by_time shape one level up.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, seventh entry), in the
+      §5.2/§5.3 reconciliation. 15 accepted main-set events have several registered windows;
+      the overall span's midpoint would have centred 13 of them outside every registered
+      window. Under the median-registered-second rule all 15 are centred on a registered
+      window and 13 lie wholly inside registered time (#82 and #263 have windows shorter than
+      900 s: the sub-duration case). Built as paths.window.centred_window_start with hand-
+      computed oracles (#223's seventh session, #351's sixth hour, length weighting, order
+      independence, the floor convention); UNWIRED until the Phase-3 driver exists (s1-test-a-
+      reporting-grid). The sub-duration count §5.3 says is reported is owed with that driver.
 
 
       Distinct from s1-test-a-reporting-grid, which registers the missing 24-cell report
@@ -4836,12 +4863,13 @@ commitments:
       docs/pre_registration.md §5.2 ("the start time, end time ... as specified in the
       Hypothesis Registry, with no modification"); docs/phase1_diagnostics.md 2026-05-05 #5
     statement: >
-      whether a ``[+]HH:MM:SS`` continuation sub-token that falls earlier in the day than its
-      anchor denotes the SAME date or the NEXT one.
-    status: absent
+      A bare time in a multi-window Begin/End cell takes the date of the most recent token in
+      its cell that carries a date; one earlier than the token before it has crossed midnight
+      and rolls forward to the first day on which it is not earlier.
+    status: implemented_unwired
     symbols:
-      - gcpsig.acquisition.registry._resolve_token
-      - gcpsig.acquisition.registry._resolve_windows
+      - gcpsig.acquisition.registry.parse_registry_text
+      - gcpsig.acquisition.registry.parse_registry_html
     exercised_by:
       - tests/acquisition/test_registry.py
     wired_into: []
@@ -4853,6 +4881,17 @@ commitments:
       `+` "a visual continuation marker only", so the code matches its own comment. §5.2 says
       only "with no modification" and the diagnostics entry that introduces the token form
       does not address wrap.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, seventh entry), in the
+      §5.2/§5.3 reconciliation. The filing said whether any row wraps 'cannot be checked while
+      the archive is down'; it is a question about registry rows, and the registry was
+      reachable. Measured on the 2026-09-26 snapshot: no row crosses midnight, but first-token
+      anchoring had put three of #96's five windows (Astrological Moments, accepted, main set)
+      on 9 December 2001, five days early and before its first window, with no error. The
+      owner chose most-recent anchoring with a roll past midnight; it changes #96 and no other
+      event. Built in _resolve_token_chain; tests pin #96's row verbatim, the I2 shape (now a
+      20-minute window across midnight), a double crossing, and a backwards absolute datetime,
+      which separates most-recent anchoring from roll-forward alone. Six reverts across the
+      two rules are each caught.
 
 
       The consequence when an epoch straddles midnight is a window running BACKWARDS.

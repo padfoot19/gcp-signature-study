@@ -22,7 +22,7 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     PseudoArchiveEmitter,
 )
-from gcpsig.paths.window import Window, build_window
+from gcpsig.paths.window import Window, build_window, centred_window_start
 
 
 @pytest.fixture
@@ -942,3 +942,75 @@ class TestOutOfBoundSensitivityArm:
         clean = Window(**common, out_of_bound=np.zeros((2, 1), dtype=bool))  # type: ignore[arg-type]
         assert unread != clean
         assert clean == Window(**common, out_of_bound=np.zeros((2, 1), dtype=bool))  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# §5.3 placement: centred on the window holding the median registered second (2026-10-08)
+# ---------------------------------------------------------------------------
+
+
+def _utc(
+    year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0
+) -> datetime:
+    return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+
+
+def _hour_windows(starts: list[datetime], seconds: int = 3600) -> list[tuple[datetime, datetime]]:
+    return [(s, s + timedelta(seconds=seconds - 1)) for s in starts]
+
+
+class TestCentredWindowStart:
+    """Oracles computed by hand: offset ⌊L/2⌋ − ⌊T/2⌋ into the chosen registered window."""
+
+    def test_a_single_window_centres_on_its_midpoint(self) -> None:
+        (window,) = _hour_windows([_utc(2006, 7, 29, 12, 30)])
+        assert centred_window_start([window], 900) == _utc(2006, 7, 29, 12, 52, 30)
+        assert centred_window_start([window], 3600) == _utc(2006, 7, 29, 12, 30)
+
+    def test_a_window_shorter_than_t_extends_into_the_archive(self) -> None:
+        one_second = (_utc(2000, 1, 1, 6), _utc(2000, 1, 1, 6))
+        assert centred_window_start([one_second], 60) == _utc(2000, 1, 1, 5, 59, 30)
+        odd = (_utc(2000, 1, 1, 6), _utc(2000, 1, 1, 6, 3))  # 181 s: ⌊181/2⌋ - 30 = 60
+        assert centred_window_start([odd], 60) == _utc(2000, 1, 1, 6, 1)
+
+    def test_event_223_takes_its_seventh_session(self) -> None:
+        """14 one-hour sessions: the 25,200th of 50,400 seconds ends session 7 (Sat 08-19 12:30)."""
+        saturdays = [_utc(2006, 7, 29) + timedelta(weeks=k) for k in range(7)]
+        starts = [d + timedelta(hours=h, minutes=30) for d in saturdays for h in (12, 22)]
+        assert centred_window_start(_hour_windows(starts), 900) == _utc(2006, 8, 19, 12, 52, 30)
+
+    def test_event_351_takes_its_sixth_hour(self) -> None:
+        starts = [_utc(2010, 11, 12, 4) + timedelta(days=k) for k in range(11)]
+        assert centred_window_start(_hour_windows(starts), 900) == _utc(2010, 11, 17, 4, 22, 30)
+
+    def test_the_median_second_weighs_windows_by_length(self) -> None:
+        """The 550th of 1,100 registered seconds lies in the 1,000-s window, first or second."""
+        short_then_long = [
+            (_utc(2000, 1, 1), _utc(2000, 1, 1, 0, 1, 39)),  # 100 s
+            (_utc(2000, 1, 2), _utc(2000, 1, 2, 0, 16, 39)),  # 1,000 s
+        ]
+        long_then_short = [
+            (_utc(2000, 1, 1), _utc(2000, 1, 1, 0, 16, 39)),  # 1,000 s
+            (_utc(2000, 1, 2), _utc(2000, 1, 2, 0, 1, 39)),  # 100 s
+        ]
+        # ⌊1000/2⌋ - ⌊60/2⌋ = 470 s into the long window, in both orders
+        assert centred_window_start(short_then_long, 60) == _utc(2000, 1, 2, 0, 7, 50)
+        assert centred_window_start(long_then_short, 60) == _utc(2000, 1, 1, 0, 7, 50)
+
+    def test_the_order_windows_are_given_in_does_not_matter(self) -> None:
+        """Two equal windows given latest first: the 600th of 1,200 seconds ends the EARLIER one.
+
+        (An odd number of equal windows has the same median from either end, so it cannot tell
+        a sorted reading from an unsorted one.)
+        """
+        earlier, later = _hour_windows([_utc(2000, 1, 1), _utc(2000, 1, 2)], seconds=600)
+        assert centred_window_start([later, earlier], 60) == _utc(2000, 1, 1, 0, 4, 30)
+
+    def test_invalid_inputs_are_refused(self) -> None:
+        (window,) = _hour_windows([_utc(2000, 1, 1)])
+        with pytest.raises(ValueError):
+            centred_window_start([], 900)
+        with pytest.raises(ValueError):
+            centred_window_start([window], 0)
+        with pytest.raises(ValueError):
+            centred_window_start([(window[1], window[0] - timedelta(seconds=1))], 900)

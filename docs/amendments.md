@@ -7705,3 +7705,62 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - **Why they are unmeasured.** In each, #72 was absent, and #223 and #274 spanned 42 and 6 days instead of 14 and 7 short windows. That is one event added and two reshaped, out of about 445. The runs on the old calendar, including any in progress, were not touched, and none was re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+
+## 2026-10-08 (seventh entry) — §5.2 reads a bare time on the most recent date and rolls it past midnight; §5.3 centres a multi-window event on its median registered second
+
+**Status of analysis at time of amendment:** none on the real archive. Measured on the 2026-09-26 registry snapshot, as the sixth entry was.
+- **Found by:** the §5.2 / §5.3 reconciliation. Two earlier filings had recorded these as open: `s1-continuation-token-midnight-wrap` and `s1-t-window-midpoint-placement`.
+- **Verification:**
+  - every registry row re-resolved under each anchoring rule;
+  - each of the 15 multi-window main-set events' windows measured against the span midpoint and against the median registered second.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §5.2 (reading multi-window rows) and §5.3 (events with several registered windows).
+- `proposal_study2.tex` is not affected.
+- **Cascade into `proposal_v2.tex` §5.1** (the event-window paragraph), rebuilt in the same commit.
+
+**The findings.**
+1. **Bare times took the first date, and misdated #96.**
+   - The registry writes several windows as a datetime followed by further tokens. The parser gave every bare time the date of the cell's FIRST token.
+   - #96 (Astrological Moments, accepted, main set) reads "2001-12-09 18:15:00 | 2001-12-14 00:06:00 | 04:35:00 | 05:03:00 | 09:10:00". So its windows 3–5 sat on 9 December, before its first window and five days early, with no error.
+   - The filed question was whether a bare time that crosses midnight takes the next date. It said this could not be checked while the archive was down, but it is a question about registry rows, and the registry was reachable. No row on the snapshot crosses midnight.
+2. **§5.3 had no reading for multi-window events.**
+   - §5.3 centres every T-window on "the registered event window's midpoint", singular. 15 accepted main-set events have several registered windows.
+   - The midpoint of the overall span would have centred 13 of the 15 outside every registered window. #223's, for example, falls on a Saturday evening between its two sessions.
+   - Nothing implemented the placement.
+
+**Decisions:**
+1. **A bare time takes the date of the most recent dated token in its cell.**
+   - If it would fall earlier than the token before it, it rolls forward to the first day on which it does not.
+   - On the snapshot this changes #96 alone: its last three windows move to 14 December, in the row's own order.
+   - Chosen over the same anchoring with a crossing raised as a parse error, and over keeping first-date anchoring and excluding #96.
+2. **A multi-window event is centred on the window holding its median registered second.**
+   - That is the window holding the ⌈S/2⌉-th of its S registered seconds, with windows in start order. It reduces to §5.3's rule for one window.
+   - Centring is in whole seconds, as Test D's is. All 15 events are then centred on a registered window, and 13 lie wholly inside registered time; #82 and #263 have windows shorter than 900 s, the sub-duration case §5.3 already reports.
+   - Chosen over the longest window (ties to the earliest), and over the span midpoint.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The parser.** `_resolve_token_chain` anchors on the most recent dated token and rolls past midnight.
+  - Tests pin #96's row verbatim, the I2 review shape (now a 20-minute window across midnight, where it was a −85,201 s one), a double crossing, and a backwards absolute datetime. The last is the one case that separates most-recent anchoring from rolling forward alone.
+  - The I2 test keeps its guard for absolute datetimes that run backwards.
+- **The placement.** `gcpsig.paths.window.centred_window_start` implements the placement. Its oracles are hand-computed: #223's seventh session, #351's sixth hour, weighting by length, order independence, and the floor convention.
+- **Power checks.** Six reverts across the two rules are each caught. Two survived at first: one test was symmetric, and one fell where roll-forward alone already gave the right answer. A separating test was added for each.
+- §5.2 and §5.3 are reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-26 (third entry) — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-06 — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 (third entry) — **unmeasured**. The calendar it read placed three of #96's windows five days early; not re-run.
+- **Why they are unmeasured.** Each read a calendar built from the registry before this entry. In that calendar three of #96's five windows were dated 9 December 2001 instead of the 14th: one event of about 445. The runs, including any in progress, were not touched, and none was re-run.
+- **The §5.3 rule disturbs no recorded measurement.** The calibrations place synthetic single-window events, and Phase 3 has not run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

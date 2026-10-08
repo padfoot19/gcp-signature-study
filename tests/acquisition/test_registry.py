@@ -1551,24 +1551,19 @@ def test_the_roster_docstring_does_not_promise_work_it_has_already_shipped() -> 
 
 
 def test_a_window_that_ends_before_it_starts_is_a_parse_error() -> None:
-    """I2 — a midnight-straddling continuation inverted a window and nothing noticed.
+    """I2 — a window running backwards was accepted and nothing noticed.
 
-    `_resolve_token` places a `[+]HH:MM:SS` sub-token on the ANCHOR's date unconditionally,
-    so an epoch crossing midnight lands the day before its own start. Measured on the real
-    #48 multi-window shape: a -85,201 s window, no error, and `evaluate_event` returned
-    chi2_600 = 568.1720886383471 — BYTE-IDENTICAL to the same event with that epoch deleted
-    — while `len(windows)` still read 2 and `excluded_reason` was None.
+    Found on a midnight-straddling continuation: measured on the real #48 multi-window shape,
+    a -85,201 s window, no error, and `evaluate_event` returned chi2_600 = 568.1720886383471,
+    BYTE-IDENTICAL to the same event with that epoch deleted, while `len(windows)` still read
+    2 and `excluded_reason` was None. That case now resolves (a bare time rolls past midnight,
+    §5.2 as amended 2026-10-08, seventh entry; see the test below), so the guard is pinned on
+    the shape no resolution rule can repair: absolute datetimes that run backwards.
 
     `clean.py:316` and `download.py:422` both refuse this shape; `registry.py` was the only
     one of the three without the guard, and the only one feeding `evaluate_event`.
     """
     tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
-    wrapped = f"48|Healing|2000-05-04 04:00:00; +23:50:00|2000-05-04 04:19:59; +00:09:59|{tail}"
-    result = parse_registry_text(wrapped)
-    assert result.events == ()
-    assert len(result.parse_errors) == 1
-    assert "ends before it starts" in result.parse_errors[0].message
-
     backwards = f"9|Backwards|2001-09-11 09:00:00|2001-09-11 08:00:00|{tail}"
     assert parse_registry_text(backwards).events == ()
     with pytest.raises(ValueError, match="ends before it starts"):
@@ -2409,3 +2404,82 @@ def test_the_committed_entries_transcribe_their_own_row(event_id: int) -> None:
     if override.replaces_parsed_windows is not None:
         ((begin, end),) = override.replaces_parsed_windows
         assert (expected[0][0], expected[-1][1]) == (begin, end)
+
+
+# ---------------------------------------------------------------------------
+# Bare times take the most recent date, and roll past midnight (§5.2, 2026-10-08 seventh)
+# ---------------------------------------------------------------------------
+
+_TAIL = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+
+
+def _windows_of(row: str) -> list[tuple[str, str]]:
+    (event,) = parse_registry_text(row).events
+    return [(a.strftime("%m-%d %H:%M:%S"), b.strftime("%m-%d %H:%M:%S")) for a, b in event.windows]
+
+
+def test_a_bare_time_takes_the_date_of_the_most_recent_dated_token() -> None:
+    """#96's row, verbatim. Oracle: the row lists its windows in time order.
+
+    Anchored on the first date, windows 3-5 fell on 9 December, before window 1 and five days
+    early, with no error. Anchored on the most recent date they fall on 14 December, after
+    window 2, and every window follows the one before it.
+    """
+    begin = "2001-12-09 18:15:00; 2001-12-14 00:06:00; 04:35:00; 05:03:00; 09:10:00"
+    end = "2001-12-09 22:14:59; 2001-12-14 04:05:59; 08:34:59; 09:02:59; 13:09:59"
+    windows = _windows_of(f"96|Astrological Moments|{begin}|{end}|{_TAIL}")
+    assert windows == [
+        ("12-09 18:15:00", "12-09 22:14:59"),
+        ("12-14 00:06:00", "12-14 04:05:59"),
+        ("12-14 04:35:00", "12-14 08:34:59"),
+        ("12-14 05:03:00", "12-14 09:02:59"),
+        ("12-14 09:10:00", "12-14 13:09:59"),
+    ]
+
+
+def test_a_bare_time_before_its_predecessor_rolls_past_midnight() -> None:
+    """The I2 shape: #48's epochs with one straddling midnight is a 20-minute window, not -85,201 s."""
+    row = f"48|Healing|2000-05-04 04:00:00; +23:50:00|2000-05-04 04:19:59; +00:09:59|{_TAIL}"
+    assert _windows_of(row) == [
+        ("05-04 04:00:00", "05-04 04:19:59"),
+        ("05-04 23:50:00", "05-05 00:09:59"),
+    ]
+
+
+def test_a_chain_crossing_midnight_twice_keeps_rolling() -> None:
+    """Each bare time is placed on the first day it is not earlier than the token before it."""
+    begin = "2000-05-04 23:00:00; +00:30:00; +23:30:00; +00:20:00"
+    end = "2000-05-04 23:09:59; +00:39:59; +23:39:59; +00:29:59"
+    assert [w[0] for w in _windows_of(f"7|Twice|{begin}|{end}|{_TAIL}")] == [
+        "05-04 23:00:00",
+        "05-05 00:30:00",
+        "05-05 23:30:00",
+        "05-06 00:20:00",
+    ]
+
+
+def test_ordinary_continuations_are_unchanged() -> None:
+    """#48 as registered: three epochs on one day, no roll."""
+    begin = "2000-05-04 04:00:00; +12:00:00; +19:00:00"
+    end = "2000-05-04 04:19:59; +12:19:59; +19:19:59"
+    assert [w[0] for w in _windows_of(f"48|Healing|{begin}|{end}|{_TAIL}")] == [
+        "05-04 04:00:00",
+        "05-04 12:00:00",
+        "05-04 19:00:00",
+    ]
+
+
+def test_after_a_backwards_datetime_a_bare_time_takes_that_datetime_s_date() -> None:
+    """The rule is the MOST RECENT dated token, not merely "never earlier than the one before".
+
+    On a chronological row the two coincide, since rolling forward lands on the same day. They
+    part only when an absolute datetime steps backwards: the bare time then takes that earlier
+    date (14 -> 9 December here), where first-token anchoring kept the 14th.
+    """
+    begin = "2001-12-14 10:00:00; 2001-12-09 08:00:00; 09:00:00"
+    end = "2001-12-14 10:59:59; 2001-12-09 08:59:59; 09:59:59"
+    assert [w[0] for w in _windows_of(f"5|Backwards anchor|{begin}|{end}|{_TAIL}")] == [
+        "12-14 10:00:00",
+        "12-09 08:00:00",
+        "12-09 09:00:00",
+    ]

@@ -27,6 +27,7 @@ References
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -685,3 +686,55 @@ def _read_window_rows(
             ("timestamp", "<", t_end_utc),
         ],
     )
+
+
+def centred_window_start(
+    registered: Sequence[tuple[datetime, datetime]], duration_seconds: int
+) -> datetime:
+    """Return where §5.3 starts an event's T-window of ``duration_seconds``.
+
+    Implements ``docs/pre_registration.md`` §5.3 as amended 2026-10-08 (seventh entry): every
+    T-window is centred on the midpoint of the registered window holding the event's **median
+    registered second**, the ``⌈S/2⌉``-th of its ``S`` registered seconds with the windows taken
+    in start order. For an event with one registered window that is its midpoint, the rule §5.3
+    always stated; for one with several it stays inside registered time, which the midpoint of
+    the overall span did not for 13 of the snapshot's 15 multi-window main-set events.
+
+    The centre follows the integer convention :meth:`Window.with_duration_scale` uses for
+    Test D: a registered window of ``L`` seconds puts the T-window's start ``⌊L/2⌋ − ⌊T/2⌋``
+    seconds after its own. When ``T`` exceeds ``L`` that offset is negative and the T-window
+    extends into the surrounding archive, as §5.3 specifies.
+
+    Parameters
+    ----------
+    registered
+        The event's registered windows as the registry gives them: ``(start, end)`` with the
+        end **inclusive** at one-second resolution (``EventRecord.windows``). Overlapping windows
+        count with multiplicity.
+    duration_seconds
+        ``T``, positive.
+
+    Raises
+    ------
+    ValueError
+        If ``registered`` is empty, a window ends before it starts, or ``T`` is not positive.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.3; registry entry ``s1-t-window-midpoint-placement``.
+    """
+    if duration_seconds <= 0:
+        raise ValueError(f"duration_seconds must be positive, got {duration_seconds}")
+    if not registered:
+        raise ValueError("an event needs at least one registered window")
+    windows = sorted(registered)
+    lengths = [int((end - start).total_seconds()) + 1 for start, end in windows]
+    if min(lengths) < 1:
+        raise ValueError("a registered window ends before it starts")
+    median_second = (sum(lengths) + 1) // 2
+    seen = 0
+    for (start, _), length in zip(windows, lengths, strict=True):
+        seen += length
+        if seen >= median_second:
+            return start + timedelta(seconds=length // 2 - duration_seconds // 2)
+    raise AssertionError("unreachable: the median second lies inside the registered seconds")
