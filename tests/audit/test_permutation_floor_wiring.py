@@ -132,6 +132,12 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "one relabelling per draw serves every ordering, and asserts the floor where the "
         "contrast's p-values are formed."
     ),
+    "study2/gdelt/anomaly/enrichment.py": (
+        "The unsupervised complement's within-stratum permutation of salience "
+        "(`sec:pipeline-unsupervised`, ledger item 8; floor enforced 2026-10-08, amendment tenth "
+        "entry). `compute_enrichment_verdict` runs its own loop for the Spearman primary and the "
+        "distance-correlation sibling, and asserts the floor before either."
+    ),
 }
 
 #: The engine's own module — it defines the function rather than calling it as a verdict.
