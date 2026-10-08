@@ -3900,3 +3900,9 @@ min-p in no cell.
 - **Concentrated effects away from the event's centre.** As before, the concentrated profile was
   planted in the central window, which flatters `central` and the min-p.
 - **Anything about the real archive**, including its weekday structure.
+- **The corrected calendar.** Every run here read `~/s1_phase4_control/calendar.json`, the calendar
+  of every §6.8.5 run (event digest `e34d7c83…`). That calendar predates the amendment of 2026-10-08
+  (seventh entry), so three of event #96's five windows sit five days early. That is one event of the
+  410. The amendment marks the earlier Phase-4 entries **unmeasured** for this reason; this entry
+  stands the same way. M2b keeps this calendar so that its arms stay comparable with these. The
+  §6.8.5 re-run after adoption reads the corrected one.
