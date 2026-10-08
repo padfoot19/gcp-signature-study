@@ -9,15 +9,19 @@
 # WHAT: one subjob = one arm, 9,900 replicates, scripts/study1_phase4_combined_design.py. Index -> arm:
 #   0 null_substrate  1 era_1  2 seasonal_december_1  3 seasonal_march_1  4 newyear_1  5 weekly_1
 #   6 diurnal_1  7 all_1  8 tuesday_low_1  9 friday_high_1  10 fri_sat_high_1  11-13 tuesday_low_0.1/
-#   0.2/0.3  14-16 fri_sat_high_0.1/0.2/0.3
+#   0.2/0.3  14-16 fri_sat_high_0.1/0.2/0.3  17 fri_sat_bursts_1  18 fri_sat_diurnal_1
+#   19 sun_thu_diurnal_1 (17-19: M2b, the weekday-locked arms of the plan of 2026-10-08)
 # Each subjob first runs the M1 `check` (fatal on failure). Arms 0-9 then reproduce their production
 # record bit for bit on their first replicates (the §6.8.5 records; job 1017375's for 8-9), fatal on
-# a mismatch; every task re-checks the engine against production on its first two replicates.
+# a mismatch; every task re-checks the engine against production on its first two replicates. Arms
+# 17-19 run from a later clone than 0-16 (src/ drifted; every surviving definition M2 imports is
+# unchanged), so each first reproduces weekly_1's production record on its first 12 replicates.
 # COST: ~10 s a replicate (laptop, 3 workers) -> ~28 core-h an arm, ~2.3 h at 12 workers.
 # MEMORY: ~0.6 GB a worker, so 48 GB; index 7 (`all_1`) holds ~11 GB a worker (2026-09-26, fourth
 # entry; 130 GB at 12 workers in 1016960) and is submitted on its own. At 192 GB it sat queued for 12 h
 # (1017624, 2026-10-07): par12 nodes have 359 GB and other jobs hold nearly all of it, so no node had
 # more than ~65 GB free. It is submitted at WORKERS=4 and 64 GB instead (~13 s a replicate, so ~9 h).
+# Index 17 (`fri_sat_bursts_1`) carries the same burst arithmetic and is submitted the same way.
 # WORKERS (default NCPUS) changes only how many processes share the replicates, not what any computes.
 # WALLTIME 24 h; 48 h for `all_1`.
 #
@@ -28,6 +32,9 @@
 #   qsub -J 0-6 -v $V "$J"
 #   qsub -J 8-16 -v $V "$J"
 #   qsub -l select=1:ncpus=12:mem=64gb -l walltime=48:00:00 -v INDEX=7,WORKERS=4,$V "$J"   # all_1, a plain job
+# M2b (clone at the pin below):
+#   qsub -J 18-19 -v $V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -l walltime=48:00:00 -v INDEX=17,WORKERS=4,$V "$J"
 # COUNT (default 9900) exists for local smoke tests only.
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
@@ -46,11 +53,12 @@ IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 COUNT="${COUNT:-9900}"
 WORKERS="${WORKERS:-${NCPUS:-12}}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="6f1a0da"
+PRECOMMIT_SHA="501552a"
 SCRIPT=scripts/study1_phase4_combined_design.py
 ARMS=(null_substrate era_1 seasonal_december_1 seasonal_march_1 newyear_1 weekly_1 diurnal_1 all_1
       tuesday_low_1 friday_high_1 fri_sat_high_1 tuesday_low_0.1 tuesday_low_0.2 tuesday_low_0.3
-      fri_sat_high_0.1 fri_sat_high_0.2 fri_sat_high_0.3)
+      fri_sat_high_0.1 fri_sat_high_0.2 fri_sat_high_0.3 fri_sat_bursts_1 fri_sat_diurnal_1
+      sun_thu_diurnal_1)
 ARM="${ARMS[$IDX]}"
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -85,6 +93,15 @@ fi
 if [ -e "$OUTDIR/${ARM}.json" ]; then
   echo "${ARM}: recorded already; skipping" | tee -a "$LOG"
   exit 0
+fi
+if [ "$IDX" -ge 17 ]; then
+  PRE="$OUTDIR/preflight/${ARM}_weekly_1.json"
+  mkdir -p "$OUTDIR/preflight"
+  if [ ! -e "$PRE" ]; then
+    "$PY" "$SCRIPT" run --arm weekly_1 --calendar "$CTL/calendar.json" \
+      --response "$CTL/records/response.json" --first 0 --count 12 --workers "$WORKERS" \
+      --out "$PRE" --control "$CTL/records/type_i_weekly_1_00000.json" 2>&1 | tee -a "$LOG"
+  fi
 fi
 CONTROL=()
 if [ "$IDX" -le 7 ]; then
