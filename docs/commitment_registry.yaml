@@ -457,6 +457,26 @@ coverage:
                  #                                                        s1-battery-local-time-and-distance
                  #   §6.9.9's validation is self-contained               s1-battery-mask-family-pairwise (absent)
                  "9.3", "9.4",
+                 # §4.1, §4.2 and §4.4, reconciled together 2026-10-08 against the 2026-09-26
+                 # registry snapshot. Six E1s, all decided by the owner (amendments.md 2026-10-08,
+                 # sixth entry); seven earlier filings had recorded them as open. Their separable
+                 # commitments:
+                 #   §4.1 span 1998-08-01 to 2015-12-31                 s1-archive-span (absent: no driver)
+                 #   §4.1 the bulk daily files; out-of-bound disclosure  s1-archive-acquisition-endpoint
+                 #   §4.1 leap seconds dropped and counted               s1-leap-second-representation
+                 #   §4.1 the HTML registry, pinned at lock              s1-registry-representation-independence (absent)
+                 #   §4.2 rotten eggs excluded                           s1-rotten-egg-exclusion
+                 #   §4.2 out-of-bound flagged and retained              s1-out-of-bound-sensitivity
+                 #   §4.2 out-of-support values nulled and counted       s1-trial-sum-support-bound
+                 #   §4.2 > 30% null (delivering eggs), stratum          s1-high-null-event-exclusion (absent)
+                 #   §4.2 unspecified events excluded, reported          s1-unspecified-event-exclusion (absent)
+                 #   §4.2 the Include column, Phase 4 only               s1-phase4-event-set-curation
+                 #   §4.2 a hedged Yes? (moot on the snapshot)           s1-hedged-include-verdict (absent)
+                 #   §4.4 no event-count threshold                       (negative; nothing sets one)
+                 #   §4.4 observed effects against the §9.2 benchmark    s1-zone-effect-inputs (absent)
+                 # §4.4's "majority of 500+ formal events": 448 of the snapshot's 509 events lie
+                 # on the main set after the repairs (445 not rejected).
+                 "4.1", "4.2", "4.4",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -497,8 +517,8 @@ coverage:
       # Emptied 2026-10-07: §6.7 left this group 2026-09-08 (the `network/` round), and §6.6, §6.8,
       # §6.8.7, §6.1, §6.4, §6.2 and §6.5 on 2026-10-07. The label is kept in this comment rather
       # than as an empty list.
-      "event registry, inclusion rules and window grid":
-        ["4.1", "4.2", "4.4"]
+      # "event registry, inclusion rules and window grid" emptied 2026-10-08, when §4.1, §4.2 and
+      # §4.4 were reconciled together.
       "variables — the remainder of §5 beyond the path construction":
         ["5.2", "5.3"]
       # "inference criteria not covered by the 2026-07-29 decision-rule pass" emptied 2026-10-07:
@@ -570,8 +590,9 @@ coverage:
         # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1, and "6.4"
         # with two E1s decided (third entry), "6.2" with none, and "6.5" with one decided (fourth
         # entry). See `section_scope.reconciled` for all seven.
-        ["4.1", "4.2", "4.4",
-         "5.2", "5.3",
+        # "4.1", "4.2" and "4.4" left this list 2026-10-08: six E1s, decided (amendments.md
+        # 2026-10-08, sixth entry).
+        ["5.2", "5.3",
          # "7.1" left this list 2026-10-07: one E1, decided (amendments.md 2026-10-07, fifth entry).
          # "7.5" left it the same day, no E1, and "7.8" with one E1 decided (sixth entry).
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
@@ -653,7 +674,8 @@ coverage:
       # 18 -> 16 the same day: §13 and the Lock-in clause reconciled together (one E1, decided).
       # 16 -> 15 the same day: §8 reconciled (one E1, decided).
       # 15 -> 13 the same day: §9.3 and §9.4 reconciled together (two E1s, decided).
-      remaining: 13
+      # 13 -> 10 the same day: §4.1, §4.2 and §4.4 reconciled together (six E1s, decided).
+      remaining: 10
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -1723,7 +1745,7 @@ commitments:
     source: >
       docs/pre_registration.md §7.1 (the effect-size conjunct of a clean rejection and the p >= 0.20
       split), as amended by docs/amendments.md 2026-10-07 (fifth entry); §7.2's zone-mapping table;
-      §6.9.5's bootstrap convention
+      §6.9.5's bootstrap convention; docs/pre_registration.md §4.4 (observed effect sizes reported against the §9.2 benchmark)
     statement: >
       Each zoned test supplies §7.1's two effect inputs. In the p < 0.005 band: whether its effect
       measure exceeds its §9.2-calibrated floor (Tests A and B: total MMD^2 against the §9.2
@@ -1845,9 +1867,11 @@ commitments:
     study: 1
     source: "docs/pre_registration.md §5.2 (Event windows), final clause"
     statement: >
-      the override table "repairs parse failures only and makes NO ANALYTIC CHANGE to a
-      cleanly-parsed window, so 'no modification' is preserved" — a constraint on WHICH
-      events an override may touch, not merely on what it writes.
+      the override table repairs parse failures, and rewrites a cleanly-parsed window only
+      where the row's own text registers different windows than its Begin/End cells give; a
+      rewrite declares the windows the row parsed to, changes nothing else, and is refused if
+      the row no longer parses to them, so 'no modification' of what the registry states is
+      preserved.
     status: implemented_unwired
     symbols:
       - gcpsig.acquisition.registry.apply_window_overrides
@@ -1863,6 +1887,13 @@ commitments:
       also replaces description, asterisk, resolution, RECIPE, statistic and include_status,
       so an override could silently re-route an event's recipe, which is the §11
       reproduction's dispatch key.
+      AMENDED 2026-10-08 (amendments.md 2026-10-08, sixth entry): the owner chose to
+      transcribe #223 and #274, which parse cleanly as 42- and 6-day windows while their
+      Recipe cells register 14 and 7 short windows. Rewrites are outcome 4 of
+      apply_window_overrides (_rewrite_parsed_windows), opt-in per entry through
+      replaces_parsed_windows; K1's case, a repair entry against a cleanly parsed row, is
+      still skipped. Reverting the rewrite path, its parsed-window check or its other-fields
+      check each fails a test. The override schema went to 3 (2 is the registry document's).
 
 
       The existing coverage could not see it: the only test applying the real config built
@@ -1910,9 +1941,10 @@ commitments:
     study: 1
     source: "docs/pre_registration.md §4.2 (Inclusion and exclusion), fourth bullet"
     statement: >
-      "Events without a clearly-specified start time, end time, or analysis recipe in the
-      Hypothesis Registry are excluded" — an event-admissibility rule keyed on the
-      completeness of the registry row, applied after the §5.2 override repair.
+      An event is excluded from the formal analysis (Phases 3-5) when, after the §5.2 override
+      repair, it has no well-ordered window, or its Recipe cell is blank or a non-answer ('?',
+      'unclear'); the count and IDs are reported. The §11 reproduction follows GCP's own event
+      set.
     status: absent
     symbols: []
     exercised_by: []
@@ -1923,6 +1955,17 @@ commitments:
       Measured through parse_registry_text: rows with a BLANK Recipe, a blank Statistic, a
       blank Resolution, Recipe="?" and Recipe="unclear" all parse with is_excluded=False, as
       do an inverted window (duration -14,400 s) and a zero-length one.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. Measured on the 2026-09-26 snapshot (sha256 ee5479c1...): no
+      main-set event has a blank or non-answer recipe; four ACCEPTED main-set events did not
+      state their windows in Begin/End form. #72 (a date list) and #392 (a window ending
+      before it starts) failed to parse and were silently absent from every event set; #223
+      and #274 parsed as 42- and 6-day windows while their Recipe cells register 14 and 7
+      short windows. The owner chose to transcribe #72, #223 and #274 from their own row text
+      (§5.2, s1-override-parse-repair-only) and to exclude #392, which only outside facts
+      could resolve. The window clause holds today because an unparsed row yields no event;
+      what is still owed is the recipe predicate and the reported count and IDs, which need
+      the formal-analysis driver (s1-archive-span). Hence still absent.
 
 
       The one filter any production caller applies is anomaly.enrichment's is_excluded,
@@ -1959,6 +2002,10 @@ commitments:
     note: >
       FILED 2026-09-09 (review findings K4, K5, K7, chunk 3). §5.2 had ZERO registry
       entries. Three of the clause's four adjectives were unenforced.
+      UPDATED 2026-10-08 (amendments.md 2026-10-08, sixth entry): entries 72 (a repair), 223
+      and 274 (rewrites) added from the 2026-09-26 snapshot, schema 3. A test re-derives each
+      entry's windows from its row's own text and, for the rewrites, checks that the schedule
+      reproduces the row's Begin and End exactly.
 
 
       SCHEMA-VERSIONED: the field was present and read by nothing on both sides — 999 loaded
@@ -2002,18 +2049,31 @@ commitments:
       pre_registration.md §4.1 (the analysed span 1998-08-01 to 2015-12-31);
       phase1_acquisition_spec.md §4.3 ("A complete day has 86,400 type-13 lines")
     statement: >
-      How the archive represents a UTC leap second, and what the parser should do with it.
-      Five fall inside the pre-registered span: 1998-12-31, 2005-12-31, 2008-12-31,
-      2012-06-30, 2015-06-30.
-    status: absent
-    symbols: []
-    exercised_by: []
+      On the five leap-second dates in the span, a leap second's record (stamped 23:59:60, or
+      a repeat of the 23:59:59 epoch) is dropped so every analysed day has 86,400 seconds, and
+      the count is reported; any other form, or any other date, fails acquisition loudly.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.parse.load_raw_day
+      - gcpsig.acquisition._gcp_format.LEAP_SECOND_DATES
+    exercised_by:
+      - tests/acquisition/test_parse.py
     wired_into: []
     note: >
       ARCHIVE-GATED AND UNDECIDED — filed 2026-09-09 (review finding F1, chunk 2 conformance
       lens). Whether the GCP archive contains a leap-second representation at all cannot be
       established: the host has 404'd since 2026-05-06 and no file in the repository covers
       one of the five dates.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. Built the same day: parse._leap_second_index recognises either
+      form on a LEAP_SECOND_DATES day only, the header is checked against the records as
+      written before the drop, and RawDayData.leap_seconds_dropped feeds the yearly sidecar. A
+      23:59:60 row or a repeated last second on any other day still raises, as does a repeat
+      earlier in a leap day (the S3 corruption guard). Tested on synthetic files in both
+      forms; reverting the label detection, the POSIX branch, the date restriction or the drop
+      each fails a test. Whether the archive uses either form remains unknowable while the
+      host 404s, and a UTC-count clock would shift every later day's epochs, which the
+      existing checks would refuse loudly.
 
 
       WHAT IS NOT ARCHIVE-GATED is that the code survives NEITHER representation, and the
@@ -2050,18 +2110,28 @@ commitments:
     source: >
       pre_registration.md §4.2 (out-of-bound retention); §8 (the sensitivity arm)
     statement: >
-      How a trial sum outside the Binomial(200, 1/2) support [0, 200] is treated. §4.2 fixes
-      the treatment of DEVIANT DRAWS ("trial sum >= 145 or <= 55 ... flagged but retained");
-      it does not address a value that the generating process cannot produce.
-    status: absent
-    symbols: []
-    exercised_by: []
+      A trial sum outside the Binomial(200, 1/2) support 0-200 is a corrupt byte, not a
+      deviant draw: it is nulled and counted per egg and day (the yearly sidecar's
+      out_of_support), and §4.2's out-of-bound retention applies to in-range values only.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.clean.clean_archive
+      - gcpsig.acquisition.clean.YearSummary
+    exercised_by:
+      - tests/acquisition/test_clean.py
     wired_into: []
     note: >
       PROTOCOL IS SILENT — filed 2026-09-09 (review finding I2, chunk 2 invariants lens), and
       deliberately NOT decided here. §4.2's retention rule is argued and pre-registered; whether
       it extends to values outside the support is an unmade decision, and inventing an answer
       would be exactly the latitude this project forecloses.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. Built the same day in clean._build_day_table, before the out-
+      of-bound flag is computed, with the per-egg-day count in YearSummary.out_of_support and
+      CleanReport.out_of_support_trials. The test's oracle is the support itself (-1, 201 and
+      20000 nulled; 0, 200 and 150 kept); removing the nulling line or the sidecar call each
+      fails it. The real 1998-08-21 fixture carries none. Unwired as s1-rotten-egg-exclusion
+      is: clean_archive has no production driver while the host is down.
 
 
       WHAT IS MEASURED. `parse.py` accepts any integer: it imports TRIAL_SIZE solely to validate
@@ -2167,8 +2237,11 @@ commitments:
     source: >
       pre_registration.md §4.1 (names `https://global-mind.org/extract.html`)
     statement: >
-      The endpoint the raw archive is fetched from, and the record of which stream the
-      analysed bytes came from.
+      The raw archive is GCP's bulk daily files
+      (data/eggsummary/<year>/basketdata-<date>.csv.gz via the wget manifests); because the
+      bulk and extract streams need not carry the same bytes, the out-of-bound count over the
+      analysed span is reported, and a count of zero is reported as the retention rule and the
+      §8 out-of-bound arm having had nothing to act on.
     status: implemented_unwired
     symbols:
       - gcpsig.acquisition.download.download_archive
@@ -2185,6 +2258,10 @@ commitments:
       `data/eggsummary/wget/wget{year}.html`. Measured: `grep -niE "extract.html|wget|
       eggsummary" docs/amendments.md` returns nothing. The substitution's only record is
       `docs/phase1_diagnostics.md`, explicitly non-binding.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. §4.1 now names the bulk route the code always used. The count
+      exists (CleanReport.out_of_bound_trials); the disclosure that reads it is a Phase-1
+      reporting obligation not yet built.
 
 
       An amendment is OWED. It is not filed here because the two endpoints need not carry
@@ -4578,10 +4655,10 @@ commitments:
     study: 1
     source: "docs/pre_registration.md §4.2 (Inclusion and exclusion), third bullet"
     statement: >
-      events with > 30% null trials in their window are FLAGGED and EXCLUDED from the formal
-      analysis, and reported as a SEPARATE STRATUM — an event-admissibility threshold on
-      window completeness, equivalently a minimum coverage of 0.70 under the §4.5 cell
-      definition.
+      Events with > 30% null trials in their window are excluded from the formal analysis
+      (Phases 3-5), the null fraction taken over the window's (second x delivering egg) cells,
+      1 - Window.coverage; they are reported as a separate stratum, with their count, IDs and
+      Test A statistic against their own matched baselines, descriptively.
     status: absent
     symbols: []
     exercised_by: []
@@ -4609,6 +4686,11 @@ commitments:
       Two reported quantities are owed when built: the flag, and the excluded stratum's own
       result. Relevant to the OPEN §9 decision in s1-phase5-coverage-matching: a coverage
       threshold in this protocol is not unprecedented latitude — §4.2 has one.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. The denominator is the delivering-egg axis (Window.coverage)
+      rather than the roster: whole-egg silence is §6.9.4's coordinate and must stay in the
+      event set §6.9.4 reads. Still absent: nothing computes the per-event fraction, and the
+      stratum's Test A needs the Phase-3 driver.
 
   - id: s1-recipe2-coverage-bias
     study: 1
@@ -4705,8 +4787,9 @@ commitments:
       docs/pre_registration.md §4.1 ("The associated Hypothesis Registry of formal events is
       downloaded from the same source"); §4.2 fourth bullet (registry-row completeness)
     statement: >
-      the analysed event set must not depend on WHICH representation of the Hypothesis
-      Registry was acquired.
+      The Hypothesis Registry is GCP's HTML page pred_formal.html; the snapshot the analysis
+      reads is fixed at lock-in by its sha256, recorded in the lock record, and the pipe-
+      delimited CGI dump is a fallback that must reproduce that snapshot's event set.
     status: absent
     symbols:
       - gcpsig.acquisition.registry.parse_registry_html
@@ -4742,6 +4825,10 @@ commitments:
 
       Archive-gated: the CGI has returned HTTP 404 since 2026-05-05, so no production caller
       can reach the text path today. Consequence axis: E1 · verdict · latent.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, sixth entry), in the
+      §4.1/§4.2 reconciliation. The HTML page is live; the 2026-09-19 and 2026-09-26 snapshots
+      are byte-identical (sha256 ee5479c1...). Still absent: the pin is made at lock-in
+      (alongside s1-calibration-lock-record).
 
   - id: s1-continuation-token-midnight-wrap
     study: 1
@@ -4805,6 +4892,12 @@ commitments:
       the live page on 2026-05-05. The `?` is discarded in both branches — `EventRecord` has
       no field that can hold it — so a bare `Yes?` is byte-indistinguishable from a bare
       `Yes`: both give `include_status='accepted'`, `include_note=None`.
+      MEASURED 2026-10-08 (§4.2 reconciliation): on the 2026-09-26 snapshot the only 'Yes?' is
+      #17 (1998-12-31, tuning set). The Include column enters only Phase 4's main-set event
+      set (§4.2, amendment 2026-09-26 second entry), so no formal analysis reads the hedge;
+      with the snapshot pinned at lock-in (s1-registry-representation-independence) it cannot
+      become live without a new snapshot. Left open, not decided: it is moot on the registry
+      the analysis will read.
 
 
       §4.2 enumerates its exclusions (rotten egg, out-of-bound, null trials, "no

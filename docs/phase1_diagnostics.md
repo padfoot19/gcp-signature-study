@@ -338,7 +338,7 @@ permanently down for our purposes.
    | 19 | `to 23:00:59` | Free-text "to <time>" form, single occurrence. Event is rejected ("No, Redundant") so it never enters the analysis. |
    | 20 | `10-min begins` | Descriptive prose inline with sub-tokens. Event is rejected ("No, Redundant"). |
    | 25 | (begin/end count mismatch) | Trailing `(DST)` annotation in one column but not the other. Event is accepted; needs a separate handling rule before validation. |
-   | 72 | `02, 04, 08, 13` | Comma-separated date-list shorthand. Event is rejected. |
+   | 72 | `02, 04, 08, 13` | Comma-separated date-list shorthand. Event is rejected. *(Corrected 2026-10-08: the 2026-09-26 snapshot's Include cell for #72 reads `Yes`, and the event was silently absent from every event set while its row failed to parse. It is repaired by override, `docs/amendments.md` 2026-10-08 sixth entry.)* |
    | 351 | `through 2010-11-22` | Free-text "through <date>" form. Event is accepted; needs handling. |
 
    Of those, **two are accepted events** (#25, #351) and will need
@@ -452,6 +452,13 @@ accepted events** plus **3 documented rejected-event parse_errors**
 date-list). All three remaining failures are rejected events whose
 windows the validation pass would never compute Stouffer Z over, so
 they are harmless to the §9 reproduction target.
+
+*(Corrected 2026-10-08, `docs/amendments.md` 2026-10-08 sixth entry. On the 2026-09-26 snapshot
+#72 is accepted, not rejected, and is now repaired by override. #392's row ("Begin 2011-09-22
+00:00", "End 2011-09-21 05:59:59") now fails the parser's window-order check; it was not among the
+failures listed here, so it parsed when this was written. It is a fourth unresolved failure, of an
+accepted event, and §4.2 now excludes it. The
+snapshot resolves to 509 events with #19, #20 and #392 unresolved.)*
 
 #### Override mechanism
 

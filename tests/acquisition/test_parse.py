@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import gzip
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -1049,3 +1049,102 @@ def test_a_real_gzip_file_is_still_read(tmp_path: Path) -> None:
     path = tmp_path / "basketdata-2001-01-09.csv.gz"
     path.write_bytes(gzip.compress(body.encode()))
     assert load_raw_day(path).seconds_of_data == 1
+
+
+# ---------------------------------------------------------------------------
+# UTC leap seconds (§4.1 as amended 2026-10-08, sixth entry)
+# ---------------------------------------------------------------------------
+
+
+def _write_day_end(
+    tmp_path: Path, day: date, records: list[tuple[int, str, str]], *, name_day: date | None = None
+) -> Path:
+    """Write the last seconds of ``day`` as ``(epoch, human_ts, value)`` records, one egg.
+
+    The header is derived from the records as written, so the file is format-consistent and
+    only the leap-second rule decides whether it parses.
+    """
+    epochs = [epoch for epoch, _, _ in records]
+    lines = [
+        '10,4,200,"Trial size"',
+        '11,1,1,"Eggs reporting"',
+        f'11,2,{epochs[0]},"Start time"',
+        f'11,3,{epochs[-1]},"End time"',
+        f'11,4,{len(records)},"Seconds of data"',
+        '12,"gmtime",,1',
+        *[f'13,{epoch},"{human}",{value}' for epoch, human, value in records],
+    ]
+    path = tmp_path / f"basketdata-{(name_day or day).isoformat()}.csv"
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def _last_seconds(day: date, n: int) -> list[tuple[int, str, str]]:
+    """The final ``n`` ordinary seconds of ``day``, valued 100, 101, ..."""
+    end = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=timezone.utc)
+    out = []
+    for k in range(n):
+        moment = end - timedelta(seconds=n - 1 - k)
+        out.append((int(moment.timestamp()), moment.strftime("%Y-%m-%d %H:%M:%S"), str(100 + k)))
+    return out
+
+
+_LEAP_DAY = date(2012, 6, 30)
+
+
+class TestLeapSeconds:
+    """A leap second's record is dropped in either form, on a leap-second date only.
+
+    Before 2026-10-08 both forms raised, and the first one in the span (1998-12-31) aborted
+    every later year of a cleaning run (registry ``s1-leap-second-representation``).
+    """
+
+    def test_a_utc_labelled_leap_second_is_dropped(self, tmp_path: Path) -> None:
+        records = _last_seconds(_LEAP_DAY, 5)
+        last_epoch = records[-1][0]
+        records.append((last_epoch + 1, f"{_LEAP_DAY.isoformat()} 23:59:60", "199"))
+        raw = load_raw_day(_write_day_end(tmp_path, _LEAP_DAY, records))
+        assert raw.leap_seconds_dropped == 1
+        assert raw.seconds_of_data == 5
+        assert raw.end_unix == last_epoch == int(raw.timestamps[-1])
+        assert raw.trial_sums[:, 0].tolist() == [100.0, 101.0, 102.0, 103.0, 104.0]
+
+    def test_a_repeated_posix_second_is_dropped(self, tmp_path: Path) -> None:
+        records = _last_seconds(_LEAP_DAY, 5)
+        epoch, human, _ = records[-1]
+        records.append((epoch, human, "199"))
+        raw = load_raw_day(_write_day_end(tmp_path, _LEAP_DAY, records))
+        assert raw.leap_seconds_dropped == 1
+        assert raw.timestamps.tolist() == [r[0] for r in records[:-1]]
+        assert 199.0 not in raw.trial_sums
+
+    def test_an_ordinary_day_end_drops_nothing(self, tmp_path: Path) -> None:
+        raw = load_raw_day(_write_day_end(tmp_path, _LEAP_DAY, _last_seconds(_LEAP_DAY, 5)))
+        assert (raw.leap_seconds_dropped, raw.seconds_of_data) == (0, 5)
+
+    def test_neither_form_is_accepted_on_another_day(self, tmp_path: Path) -> None:
+        other = date(2012, 6, 29)
+        labelled = _last_seconds(other, 3)
+        labelled.append((labelled[-1][0] + 1, f"{other.isoformat()} 23:59:60", "199"))
+        with pytest.raises(ValueError):
+            load_raw_day(_write_day_end(tmp_path, other, labelled))
+        repeated = _last_seconds(other, 3)
+        repeated.append(repeated[-1])
+        with pytest.raises(ValueError):
+            load_raw_day(_write_day_end(tmp_path, other, repeated))
+
+    def test_two_leap_records_are_refused(self, tmp_path: Path) -> None:
+        records = _last_seconds(_LEAP_DAY, 3)
+        last_epoch = records[-1][0]
+        records += [
+            (last_epoch + 1, f"{_LEAP_DAY.isoformat()} 23:59:60", "198"),
+            (last_epoch + 2, f"{_LEAP_DAY.isoformat()} 23:59:60", "199"),
+        ]
+        with pytest.raises(ValueError):
+            load_raw_day(_write_day_end(tmp_path, _LEAP_DAY, records))
+
+    def test_a_repeat_before_the_last_second_is_still_corruption(self, tmp_path: Path) -> None:
+        records = _last_seconds(_LEAP_DAY, 5)
+        records.insert(2, records[1])
+        with pytest.raises(ValueError):
+            load_raw_day(_write_day_end(tmp_path, _LEAP_DAY, records))

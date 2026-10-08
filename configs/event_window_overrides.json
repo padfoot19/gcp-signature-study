@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
-  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. An entry applies if and only if its id appears in EventRegistry.parse_errors AND in no parsed row; it then injects a full EventRecord, so every field is required. An id that parsed cleanly is SKIPPED with a logged warning, because §5.2 licenses repairs of parse failures and not rewrites of parsed windows. An id present in NEITHER events nor parse_errors is skipped the same way: absent is not failed, and an id that is simply not in the document did not fail to parse. An id that both parsed and failed raises, because an override names an id rather than a row. On a successful repair the matching ParseError is removed from EventRegistry.parse_errors. (Findings K1, C10, I1, I3, S6 — 2026-09-09. This sentence has now been wrong twice: it first described unconditional replacement, then, after K1, still offered 'absent from the registry' as an admissibility condition, which is the defect I1 found rather than a rule.) See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion.",
-  "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05)",
+  "schema_version": 3,
+  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. An entry applies if and only if its id appears in EventRegistry.parse_errors AND in no parsed row; it then injects a full EventRecord, so every field is required. An id that parsed cleanly is SKIPPED with a logged warning, because §5.2 licenses repairs of parse failures and not rewrites of parsed windows. An id present in NEITHER events nor parse_errors is skipped the same way: absent is not failed, and an id that is simply not in the document did not fail to parse. An id that both parsed and failed raises, because an override names an id rather than a row. On a successful repair the matching ParseError is removed from EventRegistry.parse_errors. (Findings K1, C10, I1, I3, S6 — 2026-09-09. This sentence has now been wrong twice: it first described unconditional replacement, then, after K1, still offered 'absent from the registry' as an admissibility condition, which is the defect I1 found rather than a rule.) See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion. REWRITES (schema 3, amendment 2026-10-08 sixth entry): an entry carrying 'replaces_parsed_windows' rewrites a row that parsed cleanly, and is admissible only where that row's own text registers different windows than its Begin/End cells give (#223 and #274 state their schedules in the Recipe cell). It must declare exactly the windows the row parsed to, give a rationale, and leave every other field equal to the parsed record's; otherwise it raises, because a registry row that no longer parses to the declared windows is no longer the row that was transcribed.",
+  "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05); entries 72, 223 and 274 from the snapshot of 2026-09-26 (sha256 ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820)",
   "overrides": [
     {
       "id": 25,
@@ -18,6 +18,83 @@
       "include_note": "Indp Part",
       "rationale": "Single ~31-day continuous window matching the recipe ('Concat 2-min Z(s) 31 days') and the End column timestamp 1999-05-03 19:01:59 UTC. The Begin column carries three sub-tokens — '1999-04-03 20:00:00', '1999-04-04 19:00:00', '(DST)' — but End has only one, making any multi-window interpretation structurally inconsistent. The intermediate '1999-04-04 19:00:00' falls during the European DST transition (1999-04-04 was the EU spring-forward date) and the trailing '(DST)' annotation is best read as a flag that the analysis spans that transition, not as a window boundary. Outermost-extent reading is the most defensible interpretation. Documented as residually ambiguous: Phase 1 diagnostics (2026-05-05) #25.",
       "ambiguity": "Possible alternative interpretations: (a) two windows split at the DST transition with the analysis ignoring the missing hour; (b) sub-daily windows of varying length spanning DST. Without access to Roger Nelson's original analysis script we cannot disambiguate. The single-window outermost-extent reading reproduces the registry's End timestamp exactly and matches the recipe's 31-day claim."
+    },
+    {
+      "id": 72,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Johrei Ceremonies",
+      "windows": [
+        ["2001-04-01T14:00:00+00:00", "2001-04-01T14:59:59+00:00"],
+        ["2001-04-02T14:00:00+00:00", "2001-04-02T14:59:59+00:00"],
+        ["2001-04-04T14:00:00+00:00", "2001-04-04T14:59:59+00:00"],
+        ["2001-04-08T14:00:00+00:00", "2001-04-08T14:59:59+00:00"],
+        ["2001-04-13T14:00:00+00:00", "2001-04-13T14:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Sig Avg Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "Five daily 1-hour windows at 14:00:00-14:59:59 UTC on 2001-04-01, 02, 04, 08 and 13. The Begin cell reads '2001-04-01 14:00:00 02, 04, 08, 13' and the End cell '2001-04-01 14:59:59 02, 04, 08, 13': a full first datetime, then a list of further days of the same month, carried identically in both cells, so each listed day takes the same hour. The Include cell reads 'Yes'. (docs/phase1_diagnostics.md, 2026-05-05, listed this event as rejected; the 2026-09-26 snapshot says Yes, and the event was silently absent from every event set while its row failed to parse.) Decided by the owner, amendment 2026-10-08 sixth entry.",
+      "ambiguity": "The day list is read as four further days after the leading 2001-04-01, giving five windows. The other reading, that the list replaces the leading day and gives four, would contradict the leading full datetime both cells carry."
+    },
+    {
+      "id": 223,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "TM Flyer Aggregation",
+      "windows": [
+        ["2006-07-29T12:30:00+00:00", "2006-07-29T13:29:59+00:00"],
+        ["2006-07-29T22:30:00+00:00", "2006-07-29T23:29:59+00:00"],
+        ["2006-08-05T12:30:00+00:00", "2006-08-05T13:29:59+00:00"],
+        ["2006-08-05T22:30:00+00:00", "2006-08-05T23:29:59+00:00"],
+        ["2006-08-12T12:30:00+00:00", "2006-08-12T13:29:59+00:00"],
+        ["2006-08-12T22:30:00+00:00", "2006-08-12T23:29:59+00:00"],
+        ["2006-08-19T12:30:00+00:00", "2006-08-19T13:29:59+00:00"],
+        ["2006-08-19T22:30:00+00:00", "2006-08-19T23:29:59+00:00"],
+        ["2006-08-26T12:30:00+00:00", "2006-08-26T13:29:59+00:00"],
+        ["2006-08-26T22:30:00+00:00", "2006-08-26T23:29:59+00:00"],
+        ["2006-09-02T12:30:00+00:00", "2006-09-02T13:29:59+00:00"],
+        ["2006-09-02T22:30:00+00:00", "2006-09-02T23:29:59+00:00"],
+        ["2006-09-09T12:30:00+00:00", "2006-09-09T13:29:59+00:00"],
+        ["2006-09-09T22:30:00+00:00", "2006-09-09T23:29:59+00:00"]
+      ],
+      "replaces_parsed_windows": [
+        ["2006-07-29T12:30:00+00:00", "2006-09-09T23:29:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "12:30-13:30, 22:30-23:30 on 7 Saturdays",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "Fourteen 1-hour windows, 12:30:00-13:29:59 and 22:30:00-23:29:59 UTC on each of the seven Saturdays 2006-07-29 to 2006-09-09. The Recipe cell registers the schedule ('12:30-13:30, 22:30-23:30 on 7 Saturdays'); the Begin/End cells give only its outer bounds, which parse as one 42-day window. The transcription reproduces those bounds exactly: the first Saturday is the Begin date at 12:30:00 and the last window ends at the End timestamp 23:29:59. Decided by the owner, amendment 2026-10-08 sixth entry.",
+      "ambiguity": null
+    },
+    {
+      "id": 274,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Peace Intention Experiment",
+      "windows": [
+        ["2008-09-14T15:45:00+00:00", "2008-09-14T16:24:59+00:00"],
+        ["2008-09-15T15:45:00+00:00", "2008-09-15T16:24:59+00:00"],
+        ["2008-09-16T15:45:00+00:00", "2008-09-16T16:24:59+00:00"],
+        ["2008-09-17T15:45:00+00:00", "2008-09-17T16:24:59+00:00"],
+        ["2008-09-18T15:45:00+00:00", "2008-09-18T16:24:59+00:00"],
+        ["2008-09-19T15:45:00+00:00", "2008-09-19T16:24:59+00:00"],
+        ["2008-09-20T15:45:00+00:00", "2008-09-20T16:24:59+00:00"]
+      ],
+      "replaces_parsed_windows": [
+        ["2008-09-14T15:45:00+00:00", "2008-09-20T16:24:59+00:00"]
+      ],
+      "resolution": "1-sec, concatenate",
+      "recipe": "15:45-16:25 on 7 days",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "Seven 40-minute windows, 15:45:00-16:24:59 UTC on each day 2008-09-14 to 2008-09-20. The Recipe cell registers the schedule ('15:45-16:25 on 7 days') and the Resolution cell says 'concatenate'; the Begin/End cells give only the outer bounds, which parse as one 6-day window. The transcription reproduces those bounds exactly: the first window starts at the Begin timestamp and the last ends at the End timestamp 16:24:59. Decided by the owner, amendment 2026-10-08 sixth entry.",
+      "ambiguity": null
     },
     {
       "id": 351,

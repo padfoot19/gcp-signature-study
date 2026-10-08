@@ -827,6 +827,8 @@ class TestPseudoArchiveEmitter:
             null_trials=0,
             out_of_bound_trials=0,
             rotten_egg_seconds=0,
+            out_of_support=(),
+            leap_seconds_dropped=0,
             rotten_egg_spec=None,
             bad_days_spec=None,
             active_eggs=(),

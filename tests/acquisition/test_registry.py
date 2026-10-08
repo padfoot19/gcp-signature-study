@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timezone
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast, get_args
 
@@ -728,7 +729,7 @@ def test_load_window_overrides_synthetic_two_event_file(tmp_path: Path) -> None:
     path = _write_overrides_file(
         tmp_path / "overrides.json",
         {
-            "schema_version": 1,
+            "schema_version": 3,
             "overrides": [
                 {
                     "id": 25,
@@ -806,7 +807,7 @@ def test_load_event_registry_applies_overrides_by_default(tmp_path: Path) -> Non
     _write_overrides_file(
         overrides_path,
         {
-            "schema_version": 1,
+            "schema_version": 3,
             "overrides": [
                 {
                     "id": 25,
@@ -860,7 +861,7 @@ def test_load_event_registry_missing_overrides_file_does_not_raise(tmp_path: Pat
     assert loaded.events == ()
 
 
-def test_the_committed_override_file_carries_exactly_events_25_and_351() -> None:
+def test_the_committed_override_file_carries_exactly_its_five_events() -> None:
     """The committed override table's contents.
 
     *Renamed 2026-09-10 (review finding V2).* This was called
@@ -876,9 +877,11 @@ def test_the_committed_override_file_carries_exactly_events_25_and_351() -> None
     overrides_path = repo_root / "configs" / "event_window_overrides.json"
     assert overrides_path.exists()
     overrides = load_window_overrides(overrides_path)
-    assert sorted(overrides) == [25, 351]
-    assert len(overrides[25].windows) == 1
-    assert len(overrides[351].windows) == 11
+    assert sorted(overrides) == [25, 72, 223, 274, 351]
+    assert [len(overrides[i].windows) for i in (25, 72, 223, 274, 351)] == [1, 5, 14, 7, 11]
+    # The two rewrites are the only entries that replace a parsed row (amendment 2026-10-08,
+    # sixth entry); the other three repair parse failures.
+    assert sorted(i for i, o in overrides.items() if o.replaces_parsed_windows) == [223, 274]
 
 
 @pytest.mark.xfail(
@@ -917,10 +920,11 @@ def test_real_overrides_file_applied_to_synthetic_pre_override_registry() -> Non
         ),
     )
     post = apply_window_overrides(pre, overrides)
-    # #25 and #351 are now resolved; rejected events #19/#20/#72 stay.
-    assert {e.id for e in post.events} == {25, 351}
+    # #25, #72 and #351 are now resolved; the rejected #19 and #20 stay. (#72 stayed too until
+    # 2026-10-08, on a record that called it rejected; the registry says Yes.)
+    assert {e.id for e in post.events} == {25, 72, 351}
     remaining = {err.raw_num for err in post.parse_errors}
-    assert remaining == {"19", "20", "72"}
+    assert remaining == {"19", "20"}
 
 
 # ---------------------------------------------------------------------------
@@ -951,7 +955,7 @@ class TestOverrideWindowsCarryTheirActualTimes:
         path = _write_overrides_file(
             tmp_path / "overrides.json",
             {
-                "schema_version": 1,
+                "schema_version": 3,
                 "overrides": [
                     {
                         "id": 351,
@@ -1000,7 +1004,7 @@ class TestOverrideFileValidation:
     def test_entry_missing_only_windows_is_a_valueerror(self, tmp_path: Path) -> None:
         path = _write_overrides_file(
             tmp_path / "o.json",
-            {"schema_version": 1, "overrides": [{"id": 25, "rationale": "t"}]},
+            {"schema_version": 3, "overrides": [{"id": 25, "rationale": "t"}]},
         )
         with pytest.raises(ValueError, match="missing required 'id' or 'windows'"):
             load_window_overrides(path)
@@ -1009,7 +1013,7 @@ class TestOverrideFileValidation:
         path = _write_overrides_file(
             tmp_path / "o.json",
             {
-                "schema_version": 1,
+                "schema_version": 3,
                 "overrides": [
                     {"windows": [["2010-01-01T00:00:00+00:00", "2010-01-01T00:00:01+00:00"]]}
                 ],
@@ -1022,7 +1026,7 @@ class TestOverrideFileValidation:
         """``"windows": []`` is a list, so only the emptiness test can catch it."""
         path = _write_overrides_file(
             tmp_path / "o.json",
-            {"schema_version": 1, "overrides": [{"id": 25, "windows": [], "rationale": "t"}]},
+            {"schema_version": 3, "overrides": [{"id": 25, "windows": [], "rationale": "t"}]},
         )
         with pytest.raises(ValueError, match="must be a non-empty list"):
             load_window_overrides(path)
@@ -1032,7 +1036,7 @@ class TestOverrideFileValidation:
         path = _write_overrides_file(
             tmp_path / "o.json",
             {
-                "schema_version": 1,
+                "schema_version": 3,
                 "overrides": [
                     {
                         "id": 25,
@@ -1061,7 +1065,7 @@ class TestOverrideFileValidation:
         path = _write_overrides_file(
             tmp_path / "o.json",
             {
-                "schema_version": 1,
+                "schema_version": 3,
                 "overrides": [
                     {
                         "id": 25,
@@ -1078,7 +1082,7 @@ class TestOverrideFileValidation:
         path = _write_overrides_file(
             tmp_path / "o.json",
             {
-                "schema_version": 1,
+                "schema_version": 3,
                 "overrides": [
                     {
                         "id": 25,
@@ -1330,7 +1334,7 @@ def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -
     equality check, so the justification outlived the machinery it named.)
     """
     good = tmp_path / "ok.json"
-    good.write_text(json.dumps({"schema_version": 1, "overrides": []}))
+    good.write_text(json.dumps({"schema_version": 3, "overrides": []}))
     assert load_window_overrides(good) == {}
 
     no_version = tmp_path / "novers.json"
@@ -1350,7 +1354,7 @@ def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -
 
     # Both writers emit the field, so strictness costs the round trip nothing.
     assert registry_to_json(EventRegistry(events=()))["schema_version"] == 2
-    assert json.loads(DEFAULT_WINDOW_OVERRIDES_PATH.read_text())["schema_version"] == 1
+    assert json.loads(DEFAULT_WINDOW_OVERRIDES_PATH.read_text())["schema_version"] == 3
 
 
 def test_both_parsers_survive_a_bespoke_row_and_agree_on_what_they_kept() -> None:
@@ -1637,14 +1641,14 @@ def test_an_override_file_without_its_documented_overrides_key_is_refused(
     already requires its own `"events"` key, and this function's docstring already said the
     document "must be an object with an `overrides` array".
     """
-    for payload in ({"schema_version": 1}, {"schema_version": 1, "override": []}):
+    for payload in ({"schema_version": 3}, {"schema_version": 3, "override": []}):
         path = tmp_path / f"o{len(payload)}.json"
         path.write_text(json.dumps(payload))
         with pytest.raises(ValueError, match="overrides"):
             load_window_overrides(path)
 
     empty = tmp_path / "empty.json"
-    empty.write_text(json.dumps({"schema_version": 1, "overrides": []}))
+    empty.write_text(json.dumps({"schema_version": 3, "overrides": []}))
     assert load_window_overrides(empty) == {}, "an explicitly empty list still means no repairs"
 
     missing = tmp_path / "nope.json"
@@ -2281,3 +2285,127 @@ def test_the_acquisition_export_roster_does_not_drift() -> None:
     assert set(package.__all__) == set(package._EXPORTS)
     for name in package.__all__:
         assert getattr(package, name) is not None, f"{name} does not resolve"
+
+
+# ---------------------------------------------------------------------------
+# Rewrites of a cleanly parsed row (§5.2 as amended 2026-10-08, sixth entry)
+# ---------------------------------------------------------------------------
+
+_UTC = timezone.utc
+
+
+def _parsed_223() -> EventRecord:
+    """Event 223 as the parser reads its row: one window, Begin to End."""
+    return EventRecord(
+        id=223,
+        asterisk=False,
+        description="TM Flyer Aggregation",
+        windows=(
+            (
+                datetime(2006, 7, 29, 12, 30, tzinfo=_UTC),
+                datetime(2006, 9, 9, 23, 29, 59, tzinfo=_UTC),
+            ),
+        ),
+        resolution="1-sec",
+        recipe="12:30-13:30, 22:30-23:30 on 7 Saturdays",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+
+
+def _committed_overrides() -> dict[int, WindowOverride]:
+    return load_window_overrides(DEFAULT_WINDOW_OVERRIDES_PATH)
+
+
+class TestRewritesOfAParsedRow:
+    """A rewrite replaces the windows of the row it transcribed, and nothing else.
+
+    The K1 defect this guards against: an override that rewrote a cleanly parsed #25 to 719x
+    its window, with no diagnostic. A rewrite therefore names the windows the row parsed to,
+    and refuses when the row no longer parses to them.
+    """
+
+    def test_the_committed_rewrite_replaces_only_the_windows(self) -> None:
+        parsed = _parsed_223()
+        out = apply_window_overrides(EventRegistry(events=(parsed,)), _committed_overrides())
+        (event,) = out.events
+        assert len(event.windows) == 14
+        assert {start.strftime("%A") for start, _ in event.windows} == {"Saturday"}
+        assert all((end - start).total_seconds() + 1 == 3600 for start, end in event.windows)
+        assert replace(event, windows=parsed.windows) == parsed
+
+    def test_a_row_that_parses_differently_refuses_the_rewrite(self) -> None:
+        changed = replace(
+            _parsed_223(),
+            windows=(
+                (
+                    datetime(2006, 7, 29, 12, 30, tzinfo=_UTC),
+                    datetime(2006, 9, 16, 23, 29, 59, tzinfo=_UTC),
+                ),
+            ),
+        )
+        with pytest.raises(ValueError):
+            apply_window_overrides(EventRegistry(events=(changed,)), _committed_overrides())
+
+    def test_a_rewrite_may_not_change_another_field(self) -> None:
+        relabelled = replace(_parsed_223(), recipe="Stouffer Z Meanshift")
+        with pytest.raises(ValueError):
+            apply_window_overrides(EventRegistry(events=(relabelled,)), _committed_overrides())
+
+    def test_a_rewrite_whose_row_did_not_parse_is_refused(self) -> None:
+        failed = EventRegistry(
+            events=(),
+            parse_errors=(ParseError(row_index=223, raw_num="223", message="unparseable"),),
+        )
+        with pytest.raises(ValueError):
+            apply_window_overrides(failed, _committed_overrides())
+
+    def test_a_rewrite_without_a_rationale_is_refused(self) -> None:
+        override = replace(_committed_overrides()[223], rationale="  ")
+        with pytest.raises(ValueError):
+            apply_window_overrides(EventRegistry(events=(_parsed_223(),)), {223: override})
+
+    def test_a_repair_entry_still_skips_a_cleanly_parsed_row(self) -> None:
+        """K1 stands: without ``replaces_parsed_windows`` a parsed row is left alone."""
+        repair = replace(_committed_overrides()[223], replaces_parsed_windows=None)
+        out = apply_window_overrides(EventRegistry(events=(_parsed_223(),)), {223: repair})
+        assert out.events == (_parsed_223(),)
+
+
+@pytest.mark.parametrize("event_id", [72, 223, 274])
+def test_the_committed_entries_transcribe_their_own_row(event_id: int) -> None:
+    """Oracle: each row's own text, re-derived here independently of the committed windows.
+
+    #72's cells read "2001-04-01 14:00:00 02, 04, 08, 13" to "2001-04-01 14:59:59 02, 04,
+    08, 13"; #223's Recipe "12:30-13:30, 22:30-23:30 on 7 Saturdays" between its Begin and
+    End; #274's "15:45-16:25 on 7 days". For the two rewrites the schedule must also reproduce
+    the row's Begin and End exactly, which is what makes the Recipe-cell reading the row's.
+    """
+    one_second = timedelta(seconds=1)
+    if event_id == 72:
+        days = [datetime(2001, 4, d, tzinfo=_UTC) for d in (1, 2, 4, 8, 13)]
+        expected = [(d.replace(hour=14), d.replace(hour=15) - one_second) for d in days]
+    elif event_id == 223:
+        saturdays = [datetime(2006, 7, 29, tzinfo=_UTC) + timedelta(weeks=k) for k in range(7)]
+        expected = [
+            (
+                d + timedelta(hours=h, minutes=30),
+                d + timedelta(hours=h + 1, minutes=30) - one_second,
+            )
+            for d in saturdays
+            for h in (12, 22)
+        ]
+    else:
+        days = [datetime(2008, 9, 14, tzinfo=_UTC) + timedelta(days=k) for k in range(7)]
+        expected = [
+            (d + timedelta(hours=15, minutes=45), d + timedelta(hours=16, minutes=25) - one_second)
+            for d in days
+        ]
+    override = _committed_overrides()[event_id]
+    assert list(override.windows) == expected
+    if override.replaces_parsed_windows is not None:
+        ((begin, end),) = override.replaces_parsed_windows
+        assert (expected[0][0], expected[-1][1]) == (begin, end)

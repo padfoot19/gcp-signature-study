@@ -1016,6 +1016,10 @@ class PseudoArchiveEmitter:
             "total_egg_seconds": total_egg_seconds,
             "null_trials": 0,
             "out_of_bound_trials": out_of_bound_trials,
+            # The generator draws Binomial(200, ½), so nothing leaves 0-200, and it writes no
+            # leap second (§4.2 / §4.1 as amended 2026-10-08, sixth entry).
+            "out_of_support": [],
+            "leap_seconds_dropped": 0,
             "rotten_egg_seconds": 0,
             # `None` = the §4.2 rotten-egg exclusion did not run, which is correct and
             # deliberate here: the pseudo-archive is an idealised clean record and applies

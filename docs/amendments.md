@@ -7626,3 +7626,82 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/phase4_diagnostics.md` 2026-09-19 — **superseded**. It was superseded by amendment 2026-09-25 (fifth entry), and stays so. Its script now pins the three constants it imported, at the values it ran with, so its output is unchanged.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+
+## 2026-10-08 (sixth entry) — §4.1, §4.2 and §4.4: four events' windows repaired or excluded, the 30% rule and out-of-support values defined, leap seconds dropped, the bulk route and the HTML registry named
+
+**Status of analysis at time of amendment:** none on the real archive, whose host has returned 404 since 2026-05-06. Everything measured here reads the GCP Hypothesis Registry, which is public metadata: the snapshot of 2026-09-26, whose sha256 `ee5479c1…` matches the one recorded that day.
+- **Found by:** the §4.1 / §4.2 / §4.4 reconciliation. Seven earlier review filings had recorded these questions as open: `s1-unspecified-event-exclusion`, `s1-high-null-event-exclusion`, `s1-trial-sum-support-bound`, `s1-leap-second-representation`, `s1-archive-acquisition-endpoint`, `s1-registry-representation-independence` and `s1-hedged-include-verdict`.
+- **Verification:**
+  - the snapshot parsed through the production parser and override table, counted by feature on the main set;
+  - the six irregular raw rows read directly;
+  - the download, parse and clean code.
+- **Decided:** by the owner on 2026-10-08, six decisions, asked in two rounds.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §4.1: the source, the stream disclosure, leap seconds, and the registry;
+  - §4.2: out-of-support values, the 30% rule's denominator and stratum, the unspecified-event rule, and the two rules' scope;
+  - §5.2: the override table may rewrite a parsed window its own row contradicts.
+- `proposal_study2.tex` is not affected.
+- **Cascade into `proposal_v2.tex` §4** (the data source and the exclusion rules) **and §5.1** (the acquisition step and the event-window licence), rebuilt in the same commit.
+
+**The findings.**
+1. **Four accepted main-set events had wrong or missing windows.** §4.2's unspecified-event rule had no operational reading. On the snapshot, no main-set event has a blank recipe, but four accepted ones do not state their windows in Begin/End form:
+   - #72 (Johrei Ceremonies) gives a date list, which the parser cannot read. The 2026-05 record called it rejected, but the snapshot says Yes.
+   - #392 (Troy Davis Execution) has a window ending before it starts.
+   - Both were silently absent from every event set.
+   - #223 and #274 parsed as single windows of 42 and 6 days, while their Recipe cells register 14 one-hour windows on 7 Saturdays and seven 40-minute windows. §5.2 let the override table repair parse failures only, never rewrite a parsed window.
+2. **The 30% rule had no denominator.** It was unbuilt, and neither the denominator nor what the excluded stratum reports was stated.
+3. **A corrupt byte could move the composite.** Trial sums outside the Binomial(200, ½) support were accepted, and §4.2 did not address them. One cell of 20,000 moved a composite from Z = 1.51 to 38.47.
+4. **Leap seconds aborted the archive.** The parser rejects both forms a UTC leap second might take, and the first in the span (1998-12-31) aborted every later year of a cleaning run.
+5. **§4.1 named the wrong route.** It named `extract.html`, while the code has always used GCP's bulk daily files. No amendment recorded the switch, and the two need not carry the same bytes.
+6. **No registry representation was named.** §4.1 named none, the code reads two, and no snapshot was pinned.
+
+**Decisions:**
+1. **#72, #223 and #274 are transcribed from their own row text.**
+   - #72 becomes five 1-hour windows on 1, 2, 4, 8 and 13 April 2001; #223 becomes 14 windows; #274 becomes 7.
+   - #223's and #274's schedules reproduce their rows' Begin and End exactly.
+   - #392 is excluded under §4.2, since only outside facts could resolve it.
+   - The unspecified-event rule now excludes an event with no well-ordered window after repair, or a blank or non-answer recipe, and its count and IDs are reported.
+   - Chosen over excluding all four, and over also repairing #392 from the execution's time.
+2. **The 30% rule counts delivering eggs.** The null fraction is over (second × delivering egg) cells, 1 − `Window.coverage`. The stratum reports count, IDs and Test A against its own baselines. Chosen over the roster denominator, which would filter whole-egg silence out of the event set §6.9.4 reads, and over reporting a count only.
+3. **Out-of-support values are nulled and counted per egg and day.** Retention stays for in-range values. Chosen over refusing the day, and over retaining them.
+4. **Leap seconds are dropped and counted, decided now.** In either form, and only on the five leap-second dates. Chosen over keeping a 61st second, and over waiting for the archive.
+5. **§4.1 names the bulk daily files.** The out-of-bound count over the span is reported, and a zero is reported as the retention rule and the §8 arm having had nothing to act on. Chosen over naming the route with no disclosure, and over keeping `extract.html`.
+6. **The HTML page is the registry, its snapshot pinned by sha256 at lock-in.** The text route is a fallback that must reproduce it. Chosen over using either representation when the two agree, and over leaving it open.
+
+**Following without a new decision:**
+- **Scope.** The 30% rule and the unspecified-event rule govern the formal analysis (Phases 3–5); the §11 reproduction follows GCP's own procedure (§1.3).
+- **The hedged `Yes?` is moot.** The snapshot's only one is #17, on the tuning set, where no formal analysis reads the Include column.
+- **§4.4's claim holds.** 448 of the snapshot's 509 events lie on the main set after the repairs.
+
+**Disclosed, not decided here.** §5.3 centres every Test-A window on "the registered event window's midpoint" and does not say what that is for an event with several windows. The repairs add #223 and #274 to the events that have several. That question belongs to §5.3's reconciliation.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The rewrite outcome.**
+  - `apply_window_overrides` gains a fourth outcome, a rewrite. It is opt-in per entry through `replaces_parsed_windows`, must declare the windows the row parsed to, may change nothing else, and raises if the row no longer parses to them. K1's case, a repair against a parsed row, is still skipped.
+  - The override schema goes to 3, since 2 is the registry document's.
+- **The nulling and the leap seconds.** `clean` nulls out-of-support values before flagging out-of-bound ones and records `out_of_support`; `parse` drops leap seconds, recorded as `leap_seconds_dropped`.
+- **Power checks.** Nine reverts are each caught: the nulling and its sidecar call; the leap label, the POSIX repeat, the leap-date restriction and the drop; the rewrite path and both of its guards.
+- **Parity.** The Phase-1 spec's sidecar example and the synthetic writer gain the two new keys, which existing gates require.
+- **Two records corrected.** The 2026-05 records that call #72 rejected now carry correction notes.
+- §4.1, §4.2 and §4.4 are reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-05-05 — **superseded**. Its table of parse failures records #72 as rejected, which the snapshot contradicts; corrected inline.
+- `docs/phase1_diagnostics.md` 2026-05-06 — **superseded**. Its 509-accepted-plus-3-rejected-failures count no longer describes the registry: #72 is accepted and repaired, and #392 now fails. Corrected inline.
+- `docs/phase4_diagnostics.md` 2026-09-26 (second entry) — **re-measured**. The main set holds 448 events after the repairs (445 not rejected), against the 447 it recorded. Its three rejected events are unchanged.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-09-26 (third entry) — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-06 — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- `docs/phase4_diagnostics.md` 2026-10-07 (third entry) — **unmeasured**. It read an event calendar built from the registry before these repairs; not re-run.
+- **Why they are unmeasured.** In each, #72 was absent, and #223 and #274 spanned 42 and 6 days instead of 14 and 7 short windows. That is one event added and two reshaped, out of about 445. The runs on the old calendar, including any in progress, were not touched, and none was re-run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

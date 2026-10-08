@@ -86,8 +86,26 @@ OUT_OF_BOUND_LOW: Final[int] = 55
 # Day-length and header layout
 # ---------------------------------------------------------------------------
 
-#: A complete UTC day contains 86,400 type-13 lines (one per second).
+#: A complete UTC day contains 86,400 type-13 lines (one per second) once any leap second is
+#: dropped (see :data:`LEAP_SECOND_DATES`).
 SECONDS_PER_DAY: Final[int] = 86_400
+
+#: The UTC dates inside the pre-registered span whose last minute carried a positive leap second
+#: (IERS Bulletin C: TAI - UTC stepped to 32, 33, 34, 35 and 36 s after each). On these dates
+#: alone, :func:`gcpsig.acquisition.parse.load_raw_day` drops the leap second's record, in
+#: either form the archive might use: a row stamped ``23:59:60``, or a repeat of the 23:59:59
+#: epoch. Every analysed day then has 86,400 seconds, and the count dropped is reported
+#: (``docs/pre_registration.md`` §4.1, amendment 2026-10-08, sixth entry). Whether the archive
+#: represents them at all cannot be checked while the host is down.
+LEAP_SECOND_DATES: Final[frozenset[date]] = frozenset(
+    {
+        date(1998, 12, 31),
+        date(2005, 12, 31),
+        date(2008, 12, 31),
+        date(2012, 6, 30),
+        date(2015, 6, 30),
+    }
+)
 
 #: Number of header lines preceding the first type-13 record in a complete
 #: file: 4 type-10 lines + 4 type-11 lines + 1 type-12 line.

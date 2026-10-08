@@ -31,6 +31,7 @@ from gcpsig.acquisition._gcp_format import (
     DAILY_FILENAME_RE,
     GMTIME_PLACEHOLDER,
     GZIP_MAGIC,
+    LEAP_SECOND_DATES,
     RECORD_DAY_META,
     RECORD_EGG_HEADER,
     RECORD_FORMAT_META,
@@ -101,6 +102,11 @@ class RawDayData:
     null_count
         Total number of ``NaN`` entries in ``trial_sums`` (sum across all
         eggs and seconds).
+    leap_seconds_dropped
+        ``1`` when the file carried a UTC leap second and its record was dropped, else ``0``
+        (amendment 2026-10-08, sixth entry). Only on a :data:`LEAP_SECOND_DATES` day. The
+        header fields above describe the records **kept**: ``seconds_of_data`` and
+        ``end_unix`` are checked against the file as written, then exclude the leap record.
     """
 
     day: date
@@ -112,6 +118,7 @@ class RawDayData:
     trial_sums: npt.NDArray[np.float32]
     day_type: DayType
     null_count: int
+    leap_seconds_dropped: int = 0
 
     def __eq__(self, other: object) -> bool:
         """Compare by content, which ``eq=False`` alone does not do.
@@ -136,6 +143,7 @@ class RawDayData:
             and self.egg_ids == other.egg_ids
             and self.day_type == other.day_type
             and self.null_count == other.null_count
+            and self.leap_seconds_dropped == other.leap_seconds_dropped
             and np.array_equal(self.timestamps, other.timestamps)
             and np.array_equal(self.trial_sums, other.trial_sums, equal_nan=True)
         )
@@ -219,6 +227,7 @@ def load_raw_day(path: Path | str) -> RawDayData:
     egg_ids: tuple[int, ...] | None = None
     timestamps: list[int] = []
     trial_rows: list[list[float]] = []
+    leap_rows: list[int] = []
     saw_trial_size = False
 
     with _open_basket_file(path) as fh:
@@ -243,7 +252,9 @@ def load_raw_day(path: Path | str) -> RawDayData:
             elif rec_type == RECORD_TRIAL:
                 if egg_ids is None:
                     raise ValueError(f"{path}:{line_no}: type-13 record before type-12 header")
-                ts, values = _parse_trial_row(row, len(egg_ids), path, line_no)
+                ts, values, is_leap = _parse_trial_row(row, len(egg_ids), path, line_no)
+                if is_leap:
+                    leap_rows.append(len(timestamps))
                 timestamps.append(ts)
                 trial_rows.append(values)
             else:
@@ -287,6 +298,20 @@ def load_raw_day(path: Path | str) -> RawDayData:
             f"{path}: last type-13 timestamp {timestamps[-1]} disagrees with "
             f"type-11 end_unix {end_unix}"
         )
+    if len(timestamps) != seconds_of_data:
+        raise ValueError(
+            f"{path}: type-11 declares {seconds_of_data} seconds of data but "
+            f"{len(timestamps)} type-13 records were found"
+        )
+    # The header has now been checked against the file as written; a leap second's record
+    # is dropped only after that, so a file whose header disagrees with its records still
+    # fails as before.
+    leap_index = _leap_second_index(day, timestamps, leap_rows, path)
+    if leap_index is not None:
+        del timestamps[leap_index]
+        del trial_rows[leap_index]
+        seconds_of_data -= 1
+        end_unix = timestamps[-1]
     if len(timestamps) > 1 and any(b <= a for a, b in itertools.pairwise(timestamps)):
         # Strictly increasing — the invariant `clean` states as fact and nothing checked
         # (review finding S3, 2026-09-09). `RawDayData.timestamps`'s entire promise was
@@ -312,11 +337,6 @@ def load_raw_day(path: Path | str) -> RawDayData:
             f"{path}: type-13 epochs are not strictly increasing "
             f"({n_dupes} duplicate(s); first at index {first_break})"
         )
-    if len(timestamps) != seconds_of_data:
-        raise ValueError(
-            f"{path}: type-11 declares {seconds_of_data} seconds of data but "
-            f"{len(timestamps)} type-13 records were found"
-        )
 
     ts_array: npt.NDArray[np.int64] = np.asarray(timestamps, dtype=np.int64)
     sums_array: npt.NDArray[np.float32] = np.asarray(trial_rows, dtype=np.float32)
@@ -339,6 +359,7 @@ def load_raw_day(path: Path | str) -> RawDayData:
         trial_sums=sums_array,
         day_type=day_type,
         null_count=null_count,
+        leap_seconds_dropped=0 if leap_index is None else 1,
     )
 
 
@@ -473,14 +494,53 @@ def _check_format_meta(row: list[str], path: Path, line_no: int) -> bool:
     return True
 
 
+def _leap_second_index(
+    day: date, timestamps: list[int], leap_rows: list[int], path: Path
+) -> int | None:
+    """Return the index of the record to drop as a leap second, or ``None``.
+
+    Implements §4.1 as amended 2026-10-08 (sixth entry): a leap second's record is dropped
+    in either form the archive might use, so every analysed day has 86,400 seconds. The two
+    forms, both measured to abort the parse before this rule (registry entry
+    ``s1-leap-second-representation``):
+
+    - **UTC labels**: a record whose human-readable timestamp reads ``<day> 23:59:60``.
+    - **POSIX epochs**: the 23:59:59 epoch carried twice; the second record is the leap
+      second.
+
+    Only on a :data:`LEAP_SECOND_DATES` day, and only once. A ``23:59:60`` label on any other
+    day raises, and a repeated epoch anywhere else is left to the strict-monotonicity check,
+    which rejects it as before.
+    """
+    if leap_rows:
+        if day not in LEAP_SECOND_DATES or len(leap_rows) != 1:
+            raise ValueError(
+                f"{path}: {len(leap_rows)} record(s) stamped 23:59:60 on {day}, which is not "
+                f"a single leap second on a leap-second date"
+            )
+        return leap_rows[0]
+    if day not in LEAP_SECOND_DATES:
+        return None
+    last_second = int(
+        datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=timezone.utc).timestamp()
+    )
+    repeats = [
+        i + 1 for i, (a, b) in enumerate(itertools.pairwise(timestamps)) if a == b == last_second
+    ]
+    return repeats[0] if len(repeats) == 1 else None
+
+
 def _parse_trial_row(
     row: list[str], n_eggs: int, path: Path, line_no: int
-) -> tuple[int, list[float]]:
+) -> tuple[int, list[float], bool]:
     if len(row) < 3:
         raise ValueError(f"{path}:{line_no}: type-13 record has fewer than 3 columns")
     timestamp = _to_int(row[1], path, f"line {line_no} type-13 epoch")
     human_ts = row[2].strip().strip('"')
-    if human_ts:
+    # A UTC leap second's label ("... 23:59:60") cannot pass `strptime`, whose seconds run to
+    # 59; it is returned flagged and `_leap_second_index` decides whether the day admits it.
+    is_leap = human_ts.endswith(" 23:59:60")
+    if human_ts and not is_leap:
         try:
             parsed_dt = datetime.strptime(human_ts, _TYPE13_HUMAN_TS_FORMAT).replace(
                 tzinfo=timezone.utc
@@ -526,7 +586,7 @@ def _parse_trial_row(
             parsed.append(float(int(s)))
         except ValueError as exc:
             raise ValueError(f"{path}:{line_no}: non-integer trial sum {cell!r}") from exc
-    return timestamp, parsed
+    return timestamp, parsed, is_leap
 
 
 def _to_int(value: str, path: Path, what: str) -> int:

@@ -369,6 +369,10 @@ def test_clean_archive_integration_with_sample_fixture(
         # Same null count test_parse pins from a text-level scan.
         "null_trials": 28_650,
         "out_of_bound_trials": int(df["out_of_bound"].sum()),
+        # The real day carries nothing outside 0-200 and is not a leap-second date (amendment
+        # 2026-10-08, sixth entry): genuine archive bytes, so neither rule had anything to do.
+        "out_of_support": [],
+        "leap_seconds_dropped": 0,
         "rotten_egg_seconds": 0,
         # `None`, not 0: no rotten-egg spec was supplied to this run. Before 2026-09-08
         # the sidecar could not say so — a run with no spec and a run with a spec matching
@@ -1150,6 +1154,8 @@ class TestSidecarSpecMatchesTheDataclass:
             null_trials=0,
             out_of_bound_trials=0,
             rotten_egg_seconds=0,
+            out_of_support=(),
+            leap_seconds_dropped=0,
             rotten_egg_spec=None,
             bad_days_spec=None,
             active_eggs=(),
@@ -1203,3 +1209,59 @@ class TestFilenameGrammarHasOneHome:
         assert not DAILY_FILENAME_RE.match("basketdata-1998-8-21.csv")
         assert not DAILY_FILENAME_RE.match("basketdata-19980821.csv")
         assert not DAILY_FILENAME_RE.match("basketdata-1998-08-21.txt")
+
+
+# ---------------------------------------------------------------------------
+# Values outside the Binomial(200, ½) support, and leap seconds (amendment 2026-10-08, sixth)
+# ---------------------------------------------------------------------------
+
+
+def test_a_trial_sum_outside_the_support_is_nulled_and_counted(tmp_path: Path) -> None:
+    """§4.2: a value no draw can produce is a corrupt byte, nulled; in-range deviants are kept.
+
+    Oracle: the support of Binomial(200, ½) is 0-200 inclusive, so -1, 201 and 20000 are
+    nulled and 0, 200 and the out-of-bound 150 are kept. Before 2026-10-08 one cell of 20000
+    moved a composite from Z = 1.51 to 38.47 (registry ``s1-trial-sum-support-bound``).
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    values = [["-1", "100"], ["0", "100"], ["200", "100"], ["201", "100"], ["150", "20000"]]
+    _write_day(raw_dir, day=date(2001, 1, 1), start_unix=978_307_200, egg_ids=(2, 1), rows=values)
+    report = clean_archive(raw_dir, out_dir)
+
+    df = _read_year(out_dir, 2001).sort_values(["timestamp", "egg_id"]).reset_index(drop=True)
+    egg2 = df[df["egg_id"] == 2]["trial_sum"].tolist()
+    egg1 = df[df["egg_id"] == 1]["trial_sum"].tolist()
+    assert [v if v == v else None for v in egg2] == [None, 0.0, 200.0, None, 150.0]
+    assert [v if v == v else None for v in egg1] == [100.0, 100.0, 100.0, 100.0, None]
+    assert df[df["egg_id"] == 2]["out_of_bound"].tolist() == [False, True, True, False, True]
+    assert not df[df["egg_id"] == 1]["out_of_bound"].any()
+
+    meta = json.loads(report.years[0].metadata_path.read_text())
+    assert meta["out_of_support"] == [["2001-01-01", 1, 1], ["2001-01-01", 2, 2]]
+    assert report.out_of_support_trials == 3
+    assert meta["null_trials"] == 3
+
+
+def test_a_leap_second_is_counted_through_the_cleaner(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    end = 1_341_100_799  # 2012-06-30 23:59:59 UTC
+    lines = [
+        '10,4,200,"Trial size"',
+        '11,1,1,"Eggs reporting"',
+        f'11,2,{end - 2},"Start time"',
+        f'11,3,{end},"End time"',
+        '11,4,4,"Seconds of data"',
+        '12,"gmtime",,1',
+        f"13,{end - 2},,100",
+        f"13,{end - 1},,101",
+        f"13,{end},,102",
+        f"13,{end},,199",
+    ]
+    (raw_dir / "basketdata-2012-06-30.csv").write_text("\n".join(lines) + "\n")
+    report = clean_archive(raw_dir, tmp_path / "out")
+    assert report.leap_seconds_dropped == 1
+    assert json.loads(report.years[0].metadata_path.read_text())["leap_seconds_dropped"] == 1
+    assert report.total_seconds == 3

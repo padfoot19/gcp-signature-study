@@ -291,6 +291,8 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
   "total_egg_seconds": 47823600,
   "null_trials": 1234567,
   "out_of_bound_trials": 89,
+  "out_of_support": [],
+  "leap_seconds_dropped": 1,
   "rotten_egg_seconds": 0,
   "rotten_egg_spec": null,
   "bad_days_spec": null,
@@ -318,6 +320,12 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
 > `tests/acquisition/test_clean.py::TestSidecarSpecMatchesTheDataclass`, which parses **this
 > block** (§2.8: exercise a document-scanning pattern against that document). A third
 > divergence fails a test.
+>
+> **`out_of_support`** and **`leap_seconds_dropped`** (added 2026-10-08, amendment 2026-10-08
+> sixth entry). `out_of_support` lists `[day, egg_id, count]` for each egg-day whose trial sums
+> left 0-200, which no Binomial(200, ½) draw produces: those values are nulled, as corrupt bytes,
+> and the out-of-bound retention applies to in-range values only. `leap_seconds_dropped` counts
+> the UTC leap-second records the parser dropped; 1998 contains one, on 1998-12-31.
 
 ## 8. Configuration (read from `configs/registered.yaml`)
 

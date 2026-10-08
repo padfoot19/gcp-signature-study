@@ -104,7 +104,13 @@ REGISTRY_SCHEMA_VERSION: Final[int] = 2
 #:
 #: The sibling precedent this module cites twice, `study2/gdelt/projection/gcam.py:361`,
 #: checks EQUALITY. The chunk had imported the precedent's existence and not its comparison.
-OVERRIDES_SCHEMA_VERSION: Final[int] = 1
+#:
+#: **3 since 2026-10-08** (amendment 2026-10-08, sixth entry): entries may now carry
+#: ``replaces_parsed_windows`` and rewrite a cleanly parsed row whose own text registers different
+#: windows. A version-1 reader would have skipped those entries with a warning, leaving the 42-day
+#: and 6-day windows in place, so the format change is a version change. It skips 2 because 2 is
+#: :data:`REGISTRY_SCHEMA_VERSION`, and each document must refuse the other's version.
+OVERRIDES_SCHEMA_VERSION: Final[int] = 3
 
 IncludeStatus = Literal["accepted", "rejected", "accepted_with_note"]
 
@@ -571,6 +577,9 @@ class WindowOverride:
     include_note: str | None = None
     include_hedged: bool | None = None
     rationale: str = ""
+    #: The windows the row parsed to, for an entry that REWRITES a cleanly parsed row (see
+    #: :func:`apply_window_overrides`, outcome 4). ``None`` for a repair of a parse failure.
+    replaces_parsed_windows: tuple[tuple[datetime, datetime], ...] | None = None
 
 
 def _check_schema_version(value: object, *, source: str, expected: int) -> None:
@@ -657,8 +666,10 @@ def apply_window_overrides(
 
     Behavioural rules:
 
-    An override is admissible for an id **iff** that id left a ``ParseError`` and no
-    parsed row carries it. There are three outcomes, and every id lands in exactly one:
+    A **repair** override is admissible for an id **iff** that id left a ``ParseError`` and
+    no parsed row carries it. A **rewrite** override (one carrying ``replaces_parsed_windows``)
+    is admissible only for an id exactly one row parsed cleanly. Every id lands in exactly one
+    of four outcomes:
 
     1. **The id failed to parse, and exactly one row carries it** — the override must
        supply every required ``EventRecord`` field (there is no parsed row to fall back
@@ -669,6 +680,16 @@ def apply_window_overrides(
     3. **Two rows carry the id** — whether both parsed, both failed, or one of each — the
        override names an id rather than a row, so it cannot say which it repairs, and this
        raises rather than guessing.
+    4. **A rewrite override, and exactly one row parsed cleanly with that id** — the row's
+       windows are replaced, and nothing else may change. It raises unless the row parsed to
+       exactly the declared ``replaces_parsed_windows``, the entry gives a rationale, and every
+       other field equals the parsed record's. A rewrite whose row is present but failed to
+       parse raises; one whose id is absent from the document is skipped, as a repair's is. §5.2 (amendment 2026-10-08, sixth entry) licenses this only where the row's own
+       text registers different windows than its Begin/End cells give: #223 and #274 state
+       their schedules in the Recipe cell and parse as one 42-day and one 6-day window. The
+       guard is the K1 lesson below: the declared parsed windows tie the entry to the row it
+       transcribed, so a registry that changes refuses the rewrite instead of rewriting a
+       different window.
 
     *Rewritten 2026-09-10 (review finding L2).* The three rules this replaces were last
     edited in round 1 and survived four subsequent rewrites of this function. Rule 1's
@@ -756,17 +777,32 @@ def apply_window_overrides(
     updated_events: list[EventRecord] = []
     seen_ids: set[int] = set()
     for event in registry.events:
-        if event.id in overrides:
+        seen_ids.add(event.id)
+        override = overrides.get(event.id)
+        if override is not None and override.replaces_parsed_windows is not None:
+            updated_events.append(_rewrite_parsed_windows(event, override))
+            continue
+        if override is not None:
             logger.warning(
                 "Override for event %d skipped: the row parsed cleanly, and §5.2 "
                 "permits repairs of parse failures only",
                 event.id,
             )
         updated_events.append(event)
-        seen_ids.add(event.id)
 
     for event_id, override in overrides.items():
         if event_id in seen_ids:
+            continue
+        if override.replaces_parsed_windows is not None:
+            # A rewrite never injects, so an absent id is skipped as a repair's is (absent is
+            # not failed; the committed table is applied to partial registries). A row that is
+            # present but FAILED to parse is not the row the rewrite transcribed.
+            if event_id in failed_ids:
+                raise ValueError(
+                    f"override for event id {event_id} rewrites a cleanly parsed row, but that "
+                    f"row failed to parse, so it is not the row the rewrite transcribed"
+                )
+            logger.warning("Rewrite for event %d skipped: no row with that id is present", event_id)
             continue
         if event_id in failed_ids:
             # L3, 2026-09-10: the module already knows this row's asterisk — `_maybe_int`
@@ -871,6 +907,50 @@ def _check_status_note_consistency(event_id: int, status: IncludeStatus, note: s
         )
 
 
+def _rewrite_parsed_windows(event: EventRecord, override: WindowOverride) -> EventRecord:
+    """Replace a cleanly parsed row's windows with the ones its own text registers.
+
+    Outcome 4 of :func:`apply_window_overrides`. The override must name the windows the row
+    parsed to, give a rationale, and agree with the parsed record on every other field, so
+    the only change it can make is to the windows.
+    """
+    where = f"override for event id {event.id}"
+    assert override.replaces_parsed_windows is not None
+    if not override.rationale.strip():
+        raise ValueError(f"{where} rewrites a cleanly parsed row and gives no rationale")
+    declared = tuple(
+        (_as_utc(start, start, where), _as_utc(end, end, where))
+        for start, end in override.replaces_parsed_windows
+    )
+    if event.windows != declared:
+        raise ValueError(
+            f"{where} declares that the row parsed to {declared}, but it parsed to "
+            f"{event.windows}: the registry row has changed, so the transcription no longer "
+            f"applies"
+        )
+    replacement = _event_from_override(override)
+    changed = [
+        name
+        for name in (
+            "asterisk",
+            "description",
+            "resolution",
+            "recipe",
+            "statistic",
+            "include_status",
+            "include_note",
+            "include_hedged",
+        )
+        if getattr(replacement, name) != getattr(event, name)
+    ]
+    if changed:
+        raise ValueError(
+            f"{where} may change only the windows of the row it rewrites; it also changes "
+            f"{', '.join(changed)}"
+        )
+    return replacement
+
+
 def _event_from_override(override: WindowOverride) -> EventRecord:
     """Promote an override to a full ``EventRecord`` (used when no parsed event exists).
 
@@ -955,6 +1035,17 @@ def _window_override_from_json(
         # reader raised. The override table is the sole resolution route for events 25/351.
         windows.append((_utc_datetime(pair[0], where), _utc_datetime(pair[1], where)))
     _check_window_order(windows, where)
+    replaces: tuple[tuple[datetime, datetime], ...] | None = None
+    replaces_raw = entry.get("replaces_parsed_windows")
+    if replaces_raw is not None:
+        if not isinstance(replaces_raw, list) or not replaces_raw:
+            raise ValueError(f"{where} 'replaces_parsed_windows' must be a non-empty list")
+        replaced: list[tuple[datetime, datetime]] = []
+        for pair in replaces_raw:
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ValueError(f"{where} replaced window {pair!r} must be [start, end]")
+            replaced.append((_utc_datetime(pair[0], where), _utc_datetime(pair[1], where)))
+        replaces = tuple(replaced)
     status_raw = entry.get("include_status")
     if status_raw is not None and (
         not isinstance(status_raw, str) or status_raw not in _INCLUDE_VALUES
@@ -997,6 +1088,7 @@ def _window_override_from_json(
         include_note=note,
         include_hedged=hedged_raw,
         rationale=str(entry.get("rationale", "")),
+        replaces_parsed_windows=replaces,
     )
 
 

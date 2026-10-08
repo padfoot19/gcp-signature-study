@@ -35,6 +35,7 @@ from gcpsig.acquisition._gcp_format import (
     OUT_OF_BOUND_HIGH,
     OUT_OF_BOUND_LOW,
     SECONDS_PER_DAY,
+    TRIAL_SIZE,
 )
 from gcpsig.acquisition.parse import RawDayData, load_raw_day
 
@@ -93,6 +94,12 @@ class YearSummary:
     out_of_bound_trials: int
     rotten_egg_seconds: int
     active_eggs: tuple[int, ...]
+    #: Trial sums outside the Binomial(200, ½) support 0-200, nulled and counted per §4.2 as
+    #: amended 2026-10-08 (sixth entry): ``(day, egg_id, count)`` for each egg-day carrying any.
+    #: A value a draw cannot produce is a corrupt byte, not the deviant draw §4.2 retains.
+    out_of_support: tuple[tuple[str, int, int], ...]
+    #: UTC leap-second records dropped by the parser (§4.1 as amended 2026-10-08, sixth entry).
+    leap_seconds_dropped: int
     #: Provenance of the §4.2 rotten-egg exclusion: ``"<filename>:sha256=<16 hex>"`` when a
     #: spec was applied, ``None`` when the rule did not run. Without it the sidecar cannot
     #: distinguish "the pre-registered exclusion was not applied" from "it was applied and
@@ -124,6 +131,8 @@ class YearSummary:
             "total_egg_seconds": self.total_egg_seconds,
             "null_trials": self.null_trials,
             "out_of_bound_trials": self.out_of_bound_trials,
+            "out_of_support": [list(entry) for entry in self.out_of_support],
+            "leap_seconds_dropped": self.leap_seconds_dropped,
             "rotten_egg_seconds": self.rotten_egg_seconds,
             "rotten_egg_spec": self.rotten_egg_spec,
             "bad_days_spec": self.bad_days_spec,
@@ -145,6 +154,8 @@ class CleanReport:
     null_trials: int
     out_of_bound_trials: int
     rotten_egg_seconds: int
+    out_of_support_trials: int
+    leap_seconds_dropped: int
 
 
 def clean_archive(
@@ -210,6 +221,11 @@ def clean_archive(
     rotten mask wins (``trial_sum = NaN``) but ``out_of_bound`` retains its
     boolean computed from the original raw value — this conflict resolution is
     documented in ``docs/phase1_diagnostics.md``.
+
+    A trial sum outside 0-200, which no Binomial(200, ½) draw can produce, is a corrupt byte
+    rather than a deviant draw: it is nulled (``trial_sum = NaN``, ``out_of_bound = False``)
+    and counted per egg and day in the sidecar's ``out_of_support`` (§4.2 as amended
+    2026-10-08, sixth entry). The out-of-bound retention applies to in-range values only.
 
     See Also
     --------
@@ -411,6 +427,8 @@ def _process_year(
     null_trials = 0
     out_of_bound_trials = 0
     rotten_egg_seconds = 0
+    leap_seconds_dropped = 0
+    out_of_support: list[tuple[str, int, int]] = []
     active_eggs: set[int] = set()
 
     writer: pq.ParquetWriter | None = None
@@ -432,6 +450,8 @@ def _process_year(
             null_trials += day_counts["null_trials"]
             out_of_bound_trials += day_counts["out_of_bound"]
             rotten_egg_seconds += day_counts["rotten"]
+            leap_seconds_dropped += raw.leap_seconds_dropped
+            out_of_support.extend(_out_of_support_by_egg(raw))
             active_eggs.update(raw.egg_ids)
 
             if writer is None:
@@ -477,6 +497,8 @@ def _process_year(
         null_trials=null_trials,
         out_of_bound_trials=out_of_bound_trials,
         rotten_egg_seconds=rotten_egg_seconds,
+        out_of_support=tuple(out_of_support),
+        leap_seconds_dropped=leap_seconds_dropped,
         rotten_egg_spec=rotten_spec_id,
         bad_days_spec=bad_days_spec_id,
         active_eggs=tuple(sorted(active_eggs)),
@@ -578,6 +600,11 @@ def _build_day_table(
     egg_repeat = np.tile(egg_sorted, n_seconds)
     sums_flat = np.ascontiguousarray(sums_sorted).reshape(-1).astype(np.float32, copy=False)
 
+    # §4.2 as amended 2026-10-08 (sixth entry): a value outside 0-200 is not a draw; it is
+    # nulled before the out-of-bound flag is computed, so that flag marks retained deviant
+    # draws only. The sidecar counts these per egg and day (`_out_of_support_by_egg`).
+    sums_flat = sums_flat.copy()
+    sums_flat[(sums_flat < 0) | (sums_flat > TRIAL_SIZE)] = np.nan
     finite = ~np.isnan(sums_flat)
     oob = np.zeros_like(sums_flat, dtype=bool)
     oob[finite] = (sums_flat[finite] >= OUT_OF_BOUND_HIGH) | (sums_flat[finite] <= OUT_OF_BOUND_LOW)
@@ -626,4 +653,18 @@ def _aggregate_report(out_dir: Path, years: list[YearSummary]) -> CleanReport:
         null_trials=sum(y.null_trials for y in years),
         out_of_bound_trials=sum(y.out_of_bound_trials for y in years),
         rotten_egg_seconds=sum(y.rotten_egg_seconds for y in years),
+        out_of_support_trials=sum(n for y in years for _, _, n in y.out_of_support),
+        leap_seconds_dropped=sum(y.leap_seconds_dropped for y in years),
     )
+
+
+def _out_of_support_by_egg(raw: RawDayData) -> list[tuple[str, int, int]]:
+    """``(day, egg_id, count)`` for each egg whose trial sums leave 0-200 on this day."""
+    sums = raw.trial_sums
+    bad = ~np.isnan(sums) & ((sums < 0) | (sums > TRIAL_SIZE))
+    per_egg = bad.sum(axis=0)
+    return [
+        (raw.day.isoformat(), int(egg), int(n))
+        for egg, n in sorted(zip(raw.egg_ids, per_egg, strict=True))
+        if n
+    ]

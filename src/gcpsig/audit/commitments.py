@@ -522,7 +522,13 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: the owner — §9.4's power gate was never re-checked at the α the Bonferroni fallback applies,
 #: and its joint false-positive rate had no resample count and two wordings of its trigger — plus
 #: the removal of §9.3's retired code (``docs/amendments.md`` 2026-10-08, fifth entry).
-E1_SURFACE_CEILING: Final[int] = 13
+#:
+#: **Lowered 13 → 10 the same day** by reconciling §4.1, §4.2 and §4.4 together: six E1s, all
+#: decided by the owner — four accepted main-set events whose windows the parser misread or
+#: dropped, the 30% rule's denominator, out-of-support trial sums, leap seconds, the acquisition
+#: endpoint, and which registry representation is read (``docs/amendments.md`` 2026-10-08, sixth
+#: entry).
+E1_SURFACE_CEILING: Final[int] = 10
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:
