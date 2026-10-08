@@ -3780,3 +3780,123 @@ raised 0.159 (0.085), the modelled weekend shape 0.31 (0.27).
 - **Concentrated effects away from the event's centre.** The concentrated profile was planted in the
   central window, which flatters `central`.
 - **Anything about the real archive.**
+
+## 2026-10-08 — the combined design measured (M2, M3): every weekday remedy is calibrated on all 17 arms; R1 reads min-p · HW · D, 0.036 above the week-shift null
+
+**Why this was opened.** This is the read-out of M2 and M3 from the measurement plan the owner approved
+on 2026-10-07 (`docs/preregistration_design_notes.md`, 2026-10-07). It applies the plan's readings,
+fixed before any replicate. It adopts nothing: the registered §6.8.5 verdict, the §6.6 test and every
+cut are unchanged until the owner decides and an amendment is written.
+
+### Provenance
+
+- **M2, Type-I at score level.** Script `scripts/study1_phase4_combined_design.py` at `6f1a0da`.
+  Arrays **1017622[]** (arms 0–6) and **1017623[]** (8–16) ran from PBS `0bcd8a7`. `all_1` ran as job
+  **1018064** at 4 workers in 64 GB, from the PBS file of `b9c5df4` (blob `630504a`, written out of
+  that commit). It replaced 1017624, which asked for 192 GB and never started. Every task ran from
+  clone `~/gcpsig-p4comb` at **`0bcd8a7`**, whose `src/` and script equal the pin. Its log records
+  that HEAD, not `b9c5df4`: main's `src/` had moved on, and the guard refuses a moved `src/`. Every
+  task passed the M1 `check`. Arms 0–9 each reproduced their production record on the first 12
+  replicates, 12 of 12 identical: arms 0–7 (`all_1` included) against `~/s1_phase4_control/records`,
+  the weekday arms 8–9 against job 1017375. 9,900 replicates per arm, all exit 0.
+  Local copies: `results/phase4_combined_design_2026-10-07/`, with the summary in `summary_m2.txt`.
+- **M3, power.** Script `scripts/study1_phase4_combined_power.py` at `a94fd2f`, PBS `dc77168`, clone
+  `~/gcpsig-p4cpow`, array **1017629[]**: 16 tasks × 25 = 400 replicates, all exit 0. Replicates
+  0–199 (tasks 0–7) reproduced job 1010189's stored `full` and `central` p exactly with the gaps off,
+  200 of 200; 1010189 kept no replicate above 199. Local copies:
+  `results/phase4_combined_power_2026-10-07/`, with the summary in `summary_m3.txt`.
+- **Cost.** 937 core-hours for M3 and `all_1`, plus 313 for M2's other 16 arms.
+- **R1's paired difference** is the mean over the 400 replicates of each replicate's mean rejection
+  across the eight non-push cells, taken as a difference between configurations. Its standard error is
+  a bootstrap over replicates (20,000 resamples, seed 20261008). The SE is reported beside the reading;
+  it is not part of the rule.
+
+### What it measured
+
+**M2:** rejections at 0.01 per 9,900 replicates. Bold marks a count at or above (a)'s line of 133.
+
+| arm | `full.H.D` | `cen.H.D` | `min-p.H.D` | `full.H.W` | `cen.H.W` | `min-p.H.W` | `full.HW.D` | `cen.HW.D` | `min-p.HW.D` | `full.HW.W` | `cen.HW.W` | `min-p.HW.W` | Q > 18.42 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `null_substrate` | 89 | 102 | 86 | 86 | 92 | 71 | 90 | 102 | 84 | 86 | 91 | 71 | 0.010 |
+| `era_1` | 114 | 96 | 90 | 100 | 80 | 75 | 116 | 96 | 90 | 100 | 80 | 75 | 1.000 |
+| `seasonal_december_1` | 92 | 100 | 88 | 75 | 93 | 73 | 92 | 100 | 87 | 75 | 93 | 73 | 0.011 |
+| `seasonal_march_1` | 111 | 111 | 113 | 95 | 97 | 97 | 108 | 111 | 115 | 95 | 96 | 97 | 0.012 |
+| `newyear_1` | 48 | 80 | 58 | 50 | 75 | 43 | 47 | 80 | 58 | 50 | 75 | 43 | 0.607 |
+| `weekly_1` | 77 | 129 | 93 | 92 | 78 | 74 | 101 | 94 | 96 | 90 | 84 | 79 | 1.000 |
+| `diurnal_1` | 95 | 103 | 101 | 85 | 100 | 80 | 94 | 103 | 97 | 85 | 100 | 80 | 0.011 |
+| `all_1` | 98 | 120 | 103 | 74 | 81 | 57 | 86 | 89 | 83 | 74 | 78 | 58 | 1.000 |
+| `tuesday_low_1` | **606** | **151** | **435** | 94 | 84 | 75 | 102 | 94 | 97 | 92 | 84 | 79 | 1.000 |
+| `friday_high_1` | **407** | **165** | **291** | 91 | 78 | 75 | 99 | 93 | 95 | 91 | 83 | 79 | 1.000 |
+| `fri_sat_high_1` | **830** | **202** | **544** | 92 | 79 | 72 | 101 | 93 | 96 | 90 | 83 | 79 | 1.000 |
+| `tuesday_low_0.1` | **137** | 95 | 120 | 91 | 83 | 79 | 101 | 94 | 96 | 91 | 83 | 79 | 0.018 |
+| `tuesday_low_0.2` | **186** | 100 | **144** | 91 | 84 | 79 | 101 | 94 | 96 | 91 | 83 | 79 | 0.332 |
+| `tuesday_low_0.3` | **227** | 106 | **176** | 91 | 83 | 79 | 101 | 94 | 96 | 91 | 84 | 79 | 0.995 |
+| `fri_sat_high_0.1` | **152** | 97 | 127 | 92 | 83 | 79 | 101 | 93 | 96 | 91 | 83 | 79 | 0.025 |
+| `fri_sat_high_0.2` | **217** | 105 | **166** | 92 | 83 | 78 | 101 | 93 | 96 | 91 | 83 | 79 | 0.611 |
+| `fri_sat_high_0.3` | **298** | 111 | **214** | 92 | 83 | 78 | 101 | 93 | 96 | 91 | 83 | 79 | 1.000 |
+
+**M3:** power at 0.01, 400 replicates per cell (about ±0.025 at these powers). The other six
+configurations are in `summary_m3.txt`. Under W or HW, `full` and `central` move from their H · D
+values by at most 0.020 in any cell (`central` · H · W, netvar concentrated 1×). Every push cell is
+at or below 0.013 in every configuration.
+
+| cell | `full.H.D` | `cen.H.D` | `min-p.H.D` | `min-p.H.W` | `min-p.HW.D` | `min-p.HW.W` |
+|---|---|---|---|---|---|---|
+| null | 0.007 | 0.010 | 0.003 | 0.000 | 0.003 | 0.000 |
+| netvar spread x1 | 0.855 | 0.068 | 0.805 | 0.750 | 0.802 | 0.750 |
+| netvar spread x0.5 | 0.265 | 0.022 | 0.205 | 0.180 | 0.203 | 0.180 |
+| netvar concentrated x1 | 0.050 | 0.685 | 0.575 | 0.525 | 0.575 | 0.525 |
+| netvar concentrated x0.5 | 0.018 | 0.172 | 0.128 | 0.113 | 0.128 | 0.115 |
+| volatility spread x1 | 0.710 | 0.058 | 0.650 | 0.598 | 0.655 | 0.598 |
+| volatility spread x0.5 | 0.200 | 0.015 | 0.133 | 0.113 | 0.140 | 0.115 |
+| volatility concentrated x1 | 0.040 | 0.527 | 0.455 | 0.407 | 0.455 | 0.405 |
+| volatility concentrated x0.5 | 0.015 | 0.140 | 0.090 | 0.077 | 0.092 | 0.077 |
+| **mean of the eight** | **0.269** | **0.211** | **0.380** | **0.345** | **0.381** | **0.346** |
+
+Bonferroni (either rule at p ≤ 0.005) is reported beside the min-p, as D1 requires. Its mean over the
+eight cells is 0.379 / 0.344 / 0.381 / 0.344 under H · D / H · W / HW · D / HW · W, and it beats the
+min-p in no cell.
+
+### The readings
+
+- **Calibrated.** Every configuration with a weekday remedy (H · W, HW · D, HW · W) stays under 133 on
+  all 17 arms, for each of `full`, `central` and min-p; the highest count is 116. Under H · D, `full`
+  fails all nine weekday arms, and the min-p fails seven of them, passing only the two 0.1× arms (120,
+  127). So the calibrated combined configurations are min-p · H · W, min-p · HW · D and min-p · HW · W.
+- **R1 → min-p · HW · D.** It has the highest mean over the eight non-push cells: 0.381, against 0.345
+  for min-p · H · W and 0.346 for min-p · HW · W. The paired difference to H · W is **+0.036** (SE 0.004,
+  95% interval 0.028 to 0.044), clear of the 0.02 margin. So the tie-break the owner fixed on
+  2026-10-07, which prefers H · W within 0.02, does not apply.
+- **R2** does not apply: combined configurations are calibrated on every arm.
+- **R3 stays ruled out.** `full` · H · D fails both 0.1× weekday arms (137, 152). There, Q exceeds 18.42
+  in only 1.8% and 2.5% of replicates.
+
+### What it means
+
+- **The weekday fix itself costs almost no power.** min-p · HW · D (0.381) and min-p · H · D (0.380)
+  are the same within noise, and HW changes `full` by +0.002. HW adds six weekday terms to the same
+  least-squares fit on 5,479 day means.
+- **Whole-week shifts cost power, and only in the min-p.** Under W, `full` loses 0.007 and the min-p
+  loses 0.035. The shift lattice explains most of it. With 783 positions, the largest attainable p
+  under 0.01 is 7/783 = 0.0089; with 5,479 it is 54/5,479 = 0.0099. M2 shows the consequence: across
+  the 17 arms, the W min-p rejects 0.0075 of replicates on average, against 0.0094 for min-p · HW · D.
+  Taking the smaller of two p-values on a coarse lattice also produces ties that count against the
+  calendar. That is a likely second cause, not measured.
+- **Against the adopted test** (`full` · H · D, 0.269), min-p · HW · D gains 0.112 on the eight-cell
+  mean. Concentrated 1× rises from 0.050 to 0.575 (netvar) and from 0.040 to 0.455 (volatility). Spread
+  1× falls from 0.855 to 0.802 and from 0.710 to 0.655.
+- **The production construction costs concentrated power** compared with the third 2026-10-07 entry's
+  read of 1010189: `central` alone against netvar concentrated 1× falls from 0.740 to 0.685. Here the
+  holdout is the corpus and is never scored, the production gaps apply, and each registered window's
+  central 900 s is read (D2 (b)).
+
+### What this does not establish
+
+- **Robustness to weekday structure other than a mean profile.** HW removes weekday means only, first
+  order in the day means. W is invariant by construction to every weekday-locked structure, including a
+  weekday change in variance or in within-day shape. All of M2's weekday arms are mean profiles, so M2
+  cannot tell the two remedies apart on anything else. The owner trades R1's 0.036 against that
+  broader invariance.
+- **Concentrated effects away from the event's centre.** As before, the concentrated profile was
+  planted in the central window, which flatters `central` and the min-p.
+- **Anything about the real archive**, including its weekday structure.

@@ -1105,6 +1105,11 @@ protocol moves.** Committed with M1–M2's code (`scripts/study1_phase4_combined
 production replicate; M3's code (`scripts/study1_phase4_combined_power.py`) follows before its own run.
 *(It read "DRAFT, awaiting the owner's approval" in `fb48b7b`.)*
 
+**Read out 2026-10-08** (`docs/phase4_diagnostics.md`, 2026-10-08): every weekday remedy is calibrated
+on all 17 arms. **R1 reads min-p · HW · D**, at 0.381 mean power over the eight non-push cells, against
+0.345 for min-p · H · W. The paired difference of 0.036 (SE 0.004) is outside the 0.02 tie-break. R2
+does not apply and R3 stays ruled out. Adoption awaits the owner.
+
 **What prompted it.** Two findings of 2026-10-07 (`docs/phase4_diagnostics.md`):
 - *Second entry:* §6.6's whole-day-shift null is protected against the modelled weekend shape only. A
   low Tuesday or a high Friday, at the size (a-ii) already models, inflates the headline to 0.061 and
