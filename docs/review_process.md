@@ -188,6 +188,44 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `study2/gdelt/anomaly/` — at `dac7553`, one chunk, preconditions computed before spending
+(2026-10-08).** Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
+its continuous-salience enrichment. Opened after the pre-registration reached an E1 surface of zero
+and `study2/gdelt/acquisition/` was recorded closed.
+
+**Surface: 2,682 lines, one chunk** — `__init__.py` (124), `blind.py` (85), `corpus.py` (214),
+`enrichment.py` (416), `scan.py` (247), `synthetic.py` (97) = 1,183 src, with `tests/study2/gdelt/
+anomaly/` `conftest.py` (68), `test_arm.py` (109), `test_blind.py` (54), `test_blinding_boundary.py`
+(359), `test_corpus.py` (120), `test_enrichment.py` (478), `test_scan.py` (216), `test_synthetic.py`
+(95) = 1,499 tests. Mirror coverage 5 of 5 modules, plus the AST blinding test.
+
+> **Stake profile.** Study 2 is exploratory and has no pre-registration; its binding document is
+> `proposal_study2.tex`. The scan reads the GCP archive's 2015–2026 RNG side, which has been
+> unreachable since 2026-05-06, so no Translation-A result on real data exists: a finding is
+> `latent` by default. The one result on record is synthetic, the 2026-09-19 power measurement.
+> Two edits landed on this surface earlier today, outside any round: the enrichment α pin now
+> reads Study 1's `AGGREGATE_P_THRESHOLD`, and a docstring was corrected (amendment 2026-10-08,
+> fifth entry).
+
+**Preconditions, computed at `dac7553` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc names the surface | **FIRES** — `proposal_study2.tex` §`sec:pipeline-unsupervised`, "The unsupervised anomaly-scan complement", commits to the scan statistic, a within-stratum permutation null at B ≥ 10,000 and a three-zone verdict, and lists all three again in its frozen-item list (line 311). **Zero registry entries name any `study2.gdelt.anomaly` symbol**, the fifth surface to open at zero. |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires |
+| 4 | seams | always | fires — the corpus imports Study 1's scorer verbatim (`KNNAnomalyScorer`, `fit_variance_norm`, `K_NEIGHBORS`), and the enrichment's α is pinned to Study 1's Phase-4 constant |
+| 5 | reuse | a definition also made elsewhere | **FIRES** — module-level AST walk: `HOLDOUT_FRACTION` (also `anomaly/scan.py`, Study 1) and `_within_stratum_permutation` (also `study2/gdelt/sweep/engine.py`) |
+| 6 | conformance | a cited paper absent from §12.1, or uncited method code | **FIRES on both** — `enrichment.py` cites Székely, Rizzo & Bakirov (2007), which `test_provenance_audit.md` §12.1 does not cover; and 15 method-shaped functions carry no function-level `References` (residualisation, the within-stratum permutation, the Spearman null, distance correlation and its null, the stratified holdout) |
+| — | mutation harness | once, after the fixes | runs |
+| 7 | vacuity | always, after the harness | fires |
+| 8 | linear | always, last | fires |
+
+**Ledgers that have adjudicated this surface:** `docs/study2_translation_a_diagnostics.md` (Stage A
+and B, 2026-06-26; the holdout-scope divergence, 2026-08-21; power at GCP scale, 2026-09-19);
+`docs/proposal_study2_review_2026-08-07.md` and the 2026-08-07 amendment entries, which wired the
+scan's citation; `optimization_ledger.md` has no row on it.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
