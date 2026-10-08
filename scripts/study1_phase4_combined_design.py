@@ -32,10 +32,13 @@ the production gaps and, for a structured arm, the fitted structure response. It
 dropped there, for both rules (decision D2'). Outcome 5's Q (``cross_day_structure`` on the H field) is
 recorded on every replicate.
 
-The 17 arms: the eight registered (a) arms on their own streams, and nine weekday arms on
+The 20 arms: the eight registered (a) arms on their own streams, and nine weekday arms on
 ``weekly_1``'s streams at the weekend shape's size (zero mean, SD √0.4 in A_W units): Tuesday low,
 Friday high and Friday + Saturday high at 1×, and Tuesday low and Friday + Saturday high at 0.1×,
-0.2× and 0.3×.
+0.2× and 0.3×. Three more, from the plan of 2026-10-08, carry weekday-locked structure that is not a
+weekday-mean profile, also on ``weekly_1``'s streams: the modelled bursts, every one starting on a
+Friday or Saturday; and the modelled 24-h cosine on Fridays and Saturdays only, or on Sunday to Thursday
+only.
 
 Checks (M1): ``check`` compares the engine with production and with brute-force loops on a small grid,
 and shows each comparison able to fail. Every ``run`` task re-checks the engine against production on
@@ -85,12 +88,18 @@ from gcpsig.anomaly.enrichment import (
 from gcpsig.controls.phase4_control_run import load_main_set_calendar, plan_record, production_plan
 from gcpsig.controls.phase4_fields import (
     A_W,
+    BURST_MEAN_SECONDS,
+    BURST_RATE_PER_DAY,
+    SECONDS_PER_DAY,
     STRUCTURED_MODELS,
     ControlGrid,
     RealisedStructure,
     StructureCovariates,
     StructureModel,
     StructureResponse,
+    _diurnal_window_mean,
+    _draw_bursts,
+    _window_day_mean,
     covariates_from,
     null_substrate_scores,
     production_keep_mask,
@@ -142,6 +151,20 @@ PROFILES: Final[dict[str, F64]] = {
     "fri_sat_high": _moved((4, 5), +1.0),
 }
 
+#: Weekday-locked structure that is not a weekday-mean profile (plan of 2026-10-08,
+#: ``docs/preregistration_design_notes.md``): the modelled burst process with every burst starting on
+#: a Friday or Saturday, and the modelled 24-h cosine on Fridays and Saturdays only, or on Sunday to
+#: Thursday only (its exact complement). HW removes their weekday means and leaves the rest; W is
+#: invariant to them by construction. Friday + Saturday is the pair the headline calendar
+#: over-represents most (35.6% of events start on one, against 2/7).
+FRI_SAT: Final[tuple[int, ...]] = (4, 5)
+SUN_THU: Final[tuple[int, ...]] = (6, 0, 1, 2, 3)
+LOCKED: Final[dict[str, tuple[str, tuple[int, ...]]]] = {
+    "fri_sat_bursts": ("bursts", FRI_SAT),
+    "fri_sat_diurnal": ("diurnal", FRI_SAT),
+    "sun_thu_diurnal": ("diurnal", SUN_THU),
+}
+
 #: arm -> (stream, structure model or None, weekday profile or None, amplitude)
 ARMS: Final[dict[str, tuple[str, StructureModel | None, str | None, float]]] = {
     "null_substrate": ("null_substrate", None, None, 0.0),
@@ -154,6 +177,7 @@ ARMS: Final[dict[str, tuple[str, StructureModel | None, str | None, float]]] = {
         for name in ("tuesday_low", "fri_sat_high")
         for amp in (0.1, 0.2, 0.3)
     },
+    **{f"{name}_1": ("weekly_1", None, name, 1.0) for name in LOCKED},
 }
 
 
@@ -386,7 +410,12 @@ def _scores(arm: str, r: int) -> tuple[F64, B]:
     if model is not None:
         scores = structured_scores(scores, structure_covariates(grid, model, rng), _CTX["response"])
     elif prof is not None:
-        scores = structured_scores(scores, _CTX["weekday_cov"], _CTX["response"])
+        cov = _CTX["weekday_cov"]
+        if (
+            cov is None
+        ):  # locked bursts: drawn per replicate, after the keep mask, on the arm's stream
+            cov = locked_burst_covariates(grid, LOCKED[prof][1], rng)
+        scores = structured_scores(scores, cov, _CTX["response"])
     return scores, keep
 
 
@@ -450,6 +479,61 @@ def weekday_covariates(grid: ControlGrid, profile: F64, amp: float) -> Structure
     return covariates_from(RealisedStructure(grid, var_day, zeros, zeros, 0.0, none, none))
 
 
+def locked_bursts(
+    grid: ControlGrid, days: tuple[int, ...], rng: np.random.Generator
+) -> tuple[I64, I64]:
+    """Burst intervals as ``_draw_bursts`` draws them, every burst starting on one of ``days``.
+
+    The count is Poisson at one per 30 days over the whole span and each duration is exponential with
+    mean 6 h, clipped to the span, as in the modelled process. Only the start is restricted: a day drawn
+    uniformly from the span's days that fall on ``days`` (Monday 0), then a second uniformly within
+    it. The span holds as many bursts as under the modelled process, on fewer days.
+    """
+    horizon = grid.n_days * SECONDS_PER_DAY
+    weekday = (grid.start.weekday() + np.arange(grid.n_days)) % 7
+    eligible = np.flatnonzero(np.isin(weekday, days))
+    n = int(rng.poisson(grid.n_days * BURST_RATE_PER_DAY))
+    day = rng.choice(eligible, size=n)
+    starts = np.sort(day * SECONDS_PER_DAY + rng.integers(0, SECONDS_PER_DAY, size=n))
+    durations = rng.exponential(BURST_MEAN_SECONDS, size=n).astype(np.int64) + 1
+    return starts.astype(np.int64), np.minimum(starts + durations, horizon).astype(np.int64)
+
+
+def locked_burst_covariates(
+    grid: ControlGrid, days: tuple[int, ...], rng: np.random.Generator
+) -> StructureCovariates:
+    """Return one draw of :func:`locked_bursts` as covariates, through production's ``covariates_from``."""
+    starts, ends = locked_bursts(grid, days, rng)
+    ones = np.ones(grid.n_days)
+    zeros = np.zeros(grid.n_days)
+    return covariates_from(RealisedStructure(grid, ones, zeros, zeros, 0.0, starts, ends))
+
+
+def locked_diurnal_covariates(
+    grid: ControlGrid, days: tuple[int, ...], amp: float
+) -> StructureCovariates:
+    """Return the modelled 24-h cosine at ``amp`` (``diurnal_1``'s at 1) on windows starting on ``days``.
+
+    The arithmetic of ``covariates_from``'s diurnal term, with a day mask: a window takes the cosine
+    when the day it starts on is one of ``days`` (Monday 0). Elsewhere its covariates are zero.
+    """
+    n = grid.n_windows
+    on = np.isin((grid.start.weekday() + np.arange(n) // WINDOWS_PER_DAY) % 7, days)
+    var_w = _window_day_mean(np.ones(grid.n_days)) * (
+        1.0 + amp * A_W * _diurnal_window_mean(n) * on
+    )
+    zeros = np.zeros(n)
+    return StructureCovariates(variance=(var_w - 1.0) / A_W, mean=zeros, lag=zeros)
+
+
+def fixed_covariates(grid: ControlGrid, prof: str, amp: float) -> StructureCovariates | None:
+    """Return a weekday arm's covariates when they are fixed; ``None`` for locked bursts (drawn per replicate)."""
+    if prof in PROFILES:
+        return weekday_covariates(grid, PROFILES[prof], amp)
+    kind, days = LOCKED[prof]
+    return locked_diurnal_covariates(grid, days, amp) if kind == "diurnal" else None
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """Run one arm's replicate range under every configuration and write its record."""
     if args.arm not in ARMS:
@@ -472,7 +556,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         off_d=day_offsets(grid.n_days),
         n_week=n_week,
         off_w=off_w,
-        weekday_cov=None if prof is None else weekday_covariates(grid, PROFILES[prof], amp),
+        weekday_cov=None if prof is None else fixed_covariates(grid, prof, amp),
     )
     reps = list(range(args.first, args.first + args.count))
     jobs = [(args.arm, r, i < CHECK_REPLICATES) for i, r in enumerate(reps)]
@@ -668,6 +752,43 @@ def cmd_check(args: argparse.Namespace) -> int:
     )
     results["able_to_fail_D_on_weekday"] = float(np.max(t7d) - np.min(t7d))
 
+    # weekday-locked structure (plan of 2026-10-08): the diurnal arms are production's diurnal_1 term
+    # under a day mask, the two masks are complements, and the locked bursts start on their days only
+    lock_rng = np.random.default_rng(20261009)
+    d1 = structure_covariates(grid, StructureModel("d", diurnal=1.0), lock_rng).variance
+    on = np.isin((grid.start.weekday() + np.arange(grid.n_windows) // WINDOWS_PER_DAY) % 7, FRI_SAT)
+    fs = locked_diurnal_covariates(grid, FRI_SAT, 1.0).variance
+    st = locked_diurnal_covariates(grid, SUN_THU, 1.0).variance
+    results["locked_diurnal_vs_production_on"] = float(np.max(np.abs(fs[on] - d1[on])))
+    results["locked_diurnal_zero_off"] = float(np.max(np.abs(fs[~on])))
+    results["locked_diurnal_complement"] = float(np.max(np.abs(fs + st - d1)))
+    wrong = locked_diurnal_covariates(grid, (3, 4), 1.0).variance
+    results["able_to_fail_locked_days"] = float(np.max(np.abs(wrong[on] - d1[on])))
+    wd_day = (grid.start.weekday() + np.arange(grid.n_days)) % 7
+
+    def off_day(starts: I64) -> int:
+        return int(np.count_nonzero(~np.isin(wd_day[starts // SECONDS_PER_DAY], FRI_SAT)))
+
+    draws = [locked_bursts(grid, FRI_SAT, lock_rng) for _ in range(2_000)]
+    results["locked_bursts_off_day_starts"] = sum(off_day(a) for a, _ in draws)
+    results["locked_bursts_nonempty"] = all(bool(np.all(b > a)) for a, b in draws)
+    expected = grid.n_days * BURST_RATE_PER_DAY
+    mean_count = float(np.mean([a.size for a, _ in draws]))
+    results["locked_bursts_count_z"] = (mean_count - expected) / math.sqrt(expected / len(draws))
+    results["able_to_fail_locked_bursts"] = sum(
+        off_day(_draw_bursts(grid, lock_rng)[0]) for _ in range(200)
+    )
+    # W keeps a weekday-locked within-day pattern's statistic at every shift; D does not
+    v7d = locked_diurnal_covariates(g7, FRI_SAT, 1.0).variance
+    if v7d.size != full7.size:
+        raise SystemExit("FATAL: the locked pattern does not match the field")
+    t7w = shift_statistics(Circle(v7d, full7, n7), full_sets(ev7, g7.start, g7.n_windows), off7)
+    results["W_constant_on_locked_diurnal"] = float(np.max(t7w) - np.min(t7w))
+    t7dd = shift_statistics(
+        Circle(v7d, full7, n7), full_sets(ev7, g7.start, g7.n_windows), day_offsets(g7.n_days)
+    )
+    results["able_to_fail_D_on_locked_diurnal"] = float(np.max(t7dd) - np.min(t7dd))
+
     ok = (
         results["full_D_vs_production"] <= 1e-12
         and results["full_D_p_equal"]
@@ -681,6 +802,16 @@ def cmd_check(args: argparse.Namespace) -> int:
         and results["able_to_fail_H_on_weekday"] > 1e-3
         and results["W_constant_on_weekday"] <= 1e-9
         and results["able_to_fail_D_on_weekday"] > 1e-3
+        and results["locked_diurnal_vs_production_on"] <= 1e-12
+        and results["locked_diurnal_zero_off"] == 0.0
+        and results["locked_diurnal_complement"] <= 1e-12
+        and results["able_to_fail_locked_days"] > 1e-3
+        and results["locked_bursts_off_day_starts"] == 0
+        and results["locked_bursts_nonempty"]
+        and abs(results["locked_bursts_count_z"]) < 4.0
+        and results["able_to_fail_locked_bursts"] > 0
+        and results["W_constant_on_locked_diurnal"] <= 1e-9
+        and results["able_to_fail_D_on_locked_diurnal"] > 1e-3
     )
     for k, v in results.items():
         print(f"{k:32s} {v}")

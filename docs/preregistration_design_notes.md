@@ -1242,3 +1242,72 @@ replicates 0–24 reproduce 1010189's `dsh` · `excl` p-values for `full` and `c
 - **Weekday shapes outside the list.** HW and W are immune to every weekday-mean profile by
   construction, to first order. Only the no-remedy route depends on the shapes chosen, which is why R3
   reads the worst ones.
+
+## 2026-10-08 — Phase 4's weekday remedy: three weekday-locked arms before R1's reading is adopted (M2b)
+
+**Status: APPROVED in outline by the owner on 2026-10-08** ("continue with your recommendation": add
+noisier-weekday arms, then decide). The design below was fixed after that approval and committed with
+its code (`scripts/study1_phase4_combined_design.py`) before any production replicate. It is a
+measurement only. Nothing in the protocol moves, and the 2026-10-07 plan's readings stand.
+
+**Why.** M2 and M3 read out on 2026-10-08 (`docs/phase4_diagnostics.md`, 2026-10-08): R1 reads
+**min-p · HW · D**, 0.036 above the week-shift null. But all nine of M2's weekday arms are weekday-mean
+profiles, and HW removes weekday means only. W is invariant to every weekday-locked structure; HW · D
+is not. M2 therefore cannot tell the two remedies apart on anything except a mean profile. This
+measures HW · D where it is exposed before it is adopted.
+
+**The mechanism.** Within the score-level model every structure enters as a per-window shift in the
+score. A weekday-locked structure leaks through HW · D only in what is left after its weekday means are
+removed. That part leaks only through the calendar's uneven weekday composition, because each whole-day
+shift changes which weekday every event lands on. The headline calendar is uneven: 18.1% of events
+start on a Friday and 17.5% on a Saturday, against 14.3% for even spread; Tuesday has 10.6%. Friday +
+Saturday is its most over-represented pair of days, 35.6% against 2/7 (`full` rule; `central` 35.7%).
+
+### The arms
+
+All three run on `weekly_1`'s streams, as the nine weekday arms do, at the modelled sizes: (a-ii)'s burst
+process and `diurnal_1`'s 1× amplitude, moved onto chosen days, as the mean-profile arms move the
+modelled weekend shape.
+
+- **`fri_sat_bursts_1`: some weekdays noisier.** The modelled burst process (Poisson at one per 30 days
+  over the span, exponential durations of mean 6 h, the variance raised by 10 A_W), with every burst
+  starting on a Friday or Saturday. The span holds as many bursts as under the modelled process, on two
+  days of the week. After HW removes the Friday and Saturday means, what remains is extra spread on
+  those days.
+- **`fri_sat_diurnal_1` and `sun_thu_diurnal_1`: a weekday-locked shape within the day.** The modelled
+  24-h cosine at 1×, present on windows starting on a Friday or Saturday, or on Sunday to Thursday. The
+  two are exact complements and sum to `diurnal_1`. Their leak through HW · D is equal and opposite,
+  so both signs are measured, since the test is one-sided.
+
+### Checks, inside every task (M1, fatal)
+
+- The diurnal arms' covariates equal production's `diurnal_1` covariates on their days, exactly, and
+  are zero elsewhere. The two masks sum to `diurnal_1` exactly. A wrong day mask is shown to fail.
+- Every locked burst starts on a Friday or Saturday, in 2,000 draws. The mean count matches the modelled
+  rate within 4 standard errors. The unrestricted process is shown to fail the day check.
+- Under W, a weekday-locked within-day pattern gives the same statistic at every shift, on a grid with
+  no gaps and a whole number of weeks; under D it does not.
+- Before its arm, each task reproduces `weekly_1`'s production record bit for bit on the first 12
+  replicates, from the clone it runs in. The clone is at current main, whose `src/` differs from M2's
+  `0bcd8a7`. Every definition that survives in the drifted modules M2 imports is identical in the AST
+  (`anomaly/enrichment.py`: 36 of 36). The loaded event set's digest is unchanged (`e34d7c83…`).
+
+### The reading, fixed now
+
+R1 is re-applied over all **20** arms: "calibrated" means under 133 rejections at 0.01 on every one of
+the 17 M2 arms and these three. M3's powers do not change, since these are Type-I arms.
+- If min-p · HW · D stays under 133 on all three, R1's reading stands and **min-p · HW · D** is the
+  recommendation.
+- If it reaches 133 on any, it is not calibrated. R1 then picks among the configurations still
+  calibrated on all 20 arms, with the same 0.02 tie-break and the owner's preference for H · W.
+  min-p · H · W (0.345) and min-p · HW · W (0.346) are within 0.02 of each other, so H · W, the one
+  with fewer changes, would be the recommendation.
+- If no combined configuration is calibrated on all 20, R2 applies: the failing arms are reported and
+  the options go back to the owner.
+- Every configuration and Outcome 5's Q are reported on all three arms.
+
+### Cost
+
+The diurnal arms cost about 2 h each at 12 workers, about 25 core-hours each. The burst arm carries
+`all_1`'s burst arithmetic, about 11 GB a worker, so it runs at 4 workers in 64 GB: about 10 h, about
+45 core-hours. The total is about 100 core-hours.
