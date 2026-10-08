@@ -1,0 +1,85 @@
+#!/bin/bash
+# ===========================================================================
+# Phase 4's M4a: max-T against min-p under week shifts, with §5.3's centre, on M2's 20 arms (NUS Atlas)
+#
+# WHY: the plan of 2026-10-09 (docs/preregistration_design_notes.md), approved by the owner. A
+# measurement only: no protocol text and no cut moves.
+# WHAT: one subjob = one M2 arm, its 9,900 replicates read under seven H·W configurations by
+# scripts/study1_phase4_maxt.py m2. full, central and min-p must equal M2's recorded p on every
+# replicate ($M2DIR/<arm>.json), or the task stops. Index -> arm is the script's own ARMS order
+# (study1_phase4_combined_design.ARMS): 0-16 M2, 17-19 M2b.
+# COST: ~7 s a replicate (laptop), ~19 core-h an arm. MEMORY: ~0.6 GB a worker, so 48 GB; indices 7
+# (all_1) and 17 (fri_sat_bursts_1) hold ~11 GB a worker and run at WORKERS=4 in 64 GB. WALLTIME 24 h;
+# 48 h for 7 and 17.
+#
+# SUBMIT (the clone is at the pin below)
+#   OUT=$HOME/s1_phase4_maxt/m2 && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4maxt,OUTDIR=$OUT,CTL=$HOME/s1_phase4_control,M2DIR=$HOME/s1_phase4_combined_design,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4maxt/scripts/hpc/calibration/study1_phase4_maxt_m2.pbs
+#   qsub -J 0-6 -v $V "$J"; qsub -J 8-16 -v $V "$J"; qsub -J 18-19 -v $V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -l walltime=48:00:00 -v INDEX=7,WORKERS=4,$V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -l walltime=48:00:00 -v INDEX=17,WORKERS=4,$V "$J"
+# COUNT (default 9900) exists for smoke tests only.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4maxt
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CTL:?CTL not set (the §6.8.5 control directory)}"
+: "${M2DIR:?M2DIR not set (the per-arm records of M2)}"
+IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
+: "${IDX:?neither an array subjob nor INDEX set}"
+COUNT="${COUNT:-9900}"
+WORKERS="${WORKERS:-${NCPUS:-12}}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="991d39d"
+SCRIPT=scripts/study1_phase4_maxt.py
+DEPS=(scripts/study1_phase4_combined_design.py scripts/study1_phase4_combined_power.py
+      scripts/study1_phase4_fullrule_rescue.py scripts/study1_phase4_knn_aggregate.py
+      scripts/study1_phase4_targeted_power.py scripts/study1_phase4_seasonal_fixes.py)
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/index_$(printf %02d "$IDX").log"
+{
+  echo "=== Phase-4 M4a, index $IDX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  workers : $WORKERS"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$SCRIPT" "${DEPS[@]}"; then
+  echo "FATAL: src/, $SCRIPT or a script it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+ARM=$("$PY" -c "import sys; sys.path.insert(0, 'scripts'); import study1_phase4_combined_design as cd; print(list(cd.ARMS)[$IDX])")
+echo "  arm     : $ARM" | tee -a "$LOG"
+"$PY" scripts/study1_phase4_combined_design.py check 2>&1 | tee -a "$LOG"
+"$PY" "$SCRIPT" check --calendar "$CTL/calendar.json" 2>&1 | tee -a "$LOG"
+if [ -e "$OUTDIR/${ARM}.json" ]; then
+  echo "${ARM}: recorded already; skipping" | tee -a "$LOG"
+  exit 0
+fi
+"$PY" "$SCRIPT" m2 --arm "$ARM" --calendar "$CTL/calendar.json" \
+  --response "$CTL/records/response.json" --record "$M2DIR/${ARM}.json" --first 0 \
+  --count "$COUNT" --workers "$WORKERS" --out "$OUTDIR/${ARM}.json" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

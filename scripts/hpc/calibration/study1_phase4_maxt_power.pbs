@@ -1,0 +1,69 @@
+#!/bin/bash
+# ===========================================================================
+# Phase 4's M4b: max-T against min-p under week shifts, with §5.3's centre, on M3's archives (NUS Atlas)
+#
+# WHY: the plan of 2026-10-09 (docs/preregistration_design_notes.md), approved by the owner. A
+# measurement only: no protocol text and no cut moves.
+# WHAT: one subjob = one M3 task, 25 replicates of M3's archives (job 1010189's generators) read under
+# seven H·W configurations by scripts/study1_phase4_maxt.py power; 16 subjobs = 400 replicates. full,
+# central and min-p must equal M3's record ($M3DIR/task_KK.json) in every cell of every replicate, and
+# replicates 0-199 must still reproduce 1010189's stored p (CONTROL_DIR), or the task stops.
+# COST: M3's tasks ran 3.5-9.5 h at 12 workers. MEMORY: 2.61 GB a worker, so 48 GB. WALLTIME 24 h.
+#
+# SUBMIT (the clone is at the pin below)
+#   OUT=$HOME/s1_phase4_maxt/power && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4maxt,OUTDIR=$OUT,CAL=$HOME/s1_phase4_fullrule_rescue/calendar.json,CONTROL_DIR=$HOME/s1_phase4_combined_power/control_1010189,M3DIR=$HOME/s1_phase4_combined_power,CTL=$HOME/s1_phase4_control,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -J 0-15 -v $V $HOME/gcpsig-p4maxt/scripts/hpc/calibration/study1_phase4_maxt_power.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4mxtp
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CAL:?CAL not set (the 2026-09-19 calendar of job 1010189)}"
+: "${CONTROL_DIR:?CONTROL_DIR not set (the task files of job 1010189)}"
+: "${M3DIR:?M3DIR not set (the task records of M3)}"
+: "${CTL:?CTL not set (the §6.8.5 control directory, for the registered calendar)}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="991d39d"
+SCRIPT=scripts/study1_phase4_maxt.py
+DEPS=(scripts/study1_phase4_combined_design.py scripts/study1_phase4_combined_power.py
+      scripts/study1_phase4_fullrule_rescue.py scripts/study1_phase4_knn_aggregate.py
+      scripts/study1_phase4_targeted_power.py scripts/study1_phase4_seasonal_fixes.py)
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/task_$(printf %02d "$PBS_ARRAY_INDEX").log"
+{
+  echo "=== Phase-4 M4b, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$SCRIPT" "${DEPS[@]}"; then
+  echo "FATAL: src/, $SCRIPT or a script it imports differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" check --calendar "$CTL/calendar.json" 2>&1 | tee -a "$LOG"
+"$PY" "$SCRIPT" power --task "$PBS_ARRAY_INDEX" --calendar "$CAL" --control-dir "$CONTROL_DIR" \
+  --record "$M3DIR" --reps-per-task 25 --workers "${NCPUS:-12}" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
