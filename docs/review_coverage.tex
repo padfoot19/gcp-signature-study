@@ -29,7 +29,9 @@
 \texttt{scripts/} node, and \texttt{acquisition/}'s progress); \textbf{regenerated 2026-09-24},
 after \texttt{scripts/mutation/} closed, and again the same day after the \texttt{scripts/hpc/}
 drivers closed; \textbf{regenerated 2026-10-06}, after \texttt{controls/runners/} closed (its
-node and the \texttt{controls/} line count only; other nodes are as of 2026-09-24). \textbf{A snapshot, not a
+node and the \texttt{controls/} line count only; other nodes are as of 2026-09-24);
+\textbf{regenerated 2026-10-08}, recording Study~2's \texttt{acquisition/} as closed (its re-runs
+were decided on 2026-09-26 and the record lagged) and the pre-registration fully reconciled. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -61,7 +63,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{sweep/structure/}{the §15 correlation arm}]
       [\D{streaming/}{5,055 --- \textbf{BOTH CHUNKS DONE} 2026-09-11, 14 lenses + 2 mutation campaigns, $\ge$106 findings, \textbf{0$\to$10 registered commitments}, 2 spec amendments. Produced the L1 that will not be regenerated, so \emph{actual} was live: \textbf{4 findings reached the artifact or a published number} --- an all-malformed slice scored 0 instead of excluded (2,775 bins), a ``measured'' footprint 47\,\% low, a frozen spec claiming 100\,\% coverage where the artifact has 89.8\,\%, and a terminal manifest row regressing to \texttt{error}}]
       [\D{l2/}{3,989 --- \textbf{BOTH CHUNKS DONE} 2026-09-13: 14 lenses + 2 mutation campaigns, 98 findings, 1 E1. Chunk 2: 52 findings, 0 E1, 14 self-inflicted (8 found by the last two lenses); 303 mutants, 56.3\,\%$\to$68.1\,\%. \texttt{l2.parquet} is owed a regeneration, so no finding moved a number in it. Found a mutation-harness defect (byte offsets as string indices)}]
-      [\Pt{acquisition/}{4,721 --- all lenses done 2026-09-23; campaigns on Atlas}]
+      [\D{acquisition/}{4,721 --- \textbf{BOTH CHUNKS DONE} 2026-09-26}]
       [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
       [\T{anomaly/}{1,181 --- Translation A's RNG scan}]
     ]
@@ -347,18 +349,18 @@ amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned line
 rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
 the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
 \texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
-\textbf{Next:} adjudicate the two \texttt{acquisition/} campaigns when they land, scored with the
-current \texttt{report.py}, and close \texttt{acquisition/}. Then the rest of \texttt{scripts/} this
-tree used to show as done (the 25 drivers added since 2026-08-25, the rest of \texttt{hpc/},
-\texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}), \texttt{clustering/} (1,605), Study-2
-\texttt{anomaly/} (1,181), the rest of \texttt{controls/}, and the \S7.6 and \S6.6
-reconciliations the last two \texttt{runners/} chunks unblocked.\\[6pt]
-\textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
-done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
-diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade
-three sections short. What is left is \textbf{34 sections} with no comparable cluster: the
-\S6.1--\S6.8 test specifications (8), \S2 (4), \S12 (2), the lock-in clause, and singles.
-Each yields its E1 once, and \S6.9's rate was $\approx$\,0.3 per section.\\[6pt]
+\textbf{Next (2026-10-08):} Study-2 \texttt{anomaly/} (1,181; seven uncited method-shaped
+functions, so the conformance lens fires), then \texttt{clustering/} (1,605). Then the rest of
+\texttt{scripts/} this tree used to show as done (the 25 drivers added since 2026-08-25, the rest
+of \texttt{hpc/}, \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}) and the rest of
+\texttt{controls/}.\\[6pt]
+\textbf{The pre-registration is fully reconciled --- 2026-10-08.} The 34 sections this note
+listed (the \S6.1--\S6.8 specifications, \S2, \S12, the lock-in clause and the singles) were
+reconciled against the code one by one, from \S7.6 on 2026-10-06 to \S1.3 and \S2 on 2026-10-08.
+Each E1 went to the owner with evidence before any edit, and each decision is an amendment of
+2026-10-06 to 2026-10-08. \texttt{E1\_SURFACE\_CEILING} is \textbf{0}; the eight sections still
+unreconciled carry no rule. What remains is building and measuring --- Study~1's registry holds
+50 \texttt{absent} and 37 \texttt{implemented\_unwired} entries --- not unread protocol.\\[6pt]
 \textbf{\texttt{audit/} was the surface, and it is done} --- chosen on leverage rather than
 size, under the pipeline restructured on 2026-09-07: no review branch, no generic pass, six agents
 one at a time. It holds the gates that police everything else, and \emph{none of them had ever
