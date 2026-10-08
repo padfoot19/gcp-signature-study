@@ -7866,7 +7866,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
    - *Decision:* the text says the complement cannot separate the two. `not_associated` means no association was detected, and it is reported as inconclusive with its measured power beside it.
    - *Chosen over:* defining a new "anomalous structure present" statistic.
 3. **K5, the strata.**
-   - *Finding:* the complement permuted within the 48 diurnal cells only. The sweep's strata have crossed roster epoch since 2026-08-07 (third entry, item 3), and that entry's cascade did not name §`sec:pipeline-unsupervised`. Under a mild epoch confound the 48-cell null read 'associated' at 0.550 (α = 0.01), against 0.033 crossed.
+   - *Finding:* the complement permuted within the 48 diurnal cells only. The sweep's strata have crossed roster epoch since 2026-08-07 (third entry, item 3), and that entry's cascade did not name §`sec:pipeline-unsupervised`. Under an epoch confound (signature SD ×1.15, so variance ×1.32, on 12 diurnal cells) the uncrossed null read 'associated' at 0.550 (α = 0.01), against 0.033 crossed. *(Corrected 2026-10-08, eleventh entry: this read "a mild epoch confound" and "the 48-cell null". At 48 cells the same model reads 0.567 against 0.017; at variance ×1.15 it reads 0.133 against 0.033.)*
    - *Decision:* the complement uses the sweep's strata, the 48 cells crossed with roster epoch, and carries the rule for strata too small to permute (excluded, with the excluded fraction reported).
    - *Chosen over:* keeping 48 cells and arguing against the measurement.
 4. **K6, α.**
@@ -7889,18 +7889,71 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 **In the same commit, adding nothing further to the protocol:**
 - `compute_enrichment_verdict` intersects, excludes strata too small to permute, enforces the B floor, and runs the exact sibling at the full B.
 - `cross_axis_reading` and `COMPLEMENT_ROSTER` implement the reading across axes.
-- `scan.py`'s holdout paragraph no longer quotes the §6.6 sentence that went with Study 1's top-k test.
+- `scan.py`'s holdout paragraph no longer quotes the §6.6 sentence that kept holdout windows in the ranked corpus. *(Corrected 2026-10-08, eleventh entry: this said the sentence "went with Study 1's top-k test". It was corrected as a misreading by amendment 2026-09-25, seventh entry; the scan never scored them.)*
 - **Tests:**
   - the fast estimator against an independent O(n²) oracle on 40 random cases with ties;
   - the intersection against the verdict on the intersection computed directly;
   - the stratum exclusion, the B guard, and Holm's step-down by hand-computed thresholds;
   - α read from the binding text.
-- **Power checks:** eleven reverts are each caught: the intersection, the exclusion, the B guard, three breaks of the merge, a re-capped sibling null, Holm weakened to Bonferroni, the "every axis" rule weakened to "any", α moved, and a roster axis dropped.
+- **Power checks:** eleven reverts are each caught: the intersection, the exclusion, the B guard, three breaks of the merge, a re-capped sibling null, Holm weakened to Bonferroni, the "every axis" rule weakened to "any", α moved, and a roster axis dropped. *(Corrected 2026-10-08, eleventh entry: the re-capped null was capped at 9 draws, which the test's B = 199 caught. The real pre-fix cap of 2,000 draws, and the old 4,000-bin skip, both passed every test; two tests now catch them.)*
 
 **Measurements affected:**
 - `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **basis**. The measurements behind each decision.
-- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **re-run**. The two-generator check runs as `tests/study2/gdelt/anomaly/test_arm.py`, which passes under the new code.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **unaffected**. Its Spearman verdicts do not depend on anything changed here, and the exact distance correlation equals the O(n²) one it reported. *(Corrected 2026-10-08, eleventh entry: this said **re-run** on the strength of `test_arm.py` passing, but that test runs at 720 bins, 12 strata, d = 24, k = 30 and B = 499, not Stage B's 1,200 / 48 / 32 / 50 / 1,000, so the record's numbers were not regenerated.)*
 - `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **basis**. Its argument for leaving the holdout unscored is now the binding text's.
 - `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **basis**. Its power figures are carried into §`sec:future`. Its script does not call this module, so nothing here changes how they were computed.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (eleventh entry) — Study 2's anomaly corpus: variance-matched residuals, and the complement's descriptions corrected
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06, so no Translation-A result on real data exists.
+- **Found by:** the claims lens of the `study2/gdelt/anomaly/` review round (opened `fc07058`), findings C1–C8.
+- **Verification:** `docs/study2_translation_a_diagnostics.md` 2026-10-08 (second entry).
+- **Decided:** by the owner on 2026-10-08 (C1). The decision was conditional: before adoption, the residuals had to measure flat in stratum size under the white null, and still remove the diurnal confound, at production d. Both held at d = 64 and d = 1364.
+
+**Sections affected:**
+- `proposal_study2.tex` §`sec:pipeline-unsupervised` (the corpus: residuals variance-matched, and the "no-op" claim withdrawn) and §`sec:future` (the content-novelty spoke's power is unmeasured and owed). Rebuilt in the same commit.
+- `proposal_v2.tex` is not affected.
+
+**The finding and decision:**
+1. **C1, the residuals.**
+   - *Finding:* the binding text called stratum residualization "a no-op when the geometry carries no diurnal structure", and `corpus.py` called it "inert". The stratum means are estimated on the holdout, so residualizing by them is not the identity. A holdout row's residual has variance `σ²(1 − 1/n_s)` and a scored row's `σ²(1 + 1/n_s)`, with `n_s` the stratum's holdout count. Through the production scan on white data, the rarer strata scored high: ρ(score, rarity) +0.311 in 20–200-bin strata at d = 64 and +0.693 at the production d = 1364, against +0.003 and +0.002 for a plain global corpus.
+   - *Decision:* divide a holdout residual by `√(1 − 1/n_s)` and a scored one by `√(1 + 1/n_s)`. A one-row holdout stratum keeps factor 1, and a scored row in a stratum the holdout never saw uses the global mean with `n_s` the whole holdout. At d = 1364, ρ falls to +0.002. The slope of score on `1/n_s` is +0.009 ± 0.014 over 72 replicates, against +8.45 unmatched, and −0.002 ± 0.008 over 2,000 replicates at d = 64. The diurnal confound is still removed (ρ +0.641 → +0.004 at d = 1364). A first seed set read +0.067 (t = 3.1), and 24 fresh replicates read +0.003; the diagnostics entry has both. The size bias sits wholly on the scored side. Under a Gaussian white null a matched scored residual is exactly `N(0, I)` and independent of the holdout.
+   - *Chosen over:* leaving the residuals unmatched and disclosing the bias; dropping residualization.
+   - *Disclosed, not changed:* each stratum's scored rows share the estimation error of its mean. This clusters their scores, a zero-mean effect that shrinks as `1/n_s`. At the 20-bin occupancy floor (2 holdout rows) it is large. It does not touch the enrichment null, which permutes within strata.
+
+**Following without a new decision:**
+- **C3, the novelty spoke's power.** §`sec:future` gave the complement's power as measured. The 2026-09-19 measurement covers the six families' primaries. The content-novelty spoke's power is unmeasured, and the text now says it is owed before that verdict is read.
+- **C2, C4, C7 and Stage B's disposition** were descriptions in the tenth entry and its diagnostics record, and are corrected in place with dated notes:
+  - the K5 model is SD ×1.15 on 12 cells;
+  - the 2,000-draw cap and the 4,000-bin skip had passed every test;
+  - the §6.6 sentence was corrected as a misreading, not retired with a test;
+  - Stage B was not re-run.
+
+**In the same commit, adding nothing further to the protocol:**
+- **C5.** The blinding boundary's transitive-walk test can now fail. A walk that never enqueued a module passed it.
+- **C6.** Test docstrings no longer call score flatness a precondition of the enrichment null.
+- **C8.** `cross_axis_reading` documents and tests an unconfirmed single-axis association as `incomplete`.
+- **Smaller corrections:**
+  - the sibling's skip conditions;
+  - the stratum label's description in `blind.py`;
+  - `conftest.py`'s claim that k = 50 and B = 10,000 are exercised;
+  - registry entries `s2-r9a`, `s2-r9b`, `s2-r9d` and `s2-r9h`.
+- **Tests:**
+  - the single-stratum scan and corpus against the verbatim core on hand-built matched residuals;
+  - the holdout residuals at unit variance for `n_s` from 2 to 40;
+  - white-null flatness in stratum size through `run_anomaly_scan`;
+  - the one-row stratum;
+  - the unseen-stratum fallback.
+- **Power checks:** ten reverts of the construction are each caught (listed in the diagnostics entry), including the scored `n_s` replaced by the whole holdout, which only the white-null test sees.
+
+**Measurements affected:**
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 (second entry) — **basis**. The measurement behind the decision, at d = 64 and d = 1364.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage A) — **re-measured**. Its corpus diagnostic ran on unmatched residuals. Both of its questions are re-measured through the production scan. The confound is still removed. Its white-null claims were false, and are corrected in place.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **unmeasured**. Its two-generator figures ran through the scan at 1,200 bins over 48 strata (2–3 holdout rows each), where the factors are largest, and its harness was not committed. The test-scale versions in `test_arm.py` pass under the new construction.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **re-run**. K5's main row reads 33/60 and 2/60 under the new construction, identical to the record. K2's and K3's single-draw figures were not regenerated, and neither conclusion depends on the residuals' scale.
+- `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **unaffected**. Its script models the score directly and does not call the scan.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-08.

@@ -1184,8 +1184,10 @@ commitments:
       One salience-blind scan scores every RNG-scorable bin outside a 10% corpus holdout drawn
       within each stratum, once: each bin's network-aggregate signature scored by its
       variance-normalised k-nearest-neighbour distance (SigMahaKNN, shao2023), reusing the
-      retrospective study's machinery, against a stratum-residualised corpus. A held-out bin is
-      never scored.
+      retrospective study's machinery, against a stratum-residualised corpus whose residuals are
+      rescaled to unit variance under a structureless null (a held-out residual by sqrt(1 - 1/n_s),
+      a scored one by sqrt(1 + 1/n_s), n_s the stratum's holdout count). A held-out bin is never
+      scored.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.scan.run_anomaly_scan
@@ -1201,6 +1203,10 @@ commitments:
       entry until 2026-10-08 (K1). DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, tenth entry), on the commitments lens of the study2/gdelt/anomaly/ round (finding K2): the enrichment intersects the one score set with each
       family's DEFINED bins instead of refusing a bin outside them, which had forced one scan per
       family; and the text now states the holdout, which Study 1's Phase-4 scan also never scores.
+      DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, eleventh entry), on the claims
+      lens of the same round (finding C1): the residuals are variance-matched. Unmatched, they
+      scored the rarer strata high under the white null (rho(score, rarity) +0.311 at 20-200-bin
+      strata), which the text had called a no-op.
       UNWIRED: no src/ or scripts/ caller composes run_anomaly_scan -> compute_enrichment_verdict
       over the roster, and the real signature provider is archive-gated.
 
@@ -1227,8 +1233,10 @@ commitments:
     note: >
       DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, tenth entry), on the commitments lens of the study2/gdelt/anomaly/ round (finding K5): the complement permuted within the 48 cells only, while the sweep's strata have
       crossed roster epoch since 2026-08-07, whose cascade did not name sec:pipeline-unsupervised.
-      Measured: 0.55 'associated' at alpha 0.01 under a mild epoch confound on 48 cells, 0.033
-      crossed (docs/study2_translation_a_diagnostics.md 2026-10-08). The crossing is the caller's,
+      Measured: 0.55 'associated' at alpha 0.01 without the epoch crossing, 0.033 crossed, under an
+      epoch difference of signature SD x1.15 (variance x1.32) on 12 diurnal cells; 0.567 against
+      0.017 at 48 cells, and 0.133 against 0.033 at variance x1.15
+      (docs/study2_translation_a_diagnostics.md 2026-10-08). The crossing is the caller's,
       through sweep.roster.augment_strata_with_epoch (s2-07b), whose epochs are data-gated
       (s2-07c); the exclusion rule is built in compute_enrichment_verdict. Unwired as s2-r9a.
 
@@ -1258,7 +1266,7 @@ commitments:
       A distance-correlation sibling is reported beside the Spearman primary to catch nonlinear
       dependence, computed exactly (the V-statistic of Szekely et al. 2007) in O(n log^2 n) because
       both inputs are one-dimensional, with its own null at the same B; it never overrides the
-      Spearman verdict, and is skipped only when a score is +inf.
+      Spearman verdict, and is skipped when a score is +inf or the null is degenerate.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.distance_correlation
@@ -1341,8 +1349,10 @@ commitments:
       associated is reported as inconclusive, with its measured power beside it)
     statement: >
       A not-associated verdict is reported as no association detected, inconclusive at the measured
-      power (0.11-0.18 when the effect rises with salience, 0.01-0.09 when concentrated), never as
-      evidence that the RNG carries unorganised structure or that there is none.
+      power (0.11-0.18 when the effect rises with salience, 0.01-0.09 when concentrated, measured for
+      the six families' primaries), never as evidence that the RNG carries unorganised structure or
+      that there is none. The novelty spoke's power is unmeasured, and is owed before its verdict is
+      read.
     status: absent
     symbols: []
     exercised_by: []

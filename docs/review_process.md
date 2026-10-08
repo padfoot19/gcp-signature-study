@@ -236,6 +236,14 @@ K7).
   - claims: `test_arm.py` and `test_corpus.py` call stratum flatness the null's "precondition", against `corpus.py` and the design record; and the proposal's "a no-op" for residualisation is not exact when the stratum means come from the holdout;
   - vacuity: six `match=` assertions on message text (`test_scan.py`, `test_blind.py`, `test_synthetic.py`).
 
+**Progress, lens 2 (claims), 2026-10-08:** 8 findings: 1 E1 (C1), 1 E4 (C5) and 6 E5 (C2–C4, C6–C8). A ninth, Stage B's disposition, corrects lens 1's own record.
+- **C1 changes the construction.** Stratum residualization was called "a no-op" and "inert" under the white null. It is not: the means are estimated, and the production scan scored the rarer strata high (ρ(score, rarity) +0.311). The owner chose variance-matched residuals, on condition that they measure flat and still remove the confound at production d. Both held at d = 64 and d = 1364 (`docs/study2_translation_a_diagnostics.md` 2026-10-08, second entry; amendment eleventh entry). What remains is a zero-mean clustering within each stratum. It is disclosed, not changed.
+- **Five of the findings are lens 1's own errors.** These are C2, C3, C4, C7 and Stage B's disposition. Each is corrected in place with a dated note.
+- **Lens 1's commit `5badfa3` broke two audit gates.** These were `test_numpy_dataclass_equality` and `test_permutation_floor_wiring`. Its gate run covered the anomaly tests and the registry, not all of `tests/audit/`. They were repaired separately in `d2057ac`. From this lens on, the gate run before each commit is the full suite, one file at a time.
+- **Ten reverts of C1 are each caught.** One of them, the scored `n_s` replaced by the whole holdout, is caught only by the new white-null test.
+- **Handed to later lenses:**
+  - invariants: the enrichment statistic's between-stratum component is fixed under the within-stratum null, which may make the test effectively one-sided; and `write_translation_a_verdict` can write a hand-built sub-floor verdict.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
