@@ -492,6 +492,22 @@ def _scope_fixture(
     return registry, prereg
 
 
+@pytest.fixture
+def _ceiling_clear_of_the_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the burn-down ceiling clear of fixtures that declare commitment-bearing sections.
+
+    These tests exercise the partition, the section labels and the verdict block on a synthetic
+    registry declaring one or two commitment-bearing sections. They were written while the live ceiling sat far above 1; since
+    it reached 0 (2026-10-08, every commitment-bearing section reconciled) the ceiling check, which
+    is not what they test, adds a violation of its own. The ceiling keeps its own tests, which
+    read the live value.
+    """
+    import gcpsig.audit.commitments as commitments
+
+    monkeypatch.setattr(commitments, "E1_SURFACE_CEILING", 10)
+
+
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_section_scope_accepts_a_fully_classified_registry(tmp_path: Path) -> None:
     """The control: a guard rejecting everything would satisfy the four cases below."""
     registry, prereg = _scope_fixture(
@@ -570,6 +586,7 @@ def _burn_down_fixture(tmp_path: Path, surface: dict[str, object]) -> tuple[Path
     )
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_burn_down_accepts_an_exact_partition(tmp_path: Path) -> None:
     registry, prereg = _burn_down_fixture(
         tmp_path,
@@ -662,6 +679,7 @@ def test_burn_down_catches_a_no_rules_section_that_is_a_commitment_source(
     assert any("carry no rules" in f and "10" in f for f in failures), failures
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_a_no_rules_section_merely_discussed_in_a_note_is_not_misfiled(
     tmp_path: Path,
 ) -> None:
@@ -722,6 +740,7 @@ def test_the_real_registry_declares_the_burn_down(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_an_unreconciled_section_with_an_entry_is_not_a_violation(tmp_path: Path) -> None:
     """The near-miss that must NOT trip.
 
@@ -848,6 +867,7 @@ def test_an_unnumbered_section_added_to_the_protocol_must_be_classified(tmp_path
     assert any("in no scope list" in f and "Appendix B" in f for f in failures), failures
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_an_unnumbered_section_is_classified_by_its_label_not_its_title(tmp_path: Path) -> None:
     """So retitling a section does not silently unclassify it — or classify a phantom."""
     registry, prereg = _scope_fixture(
@@ -931,6 +951,7 @@ def test_an_unparseable_registry_fails_the_scope_gate_rather_than_crashing_it(
 # --------------------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_an_unnumbered_section_can_actually_be_reconciled(tmp_path: Path) -> None:
     """The burn-down must be dischargeable for every section it contains.
 
@@ -1320,6 +1341,7 @@ def _verdict_fixture(tmp_path: Path, surface: dict[str, object]) -> tuple[Path, 
     )
 
 
+@pytest.mark.usefixtures("_ceiling_clear_of_the_fixture")
 def test_verdict_surface_accepts_a_well_formed_block(tmp_path: Path) -> None:
     registry, prereg = _verdict_fixture(
         tmp_path,

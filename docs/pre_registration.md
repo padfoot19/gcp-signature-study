@@ -36,7 +36,7 @@ Does the multivariate distributional geometry of GCP RNG output during pre-regis
 
 ### 1.3 Scope of this pre-registration
 
-This document pre-registers the analytical protocol for Phases 3–5 of the proposal, including Phase 6 controls. Phase 1 (data acquisition and reproduction of the published Stouffer Z = 7.31) and Phase 2 (path construction) are mechanical reproductions of published procedures and are not pre-registered, but the resulting data products are subject to the integrity checks listed in §11.
+This document pre-registers the analytical protocol for Phases 3–5 of the proposal, including the Phase 6 controls, and the rules Phases 1 and 2 apply: the data source and inclusion rules (§4.1–§4.2) and the path construction (§5.1–§5.3). Those are this project's choices, some of them stated departures from GCP's own handling, and they bind every analysis built on the data they produce. One step is not pre-registered: Phase 1's reproduction of the published Stouffer Z = 7.31, which follows GCP's own published procedure and serves as the §11 integrity gate on the data products. *(amendment 2026-10-08, ninth entry: this said Phases 1 and 2 were "mechanical reproductions of published procedures" and "not pre-registered", which the document's own §4 and §5 contradicted. The owner's decision on the §1.3 reconciliation.)*
 
 ---
 

@@ -7806,3 +7806,41 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 **Measurements affected:** none. No construction changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-08 (ninth entry) — §1.3 pre-registers the rules Phases 1 and 2 apply, and exempts only the reproduction of the published Z
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the §1.3 / §2 reconciliation, the last five commitment-bearing sections.
+- **Verification:**
+  - §1.3 read against §4.1–§4.2 and §5.1–§5.3;
+  - each §2 hypothesis's binding checked against the code: Test A's B required and refused below B_PREREG, §2.2's upper-tail p-value, Test C's nested 5×5 L2 fit, Test B's max-statistic FWER, Phase 5's matrix MMD.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §1.3.
+- **No cascade into `proposal_v2.tex`:** it does not state the scope of the pre-registration.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- §1.3 said Phase 1 (acquisition and the Z = 7.31 reproduction) and Phase 2 (path construction) "are mechanical reproductions of published procedures and are not pre-registered". The document's own §4 and §5 contradict that.
+- §4.1–§4.2 pre-register Phase 1's data rules, among them the out-of-bound retention, a stated departure from GCP, and the leap-second, out-of-range and registry rules of the sixth entry.
+- §5.1–§5.3 pre-register Phase 2's construction: the sub-path expected-signature feature this project designed and amended on 2026-07-11 after a calibration failure.
+- The one genuinely mechanical step is Phase 1's reproduction of GCP's published Z. It follows GCP's own procedure, as the §4.2 scope bullet of the sixth entry already says.
+
+**Decision:** §1.3 pre-registers Phases 3–5, the Phase 6 controls, and the rules Phases 1 and 2 apply (§4.1–§4.2, §5.1–§5.3). Only the reproduction of the published Z falls outside the protocol, as the §11 integrity gate.
+
+**Chosen over:**
+- keeping the sentence with a caveat;
+- leaving it as written.
+
+**In the same commit, adding nothing further to the protocol:**
+- **§2 reconciled with no finding.** Every hypothesis's statistic is the one its §6 section implements:
+  - B is a required argument of Tests A and B, refused below 10,000 unless the run is labelled exploratory;
+  - §2.2's "score higher" is the aggregate's upper-tail p-value;
+  - Test C fits an L2-penalised logistic regression under nested 5×5 cross-validation.
+- §2's "primary" and "secondary" labels carry no rule anywhere in the protocol, and §3.4 makes every §2 test confirmatory.
+- §1.3 and §2–§2.3 are reconciled. With them every commitment-bearing section of the pre-registration is reconciled, and the E1 surface is zero (`commitment_registry.yaml`, `E1_SURFACE_CEILING`).
+
+**Measurements affected:** none. No construction changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.

@@ -537,7 +537,14 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 8 → 5 the same day** by reconciling §3.2, §3.3 and §3.4 together: one E1, decided by
 #: the owner — §3.2 read as if no anomaly/ module reached the registry, which the enrichment step
 #: does by design (``docs/amendments.md`` 2026-10-08, eighth entry).
-E1_SURFACE_CEILING: Final[int] = 5
+#:
+#: **Lowered 5 → 0 the same day** by reconciling §1.3 and §2-§2.3, the last five: §2 with no
+#: finding, §1.3 with one E1, decided by the owner — it called Phases 1 and 2 unregistered
+#: mechanical reproductions, which §4 and §5 contradicted (``docs/amendments.md`` 2026-10-08,
+#: ninth entry). Every commitment-bearing section is reconciled; the eight that remain
+#: unreconciled carry no rule (``no_rules``). A section added to the protocol later, or a rule
+#: found in a ``no_rules`` section, has to raise this ceiling, which costs an argument.
+E1_SURFACE_CEILING: Final[int] = 0
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:
