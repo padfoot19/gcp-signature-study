@@ -3991,3 +3991,90 @@ Under HW · D, `full` and min-p fail on `fri_sat_bursts_1` alone, and `central` 
   entry). Whether Phase 4's `central` rule follows it is for the owner at adoption.
 - **Anything about the real archive**, including its weekday structure. The run is also subject to the
   calendar caveat above.
+
+## 2026-10-09 — M4: max-T gains 0.0175 over min-p under week shifts, under the 0.02 margin; the reading is min-p · H · W with §5.3's centre
+
+**Why this was opened.** This is the read-out of M4, the plan of 2026-10-09
+(`docs/preregistration_design_notes.md`), approved by the owner before any replicate. Under week
+shifts the min-p had lost 0.035 of mean power to its day-shift twin, where each rule alone lost 0.007.
+This measures the single-step max-T, which compares the larger of the two standardised statistics and
+so does not tie. Both candidates use the `central` window the owner chose: §5.3's median-second
+window, one per event. It adopts nothing.
+
+### Provenance
+
+- **Jobs.** Each read M2's or M3's own replicates under seven H · W configurations:
+  - power array **1018565[]**, 16 tasks;
+  - M2 arms **1018566** (`all_1`) and **1018567** (`fri_sat_bursts_1`), each at 4 workers in 64 GB;
+  - the other 18 arms as arrays **1018568[]**, **1018569[]** and **1018570[]**.
+- **Code.** Script `scripts/study1_phase4_maxt.py` at `991d39d`, PBS `cfb0953`, clone
+  `~/gcpsig-p4maxt` at `cfb0953`, cloned from GitHub.
+- **Outcome.** All 36 subjobs exited 0, at a cost of 1,073 core-hours.
+- **Every task passed the M1 checks.**
+  - max-T equals a brute-force transcription exactly at every shift; the same comparison against the
+    minimum fails.
+  - The §5.3 window equals production's `centred_window_start` on all 410 headline events and on a
+    hand-computed case, where a first-window selection fails.
+  - `central53` is always one of D2 (b)'s windows.
+- **The controls hold everywhere.**
+  - `full`, `central` and min-p · H · W (D2 (b)) equal M2's recorded p on all 9,900 replicates of all
+    20 arms, and M3's in every cell of all 400 replicates.
+  - M3's replicates 0–199 again reproduced job 1010189 exactly.
+  - So no code change since M2 moved a single p-value.
+- **Local copies.** `results/phase4_maxt_2026-10-09/` (md5 verified against Atlas), with the output of
+  `summarise` in `summary.txt`.
+- **Calendar.** As M2's, so the first 2026-10-08 entry's caveat applies.
+
+### What it measured
+
+Type-I over the 20 arms: rejections at 0.01 per 9,900; the line is 133.
+
+| | `full` | `central` (D2 b) | min-p (D2 b) | max-T (D2 b) | `central53` | **min-p53** | **max-T53** |
+|---|---|---|---|---|---|---|---|
+| mean over 20 arms | 88.7 | 84.4 | 76.1 | 89.0 | 83.2 | 74.1 | 86.9 |
+| highest | 108 | 100 | 103 | 108 | 99 | **98** | **109** |
+
+Power at 0.01, 400 replicates; push cells at or below 0.013 in every configuration.
+
+| cell | `full` | min-p53 | max-T53 |
+|---|---|---|---|
+| netvar spread 1× / ½× | 0.850 / 0.263 | 0.748 / 0.180 | 0.748 / 0.168 |
+| netvar concentrated 1× / ½× | 0.045 / 0.013 | 0.525 / 0.100 | 0.580 / 0.140 |
+| volatility spread 1× / ½× | 0.700 / 0.182 | 0.598 / 0.113 | 0.595 / 0.100 |
+| volatility concentrated 1× / ½× | 0.030 / 0.013 | 0.388 / 0.087 | 0.450 / 0.098 |
+| **mean of the eight** | 0.262 | **0.342** | **0.360** |
+
+### The reading (fixed before any replicate)
+
+- **Both candidates are calibrated** on all 20 arms: min-p53 reaches at most 98, max-T53 at most 109.
+- **max-T53 − min-p53 = +0.0175** as a paired mean over the eight non-push cells. The bootstrap SE over
+  replicates is 0.0036, with a 95% interval of 0.011 to 0.025 (20,000 resamples, seed 20261009). That
+  is short of the 0.02 margin.
+- **The reading is min-p · H · W, with §5.3's centre.** The margin was fixed before any replicate. A
+  gain this close to it is not grounds to move it (`CLAUDE.md`, do-not list).
+
+### What it means
+
+- **max-T's gain is real, and smaller than the tie argument predicted.** It recovers 0.0175 of the
+  0.035, not most of it.
+  - It gains on concentrated effects (+0.042 averaged over the four concentrated cells) and loses a
+    little on spread ones (−0.007).
+  - Under the min-p a concentrated effect needs the `central` rule's p to clear the ladder's coarse
+    steps. Under max-T the larger statistic carries it directly.
+- **Most of max-T's gain is that it runs closer to nominal.** It rejects 86.9 times per 9,900 against
+  the min-p's 74.1, both well under the line. The min-p's ties cost it size, and the size cost it
+  power.
+- **§5.3's centre costs 0.002–0.003 of mean power** against D2 (b): min-p 0.345 → 0.342, max-T 0.362 →
+  0.360. That is the artefact the plan named: 1010189's generators plant concentrated effects at the
+  first registered window's centre, and for 9 of the 12 multi-window events §5.3 reads another window.
+- **Against today's test** (`full` · H · D, 0.269 in M3), min-p · H · W with §5.3's centre gains 0.073.
+  Concentrated 1× goes from 0.050 to 0.525 (netvar) and from 0.040 to 0.388 (volatility); spread 1×
+  falls from 0.855 to 0.748 and from 0.710 to 0.598.
+
+### What this does not establish
+
+- **max-T's gain on effect shapes outside M3's twelve cells.** The 0.0175 is M3's, and it is mostly
+  concentrated-cell power.
+- **The adopted design on the corrected calendar, or under the full §6.8.5 control.** That is the
+  §6.8.5 re-run, after the amendment.
+- **Anything about the real archive.**

@@ -1319,6 +1319,10 @@ The diurnal arms cost about 2 h each at 12 workers, about 25 core-hours each. Th
 
 ## 2026-10-09 — Phase 4: max-T under week shifts, with §5.3's centre, measured before adoption (M4)
 
+**Read out 2026-10-09** (`docs/phase4_diagnostics.md`, 2026-10-09): both candidates are calibrated on
+all 20 arms, and max-T53 − min-p53 = +0.0175 (SE 0.0036), under the 0.02 margin. **The reading is
+min-p · H · W with §5.3's centre.**
+
 **Status: APPROVED by the owner on 2026-10-09** ("proceed with your recommendation"), after the options
 were set out:
 1. measure max-T under week shifts first, with the adopt-or-fall-back rule below fixed in advance;
