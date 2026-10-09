@@ -7957,3 +7957,173 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **unaffected**. Its script models the score directly and does not call the scan.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
+## 2026-10-09 — Study 2's complement: a whole-week-shift null, the within-stratum effect reported, and its guards
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06, so no Translation-A result on real data exists. The GDELT L2 was read for salience windows and their autocorrelation.
+- **Found by:** the invariants lens of the `study2/gdelt/anomaly/` review round (opened `fc07058`), findings I1–I7, each reproduced before any fix.
+- **Verification:** `docs/study2_translation_a_diagnostics.md` 2026-10-09.
+- **Decided:** by the owner on 2026-10-09 (I1 and I2). The I1 decision was conditional: the new null's calibration (white, episodic and drifting RNG) and its power were to be measured on synthetic and real salience before adoption. Both were.
+
+**Sections affected:**
+- `proposal_study2.tex` §`sec:pipeline-unsupervised` (the null, the statistic, the sibling, the report), §`sec:boundary-commit` item 8 (the frozen ledger: "its whole-week-shift null") and §`sec:future` (the power figures). Rebuilt in the same commit.
+- `proposal_v2.tex` is not affected.
+
+**The findings and decisions:**
+1. **I1, the null.**
+   - *Finding:* the within-stratum permutation of salience is exact only if one of the two series is exchangeable within strata. Real salience is not: `attn_volume` keeps a within-stratum rank autocorrelation of +0.80 at a day and +0.68 at thirty. Salience-independent RNG anomalies arriving in episodes read `associated` at α = 0.01 at 34/100 on synthetic news-like salience, 9/60 on real `attn_volume` and 6/60 on real `geo_neff`. The proposal was silent on serial dependence.
+   - *Decision:* each roster epoch's salience is shifted against its bins by a whole number of weeks, uniform over the epoch's week rows, circularly within it and independently across epochs. A whole-week shift keeps every bin's diurnal cell and both series' serial dependence.
+   - *Measured before adoption* over 88 replicates at α = 0.01:
+     - episodic anomalies read 0.023 against news, real `attn_volume`, real `geo_neff` and trending salience, where the old null read 0.32–0.47;
+     - every no-effect cell reads at most 2/88, except one, at 5/88 (iid anomalies against real `attn_volume`), which reads 4/88 under the old null too;
+     - drift and K5's epoch model read at α;
+     - power at a planted within-stratum effect is 1–14 points below the old null's in five of six cells and 1 point above in the sixth.
+   - *Chosen over:* keeping both nulls and requiring both to agree; keeping the permutation with a disclosure; a block permutation of weeks, which cannot reach `attn_volume`'s month-scale persistence.
+2. **I2, the statistic and the report.**
+   - *Finding:* the pooled ρ carries a between-stratum term identical in every null draw. The null's centre sat at −3.2 null SDs on K5's model, and the folded test detected a +0.10 within-stratum effect 0/100 against −0.10 at 99/100. The sibling had the same blind direction.
+   - *Decision:* the decision statistic and the reported effect are the within-stratum association ρ − μ, signed, with a two-sided equal-tailed p. The pooled ρ is reported beside it, and the distance-correlation sibling reads the same stratum-centred ranks on the same draws.
+   - *Chosen over:* reporting the pooled ρ with only the p-value centred, which can report the opposite sign to the detected association.
+   - *Superseded in part the same day (third entry):* the decision statistic moved to the event-scale association, and the sibling now reads its residuals. ρ − μ stays in the verdict as a descriptive figure.
+
+**Following without a new decision:**
+- **I3.** The scan's and the universe's strata must agree on every shared bin, and a disagreement raises. Until now the universe's labels were never read, and a mixed pairing read `associated` 33/60.
+- **I4.** The writer re-checks the B floor, the frozen α and the p-value's range, since a verdict can be built or edited after it is computed. Computation also refuses B < 1 and α outside (0, 1), and refuses a moved α without a reason.
+- **I5.** Degeneracy is read from within-stratum variation, not from stratum occupancy. Salience constant within every stratum now reads `descriptive_only`, not `not_associated` beside a ρ of +1.
+- **I6.** The cross-axis reading refuses:
+  - an empty roster;
+  - a verdict decided at another α;
+  - a zone its p-value does not give, including a NaN p.
+
+  It also names the axes that ran exploratory.
+- **I7,** `distance_correlation` returning 0.0 at magnitudes near 1e±200, is declined: ranks never reach it.
+
+**In the same commit, adding nothing further to the protocol:**
+- `week_shift_null`, `ShiftNull`, `WEEK_BINS`, `MIN_SHIFT_WEEKS` and `MIN_STRATUM_BINS` replace `spearman_permutation_null` and `MIN_PERMUTABLE_STRATUM`.
+- `EnrichmentVerdict` gains `within_stratum_rho`, and `CrossAxisReading` gains `exploratory_axes`.
+- **Tests:** the rewritten `test_enrichment.py` and `test_arm.py` run on week-structured universes. Their oracles:
+  - the shift mechanics on a dense grid;
+  - ρ − μ by hand;
+  - the direction-honest report;
+  - the serial-dependence fixture (2/40 against the permutation's 11/40);
+  - the floors of B = 2,001;
+  - the guards above.
+- **Power checks:** 13 of 15 reverts are caught; the two survivors are equivalent (diagnostics entry).
+
+**Measurements affected:**
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 — **basis**. The calibration and power behind the decision.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage A) — **unaffected**. A corpus diagnostic on the scan, which this does not change.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **unmeasured**. Its two-generator figures were computed under the old null and statistic, and its harness was not committed. The test-scale versions in `test_arm.py` pass under the new null on week-structured universes.
+- `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **re-measured**. Its power was computed against the within-stratum permutation, which I1 found miscalibrated. The diagnostics entry above re-reads it under the shifts on `attn_volume` and `geo_neff`, 40 replicates each on the 2026-09-19 seeds. `geo_neff` loses little and `attn_volume` nearly all, which led to this day's third entry; that entry re-reads the power again under the adopted test. The 2026-09-19 figures stay as the record of the old null.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **re-measured**. Its K5 rows read the old null. The new calibration carries K5's epoch model, crossed strata, and reads 0–2/88. Its K2, K3, K4 and K7 conclusions do not depend on the null.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. Its subject, the variance-matched residuals, is the scan. The one row it ran under the old null, the K5 re-run, is re-measured with the first entry's above.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.
+
+## 2026-10-09 (second entry) — Study 2's sweep: a claim must also detect with the strata crossed with 13-week calendar blocks
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06, so no sweep result on real data exists. The GDELT L2 was read for salience windows.
+- **Found by:** a handoff from the invariants lens of the `study2/gdelt/anomaly/` round. The complement's within-stratum permutation failed under serially dependent RNG against persistent salience (this day's first entry), and the sweep's within-stratum label permutation rests on the same premise. The sweep's own record had flagged the temporal dependence as untested (`docs/study2_sweep_diagnostics.md`). The owner asked for it to be measured at once, not left to a later round.
+- **Verification:** `docs/study2_sweep_diagnostics.md` 2026-10-09.
+- **Decided:** by the owner on 2026-10-09. The decision was conditional: the conjunct's power cost was to be measured on synthetic and real salience before adoption. It was.
+
+**Sections affected:**
+- `proposal_study2.tex` §`sec:boundary-split` (detection now reads two labellings) and §`sec:boundary-commit` (the frozen replication criterion), and §`sec:pipeline-rest`, which names the calendar-block reading beside the 48-cell matching. Rebuilt in the same commit.
+- `proposal_v2.tex` is not affected.
+
+**The finding and decision:**
+- *Finding:* 60 replicates on 52-week windows of real L2 salience, salience-independent RNG, α = 0.05. A slow within-epoch drift of the RNG mean (0.3 noise SDs across a year) against real `attn_volume` read 0.317 under the primary sweep (0.150 at α = 0.01). Every other cell read 0.017–0.083, including week-long RNG episodes. The time-split claim read 0.017 in that cell. Neither remedy removes it: crossing the strata with 13-week calendar blocks read 0.117, whole-week shifts 0.133.
+- *Decision:* keep the primary stratification, the 48 cells × roster epoch, and every calibration measured on it. A claim must also reject in both halves when those cells are further crossed with 13-week calendar blocks. Requiring both readings measured 0.100 in the inflated cell, and 0.000–0.083 elsewhere.
+- *Chosen over:*
+  - the block-crossed strata as the primary, which would re-open every sweep calibration;
+  - keeping the sweep and disclosing the inflation;
+  - a whole-week-shift null, which replaces the analytic Tier-1 moments and the shared-draw contrasts.
+- *Measured before adoption:* on the same windows, 60 replicates at α = 0.05, the conjunct costs 0–5 points of whole-window detection and 0–10 points of the claim. The loss is largest where the effect follows a trending salience: a linear effect on real `attn_volume` loses 10 points of the claim, 0.450 → 0.350. Part of such an effect lives between quarters, where the drift confound also lives. The decision fixed no threshold; the cost is recorded.
+
+**Following without a new decision:**
+- **A latent conjunct is retired.** `SplitReplicationReport.replicated` still required location agreement, the conjunct the 2026-09-21 amendment retired. That amendment had declared no code cascade, and nothing in production read the field, so no number moved. The claim is now its own field, `claim`. `replicated` stays as the retired conjunction the split calibration measured, and is documented as such.
+
+**In the same commit, adding nothing further to the protocol:**
+- `cross_with_calendar_blocks` and `CALENDAR_BLOCK_WEEKS` / `CALENDAR_BLOCK_BINS` are added to `sweep.split`. `run_time_split` runs the two block-crossed sweeps on their own streams (`[seed, 3]`, `[seed, 4]`), and the report gains their p-values and rejections.
+- **Tests:**
+  - the labels are stratum × quarter, by hand;
+  - an association that lives only between quarters is refused, since the primary detects it in both halves and the block reading in neither;
+  - an association inside each quarter is claimed;
+  - the claim is the conjunction of the four detections.
+
+**Measurements affected:**
+- `docs/study2_sweep_diagnostics.md` 2026-10-09 — **basis**.
+- `docs/study2_sweep_diagnostics.md` 2026-09-17 — **unaffected**. The v4 split calibration measured detection under the primary strata, which this keeps. Its detection-only reading is the claim's first conjunct.
+- `docs/study2_sweep_diagnostics.md` 2026-09-21 — **unaffected**. The floor-90 transfer reads the primary detection, which is unchanged.
+- `docs/study2_sweep_diagnostics.md` 2026-09-18 — **unaffected**. The contrasts read the primary sweep's shared draws, which this does not touch.
+- `docs/study2_sweep_diagnostics.md` 2026-09-19 — **unaffected**. The φ axis reads the primary sweep's shared draws.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.
+
+## 2026-10-09 (third entry) — Study 2's complement: the decision reads the event scale, and slow-level tracking is stated out of reach
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06, so no Translation-A result on real data exists. The GDELT L2 was read for salience windows and their time scales.
+- **Found by:** this day's first entry's GCP-scale power measurement. Under the whole-week-shift null, the whole-scale within-stratum association lost nearly all power on `attn_volume` (1/40 against the permutation's 12/40 at the targeted linear effect) and little on `geo_neff`.
+- **Verification:** `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry).
+- **Decided:** by the owner on 2026-10-09. The owner asked for ideas. Two were measured together on the owner's instruction before any decision: an event-scale test, and a second effect model in which the RNG tracks salience's fast part.
+
+**Sections affected:**
+- `proposal_study2.tex`, rebuilt in the same commit:
+  - §`sec:pipeline-unsupervised`: the decision statistic, the sibling's input, the reported effect, and the statement of what the complement cannot test;
+  - §`sec:boundary-commit` item 8: the frozen ledger names the event-scale statistic and its 28-day window;
+  - §`sec:future`: power per family under both effect models.
+- `proposal_v2.tex` is not affected.
+
+**The finding and decision:**
+- *Finding:* 73 % of `attn_volume`'s within-stratum rank variance changes more slowly than about three months. A trailing-90-day baseline lags any sustained change.
+  - At that scale the span holds few independent periods, so no valid null can credit an association there. The shift null widened exactly in the replicates the permutation had called significant: its SD was 1.61 × the permutation's there, against 1.16 × elsewhere.
+  - The 2026-09-19 effect model places the effect on the whole salience rank. For `attn_volume` that rank is mostly the secular level, so the model describes an RNG tracking GDELT's coverage growth.
+  - The other five families keep 84–97 % of their within-stratum variance after a 28-day median.
+- *Decision:* the decision statistic is the **event-scale within-stratum association**:
+  - each series' standardised ranks (the score over the analysis set, the salience over the family's DEFINED universe) lose a centred rolling median of their stratum's daily means over ±14 days (`EVENT_SCALE_WINDOW_DAYS = 28`);
+  - the residuals are centred within stratum, and their mean product is read two-sided and equal-tailed under the same whole-week shifts;
+  - the reported effect is its correlation, `event_scale_rho`, signed;
+  - the distance-correlation sibling reads the same residuals on the same draws;
+  - the pooled ρ and the whole-scale ρ − μ are reported beside it, descriptive.
+
+  The binding text states that an association with salience's slow level, slower than about a month, is outside what the complement can test. It reports power per family under both effect models.
+- *Measured before adoption* (64 calibration replicates at α = 0.01; 40 GCP-scale replicates per cell on `attn_volume` and `geo_neff`):
+  - every no-effect calibration cell reads at most 2/64. Episodic anomalies against news, real `attn_volume` and trending salience read 0/64, where the permutation read 25–30/64;
+  - for an effect on salience's fast part at the targeted response, power on `attn_volume` is 14/40 (linear) and 19/40 (top 5 %), against 2/40 under the first entry's statistic. On `geo_neff` it is 24/40 and 16/40, against 19/40 and 6/40;
+  - for an effect on the whole salience rank, `attn_volume` reads about α under either statistic. `geo_neff` reads 22/40 against 25/40 (linear) and 11/40 against 8/40 (top 5 %);
+  - 28 days is best or tied in 13 of 16 effect cells against 14 and 56, and one replicate behind in the other three. The windows' differences are within replicate noise.
+- *Chosen over:*
+  - the whole-scale statistic under the same null (the first entry's), which reads about α on `attn_volume` under both effect models;
+  - shifts confined to short calendar blocks, the sweep's shape (unmeasured);
+  - redefining `attn_volume` with a centred baseline at its source, which changes a frozen family primary and would re-open every sweep calibration;
+  - restoring the permutation when a salience-blind pre-test finds the RNG white. This was refused, because a slow RNG component too weak to detect could still inflate the test against `attn_volume`'s slow share.
+
+**Following without a new decision:**
+- Degeneracy is read from the event-scale residuals. A series with nothing left once its slow baseline is removed reads `descriptive_only`.
+- The other four families' power was measured after the decision, at the adopted window, because the binding text reports it per family. The novelty spoke is not in L2 and stays unmeasured.
+- All six families were then re-read with every week shift enumerated. The power model's single epoch has about 580, so the exact p is computable.
+  - The 199-draw normal reading had run about 5 % of rejections high.
+  - The exact one-epoch test can reach only 0.0069 at α = 0.01.
+  - The binding text therefore reports power at the nominal level: the normal tail at the shift group's exact moments, which several roster epochs attain. It also states the single-epoch case, lower by up to 0.18.
+
+**In the same commit, adding nothing further to the protocol:**
+- `EVENT_SCALE_WINDOW_DAYS` and `event_scale_shift_null` are exported. `EnrichmentVerdict` gains `event_scale_rho`. `ShiftNull` names its fields `statistic` and `null`, and gains `correlation`. `week_shift_null` stays as the whole-scale comparator, without the sibling.
+- **Tests:**
+  - the reported correlation and the sibling, by hand on a daily universe, which pins the window's edge;
+  - an association only with a shared 26-week level is not claimed, though the whole-scale association sees it;
+  - an association with salience's fast part under the same level is claimed;
+  - the serial-dependence fixture, re-measured under the adopted verdict: 1/40 against the permutation's 13/40.
+- **Power checks:** 11 reverts of the event-scale code are caught. Re-run against the adopted code, the first entry's guard reverts read 12 caught of 14, with the same two equivalent survivors (the diagnostics entry).
+- **Scripts:** `scripts/study2_translation_a_salience_scales.py` and `scripts/study2_translation_a_exact_power.py` are new. The calibration and power harnesses read the event scale.
+
+**Measurements affected:**
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry) — **basis**.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 — **re-measured**. Its calibration and GCP-scale power read the first entry's statistic. The second entry re-reads the calibration's replicates 0–63 and the power's seeds under the adopted statistic. The serial-dependence fixture is re-measured too.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **re-measured**. Its power is re-read for the six families at the adopted window, under the 2026-09-19 model and under the event-scale one.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **re-measured**. Its K5 rows: the event-scale calibration carries K5's epoch model and reads 0–2/64.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. The variance-matched residuals are the scan's, which this does not change.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage A) — **unaffected**. A corpus diagnostic on the scan.
+- `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **unmeasured**. Its harness was not committed. The test-scale two-generator checks in `test_arm.py` pass under the adopted verdict.
+- `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.

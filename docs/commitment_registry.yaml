@@ -1213,19 +1213,27 @@ commitments:
   - id: s2-r9b-complement-enrichment-null
     study: 2
     source: >
-      proposal_study2.tex sec:boundary-commit item 8 ("its within-stratum permutation null");
+      proposal_study2.tex sec:boundary-commit item 8 ("its event-scale enrichment statistic with
+      the 28-day slow baseline, its whole-week-shift null", as amended 2026-10-09);
       sec:pipeline-unsupervised; sec:pipeline-rest (the stratum rule)
     statement: >
-      Per axis, over the axis's defined bins: the Spearman rank correlation of anomaly score and
-      salience against a within-stratum permutation null of the salience-to-bin assignment, the
-      strata being the sweep's 48 diurnal cells crossed with roster epoch; a stratum with fewer
-      than two scored bins enters neither the statistic nor the null, and the excluded fraction
-      is reported.
+      Per axis, over the axis's defined bins: the event-scale within-stratum rank association of
+      anomaly score and salience (each series' ranks less a centred 28-day rolling median of its
+      stratum's daily means, the residuals centred within stratum, their covariance the statistic),
+      the strata being the sweep's 48 diurnal cells crossed with roster epoch, against a null that
+      shifts each roster epoch's salience against its bins by a whole number of weeks, circularly
+      within the epoch and independently across epochs; an association only with salience's slow
+      level is outside what the test can credit, and the binding text says so; a stratum of one
+      bin or an epoch shorter than two whole weeks enters neither the statistic nor the null, and
+      the excluded fraction is reported; the scan's and the universe's strata must agree.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.compute_enrichment_verdict
-      - gcpsig.study2.gdelt.anomaly.enrichment.spearman_permutation_null
-      - gcpsig.study2.gdelt.anomaly.enrichment.MIN_PERMUTABLE_STRATUM
+      - gcpsig.study2.gdelt.anomaly.enrichment.event_scale_shift_null
+      - gcpsig.study2.gdelt.anomaly.enrichment.EVENT_SCALE_WINDOW_DAYS
+      - gcpsig.study2.gdelt.anomaly.enrichment.WEEK_BINS
+      - gcpsig.study2.gdelt.anomaly.enrichment.MIN_STRATUM_BINS
+      - gcpsig.study2.gdelt.anomaly.enrichment.MIN_SHIFT_WEEKS
     exercised_by:
       - tests/study2/gdelt/anomaly/test_enrichment.py
       - tests/study2/gdelt/anomaly/test_arm.py
@@ -1239,17 +1247,34 @@ commitments:
       (docs/study2_translation_a_diagnostics.md 2026-10-08). The crossing is the caller's,
       through sweep.roster.augment_strata_with_epoch (s2-07b), whose epochs are data-gated
       (s2-07c); the exclusion rule is built in compute_enrichment_verdict. Unwired as s2-r9a.
+      DECIDED 2026-10-09 by the owner (amendments.md 2026-10-09), on the invariants lens of the
+      same round: the within-stratum permutation assumed a stratum's bins exchangeable, and real
+      salience persists within strata (attn_volume rank autocorrelation +0.80 at a day, +0.68 at
+      thirty), so salience-independent episodic anomalies read 'associated' at 0.34 synthetic,
+      0.15 on real attn_volume and 0.10 on real geo_neff, at alpha 0.01 (finding I1); and the
+      pooled rho's between-stratum term put the null off zero, blinding the folded test in one
+      direction (finding I2). The scan's strata were also never checked against the universe's
+      (finding I3). Measured before adoption: docs/study2_translation_a_diagnostics.md 2026-10-09.
+      DECIDED 2026-10-09 by the owner (amendments.md 2026-10-09, third entry): under the shifts the
+      whole-scale statistic kept little power on attn_volume (1/40 against the permutation's 12/40
+      at the targeted linear effect), because 73% of its within-stratum variance is slower than
+      about three months, where no valid null can credit an association. The decision reads the
+      event scale: GCP-scale power on attn_volume 14/40 and 19/40 for an effect on salience's fast
+      part, against 2/40; calibration at most 2/64 in every no-effect cell (diagnostics 2026-10-09,
+      second entry). week_shift_null stays as the whole-scale comparator.
 
   - id: s2-r9c-complement-b-floor-enforced
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 8 (B >= 10,000)"
     statement: >
-      The complement's permutation nulls, the Spearman primary's and the distance-correlation
-      sibling's, run at B >= 10,000, enforced where the verdict is produced; a sub-floor run must
-      carry an exploratory_reason, which the verdict records.
+      The complement's null, whole-week shifts shared by the primary and the distance-correlation
+      sibling, runs at B >= 10,000, enforced where the verdict is produced and re-checked where it
+      is written; a sub-floor run, or one at another alpha, must carry an exploratory_reason,
+      which the verdict records and the cross-axis reading names.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.compute_enrichment_verdict
+      - gcpsig.study2.gdelt.anomaly.enrichment.write_translation_a_verdict
       - gcpsig.mmd.permutation.require_prereg_permutations
     exercised_by:
       - tests/study2/gdelt/anomaly/test_enrichment.py
@@ -1258,15 +1283,19 @@ commitments:
       Built 2026-10-08 (K4): compute_enrichment_verdict accepted any B and wrote the verdict with
       no marker, and below B = 99 the Phipson-Smyth floor exceeds alpha, forcing not_associated.
       The sibling's null had been capped at 2,000; it now runs at the same B. Unwired as s2-r9a.
+      2026-10-09 (invariants lens, finding I4): the writer published a hand-built B = 7 verdict, a
+      p below 1/(B+1), and a verdict whose exploratory_reason was removed after the guard; B = 0
+      passed with a reason; and alpha was unchecked. The writer now re-checks the floor, alpha and
+      the p-value's range, and B >= 1 and alpha in (0, 1) are enforced at computation.
 
   - id: s2-r9d-complement-dcor-sibling
     study: 2
     source: "proposal_study2.tex sec:pipeline-unsupervised (\"a distance-correlation sibling reported\")"
     statement: >
-      A distance-correlation sibling is reported beside the Spearman primary to catch nonlinear
-      dependence, computed exactly (the V-statistic of Szekely et al. 2007) in O(n log^2 n) because
-      both inputs are one-dimensional, with its own null at the same B; it never overrides the
-      Spearman verdict, and is skipped when a score is +inf or the null is degenerate.
+      A distance-correlation sibling on the same event-scale residuals is reported beside the
+      primary to catch nonlinear dependence, computed exactly (the V-statistic of Szekely et al.
+      2007) in O(n log^2 n) because both inputs are one-dimensional, under the same shift draws;
+      it never overrides the primary, and is skipped only when the null is degenerate.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.distance_correlation
@@ -1280,6 +1309,11 @@ commitments:
       relative 1.3e-11 or better at n = 20,000 against a chunked reference; a null draw at
       n = 341,700 costs 0.65-1.35 s, so B = 10,000 is 1.8-3.7 h per axis (diagnostics
       2026-10-08, scripts/study2_translation_a_dcor_accuracy.py). Unwired as s2-r9a.
+      DECIDED 2026-10-09 by the owner (amendments.md 2026-10-09, finding I2): on pooled values the
+      sibling shared the primary's blind direction (+0.10 read 0/30, -0.10 read 28/30); it now
+      reads the within-stratum ranks, which are finite, so a +inf score no longer skips it.
+      2026-10-09 (third entry): it reads the event-scale residuals the primary reads, on the same
+      draws.
 
   - id: s2-r9e-complement-three-zone-verdict
     study: 2
@@ -1287,9 +1321,11 @@ commitments:
       proposal_study2.tex sec:boundary-commit item 8 ("its three-zone verdict");
       sec:pipeline-unsupervised
     statement: >
-      Associated if the Spearman permutation p-value is at most alpha = 0.01 (either direction);
-      not associated otherwise, meaning no association was detected; descriptive only for the
-      degenerate nulls. alpha is Study 2's own constant, stated in the binding text.
+      Associated if the two-sided p-value of the event-scale within-stratum association is at most
+      alpha = 0.01 (either direction, the reported event-scale correlation carrying the sign); not
+      associated otherwise, meaning no association was detected; descriptive only for the
+      degenerate nulls, which include no event-scale variation in the score or the salience.
+      alpha is Study 2's own constant, stated in the binding text.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.ENRICHMENT_ALPHA
@@ -1349,8 +1385,9 @@ commitments:
       associated is reported as inconclusive, with its measured power beside it)
     statement: >
       A not-associated verdict is reported as no association detected, inconclusive at the measured
-      power (0.11-0.18 when the effect rises with salience, 0.01-0.09 when concentrated, measured for
-      the six families' primaries), never as evidence that the RNG carries unorganised structure or
+      power, which sec:future reports per family under two effect models (the RNG tracking the
+      whole salience rank, or its event-scale part; docs/study2_translation_a_diagnostics.md
+      2026-10-09, second entry), never as evidence that the RNG carries unorganised structure or
       that there is none. The novelty spoke's power is unmeasured, and is owed before its verdict is
       read.
     status: absent
@@ -1384,7 +1421,10 @@ commitments:
       DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, tenth entry), on the commitments lens of the study2/gdelt/anomaly/ round (finding K8): nothing named the axes or combined per-axis verdicts, while sec:future read the null
       across axes; at alpha 0.01 over 8 independent axes P(some 'associated' | null) is about 7.7%.
       COMPLEMENT_ROSTER has seven axes until the market axis is built (s2-r8); the attention
-      family's facets and the siblings are not run. Unwired as s2-r9a.
+      family's facets and the siblings are not run. Unwired as s2-r9a. 2026-10-09 (invariants
+      lens, finding I6): a NaN p counted as a Holm rejection, a verdict decided at another alpha
+      was read at this one, and an empty roster read no association; each is now refused, and the
+      reading names any axis that ran exploratory.
 
   - id: s2-05a-complement-baseline
     study: 2
@@ -1463,13 +1503,17 @@ commitments:
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 12; sec:boundary-split"
     statement: >
-      the time-split protocol — locate the curve's shape and peak on the first half, ask
-      the held-out second half whether the same shape recurs at the same place. The
-      proposal rests the study's inferential weight here ("the decisive test").
+      the time-split protocol — find the curve on the first half, and ask the held-out second
+      half whether detection recurs: a claim needs each half to reject on its own sup-envelope,
+      under the matched strata and again under those strata crossed with 13-week calendar
+      blocks; peak locations and shape are reported, not adjudicated. The proposal rests the
+      study's inferential weight here ("the decisive test").
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.sweep.split.run_time_split
       - gcpsig.study2.gdelt.sweep.split.split_by_time
+      - gcpsig.study2.gdelt.sweep.split.cross_with_calendar_blocks
+      - gcpsig.study2.gdelt.sweep.split.CALENDAR_BLOCK_WEEKS
       - gcpsig.study2.gdelt.sweep.split.LOCATION_LOG10_TOLERANCE
     exercised_by:
       - tests/study2/gdelt/sweep/test_split.py
@@ -1481,7 +1525,14 @@ commitments:
       the RNG providers are archive-gated. THIS IS THE ENTRY THAT MOTIVATED THE REGISTRY:
       from 2026-06 to 2026-07-28 the primitive `split_by_time` existed, was unit-tested,
       and was called by nothing, and no gate could see it. Retire to `implemented` when a
-      production readout calls run_time_split.
+      production readout calls run_time_split. 2026-09-21 (amendments.md): replication became
+      the recurrence of detection, and location is reported, not adjudicated; the statement here
+      still read "at the same place" until 2026-10-09, and `SplitReplicationReport.replicated`
+      still carried the location conjunct (read `claim`). DECIDED 2026-10-09 by the owner
+      (amendments.md 2026-10-09, second entry): a claim must also detect with the strata crossed
+      with 13-week calendar blocks, after a slow RNG drift against trending real salience
+      read 0.317 under the matched sweep at alpha 0.05 (docs/study2_sweep_diagnostics.md
+      2026-10-09).
 
   # ------------------------------------------- ledger item 13 (item 7 of the 2026-07-29 ledger)
   - id: s2-07a-correlation-structure-arm

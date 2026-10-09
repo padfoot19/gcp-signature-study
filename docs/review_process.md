@@ -244,6 +244,29 @@ K7).
 - **Handed to later lenses:**
   - invariants: the enrichment statistic's between-stratum component is fixed under the within-stratum null, which may make the test effectively one-sided; and `write_translation_a_verdict` can write a hand-built sub-floor verdict.
 
+**Progress, lens 3 (invariants), 2026-10-09:** 7 findings, all reproduced before any fix. The breakdown is 1 E1 (I1), 5 E3 (I2–I6) and 1 E3 declined as unreachable (I7). Both handoffs were real: H1 is I2, H2 is I4.
+- **I1 changes the null (owner-decided).** The within-stratum permutation assumed a stratum's bins exchangeable, and real salience is not: `attn_volume` holds a rank autocorrelation of +0.80 at one day and +0.68 at thirty. Salience-independent RNG anomalies arriving in episodes read `associated` at α = 0.01 at these rates:
+  - 34/100 on synthetic news-like salience;
+  - 9/60 on real `attn_volume`;
+  - 6/60 on real `geo_neff`.
+
+  The owner chose whole-week shifts within each roster epoch, measured before adoption (amendment 2026-10-09).
+- **I2 changes the statistic and the report (owner-decided).** The pooled ρ's between-stratum term put the null's centre at −3.2 null SDs. The folded test then detected a +0.10 within-stratum effect 0/100 and a −0.10 one 99/100. The verdict now tests within stratum and reports the effect with its sign.
+- **I1's power cost led to a second decision the same day (owner-decided, amendment 2026-10-09, third entry).**
+  - Under the shifts, the whole-scale statistic kept little power on `attn_volume`: 1/40 against the permutation's 12/40 at GCP scale. 73 % of its within-stratum variance is slower than about three months, where no valid null can credit an association.
+  - Two ideas were measured before deciding: an event-scale test, and an effect model on salience's fast part. The decision now reads the event-scale association (each series less a centred 28-day median within stratum), under the same shifts. `attn_volume` recovers 14/40 and 19/40 for event-scale effects, against 2/40.
+  - The binding text states that slow-level tracking is outside what the complement can test, and reports power per family under both effect models.
+- **I3–I6 are fixed in code:**
+  - the scan's and the universe's strata must agree;
+  - the writer re-checks B, α and the p-value's range;
+  - B ≥ 1 and α ∈ (0, 1) are enforced;
+  - degeneracy is read from within-stratum variation;
+  - a NaN p, a mismatched α and an empty roster are refused in the cross-axis reading.
+- **I7 is declined as unreachable.** `distance_correlation` returns 0.0 at |x| ≈ 1e±200; ranks never get there.
+- **Handed outside this surface, and resolved the same day:** the sweep's within-stratum label permutation (`study2/gdelt/sweep/engine.py`, `sec:pipeline-rest`) rests on the same exchangeability premise as I1. At the owner's request it was measured at once rather than left to a later round (`docs/study2_sweep_diagnostics.md` 2026-10-09):
+  - a slow RNG drift against real `attn_volume` read 0.317 at α = 0.05;
+  - the owner adopted a calendar-block conjunct for the claim (amendment 2026-10-09, second entry), at a measured cost of 0–10 points.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
