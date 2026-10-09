@@ -1,0 +1,63 @@
+#!/bin/bash
+# ===========================================================================
+# Study 1's protocol-level null rate: how often the confirmatory tree names a positive outcome
+# when nothing is there (NUS Atlas, array 0-3)
+#
+# WHY: the owner asked (2026-10-09). scripts/study1_protocol_null_rate.py has the reading, fixed
+# before any replicate.
+# WHAT: subjob i runs replicates r = i mod 4 of 1,920 (480 each) on 12 workers: the complete null at
+# the §9 geometry (450 + 4,500 windows, N = 30, T = 900 s, tau_s = 3, depth 5, B = 10,000) through
+# Tests A and B on one permutation pass, Phase 5 on the same draws, and Test C's nested-CV AUC where
+# Test A is marginal and on replicates 0-479. Each subjob's first replicate is re-run through
+# production _run_replicate and must equal it bit for bit, or the subjob stops. Resumable.
+# COST: ~313 core-s a replicate on Atlas (phase6_diagnostics 2026-08-24) and ~280 core-s a Test C
+# (laptop 221 s), so ~4.5 h a subjob and ~220 core-h in all. MEMORY: ~1 GB a worker; 48 GB.
+#
+# SUBMIT (the clone is at the pin below)
+#   OUT=$HOME/s1_protocol_null_rate && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   qsub -J 0-3 -v REPO=$HOME/gcpsig-chance,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-chance/scripts/hpc/calibration/study1_protocol_null_rate.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1null
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
+: "${IDX:?neither an array subjob nor INDEX set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="11df6a8"
+SCRIPT=scripts/study1_protocol_null_rate.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/run_$(printf %02d "$IDX").log"
+{
+  echo "=== Study 1 protocol null rate: subjob $IDX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, sklearn; print(sys.version.split()[0], "numpy", numpy.__version__, "sklearn", sklearn.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" check 2>&1 | tee -a "$LOG"
+"$PY" "$SCRIPT" run --out "$OUTDIR" --subjob "$IDX" --n-subjobs 4 --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
