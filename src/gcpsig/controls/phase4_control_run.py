@@ -185,7 +185,14 @@ def _one(job: tuple[Any, ...]) -> Any:
             )[0]
         )
     if kind == "knn":
-        return knn_archive_p(plan.grid, events, model=label, replicate=r, seed=plan.seed)
+        return knn_archive_p(
+            plan.grid,
+            events,
+            model=label,
+            replicate=r,
+            seed=plan.seed,
+            fields_dir=_CONTEXT.get("fields_dir"),
+        )
     stats = response_statistics(plan.grid, extra, replicate=r, seed=plan.seed)
     return asdict(stats)
 
@@ -208,8 +215,12 @@ def run_task(
     *,
     response: StructureResponse | None = None,
     workers: int = 1,
+    fields_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one task and return its record: the task, and its values in job order.
+
+    ``fields_dir`` keeps every kNN archive's field there as its ranks
+    (:func:`~gcpsig.controls.phase4_knn_archives.knn_archive_p`); other kinds ignore it.
 
     Raises
     ------
@@ -218,7 +229,7 @@ def run_task(
         ToD-matched placement refuse it themselves).
     """
     jobs = _jobs(task, plan)
-    _CONTEXT.update(plan=plan, events=tuple(events), response=response)
+    _CONTEXT.update(plan=plan, events=tuple(events), response=response, fields_dir=fields_dir)
     if workers > 1:
         with mp.get_context("fork").Pool(workers) as pool:
             values = pool.map(_one, jobs, chunksize=1)
@@ -536,10 +547,11 @@ def run_provenance(*, started: datetime, wall_s: float, workers: int) -> dict[st
     }
 
 
-#: The main-set calendar of 2026-09-26 (444 events, 3 Include-rejected), as the sizing job wrote it
-#: (``docs/phase4_diagnostics.md`` 2026-09-26, second and third entries): the file's bytes.
+#: The main-set calendar of the 2026-09-26 snapshot (445 events, 3 Include-rejected), as
+#: ``scripts/study1_phase4_control_sizing.py calendar`` writes it with the 2026-10-08 window repairs:
+#: the file's bytes (amendment 2026-10-10, second entry; it was ``0a387eb8…``, 444 events).
 MAIN_SET_CALENDAR_SHA256: Final[str] = (
-    "0a387eb875165d83994c1035e9e40e3c72717a3abe085da030212c846d1849e3"
+    "8eda165ffc695abc41fc49eea8b854fb1e203509dd2af7faca8c57e98d07b137"
 )
 
 

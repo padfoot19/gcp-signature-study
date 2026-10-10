@@ -37,8 +37,10 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 import numpy as np
@@ -46,9 +48,11 @@ import numpy.typing as npt
 from scipy.signal import lfilter
 
 from gcpsig.anomaly.enrichment import (
+    AggregateScoreField,
     EventWindow,
     aggregate_enrichment,
     aggregate_event_arms,
+    aggregate_field_ranks,
     build_aggregate_score_field,
 )
 from gcpsig.anomaly.scan import _SCAN_SIGNATURE_DEPTH, STRIDE_SECONDS, WINDOW_SECONDS
@@ -308,15 +312,10 @@ def archive_scores(block_z: F64, keep: npt.NDArray[np.bool_]) -> F64:
     return out
 
 
-def knn_archive_p(
-    grid: ControlGrid,
-    events: Sequence[EventWindow],
-    *,
-    model: str,
-    replicate: int,
-    seed: int = RNG_SEED,
-) -> float:
-    """One (a-iii) kNN archive's headline p for ``model``.
+def knn_archive_field(
+    grid: ControlGrid, *, model: str, replicate: int, seed: int = RNG_SEED
+) -> AggregateScoreField:
+    """One (a-iii) kNN archive's score field for ``model``, before any event is read.
 
     Replicate r draws the structure, then the production gaps, then the seconds, all from
     ``default_rng([seed, 40 + model index, r])``.
@@ -324,20 +323,57 @@ def knn_archive_p(
     Raises
     ------
     ValueError
-        For an unknown model or an empty headline set.
+        For an unknown model.
     """
     if model not in _MODEL_INDEX:
         raise ValueError(f"unknown structured model {model!r}")
-    headline = aggregate_event_arms(events).headline
-    if not headline:
-        raise ValueError("the headline set is empty")
     rng = np.random.default_rng([seed, _KNN_STREAM_BASE + _MODEL_INDEX[model], replicate])
     realised = realise_structure(grid, STRUCTURED_MODELS[_MODEL_INDEX[model]], rng)
     keep = production_keep_mask(grid.n_windows, rng)
     scores = archive_scores(simulate_block_z(realised, rng), keep)
-    field_ = build_aggregate_score_field(
+    return build_aggregate_score_field(
         score_frame(grid, scores, keep), start_date=grid.start, end_date=grid.end
     )
+
+
+def knn_field_path(fields_dir: Path, model: str, replicate: int) -> Path:
+    """Where :func:`knn_archive_p` keeps one archive's ranks: ``<model>_<replicate:05d>.npy``."""
+    return fields_dir / f"{model}_{replicate:05d}.npy"
+
+
+def knn_archive_p(
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    model: str,
+    replicate: int,
+    seed: int = RNG_SEED,
+    fields_dir: Path | None = None,
+) -> float:
+    """One (a-iii) kNN archive's headline p for ``model``.
+
+    With ``fields_dir``, the archive's field is also kept there as its ranks
+    (:func:`~gcpsig.anomaly.enrichment.aggregate_field_ranks`, 4 bytes a window), written to a
+    temporary name and renamed into place, so a later change to the statistic re-reads the field
+    (:func:`~gcpsig.anomaly.enrichment.aggregate_field_from_ranks`) instead of regenerating it
+    (amendment 2026-10-10, second entry).
+
+    Raises
+    ------
+    ValueError
+        For an unknown model or an empty headline set.
+    """
+    headline = aggregate_event_arms(events).headline
+    if not headline:
+        raise ValueError("the headline set is empty")
+    field_ = knn_archive_field(grid, model=model, replicate=replicate, seed=seed)
+    if fields_dir is not None:
+        path = knn_field_path(fields_dir, model, replicate)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        with tmp.open("wb") as fh:
+            np.save(fh, aggregate_field_ranks(field_))
+        os.replace(tmp, path)
     return float(aggregate_enrichment(field_, headline).p_value)
 
 

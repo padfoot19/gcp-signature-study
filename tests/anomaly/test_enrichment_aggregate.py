@@ -54,12 +54,15 @@ from gcpsig.anomaly.enrichment import (
     _minp_p_value,
     aggregate_enrichment,
     aggregate_event_arms,
+    aggregate_field_from_ranks,
+    aggregate_field_ranks,
     aggregate_span_days,
     build_aggregate_score_field,
     central_grid_position,
     has_scored_event,
     median_second_window,
 )
+from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.paths.window import centred_window_start
 
@@ -876,6 +879,75 @@ class TestGuards:
             aggregate_enrichment(field, [_event(1, START + timedelta(days=1), 1)]).full.n_events
             == 1
         )
+
+
+class TestStoredRanks:
+    """A field stored as its ranks is rebuilt bit for bit (the §6.8.5 kNN fields, amendment
+    2026-10-10, second entry)."""
+
+    def _gapped(self) -> tuple[pd.DataFrame, int]:
+        n_days, rng = 30, np.random.default_rng(61)
+        scores = _scores(n_days, rng, present_fraction=0.8, gaps=[(3_000, 3_400)])
+        scores.loc[[5, 70, 900], "score"] = np.inf  # saturated windows: the ties the ranking breaks
+        return scores, n_days
+
+    def test_the_rebuilt_field_is_the_built_field(self) -> None:
+        """Oracle: the field ``build_aggregate_score_field`` built, compared exactly — the values,
+        the normal scores (absent windows NaN), the mask — and the §6.6 test read on both."""
+        scores, n_days = self._gapped()
+        built = _field(scores, n_days)
+        ranks = aggregate_field_ranks(built)
+        rebuilt = aggregate_field_from_ranks(
+            ranks, start_date=START, end_date=START + timedelta(days=n_days)
+        )
+        assert ranks.dtype == np.int32
+        np.testing.assert_array_equal(rebuilt.values, built.values)
+        np.testing.assert_array_equal(rebuilt.normal_scores, built.normal_scores)
+        np.testing.assert_array_equal(rebuilt.present, built.present)
+        assert rebuilt.n_windows_scored == built.n_windows_scored
+        events = [_event(i, START + timedelta(days=3 * i, hours=i), 2) for i in range(1, 9)]
+        a, b = aggregate_enrichment(built, events), aggregate_enrichment(rebuilt, events)
+        assert (a.p_value, a.full.statistic, a.central.statistic) == (
+            b.p_value,
+            b.full.statistic,
+            b.central.statistic,
+        )
+
+    def test_the_ranks_are_the_rankings(self) -> None:
+        """Oracle: ``run_rank``'s own ranks, placed at each window's grid position; 0 where the scan
+        scored nothing."""
+        scores, n_days = self._gapped()
+        ranks = aggregate_field_ranks(_field(scores, n_days))
+        ranked = run_rank(scores)
+        starts_ns = pd.DatetimeIndex(ranked["window_start"]).tz_convert(None).as_unit("ns")
+        pos = (starts_ns.to_numpy().astype(np.int64) - pd.Timestamp(START).value) // STRIDE_NS
+        expected = np.zeros(n_days * WINDOWS_PER_DAY, dtype=np.int64)
+        expected[pos] = ranked["rank"].to_numpy()
+        np.testing.assert_array_equal(ranks, expected)
+
+    @pytest.mark.parametrize("damage", ["short", "repeated_rank", "gap_in_ranks"])
+    def test_ranks_that_cannot_be_a_field_are_refused(self, damage: str) -> None:
+        scores, n_days = self._gapped()
+        ranks = aggregate_field_ranks(_field(scores, n_days)).copy()
+        if damage == "short":
+            ranks = ranks[:-1]
+        elif damage == "repeated_rank":
+            ranks[np.flatnonzero(ranks == 2)] = 1
+        else:
+            ranks[ranks == ranks.max()] = ranks.max() + 1
+        with pytest.raises(ValueError):
+            aggregate_field_from_ranks(
+                ranks, start_date=START, end_date=START + timedelta(days=n_days)
+            )
+
+    def test_well_formed_ranks_are_accepted(self) -> None:
+        """The mirror of the guards above."""
+        scores, n_days = self._gapped()
+        ranks = aggregate_field_ranks(_field(scores, n_days))
+        field = aggregate_field_from_ranks(
+            ranks, start_date=START, end_date=START + timedelta(days=n_days)
+        )
+        assert field.n_windows_scored == int((ranks > 0).sum())
 
 
 class TestSpanAndScoredEventHelpers:

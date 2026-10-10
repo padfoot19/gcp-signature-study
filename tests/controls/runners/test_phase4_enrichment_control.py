@@ -1070,9 +1070,10 @@ class TestComposition:
 #: 2026-10-02). Composition only echoes the grid, so the gate tests can use it at no cost.
 _MAIN_SET_GRID = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
 
-#: The registered calendar's digest, typed from amendment 2026-10-02 (third entry): the 444
-#: accepted main-set events of the 2026-09-26 snapshot. The only calendar the gate admits.
-_REGISTERED_CALENDAR = "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
+#: The registered calendar's digest, typed from amendment 2026-10-10 (second entry): the 445
+#: accepted main-set events of the 2026-09-26 snapshot with the 2026-10-08 window repairs. The only
+#: calendar the gate admits.
+_REGISTERED_CALENDAR = "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028"
 
 
 def _registered(**over: Any) -> Any:
@@ -1125,7 +1126,7 @@ class TestTheGateReadsIt:
     def test_a_control_read_on_another_calendar_is_refused(
         self, tmp_path: Path, n_events: int
     ) -> None:
-        """A passing control read on 1 or 35 events was admitted like the real 410 (I1)."""
+        """A passing control read on 1 or 35 events was admitted like the real 411 (I1)."""
         other = events_digest(list(EVENTS)[:n_events])
         verdict = self._gate(
             tmp_path, _compose(grid=_MAIN_SET_GRID, n_headline_events=n_events, events_sha256=other)
@@ -1213,7 +1214,7 @@ def test_fidelity_reads_the_pooled_q(
 
 
 #: A grid holding New-Year events, so the headline is not every event, as on the registered
-#: calendar (444 accepted, 410 headline). Every other fixture's events are all headline events,
+#: calendar (445 accepted, 411 headline). Every other fixture's events are all headline events,
 #: so a block reading every event passed (round 8, LB3).
 _NY_GRID = ControlGrid(datetime(2001, 11, 1, tzinfo=UTC), 150)
 _NY_EVENTS = [

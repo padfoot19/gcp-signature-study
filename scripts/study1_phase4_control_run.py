@@ -20,6 +20,8 @@ Usage::
         --record-logs LOGS [--scan-dir S --fidelity-commit F [--recall-commit R]]
 
 A task whose record exists is skipped, so an array can be resubmitted after a partial failure.
+``task --fields DIR`` keeps every kNN archive's field in ``DIR`` as its ranks, one ``.npy`` an
+archive (amendment 2026-10-10, second entry).
 ``fit-response`` writes ``DIR/response.json``; stage 2 reads it from there, and ``compose``
 re-fits it from stage 1's statistics and refuses a file that differs (amendment 2026-10-02, sixth
 entry). Each composed part names its computing commit (fourth entry): ``--record-logs`` is the
@@ -108,7 +110,10 @@ def cmd_task(args: argparse.Namespace) -> int:
     response = _read_response(out) if args.stage == 2 else None
     started = datetime.now(timezone.utc)
     t0 = time.perf_counter()
-    record: dict[str, Any] = run_task(task, plan, events, response=response, workers=args.workers)
+    fields = Path(args.fields) if args.fields else None
+    record: dict[str, Any] = run_task(
+        task, plan, events, response=response, workers=args.workers, fields_dir=fields
+    )
     record["provenance"] = run_provenance(
         started=started, wall_s=time.perf_counter() - t0, workers=args.workers
     )
@@ -191,6 +196,7 @@ def main() -> int:
     t.add_argument("--calendar", required=True)
     t.add_argument("--out", required=True)
     t.add_argument("--workers", type=int, default=1)
+    t.add_argument("--fields", default=None, help="keep each kNN archive's ranks here")
     t.set_defaults(fn=cmd_task)
     f = sub.add_parser("fit-response")
     f.add_argument("--calendar", required=True)

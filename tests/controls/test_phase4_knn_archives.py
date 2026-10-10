@@ -11,13 +11,19 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.anomaly.enrichment import (
+    EventWindow,
+    aggregate_enrichment,
+    aggregate_event_arms,
+    aggregate_field_from_ranks,
+)
 from gcpsig.anomaly.score import KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
@@ -39,7 +45,9 @@ from gcpsig.controls.phase4_knn_archives import (
     designed_structure,
     feature_span,
     fit_structure_response,
+    knn_archive_field,
     knn_archive_p,
+    knn_field_path,
     knn_scores,
     monomial_block_sums,
     monomial_exponents,
@@ -238,6 +246,25 @@ class TestKnnArchiveP:
     def test_guards(self) -> None:
         with pytest.raises(ValueError):
             knn_archive_p(self.GRID, self.EVENTS, model="nope", replicate=0)
+
+    def test_a_kept_field_is_the_archive_s_field(self, tmp_path: Path) -> None:
+        """Oracle: ``knn_archive_field`` on the same replicate. The kept ranks rebuild it bit for bit,
+        keeping it does not change the p, and no temporary file is left behind."""
+        p_kept = knn_archive_p(
+            self.GRID, self.EVENTS, model="weekly_1", replicate=3, fields_dir=tmp_path
+        )
+        assert p_kept == knn_archive_p(self.GRID, self.EVENTS, model="weekly_1", replicate=3)
+        assert sorted(f.name for f in tmp_path.iterdir()) == ["weekly_1_00003.npy"]
+        ranks = np.load(knn_field_path(tmp_path, "weekly_1", 3))
+        rebuilt = aggregate_field_from_ranks(
+            ranks, start_date=self.GRID.start, end_date=self.GRID.end
+        )
+        built = knn_archive_field(self.GRID, model="weekly_1", replicate=3)
+        np.testing.assert_array_equal(rebuilt.values, built.values)
+        np.testing.assert_array_equal(rebuilt.normal_scores, built.normal_scores)
+        np.testing.assert_array_equal(rebuilt.present, built.present)
+        headline = aggregate_event_arms(self.EVENTS).headline
+        assert aggregate_enrichment(rebuilt, headline).p_value == p_kept
 
 
 # ---------------------------------------------------------------------------------- the response

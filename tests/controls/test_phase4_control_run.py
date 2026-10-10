@@ -133,6 +133,26 @@ class TestRunTask:
         record = run_task(Task(1, "knn", "weekly_1", 0, 1), plan, events)
         assert record["values"] == [knn_archive_p(grid, events, model="weekly_1", replicate=0)]
 
+    def test_a_knn_task_keeps_every_archive_s_field(self, tmp_path: Path) -> None:
+        """One ranks file per archive, under any worker count, and the values unchanged; a task of
+        another kind writes nothing there."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
+        plan = RunPlan(grid=grid, n_knn=2, knn_per_task=2)
+        events = [e for e in EVENTS if e.end < pd.Timestamp(grid.end)]
+        plain = run_task(Task(1, "knn", "weekly_1", 0, 2), plan, events)
+        kept = run_task(
+            Task(1, "knn", "weekly_1", 0, 2), plan, events, workers=2, fields_dir=tmp_path / "f"
+        )
+        assert kept["values"] == plain["values"]
+        assert sorted(f.name for f in (tmp_path / "f").iterdir()) == [
+            "weekly_1_00000.npy",
+            "weekly_1_00001.npy",
+        ]
+        run_task(
+            Task(1, "type_i", "null_substrate", 0, 1), SMALL, EVENTS, fields_dir=tmp_path / "g"
+        )
+        assert not (tmp_path / "g").exists()
+
     def test_positive_tasks_cover_their_grid(self) -> None:
         """Oracle: the placement's block at each magnitude, called directly."""
         record = run_task(Task(1, "positive", "aligned_central", 0, 2), SMALL, EVENTS, workers=2)

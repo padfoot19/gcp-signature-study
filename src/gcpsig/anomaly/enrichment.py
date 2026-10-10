@@ -82,6 +82,8 @@ __all__ = [
     "EventWindow",
     "aggregate_enrichment",
     "aggregate_event_arms",
+    "aggregate_field_from_ranks",
+    "aggregate_field_ranks",
     "aggregate_span_days",
     "box_pierce",
     "build_aggregate_score_field",
@@ -613,8 +615,23 @@ def build_aggregate_score_field(
     if np.unique(idx).size != idx.size:
         raise ValueError("window_start values must be unique")
 
+    return _field_from_ranked(start, int(n_days), idx, ranked["rank"].to_numpy(dtype=np.float64))
+
+
+def _field_from_ranked(
+    start: pd.Timestamp,
+    n_days: int,
+    idx: npt.NDArray[np.int64],
+    rank: npt.NDArray[np.float64],
+) -> AggregateScoreField:
+    """Build the field from the scored windows' grid positions and ranks, both in rank order.
+
+    The one place the normal scores and the de-seasonalisation are computed, so a field rebuilt from
+    stored ranks (:func:`aggregate_field_from_ranks`) runs the same arithmetic in the same order as
+    the one built from scores.
+    """
+    n_grid = n_days * WINDOWS_PER_DAY
     n = idx.size
-    rank = ranked["rank"].to_numpy(dtype=np.float64)
     normal = ndtri((n - rank + 0.5) / n) if n else np.empty(0)
     day = idx // WINDOWS_PER_DAY
     deseasonalised = _deseasonalise(normal, day, n_days) if n else np.empty(0)
@@ -631,7 +648,7 @@ def build_aggregate_score_field(
     )
     return AggregateScoreField(
         start=start,
-        n_days=int(n_days),
+        n_days=n_days,
         normal_scores=normal_grid,
         values=values,
         present=present,
@@ -640,6 +657,47 @@ def build_aggregate_score_field(
         _prefix_present=np.concatenate([[0], np.cumsum(present, dtype=np.int64)]),
         _prefix_pairs=pairs,
     )
+
+
+def aggregate_field_ranks(field: AggregateScoreField) -> npt.NDArray[np.int32]:
+    """Return each grid position's rank among the scored windows (1 most anomalous; 0 if unscored).
+
+    Read off the normal scores, which decrease strictly with rank, so the ranks are recovered
+    exactly. With :func:`aggregate_field_from_ranks` they store a field in 4 bytes a window and
+    rebuild it bit for bit: the §6.8.5 kNN cross-check keeps its archives' fields this way, so a
+    later change to the statistic re-reads them rather than regenerating them.
+    """
+    present = np.flatnonzero(field.present)
+    order = present[np.argsort(-field.normal_scores[present], kind="stable")]
+    ranks = np.zeros(field.n_grid_windows, dtype=np.int32)
+    ranks[order] = np.arange(1, order.size + 1, dtype=np.int32)
+    return ranks
+
+
+def aggregate_field_from_ranks(
+    ranks: npt.NDArray[np.integer[Any]], *, start_date: datetime, end_date: datetime
+) -> AggregateScoreField:
+    """Rebuild a field from :func:`aggregate_field_ranks`'s output, as :func:`build_aggregate_score_field` built it.
+
+    The scored windows are taken in rank order and passed to the same code that builds a field from
+    scores, so the rebuilt field is identical to the original, bit for bit.
+
+    Raises
+    ------
+    ValueError
+        If the span is refused as :func:`build_aggregate_score_field` refuses it, ``ranks`` is not one
+        entry per grid position, or its non-zero entries are not exactly ``1 .. n``.
+    """
+    start = _utc_midnight(start_date, "start_date")
+    n_days = aggregate_span_days(start_date, end_date)
+    r = np.asarray(ranks)
+    if r.shape != (n_days * WINDOWS_PER_DAY,):
+        raise ValueError(f"ranks must hold one entry per grid position; got shape {r.shape}")
+    idx = np.flatnonzero(r)
+    order = idx[np.argsort(r[idx], kind="stable")]
+    if not np.array_equal(r[order], np.arange(1, idx.size + 1)):
+        raise ValueError("the non-zero ranks must be exactly 1 .. n")
+    return _field_from_ranked(start, n_days, order.astype(np.int64), r[order].astype(np.float64))
 
 
 def _runs(indices: npt.NDArray[np.int64]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:

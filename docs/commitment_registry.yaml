@@ -7870,10 +7870,12 @@ commitments:
     source: >
       docs/pre_registration.md §6.6 (the event set, re-derived from the Phase-1 registry) and §6.8
       item 5 (a) ("all against the real event calendar"), as amended by docs/amendments.md
-      2026-10-02 (third entry); Appendix A's "Phase-4 calendar" row
+      2026-10-02 (third entry) and re-registered 2026-10-10 (second entry); Appendix A's
+      "Phase-4 calendar" row
     statement: >
-      Phase 4's calendar is the 444 accepted main-set events of the 2026-09-26 registry snapshot,
-      events_digest e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51. The §6.8.5
+      Phase 4's calendar is the 445 accepted main-set events of the 2026-09-26 registry snapshot,
+      read with the 2026-10-08 window repairs (sixth and seventh entries), events_digest
+      11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028 (411 in the headline). The §6.8.5
       control is read on it and the post-lock run reads it; the lock-in gate refuses a §6.8.5
       verdict on any other calendar, or with none recorded. The run's sensitivity arm (iii) reads
       the three events the snapshot's Include column rejects (#66, #81, #116), events_digest
@@ -7894,6 +7896,11 @@ commitments:
       - tests/controls/runners/test_phase4_anomaly_scan.py
     wired_into: []
     note: >
+      RE-REGISTERED 2026-10-10 (second entry): it was the 444 events read before the repairs,
+      events_digest e34d7c83...99a51 (#72 absent, #223 and #274 single 42- and 6-day windows, #96
+      partly five days early); the calendar file's pin moved with it (MAIN_SET_CALENDAR_SHA256,
+      0a387eb8... to 8eda165f...). The rejected events' digest is unchanged. The §6.8.5 re-run reads
+      the re-registered calendar.
       RUN HALF (chunk-6 linear L1, 2026-10-02): a real run is refused before the fit unless its
       events are this calendar, and (LB1, seventh entry) its rejected events the three
       registered: passing none had reported arm (iii) as a copy of the headline. The runner had documented a recipe without the registry's window

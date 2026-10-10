@@ -8186,3 +8186,44 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07, 2026-10-08 and 2026-10-09.
+
+## 2026-10-10 (second entry) — Phase 4's calendar is re-registered with the 2026-10-08 window repairs; the §6.8.5 re-run keeps every kNN archive's field
+
+**Status of analysis at time of amendment:** none on the real archive. The calendar is built from the pinned registry snapshot (metadata only).
+- **Found by:** preparing the §6.8.5 re-run that the first entry of the day owes. The calendar rebuilt from the pinned 2026-09-26 snapshot with today's parser and window overrides is not the registered one.
+- **Verification:** `scripts/study1_phase4_control_sizing.py calendar` on the pinned snapshot (sha256 `ee5479c1…`), diffed event by event against the registered calendar file.
+- **Decided:** by the owner on 2026-10-10.
+
+**Sections affected:**
+- `pre_registration.md` §6.6 (the registered calendar's note) and Appendix A's "Phase-4 calendar" row.
+- `proposal_v2.tex` is not affected: it states neither the calendar's size nor its digest.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** Phase 4's calendar was registered on 2026-10-02 (third entry) as the snapshot's 444 accepted events, `events_digest` `e34d7c83…99a51`. Two amendments of 2026-10-08, both the owner's, changed how the same snapshot is read, and neither re-registered it:
+1. **The sixth entry** repaired three events' windows: #72, previously absent, becomes five one-hour windows; #223, previously one 42-day window, becomes 14 one-hour sessions; #274, previously one 6-day window, becomes seven 40-minute sessions.
+2. **The seventh entry** re-dated #96: three of its five windows had been five days early.
+
+Read with both, the snapshot gives **445** accepted events (**411** in the headline, against 410), `events_digest` `11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028`. Only those four events differ. The three Include-rejected events, and their digest, are unchanged.
+
+**Decisions:**
+1. **Phase 4's calendar is re-registered as the repaired reading** (the owner, 2026-10-10). Phase 4 and Phase 3 then read the same registry, with the owner's repairs in.
+2. **The calendar file's pin moves with it:** `MAIN_SET_CALENDAR_SHA256`, `0a387eb8…` to `8eda165f…`, the bytes `scripts/study1_phase4_control_sizing.py calendar` writes.
+3. **The §6.8.5 re-run reads the re-registered calendar,** as the clause of 2026-10-02 requires of any registry that differs.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The pins.** `PHASE4_CALENDAR_SHA256` and `MAIN_SET_CALENDAR_SHA256` are updated. The tests' typed copy of the registered digest moves too, and a verdict composed on the pre-repair calendar is shown refused by the lock-in gate.
+- **The kNN fields are kept.** The first 2026-10-10 entry owes a re-run that keeps each kNN archive's score field, so that a later change to the statistic re-reads the 7,000 archives instead of regenerating them (10,846 core-hours the first time).
+  - Each archive's field is kept as its ranks (`aggregate_field_ranks`), 4 bytes a window, about 44 GB in all.
+  - `aggregate_field_from_ranks` rebuilds the field through the same code that builds it from scores, so the rebuilt field is identical bit for bit, as tests show on a gapped grid with saturated ties and on a kNN archive.
+  - `knn_archive_p(..., fields_dir=)` writes each archive's ranks under a temporary name and renames them into place. `run_task` and the driver's `task --fields` thread the directory through.
+  - Five mutants are each killed.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-07 — **superseded**. The §6.8.5 verdict read the pre-repair calendar. The re-run reads the re-registered one.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unmeasured**. The weekday profiles were read on the pre-repair calendar. One event is added and three reshaped of about 410, and nothing here re-runs them.
+- `docs/phase4_diagnostics.md` 2026-10-08 — **unmeasured**. M2 and M3 read the pre-repair calendar (M3 its own 1010189 calendar); not re-run. The §6.8.5 re-run's (a) arms re-measure the adopted test's Type-I on the re-registered calendar.
+- `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unmeasured**. As above, for M2b.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **unmeasured**. As above, for M4.
+- `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The production build's conformance compares two computations on the same calendar, whichever it is.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-10.

@@ -1090,8 +1090,8 @@ def _phase4_enrichment_result(
             "n_reps": _P4C_N,
             "grid_start": "2000-01-01T00:00:00+00:00",
             "grid_days": 5_479,
-            # The registered calendar, typed from amendment 2026-10-02 (third entry).
-            "calendar_sha256": "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51",
+            # The registered calendar, typed from amendment 2026-10-10 (second entry).
+            "calendar_sha256": "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028",
             # Registered values the gate audits since the fourth entry (Appendix A).
             "type_i_family_size": 0.005,
             "type_i_arms": 8,
@@ -2509,16 +2509,19 @@ class TestRunIntegrity:
     @pytest.mark.parametrize(
         ("digest", "refused"),
         [
-            ("e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51", False),
+            ("11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028", False),
+            # the registration before the 2026-10-08 repairs (amendment 2026-10-10, second entry)
+            ("e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51", True),
             ("0" * 64, True),
             (None, True),
         ],
-        ids=["registered", "another_calendar", "missing"],
+        ids=["registered", "pre_repair_calendar", "another_calendar", "missing"],
     )
     def test_the_phase4_control_reads_the_registered_calendar(
         self, verdict_dir: Path, config_path: Path, digest: str | None, refused: bool
     ) -> None:
-        """Amendment 2026-10-02 (third entry); a control on 1 event was admitted (review, I1)."""
+        """Amendment 2026-10-02 (third entry), re-registered 2026-10-10 (second entry); a control on 1
+        event was admitted (review, I1)."""
         result = _phase4_enrichment_result()
         if digest is None:
             del result["config_echo"]["calendar_sha256"]

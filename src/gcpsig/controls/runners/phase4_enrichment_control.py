@@ -276,12 +276,14 @@ KNN_CROSSCHECK_FAIL_AT: Final[int] = binomial_fail_at(
     KNN_CROSSCHECK_REPLICATES, _ALPHA_TYPE_I, TYPE_I_FAMILY_SIZE / len(STRUCTURED_MODELS)
 )
 
-#: Phase 4's registered calendar (amendment 2026-10-02, third entry): :func:`events_digest` of the
-#: 444 accepted main-set events of the 2026-09-26 registry snapshot. One owner, beside the digest:
+#: Phase 4's registered calendar (amendment 2026-10-02, third entry; re-registered 2026-10-10,
+#: second entry): :func:`events_digest` of the 445 accepted main-set events of the 2026-09-26
+#: registry snapshot, read with the window repairs of 2026-10-08 (sixth and seventh entries: #72
+#: added, #223 and #274 reshaped, #96 re-dated). It was ``e34d7c83…`` (444). One owner, beside the digest:
 #: the lock-in gate checks a §6.8.5 verdict against it, and the driver's calendar loader refuses a
 #: file whose events are not it (review, chunk 6, R1).
 PHASE4_CALENDAR_SHA256: Final[str] = (
-    "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
+    "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028"
 )
 
 #: The three main-set events the same snapshot's Include column rejects — #66, #81 and #116
