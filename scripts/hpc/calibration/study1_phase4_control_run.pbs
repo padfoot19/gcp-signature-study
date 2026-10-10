@@ -13,10 +13,27 @@
 #   then `fit-response` once (seconds; login node) writes $OUTDIR/records/response.json.
 #   stage 2 (8 tasks): the seven structured arms and the ToD-matched placement.
 # MEMORY (fourth entry, measured per task kind): every stage-1 task and stage-2 indices 0-5 and 7
-# hold ~1 GB per worker at full span, so 48 GB; stage-2 index 6 (`all_1`) holds ~11 GB per worker,
-# so it is submitted on its own at 192 GB. Each record carries its own peak RSS.
-# WALLTIME: 24 h against ~6 h for the longest task; a walltime kill loses the whole task.
+# hold ~1 GB per worker at full span, so 48 GB; stage-2 index 6 (`all_1`) holds ~11 GB per worker.
+# At 192 GB it waited a day on the parallel queue's nodes (359 GB, nearly all held; 2026-10-07), so
+# it runs at WORKERS=4 in 64 GB. WORKERS (default NCPUS) changes how many processes share the
+# replicates, never what any computes: every replicate draws from its own stream.
+# FIELDS (optional): every kNN archive's field is kept there as its ranks, one .npy an archive,
+# ~6.3 MB each and ~44 GB for 7,000 (amendment 2026-10-10, second entry). Other tasks ignore it.
+# WALLTIME: 48 h. The first run's kNN tasks took 8.3-23.0 h of a 24 h limit; a walltime kill loses
+# the whole task.
 #
+# RE-RUN of 2026-10-10 (the amended §6.6 and the re-registered calendar; amendment 2026-10-10, both
+# entries), at the pin below. The calendar is the 445-event file (sha256 8eda165f...) that
+# `scripts/study1_phase4_control_sizing.py calendar` writes from the pinned snapshot:
+#   OUT=$HOME/s1_phase4_control_v2 && mkdir -p "$OUT/records" "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4run2,OUTDIR=$OUT,FIELDS=/hpctmp/$USER/s1_phase4_knn_fields,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4run2/scripts/hpc/calibration/study1_phase4_control_run.pbs
+#   qsub -J 0-74 -v STAGE=1,$V "$J"
+#   (fit-response on the login node, as below, with --out $OUT/records)
+#   qsub -J 0-5 -v STAGE=2,$V "$J"; qsub -v STAGE=2,INDEX=7,$V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -v STAGE=2,INDEX=6,WORKERS=4,$V "$J"
+#
+# THE FIRST RUN (2026-10-06), for the record:
 # SUBMIT (calendar copied into OUT first; the clone is at the pinned commit)
 #   OUT=$HOME/s1_phase4_control && mkdir -p "$OUT/records" "$OUT/logs" && \
 #   cp $HOME/s1_phase4_control_sizing/calendar.json "$OUT/" && cd "$OUT/logs" && \
@@ -31,16 +48,18 @@
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
 #PBS -l select=1:ncpus=12:mem=48gb
-#PBS -l walltime=24:00:00
+#PBS -l walltime=48:00:00
 #PBS -j oe
 #PBS -N s1p4run
 set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 : "${STAGE:?STAGE not set (1 or 2)}"
-: "${PBS_ARRAY_INDEX:?not an array subjob}"
+IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
+: "${IDX:?neither an array subjob nor INDEX set}"
+WORKERS="${WORKERS:-${NCPUS:-12}}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="8a813c4"
+PRECOMMIT_SHA="2c84993"
 SCRIPT=scripts/study1_phase4_control_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -52,12 +71,14 @@ if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PY
 cd "$REPO"
 PY="$CAL_VENV/bin/python"
 mkdir -p "$OUTDIR/logs"
-LOG="$OUTDIR/logs/stage${STAGE}_$(printf %02d "$PBS_ARRAY_INDEX").log"
+LOG="$OUTDIR/logs/stage${STAGE}_$(printf %02d "$IDX").log"
 {
-  echo "=== §6.8.5 control, stage $STAGE, index $PBS_ARRAY_INDEX ==="
+  echo "=== §6.8.5 control, stage $STAGE, index $IDX ==="
   echo "  node    : $(hostname)"
   echo "  started : $(date -Is)"
   echo "  job     : ${PBS_JOBID:-none}"
+  echo "  workers : $WORKERS"
+  echo "  fields  : ${FIELDS:-none}"
   echo "  HEAD    : $(git rev-parse HEAD)"
   echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
 } | tee -a "$LOG"
@@ -70,6 +91,9 @@ fi
 if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
-"$PY" "$SCRIPT" task --stage "$STAGE" --index "$PBS_ARRAY_INDEX" \
-  --calendar "$OUTDIR/calendar.json" --out "$OUTDIR/records" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+FIELDS_ARG=()
+if [ -n "${FIELDS:-}" ]; then FIELDS_ARG=(--fields "$FIELDS"); fi
+"$PY" "$SCRIPT" task --stage "$STAGE" --index "$IDX" \
+  --calendar "$OUTDIR/calendar.json" --out "$OUTDIR/records" --workers "$WORKERS" \
+  ${FIELDS_ARG[@]+"${FIELDS_ARG[@]}"} 2>&1 | tee -a "$LOG"
 echo "finished: $(date -Is)" | tee -a "$LOG"

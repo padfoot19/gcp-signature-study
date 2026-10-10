@@ -17,6 +17,17 @@
 # MEMORY: 48 GB (one production fit peaked at 10.4 GB; scan workers 0.4-1.1 GB).
 # WALLTIME: emitfit 48 h against ~6 h, scan 72 h against ~10 h.
 #
+# RE-RUN of 2026-10-10 (amendment 2026-10-10, both entries): the recall replicate plants at the
+# events' own windows, so it is re-emitted and re-scanned on the re-registered calendar. The fidelity
+# replicates (rep00-rep02) carry no calendar and are reused: the new scan directory links them.
+#   OUT=$HOME/s1_phase4_control_v2 && S=/hpctmp/$USER/s1_phase4_scan_v2 && mkdir -p "$S" && \
+#   for r in rep00 rep01 rep02; do ln -s /hpctmp/$USER/s1_phase4_scan/$r "$S/$r"; done && \
+#   ln -s "$S" "$OUT/scan" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4run2,OUTDIR=$OUT,ARCHIVES=/hpctmp/$USER/p4scan_v2,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4run2/scripts/hpc/calibration/study1_phase4_recall_run.pbs
+#   qsub -v STEP=emitfit,$V "$J"; then, once fitted, qsub -J 15-19 -v STEP=scan,$V "$J"
+#
+# THE FIRST RUN, for the record:
 # SUBMIT (clone at the pinned commit)
 #   OUT=$HOME/s1_phase4_control && cd "$OUT/logs" && \
 #   V=REPO=$HOME/gcpsig-p4recall,OUTDIR=$OUT,ARCHIVES=/hpctmp/$USER/p4scan,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
@@ -37,7 +48,7 @@ set -euo pipefail
 : "${ARCHIVES:?ARCHIVES not set}"
 : "${STEP:?STEP not set (emitfit or scan)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="dc5278c"
+PRECOMMIT_SHA="2c84993"
 SCRIPT=scripts/study1_phase4_scan_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
