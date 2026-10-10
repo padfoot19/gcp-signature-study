@@ -270,7 +270,7 @@ K7).
 **Progress, lens 4 (seams), 2026-10-10:** 6 findings, all reproduced before any fix: 2 E2 (S2, S3), 2 E3 (S4, S5) and 2 E4 (S1, S6). There is no E1. The surface had grown to 4,018 lines by this lens. The agent's run was cut off by a session limit and resumed with its context.
 - **S1 corrects a record.**
   - The committed K5 harness composed 12 cells over 3.6 weeks. The adopted null decodes that as one epoch of four weeks, so both arms read `not_associated` in every replicate.
-  - Rebuilt on 48 cells and 52 weeks, it was re-run (`docs/study2_translation_a_diagnostics.md` 2026-10-10). The uncrossed arm reads 0/60 at K5's model and 0/60 at a harsher one, against the retired null's 0.55. The crossed arm reads 0/60 at both.
+  - Rebuilt on 48 cells and 52 weeks, it was re-run (`docs/study2_translation_a_diagnostics.md` 2026-10-10). The uncrossed arm reads 0/60 at α = 0.01 at K5's model and at a harsher one, against the retired null's 0.55. The crossed arm reads 0/60 and 1/60. These are the figures after the reuse lens (R1) corrected the harness's weekend.
   - The 0.55 inflation that argued for the epoch crossing belonged to the retired permutation null. The crossing stays: it is the sweep's stratification, which the binding text gives the complement.
   - The registry note and both 2026-10-09 cascades are corrected in place.
 - **S2.** The B floor accepts an empty `exploratory_reason` as a reason. The α guard and the writer refused it, and the cross-axis reading did not name the axis. Every guard now reads a reason as the floor does, and the reading names an axis from its own B and α too.
@@ -292,6 +292,21 @@ K7).
   - the sweep round: one calendar-block crossing has two encodings, dense in `split.py` and `+48·block` in the sweep scripts; `FamilyUniverse` validates neither order nor uniqueness, and `universe.py:37` calls an epoch-crossed label a "48-stratum label"; `ArchiveSubpathSignatureProvider` builds every `Window` before stacking; `study2_sweep_serial_dependence.py` re-types `WEEK = 672`;
   - the families round: `novelty_validation` re-types `NOVELTY_SERIES_ID`;
   - commitments: no rule defines an RNG-scorable bin (`s2-l2-07`, absent), and nothing builds the one scan's `BlindUniverse` over every RNG-scorable bin.
+
+**Progress, lens 5 (reuse), 2026-10-10:** 4 findings from 30 candidates examined: 1 E5 (R1) and 3 E3 (R2–R4). There is no E1. Each was reproduced before any fix.
+- **R1 caught a defect in lens 4's own fix.**
+  - The rebuilt K5 harness re-typed L2's cell rule, counting days from bin 0, which is a Thursday. Its "weekend" was Tuesday and Wednesday, so 57 % of bins were labelled differently from L2.
+  - The harness now calls `strata_of_bins`, and K5 was re-run. α = 0.01 still reads 0/60 uncrossed in both rows. At α = 0.05 the harsh row's uncrossed arm reads 6/60, not significant at 60 replicates (tail 0.079).
+  - The diagnostics entry is corrected, with the first run disclosed. Two no-L2 fallbacks had the same weekday origin and are fixed too.
+- **R2–R4: committed measurement scripts re-typed the production code they claim to measure.**
+  - `salience_scales.py` copied `_slow_baseline`. It now imports it and reproduces its recorded output exactly.
+  - `exact_power.py` copied the per-draw statistic. The statistic is now one method, `_EventScaleSeries.statistic`, which the verdict's draws and the script both call.
+  - `shift_null.py` rebuilt the analysis set without its guards, and checked itself against the verdict only outside the mode the recorded `ev28` column used. The set is now one helper, `_analysis_set`, and the check runs in every mode.
+  - The two production refactors are proven bit-identical: 16 arrays across four fixtures, with dropped draws and exclusions among them.
+- **Cut list:**
+  - adopted: the holdout pin now reads Study 2's own binding text, and a moved constant fails it;
+  - declined: re-keying the scripts' `ev28` record labels, which would orphan the recorded runs' records;
+  - handed to the sweep round: `study2_sweep_chance_claims.py` (the other session's) re-types `CALENDAR_BLOCK_BINS`.
 
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
