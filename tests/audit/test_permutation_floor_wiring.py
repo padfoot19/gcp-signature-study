@@ -133,10 +133,11 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "contrast's p-values are formed."
     ),
     "study2/gdelt/anomaly/enrichment.py": (
-        "The unsupervised complement's within-stratum permutation of salience "
+        "The unsupervised complement's whole-week shifts of salience within each roster epoch "
         "(`sec:pipeline-unsupervised`, ledger item 8; floor enforced 2026-10-08, amendment tenth "
-        "entry). `compute_enrichment_verdict` runs its own loop for the Spearman primary and the "
-        "distance-correlation sibling, and asserts the floor before either."
+        "entry; null and statistic amended 2026-10-09). `compute_enrichment_verdict` runs its own "
+        "loop for the event-scale primary and the distance-correlation sibling on the same draws, "
+        "and asserts the floor before either."
     ),
 }
 

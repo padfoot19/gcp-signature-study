@@ -1265,6 +1265,12 @@ commitments:
       event scale: GCP-scale power on attn_volume 14/40 and 19/40 for an effect on salience's fast
       part, against 2/40; calibration at most 2/64 in every no-effect cell (diagnostics 2026-10-09,
       second entry). week_shift_null stays as the whole-scale comparator.
+      CORRECTED 2026-10-10 (seams lens S1): the "Measured: 0.55 ... 0.033" figures above are the
+      RETIRED permutation null's. Under the adopted null the committed K5 harness could not run
+      (it composed 12 cells over 3.6 weeks, decoded as one unshiftable epoch). Rebuilt on 48
+      cells and 52 weeks, it re-measures the contrast in docs/study2_translation_a_diagnostics.md
+      2026-10-10. The crossing stays: it is the sweep's stratification, which the binding text
+      gives the complement, and it makes the shifts independent per epoch.
 
   - id: s2-r9c-complement-b-floor-enforced
     study: 2
@@ -1290,6 +1296,11 @@ commitments:
       p below 1/(B+1), and a verdict whose exploratory_reason was removed after the guard; B = 0
       passed with a reason; and alpha was unchecked. The writer now re-checks the floor, alpha and
       the p-value's range, and B >= 1 and alpha in (0, 1) are enforced at computation.
+      2026-10-10 (seams lens S2): an empty exploratory_reason, which the B floor accepts as an
+      explicit reason, was refused by the alpha guard and the writer and went unnamed in the
+      cross-axis reading; every guard now reads a reason as the floor does (present at all), and
+      the reading names an axis from its own B and alpha too. The writer's p floor is the
+      two-sided p's, 2 / (B + 1), and a verdict with no numeric alpha is a typed refusal.
 
   - id: s2-r9d-complement-dcor-sibling
     study: 2
@@ -1341,6 +1352,11 @@ commitments:
       DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, tenth entry), on the commitments lens of the study2/gdelt/anomaly/ round (finding K6): the binding text stated no alpha, and a test tied the code's 0.01 to Study 1's
       AGGREGATE_P_THRESHOLD, so a Study-1 amendment could have moved this frozen Study-2 cut. The
       text now states alpha = 0.01, and the test reads it from sec:pipeline-unsupervised itself.
+      2026-10-10 (seams lens S3): the written verdict records the null's decoded structure
+      (epochs, each epoch's week rows, the shift group's size) and the draws the p used, so a
+      reader can tell whether the nominal-level power in sec:future applies; each axis writes
+      under its own control_id ("study2_translation_a_enrichment (<series>)"), since the
+      envelope's reader refuses a duplicate id.
 
   - id: s2-r9f-complement-salience-blinding
     study: 2
@@ -1574,7 +1590,13 @@ commitments:
       degrades the permutation toward the identity SILENTLY rather than failing. Unwired
       because (a) no production driver exists and (b) with no epoch boundaries the
       augmentation is the identity, so the arm behaves exactly as before. Retire to
-      `implemented` when the §15 arm composes it with a non-empty artifact.
+      `implemented` when the §15 arm composes it with a non-empty artifact. A second consumer
+      since 2026-10-09: the unsupervised complement (s2-r9b) DECODES the composition, reading a
+      bin's epoch as label // 48 for its whole-week shifts, so the composite must stay
+      decodable, not merely injective; the complement refuses labels whose decoded epochs are not
+      intervals of time (seams lens S4, 2026-10-10). When the artifact is populated, the
+      complement's wiring must also check the decoded epochs against epoch_index_of_bins: a
+      caller that forgets the crossing yields one decoded epoch and no error.
 
   - id: s2-07c-roster-epoch-boundaries
     study: 2

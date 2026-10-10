@@ -267,6 +267,32 @@ K7).
   - a slow RNG drift against real `attn_volume` read 0.317 at α = 0.05;
   - the owner adopted a calendar-block conjunct for the claim (amendment 2026-10-09, second entry), at a measured cost of 0–10 points.
 
+**Progress, lens 4 (seams), 2026-10-10:** 6 findings, all reproduced before any fix: 2 E2 (S2, S3), 2 E3 (S4, S5) and 2 E4 (S1, S6). There is no E1. The surface had grown to 4,018 lines by this lens. The agent's run was cut off by a session limit and resumed with its context.
+- **S1 corrects a record.**
+  - The committed K5 harness composed 12 cells over 3.6 weeks. The adopted null decodes that as one epoch of four weeks, so both arms read `not_associated` in every replicate.
+  - Rebuilt on 48 cells and 52 weeks, it was re-run (`docs/study2_translation_a_diagnostics.md` 2026-10-10). The uncrossed arm reads 0/60 at K5's model and 0/60 at a harsher one, against the retired null's 0.55. The crossed arm reads 0/60 at both.
+  - The 0.55 inflation that argued for the epoch crossing belonged to the retired permutation null. The crossing stays: it is the sweep's stratification, which the binding text gives the complement.
+  - The registry note and both 2026-10-09 cascades are corrected in place.
+- **S2.** The B floor accepts an empty `exploratory_reason` as a reason. The α guard and the writer refused it, and the cross-axis reading did not name the axis. Every guard now reads a reason as the floor does, and the reading names an axis from its own B and α too.
+- **S3.** The verdict records the decoded epochs, their week rows, the shift group's size, and the draws the p used. Each axis writes under its own `control_id`, since the envelope's reader refuses a duplicate.
+- **S4 and S5.** The enrichment refuses two kinds of universe:
+  - bins that are not strictly ascending;
+  - labels whose decoded epochs are not intervals of time. A dense cell × block relabelling silently paired 12 % of the bins.
+
+  The check against the frozen roster artifact is owed at wiring (registry `s2-07b`).
+- **S6.** The floor-wiring gate's roster described the retired null.
+- **Cut-list items adopted in the same commit:**
+  - the writer's p floor is the two-sided p's, 2/(B+1);
+  - a verdict with no numeric α is a typed refusal;
+  - the record carries the draws the p used;
+  - four stale docstrings are corrected;
+  - the writer's refusals are asserted by exact type, since `ProtocolViolationError` subclasses `ValueError` (the vacuity item).
+- **Power checks:** 15 reverts of the fixes, all caught. Two were caught only after their tests were strengthened: the writer's α check, which the empty-reason test had computed but not written, and the finite-draw count, which every fixture's draws had matched.
+- **Handed outside this surface:**
+  - the sweep round: one calendar-block crossing has two encodings, dense in `split.py` and `+48·block` in the sweep scripts; `FamilyUniverse` validates neither order nor uniqueness, and `universe.py:37` calls an epoch-crossed label a "48-stratum label"; `ArchiveSubpathSignatureProvider` builds every `Window` before stacking; `study2_sweep_serial_dependence.py` re-types `WEEK = 672`;
+  - the families round: `novelty_validation` re-types `NOVELTY_SERIES_ID`;
+  - commitments: no rule defines an RNG-scorable bin (`s2-l2-07`, absent), and nothing builds the one scan's `BlindUniverse` over every RNG-scorable bin.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
