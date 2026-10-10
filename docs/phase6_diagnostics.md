@@ -3587,3 +3587,94 @@ Near the edge (`p01b_threshold.py`, md5 `ca6cb7b6…`):
 - The in-region rate at ρ* under the *lock* run's construction, which is the point of the check; the 94.4% is the 2026-09-18 construction's.
 - Per-replicate shares at ρ*: the persistence verdict records counts, so the median bootstrap is at ρ_w, where the spread is smaller than at ρ*. The rate floor, not the median, carries the check, and its binomial risk above uses the ρ* rate itself.
 - Anything about the persistence conjunct or the directional cut: the check reads the level-share region only, the part of §7.6 that was calibrated.
+
+## 2026-10-10 — the confirmatory tree under the complete null: a positive outcome in 1.6% of replicates, 4.5% if "Phase 5 rejects" admits its marginal zone
+
+**Why this was opened.** On 2026-10-09 the owner asked whether the reanalysis commits the ISIS-2 "star signs" error. The confirmatory core passed on structure:
+- Test A is required for any rejection, and a clean one needs p < 0.005 and the §9.2 effect floor.
+- §7.2 maps every combination of results to a verdict written in advance.
+- The §12.1 ledger gates nothing.
+
+The number a sceptic computes first had never been measured, though. With thirteen named outcomes and three routes to a positive one (Test A, Phase 4, Phase 5), how often does the tree report *something* when nothing is there? The owner asked for it. The reading was fixed in `scripts/study1_protocol_null_rate.py`'s docstring (`11df6a8`) before any replicate.
+
+### Provenance
+
+- **Code.** Script `scripts/study1_protocol_null_rate.py` at `11df6a8`; PBS `scripts/hpc/calibration/study1_protocol_null_rate.pbs` at `5ef2ba0`; clone `~/gcpsig-chance` at `5ef2ba0`.
+- **Jobs.** Atlas array **1018987[0–3]**, nodes `cnode-33-43-52`, `-25` and `-39` (×2), started 2026-10-09 21:20 +08, 2.0–3.7 h each, all exit 0. 115 core-hours: 216 s a replicate, Test C included where it ran.
+- **Replicates.** 1,920 at the §9 geometry: 450 event and 4,500 baseline windows, all binomial null (ρ = 0), N = 30, T = 900 s, τ_s = 3, depth 5, B = 10,000. Seed arm 21 under `RNG_SEED` via `_replicate_seed_seq`.
+- **Values.** The provisional pre-lock values of job 990257 (2026-08-24): c = 0.5, §9.2 threshold 2.587×10⁻⁴, Test-C AUC floor 0.540, Phase-5 floor 2.239×10⁻³.
+- **Instrument checks, all passed.**
+  - In every subjob, the tiny-geometry check found two replicates equal to production `_run_replicate`, and Test B's per-level p equal to `run_test_b_on_features` on the same seed.
+  - Each subjob's first production-geometry replicate equalled `_run_replicate` bit for bit (4 of 4).
+- **Test C.** Production `run_test_c_on_features` ran 550 times: on replicates 0–479 unconditionally, and wherever Test A was marginal (86). Its label-permutation p is unbuilt (registry `s1-test-c-label-permutation`, absent). It is emulated by the 480 unconditional AUCs, leave-one-out, which under the complete null is the AUC's permutation distribution at a resolution of 1/480.
+- **Phase 4 is not run here.** It is read from M2's and M4's `null_substrate` records, 9,900 stationary-null replicates each, paired by replicate index and combined under independence:
+  - `results/phase4_combined_design_2026-10-07/null_substrate.json` (md5 `cecf3d11…`; registered `full.H.D` p and Outcome 5's Q);
+  - `results/phase4_maxt_2026-10-09/m2/null_substrate.json` (md5 `38d94919…`; `minp53`, the design the 2026-10-10 §6.6 amendment adopts).
+- **Local copies.** `results/study1_protocol_null_rate_2026-10-09/`, with `summary.json`.
+
+### What it measured
+
+**The tests, each under the complete null (1,920 replicates):**
+
+| quantity | count | rate |
+|---|---|---|
+| Test A p < 0.05 | 95 | 0.049 |
+| Test A p < 0.005 | 11 | 0.0057 |
+| Test A clean rejection (and MMD² > 2.587×10⁻⁴) | 9 | 0.0047 |
+| Test A marginal | 86 | 0.045 |
+| Test B max-statistic p < 0.005 | 15 | 0.0078 |
+| Phase-5 joint clean rejection / marginal | 10 / 81 | 0.0052 / 0.042 |
+
+- **Test C's null AUC** has median 0.501, 95th percentile 0.532 and 99.5th 0.543. 4 of 480 exceed the 0.540 floor, so the floor sits just inside the 0.005 tail and binds little beyond the p.
+- **Test B's null maximum** is spread across levels 1–5 in shares 0.21, 0.17, 0.17, 0.19 and 0.26. No level dominates it.
+
+**The routes.** The 11 Phase-3 rejections (7 strong, 4 suggestive) are 9 clean Test As, plus 2 marginal Test As corroborated, one by a clean B and one by a clean C. The Bonferroni fallback for B gives the same 11, split 4 / 7.
+
+| route | strict: Phase 5 relational = clean rejection | lenient: clean or marginal |
+|---|---|---|
+| Phase-3 rejection | 11 / 1,920 (0.0057) | 11 |
+| Outcome 8 (Test A clean null ∧ Phase 5 relational) | 6 (0.0031) | 62 (0.032) |
+| Phase-4 enrichment, adopted min-p · H · W | 72 / 9,900 (0.0073) | |
+| Phase-4 enrichment, registered full · H · D | 89 / 9,900 (0.0090) | |
+| enrichment or Outcome 5's Q > 18.42, adopted | 168 / 9,900 (0.017) | |
+
+**Combined under independence:**
+
+| | strict | lenient |
+|---|---|---|
+| **event-linked positive** (rejection, Outcome 8 or 13), adopted Phase 4 | **0.016** | 0.045 |
+| event-linked positive, registered Phase 4 | 0.018 | 0.047 |
+| any positive, Outcome 5 included, adopted | 0.026 | 0.054 |
+
+**Production routing, paired with Phase-4 replicate r.** `assemble_base_outcome` on the non-rejections, strict reading:
+
+| outcome | replicates |
+|---|---|
+| 2 | 1,450 |
+| 11 | 422 |
+| 5 | 18 |
+| 13 | 13 |
+| 8 | 6 |
+| Phase-3 rejection | 11 |
+
+The event-linked total is 30 / 1,920 = 0.0156 (Wilson 95% 0.011–0.022), matching the combination.
+
+### The reading
+
+- **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
+- **The lenient reading nearly triples it.** A marginal Phase 5 (p < 0.05) beside a clean-null Test A routes to Outcome 8, "genuinely novel structure", in 62 replicates, not 6. Which reading is the protocol's? §7.4 says only "Phase 5 rejects". §7.2 zones Phase 5, but nothing maps its zone to the RELATIONAL / NULL input `assemble_base_outcome` takes (registry `s1-phase5-joint-rbf-es-floor`, consumer absent). That makes it a protocol question for the owner. It is reported, not decided here.
+- **Test A's size.** It measured 0.049 at 0.05 and 0.0057 at 0.005, in line with the §6.8.3 Type-I record.
+
+### What this does not establish
+
+- **Phase 4's independence from the rest.** Positive association between the routes would lower the combination. Phase 4's null is the score-level stationary arm, not this run's windows.
+- **Unbuilt pieces.**
+  - Test C's p is emulated (above).
+  - The MMD² event bootstrap is unbuilt, so p ≥ 0.20 reads as clean null. That can only add Outcome 8.
+  - Test D, the §6.8.6 gate, the §7.6 locus and the §6.9 battery were not run. They only choose between positive outcomes: D fragile gives 3, the gate 7, the locus 1, 4, 6, 12 or §7.5.
+- **Nuisance structure.** Only the complete null was run: no era, roster or weekday structure. That exposure is §6.8.5's, measured there. This entry measures chance alone.
+- **The lock run's values.** Every threshold is provisional pre-lock; the lock run re-derives them.
+
+### For the lock-in reminders
+
+Test B's max-statistic domination trigger (§10; registry `s1-test-b-fwer-fallback`) does not fire under the complete null at this geometry. The §9 lock run still measures it on the tuning set.
