@@ -29,7 +29,7 @@ What changed on 2026-09-25
 The runner computed the top-``k`` enrichment verdict against a block bootstrap, and required the
 §9.3 block-length calibration verdict as a precondition. Both are retired by the fifth entry: the
 test is the event-aggregated statistic, and its null — every whole-day calendar shift, enumerated
-exactly — needs no block length. The zones ``not_enriched_low_precision`` (no effect-size bar
+exactly; every whole-week shift since amendment 2026-10-10 — needs no block length. The zones ``not_enriched_low_precision`` (no effect-size bar
 survives) and ``descriptive_only`` (no block length to reach 23 h) no longer exist. A calibration
 failure of Phase 4's null is the §6.8 item 5 control's Type-I arm, which the lock-in aggregator
 reads directly.
@@ -213,7 +213,8 @@ def run_phase4_anomaly_scan(
         pseudo-archive).
     start_date, end_date
         The scan's span, half-open. The §6.6 test needs a UTC-midnight start and two or more whole
-        days, since its null shifts the calendar by whole days. A real run reads the main set
+        days, since its null shifts the calendar by whole weeks around the span padded to whole
+        weeks. A real run reads the main set
         (§4.3; amendment 2026-10-02): ``MAIN_SET``'s first day to the day after its last.
     events
         One :class:`EventWindow` per registered window of every main-set event the registry's

@@ -4078,3 +4078,40 @@ Power at 0.01, 400 replicates; push cells at or below 0.013 in every configurati
 - **The adopted design on the corrected calendar, or under the full §6.8.5 control.** That is the
   §6.8.5 re-run, after the amendment.
 - **Anything about the real archive.**
+
+## 2026-10-09 (second entry) — the adopted §6.6 built in production: it reproduces the M4 measurement's p exactly on 900 replicates
+
+**Why this was opened.** The amendment that adopts min-p · H · W with §5.3's centre builds the test
+into `gcpsig.anomaly.enrichment.aggregate_enrichment`. A production build that differs from the
+construction the test was measured on would leave the measurements describing a different test. This
+checks the two against each other.
+
+### Provenance
+
+- **Script.** `scripts/study1_phase4_build_conformance.py`, on the build branch, run locally, 3
+  workers. It regenerates M2's score-level replicates from their streams, runs the production
+  aggregate on each, and compares its `full` and `central` p and its min-p with M4's recorded
+  `full`, `central53` and `minp53` (`results/phase4_maxt_2026-10-09/m2/`).
+- **Scope.** The 18 arms without bursts, replicates 0–49 each, on the registered calendar (digest
+  `e34d7c83…`). `all_1` and `fri_sat_bursts_1` need about 11 GB a worker, more than the laptop has.
+- **Log.** `results/phase4_build_conformance_2026-10-09/conformance.log`.
+
+### What it measured
+
+**900 of 900 replicates identical** in all three p-values, on every arm. Every replicate ran 782
+shifts, and no shift lacked a statistic.
+
+### What it means
+
+- The production aggregate is the measured test: the same fields, the same event sets (the §5.3
+  window, the week circle padded with two unscored days), and the same arithmetic, to the bit.
+- The measurements of 2026-10-08 and 2026-10-09 therefore describe the test production computes, for
+  every arm checked.
+
+### What this does not establish
+
+- **The burst arms.** They were not checked here. They differ from the other arms only in how the
+  field is generated, which the M2 controls already matched bit for bit.
+- **M3's power replicates.** They read the same engine on kNN archives. M4 matched M3's records there,
+  and this build matches M4's engine on M2.
+- **The rest of the §6.8.5 control under the new statistic.** That is the re-run.

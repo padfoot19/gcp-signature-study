@@ -1,13 +1,16 @@
 r"""Phase 4 enrichment step: the §6.6 event-aggregated test.
 
-§6.6's enrichment test (amendment 2026-09-25, fifth and seventh entries) is the event-aggregated
-statistic: :func:`build_aggregate_score_field` turns the scan's scores into de-seasonalised normal
-scores without reading any event, :func:`aggregate_event_arms` forms the headline event set and its
-two sensitivity arms, and :func:`aggregate_enrichment` computes ``T`` and its exact whole-day-shift
-p-value. Verified against a brute-force transcription of §6.6
-(``tests/anomaly/test_enrichment_aggregate.py``) and, at production scale on the real calendar,
-against the construction the synthetic measurements ran (``docs/phase4_diagnostics.md`` 2026-09-25,
-second entry). It is composed into
+§6.6's enrichment test is the event-aggregated statistic (amendment 2026-09-25, fifth and seventh
+entries), read under two window rules combined into one decision over the exact group of whole-week
+calendar shifts (amendment 2026-10-10, the Phase-4 combined design). :func:`build_aggregate_score_field`
+turns the scan's scores into de-seasonalised normal scores without reading any event,
+:func:`aggregate_event_arms` forms the headline event set and its two sensitivity arms, and
+:func:`aggregate_enrichment` computes each rule's ``T`` (``full``: every scored window overlapping a
+registered window; ``central``: the central window of the registered window holding the event's
+median registered second, §5.3), each rule's p and their single-step min-p. Verified against a
+brute-force transcription of §6.6 (``tests/anomaly/test_enrichment_aggregate.py``) and, on the
+measured replicates, against the construction the measurements ran (``docs/phase4_diagnostics.md``
+2026-10-09). It is composed into
 :func:`gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan`, which has no production
 caller yet (registry ``s1-phase4-run-driver``).
 
@@ -37,10 +40,12 @@ overlap. This matches the half-open-interval convention used throughout the proj
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry); Appendix A rows
-  "Phase-4 statistic" and "Enrichment p-threshold".
-- ``docs/phase4_diagnostics.md`` 2026-09-20 (the aggregate route's power) and 2026-09-25, second
-  entry (conformance at production scale).
+- ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry, and 2026-10-10); §5.3 (as
+  amended 2026-10-08, seventh entry); Appendix A rows "Phase-4 statistic", "Phase-4 null" and
+  "Enrichment p-threshold".
+- ``docs/phase4_diagnostics.md`` 2026-09-20 (the aggregate route's power), 2026-10-07 (second
+  entry: weekday structure inflates the whole-day-shift null), 2026-10-08 (both entries: the
+  combined design and the weekday remedies measured) and 2026-10-09 (min-p against max-T).
 """
 
 from __future__ import annotations
@@ -64,6 +69,7 @@ __all__ = [
     "NEW_YEAR_EXCLUSION_DATES",
     "PEACE_DAY_EXCLUSION_DATES",
     "SEASONAL_HARMONICS",
+    "SHIFT_DAYS",
     "STRUCTURE_MAX_LAG_DAYS",
     "STRUCTURE_Q_BAND",
     "TROPICAL_YEAR_DAYS",
@@ -71,6 +77,7 @@ __all__ = [
     "WINDOW_LAG_CORRELATIONS",
     "AggregateEnrichment",
     "AggregateEventArms",
+    "AggregateRule",
     "AggregateScoreField",
     "EventWindow",
     "aggregate_enrichment",
@@ -78,10 +85,12 @@ __all__ = [
     "aggregate_span_days",
     "box_pierce",
     "build_aggregate_score_field",
+    "central_grid_position",
     "cross_day_structure",
     "daily_means",
     "from_event_registry",
     "has_scored_event",
+    "median_second_window",
     "seasonal_amplitude",
 ]
 
@@ -289,7 +298,7 @@ def _lag_correlations(window_seconds: int, stride_seconds: int) -> tuple[float, 
     return tuple(out)
 
 
-#: Scan windows per UTC day at the locked stride — the unit of a whole-day calendar shift.
+#: Scan windows per UTC day at the locked stride; :data:`SHIFT_DAYS` of them make one calendar shift.
 WINDOWS_PER_DAY: Final[int] = _SECONDS_PER_DAY // STRIDE_SECONDS
 
 #: Correlations of two windows' normal scores one and two strides apart: (2/3, 1/3) at 900/300 s.
@@ -306,6 +315,12 @@ SEASONAL_HARMONICS: Final[tuple[int, ...]] = (1, 2)
 #: The §6.6 decision threshold: p < 0.01, with no effect-size conjunct. Appendix A row
 #: "Enrichment p-threshold".
 AGGREGATE_P_THRESHOLD: Final[float] = 0.01
+
+#: The §6.6 null shifts the event calendar by whole weeks, which keeps each event's day of week as
+#: well as its time of day: whole-day shifts do not, and weekday structure the archive may carry
+#: inflates them (``docs/phase4_diagnostics.md`` 2026-10-07, second entry, and 2026-10-08, second
+#: entry). Appendix A row "Phase-4 null" (amendment 2026-10-10).
+SHIFT_DAYS: Final[int] = 7
 
 #: The headline exclusion: every event whose run touches one of these UTC calendar dates
 #: (month, day) — within three days of 1 January. §6.6, Appendix A "Phase-4 headline event
@@ -325,7 +340,7 @@ NEW_YEAR_EXCLUSION_DATES: Final[tuple[tuple[int, int], ...]] = (
 PEACE_DAY_EXCLUSION_DATES: Final[tuple[tuple[int, int], ...]] = ((9, 20), (9, 21), (9, 22))
 
 if _SECONDS_PER_DAY % STRIDE_SECONDS:
-    raise RuntimeError("the scan stride must divide a day for whole-day calendar shifts")
+    raise RuntimeError("the scan stride must divide a day for whole-week calendar shifts")
 
 
 @dataclass(frozen=True, eq=False)
@@ -342,7 +357,8 @@ class AggregateScoreField:
     start
         UTC midnight at which the grid starts.
     n_days
-        Days in the grid; ``n_days - 1`` whole-day shifts form the null.
+        Days in the grid. The null pads them at the end to whole weeks and shifts the calendar
+        by every whole number of weeks.
     normal_scores
         ``Phi^-1((n - r + 1/2) / n)`` for the window of rank ``r`` among the ``n`` scored windows
         (rank 1 most anomalous), ``NaN`` where absent. Before de-seasonalisation.
@@ -371,47 +387,72 @@ class AggregateScoreField:
 
 
 @dataclass(frozen=True, eq=False)
-class AggregateEnrichment:
-    """The §6.6 event-aggregated test's result for one event set.
+class AggregateRule:
+    """One window rule's statistic over the whole-week-shift group.
 
     Attributes
     ----------
     statistic
         ``T = sum_e z_e / sqrt(M)`` at the events' own times.
     p_value
-        ``(1 + #{shifts with T >= statistic}) / (1 + #shifts with a statistic)`` — Phipson & Smyth
-        over the exact whole-day-shift null.
-    significant
-        ``p_value < AGGREGATE_P_THRESHOLD`` (strict).
+        ``(1 + #{shifts with T >= statistic}) / (1 + #shifts)`` over the shifts in the combined
+        null (Phipson & Smyth). Reported; the decision reads :attr:`AggregateEnrichment.p_value`.
     n_events
-        ``M``: events with at least one scored window at their own times.
+        ``M``: events with at least one scored window under this rule at their own times.
     n_events_empty
-        Events with no scored window at their own times, dropped from ``T``.
+        Events with none, dropped from ``T``.
     event_ids, event_z, event_sd
         The ``M`` events in ``event_id`` order, their ``z_e``, and the null standard deviation each
         sum was divided by.
     null_statistics
-        ``T`` at every shift that left at least one event a scored window, in shift order
-        ``1 .. n_days - 1``.
-    n_shifts
-        ``n_days - 1``.
-    n_shifts_without_events
-        Shifts at which no event had a scored window; they have no statistic and leave the null.
-    n_windows_scored, n_grid_windows
-        From the score field.
+        ``T`` at every shift in the combined null, in shift order.
     """
 
     statistic: float
     p_value: float
-    significant: bool
     n_events: int
     n_events_empty: int
     event_ids: tuple[int, ...]
     event_z: npt.NDArray[np.float64]
     event_sd: npt.NDArray[np.float64]
     null_statistics: npt.NDArray[np.float64]
+
+
+@dataclass(frozen=True, eq=False)
+class AggregateEnrichment:
+    """The §6.6 event-aggregated test's result for one event set.
+
+    Attributes
+    ----------
+    p_value
+        The single-step min-p over the whole-week-shift group: with ``m(k)`` the smaller of the two
+        rules' p at shift ``k``, ``(1 + #{shifts with m(k) <= m(0)}) / (1 + #shifts)``, ties
+        counted against the calendar. The §6.6 decision reads it.
+    significant
+        ``p_value < AGGREGATE_P_THRESHOLD`` (strict).
+    full
+        The ``full`` rule: every scored window overlapping one of the event's registered windows.
+    central
+        The ``central`` rule: the central window of the registered window holding the event's
+        median registered second (§5.3).
+    n_weeks
+        Whole weeks in the circle the calendar is shifted around: the span, padded at its end with
+        unscored days to a whole number of weeks.
+    n_shifts
+        ``n_weeks - 1``.
+    n_shifts_without_statistic
+        Shifts at which either rule had no event with a scored window; they leave the null.
+    n_windows_scored, n_grid_windows
+        From the score field.
+    """
+
+    p_value: float
+    significant: bool
+    full: AggregateRule
+    central: AggregateRule
+    n_weeks: int
     n_shifts: int
-    n_shifts_without_events: int
+    n_shifts_without_statistic: int
     n_windows_scored: int
     n_grid_windows: int
 
@@ -651,90 +692,123 @@ def _event_grid_indices(
     return np.unique(np.concatenate(parts))
 
 
-def has_scored_event(field: AggregateScoreField, events: Sequence[EventWindow]) -> bool:
-    """Report whether any event has a scored window at its own times.
+def median_second_window(windows: Sequence[EventWindow]) -> EventWindow:
+    """Return the registered window holding the event's median registered second (§5.3).
 
-    Exactly the condition :func:`aggregate_enrichment` needs to define ``T`` at the observed
-    position, so a caller can tell an arm it may skip from one it may not without catching the
-    aggregate's ``ValueError`` (review, controls/runners chunk 6, I4).
+    The windows in ``(start, end)`` order, each ``end - start`` seconds long (half-open, so the
+    registry's inclusive length), and the ``ceil(S/2)``-th of their ``S`` seconds: the window
+    :func:`gcpsig.paths.window.centred_window_start` centres an event's T-window on (amendment
+    2026-10-08, seventh entry). For one window, that window.
+
+    Raises
+    ------
+    ValueError
+        If ``windows`` is empty.
     """
-    return any(
-        bool(field.present[_event_grid_indices(windows, field)].any())
-        for windows in _group_event_windows(events).values()
+    if not windows:
+        raise ValueError("an event needs at least one registered window")
+    ordered = sorted(windows, key=lambda w: (w.start, w.end))
+    lengths = [int((w.end - w.start).total_seconds()) for w in ordered]
+    median = (sum(lengths) + 1) // 2
+    seen = 0
+    for w, n in zip(ordered, lengths, strict=True):
+        seen += n
+        if seen >= median:
+            return w
+    raise AssertionError("unreachable: the median second lies inside the registered seconds")
+
+
+def central_grid_position(window: EventWindow, start: pd.Timestamp, n_grid_windows: int) -> int:
+    """Return the grid window centred nearest a registered window's midpoint, clipped to the grid.
+
+    The midpoint is ``(s + t) // 2`` in whole seconds from the grid's ``start``; the grid window
+    ``w`` covers ``[w * stride, w * stride + window)`` and is centred at ``w * stride + window / 2``.
+    A midpoint equidistant from two centres goes to the even position (Python's ``round``), as the
+    §6.8.5 control and every measurement of the ``central`` rule placed it
+    (``docs/phase4_diagnostics.md`` 2026-09-20, 2026-10-07 third entry, 2026-10-08, 2026-10-09).
+    """
+    s = int((window.start - start).total_seconds())
+    t = int((window.end - start).total_seconds())
+    mid = (s + t) // 2
+    return int(min(n_grid_windows - 1, max(0, round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS))))
+
+
+def _central_indices(
+    windows: list[EventWindow], field: AggregateScoreField
+) -> npt.NDArray[np.int64]:
+    """Return the ``central`` rule's one grid position for an event (§5.3's window, §6.6)."""
+    window = median_second_window(windows)
+    return np.array(
+        [central_grid_position(window, field.start, field.n_grid_windows)], dtype=np.int64
     )
 
 
-def _shift_p_value(observed: float, null: npt.NDArray[np.float64]) -> float:
-    """Return ``(1 + #{null >= observed}) / (1 + null.size)`` — ties count against the observed.
+def has_scored_event(field: AggregateScoreField, events: Sequence[EventWindow]) -> bool:
+    """Report whether both rules have an event with a scored window at the events' own times.
+
+    Exactly the condition :func:`aggregate_enrichment` needs to define both statistics at the
+    observed position, so a caller can tell an arm it may skip from one it may not without catching
+    the aggregate's ``ValueError`` (review, controls/runners chunk 6, I4).
+    """
+    grouped = _group_event_windows(events).values()
+    full = any(bool(field.present[_event_grid_indices(ws, field)].any()) for ws in grouped)
+    central = any(bool(field.present[_central_indices(ws, field)].any()) for ws in grouped)
+    return full and central
+
+
+def _group_p_values(t: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Each position's p within the group: ``#{j : t_j >= t_k} / G``, ties counted against.
+
+    Entry 0, the registered calendar, is ``(1 + #{null >= observed}) / (1 + B)``.
 
     References
     ----------
     - Phipson, B. & Smyth, G. K. (2010). Permutation p-values should never be zero. *Statistical
       Applications in Genetics and Molecular Biology* 9(1), Article 39.
     """
-    return float((1 + np.count_nonzero(null >= observed)) / (1 + null.size))
+    ordered = np.sort(t)
+    at_least = t.size - np.searchsorted(ordered, t, side="left")
+    out: npt.NDArray[np.float64] = at_least / t.size
+    return out
 
 
-def aggregate_enrichment(
-    field: AggregateScoreField, events: Sequence[EventWindow]
-) -> AggregateEnrichment:
-    r"""Run the §6.6 event-aggregated test on one event set.
+def _minp_p_value(t_full: npt.NDArray[np.float64], t_central: npt.NDArray[np.float64]) -> float:
+    """Return the single-step min-p over the group, ties counted against; entry 0 is the calendar.
 
-    Implements §6.6 as amended 2026-09-25 (fifth entry). Each event's de-seasonalised scores are
-    summed over every scored window that overlaps its registered windows and divided by that sum's
-    null standard deviation, ``sqrt(n + 2 sum_L rho_L p_L)`` for its ``n`` scored windows and ``p_L``
-    scored pairs ``L`` strides apart (:data:`WINDOW_LAG_CORRELATIONS`). Across the ``M`` events with
-    a scored window, ``T = sum z_e / sqrt(M)``. The null recomputes ``T`` with the event calendar
-    shifted rigidly by every whole day across the grid, circularly — all ``n_days - 1`` shifts,
-    enumerated exactly — and the decision is ``p < 0.01``.
-
-    An event with no scored window at a given position — at its own times, or where a shift puts
-    it — is dropped at that position, and ``M`` counts the rest; a shift that leaves no event a
-    scored window has no statistic and leaves the null.
-
-    Parameters
-    ----------
-    field
-        From :func:`build_aggregate_score_field`.
-    events
-        The event set: one entry per registered window; entries sharing an ``event_id`` form one
-        event. Use :func:`aggregate_event_arms` for the headline and its sensitivity arms.
-
-    Returns
-    -------
-    AggregateEnrichment
-
-    Raises
-    ------
-    ValueError
-        If no event has a scored window at its own times, so ``T`` is undefined.
-
-    Notes
-    -----
-    The grid is treated as a circle, as the null's shifts are: windows at the two ends of the span
-    count as one and two strides apart when a shifted event wraps across them. That touches only
-    the shifted statistics of events that wrap, and it is how the synthetic measurements
-    standardised them (``docs/phase4_diagnostics.md`` 2026-09-20).
+    ``m(k) = min(p_full(k), p_central(k))``, and the p-value is ``#{k : m(k) <= m(0)} / G``. Exact
+    under the invariance the shift null rests on, and never above twice the smaller rule's p.
 
     References
     ----------
-    - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry), §6.8 item 5, §7.4
-      Outcome 13; ``docs/amendments.md`` 2026-09-25 (fifth entry).
-    - ``docs/phase4_diagnostics.md`` 2026-09-20 (the route and its power), 2026-09-23 (the
-      exclusion), 2026-09-25 (the era calibration).
-    - Lemercier, M., et al. (2025), arXiv:2511.08855 — label-free signature scores combined over
-      groups of windows; Magnani, E., Sesia, M. & Solari, A. (2023), arXiv:2308.05534 — combining
-      per-unit evidence from a label-free score. The route the owner commissioned the search for.
-    - Phipson & Smyth (2010), for the p-value (:func:`_shift_p_value`).
+    - Westfall, P. H. & Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley.
     """
-    grouped = _group_event_windows(events)
-    ids = sorted(grouped)
+    m = np.minimum(_group_p_values(t_full), _group_p_values(t_central))
+    return float(np.count_nonzero(m <= m[0]) / m.size)
+
+
+def _rule_statistics(
+    sets: list[npt.NDArray[np.int64]],
+    prefix_values: npt.NDArray[np.float64],
+    prefix_present: npt.NDArray[np.int64],
+    prefix_pairs: tuple[npt.NDArray[np.int64], ...],
+    offsets: npt.NDArray[np.int64],
+) -> tuple[
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.bool_],
+]:
+    """``T``, each event's ``z`` and sd, and which events have a scored window, at every offset.
+
+    Each event's grid positions are moved rigidly by each offset around the circle the prefix sums
+    describe; its sum over the scored positions is divided by ``sqrt(n + 2 sum_L rho_L p_L)``.
+    """
+    n_ev = len(sets)
     run_start, run_len, run_event = [], [], []
     pair_runs: list[tuple[list[npt.NDArray[np.int64]], list[npt.NDArray[np.int64]], list[int]]] = [
         ([], [], []) for _ in WINDOW_LAG_CORRELATIONS
     ]
-    for e, eid in enumerate(ids):
-        idx = _event_grid_indices(grouped[eid], field)
+    for e, idx in enumerate(sets):
         s, n = _runs(idx)
         run_start.append(s)
         run_len.append(n)
@@ -744,9 +818,6 @@ def aggregate_enrichment(
             ps.append(a)
             pn.append(b)
             pe += [e] * a.size
-
-    n_ev = len(ids)
-    offsets = np.arange(field.n_days, dtype=np.int64) * WINDOWS_PER_DAY
 
     def per_event(
         prefix: npt.NDArray[Any],
@@ -764,11 +835,11 @@ def aggregate_enrichment(
             out = sums @ indicator
         return out
 
-    total = per_event(field._prefix_values, run_start, run_len, run_event)
-    count = per_event(field._prefix_present, run_start, run_len, run_event)
+    total = per_event(prefix_values, run_start, run_len, run_event)
+    count = per_event(prefix_present, run_start, run_len, run_event)
     var = count.copy()
     for rho, prefix, (ps, pn, pe) in zip(
-        WINDOW_LAG_CORRELATIONS, field._prefix_pairs, pair_runs, strict=True
+        WINDOW_LAG_CORRELATIONS, prefix_pairs, pair_runs, strict=True
     ):
         var += 2.0 * rho * per_event(prefix, ps, pn, pe)
     has = count >= 1
@@ -777,26 +848,131 @@ def aggregate_enrichment(
     m = has.sum(axis=1)
     with np.errstate(invalid="ignore", divide="ignore"):
         t = np.where(m > 0, z.sum(axis=1) / np.sqrt(m), np.nan)
+    return t, z, sd, has
 
-    if m[0] == 0:
-        raise ValueError("no event has a scored window at its own times, so T is undefined")
-    null_all = t[1:]
-    null = null_all[~np.isnan(null_all)]
-    observed = float(t[0])
-    p = _shift_p_value(observed, null)
-    keep = has[0]
+
+def aggregate_enrichment(
+    field: AggregateScoreField, events: Sequence[EventWindow]
+) -> AggregateEnrichment:
+    r"""Run the §6.6 event-aggregated test on one event set.
+
+    Implements §6.6 as amended 2026-09-25 (fifth entry) and 2026-10-10. Two window rules, each
+    summing an event's de-seasonalised scores over its scored windows and dividing by that sum's
+    null standard deviation, ``sqrt(n + 2 sum_L rho_L p_L)`` for its ``n`` scored windows and
+    ``p_L`` scored pairs ``L`` strides apart (:data:`WINDOW_LAG_CORRELATIONS`):
+
+    - ``full``: every scored window that overlaps one of the event's registered windows;
+    - ``central``: the grid window centred on the registered window holding the event's median
+      registered second (:func:`median_second_window`, :func:`central_grid_position`; §5.3).
+
+    Across the ``M`` events with a scored window under a rule, ``T = sum z_e / sqrt(M)``. The null
+    recomputes both statistics with the event calendar shifted rigidly by every whole number of
+    weeks around the span padded at its end with unscored days to whole weeks — all
+    ``n_weeks - 1`` shifts, enumerated exactly — and the decision is ``p < 0.01`` on their
+    single-step min-p (:func:`_minp_p_value`).
+
+    An event with no scored window under a rule at a given position — at its own times, or where a
+    shift puts it — is dropped there for that rule; a shift at which either rule has no event with a
+    scored window leaves the null for both.
+
+    Parameters
+    ----------
+    field
+        From :func:`build_aggregate_score_field`.
+    events
+        The event set: one entry per registered window; entries sharing an ``event_id`` form one
+        event. Use :func:`aggregate_event_arms` for the headline and its sensitivity arms.
+
+    Returns
+    -------
+    AggregateEnrichment
+
+    Raises
+    ------
+    ValueError
+        If either rule has no event with a scored window at the events' own times, so its ``T`` is
+        undefined (:func:`has_scored_event` tells the caller first).
+
+    Notes
+    -----
+    The span is laid on a circle of ``n_weeks`` whole weeks; the padding days are unscored, so a
+    shifted event over them loses those windows, and windows either side of the padding share no
+    pair. With no padding the circle is the span itself, as the whole-day null's was
+    (``docs/phase4_diagnostics.md`` 2026-09-20).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry, and 2026-10-10), §5.3,
+      §6.8 item 5, §7.4 Outcome 13; ``docs/amendments.md`` 2026-09-25 (fifth entry), 2026-10-08
+      (seventh entry) and 2026-10-10.
+    - ``docs/phase4_diagnostics.md`` 2026-09-20 (the route and its power), 2026-09-23 (the
+      exclusion), 2026-10-08 (the combined design and its weekday remedy), 2026-10-09 (min-p).
+    - Lemercier, M., et al. (2025), arXiv:2511.08855 — label-free signature scores combined over
+      groups of windows; Magnani, E., Sesia, M. & Solari, A. (2023), arXiv:2308.05534 — combining
+      per-unit evidence from a label-free score. The route the owner commissioned the search for.
+    - Westfall & Young (1993), for the min-p (:func:`_minp_p_value`); Phipson & Smyth (2010), for
+      each p (:func:`_group_p_values`).
+    """
+    grouped = _group_event_windows(events)
+    ids = sorted(grouped)
+    full_sets = [_event_grid_indices(grouped[eid], field) for eid in ids]
+    central_sets = [_central_indices(grouped[eid], field) for eid in ids]
+
+    n_weeks = -(-field.n_days // SHIFT_DAYS)
+    n_circle = n_weeks * SHIFT_DAYS * WINDOWS_PER_DAY
+    offsets = np.arange(n_weeks, dtype=np.int64) * SHIFT_DAYS * WINDOWS_PER_DAY
+    values = np.zeros(n_circle)
+    present = np.zeros(n_circle, dtype=bool)
+    values[: field.n_grid_windows] = field.values
+    present[: field.n_grid_windows] = field.present
+    prefix_values = np.concatenate([[0.0], np.cumsum(values)])
+    prefix_present = np.concatenate([[0], np.cumsum(present, dtype=np.int64)])
+    prefix_pairs = tuple(
+        np.concatenate([[0], np.cumsum(present & np.roll(present, -lag), dtype=np.int64)])
+        for lag in range(1, len(WINDOW_LAG_CORRELATIONS) + 1)
+    )
+    prefixes = (prefix_values, prefix_present, prefix_pairs, offsets)
+    t_full, z_full, sd_full, has_full = _rule_statistics(full_sets, *prefixes)
+    t_cen, z_cen, sd_cen, has_cen = _rule_statistics(central_sets, *prefixes)
+
+    if not (has_full[0].any() and has_cen[0].any()):
+        raise ValueError(
+            "a rule has no event with a scored window at the events' own times, so its T is "
+            "undefined"
+        )
+    group = np.isfinite(t_full) & np.isfinite(t_cen)
+    group[0] = True
+    p_full = _group_p_values(t_full[group])
+    p_cen = _group_p_values(t_cen[group])
+    p = _minp_p_value(t_full[group], t_cen[group])
+
+    def rule(
+        t: npt.NDArray[np.float64],
+        z: npt.NDArray[np.float64],
+        sd: npt.NDArray[np.float64],
+        has: npt.NDArray[np.bool_],
+        p_rule: float,
+    ) -> AggregateRule:
+        keep = has[0]
+        return AggregateRule(
+            statistic=float(t[0]),
+            p_value=p_rule,
+            n_events=int(keep.sum()),
+            n_events_empty=int(keep.size - keep.sum()),
+            event_ids=tuple(eid for eid, k in zip(ids, keep, strict=True) if k),
+            event_z=z[0, keep],
+            event_sd=sd[0, keep],
+            null_statistics=t[1:][group[1:]],
+        )
+
     return AggregateEnrichment(
-        statistic=observed,
         p_value=p,
         significant=p < AGGREGATE_P_THRESHOLD,
-        n_events=int(m[0]),
-        n_events_empty=int(n_ev - m[0]),
-        event_ids=tuple(eid for eid, k in zip(ids, keep, strict=True) if k),
-        event_z=z[0, keep],
-        event_sd=sd[0, keep],
-        null_statistics=null,
-        n_shifts=int(field.n_days - 1),
-        n_shifts_without_events=int(np.isnan(null_all).sum()),
+        full=rule(t_full, z_full, sd_full, has_full, float(p_full[0])),
+        central=rule(t_cen, z_cen, sd_cen, has_cen, float(p_cen[0])),
+        n_weeks=int(n_weeks),
+        n_shifts=int(n_weeks - 1),
+        n_shifts_without_statistic=int((~group[1:]).sum()),
         n_windows_scored=field.n_windows_scored,
         n_grid_windows=field.n_grid_windows,
     )

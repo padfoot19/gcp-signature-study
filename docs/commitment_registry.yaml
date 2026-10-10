@@ -252,10 +252,11 @@ coverage:
                  #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
                  # The absences are the real substrates (pseudorandom data, permuted real dates), which
                  # are archive-gated, (i)'s power curve, and the exact-M re-run, which waits on Phase 1.
-                 # OPEN, held by the Phase-4 arc and not decided here: weekday profiles of other shapes
-                 # than (a-ii)'s weekly model inflate the §6.6 headline past (a)'s line, since the
-                 # whole-day shift null does not keep day of week (s1-phase4-enrichment-control's
-                 # note; docs/phase4_diagnostics.md 2026-10-07). It is a question for §6.6's null.
+                 # RESOLVED 2026-10-10 by amendment, decided by the owner: weekday
+                 # profiles of other shapes than (a-ii)'s weekly model inflated the §6.6 headline past
+                 # (a)'s line, since the whole-day shift null did not keep day of week
+                 # (docs/phase4_diagnostics.md 2026-10-07, second entry). §6.6's null now shifts by
+                 # whole weeks; (a)'s arms are unchanged, the twelve weekday arms disclosed in §6.6.
                  "6.8",
                  # Reconciled 2026-10-07, clause by clause against controls/anchor.py, the
                  # event-set engine and the lock-in gate. One E1, decided by the owner
@@ -514,7 +515,7 @@ coverage:
                  #   §1.3 the Z = 7.31 reproduction follows GCP; the §11 gate   s1-phase1-integrity-gate
                  #   §2   two primary hypotheses, independent; joint → §7.4    s1-confirmatory-boundary
                  #   §2.1 Test A, B = 10,000 (B required, < B_PREREG refused)  s1-permutation-p-value
-                 #   §2.2 T of §6.6, exact shift null, upper tail ("higher")   s1-phase4-aggregate-enrichment, s1-phase4-run-driver
+                 #   §2.2 T of §6.6 (two rules, min-p), exact shift null, upper tail   s1-phase4-aggregate-enrichment, s1-phase4-run-driver
                  #   §2.3 Test B levels, max-statistic FWER                    s1-level-decomposition-fwer, s1-test-b-fwer-fallback
                  #   §2.3 Test C, L2 logistic, nested 5x5 CV                   N_OUTER_FOLDS / N_INNER_FOLDS; s1-test-c-label-permutation
                  #   §2.3 Test D robustness                                    s1-test-d-window-robustness
@@ -533,12 +534,14 @@ coverage:
                  #     10% holdout, never scored; no phi; labels after  s1-phase4-scan-construction
                  #   the 44-dimension span, all kept                    s1-phase4-scan-construction
                  #   normal scores, ties earlier-first; harmonic;
-                 #     z_e with lags 2/3, 1/3; T; the drop rule         s1-phase4-aggregate-enrichment
+                 #     z_e with lags 2/3, 1/3; T under the full and
+                 #     central (§5.3) rules; the drop rule              s1-phase4-aggregate-enrichment
                  #   headline set: Include, minus 29 Dec - 4 Jan        s1-phase4-event-set-curation,
                  #                                                      s1-phase4-calendar
                  #   sensitivity arms (i)-(iii), deciding nothing       s1-phase4-aggregate-enrichment,
                  #                                                      s1-phase4-event-set-curation
-                 #   D - 1 whole-day shifts, p rule, p < 0.01           s1-phase4-aggregate-enrichment
+                 #   W - 1 whole-week shifts (amendment 2026-10-10;
+                 #     was D - 1 whole-day), min-p, p < 0.01  s1-phase4-aggregate-enrichment
                  #   Q and harmonic amplitude reported alongside        s1-outcome-5-criterion
                  #   the run on the real archive                        s1-phase4-run-driver (absent)
                  # Every entry but the scan's is implemented_unwired: the run that composes them
@@ -2942,9 +2945,11 @@ commitments:
       pre_registration.md §7.4 outcome 13; docs/amendments.md 2026-08-16
     statement: >
       Outcome 13 — label-free enrichment without supervised rejection: the §6.6 headline is
-      enriched (p < 0.01 under the exact whole-day-shift null) while the Phase-3 network-path test
-      is in the null or indeterminate zone (§7.1). Carries a pre-committed reading, a pre-committed
-      week-shift-null diagnostic, and an escalation branch to a reported anomaly.
+      enriched (p < 0.01 under the exact whole-week-shift null) while the Phase-3 network-path test
+      is in the null or indeterminate zone (§7.1). Carries a pre-committed reading, and the result
+      is a reported anomaly naming roster composition and seasonal period as the unmatched
+      covariates (amendment 2026-10-10: the week-shift-null diagnostic is retired, the
+      §6.6 null now being that null).
     status: absent
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
@@ -2990,7 +2995,9 @@ commitments:
       SUPERSEDED IN PART by docs/amendments.md 2026-09-25 (fifth entry): Outcome 13's criterion is
       now p < 0.01 under the exact whole-day-shift null (no odds bar, no k), and its pre-committed
       diagnostic is the week-shift null, since the new null already keeps time of day
-      — unmeasured on this route.
+      — unmeasured on this route. SUPERSEDED IN PART by docs/amendments.md 2026-10-10:
+      §6.6's null is now the week-shift null, so the diagnostic is retired and the outcome is a
+      reported anomaly with the unmatched covariates named.
   - id: s1-outcome-precedence-normative
     study: 1
     source: >
@@ -7505,17 +7512,22 @@ commitments:
   - id: s1-phase4-aggregate-enrichment
     study: 1
     source: >
-      docs/pre_registration.md §6.6 as amended by docs/amendments.md 2026-09-25 (fifth entry) and
-      corrected by the seventh entry; §2.2; Appendix A's six Phase-4 rows
+      docs/pre_registration.md §6.6 as amended by docs/amendments.md 2026-09-25 (fifth entry),
+      corrected by the seventh entry, and amended 2026-10-10; §5.3 (2026-10-08, seventh
+      entry); §2.2; Appendix A's six Phase-4 rows
     statement: >
       the Phase-4 enrichment test is the event-aggregated statistic: normal scores
       Phi^-1((n - r + 1/2) / n) of the scored windows, read from the ranking before any label; a
-      label-free annual + semiannual harmonic removed on day means; each event's scores summed over
-      every scored window overlapping its registered windows and standardised by that sum's null
-      standard deviation, T = sum z_e / sqrt(M); an event with no scored window at a position
-      dropped there, M counting the rest; the p-value from all D - 1 whole-day circular calendar
-      shifts, enumerated exactly (which satisfies B >= 10,000), over the shifts with a statistic;
-      decision p < 0.01 with no effect-size conjunct. Headline event set: the main-set events the
+      label-free annual + semiannual harmonic removed on day means; each event's scores summed under
+      two rules — full: every scored window overlapping its registered windows; central: the window
+      centred on the registered window holding its median registered second (§5.3), ties to the
+      even position — and standardised by that sum's null standard deviation, T = sum z_e /
+      sqrt(M) per rule; an event with no scored window under a rule at a position dropped there
+      for that rule, M counting the rest; both statistics over all W - 1 whole-week circular
+      calendar shifts, the span padded to whole weeks, enumerated exactly (which satisfies
+      B >= 10,000), a shift where either rule has no statistic leaving the null; the p-value the
+      single-step min-p of the two rules' shift p, ties counted against; decision p < 0.01 with no
+      effect-size conjunct. Headline event set: the main-set events the
       Include column does not reject, minus every event whose run touches 29 Dec - 4 Jan.
       Sensitivity arms, deciding nothing: all events the Include column does not reject; the headline
       set also excluding runs touching 20-22 Sep; the headline rule with the Include column ignored. The 10% variance-norm holdout is
@@ -7526,9 +7538,13 @@ commitments:
       - gcpsig.anomaly.enrichment.aggregate_event_arms
       - gcpsig.anomaly.enrichment.aggregate_enrichment
       - gcpsig.anomaly.enrichment.AggregateEnrichment
+      - gcpsig.anomaly.enrichment.AggregateRule
+      - gcpsig.anomaly.enrichment.median_second_window
+      - gcpsig.anomaly.enrichment.central_grid_position
     exercised_by:
       - tests/anomaly/test_enrichment_aggregate.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/runners/test_phase4_enrichment_control.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
@@ -7552,6 +7568,16 @@ commitments:
       their own entries: the re-specified §6.8 item 5 control and the calibration through the
       production pipeline. The top-500 API in the same module, which implemented the replaced
       test, was removed on 2026-10-08 once nothing called it (s1-topk-enrichment-retired).
+      AMENDED AND REBUILT 2026-10-10: the full and central rules, the whole-week-shift
+      null on the span padded to whole weeks, and their single-step min-p replace the full rule
+      alone under whole-day shifts. Tested against a brute-force transcription that enumerates
+      every registered second, searches every grid position and pads the week circle by hand,
+      against production's §5.3 placement, and by exact week-shift invariance; 7 of 7 mutants
+      killed (day shifts, no padding, first-window centre, strict ties, full-rule-only decision, a
+      guard reading one rule, a shift with one rule empty kept in the null). Reproduces the M4
+      measurement's recorded p for both rules and the min-p exactly on M2's replicates
+      (docs/phase4_diagnostics.md 2026-10-09). The §6.8.5 control's central placement now reads
+      the same window (central_position delegates here).
 
   - id: s1-phase4-enrichment-control
     study: 1
@@ -7630,8 +7656,12 @@ commitments:
       question). Disclosed with it: the weekly arm's p is calibrated at 0.01 and hot above it
       (0.060 at 0.05), the whole-day shift null not keeping day of week; and (second entry, a
       measurement the owner asked for) weekday profiles of the same size but other shapes inflate
-      the headline at 0.01 to 0.061 (Tuesday-low) and 0.041 (Friday-high), past (a)'s line. OPEN,
-      with the owner: §6.6's construction is protected against the modelled weekend shape only.
+      the headline at 0.01 to 0.061 (Tuesday-low) and 0.041 (Friday-high), past (a)'s line.
+      RESOLVED by amendment 2026-10-10: §6.6 is now the min-p of the full and central
+      rules under whole-week shifts, which held on all 20 measured arms. That makes the 2026-10-07
+      verdict one for the replaced statistic, on the calendar before the #96 correction (amendment
+      2026-10-08, seventh entry): the §6.8.5 re-run under the amended §6.6 is owed, keeping each
+      kNN archive's score field this time.
       Round 3 (amendments.md
       2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one

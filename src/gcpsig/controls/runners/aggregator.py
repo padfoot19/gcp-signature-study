@@ -823,8 +823,8 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
     PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": _OUTCOMES_MISSING_PHASE4_CONTROL,
     # §9.3 (block length) and the enrichment verdict's descriptive-only zone demoted the same set
-    # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is the exact
-    # group of whole-day shifts, with no block length to calibrate or to reach 23 h.
+    # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is an exact
+    # shift group (whole days; whole weeks since 2026-10-10), with no block length to calibrate.
 }
 
 

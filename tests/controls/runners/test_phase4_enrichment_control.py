@@ -508,11 +508,30 @@ class TestPlacements:
             )
 
     def test_central_position_is_the_measured_rule(self) -> None:
-        """Oracle: round((midpoint of the first window − 450 s) / 300 s), the 2026-09-20 geometry."""
-        windows = [e for e in EVENTS if e.event_id == 7]
-        s = (windows[0].start - pd.Timestamp(GRID.start)).total_seconds()
-        t = (windows[0].end - pd.Timestamp(GRID.start)).total_seconds()
-        assert central_position(GRID, windows) == round(((s + t) // 2 - 450) / 300)
+        """Oracle: round((midpoint − 450 s) / 300 s), the 2026-09-20 geometry, of §5.3's window."""
+        for eid in (3, 7):
+            # event 3 has one window; event 7 two of an hour each, so its median second (the
+            # 3,600th of 7,200) is in the earlier one and §5.3's window is the first
+            windows = sorted((e for e in EVENTS if e.event_id == eid), key=lambda e: e.start)
+            s = (windows[0].start - pd.Timestamp(GRID.start)).total_seconds()
+            t = (windows[0].end - pd.Timestamp(GRID.start)).total_seconds()
+            assert central_position(GRID, windows) == round(((s + t) // 2 - 450) / 300)
+
+    def test_central_position_reads_the_median_second_window(self) -> None:
+        """Oracle: hand-computed. Windows of 600 s, 7,200 s and 300 s hold 8,100 seconds; the
+        4,050th is in the second, which starts 3,600 s after the first and is centred 3,600 s into
+        it. The first window's centre, the rule before amendment 2026-10-10, is a different grid
+        window."""
+        t0 = pd.Timestamp(GRID.start) + pd.Timedelta(days=40, hours=10)
+        windows = [
+            EventWindow(1, t0 + pd.Timedelta(seconds=a), t0 + pd.Timedelta(seconds=b))
+            for a, b in ((0, 600), (3_600, 10_800), (20_000, 20_300))
+        ]
+        mid = int((t0 - pd.Timestamp(GRID.start)).total_seconds()) + 3_600 + 3_600
+        assert central_position(GRID, windows) == round((mid - 450) / 300)
+        first_mid = int((t0 - pd.Timestamp(GRID.start)).total_seconds()) + 300
+        assert central_position(GRID, windows) != round((first_mid - 450) / 300)
+        assert central_position(GRID, windows[::-1]) == central_position(GRID, windows)
 
     @pytest.mark.parametrize("placement", ["independent_run", "tod_matched"])
     def test_every_run_is_placed_clear_of_the_others_and_of_every_event(
@@ -537,21 +556,27 @@ class TestPlacements:
             assert sorted(set((moved % WINDOWS_PER_DAY).tolist())) == aligned_tod
 
 
+#: The positive blocks' grid: 202 whole weeks. Under the whole-week-shift null the smallest p is
+#: 1/n_weeks, and the min-p counts the other rule's top shift against the calendar, so p < 0.01 needs
+#: about 200 weeks to be reachable by a calendar that tops one rule; ``GRID``'s 22 weeks give 1/22.
+_POSITIVE_GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 1_414)
+
+
 class TestPositiveBlocks:
     def test_aligned_detects_and_independent_does_not(self) -> None:
         """Purpose: the same effect enriches at the events and not away from them."""
         aligned = phase4_positive_block(
-            GRID, EVENTS, placement="aligned_run", magnitude=0.5, first=0, count=8
+            _POSITIVE_GRID, EVENTS, placement="aligned_run", magnitude=0.5, first=0, count=8
         )
         away = phase4_positive_block(
-            GRID, EVENTS, placement="independent_run", magnitude=0.5, first=0, count=8
+            _POSITIVE_GRID, EVENTS, placement="independent_run", magnitude=0.5, first=0, count=8
         )
         assert (aligned < 0.01).mean() == 1.0
         assert (away < 0.01).mean() <= 0.125
 
     def test_a_saturated_central_window_detects(self) -> None:
         central = phase4_positive_block(
-            GRID, EVENTS, placement="aligned_central", magnitude=4.0, first=0, count=8
+            _POSITIVE_GRID, EVENTS, placement="aligned_central", magnitude=4.0, first=0, count=8
         )
         assert (central < 0.05).mean() >= 0.75
 
@@ -1258,16 +1283,25 @@ class TestTheBlocksReadTheHeadline:
         assert got != tuple(aggregate_enrichment(f, _NY_EVENTS).p_value for f in fields)
 
 
+#: The end-to-end grid: 101 whole weeks, so p < 0.01 is reachable (the smallest p is 1/101) by a
+#: calendar that tops both rules; ``GRID``'s 22 weeks cannot reach it. Kept short of
+#: ``_POSITIVE_GRID`` because every type-I model runs here, bursts included, whose per-second
+#: arithmetic grows with the span.
+_E2E_GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 707)
+
+
 class TestEndToEnd:
     def test_the_score_level_parts_run_and_compose_as_a_stand_in(self) -> None:
+        """A run magnitude of 2.0, not 0.5: the min-p counts the other rule's top shift against the
+        calendar, so on 101 weeks the calendar must top both rules to reach p = 1/101."""
         result = run_phase4_enrichment_control(
-            GRID,
+            _E2E_GRID,
             EVENTS,
             response=RESPONSE,
             commit="64b64ad",
             n_type_i=3,
             n_positive=3,
-            run_magnitudes=(0.0, 0.5),
+            run_magnitudes=(0.0, 2.0),
             central_magnitudes=(0.0, 4.0),
         )
         assert [a.label for a in result.type_i.arms] == [
@@ -1280,9 +1314,9 @@ class TestEndToEnd:
         assert result.type_i.passed is None
         assert all(a.passed for a in result.type_i.arms)
         assert result.synthetic_stand_in is True
-        assert result.positive.power_aligned_run[0.5] == 1.0
+        assert result.positive.power_aligned_run[2.0] == 1.0
         assert result.config_echo["n_headline_events"] == 35
-        assert result.config_echo["grid_days"] == 150
+        assert result.config_echo["grid_days"] == 707
         assert result.config_echo["grid_start"] == "2001-03-01T00:00:00+00:00"
         assert result.config_echo["calendar_sha256"] == events_digest(EVENTS)
 

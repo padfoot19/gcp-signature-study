@@ -184,11 +184,13 @@ class TestVerdictSchema:
             timestamp=_fixed_timestamp(),
         )
         loaded = json.loads(path.read_text())["result"]
-        assert loaded["statistic"] == result.statistic
         assert loaded["p_value"] == result.p_value
-        assert loaded["event_ids"] == [7]
-        assert loaded["null_statistics"] == result.null_statistics.tolist()
-        assert loaded["event_z"] == result.event_z.tolist()
+        for name in ("full", "central"):
+            rule = getattr(result, name)
+            assert loaded[name]["statistic"] == rule.statistic
+            assert loaded[name]["event_ids"] == [7]
+            assert loaded[name]["null_statistics"] == rule.null_statistics.tolist()
+            assert loaded[name]["event_z"] == rule.event_z.tolist()
 
 
 # ---------------------------------------------------------------------------

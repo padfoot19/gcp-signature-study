@@ -150,7 +150,10 @@ def _read_verdict(result: Phase4AnomalyScanResult, path: Path) -> dict[str, Any]
 # --- A substituted scan on a 400-day grid, for the tests that need a significant p ----------------
 
 _LONG_START = datetime(2000, 3, 1, tzinfo=timezone.utc)
-_LONG_DAYS = 400
+#: 202 whole weeks: under the whole-week-shift null the smallest p is 1/n_weeks, and the min-p counts
+#: the other rule's top shift against the calendar, so p < 0.01 needs about 200 weeks to be reachable
+#: by a calendar that tops one rule (400 days, 58 weeks, could not reach it).
+_LONG_DAYS = 1_414
 _WINDOWS_PER_DAY = 288
 
 
@@ -270,14 +273,15 @@ class TestEndToEndSynthetic:
         # Neither event touches an excluded date, so every arm holds both.
         for arm in ARMS:
             res = shared_run.aggregate[arm]
-            assert res is not None and res.event_ids == (1, 2), arm
+            assert res is not None and res.full.event_ids == (1, 2), arm
 
     def test_four_days_cannot_reach_significance(self, shared_run: Phase4AnomalyScanResult) -> None:
-        """Three whole-day shifts put p at 1/4 or above, so the zone is ``not_enriched``."""
+        """Four days are one whole week, so there is no whole-week shift and p = 1/1: the zone is
+        ``not_enriched``."""
         headline = shared_run.aggregate["headline"]
         assert headline is not None
-        assert headline.n_shifts == _N_DAYS - 1
-        assert headline.p_value >= 1 / _N_DAYS
+        assert (headline.n_weeks, headline.n_shifts) == (1, 0)
+        assert headline.p_value == 1.0
         assert shared_run.verdict_zone == "not_enriched"
         assert shared_run.passed is False
         assert shared_run.severity is None
@@ -313,8 +317,9 @@ class TestEndToEndSynthetic:
         assert result_field["verdict_zone"] == "not_enriched"
         assert set(result_field["aggregate"]) == set(ARMS)
         headline = result_field["aggregate"]["headline"]
-        assert headline["event_ids"] == [1, 2]
-        assert len(headline["null_statistics"]) == _N_DAYS - 1
+        for rule in ("full", "central"):
+            assert headline[rule]["event_ids"] == [1, 2]
+            assert len(headline[rule]["null_statistics"]) == headline["n_shifts"] == 0
         # The retired verdict and its §9.3 precondition are gone.
         assert "enrichment_verdict" not in result_field
         assert "block_length_calibration" not in result_field
@@ -341,7 +346,7 @@ class TestHeadlineDecides:
         result = _run_long(tmp_path, _ORDINARY + _PEACE_DAY + _NEW_YEAR)
         headline = result.aggregate["headline"]
         assert headline is not None
-        assert headline.n_events == len(_ORDINARY) + len(_PEACE_DAY)
+        assert headline.full.n_events == len(_ORDINARY) + len(_PEACE_DAY)
         assert headline.p_value < 0.01
         assert result.verdict_zone == "enriched"
         assert result.passed is True
@@ -354,7 +359,7 @@ class TestHeadlineDecides:
         result = _run_long(tmp_path, _ORDINARY + _PEACE_DAY + _NEW_YEAR)
         all_events, headline = result.aggregate["all_events"], result.aggregate["headline"]
         assert all_events is not None and headline is not None
-        assert all_events.n_events == len(_ORDINARY) + len(_PEACE_DAY) + len(_NEW_YEAR)
+        assert all_events.full.n_events == len(_ORDINARY) + len(_PEACE_DAY) + len(_NEW_YEAR)
         assert all_events.significant
         assert not headline.significant
         assert result.verdict_zone == "not_enriched"
@@ -368,7 +373,7 @@ class TestHeadlineDecides:
         headline = result.aggregate["headline"]
         minus_peace = result.aggregate["headline_minus_peace_day"]
         assert headline is not None and minus_peace is not None
-        assert minus_peace.n_events == len(_ORDINARY)
+        assert minus_peace.full.n_events == len(_ORDINARY)
         assert headline.significant
         assert not minus_peace.significant
         assert result.verdict_zone == "enriched"
@@ -385,8 +390,8 @@ class TestHeadlineDecides:
         result = _run_long(tmp_path, _ORDINARY, rejected=rejected)
         headline, ignored = result.aggregate["headline"], result.aggregate["include_ignored"]
         assert headline is not None and ignored is not None
-        assert headline.n_events == len(_ORDINARY)
-        assert ignored.n_events == len(_ORDINARY) + len(rejected)
+        assert headline.full.n_events == len(_ORDINARY)
+        assert ignored.full.n_events == len(_ORDINARY) + len(rejected)
         assert ignored.significant and not headline.significant
         assert result.verdict_zone == "not_enriched"
 
@@ -490,12 +495,12 @@ class TestOutcomeFiveCriterion:
     ) -> None:
         """Outcome 5 needs the headline not enriched, so an enriched one decides it whatever Q is.
 
-        150 days, one event a day, scores on the first 8 days only (so Q cannot be read) and an
-        effect planted in the 8 events there. Those 8 sit at hours 0-7 and every other event at
-        12-23, so no shift moves an event onto a planted window. It read ``None`` (review, chunk 6,
-        I8).
+        1,414 days (202 weeks, so p < 0.01 is reachable under the whole-week-shift null), one event a
+        day, scores on the first 8 days only (so Q cannot be read) and an effect planted in the 8
+        events there. Those 8 sit at hours 0-7 and every other event at 12-23, so no shift moves an
+        event onto a planted window. It read ``None`` (review, chunk 6, I8).
         """
-        days = 150
+        days = _LONG_DAYS
 
         def hour(d: int) -> int:
             return d if d < 8 else 12 + d % 12
@@ -547,7 +552,7 @@ class TestEmptyArms:
         result = _run_long(tmp_path, _PEACE_DAY)
         assert result.aggregate["headline_minus_peace_day"] is None
         headline = result.aggregate["headline"]
-        assert headline is not None and headline.n_events == len(_PEACE_DAY)
+        assert headline is not None and headline.full.n_events == len(_PEACE_DAY)
         assert result.verdict_zone == "enriched"
 
     def test_a_peace_day_arm_with_no_scored_event_is_reported_absent(

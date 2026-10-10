@@ -8127,3 +8127,61 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.
+
+
+## 2026-10-10 — §6.6 reads two window rules under the exact whole-week-shift null and decides on their min-p; Outcome 13's week-shift diagnostic is retired
+
+**Status of analysis at time of amendment:** none on the real archive. Every number below is from synthetic archives or score-level fields.
+- **Found by:** the §6.8.5 control's composition (2026-10-07). It passed, and disclosed that the weekly arm's p-values are hot above 0.01, since whole-day shifts do not keep the day of week. The owner asked for the measurements that followed.
+- **Verification:** the measurements of `docs/phase4_diagnostics.md` 2026-10-07 (second and third entries), 2026-10-08 (both entries) and 2026-10-09 (both entries), each planned in `docs/preregistration_design_notes.md` before its first replicate.
+- **Decided:** by the owner on 2026-10-07, 2026-10-08 and 2026-10-09, step by step (below).
+
+**Sections affected:**
+- `pre_registration.md` §2.2 (H₀ᵃⁿᵒᵐ and its test statistic), §5.3 (Phase 4 reads the same window), §6.6 (the per-event statistic, the null, the decision and the constant rationale), §6.8 item 5 (the (a-ii) disclosure, (a-iv)'s reasoning and (b)'s central window), §7.4 Outcome 13, §9.3's retirement note, and Appendix A rows "Phase-4 statistic", "Phase-4 null", "Phase-4 span" and "Enrichment p-threshold".
+- `proposal_study2.tex` is not affected.
+- **Cascade into `proposal_v2.tex` §5.1, §5.3, §7.2, §7.4 and §7.5** (the Phase-4 paragraph, the calibration step, Outcome 13, the corroboration criterion and the calibration contingency), rebuilt in the same commit.
+
+**The findings.**
+1. **Whole-day shifts let weekday structure in.**
+   - A whole-day shift keeps each event's time of day, not its weekday. The headline calendar is uneven over weekdays: 35.6% of its events start on a Friday or Saturday, against 2/7.
+   - Weekday profiles of other shapes than (a-ii)'s weekly model, at that model's size, inflated the headline at 0.01 to 0.061 (Tuesday low) and 0.041 (Friday high), past (a)'s line (2026-10-07, second entry).
+   - At a tenth of that size the test still failed (137 and 152 of 9,900, against 133), while Outcome 5's Q saw the structure in about 2% of replicates (2026-10-08). So relying on Q to flag such structure was ruled out.
+2. **Weekday terms in the de-seasonalisation are not enough.** They remove weekday means only. Bursts confined to Fridays and Saturdays inflated that construction past the line (139 of 9,900), and a 24-h cycle on Sunday to Thursday only took it to 1.26× nominal while Q could not see it (2026-10-08, second entry).
+3. **Whole-week shifts hold.** They keep each event's weekday and time of day, are invariant to every weekday-locked structure by construction, and stayed under the line on all 20 measured arms (at most 108 for any rule; 98 for the adopted combination; 2026-10-08, 2026-10-09).
+4. **One decision over two window rules buys power against concentrated effects.**
+   - The all-windows rule is nearly blind to an effect confined to an event's centre (0.045). A rule reading only the central window is nearly blind to a spread one (0.068).
+   - Their single-step min-p keeps most of each: 0.748 spread and 0.525 concentrated, 0.342 over the eight cells, against 0.262 for the all-windows rule alone under the same null (2026-10-09).
+   - Two separate decisions would inflate Type-I, since the rules are weakly correlated under the null (2026-10-07, third entry).
+5. **Combining by max-T instead of min-p** gained 0.0175 (SE 0.0036), under the 0.02 margin fixed before that measurement (2026-10-09).
+
+**Decisions:**
+1. **The `central` rule and the combined decision** (the owner, 2026-10-07, after the third entry): §6.6 reads both rules and decides on their exact single-step min-p.
+2. **The central window** (the owner, 2026-10-09): the window centred on the registered window holding the event's median registered second, §5.3's window (amendment 2026-10-08, seventh entry). It was chosen over each registered window's centre so that Phase 3 and Phase 4 read one definition of an event's centre. A midpoint equidistant from two window centres goes to the even grid position, as every measurement placed it.
+3. **The null: whole-week shifts** (the owner, 2026-10-09), on the rule fixed before the measurements (`docs/preregistration_design_notes.md` 2026-10-07, R1, re-applied over 20 arms on 2026-10-08). The span is padded at its end with unscored days to whole weeks: 783 weeks and 782 shifts for the main set, the smallest p 1/783. A shift at which either rule has no statistic leaves the null.
+4. **Min-p, not max-T** (the owner's rule, fixed 2026-10-09 before the measurement; read out the same day).
+5. **Outcome 13's week-shift diagnostic is retired** (the owner, 2026-10-09). The §6.6 null is now that null, so the diagnostic would re-run the primary test. The outcome is a reported anomaly with roster composition and seasonal period named as the unmatched covariates.
+6. **No new §6.8.5 arms** (the owner, 2026-10-09). The twelve weekday arms measured before adoption are disclosed in §6.6. (a)'s eight arms and their line of 133 are unchanged.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The aggregate.** `gcpsig.anomaly.enrichment.aggregate_enrichment` computes both rules over the whole-week-shift group, and their min-p as its `p_value`; each rule's statistic, p and null are reported (`AggregateRule`). `median_second_window` and `central_grid_position` give the central window, and the §6.8.5 control's `central_position` now delegates to them, so the positive control's `aligned_central` placement plants where the test reads.
+- **Tests.** A brute-force transcription of the amended §6.6 enumerates every registered second, searches every grid position and pads the week circle by hand. Production's `centred_window_start` is the oracle for §5.3's window. Exact week-shift invariance is checked on a weekday × time-of-day field, with a six-day pattern as the mirror. Seven mutants are each killed: day shifts, no padding, the first window as the centre, strict ties, a decision on the full rule alone, a guard reading one rule, and a shift with one rule empty kept in the null.
+- **Conformance.** The production aggregate reproduces the 2026-10-09 measurement's recorded p — both rules and the min-p — exactly on 900 of M2's replicates across 18 arms (`docs/phase4_diagnostics.md` 2026-10-09, second entry).
+- **Fixtures.** Test spans that could not reach p < 0.01 under week shifts were lengthened (to 707 or 1,414 days).
+- **Registry.** `s1-phase4-aggregate-enrichment`, `s1-outcome-13-label-free-enrichment` and `s1-phase4-enrichment-control` are updated.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-20 — **superseded**. Its power figures were for the all-windows rule alone under whole-day shifts, on archives that scored the holdout. 2026-10-09 measured the adopted test on the production construction.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **unmeasured**. The headline exclusion was chosen under the whole-day null, and its New-Year arms were not re-run under the new statistic. The §6.8.5 re-run's `newyear_1` arm reads it at score level and on kNN archives.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unmeasured**. The era calibration on 1,200 kNN archives read the old statistic. M2's `era_1` arm passed the new one at score level (2026-10-09); the kNN arm is the §6.8.5 re-run's.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **superseded**. Its conformance was the old aggregate's. 2026-10-09 (second entry) is the new one's.
+- `docs/phase4_diagnostics.md` 2026-10-02 — **unaffected**. The binomial line of 133 tests for inflation at 0.01 whatever the lattice; under week shifts a calibrated test's size is at most 7/783.
+- `docs/phase4_diagnostics.md` 2026-10-06 — **superseded**. Stage 1's kNN archives kept only the old statistic's p-values, so the §6.8.5 re-run regenerates them, keeping each archive's score field this time.
+- `docs/phase4_diagnostics.md` 2026-10-07 — **superseded**. The §6.8.5 verdict is for the replaced statistic, on the calendar before #96's correction. The re-run under this entry is owed before lock-in.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-07 (third entry) — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-08 — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07, 2026-10-08 and 2026-10-09.

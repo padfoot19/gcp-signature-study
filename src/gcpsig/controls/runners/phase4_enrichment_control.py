@@ -76,7 +76,9 @@ from gcpsig.anomaly.enrichment import (
     aggregate_event_arms,
     box_pierce,
     build_aggregate_score_field,
+    central_grid_position,
     daily_means,
+    median_second_window,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.config import MAIN_SET, RNG_SEED
@@ -583,10 +585,18 @@ def event_positions(grid: ControlGrid, windows: Sequence[EventWindow]) -> npt.ND
 
 
 def central_position(grid: ControlGrid, windows: Sequence[EventWindow]) -> int:
-    """Return the window centred nearest the midpoint of the event's first registered window."""
-    s, t = _grid_seconds(grid, windows[0].start), _grid_seconds(grid, windows[0].end)
-    mid = (s + t) // 2
-    return int(min(grid.n_windows - 1, max(0, round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS))))
+    """Return the ``central`` rule's grid window for an event: §5.3's window, centred (§6.6).
+
+    The window centred nearest the midpoint of the registered window holding the event's median
+    registered second, computed by the aggregate itself
+    (:func:`~gcpsig.anomaly.enrichment.median_second_window`,
+    :func:`~gcpsig.anomaly.enrichment.central_grid_position`), so the ``aligned_central`` placement
+    plants where the test reads. For one window it is that window's centre, the rule of every
+    earlier measurement; until amendment 2026-10-10 it was the first registered window's.
+    """
+    return central_grid_position(
+        median_second_window(windows), pd.Timestamp(grid.start), grid.n_windows
+    )
 
 
 def _grouped(events: Sequence[EventWindow]) -> list[list[EventWindow]]:
