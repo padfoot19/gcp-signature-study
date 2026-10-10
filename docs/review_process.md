@@ -308,6 +308,33 @@ K7).
   - declined: re-keying the scripts' `ev28` record labels, which would orphan the recorded runs' records;
   - handed to the sweep round: `study2_sweep_chance_claims.py` (the other session's) re-types `CALENDAR_BLOCK_BINS`.
 
+**Progress, lens 6 (conformance), 2026-10-10:** 8 rows. **No code departs from a method it cites or from the binding text.** There is no E1. The findings are records, citations and tests. The papers other than Shao 2023 are not on disk, so those rows were checked against the standard definitions, and say so.
+- **Records corrected:**
+  - The module called Huo & Székely's estimator "the same quantity". It is the U-centred statistic; ours is Székely, Rizzo & Bakirov's V-statistic, and only the algorithm is shared.
+  - The corpus said a scored residual is "independent of the whole holdout". It is independent of the residualized holdout the scorer is fit on, not of the raw holdout rows.
+  - The week-shift null's exactness needs one more condition than the record stated: the same statistic at every shift. With gaps in the DEFINED set, the identity pairs more bins than a typical draw. The effect is conservative (Type-I 0.0225 against 0.0375 at a density of 0.7) and vanishes at the real density of about 0.973 (`docs/study2_translation_a_diagnostics.md` 2026-10-10, second entry).
+- **Citations:** the surface had one function-level `References` section, on `distance_correlation`. It now cites every published method it uses:
+  - the cyclic-shift null (Harms et al. 2001; Hemerik & Goeman 2018);
+  - the running median (Tukey 1977);
+  - midrank Spearman (Spearman 1904);
+  - the doubled two-sided p (Gibbons & Pratt 1975);
+  - Holm (1979);
+  - proportional stratified allocation (Cochran 1977).
+- **Two test gaps closed:**
+  - The slow baseline's "daily means" was unpinned: a median over bins, or over daily medians, passed every test. The by-hand oracle now also runs with three bins per stratum-day, and both mutants fail.
+  - The Spearman test sat at ρ = 1, because its noise was the universe's own salience draw. It now has independent noise and ties, and the textbook form fails it.
+- **§12.1 gains six rows:**
+  - the V-statistic dCor;
+  - the doubled two-sided p;
+  - Holm;
+  - the running median;
+  - midrank Spearman;
+  - Shao's norm at the Study-2 seam.
+- **Handed on:**
+  - **To the owner, at Study 1's `anomaly/` round:** kNN-Mean averages Shao's *squared* distance over k = 50, where Angiulli & Pizzuti's weight sums *metric* distances. For k > 1 the two can rank queries differently, and no recorded decision covers it. Study 2 inherits the choice verbatim. Study 1's scorer has no §12.1 row.
+  - **To lens 7 (vacuity):** tests whose noise is the first draw of the same seed as `make_week_universe`'s salience, making the score an exact multiple of the salience (seeds 5, 7, 11, 47 and 55 have the construction).
+  - **A design note at stake none:** the V-statistic sibling turns conservative when draws pair fewer bins than the observed (Type-I 0.020 against about 0.04 at a DEFINED density of 0.7). At the real families' density of about 0.973 it is immaterial, and the sibling never decides.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
