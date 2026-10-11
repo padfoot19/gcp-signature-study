@@ -1445,6 +1445,30 @@ commitments:
       was read at this one, and an empty roster read no association; each is now refused, and the
       reading names any axis that ran exploratory.
 
+  - id: s2-r10-native-translated-check
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-translation and sec:boundary-commit's last item, both
+      added by amendment 2026-10-11; sec:instrument-read; app:fam-emotion, app:fam-impact,
+      app:fam-novelty
+    statement: >
+      the emotion, human-impact and content-novelty primaries are each also computed on each feed
+      alone (native: GDELT's English-language files; translated: its Translingual files) under
+      every frozen rule applied within the feed, swept over every configuration of the
+      full-corpus primary; a feed detects when its curve rejects on its own sup-envelope under the
+      matched strata and again with them crossed with 13-week calendar blocks; each curve is
+      classified stream-robust, stream-localised or undetected, with both peak locations reported
+      and not classifying. Non-gating; its curves are not axes of the complement; reported for all
+      three axes whatever the full-corpus verdict.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-11 with the amendment. `docs/study2_sweep_diagnostics.md` 2026-09-15 names this
+      check by its draft id `s2-r9-native-translated-check`; s2-r9a-i were filed for the
+      complement on 2026-10-08, so it is s2-r10. Not built.
+
   - id: s2-05a-complement-baseline
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 11"
@@ -5789,6 +5813,27 @@ commitments:
       `--no-summary` and `grep -c "Streaming run summary"
       docs/study2_streaming_diagnostics.md` is 0.
 
+  - id: s2-p11-translation-provenance
+    study: 2
+    source: >
+      docs/study2_gkg_projection_spec.md §2 row 25 and §6 item 11, as amended 2026-10-11 (§8);
+      proposal_study2.tex sec:data-gdelt and app:gdelt ("Feed provenance (all)");
+      docs/amendments.md 2026-10-11 (decision 3)
+    statement: >
+      GKG `V2.1TranslationInfo` (@25) and Mentions `MentionDocTranslationInfo` (@14) are retained
+      as `source_language` + `translation_engine`, null on English-feed records; a populated value
+      that does not parse is stored null and counted; Events, which carry no translation field,
+      keep their feed of origin by artifact root, as every dataset does. No salience function
+      reads provenance.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-11 with the amendment. Format seen on every Translingual row of the 2020-06-15
+      sample: `srclc:<lang>;eng:<engine>` (docs/study2_acquisition_diagnostics.md 2026-09-15).
+      Not built: the projection drops @25 and schemas.py has no @14.
+
   # ------------------------------------------------------- `l2/` chunk 1, round 1 (2026-09-11)
   # The five below all trace to ONE unswept document: `docs/study2_l2_diagnostics.md` holds a
   # section titled "The frozen contract (Stage A)", cited by `assemble.py` and `schema.py` as
@@ -6193,6 +6238,29 @@ commitments:
       `bin_status_distribution` symmetric) or in the sweep's own envelope — the same carrier
       question s2-l2-06 is now blocked on.
 
+  - id: s2-l2-08-two-feed-bin-file
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers ("The rankable universe", as amended 2026-10-11:
+      "a bin's file for a dataset means both feeds' files for it"); sec:boundary-commit's corpus
+      item; docs/amendments.md 2026-10-11 (decision 2)
+    statement: >
+      under the two-feed corpus, a bin's file for a dataset means both feeds' files for it: a bin
+      either feed lacks is MISSING for that dataset's families, and one whose file in either feed
+      fails to parse is ERROR. A bin is never scored from one feed alone in the full-corpus
+      reading; the native-versus-translated check applies the rule within each feed.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-11 with the amendment. Measured from the two master lists (English 2026-07-17,
+      translation 2026-09-15): every English file exists for 98.13% of the 389,856 quarter-hours,
+      every Translingual file for 96.78%, both for 96.78%; 5,279 have every English file and no
+      Translingual one (3,488 in 2017, 830 in 2018), 20 the reverse. The re-fetch's probe of
+      unlisted URLs (s2-acq-06) may recover some. Not built: `binning.derive_bin_status` reads one
+      manifest per stream.
+
   - id: s2-01b-family-sibling-and-variant-sets
     study: 2
     source: >
@@ -6359,6 +6427,11 @@ commitments:
       Appendix-C column subset" was inexact (the set is a superset of the appendix's event and
       mention fields) and is corrected in its §8, 2026-09-13.
 
+
+      AMENDED 2026-10-11: Mentions add `MentionDocTranslationInfo` (@14) for the Translingual feed's
+      provenance. That column is s2-p11's commitment and is absent; this statement describes the
+      committed English-feed artifact and stays true of it until s2-p11 is built.
+
   - id: s2-acq-03-web-news-source-restriction
     study: 2
     source: >
@@ -6410,11 +6483,14 @@ commitments:
       app:fam-emotion (the tone pipeline "runs on the English translation (GDELT's
       sixty-five-language Translingual)"); gcp3_exploratory_design_notes.md §9 ("Translation
       noise"); GDELT GKG Codebook V2.1 p.2 and p.5; confirmed as intended by the protocol's
-      owner, 2026-09-15
+      owner, 2026-09-15; written into the binding text by amendment 2026-10-11
+      (sec:data-gdelt, sec:boundary-commit's corpus item)
     statement: >
       the corpus includes GDELT's Translingual stream (coverage in sixty-five languages,
       machine-translated into English, published as GDELT's translation files), alongside the
-      English-language stream, for all three datasets (Events, Mentions, GKG) over the span.
+      English-language stream, for all three datasets (Events, Mentions, GKG) over the span,
+      each record keeping its feed of origin, with Translingual GKG records and mentions
+      carrying their reported source language and translation engine.
     status: absent
     symbols: []
     exercised_by: []
@@ -6446,6 +6522,12 @@ commitments:
       COMPLETE; `transfer/verify_study2.sh` counts the same five, and only its check 5 (a whole-
       tree rsync dry run) would see the omission. The gate cannot name any of these files (a
       shell path in `wired_into` raises SyntaxError), so this list is the record.
+
+
+      AMENDED 2026-10-11 (docs/amendments.md 2026-10-11). The binding text now names both feeds
+      ("feed" there, since the proposal already says "stream" for Event versus GKG); the
+      provenance half is s2-p11, the two-feed bin s2-l2-08, the check s2-r10. Still not acquired:
+      it rides the re-fetch (docs/study2_acquisition_diagnostics.md 2026-09-23 §3).
   # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 2
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
@@ -6528,6 +6610,21 @@ commitments:
       slice under two URLs (I2). Before that, the translation list given to streaming.stage recorded a whole day
       MISSING and exited 0; the committed L1 was measured clear of both (K1's symmetric
       difference 0; 0 in-span duplicates).
+
+
+      AMENDED 2026-10-11: with the Translingual feed in the corpus (s2-acq-04), that feed's
+      authority is its own list (`masterfilelist-translation.txt`); the statement names the
+      English list because it describes the built path, which reads that list only.
+
+
+      THE LIST COPIES, re-checked 2026-10-11. The 2026-06-15 copy this note calls the one retained
+      is gone: `/mnt/d/gcp-study2/l1/` no longer exists. The production copies were not lost, as
+      the note says: three survived on Atlas /hpctmp — `study2_staging` (2026-06-20, md5
+      75f5a81b0735088f3ea5c6e241f91099, the plain pull's), `study2_themefold_staging` (2026-07-05,
+      67dd1cbb96a96794a3c272b15ebd1ddd) and `study2_bundlefill_staging` (2026-07-17,
+      f0566f7389d2d4bc22e2b0520e5893e5). All three, and the translation list (366e4940…), were
+      copied md5-verified to Vanda `/Project_Storage/CFP-05/CFP05-SF-180/gdelt/masterlists/`. The
+      K1 counts above were not re-derived against them.
 
   - id: s2-acq-06-refetch-probes-unlisted-slices
     study: 2

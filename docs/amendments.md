@@ -8227,3 +8227,231 @@ Read with both, the snapshot gives **445** accepted events (**411** in the headl
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The production build's conformance compares two computations on the same calendar, whichever it is.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-10.
+
+## 2026-10-11 — Study 2's corpus is GDELT's English-language and Translingual feeds; translation provenance is kept; a native-versus-translated check is pre-committed for emotion, human impact and content novelty
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG
+side has been unreachable since 2026-05-06, so no sweep, permutation or verdict exists. The GDELT
+side was read for the Translingual master list, 37 sampled slices per feed, and both master lists'
+coverage. That is the pre-RNG freeze window, the only condition under which item 3 below is
+legitimate, as it was for Translation B (2026-07-07) and the market family (2026-09-04).
+- **Found by:** the `acquisition/` chunk-1 conformance lens, 2026-09-14 (registry
+  `s2-acq-04-translingual-stream`). The acquisition fetched GDELT's English-language feed only:
+  its master-list URL is the English list, and its filename pattern admits no translation file.
+  This dates from the first acquisition commit (`242f863`, 2026-06-06), and no decision record
+  exists.
+- **Verification:** `docs/study2_acquisition_diagnostics.md` 2026-09-15 (size, samples, decoding,
+  native against translated) and `docs/study2_sweep_diagnostics.md` 2026-09-15 and 2026-09-16 (the
+  location calibrations for this geometry).
+- **Decided:** by the owner. Intended, 2026-09-15; provenance, scope and the excluded engine split,
+  2026-09-15; the read-out, the two-feed universe and the detection reading, 2026-10-11.
+
+A first disposition amended the proposal to describe an English-only corpus. That changed the
+protocol without consulting its owner, and it was withdrawn the next day (`7883958`).
+
+**Sections affected:**
+- `proposal_study2.tex`, the binding Study-2 document:
+  - `sec:data-gdelt`;
+  - `sec:families-layers` (the rankable universe);
+  - `sec:instrument-read`;
+  - new `sec:boundary-translation`;
+  - `sec:boundary-commit` (the corpus item reworded; one item appended);
+  - `app:fam-emotion`, `app:fam-impact`, `app:fam-novelty`;
+  - `app:gdelt` (one row).
+
+  Rebuilt in the same commit.
+- The same entry amends `study2_gkg_projection_spec.md` §§0, 2, 6 and 8,
+  `study2_translation_b_measure_spec.md` §§1 and 7, and `gcp3_exploratory_design_notes.md` (new
+  §19).
+- **`proposal_v2.tex` and `pre_registration.md` are not affected.** Both are Study-1 documents,
+  and Study 1 has no GDELT corpus.
+
+**The findings.**
+1. **The feed was intended.** `sec:data-gdelt` describes GDELT's coverage as "machine-coded and
+   largely machine-translated", and the emotion family's caveat rests on "the English translation
+   (GDELT's sixty-five-language Translingual)". The owner confirmed on 2026-09-15 that the feed
+   belongs in the corpus. "Global" is the construct, and a corpus of English-language outlets reads
+   the world through one press system.
+2. **Size and format.**
+   - GDELT's translation master list puts the feed at 3,860.8 GiB compressed over the span, 1.43×
+     the English pull; GKG alone is 3,804.7 GiB.
+   - One sample slice per dataset (2020-06-15 12:00 UTC) has the English format: 61/16/27 fields,
+     no header row, and 0 malformed rows or cast rejects through the production parser.
+3. **Provenance is published on every record.** Every Translingual GKG record id carries the `-T`
+   marker. `V2.1TRANSLATIONINFO` and `MentionDocTranslationInfo` are populated on every row, with
+   38 source languages in that one slice. No id collides with the English feed, but translated
+   mentions can point at English events.
+4. **Decoding.** Over 37 seeded slices, 17 Translingual GKG files trigger the whole-file Latin-1
+   fallback, and 0 of 112,183 persisted records change as a result.
+5. **Translated inputs differ, and the engine changed.**
+   - Over the same 37 slices, translated GKG records are more polar: top-decile polarity is higher
+     by +1.22, about 6× the within-native noise, in 37 of 37 slices.
+   - They carry `KILL` claims less often (−4.1 points, about 5× the noise, in 37 of 37).
+   - Their theme-group mix is close to the native one.
+   - Moses+GT engine chains appear in every sampled year from 2015 to 2022, and in none from 2023.
+   - About 63% of GKG records in the sample are translated (112,183 against 65,815 native).
+6. **Location cannot be read across feeds** (`study2_sweep_diagnostics.md` 2026-09-15, rule
+   committed in `da5bc1b` before the run; confirmed by the v3 calibration, 2026-09-16).
+   - The two feeds rank the same bins two ways, and the `Z`-peak moves with disagreement at the top
+     of a ranking.
+   - With each feed's salience correlated 0.65 to 0.9 with whatever organises an effect, no
+     peak-agreement band up to 0.5 decades covers a shared effect 95% of the time.
+   - At 0.5 decades, two different effects read as the same place in 12–31% of replicates.
+   - The time split, the contrasts and the φ axis were made detection-only on 2026-09-21 for the
+     same reason.
+7. **The two feeds do not cover the same quarter-hours.** Read from both master lists over the
+   span's 389,856 quarter-hours:
+   - every English file exists for 98.13%, every Translingual file for 96.78%, and both for 96.78%;
+   - 5,279 quarter-hours have every English file and no Translingual one, 3,488 of them in 2017;
+   - 20 have the reverse.
+8. **A slow RNG drift reads as detection under the matched strata**
+   (`study2_sweep_diagnostics.md` 2026-10-09). Against a trending salience such a drift rejected
+   the matched sweep at 0.32 against a nominal 0.05, and at 0.10 when the calendar-block reading had
+   to reject too. The translated share of coverage rises across the span, so a translated-only
+   salience trends differently from a native-only one.
+
+**Decisions:**
+1. **The corpus is both feeds** (`sec:data-gdelt`, `sec:boundary-commit`).
+   - GDELT publishes each dataset (Event, Mentions, GKG) in two feeds: the English-language feed,
+     and the Translingual feed, which GDELT machine-translates from sixty-five other languages before
+     coding.
+   - The corpus comprises both, under the same web-news restriction, and every record keeps its
+     feed of origin.
+   - The ledger's corpus item names both.
+2. **A quarter-hour is read only when both feeds' files exist** (`sec:families-layers`; the owner,
+   2026-10-11).
+   - In the rankable universe, a bin's "file" means both feeds' files. A bin either feed lacks is
+     MISSING, and one whose file in either feed fails to parse is ERROR.
+   - A bin read from one feed alone would measure a different corpus from its neighbours. Volume
+     would fall, and polarity would shift with the translated share.
+   - The cost is 5,279 bins (1.35%), mostly in 2017, less any the re-fetch's probe of unlisted URLs
+     recovers (`s2-acq-06`).
+   - Chosen over scoring a bin from whichever feed exists.
+3. **Provenance is kept** (`study2_gkg_projection_spec.md` §2, §6, §8; `app:gdelt`).
+   - GKG `V2.1TranslationInfo` (position 25) is retained as `source_language` and
+     `translation_engine`, null on English-feed records.
+   - Mentions keep `MentionDocTranslationInfo` (position 14) the same way.
+   - Events carry no translation field, so their feed is kept by artifact root.
+   - A populated value that does not parse is stored null and counted.
+   - No salience function reads provenance.
+4. **The native-versus-translated check** (new `sec:boundary-translation`; `sec:instrument-read`;
+   `app:fam-emotion`, `app:fam-impact`, `app:fam-novelty`; ledger).
+   - The primaries of the emotion family, the human-impact family and the content-novelty spoke are
+     each also computed on each feed alone, every frozen rule applied within the feed.
+   - Each is swept through the identical pipeline over every configuration the full-corpus primary
+     is swept over (the owner, 2026-09-15).
+   - **A feed detects when its curve rejects on its own sup-envelope under the matched strata and
+     again with them crossed with 13-week calendar blocks**, the two readings a claim needs since
+     2026-10-09 (the owner, 2026-10-11).
+   - Each curve is classified as stream-robust, stream-localised or undetected. Both feeds'
+     `Z`-peak locations are reported side by side, and do not classify (the owner, 2026-10-11).
+   - The check is a labelled robustness reading. It never gates, alters or qualifies the
+     full-corpus verdict, and it is reported for all three axes whatever that verdict is.
+5. **Figures measured on the English feed alone** (`app:fam-impact`). The family's
+   max-versus-95th-percentile figures are qualified as English-feed measurements, to be re-measured
+   on the full corpus.
+
+**What is deliberately NOT amended.**
+- No family definition, threshold grid, baseline, stratum, φ-scale or verdict rule changes.
+- No language or engine enters a salience function or the sweep.
+- The check is not crossed with the time split.
+- The check has no location conjunct (finding 6).
+- The translated feed is not split by engine regime. The engine evidence comes from 3 slices a
+  year, and a split chosen after seeing it would be a fork (the owner, 2026-09-15).
+- The four other families (attention, geographic breadth, severity, surprise) are not checked.
+  Native and translated records come from different press systems by construction, so a
+  divergence there reads as different coverage, not as a translation artefact. Severity has no
+  per-record language, and one event's mentions span both feeds. The market family reads no text.
+- The unsupervised complement's roster (`sec:pipeline-unsupervised`) is unchanged. It reads each
+  axis's full-corpus primary, and the per-feed curves are not axes.
+
+**Measurements affected:** what this entry disturbs is corpus composition, and the bin universe
+through decision 2. Every figure measured on the English-feed artifacts describes one feed, not
+the corpus. No construction changes, so measurements of code behaviour stay `unaffected`.
+- `docs/study2_acquisition_diagnostics.md` 2026-09-15 — **basis**: the sizing, the samples, the
+  decoding measurement and the native-against-translated comparison.
+- `docs/study2_sweep_diagnostics.md` 2026-09-15 — **basis**: the four entries of that day,
+  the band calibration for this geometry and the read-outs explored after it.
+- `docs/study2_sweep_diagnostics.md` 2026-09-16 — **basis**: the v3 confirmation among that day's
+  entries, which read detection-only for the feeds.
+- `docs/study2_sweep_diagnostics.md` 2026-10-09 — **basis** for decision 4's detection reading. Its
+  real-salience figures were measured on the English-feed L2.
+- `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the chance-claim rates hold on
+  any salience, since the test's level does not depend on it, but the curves' correlation was
+  estimated on the English-feed L2's 19 series. It is re-read on the full-corpus L2.
+- `docs/study2_acquisition_diagnostics.md` 2026-07-22 — **unaffected**: it verifies the
+  English-feed artifact, which remains part of the corpus.
+- `docs/study2_acquisition_diagnostics.md` 2026-09-13 — **unaffected**: its reads of the English
+  manifest stand, and its §8 C1 is the finding this entry answers.
+- `docs/study2_acquisition_diagnostics.md` 2026-09-23 — **unaffected**: its English-list reads
+  stand, and its §3 is the re-fetch the Translingual feed rides.
+- `docs/study2_streaming_diagnostics.md` 2026-06-12 ("whole-file Latin-1 decode fallback
+  (accepted)") — **re-measured**: accepted on English-feed evidence; on 2026-09-15 it was
+  re-measured on the Translingual feed, where it fires on 46% of GKG files and changes 0 persisted
+  records.
+- `docs/study2_streaming_diagnostics.md` 2026-09-10 — **unaffected**: it is the size of the
+  English-feed L1.
+- `docs/study2_projection_diagnostics.md` 2026-08-08 — **unaffected**: it describes what the
+  unguarded float path put into the English-feed L1.
+- `docs/study2_binning_diagnostics.md` 2026-07-22 — **unmeasured**: `bin_status` was built on the
+  English feed only and is rebuilt on both under decision 2.
+- `docs/study2_binning_diagnostics.md` 2026-08-07 — **unmeasured**: its coverage claim was measured
+  on the English feed.
+- `docs/study2_families_diagnostics.md` 2026-08-08 — **unmeasured**: the family-#5
+  max-versus-p95 figures quoted in `app:fam-impact` are re-measured on the full corpus.
+- `docs/study2_families_diagnostics.md` 2026-06-22 — **unaffected**: code-behaviour checks on
+  fixtures and synthetic series.
+- `docs/study2_translation_b_measure_diagnostics.md` 2026-08-02 — **unmeasured**: the real-data
+  composition validation ran on the English theme artifacts; it is re-run on the union and per
+  feed.
+- `docs/study2_translation_b_measure_diagnostics.md` 2026-09-10 — **unaffected**: it measures the
+  English theme artifacts' coverage, and the Translingual artifacts get their own.
+- `docs/study2_clustering_diagnostics.md` 2026-07-17 — **unaffected**: fixture-only exercises.
+  That translated mentions point at English events is an implementation requirement, not a
+  disturbed measurement.
+- `docs/study2_l2_diagnostics.md` 2026-07-22, 2026-07-26, 2026-07-29 (all three entries), 2026-08-01 —
+  **unmeasured**: the memory and runtime models were sized on the English-feed L1. The full corpus
+  is about 2.5× the GKG input by compressed bytes and about 2.7× by records in the 37 slices.
+- `docs/study2_sweep_diagnostics.md` 2026-06-23 — **unaffected**: the English sample week's
+  `emotion_polarity` serves only as a realistic universe for conclusions about code behaviour.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19, 2026-10-08, 2026-10-09 and 2026-10-09
+  (second entry) — **unmeasured**: their real-salience figures (bin counts, persistence within
+  strata, the event-scale power on `attn_volume` and `geo_neff`) were read from the English-feed
+  L2. The decisions they support name no figure that moves with composition, and the figures are
+  re-read on the full-corpus L2.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-10 (second entry) — **unmeasured**: its
+  shift-null exactness check ran on the English-feed L2's DEFINED gaps, and decision 2 adds gaps.
+
+**Registry:**
+- `s2-acq-04-translingual-stream` is restated to include provenance and the feed of origin.
+- `s2-acq-02` names `MentionDocTranslationInfo`.
+- `s2-acq-05` names each feed's own master list.
+- `s2-p11-translation-provenance` and `s2-r10-native-translated-check` are added as `absent`.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document.
+Recorded for provenance. Decided by the protocol owner on 2026-09-15 and 2026-10-11.
+
+## 2026-10-11 (second entry) — the 2026-09-21 retirement carried into two sentences it missed: `sec:instrument-read` and `sec:boundary-split`'s shape paragraph no longer describe location replication
+
+**Status of analysis at time of amendment:** none on RNG data. **Editorial: no rule, construction, threshold or verdict changes.** The time split's location conjunct was retired by the 2026-09-21 entry; this carries that retirement into two passages its cascade did not name.
+- **Found by:** refreshing the Translingual amendment (this day's first entry) against the amendments since 2026-09-15. Tagged `E5 · record · actual`.
+- **Verification:** read against `sec:boundary-split` as amended on 2026-09-21 and 2026-10-09.
+- **Decided:** by the owner on 2026-10-11, as a separate entry in the same commit as the first, since both edit `sec:instrument-read`'s second paragraph.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:instrument-read` (two sentences) and `sec:boundary-split` (the shape paragraph's last clause). Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no time split.
+
+**The gap.** The 2026-09-21 entry named `sec:boundary-split`'s operational points, its opening paragraph and the ledger. Two passages outside them still described the retired reading:
+- `sec:instrument-read` said the decisive test asks "whether its shape and location reproduce on the held-out second half", and that "A peak that replicates in position and form on unseen time is a far stronger object".
+- `sec:boundary-split`'s shape paragraph ended "the verdict rests on detection and location".
+
+No verdict reads the text, and the code had been corrected: the 2026-10-09 (second entry) retired `SplitReplicationReport.replicated`'s latent location conjunct.
+
+**Amended text:**
+- `sec:instrument-read`: "the decisive test is to find the curve on the first half of the span and ask whether the effect recurs on the held-out second half, detected there on its own", and "An effect detected again on unseen time is a far stronger object than a peak extracted from the whole record at once".
+- `sec:boundary-split`: "the verdict rests on detection alone".
+
+**Measurements affected:** none. No recorded number depends on the wording of a description.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-11.
