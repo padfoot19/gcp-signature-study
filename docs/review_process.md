@@ -335,6 +335,33 @@ K7).
   - **To lens 7 (vacuity):** tests whose noise is the first draw of the same seed as `make_week_universe`'s salience, making the score an exact multiple of the salience (seeds 5, 7, 11, 47 and 55 have the construction).
   - **A design note at stake none:** the V-statistic sibling turns conservative when draws pair fewer bins than the observed (Type-I 0.020 against about 0.04 at a DEFINED density of 0.7). At the real families' density of about 0.973 it is immaterial, and the sibling never decides.
 
+**Progress, mutation campaign, 2026-10-13/14:** 572 mutants at `7605da2`.
+- **Where and how.** Run on the workstation, because the Atlas queue was held. The basis is a line-level coverage map from the 22 test files that can execute the package: its own eight and `tests/audit/`. The cap was lifted, so the rate is on a line basis, not a mirror one. Commands and adjudication are in `scripts/hpc/mutation/campaigns/s2anomaly/`.
+- **First pass:** 75.0 % (427 killed of 569 decided), with 142 survivors and 2 unreached lines.
+- **After the round's tests:** **85.3 %** (487 of 571; one timeout, an infinite loop). The tests:
+  - **Every fixture started at bin 0,** so five `− grid_start` lines were indistinguishable from `+`. A universe shifted by three weeks must now give a bit-identical verdict.
+  - **The gapped-universe test** used the public null as its own oracle. Which shifts pair which bins, the drop count, the paired fraction, every null draw and the p are now rebuilt by hand.
+  - **Unread record fields** (`paired_fraction`, `excluded_fraction`, `dcor_computed`, the empty-epoch fields) and **every inclusive boundary**:
+    - a two-week epoch, α = 1 and B = 1;
+    - p equal to α, and Holm's threshold;
+    - ties in both Phipson–Smyth tails;
+    - the writer's floor at B = 99, and overwriting.
+  - **The scan's row-alignment guard,** which no test reached, and the dCor estimator at n = 2 and 3.
+  - **The public whole-scale comparator's statistic and paired fraction.**
+- **The 84 survivors are each adjudicated equivalent:**
+  - `frozen` (10): no code assigns to the dataclass.
+  - `default` (4): production always passes the field.
+  - `floor` (5): integer arithmetic flooring to the same value; `29 // 2 == 14`.
+  - `strict-zip` (2): one producer, one length.
+  - `minlength` (13): `bincount`'s `minlength` is only a minimum.
+  - `invariance` (20): scale or shift changes every reported quantity is invariant to. That covers the rank standardisation, dCor's affine invariance with `Σv = 0` after centring, and the degeneracy tolerance.
+  - `unreachable` (28):
+    - a one-row holdout residual is 0;
+    - `n = 1` cannot reach the verdict, since strata need two bins;
+    - guards repeated downstream, such as `_week_shifts` re-checking order and `_check_decided_at` re-checking p ≤ 1;
+    - the synthetic provider's sign-blind anomaly direction.
+  - `message` (2): error text, which policy leaves unasserted.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
