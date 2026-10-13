@@ -1469,6 +1469,23 @@ commitments:
       check by its draft id `s2-r9-native-translated-check`; s2-r9a-i were filed for the
       complement on 2026-10-08, so it is s2-r10. Not built.
 
+  - id: s2-r11-anniversary-filter-reach-reported
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers (the anniversary filter, as amended 2026-10-14:
+      "The share of GKG records the rule can read is therefore reported per feed and year");
+      docs/amendments.md 2026-10-14
+    statement: >
+      the share of GKG records the anniversary filter's GKG rule can read — those with at least
+      one year-bearing date reference — is reported per feed and per year.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-14 with the amendment. Not built: the inputs (`v21_enhanced_dates` per record,
+      the feed by root) exist once the re-fetch's two roots do; the report is a read over them.
+
   - id: s2-05a-complement-baseline
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 11"
@@ -5849,6 +5866,32 @@ commitments:
   # section titled "The frozen contract (Stage A)", cited by `assemble.py` and `schema.py` as
   # exactly that, and it was in neither `coverage.audited_sources` nor `coverage.not_audited`.
   # Five commitments in one unswept document is one oversight, not five.
+  - id: s2-p12-yearless-enhanced-dates
+    study: 2
+    source: >
+      docs/study2_gkg_projection_spec.md §2 (V2.1EnhancedDates row) and §6 item 12, as amended
+      2026-10-14 (§8); docs/amendments.md 2026-10-14
+    statement: >
+      the year-less (resolution 4, year 0) V2.1EnhancedDates entries are kept as
+      `v21_enhanced_dates_yearless` (month, day) beside the unchanged year-bearing
+      `v21_enhanced_dates`; no family reads them; a record counts as a projection reject on this
+      field only if neither column keeps a date.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.projection.fields.parse_yearless_dates
+      - gcpsig.study2.gdelt.projection.fields.YearlessDate
+    exercised_by:
+      - tests/study2/gdelt/projection/test_fields.py
+      - tests/study2/gdelt/streaming/test_l1.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/l1.py
+    note: >
+      FILED AND BUILT 2026-10-14 with the amendment. From 2023 the Translingual feed's GKG date
+      references are almost all year-less (1 of 1,054 sampled), and raw GKG is not kept, so they
+      are stored rather than dropped (docs/study2_acquisition_diagnostics.md 2026-10-13, third
+      entry). Mutation-checked: keeping year-bearing entries too, the old reject rule, and an
+      empty column are each killed.
+
   - id: s2-l2-01-rankable-universe-six-states
     study: 2
     source: >

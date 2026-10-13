@@ -8455,3 +8455,36 @@ No verdict reads the text, and the code had been corrected: the 2026-10-09 (seco
 **Measurements affected:** none. No recorded number depends on the wording of a description.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-11.
+
+## 2026-10-14 — the Translingual feed's year-less date references are kept, and the anniversary filter's reach is reported per feed and year
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the 37 sampled Translingual slices and the committed English GKG L1.
+- **Found by:** measuring line-by-line decoding (`docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry)). The projection's field-shape alarm reported every populated `V2.1EnhancedDates` value as parsing to nothing in the 2023-and-later Translingual slices.
+- **Verification:** the same entry, §2.
+- **Decided:** by the owner on 2026-10-14, choosing to keep the year-less dates and disclose, over disclosure alone and over designing another commemoration signal.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:families-layers`, the anniversary-filter paragraph (two sentences appended). Rebuilt in the same commit.
+- The same entry amends `study2_gkg_projection_spec.md` §2 (the V2.1EnhancedDates row), §6 (new item 12) and §8, and `gcp3_exploratory_design_notes.md` §14.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding.** The anniversary filter's GKG rule reads the article's own year-bearing date references. Counting dates in the 37 sampled Translingual GKG files:
+
+| period | with a year | without (resolution 4) |
+|---|---|---|
+| 2015–2022 | 5,859 | 6,295 |
+| 2023–2026 | 1 | 1,053 |
+
+The English feed is unaffected: the share of its GKG records with a year-bearing date stays at 0.19–0.33 every year sampled through 2025. Record timestamps are untouched; only dates mentioned inside translated articles lost their year. So for translated records after 2022, the filter cannot recognise commemorative coverage, in the full corpus and in the native-versus-translated check alike.
+
+**Decisions:**
+1. **Disclose.** `sec:families-layers` states the limitation, and the share of GKG records the rule can read is reported per feed and year (registry `s2-r11`).
+2. **Keep the year-less references** (projection spec §8, 2026-10-14). Raw GKG is not kept, so they are stored as `v21_enhanced_dates_yearless` (month, day) beside the unchanged year-bearing column, rather than dropped (registry `s2-p12`). No family reads them, and the filter is unchanged.
+
+**In the same commit, adding nothing further to the protocol:** `projection.fields.parse_yearless_dates` and the L1 column. A record counts as a projection reject on this field only if neither column keeps a date; the old rule counted every year-less-only record, so the field-shape alarm fired on every 2023+ Translingual slice. Tests pin the parser on the observed block shapes, the column, and the reject rule; three mutants are each killed.
+
+**Measurements affected:**
+- `docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry) — **basis**.
+- No recorded figure depends on the projection-reject count this changes: the first pull's manifest predates the column.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
