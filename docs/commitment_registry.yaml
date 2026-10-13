@@ -6528,6 +6528,14 @@ commitments:
       ("feed" there, since the proposal already says "stream" for Event versus GKG); the
       provenance half is s2-p11, the two-feed bin s2-l2-08, the check s2-r10. Still not acquired:
       it rides the re-fetch (docs/study2_acquisition_diagnostics.md 2026-09-23 §3).
+
+
+      BUILT IN PART 2026-10-11 (docs/study2_acquisition_diagnostics.md 2026-10-11): the feed's
+      master list, file names and roots. `acquisition.schemas.Feed`; `masterfilelist`'s
+      `MASTERFILELIST_URLS`, `classify_url(feed=)` and `resolve_slice(feed=)`; every fetching
+      config's `feed`; `streaming.feed_root`, which records each root's feed and refuses the other;
+      `--feed` required by the fetching CLIs and `FEED` by both drivers. Status stays `absent`: the
+      statement also requires provenance (s2-p11), and nothing has been acquired.
   # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 2
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
