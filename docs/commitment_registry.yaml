@@ -6548,13 +6548,15 @@ commitments:
       URL construction as a logged fallback", "Missing vs empty vs fetched vs error")
     statement: >
       the PRODUCER half of MISSING — the decision that GDELT has no file for a (stream,
-      slice). A slice is MISSING only when it is absent from the authoritative English
-      masterfilelist.txt (recorded with no fetch attempt, http_status null) or when the URL the
-      list gives answers HTTP 404 (http_status 404); a 404 is terminal and is not re-fetched.
+      slice). A slice is MISSING only when its URL answers HTTP 404 (http_status 404) — the URL
+      the feed's master list gives for a slice it names, the constructed URL for one it does not
+      (s2-acq-06, since 2026-10-13; before, a slice absent from the English masterfilelist.txt
+      was MISSING with no request and http_status null); a 404 is terminal and is not re-fetched.
       Every other fetch outcome — 429/500/502/503/504 or a connection error once the retries
       are exhausted, any other status at once (another 4xx, another 5xx, a non-200 2xx), a body
       that does not unzip — is ERROR, which is non-terminal and re-fetched, never MISSING.
-      A list line that is not `<bytes> <md5> <url>` with an English v2 filename is skipped.
+      A list line that is not `<bytes> <md5> <url>` with a v2 filename of the run's feed is
+      skipped.
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.acquisition.masterfilelist.download_masterfilelist
@@ -6646,10 +6648,16 @@ commitments:
       recording it MISSING without a fetch: a 404 confirms MISSING (http_status 404), and a file
       that answers is acquired and recorded as present-but-unlisted, so "no GDELT file" rests on
       the CDN's answer for every slice, not on the list alone.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.resolve_slice
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.UNLISTED
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_master_list_paths.py
+      - tests/study2/gdelt/streaming/test_stage.py
+      - tests/study2/gdelt/acquisition/test_masterfilelist.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/run.py
     note: >
       FILED 2026-09-23, when the owner decided it (`acquisition/` chunk 2 round 3, cut item).
       Nothing has measured whether an unlisted slice can still exist: the committed L1 recorded
@@ -6676,6 +6684,15 @@ commitments:
       `run_acquisition.sh` and `reduce_chunk.pbs`), so a driver's part in a composition can be
       recorded only here, in prose.
 
+
+      BUILT 2026-10-13 (docs/study2_acquisition_diagnostics.md 2026-10-13). `resolve_slice` returns
+      the URL to request and the list's `Declaration`; it no longer decides whether to request, so
+      every entry point requests every slice, and an unlisted one carries `UNLISTED`
+      (listed=False). Built as the default, as this note asked, so both drivers reach it
+      unchanged. Exercised through all four entry points against one server
+      (`test_master_list_paths.py`: an unlisted 404 is MISSING/404 and an unlisted file the CDN
+      serves is acquired, listed=False, in each); mutation-checked at the call sites.
+
   - id: s2-acq-07-refetch-records-staged-md5
     study: 2
     source: >
@@ -6686,13 +6703,23 @@ commitments:
       master list's declared md5 and size, so a file GDELT re-issued is visible in the manifest.
       A mismatch is recorded, not refused: which version of a re-issued file is the data is a rule
       the protocol does not state, and none is adopted here.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.Declaration
+      - gcpsig.study2.gdelt.acquisition.fetch.content_md5
+      - gcpsig.study2.gdelt.acquisition.cache.ManifestRow
+      - gcpsig.study2.gdelt.streaming.stage.StageRow
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_declared_and_fetched.py
+      - tests/study2/gdelt/streaming/test_master_list_paths.py
+      - tests/study2/gdelt/acquisition/test_acquire.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/stage.py
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/streaming/run.py
     note: >
       FILED 2026-09-23, when the owner decided it (`acquisition/` chunk 2 round 3, cut item).
-      Today the list's md5 is carried in MasterEntry and never checked, and no manifest records
+      Until 2026-10-13 the list's md5 was carried in MasterEntry and never checked, and no manifest records
       the fetched bytes' digest. One committed file was re-issued: gkg 2016-05-08 14:00 was
       served at 10,276,183 bytes against 18,095 declared (s2-acq-05's note). Not built.
       Two design points the build must settle (linear lens, `acquisition/` chunk 2 round 7): a
@@ -6714,6 +6741,18 @@ commitments:
       streams plus `_manifest _theme_manifest _bundle_manifest _logs _themefold`). Built into the
       final manifest as this note says, the declared md5 and size travel home; the list itself
       still does not.
+
+
+      BUILT 2026-10-13 (docs/study2_acquisition_diagnostics.md 2026-10-13). Four columns,
+      appended to both manifests and read with `.get`: `listed`, `declared_n_bytes`,
+      `declared_md5`, `fetched_md5`. The md5 is computed once, in `fetch_slice`
+      (`content_md5`), so every path records the digest of the same bytes. The stage writes it to
+      the staging row; the reduce re-hashes the staged bytes before reducing them and refuses
+      bytes that differ (an ERROR returned to staging for re-fetch; `_staged_bytes_differ`), then
+      writes the declaration and the md5 to the final manifest — which is the record that travels
+      home, as this note asked. A present-but-unlisted file is recorded with its declaration
+      absent (listed=False, declared null). A mismatch between declared and fetched md5 is
+      recorded and never refused.
 
   - id: s2-acq-08-refetch-rebuilds-folds-from-the-same-fetch
     study: 2
