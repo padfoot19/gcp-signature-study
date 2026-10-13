@@ -5825,14 +5825,24 @@ commitments:
       that does not parse is stored null and counted; Events, which carry no translation field,
       keep their feed of origin by artifact root, as every dataset does. No salience function
       reads provenance.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.parse.parse_translation_info
+      - gcpsig.study2.gdelt.acquisition.schemas.TRANSLATION_COLUMNS
+    exercised_by:
+      - tests/study2/gdelt/acquisition/test_translation_info.py
+      - tests/study2/gdelt/streaming/test_translation_provenance.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/acquisition/parse.py
+      - src/gcpsig/study2/gdelt/streaming/l1.py
     note: >
       FILED 2026-10-11 with the amendment. Format seen on every Translingual row of the 2020-06-15
       sample: `srclc:<lang>;eng:<engine>` (docs/study2_acquisition_diagnostics.md 2026-09-15).
-      Not built: the projection drops @25 and schemas.py has no @14.
+      BUILT 2026-10-13 (docs/study2_acquisition_diagnostics.md 2026-10-13, second entry): a
+      `Kind.TRANSLATION` column at GKG @25 and Mentions @14 becomes the two string columns, in the
+      persisted mentions and the GKG L1 (`L1_SCHEMA`), null on English-feed records; a populated
+      value that is not exactly the two pairs is null and counted in the manifest's
+      `n_cast_rejects`. Events keep their feed by root (`streaming.feed_root`).
 
   # ------------------------------------------------------- `l2/` chunk 1, round 1 (2026-09-11)
   # The five below all trace to ONE unswept document: `docs/study2_l2_diagnostics.md` holds a
@@ -6429,8 +6439,10 @@ commitments:
 
 
       AMENDED 2026-10-11: Mentions add `MentionDocTranslationInfo` (@14) for the Translingual feed's
-      provenance. That column is s2-p11's commitment and is absent; this statement describes the
-      committed English-feed artifact and stays true of it until s2-p11 is built.
+      provenance (s2-p11). BUILT 2026-10-13: `MENTIONS_COLUMNS` carries it as `source_language` +
+      `translation_engine`, so the first pull's committed mentions partitions are no longer
+      exactly `SCHEMAS[MENTIONS]` — they lack those two columns, and the re-fetch replaces them.
+      `test_schemas.py`'s golden now transcribes the re-fetch's schema.
 
   - id: s2-acq-03-web-news-source-restriction
     study: 2
