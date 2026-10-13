@@ -6259,17 +6259,30 @@ commitments:
       either feed lacks is MISSING for that dataset's families, and one whose file in either feed
       fails to parse is ERROR. A bin is never scored from one feed alone in the full-corpus
       reading; the native-versus-translated check applies the rule within each feed.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.binning.feeds.combine_feed_bin_status
+      - gcpsig.study2.gdelt.binning.feeds.combine_feed_roots
+    exercised_by:
+      - tests/study2/gdelt/binning/test_feeds.py
     wired_into: []
     note: >
       FILED 2026-10-11 with the amendment. Measured from the two master lists (English 2026-07-17,
       translation 2026-09-15): every English file exists for 98.13% of the 389,856 quarter-hours,
       every Translingual file for 96.78%, both for 96.78%; 5,279 have every English file and no
       Translingual one (3,488 in 2017, 830 in 2018), 20 the reverse. The re-fetch's probe of
-      unlisted URLs (s2-acq-06) may recover some. Not built: `binning.derive_bin_status` reads one
-      manifest per stream.
+      unlisted URLs (s2-acq-06) may recover some.
+
+
+      BUILT 2026-10-14 (docs/study2_binning_diagnostics.md 2026-10-14): each feed's root keeps its
+      own bin_status (the per-feed check reads those), and `binning.feeds` combines the two into
+      the full corpus's — error if either errors, else missing if either is missing, else present
+      if either has records (counts summed), else empty — refusing a root recorded for the other
+      feed and two tables whose rows are not the same bins. CLI: `python -m
+      gcpsig.study2.gdelt.binning.feeds`. UNWIRED: the L2 reads L1 records from one root
+      (`l2/load.py`, `l2/chunked.py`), so the full-corpus L2 also needs to read both feeds' roots
+      — and through them the clustering bridge both feeds' mentions — before the L2 rebuild after
+      the pull.
 
   - id: s2-01b-family-sibling-and-variant-sets
     study: 2
