@@ -6809,6 +6809,11 @@ commitments:
       are not audited here.
 
 
+      RUNNER, 2026-10-13: on Vanda this route runs as `scripts/hpc/campaign.pbs` — the same
+      `run_themefold.sh`, unchanged, as one compute-node job with SPLIT_DATE at the span start and
+      a fresh OUTPUT_ROOT per feed (docs/study2_acquisition_diagnostics.md 2026-10-13, fourth
+      entry). Status unchanged: a shell driver cannot be named in `wired_into`.
+
   - id: s1-phi-selection-rule
     study: 1
     source: >

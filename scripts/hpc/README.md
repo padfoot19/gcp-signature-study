@@ -239,6 +239,25 @@ uv run python -m gcpsig.study2.gdelt.streaming.reduce_staged --report \
   --output-root /hpctmp/$USER/study2_l1 --staging-root /hpctmp/$USER/study2_staging
 ```
 
+## Vanda: the campaign as one compute-node job (`campaign.pbs`)
+
+Vanda has no user `crontab`, so the Atlas watchdog cannot run there. It does not need to: Vanda's
+compute nodes reach GDELT and can submit and query jobs (probe jobs 1450284 and 1455685,
+2026-10-11/12), so `scripts/hpc/campaign.pbs` runs `run_themefold.sh` itself as one 2-core job of
+up to 240 h. The driver stages each chunk in that job and submits the chunk's reduce as a 36-core
+job, exactly as on Atlas. Its header holds the full `qsub` line.
+
+- **The route** is the re-fetch's single pass (registry `s2-acq-08`): a fresh `OUTPUT_ROOT` and
+  `SPLIT_DATE` at the span start, so Part B emits L1, themes and bundles from one fetch.
+- **One campaign per feed.** `FEED`, `OUTPUT_ROOT`, `STAGING_ROOT` and `STAGING_ROOT_C` are set
+  per feed, and the Python side refuses a root of the other feed.
+- **Storage.** Compute nodes see `/scratch` (500 GB quota) and home, not `/Project_Storage`. Both
+  roots go on `/scratch` with `DISK_QUOTA_PATH=/scratch`. A finished campaign's `OUTPUT_ROOT` is
+  copied to project storage from the login node.
+- **Exit status.** Vanda's PBS writes no `Exit Status:` trailer to a job's output, so the driver
+  reads `Exit_status` from `qstat -xf` when the trailer is absent.
+- **Resuming.** A campaign that stops (walltime, an abort) resumes by submitting the same line.
+
 ## Bring the result home (run from your laptop)
 
 ```bash
@@ -262,6 +281,8 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
 | `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
 | `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this. A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
+| `DISK_QUOTA_PATH` | `/hpctmp` | the quota line `disk_guard` reads in `hpc s`: the data line whose first field starts with this path. Atlas `/hpctmp`; **Vanda `/scratch`**. Usage with a K/M/G/T suffix is converted to GiB. A line it cannot find or parse makes the guard skip itself, and say so |
+| `MASTER_PATH` | `$OUTPUT_ROOT/_master_list/<GDELT's name for the FEED's list>` | where the stage caches the feed's master list: beside the output it decides, not in the purgeable staging root, where the first pull's copies were lost (registry `s2-acq-07`; 2026-09-23 §3). One list per campaign; a later run reuses it |
 | `STAGE_ERROR_RETRIES` | 5 | the bound on two counters, both duration-independent: stage bursts per chunk that end with slices left in `ERROR` (stage exit 2; finding I2), and consecutive bursts that fail any other way (rc 1 and the rest, except the time-box 124 and the purge's 137/143; I4, 2026-09-24). Until I4 the second counter saw only bursts under 30 s, and this row called the bound "unlike the fast-fail guard" |
 | `PBS_PROJECT` | *(unset)* | PBS project/account code, passed as `qsub -P`. **Set this** rather than editing `#PBS -P` in `reduce_chunk.pbs`: `qsub -P` overrides the file, so a `git reset --hard` from a bundle update cannot strip it. The driver aborts before any submission if this is unset *and* the PBS file still holds the placeholder (finding R2 — this row and the guard were in `run_themefold.sh` only) |
 | `FEED` | *(unset)* | the GDELT language feed the campaign fetches, `english` or `translingual` (amendment 2026-10-11). **Required**: both drivers abort before any stage or submission without it, and pass `--feed` to every stage burst. One campaign per feed, each with its own `STAGING_ROOT` and `OUTPUT_ROOT`; the Python side records each root's feed (`_feed`) and refuses a run of the other. The watchdog forwards it |
