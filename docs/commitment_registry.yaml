@@ -6682,6 +6682,7 @@ commitments:
       - gcpsig.study2.gdelt.streaming.feed_root.claim_root_feed
       - gcpsig.study2.gdelt.streaming.feed_root.check_root_feed
       - gcpsig.study2.gdelt.streaming.feed_root.root_feed
+      - gcpsig.study2.gdelt.streaming.feed_root.records_feed
     exercised_by:
       - tests/study2/gdelt/streaming/test_feed_root.py
       - tests/study2/gdelt/streaming/test_hpc_drivers.py
@@ -6706,7 +6707,13 @@ commitments:
       well as checked since the same day (invariants lens I3): a new root sat unmarked, so read as
       English, until its first reduce; the drivers now pass `--claim`, which claims every root only
       after every root has passed. The pulls copy `_feed` first, so an interrupted pull cannot
-      leave a complete-looking Translingual copy that reads as English.
+      leave a complete-looking Translingual copy that reads as English. CHECKED AGAINST THE
+      RECORDS since the same day (conformance lens F1): the binding `app:gdelt` row names GKG's
+      record-id marker (`-T`) as the feed-of-origin field, and nothing read it, so a Translingual
+      root copied without `_feed` read as English and an English run claimed it. Every manifest
+      row keeps its file's URL, which names the feed; `feed_root.records_feed` reads it, and the
+      check, the claim and every reader refuse a marker the records contradict, or an unmarked
+      root whose records are Translingual.
 
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
