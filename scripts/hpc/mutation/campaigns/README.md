@@ -34,6 +34,7 @@ selection had a directory appended.
 | `cr5` — `controls/runners/` chunk 5 (the four §7.6/§7.8 modules whole, and `uniformity.py`'s lines since `a48a90e`; 795 mutants) | `240a324` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 32 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 | `cr6` — `controls/runners/` chunk 6 (the two Phase-4 runner modules whole; the lines added to `aggregator.py` and `calibration_utils.py` since `818059d`, and to `phase4_control_run.py` and `phase4_scan_run.py` since `60d1e06`; 579 mutants) | `159eaa4` | as `cr5` | lifted (`=0`) |
 | `s2anomaly` — `study2/gdelt/anomaly/` (572 mutants; run on the workstation, see its README) | `7605da2` | covmap (22 test files), baseline, mutants (6 local shards, `--timeout 1200`) | lifted (`=0`) |
+| `refetch` — the GDELT re-fetch round's surface, lines added since `1ea6539` (229 mutants; run on the workstation, see its README) | `852d5b5` | covmap (126 test files, 4 shards), baseline, mutants (4 local shards, `--timeout 5400`) | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
