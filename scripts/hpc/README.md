@@ -257,6 +257,17 @@ job, exactly as on Atlas. Its header holds the full `qsub` line.
 - **Exit status.** Vanda's PBS writes no `Exit Status:` trailer to a job's output, so the driver
   reads `Exit_status` from `qstat -xf` when the trailer is absent.
 - **Resuming.** A campaign that stops (walltime, an abort) resumes by submitting the same line.
+- **Moving a finished campaign to project storage**, from the login node, which sees both: copy the whole
+  root — `rsync -a "$OUTPUT_ROOT/" /Project_Storage/CFP-05/CFP05-SF-180/gdelt/<feed>/` — then check that
+  `rsync -a --dry-run --checksum --itemize-changes` over the same pair lists nothing, and that the copy's
+  `_feed` names the feed. A whole-root copy carries the feed marker and `_master_list/`; a root copied
+  without `_feed` reads as English (`streaming.feed_root`). The Atlas pull scripts list their
+  directories, and since 2026-10-14 they copy both explicitly (re-fetch review, commitments lens K3).
+- **Storage margin, feeds in sequence.** The English output is about 258 GiB with its folds. The
+  Translingual feed alone is estimated at 358–414 GiB of output, plus one chunk of staged raw: about
+  134 GiB for a 90-day chunk at 2016's rate. That puts the default `CHUNK_DAYS=90` at or over the
+  450 GiB guard, so run the Translingual campaign with `CHUNK_DAYS=30` (about 45 GiB of raw a chunk) and
+  read the real L1 density off the pilot month before committing to the span (commitments lens K6).
 
 ## Bring the result home (run from your laptop)
 

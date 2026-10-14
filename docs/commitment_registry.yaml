@@ -30,7 +30,9 @@
 
 coverage:
   audited_sources:
-    - "docs/study2_translation_b_measure_spec.md — SWEPT 2026-09-12, `l2/` chunk 2 round 1 (it
+    - "docs/study2_translation_b_measure_spec.md — RE-SWEPT for §1 and §7 on 2026-10-14 (re-fetch
+       review, commitments lens): amended 2026-10-11, and the union the primary reads had no entry
+       -> s2-r7c. SWEPT 2026-09-12, `l2/` chunk 2 round 1 (it
        had been recorded under not_audited with 'sweep it there'). All eight sections: §1
        inputs, §2 steps 1-5, §3's twelve-row parameter table, §4 Stage-A selection, §5's four
        validation items, §6 siblings, §7 fold integration, §8 reuse map. One commitment was
@@ -1457,9 +1459,12 @@ commitments:
       every frozen rule applied within the feed, swept over every configuration of the
       full-corpus primary; a feed detects when its curve rejects on its own sup-envelope under the
       matched strata and again with them crossed with 13-week calendar blocks; each curve is
-      classified stream-robust, stream-localised or undetected, with both peak locations reported
-      and not classifying. Non-gating; its curves are not axes of the complement; reported for all
-      three axes whatever the full-corpus verdict.
+      classified stream-robust, stream-localised (naming the feed that detects) or undetected,
+      with both curves' Z-peak locations and shapes reported side by side and not classifying,
+      and each feed's defined-bin count reported beside its curve. Non-gating; not a
+      function-dependence contrast; its curves are not axes of the complement; reported for all
+      three axes whatever the full-corpus verdict; not crossed with the time split, and the
+      translated feed not split by translation engine.
     status: absent
     symbols: []
     exercised_by: []
@@ -1476,8 +1481,11 @@ commitments:
       "The share of GKG records the rule can read is therefore reported per feed and year");
       docs/amendments.md 2026-10-14
     statement: >
-      the share of GKG records the anniversary filter's GKG rule can read — those with at least
-      one year-bearing date reference — is reported per feed and per year.
+      the share of GKG records the anniversary filter's GKG rule can read — those carrying at least
+      one fully-resolved (resolution-3, day-month-year) V2.1EnhancedDates reference, the only kind
+      `families.attention._dominant_enhanced_date` places against the three-day horizon — is
+      reported per feed and per year; the year-bearing share (resolutions 1-3), which the
+      2026-10-13 measurement used, may be reported beside it and is labelled as such.
     status: absent
     symbols: []
     exercised_by: []
@@ -1485,6 +1493,10 @@ commitments:
     note: >
       FILED 2026-10-14 with the amendment. Not built: the inputs (`v21_enhanced_dates` per record,
       the feed by root) exist once the re-fetch's two roots do; the report is a read over them.
+      STATEMENT CORRECTED the same day (re-fetch review, commitments lens K1): it defined "can read"
+      as year-bearing, but the rule reads resolution 3 only (`attention.py` `_FULLY_RESOLVED = 3`).
+      Measured: English 0.17-0.30 year-bearing against 0.017-0.030 resolution-3 per year; the
+      Translingual sample 0.033 against 0.0036 for 2015-2022, and 0 for both after.
 
   - id: s2-05a-complement-baseline
     study: 2
@@ -6410,6 +6422,36 @@ commitments:
       unwired because no driver exists. Retire to `implemented` when a src/ driver attaches it.
 
   # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 1
+
+  - id: s2-r7c-novelty-primary-reads-both-feed-roots
+    study: 2
+    source: >
+      docs/study2_translation_b_measure_spec.md §1 ("Two feeds, one root each", amended
+      2026-10-11: "The primary reads their union over the bins the two-feed rule admits ... and
+      the native-versus-translated check reads each root alone") and §7 (the Translingual fold
+      into its own roots); proposal_study2.tex sec:families-layers (the two-feed bin) and
+      sec:boundary-translation (a*(b) and the pooled baseline from each feed's own history);
+      docs/amendments.md 2026-10-11 (decision 2)
+    statement: >
+      the content-novelty primary is computed from the UNION of both feeds' theme_bundles/ and
+      themes/ roots over the bins the two-feed rule admits: n(b), a*(b), the single seeded
+      subsample and the pooled trailing baseline are built from both feeds' articles, while the
+      native-versus-translated check reads each root alone. The within-bin article order that
+      the seeded positional draw indexes into is fixed across the two roots before any RNG
+      contact.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
+      families.novelty_io.load_novelty_inputs, takes one root, and l2/novelty_column.py's
+      composition passes one. s2-l2-08's UNWIRED note names l2/load.py, l2/chunked.py and the
+      clustering bridge, not the novelty inputs, which are read from the fold roots rather than
+      from L1. For one root the draw's order is slices ascending, rows as written (novelty_io);
+      for two roots no order is stated, and the realised S(b) depends on it, so it is fixed when
+      the union loader is built, before RNG contact. The English-only input build measured ~23 h
+      and a ~215 GB peak; the union is ~2.5-2.7x the GKG input.
   - id: s2-acq-01-attention-time-bin-index
     study: 2
     source: >
@@ -6465,9 +6507,11 @@ commitments:
       Events and Mentions are persisted RAW, as the column set EVENTS_COLUMNS / MENTIONS_COLUMNS
       types — Appendix C's event and mention fields plus the GlobalEventID dedup and bridge keys
       and the other fields schemas.py names — with every timestamp twice (tz-aware UTC and the
-      raw YYYYMMDDHHMMSS int64), CAMEO codes as strings and GlobalEventID int64. So the committed
+      raw YYYYMMDDHHMMSS int64), CAMEO codes as strings and GlobalEventID int64. So the re-fetch's
       events and mentions L1 partitions are exactly SCHEMAS[EVENTS] / SCHEMAS[MENTIONS], which
-      are also the L2 loader's read contract for them.
+      are also the L2 loader's read contract for them; the first pull's committed mentions
+      partitions lack the two translation columns (s2-p11). (Said "the committed ... partitions
+      are exactly" until 2026-10-14, re-fetch review K7.)
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.acquisition.schemas.EVENTS_SCHEMA
@@ -6602,9 +6646,41 @@ commitments:
       master list, file names and roots. `acquisition.schemas.Feed`; `masterfilelist`'s
       `MASTERFILELIST_URLS`, `classify_url(feed=)` and `resolve_slice(feed=)`; every fetching
       config's `feed`; `streaming.feed_root`, which records each root's feed and refuses the other;
-      `--feed` required by the fetching CLIs and `FEED` by both drivers. Status stays `absent`: the
-      statement also requires provenance (s2-p11), and nothing has been acquired.
+      `--feed` required by the fetching CLIs and `FEED` by both drivers. Status stays `absent`
+      because nothing has been acquired; provenance (s2-p11) has been built since 2026-10-13, and
+      the feed-of-origin rule is registered on its own as s2-acq-04a (re-fetch review K5, K7).
   # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 2
+  - id: s2-acq-04a-feed-of-origin-by-root
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-gdelt ("The two are acquired separately and every record keeps
+      its feed of origin") and sec:boundary-commit's corpus item; docs/amendments.md 2026-10-11
+      (decision 1, and decision 3: "Events ... their feed is kept by artifact root");
+      docs/study2_gkg_projection_spec.md §8, 2026-10-11
+    statement: >
+      every record keeps its feed of origin through the artifact root it is written to: one
+      staging root and one output root per feed, each recording its feed, a run of the other feed
+      refused before it requests or writes anything, an unmarked root read as English (the first
+      pull's), and the reduce taking the staging root's feed rather than being told one.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.feed_root.claim_root_feed
+      - gcpsig.study2.gdelt.streaming.feed_root.root_feed
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_feed_root.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/stage.py
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/streaming/run.py
+      - src/gcpsig/study2/gdelt/acquisition/acquire.py
+      - src/gcpsig/study2/gdelt/binning/feeds.py
+    note: >
+      FILED 2026-10-14 (re-fetch review, commitments lens K5), split from s2-acq-04, which stays
+      absent until the feed is acquired and so names no symbol. Across a transfer the marker
+      travels only if the copy carries it: since 2026-10-14 both pull scripts copy `_feed` and
+      `_master_list/` (K3), and the Vanda move to project storage is a whole-root rsync
+      (scripts/hpc/README.md). A shell path cannot be named in `wired_into`.
+
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
     source: >
@@ -6691,8 +6767,9 @@ commitments:
 
 
       AMENDED 2026-10-11: with the Translingual feed in the corpus (s2-acq-04), that feed's
-      authority is its own list (`masterfilelist-translation.txt`); the statement names the
-      English list because it describes the built path, which reads that list only.
+      authority is its own list (`masterfilelist-translation.txt`). Since 2026-10-13 the statement
+      names "the feed's master list" and the built path reads either (`MASTERFILELIST_URLS`); this
+      note said the statement named the English list until 2026-10-14 (re-fetch review K7).
 
 
       THE LIST COPIES, re-checked 2026-10-11. The 2026-06-15 copy this note calls the one retained

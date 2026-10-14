@@ -8468,7 +8468,7 @@ No verdict reads the text, and the code had been corrected: the 2026-10-09 (seco
 - The same entry amends `study2_gkg_projection_spec.md` §2 (the V2.1EnhancedDates row), §6 (new item 12) and §8, and `gcp3_exploratory_design_notes.md` §14.
 - `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
 
-**The finding.** The anniversary filter's GKG rule reads the article's own year-bearing date references. Counting dates in the 37 sampled Translingual GKG files:
+**The finding.** The anniversary filter's GKG rule reads the article's own fully-resolved (day-month-year) date references, a subset of the year-bearing ones. *(Corrected the same day, re-fetch review, commitments lens K1: this read "year-bearing". Measured at record level, the rule's reach on translated records was already 0.36% before 2023, against 1.7–3.0% for English — `docs/study2_acquisition_diagnostics.md` 2026-10-14.)* Counting dates in the 37 sampled Translingual GKG files:
 
 | period | with a year | without (resolution 4) |
 |---|---|---|
@@ -8485,6 +8485,7 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 
 **Measurements affected:**
 - `docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry) — **basis**.
+- `docs/study2_acquisition_diagnostics.md` 2026-10-14 — **basis** for the same-day correction of what the rule reads.
 - No recorded figure depends on the projection-reject count this changes: the first pull's manifest predates the column.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
