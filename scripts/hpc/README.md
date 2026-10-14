@@ -245,14 +245,19 @@ Vanda has no user `crontab`, so the Atlas watchdog cannot run there. It does not
 compute nodes reach GDELT and can submit and query jobs (probe jobs 1450284 and 1455685,
 2026-10-11/12), so `scripts/hpc/campaign.pbs` runs `run_themefold.sh` itself as one 2-core job of
 up to 240 h. The driver stages each chunk in that job and submits the chunk's reduce as a 36-core
-job, exactly as on Atlas. Its header holds the full `qsub` line.
+job, exactly as on Atlas. Its header holds the full `qsub` line for each feed, and the job refuses
+to start without any variable of it: the driver's own defaults are Atlas's, and the `/hpctmp` quota
+path would turn the disk guard off on Vanda (re-fetch review C4).
 
 - **The route** is the re-fetch's single pass (registry `s2-acq-08`): a fresh `OUTPUT_ROOT` and
   `SPLIT_DATE` at the span start, so Part B emits L1, themes and bundles from one fetch.
 - **One campaign per feed.** `FEED`, `OUTPUT_ROOT`, `STAGING_ROOT` and `STAGING_ROOT_C` are set
-  per feed, and the Python side refuses a root of the other feed.
-- **Storage.** Compute nodes see `/scratch` (500 GB quota) and home, not `/Project_Storage`. Both
-  roots go on `/scratch` with `DISK_QUOTA_PATH=/scratch`. A finished campaign's `OUTPUT_ROOT` is
+  per feed. Each driver checks every root's recorded feed before it fetches, submits or writes
+  anything, and the stage and the reduce refuse again when they run (`streaming.feed_root`). The
+  drivers' check is the one a resumed campaign needs: a chunk already DONE reaches neither entry
+  point (re-fetch review C1).
+- **Storage.** Compute nodes see `/scratch` (500 GB quota) and home, not `/Project_Storage`. All
+  three roots go on `/scratch` with `DISK_QUOTA_PATH=/scratch`. A finished campaign's `OUTPUT_ROOT` is
   copied to project storage from the login node.
 - **Exit status.** Vanda's PBS writes no `Exit Status:` trailer to a job's output, so the driver
   reads `Exit_status` from `qstat -xf` when the trailer is absent.
@@ -296,7 +301,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `MASTER_PATH` | `$OUTPUT_ROOT/_master_list/<GDELT's name for the FEED's list>` | where the stage caches the feed's master list: beside the output it decides, not in the purgeable staging root, where the first pull's copies were lost (registry `s2-acq-07`; 2026-09-23 §3). One list per campaign; a later run reuses it |
 | `STAGE_ERROR_RETRIES` | 5 | the bound on two counters, both duration-independent: stage bursts per chunk that end with slices left in `ERROR` (stage exit 2; finding I2), and consecutive bursts that fail any other way (rc 1 and the rest, except the time-box 124 and the purge's 137/143; I4, 2026-09-24). Until I4 the second counter saw only bursts under 30 s, and this row called the bound "unlike the fast-fail guard" |
 | `PBS_PROJECT` | *(unset)* | PBS project/account code, passed as `qsub -P`. **Set this** rather than editing `#PBS -P` in `reduce_chunk.pbs`: `qsub -P` overrides the file, so a `git reset --hard` from a bundle update cannot strip it. The driver aborts before any submission if this is unset *and* the PBS file still holds the placeholder (finding R2 — this row and the guard were in `run_themefold.sh` only) |
-| `FEED` | *(unset)* | the GDELT language feed the campaign fetches, `english` or `translingual` (amendment 2026-10-11). **Required**: both drivers abort before any stage or submission without it, and pass `--feed` to every stage burst. One campaign per feed, each with its own `STAGING_ROOT` and `OUTPUT_ROOT`; the Python side records each root's feed (`_feed`) and refuses a run of the other. The watchdog forwards it |
+| `FEED` | *(unset)* | the GDELT language feed the campaign fetches, `english` or `translingual` (amendment 2026-10-11). **Required**: both drivers abort before any stage or submission without it, and pass `--feed` to every stage burst. One campaign per feed, each with its own `STAGING_ROOT` and `OUTPUT_ROOT`. Each root records its feed (`_feed`), and both drivers refuse a root of the other feed before anything runs (`python -m gcpsig.study2.gdelt.streaming.feed_root`; re-fetch review C1), as the stage and the reduce do again. The watchdog forwards it |
 | `REDUCE_JOB_NAME` | `gdelt_reduce` | PBS job name, passed as `qsub -N`, and the name the driver reads the exit status back from (`<name>.o<jobnum>`). The drivers used to mirror `reduce_chunk.pbs`'s `#PBS -N` without setting it, so renaming it there alone made both poll for a `.o` file that never appears (finding R6) |
 | `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |

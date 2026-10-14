@@ -8279,7 +8279,7 @@ protocol without consulting its owner, and it was withdrawn the next day (`78839
      no header row, and 0 malformed rows or cast rejects through the production parser.
 3. **Provenance is published on every record.** Every Translingual GKG record id carries the `-T`
    marker. `V2.1TRANSLATIONINFO` and `MentionDocTranslationInfo` are populated on every row, with
-   38 source languages in that one slice. No id collides with the English feed, but translated
+   38 source languages among that slice's mentions (46 in its GKG). No id collides with the English feed, but translated
    mentions can point at English events.
 4. **Decoding.** Over 37 seeded slices, 17 Translingual GKG files trigger the whole-file Latin-1
    fallback, and 0 of 112,183 persisted records change as a result.
@@ -8302,8 +8302,13 @@ protocol without consulting its owner, and it was withdrawn the next day (`78839
 7. **The two feeds do not cover the same quarter-hours.** Read from both master lists over the
    span's 389,856 quarter-hours:
    - every English file exists for 98.13%, every Translingual file for 96.78%, and both for 96.78%;
-   - 5,279 quarter-hours have every English file and no Translingual one, 3,488 of them in 2017;
+   - 5,279 quarter-hours have every English file but not every Translingual one, 3,487 of them in 2017;
+     5,274 of them have no Translingual file at all;
    - 20 have the reverse.
+
+   *(Corrected 2026-10-14, re-fetch review claims lens C2/C3: this read "every English file and no
+   Translingual one, 3,488 of them in 2017", which mixed two counts. 3,488 is GKG's own 2017 count.
+   The 5,279 and the 1.35% are unchanged.)*
 8. **A slow RNG drift reads as detection under the matched strata**
    (`study2_sweep_diagnostics.md` 2026-10-09). Against a trending salience such a drift rejected
    the matched sweep at 0.32 against a nominal 0.05, and at 0.10 when the calendar-block reading had
@@ -8481,7 +8486,7 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 1. **Disclose.** `sec:families-layers` states the limitation, and the share of GKG records the rule can read is reported per feed and year (registry `s2-r11`).
 2. **Keep the year-less references** (projection spec §8, 2026-10-14). Raw GKG is not kept, so they are stored as `v21_enhanced_dates_yearless` (month, day) beside the unchanged year-bearing column, rather than dropped (registry `s2-p12`). No family reads them, and the filter is unchanged.
 
-**In the same commit, adding nothing further to the protocol:** `projection.fields.parse_yearless_dates` and the L1 column. A record counts as a projection reject on this field only if neither column keeps a date; the old rule counted every year-less-only record, so the field-shape alarm fired on every 2023+ Translingual slice. Tests pin the parser on the observed block shapes, the column, and the reject rule; three mutants are each killed.
+**In the same commit, adding nothing further to the protocol:** `projection.fields.parse_yearless_dates` and the L1 column. A record counts as a projection reject on this field only if neither column keeps a date; the old rule counted every year-less-only record, so the field-shape alarm fired on 11 of the 12 sampled 2023+ Translingual slices (the twelfth holds the one year-bearing date). Tests pin the parser on the observed block shapes, the column, and the reject rule; three mutants are each killed.
 
 **Measurements affected:**
 - `docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry) — **basis**.
@@ -8501,9 +8506,11 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 - `proposal_study2.tex` `sec:families-layers`, the anniversary-filter paragraph (one sentence added, one reworded). Rebuilt in the same commit.
 - `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
 
-**The finding.** The rule reads only fully-resolved (day-month-year) references (`families/attention.py`, `_FULLY_RESOLVED = 3`), a tenth of the year-bearing ones. At record level its reach on translated records was 0.36% for 2015–2022 in the sampled slices, against 1.7–3.0% of English records in every year sampled. From 2023 it is 0. So the limitation is not only a 2023 break. Before it, the rule already reached translated records at about a fifth of its English rate, or less.
+**The finding.** The rule reads only fully-resolved (day-month-year) references (`families/attention.py`, `_FULLY_RESOLVED = 3`), a tenth of the year-bearing ones. At record level its reach on translated records was 0.36% for 2015–2022 in the sampled slices, against 1.7–3.0% of English records in every year sampled. From 2023 it is one record in the 36,694 sampled. So the limitation is not only a 2023 break. Before it, the rule already reached translated records at about a fifth of its English rate, or less.
 
 **Decision.** The paragraph now says so, and defines the reported share as records carrying a fully-resolved reference. Registry `s2-r11`'s statement was corrected to match on the same day (re-fetch review commit `6d0a0fc`).
+
+**Corrected the same day** (re-fetch review, claims lens C2). The paragraph's first sentence said the post-2022 references "carry no year" and that the rule "cannot act on translated records after 2022", beside its own count of 1 year-bearing date in 1,054. It now says they "almost never carry a year" and that the rule "can act on almost no translated records after 2022": one sampled 2023 record of 36,694 carries a fully-resolved reference. The decision is unchanged.
 
 **Measurements affected:**
 - `docs/study2_acquisition_diagnostics.md` 2026-10-14 — **basis**.

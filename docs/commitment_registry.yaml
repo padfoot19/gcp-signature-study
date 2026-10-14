@@ -6326,8 +6326,10 @@ commitments:
     note: >
       FILED 2026-10-11 with the amendment. Measured from the two master lists (English 2026-07-17,
       translation 2026-09-15): every English file exists for 98.13% of the 389,856 quarter-hours,
-      every Translingual file for 96.78%, both for 96.78%; 5,279 have every English file and no
-      Translingual one (3,488 in 2017, 830 in 2018), 20 the reverse. The re-fetch's probe of
+      every Translingual file for 96.78%, both for 96.78%; 5,279 have every English file but not
+      every Translingual one (3,487 in 2017, 830 in 2018; 5,274 have no Translingual file at all),
+      20 the reverse; this read "and no Translingual one (3,488 in 2017)" until the re-fetch
+      review's claims lens (C3, 2026-10-14). The re-fetch's probe of
       unlisted URLs (s2-acq-06) may recover some.
 
 
@@ -6667,9 +6669,11 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.streaming.feed_root.claim_root_feed
+      - gcpsig.study2.gdelt.streaming.feed_root.check_root_feed
       - gcpsig.study2.gdelt.streaming.feed_root.root_feed
     exercised_by:
       - tests/study2/gdelt/streaming/test_feed_root.py
+      - tests/study2/gdelt/streaming/test_hpc_drivers.py
     wired_into:
       - src/gcpsig/study2/gdelt/streaming/stage.py
       - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
@@ -6681,7 +6685,13 @@ commitments:
       absent until the feed is acquired and so names no symbol. Across a transfer the marker
       travels only if the copy carries it: since 2026-10-14 both pull scripts copy `_feed` and
       `_master_list/` (K3), and the Vanda move to project storage is a whole-root rsync
-      (scripts/hpc/README.md). A shell path cannot be named in `wired_into`.
+      (scripts/hpc/README.md). A shell path cannot be named in `wired_into`. DRIVERS WIRED
+      2026-10-14 (re-fetch review, claims lens C1): the statement's "refused before it requests or
+      writes anything" was true of each entry point but not of a campaign, because a chunk already
+      DONE reaches none of them; a Translingual campaign on a finished English root reported itself
+      complete, rc 0. Both drivers now run `python -m gcpsig.study2.gdelt.streaming.feed_root
+      --feed "$FEED"` over every root first (`check_root_feed`, the claim's refusal without the
+      write); pinned in both by `tests/audit/test_operator_script_duplication.py`.
 
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
@@ -6758,7 +6768,8 @@ commitments:
       symmetric difference 0, the 61 odd lines, and the size agreement 1,147,385 of 1,147,386.
 
 
-      The rule is only as good as the list: an unlisted slice is terminal MISSING. Since
+      The rule was only as good as the list: on the first pull an unlisted slice was terminal
+      MISSING (since 2026-10-13 the re-fetch requests it, s2-acq-06). Since
       2026-09-23 (`acquisition/` chunk 2 round 3, I1) `iter_master_entries` raises
       MasterListCoverageError unless every wanted stream has a listed file at or after the span's
       end, and (seams lens S1, the same day) one at or before its start — the dry run alone opts
@@ -6781,7 +6792,11 @@ commitments:
       67dd1cbb96a96794a3c272b15ebd1ddd) and `study2_bundlefill_staging` (2026-07-17,
       f0566f7389d2d4bc22e2b0520e5893e5). All three, and the translation list (366e4940…), were
       copied md5-verified to Vanda `/Project_Storage/CFP-05/CFP05-SF-180/gdelt/masterlists/`. The
-      K1 counts above were not re-derived against them.
+      K1 counts above were not re-derived against them. FOUND 2026-10-14 (re-fetch review, claims
+      lens C6): the 2026-06-15 copy is not gone. A byte-identical one (md5 298a7cf9…, as recorded
+      above) is in the workstation's reading directory,
+      `Downloads/files/l1/_manifest/masterfilelist.txt`; the lens re-derived the unlisted count
+      against it, 21,865.
 
   - id: s2-acq-06-refetch-probes-unlisted-slices
     study: 2
@@ -6812,7 +6827,8 @@ commitments:
       same way (57 of 57 unlisted rows carried no status, as the round-3 lens read its manifest).
       About 1.9 % more requests than the listed pull's 1,147,703. It changes s2-acq-05's rule for
       the re-fetch only: there, unlisted is MISSING with no fetch; here it is MISSING only after a
-      404. Not built: today an unlisted slice is MISSING before any request. The rule lives in one
+      404. Not built at filing: then an unlisted slice was MISSING before any request (built
+      2026-10-13, below). The rule lives in one
       place, `masterfilelist.resolve_slice`, used by all three fetching paths (acquire, the stage
       path and the coupled pool) since `acquisition/` chunk 2 round 5 (reuse lens R1): made at the
       one site this note used to name (`run._fetch_raw`), the change reached two of four entry
@@ -6847,7 +6863,10 @@ commitments:
       2026-09-23 §3), for the re-fetch after the code review
     statement: >
       the re-fetch records, for every staged file, the md5 of the bytes fetched beside the
-      master list's declared md5 and size, so a file GDELT re-issued is visible in the manifest.
+      master list's declared md5 and size, so a file GDELT re-issued is visible in the manifest
+      (on the staged route the reduce re-takes the md5 from the staged bytes and refuses bytes
+      that differ, so the final manifest's value is the fetched one on every row but such an
+      ERROR, whose error names both).
       A mismatch is recorded, not refused: which version of a re-issued file is the data is a rule
       the protocol does not state, and none is adopted here.
     status: implemented
@@ -6887,13 +6906,14 @@ commitments:
       `transfer/pull_study2_ckpt.sh` and `pull_study2_par.sh` copy only `<OUTPUT_ROOT>` (the data
       streams plus `_manifest _theme_manifest _bundle_manifest _logs _themefold`). Built into the
       final manifest as this note says, the declared md5 and size travel home; the list itself
-      still does not.
+      still does not. (Superseded 2026-10-13/14: both drivers pass `--master-path` under
+      `OUTPUT_ROOT/_master_list/`, and both pull scripts copy that directory — re-fetch review K3.)
 
 
       BUILT 2026-10-13 (docs/study2_acquisition_diagnostics.md 2026-10-13). Four columns,
       appended to both manifests and read with `.get`: `listed`, `declared_n_bytes`,
-      `declared_md5`, `fetched_md5`. The md5 is computed once, in `fetch_slice`
-      (`content_md5`), so every path records the digest of the same bytes. The stage writes it to
+      `declared_md5`, `fetched_md5`. The md5 is computed in one function, `content_md5`, first
+      in `fetch_slice`, so every path records the digest of the same bytes. The stage writes it to
       the staging row; the reduce re-hashes the staged bytes before reducing them and refuses
       bytes that differ (an ERROR returned to staging for re-fetch; `_staged_bytes_differ`), then
       writes the declaration and the md5 to the final manifest — which is the record that travels
