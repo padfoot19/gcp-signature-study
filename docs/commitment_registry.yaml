@@ -6547,8 +6547,10 @@ commitments:
       exactly today's SCHEMAS (docs/study2_acquisition_diagnostics.md 2026-09-13). The pin was
       self-consistency only — every whole-schema check compared a parsed table to SCHEMAS — and
       widening goldstein_scale to float64 survived 330 tests. Closed by
-      test_schemas.py::test_events_and_mentions_schemas_are_the_committed_artifacts, a golden
-      transcribed from the committed files rather than from SCHEMAS. The spec's "the full
+      test_schemas.py::test_events_and_mentions_schemas_are_the_committed_and_amended_artifacts, a golden
+      transcribed from the committed files rather than from SCHEMAS. (Since amendment 2026-10-11
+      SCHEMAS adds two mentions columns, source_language and translation_engine, which those files
+      lack; the golden takes them from the amendment's text, not from SCHEMAS.) The spec's "the full
       Appendix-C column subset" was inexact (the set is a superset of the appendix's event and
       mention fields) and is corrected in its §8, 2026-09-13.
 
