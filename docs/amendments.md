@@ -8517,3 +8517,24 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 - `docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry) — **unaffected**: its date counts stand. Its sentence on what the filter reads is corrected in place.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
+
+## 2026-10-14 (third entry) — the emotion caveat says the GCAM bundles are post-translation too
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the 37 sampled Translingual slices and 4 English pre-span slices.
+- **Found by:** the re-fetch review's conformance lens (F3). The emotion family's caveat said "GCAM carries native dimensions for fifteen languages, but tone itself is post-translation". That is true, but it can be read as saying the GCAM bundles escape translation, and they do not.
+- **Verification:** `docs/study2_acquisition_diagnostics.md` 2026-10-14 (fifth entry).
+- **Decided:** by the owner on 2026-10-14, adding one clause, over leaving the text with the measurement recorded.
+
+**Sections affected:**
+- `proposal_study2.tex` `app:fam-emotion`, the "Caveats and recorded choices" paragraph (one clause added). Rebuilt in the same commit.
+- `docs/gcp3_exploratory_design_notes.md` §9's copy of the caveat, made to match.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding.** The 295 frozen GCAM dimensions are dictionaries 5, 15 and 19, all English in the GCAM Master Codebook, and the projection reads none of the 504 native-language dimensions. GDELT scores the English dictionaries on the translation. GCAM's word count `wc` equals the tone word count on 112,182 of 112,183 translated records, while the native count is a separate entry (`nwc`) that the projection does not read. English affect lexicons match Chinese- and Arabic-source records at about English density. So each bundle's density, both its numerator and its denominator, comes from the translated text, as tone does.
+
+**Decision.** The caveat now ends: "but tone itself is post-translation, and so are the GCAM bundles, which read only GCAM's English dictionaries, scored on the translation as tone is." Nothing else changes. The per-feed reading of the emotion primary stands as written, and the bundles are not added to it.
+
+**Measurements affected:**
+- `docs/study2_acquisition_diagnostics.md` 2026-10-14 (fifth entry) — **basis**.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
