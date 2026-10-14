@@ -300,7 +300,7 @@ K7).
   - The diagnostics entry is corrected, with the first run disclosed. Two no-L2 fallbacks had the same weekday origin and are fixed too.
 - **R2–R4: committed measurement scripts re-typed the production code they claim to measure.**
   - `salience_scales.py` copied `_slow_baseline`. It now imports it and reproduces its recorded output exactly.
-  - `exact_power.py` copied the per-draw statistic. The statistic is now one method, `_EventScaleSeries.statistic`, which the verdict's draws and the script both call.
+  - `exact_power.py` copied the per-draw statistic. The statistic is now one method, `_EventScaleSeries.statistic`, which the verdict's draws and the script both call. *(Corrected 2026-10-15: the verdict still composed the statistic inline, so only the script called the method (linear lens L4). Both now go through `_EventScaleSeries.draw`.)*
   - `shift_null.py` rebuilt the analysis set without its guards, and checked itself against the verdict only outside the mode the recorded `ev28` column used. The set is now one helper, `_analysis_set`, and the check runs in every mode.
   - The two production refactors are proven bit-identical: 16 arrays across four fixtures, with dropped draws and exclusions among them.
 - **Cut list:**
@@ -386,6 +386,28 @@ K7).
     - Seed 17's null draw is a non-identity shift, rebuilt by hand.
     - Seeds 53 and 63 never read the association.
     - At seed 61 the saturated ρ's and p cannot see a grid offset. `null_centre` and `paired_fraction` can, and the campaign's grid-offset mutants die there.
+
+**Progress, lens 8 part A (linear, the source), 2026-10-15:** the chunk is split in two, as the re-fetch round split it, since the round's fixes had grown it to 4,687 lines. Part A read all 2,225 source lines and returned 5 findings: 1 E2 (L1), 2 E4 (L2, L4), 1 E3 (L3) and 1 E5 (L5). There is no E1. Each was re-run before any fix, and each fix's test fails when the fix is reverted (8 checks). The refactor behind L4 is bit-identical on 18 objects: six fixtures' verdicts and both public nulls, with gapped and dense universes and dCor on.
+- **L1. The code kept an epoch shorter than two whole weeks.** The binding text excludes "an epoch shorter than two whole weeks". The code compared the epoch's week rows, which round its DEFINED extent up, so an 8-day epoch was kept. Its one non-identity shift pairs a quarter of its bins. The code now reads whole weeks, rounded down; the text is unchanged.
+  - The only boundary test used a sparse fixture spanning 1.75 weeks, which could not tell the two readings apart. It now runs on a dense grid: exactly two weeks is kept, and one bin short and eight days are excluded.
+  - It is reachable only where a family's DEFINED extent inside a longer roster epoch is one to two weeks, since `augment_strata_with_epoch` refuses a roster epoch that short.
+  - No recorded measurement moves: every harness's epochs are dense and at least 13 weeks long.
+- **L2. Three of the campaign's `unreachable` adjudications were wrong.** Each mutant is reachable on a legal input and survived the tests (`scripts/hpc/mutation/campaigns/s2anomaly/README.md`):
+  - the count floor, active when a stratum pairs exactly one bin in a draw;
+  - the order check, the only one reached when bisecting a disordered universe finds no scored bin;
+  - the writer's `p ≤ 1`, which a `descriptive_only` verdict escaped.
+
+  Tests now kill the first two. The third is equivalent since L3. The campaign reads 85.5 % on today's tests.
+- **L3. The checks for hand-built verdicts exempted the degenerate zone.** A `descriptive_only` verdict with a NaN p made the cross-axis reading depend on the verdicts' order. One with p < α sorted first and stopped Holm. A `descriptive_only` verdict must now carry p = 1, as the verdict gives it. The writer also re-checks α ∈ (0, 1) and B ≥ 1, which only computation enforced. Not reachable through the producer.
+- **L4. R3's "one definition" was the script's alone.** The verdict composed the statistic inline, so an edit to `_EventScaleSeries.statistic` moved the exact-power record behind the binding text's power figures and left the verdict untouched. Both now go through `_EventScaleSeries.draw`, and a test pins the agreement exactly.
+- **L5. Descriptions superseded within the round.**
+  - The module docstring said power was measured on two families only; it now points to the per-family statement.
+  - `blind.py` said the null "permutes within" the stratum.
+  - The diagnostics entry of 2026-10-08 (second) still said "independent of the whole holdout", which lens 6 corrected in `corpus.py` only. It is corrected in place, dated.
+- **Cut list.**
+  - Adopted: `n_permutations` is documented as the B requested, beside `n_finite_draws`; `MIN_STRATUM_BINS` cites the section that binds it.
+  - Not adopted, reachable by no producer: `_two_sided_p(nan)`, the NaN-score branch, and an unvalidated negative window in `event_scale_shift_null`.
+  - Recorded, not defects: the shared seed stream, and the scan's three matrix copies.
 
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
