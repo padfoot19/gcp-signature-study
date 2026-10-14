@@ -8489,3 +8489,24 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 - No recorded figure depends on the projection-reject count this changes: the first pull's manifest predates the column.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
+
+## 2026-10-14 (second entry) — the anniversary filter's disclosure gives its reach before 2023 too, and names what the rule reads
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the 37 sampled Translingual slices and a seeded sample of the committed English GKG L1.
+- **Found by:** the re-fetch review's commitments lens (K1). The first entry of this day stated the limitation as a break in 2023, and the reach report it committed was defined on year-bearing dates, which the rule does not read.
+- **Verification:** `docs/study2_acquisition_diagnostics.md` 2026-10-14.
+- **Decided:** by the owner on 2026-10-14, adding the pre-2023 reach, over leaving the text and over revisiting another commemoration signal.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:families-layers`, the anniversary-filter paragraph (one sentence added, one reworded). Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding.** The rule reads only fully-resolved (day-month-year) references (`families/attention.py`, `_FULLY_RESOLVED = 3`), a tenth of the year-bearing ones. At record level its reach on translated records was 0.36% for 2015–2022 in the sampled slices, against 1.7–3.0% of English records in every year sampled. From 2023 it is 0. So the limitation is not only a 2023 break. Before it, the rule already reached translated records at about a fifth of its English rate, or less.
+
+**Decision.** The paragraph now says so, and defines the reported share as records carrying a fully-resolved reference. Registry `s2-r11`'s statement was corrected to match on the same day (re-fetch review commit `6d0a0fc`).
+
+**Measurements affected:**
+- `docs/study2_acquisition_diagnostics.md` 2026-10-14 — **basis**.
+- `docs/study2_acquisition_diagnostics.md` 2026-10-13 (third entry) — **unaffected**: its date counts stand. Its sentence on what the filter reads is corrected in place.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.

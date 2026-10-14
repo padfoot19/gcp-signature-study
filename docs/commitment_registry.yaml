@@ -1478,8 +1478,8 @@ commitments:
     study: 2
     source: >
       proposal_study2.tex sec:families-layers (the anniversary filter, as amended 2026-10-14:
-      "The share of GKG records the rule can read is therefore reported per feed and year");
-      docs/amendments.md 2026-10-14
+      "The share of GKG records the rule can read --- those carrying a fully-resolved reference ---
+      is therefore reported per feed and year"); docs/amendments.md 2026-10-14 and its second entry
     statement: >
       the share of GKG records the anniversary filter's GKG rule can read — those carrying at least
       one fully-resolved (resolution-3, day-month-year) V2.1EnhancedDates reference, the only kind
@@ -1495,8 +1495,10 @@ commitments:
       the feed by root) exist once the re-fetch's two roots do; the report is a read over them.
       STATEMENT CORRECTED the same day (re-fetch review, commitments lens K1): it defined "can read"
       as year-bearing, but the rule reads resolution 3 only (`attention.py` `_FULLY_RESOLVED = 3`).
-      Measured: English 0.17-0.30 year-bearing against 0.017-0.030 resolution-3 per year; the
-      Translingual sample 0.033 against 0.0036 for 2015-2022, and 0 for both after.
+      Measured: English 0.19-0.33 year-bearing against 0.017-0.030 resolution-3 per year; the
+      Translingual sample 0.033 against 0.0036 for 2015-2022, and 0 for both after. The owner had
+      the pre-2023 reach added to the binding sentence (amendment 2026-10-14, second entry), which
+      now defines the reported share as this statement does.
 
   - id: s2-05a-complement-baseline
     study: 2
