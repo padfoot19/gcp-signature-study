@@ -31,8 +31,10 @@ recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk)* + *(accumulating L1
 ~221 GiB measured)*. At the default `CHUNK_DAYS=90` a chunk's raw measured **36–102 GiB**
 (median 54; ≈0.45–1.06 GiB/day by year, the heaviest in 2016, and no single day above
 1.51 GiB), so peak stays under ~330 GiB even late in the run. `run_acquisition.sh` also aborts if `/hpctmp` use exceeds
-`DISK_LIMIT_GIB` (default 450) before staging a chunk. **Don't raise `CHUNK_DAYS`
-much** without checking per-day volume — a year-long chunk can overflow the quota.
+`DISK_LIMIT_GIB` (default 450) before staging a chunk, or if what is in use plus the raw the
+chunk will stage, as the feed's master list declares it, would reach it (re-fetch review I2,
+2026-10-14). **Don't raise `CHUNK_DAYS` much** without checking per-day volume — a year-long chunk
+can overflow the quota, and the guard then stops the campaign at that chunk.
 
 *(Corrected 2026-09-10, findings C4 and C8. This said the reduce uses "24 cores" — no script
 has ever requested 24: `reduce_chunk.pbs` is `select=1:ncpus=12:mem=36gb` and
@@ -262,6 +264,10 @@ path would turn the disk guard off on Vanda (re-fetch review C4).
 - **Exit status.** Vanda's PBS writes no `Exit Status:` trailer to a job's output, so the driver
   reads `Exit_status` from `qstat -xf` when the trailer is absent.
 - **Resuming.** A campaign that stops (walltime, an abort) resumes by submitting the same line.
+  A reduce the stopped job submitted keeps running as its own PBS job; the driver records it in
+  the staging root (`reduce_inflight`) until it leaves the queue, and the resumed campaign waits
+  for it before it heals, stages or submits anything. Two reduces of one chunk had both exited 2,
+  with ERROR rows over L1 on disk and a fifth of the chunk re-fetched (re-fetch review I1).
 - **Moving a finished campaign to project storage**, from the login node, which sees both: copy the whole
   root — `rsync -a "$OUTPUT_ROOT/" /Project_Storage/CFP-05/CFP05-SF-180/gdelt/<feed>/` — then check that
   `rsync -a --dry-run --checksum --itemize-changes` over the same pair lists nothing, and that the copy's
@@ -296,7 +302,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_WALLTIME` | `24:00:00` | per-chunk reduce walltime (`parallel` max 720h) |
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
 | `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
-| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this. A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
+| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this, or would with the next chunk's declared raw added (`chunk_declared_gib`, from `MASTER_PATH`; the level alone on the first chunk, before the list is fetched — re-fetch review I2). A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
 | `DISK_QUOTA_PATH` | `/hpctmp` | the quota line `disk_guard` reads in `hpc s`: the data line whose first field starts with this path. Atlas `/hpctmp`; **Vanda `/scratch`**. Usage with a K/M/G/T suffix is converted to GiB. A line it cannot find or parse makes the guard skip itself, and say so |
 | `MASTER_PATH` | `$OUTPUT_ROOT/_master_list/<GDELT's name for the FEED's list>` | where the stage caches the feed's master list: beside the output it decides, not in the purgeable staging root, where the first pull's copies were lost (registry `s2-acq-07`; 2026-09-23 §3). One list per campaign; a later run reuses it |
 | `STAGE_ERROR_RETRIES` | 5 | the bound on two counters, both duration-independent: stage bursts per chunk that end with slices left in `ERROR` (stage exit 2; finding I2), and consecutive bursts that fail any other way (rc 1 and the rest, except the time-box 124 and the purge's 137/143; I4, 2026-09-24). Until I4 the second counter saw only bursts under 30 s, and this row called the bound "unlike the fast-fail guard" |

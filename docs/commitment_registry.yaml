@@ -6691,7 +6691,11 @@ commitments:
       DONE reaches none of them; a Translingual campaign on a finished English root reported itself
       complete, rc 0. Both drivers now run `python -m gcpsig.study2.gdelt.streaming.feed_root
       --feed "$FEED"` over every root first (`check_root_feed`, the claim's refusal without the
-      write); pinned in both by `tests/audit/test_operator_script_duplication.py`.
+      write); pinned in both by `tests/audit/test_operator_script_duplication.py`. CLAIMED as
+      well as checked since the same day (invariants lens I3): a new root sat unmarked, so read as
+      English, until its first reduce; the drivers now pass `--claim`, which claims every root only
+      after every root has passed. The pulls copy `_feed` first, so an interrupted pull cannot
+      leave a complete-looking Translingual copy that reads as English.
 
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
@@ -6855,6 +6859,11 @@ commitments:
       unchanged. Exercised through all four entry points against one server
       (`test_master_list_paths.py`: an unlisted 404 is MISSING/404 and an unlisted file the CDN
       serves is acquired, listed=False, in each); mutation-checked at the call sites.
+      MEASURED 2026-10-14 (docs/study2_acquisition_diagnostics.md 2026-10-14, second entry): the
+      CDN's answer for unlisted files, never requested before. Six seeded unlisted pairs per feed:
+      11 answered 404, and one, English `20220207190000.gkg.csv.zip`, answered 200 with a valid
+      7.3 MB zip that the committed L1 records missing with no HTTP status. So this rule recovers
+      real files. One in six is no rate; the re-fetch's manifest counts them over the span.
 
   - id: s2-acq-07-refetch-records-staged-md5
     study: 2
