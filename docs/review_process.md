@@ -362,6 +362,31 @@ K7).
     - the synthetic provider's sign-blind anomaly direction.
   - `message` (2): error text, which policy leaves unasserted.
 
+**Progress, lens 7 (vacuity), 2026-10-15:** 218 assertions examined and 52 perturbations run, all on a scratch copy. Of 19 tests flagged, 6 survive as findings (V1–V6) and 13 were retracted. All six are `E4 · none · latent`; there is no E1. Each was re-run before any fix, and each fix fails under its perturbation (13 checks).
+- **V1. The scan's row guard was unpinned across the suite.** The mutation campaign's test fed all-zero rows. The variance norm's rank check refuses those with the same exception type, so the test passed with the guard deleted (§2.6). It now feeds non-degenerate rows, one short and one long. Without the guard the long provider raises nothing; its scores pair with the wrong bins.
+- **V2. Two of the cross-axis reading's four refusal cells were refused by the check they did not name.**
+  - The other-α cell (p = 0.005 decided at α = 0.001) also contradicts its zone at the reading's α.
+  - The NaN cell's zone was `associated`, so the consistency check refuses it too.
+  - Deleting the α check, or making the range check NaN-blind, passed the whole file. The cells are now consistent at both α, plus a NaN `not_associated` that only the range check refuses.
+- **V3. Lens 6's seed collision, at a seed it had not listed.** The whole-scale comparator's ρ_w test drew its noise from the universe's own seed, so the score was 2·salience. Computing ρ_w from the score alone passed the whole file. The comparator feeds the `shift` columns of the measurements behind amendment 2026-10-09's third entry. The code is correct; the test is re-seeded.
+- **V4.** The unseen-stratum fallback's test had one holdout stratum, whose mean and count are the global ones, so a fallback to a stratum's mean or count passed. It now has two unequal strata and a by-hand oracle.
+- **V5.** `numerical_rank` was asserted in [1, 10] on a fixture whose rank is its dimension. It is now 24 × 32 with 4 strata, rank exactly 20, below both n and d.
+- **V6.** The holdout pin's "not a signature literal" compared values, which a literal 0.10 satisfies. It now reads the default's AST node.
+- **Handoffs.**
+  - **Lens 6's seed collision is wider than reported:** 12 seeds, not 5. At the five listed, saturation hides nothing a test's name claims, and each was perturbed and caught. At seed 71 it is V3. `make_week_universe`'s docstring now states the collision.
+  - **Lens 1's `match=` assertions:**
+    - six pinned prose only, and are dropped;
+    - `test_blind`'s two told the shape guard from the alignment guard by message alone. They are dropped too, so `blind.py:64` `or → and` becomes a `message` survivor, added to the campaign's adjudication (85.1 % on today's tests);
+    - `test_scan_raises_when_holdout_below_k` saw its guard only through its message, since the reused scorer refuses below k with the same type. It is removed; the exact-k test isolates the guard.
+  - Replaying the 18 mutants on the guard lines whose tests lost a match kills 17; the eighteenth is the `message` survivor.
+- **Cut list.**
+  - Adopted: the holdout-is-fit-only test asserts the corpus's holdout size, and fitting on every bin now fails it. The import detector's relative branch gets two cases, and deleting the branch fails both.
+  - Declined: re-seeding the five remaining collisions (13, 17, 53, 61, 63). This was reasoned by the lens, not run.
+    - Seed 13's saturation is the test's design.
+    - Seed 17's null draw is a non-identity shift, rebuilt by hand.
+    - Seeds 53 and 63 never read the association.
+    - At seed 61 the saturated ρ's and p cannot see a grid offset. `null_centre` and `paired_fraction` can, and the campaign's grid-offset mutants die there.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
