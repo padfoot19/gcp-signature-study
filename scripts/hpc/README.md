@@ -298,7 +298,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `CHUNK_DAYS` | 90 | span chunk size; smaller = less peak disk, more reduce jobs. Raising it risks overflowing the quota in heavy years |
 | `STAGE_WORKERS` | 12 | login-node fetch concurrency (throughput plateaus ~16) |
 | `STAGE_BURST_SECS` | 2400 | time-box for one stage process. The login node runs an ~hourly session purge (`run_Purge_OldSe…` in `dmesg`) that SIGKILLs long processes — it reaped a 58-min stage. The driver cycles each stage process at this interval and resumes, so no process lives long enough to be purged. Lower it if the purge window is tighter than ~hourly |
-| `REDUCE_QUEUE` | `parallel` | queue for the reduce. Must be a multi-core queue — `serial` is `ncpus=1` only |
+| `REDUCE_QUEUE` | `parallel` | queue for the reduce. Must be a multi-core queue — `serial` is `ncpus=1` only. **Vanda: `auto`**, the routing queue into the charged `batch_cpu`, which refuses a job submitted to it directly (`from_route_only`; measured 2026-10-15) |
 | `REDUCE_NCPUS` | 12 | cores per reduce job. **Must be ≥ 12** — the `parallel` queue floor; an 8-core request is rejected (*"violates queue … limits"*). Nodes are 12-core (`par12`), so 12 = one full node = the most schedulable slot. The driver passes this via `qsub -l`, overriding the PBS file |
 | `REDUCE_MEM` | `36gb` | mem per reduce job (`parallel` max 540gb) |
 | `REDUCE_WALLTIME` | `24:00:00` | per-chunk reduce walltime (`parallel` max 720h) |
