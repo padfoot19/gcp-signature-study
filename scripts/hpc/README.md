@@ -302,12 +302,12 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_WALLTIME` | `24:00:00` | per-chunk reduce walltime (`parallel` max 720h) |
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
 | `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
-| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this, or would with the next chunk's declared raw added (`chunk_declared_gib`, from `MASTER_PATH`; the level alone on the first chunk, before the list is fetched — re-fetch review I2). A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
+| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this, or would with the next chunk's declared raw added (`chunk_declared_gib`, from `MASTER_PATH`; the level alone on the first chunk, before the list is fetched — re-fetch review I2). Only the slices the staging root does not already hold count, since a resumed chunk's staged raw is in the space in use already (seams lens S5). A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
 | `DISK_QUOTA_PATH` | `/hpctmp` | the quota line `disk_guard` reads in `hpc s`: the data line whose first field starts with this path. Atlas `/hpctmp`; **Vanda `/scratch`**. Usage with a K/M/G/T suffix is converted to GiB. A line it cannot find or parse makes the guard skip itself, and say so |
 | `MASTER_PATH` | `$OUTPUT_ROOT/_master_list/<GDELT's name for the FEED's list>` | where the stage caches the feed's master list: beside the output it decides, not in the purgeable staging root, where the first pull's copies were lost (registry `s2-acq-07`; 2026-09-23 §3). One list per campaign; a later run reuses it |
 | `STAGE_ERROR_RETRIES` | 5 | the bound on two counters, both duration-independent: stage bursts per chunk that end with slices left in `ERROR` (stage exit 2; finding I2), and consecutive bursts that fail any other way (rc 1 and the rest, except the time-box 124 and the purge's 137/143; I4, 2026-09-24). Until I4 the second counter saw only bursts under 30 s, and this row called the bound "unlike the fast-fail guard" |
 | `PBS_PROJECT` | *(unset)* | PBS project/account code, passed as `qsub -P`. **Set this** rather than editing `#PBS -P` in `reduce_chunk.pbs`: `qsub -P` overrides the file, so a `git reset --hard` from a bundle update cannot strip it. The driver aborts before any submission if this is unset *and* the PBS file still holds the placeholder (finding R2 — this row and the guard were in `run_themefold.sh` only) |
-| `FEED` | *(unset)* | the GDELT language feed the campaign fetches, `english` or `translingual` (amendment 2026-10-11). **Required**: both drivers abort before any stage or submission without it, and pass `--feed` to every stage burst. One campaign per feed, each with its own `STAGING_ROOT` and `OUTPUT_ROOT`. Each root records its feed (`_feed`), and both drivers refuse a root of the other feed before anything runs (`python -m gcpsig.study2.gdelt.streaming.feed_root`; re-fetch review C1), as the stage and the reduce do again. The watchdog forwards it |
+| `FEED` | *(unset)* | the GDELT language feed the campaign fetches, `english` or `translingual` (amendment 2026-10-11). **Required**: both drivers abort before any stage or submission without it, and pass `--feed` to every stage burst. One campaign per feed, each with its own `STAGING_ROOT` and `OUTPUT_ROOT`. Each root records its feed (`_feed`), and both drivers refuse a root of the other feed before anything runs (`python -m gcpsig.study2.gdelt.streaming.feed_root`; re-fetch review C1), as the stage and the reduce do again. The watchdog forwards it, and both staging roots (seams lens S3, 2026-10-14) |
 | `REDUCE_JOB_NAME` | `gdelt_reduce` | PBS job name, passed as `qsub -N`, and the name the driver reads the exit status back from (`<name>.o<jobnum>`). The drivers used to mirror `reduce_chunk.pbs`'s `#PBS -N` without setting it, so renaming it there alone made both poll for a `.o` file that never appears (finding R6) |
 | `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |
@@ -377,12 +377,17 @@ are what hung the campaign in D-state for ~5 h on 2026-07-18 (linear lens L6, 20
 
 **Unattended (survives the ~2-day login-node session kill):** the campaign is fully
 resumable, so a cron watchdog relaunches it after each kill. Cron runs the watchdog **from
-the clone**, with `PBS_PROJECT` as a crontab environment line (cron survives the purge +
-reboots; a plain background process would not):
+the clone**, with `PBS_PROJECT` and the campaign's `FEED` as crontab environment lines (cron
+survives the purge + reboots; a plain background process would not). A campaign on roots of its
+own names them there too — `OUTPUT_ROOT`, `STAGING_ROOT`, `STAGING_ROOT_C`, and `CHUNK_DAYS` where
+it is not the default — since the watchdog forwards only what its environment sets, and a
+relaunch on the default staging roots would miss the reduce recorded in the campaign's own
+(seams lens S3, 2026-10-14):
 
 ```bash
 crontab - <<'CRON'
 PBS_PROJECT=<your code>
+FEED=<english or translingual>
 */15 * * * * bash -lc '$HOME/gcp-signature-reanalysis/scripts/hpc/themefold_watchdog.sh' >> $HOME/themefold_cron.log 2>&1
 CRON
 ```

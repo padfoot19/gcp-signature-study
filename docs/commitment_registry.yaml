@@ -6320,8 +6320,10 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.binning.feeds.combine_feed_bin_status
       - gcpsig.study2.gdelt.binning.feeds.combine_feed_roots
+      - gcpsig.study2.gdelt.binning.index.bin_file_status
     exercised_by:
       - tests/study2/gdelt/binning/test_feeds.py
+      - tests/study2/gdelt/binning/test_index.py
     wired_into: []
     note: >
       FILED 2026-10-11 with the amendment. Measured from the two master lists (English 2026-07-17,
@@ -6342,6 +6344,15 @@ commitments:
       (`l2/load.py`, `l2/chunked.py`), so the full-corpus L2 also needs to read both feeds' roots
       — and through them the clustering bridge both feeds' mentions — before the L2 rebuild after
       the pull.
+
+
+      CORRECTED 2026-10-14 (re-fetch review, seams lens S1/S2; docs/study2_binning_diagnostics.md
+      2026-10-14 second entry). The rule was applied to each feed's bin status, which a spilled
+      record makes `present` over a missing or failed file; each feed now enters it as its file's
+      state where that file is missing or failed (`index.bin_file_status`), and a bin status that
+      disagrees with its root otherwise is refused as stale. Each bin status records the feed of
+      the root it was built from (`gcpsig.bin_status.feed`); the combine refuses a table of the
+      other feed, an already-combined one, and an output over either root's own table.
 
   - id: s2-01b-family-sibling-and-variant-sets
     study: 2
