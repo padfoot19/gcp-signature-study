@@ -259,7 +259,9 @@ path would turn the disk guard off on Vanda (re-fetch review C4).
   drivers' check is the one a resumed campaign needs: a chunk already DONE reaches neither entry
   point (re-fetch review C1).
 - **Storage.** Compute nodes see `/scratch` (500 GB quota) and home, not `/Project_Storage`. All
-  three roots go on `/scratch` with `DISK_QUOTA_PATH=/scratch`. A finished campaign's `OUTPUT_ROOT` is
+  three roots go on `/scratch` with `DISK_QUOTA_PATH=/scratch`. Run `status_themefold.sh` with the same
+  `DISK_QUOTA_PATH` and roots: it reads the quota line from it, and knows from it that the driver is the
+  campaign job, which nothing relaunches. A finished campaign's `OUTPUT_ROOT` is
   copied to project storage from the login node.
 - **Exit status.** Vanda's PBS writes no `Exit Status:` trailer to a job's output, so the driver
   reads `Exit_status` from `qstat -xf` when the trailer is absent.
