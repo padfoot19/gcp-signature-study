@@ -6892,6 +6892,7 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.acquisition.masterfilelist.Declaration
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.declared_fields
       - gcpsig.study2.gdelt.acquisition.fetch.content_md5
       - gcpsig.study2.gdelt.acquisition.cache.ManifestRow
       - gcpsig.study2.gdelt.streaming.stage.StageRow
