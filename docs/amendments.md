@@ -8112,16 +8112,17 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
   - the reported correlation and the sibling, by hand on a daily universe, which pins the window's edge;
   - an association only with a shared 26-week level is not claimed, though the whole-scale association sees it;
   - an association with salience's fast part under the same level is claimed;
-  - the serial-dependence fixture, re-measured under the adopted verdict: 1/40 against the permutation's 13/40.
+  - the serial-dependence fixture, re-measured under the adopted verdict: 1/40 against the permutation's 13/40. *(Corrected 2026-10-15: these figures reached no diagnostics entry. Re-run on a committed harness, the adopted verdict reads 1/40 and the permutation 9/40 (48/200 against the 64/200 the test had quoted); `docs/study2_translation_a_diagnostics.md` 2026-10-15, linear lens B.)*
 - **Power checks:** 11 reverts of the event-scale code are caught. Re-run against the adopted code, the first entry's guard reverts read 12 caught of 14, with the same two equivalent survivors (the diagnostics entry).
 - **Scripts:** `scripts/study2_translation_a_salience_scales.py` and `scripts/study2_translation_a_exact_power.py` are new. The calibration and power harnesses read the event scale.
 
 **Measurements affected:**
 - `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry) — **basis**.
-- `docs/study2_translation_a_diagnostics.md` 2026-10-09 — **re-measured**. Its calibration and GCP-scale power read the first entry's statistic. The second entry re-reads the calibration's replicates 0–63 and the power's seeds under the adopted statistic. The serial-dependence fixture is re-measured too.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 — **re-measured**. Its calibration and GCP-scale power read the first entry's statistic. The second entry re-reads the calibration's replicates 0–63 and the power's seeds under the adopted statistic. The serial-dependence fixture is re-measured too. *(Corrected 2026-10-15: its figures were written into the test's docstring and reached no entry. They are recorded in the 2026-10-15 entry, the line below the 2026-10-10 one.)*
 - `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **re-measured**. Its power is re-read for the six families at the adopted window, under the 2026-09-19 model and under the event-scale one.
 - `docs/study2_translation_a_diagnostics.md` 2026-10-08 — **re-measured**. Its K5 rows: the event-scale calibration carries K5's epoch model and reads 0–2/64. *(Corrected 2026-10-10, seams lens S1: that is the crossed arm only. The uncrossed arm, which carried K5's argument, was not re-run here, and its committed harness could no longer run under the adopted null. It is re-run in the 2026-10-10 entry, the next line.)*
 - `docs/study2_translation_a_diagnostics.md` 2026-10-10 — **re-run**. K5's contrast, both arms, under the adopted null, on the rebuilt harness. Added 2026-10-10 with the correction above.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-15 — **re-run**. The serial-dependence fixture, both arms, on a committed harness. Added 2026-10-15 with the corrections above.
 - `docs/study2_translation_a_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. The variance-matched residuals are the scan's, which this does not change.
 - `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage A) — **unaffected**. A corpus diagnostic on the scan.
 - `docs/study2_translation_a_diagnostics.md` 2026-06-26 (Stage B) — **unmeasured**. Its harness was not committed. The test-scale two-generator checks in `test_arm.py` pass under the adopted verdict.

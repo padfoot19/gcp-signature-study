@@ -373,7 +373,7 @@ K7).
 - **V5.** `numerical_rank` was asserted in [1, 10] on a fixture whose rank is its dimension. It is now 24 × 32 with 4 strata, rank exactly 20, below both n and d.
 - **V6.** The holdout pin's "not a signature literal" compared values, which a literal 0.10 satisfies. It now reads the default's AST node.
 - **Handoffs.**
-  - **Lens 6's seed collision is wider than reported:** 12 seeds, not 5. At the five listed, saturation hides nothing a test's name claims, and each was perturbed and caught. At seed 71 it is V3. `make_week_universe`'s docstring now states the collision.
+  - **Lens 6's seed collision is wider than reported:** 12 seeds, not 5. At the five listed, saturation hides nothing a test's name claims, and each was perturbed and caught. At seed 71 it is V3. `make_week_universe`'s docstring now states the collision. *(Corrected 2026-10-15: the tree the lens read had 15. The lens measured 12, and named the other three, 57, 59 and 65, in its cut list as tests that never read the score (linear lens B, L5).)*
   - **Lens 1's `match=` assertions:**
     - six pinned prose only, and are dropped;
     - `test_blind`'s two told the shape guard from the alignment guard by message alone. They are dropped too, so `blind.py:64` `or → and` becomes a `message` survivor, added to the campaign's adjudication (85.1 % on today's tests);
@@ -408,6 +408,25 @@ K7).
   - Adopted: `n_permutations` is documented as the B requested, beside `n_finite_draws`; `MIN_STRATUM_BINS` cites the section that binds it.
   - Not adopted, reachable by no producer: `_two_sided_p(nan)`, the NaN-score branch, and an unvalidated negative window in `event_scale_shift_null`.
   - Recorded, not defects: the shared seed stream, and the scan's three matrix copies.
+
+**Progress, lens 8 part B (linear, the tests), 2026-10-15:** all 2,592 test lines read, with the source to judge each oracle. 7 findings: 4 E4 with a guard behind them (L1, L2, L4) or a record (L5), 1 E5 (L3), and 2 stale docstrings (L6, L7). There is no E1, and no recorded number moves. Each was re-run before any fix; the three unpinned guards were each deleted again after the fix, and each deletion now fails.
+- **L1. The I5 test could not see the salience side of the degeneracy check.** Its score was the salience itself, flat within strata too, so deleting the salience conjunct left the whole directory green. Without it, a family with no within-stratum salience variation reads `not_associated` at p = 1, and the cross-axis reading turns `incomplete` into `no_association_detected`. The score now varies.
+- **L2. S2's test named an axis "from its own B and alpha"; only B was pinned.** Deleting the α clause of `_is_exploratory` left the directory green. A case with every axis decided and read at α = 0.05, with no reason, now pins it.
+- **L3. The serial-dependence test quoted figures no entry held.** The amendment called the fixture "re-measured", and the measurement-cascade gate passed, but the figures stayed in the docstring. Measured on a committed harness (`scripts/study2_translation_a_serial_fixture.py`; diagnostics 2026-10-15): the adopted verdict reads 1/40 and 1/200, as stated. A within-stratum permutation of the same statistic reads 9/40 and 48/200, not the quoted 13/40 and 64/200, which had no harness and are not reproduced. The amendment's two lines are corrected in place, and the first 2026-10-09 entry's paragraph is marked superseded. A gap in the gate is recorded: it checks that a named entry exists, not that it holds the figures the amendment quotes.
+- **L4. The transitive blinding walk's relative-import branch ran on no test.** No module under `src/gcpsig` uses a relative import, and a fixture could not carry one, since the walk resolved against the repository's `src/` only. The walk now takes its source root, and a two-hop fixture with a relative first hop pins the branch.
+- **L5. The seed-collision count.** The tree lens 7 read had 15 collisions, not 12; the other three were in its cut list. Corrected in place. The fixture's docstring no longer carries a count. Part B also said seed 69 was never examined; lens 7 had perturbed it (H69).
+- **L6 and L7.** `test_blind.py`'s module docstring still described the message distinction lens 7 removed. The fraction-guard test described a consequence the `size − 1` cap prevents.
+- **Cut list.**
+  - Adopted:
+    - the unused `universe` fixture is removed (no test requests it; `--fixtures-per-test` lists it in none);
+    - a stale count of split fixtures;
+    - "class docstring" where the module docstring is meant.
+  - Recorded only:
+    - the writer's `isinstance(alpha, bool)` is redundant since L3 (only the message differs);
+    - the corpus test's "5 standard errors", which part B put at about 4.2 by arithmetic it did not run;
+    - three wording items.
+
+**All eight lenses have run.** Left for the round: the orchestrator's reading pass, an audit gate for the round's recurring class, the write-up, and `review_coverage.pdf`.
 
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
