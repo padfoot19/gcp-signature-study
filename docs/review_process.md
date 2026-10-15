@@ -188,8 +188,9 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**OPEN: `study2/gdelt/anomaly/` — at `dac7553`, one chunk, preconditions computed before spending
-(2026-10-08).** Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
+**CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
+before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
+`docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
 its continuous-salience enrichment. Opened after the pre-registration reached an E1 surface of zero
 and `study2/gdelt/acquisition/` was recorded closed.
 
@@ -451,7 +452,7 @@ The gate checks the mechanical core. In every paragraph of `src/`, `tests/`, `sc
   - seven breaks of the gate in a copy are each caught, the live tree's `level_locus.py` defect among them.
 - It joins the cascade step in CI, which runs the gates by name.
 - **Not checked, by design:** decimals, uncited figures, and whether a recorded figure is still current.
-- **A sibling it does not cover:** 14 paragraphs in code cite a dated diagnostics entry that does not exist. A dangling citation is the same family, and is recorded here for a later round.
+- **A sibling it does not cover:** 12 paragraphs in code, and 4 in `amendments.md`, cite a date that is no dated `## ` entry of the cited file. Several of those dates appear in the file under another heading. A dangling citation is the same family, and is recorded here for a later round. *(Corrected 2026-10-15: this said "14 paragraphs in code cite a dated diagnostics entry that does not exist" when committed in `77f826e`.)*
 
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The

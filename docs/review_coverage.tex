@@ -34,7 +34,8 @@ node and the \texttt{controls/} line count only; other nodes are as of 2026-09-2
 were decided on 2026-09-26 and the record lagged) and the pre-registration fully reconciled;
 \textbf{regenerated 2026-10-15}, after the GDELT re-fetch round closed (the re-fetch notes on the
 \texttt{projection/}, \texttt{binning/}, \texttt{streaming/} and \texttt{acquisition/} nodes, and the
-paragraph below; line counts are as before). \textbf{A snapshot, not a
+paragraph below; line counts are as before), and again the same day after Study~2's
+\texttt{anomaly/} round closed (its node, its paragraph and the next surface). \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -68,7 +69,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{l2/}{3,989 --- \textbf{BOTH CHUNKS DONE} 2026-09-13: 14 lenses + 2 mutation campaigns, 98 findings, 1 E1. Chunk 2: 52 findings, 0 E1, 14 self-inflicted (8 found by the last two lenses); 303 mutants, 56.3\,\%$\to$68.1\,\%. \texttt{l2.parquet} is owed a regeneration, so no finding moved a number in it. Found a mutation-harness defect (byte offsets as string indices)}]
       [\D{acquisition/}{4,721 --- \textbf{BOTH CHUNKS DONE} 2026-09-26; re-fetch diff 2026-10-15 (the Translingual feed, every slice requested)}]
       [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
-      [\T{anomaly/}{1,181 --- Translation A's RNG scan}]
+      [\D{anomaly/}{2,262 --- Translation A, \textbf{DONE} 2026-10-15: 64 findings, \textbf{6 E1}, each decided by the owner; the null became whole-week shifts and the decision the event scale; mutation 85.5\,\%}]
     ]
     [\textbf{Study 1}, font=\ttfamily\bfseries
       [\D{anomaly/}{2,919 --- blinded scan + the AST guard}]
@@ -344,6 +345,19 @@ Python shim refuses whatever it does not stub. Several defects would have made a
 success over no new data: July's staging roots adopted (a re-fetch fetches nothing and reads
 DONE), a pull whose ledger skips every partition, and a deployed copy of each operator script
 that no repair reached. Write-up: \texttt{docs/hpc\_drivers\_review\_2026-09-24.md}.\\[6pt]
+\textbf{Study~2's \texttt{anomaly/} is done --- 2026-10-15.} Translation A: the salience-blind RNG
+anomaly scan and its continuous-salience enrichment, opened at 2,682 lines and closed at 4,888 as the
+round built what the binding text asked for. Eight lenses one at a time, the linear lens in two
+passes, a mutation campaign (572 mutants, 75.0\,\%\,$\to$\,85.3\,\%, 85.5\,\% on today's tests), and
+the orchestrator's pass. \textbf{64 findings, 6 E1}, each decided by the owner before any edit
+(amendments 2026-10-08, tenth and eleventh entries; 2026-10-09, three entries). The decisions changed
+what the complement computes: whole-week shifts within roster epoch replace a permutation real
+salience's serial dependence broke, and the decision reads the event-scale association, since 73\,\%
+of \texttt{attn\_volume}'s within-stratum variance is slower than any valid null can credit. No real
+result exists, so no finding moved one; three recorded measurements were corrected. 24 of the 64
+were defects in the round's own work. Its recurring class, a figure quoted with no record behind it,
+became \texttt{tests/audit/test\_cited\_figures.py}. Write-up:
+\texttt{docs/study2\_anomaly\_review\_2026-10-08.md}.\\[6pt]
 \textbf{The GDELT re-fetch build is done --- 2026-10-15.} The diff that makes the corpus two feeds,
 English and Translingual, and readies the re-fetch on Vanda: one root per feed checked against its
 records, every slice requested with the master list's declaration kept, translation provenance and
@@ -361,8 +375,7 @@ amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned line
 rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
 the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
 \texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
-\textbf{Next (2026-10-08):} Study-2 \texttt{anomaly/} (1,181; seven uncited method-shaped
-functions, so the conformance lens fires), then \texttt{clustering/} (1,605). Then the rest of
+\textbf{Next (2026-10-15):} Study-2 \texttt{clustering/} (1,605). Then the rest of
 \texttt{scripts/} this tree used to show as done (the 25 drivers added since 2026-08-25, the rest
 of \texttt{hpc/}, \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}) and the rest of
 \texttt{controls/}.\\[6pt]
