@@ -29,9 +29,10 @@ its numerator expectation exactly 0 at every size (:func:`gcpsig.paths.features.
 an exactly balanced sign-mixed set gives slightly less, review chunk 5, L4); a consistent shift
 gives 0.59–1.00 at every size from GCP scale to 1σ per egg. The threshold is fixed by what
 "directional dominant" means — the sign-breaking part is the **majority** of the detected
-difference, ``odd_share ≥ 0.5`` — not selected from a calibration run. Verified before adoption:
-200/200 directional in every injected shift from the netvar-matched 0.0229σ to 1σ and at the GCP
-scale itself, against at most 1 replicate in 200 of any direction-free injection.
+difference, ``odd_share ≥ 0.5`` — not selected from a calibration run. Verified before adoption
+(``docs/phase6_diagnostics.md`` 2026-09-18): 200/200 directional in every injected shift from the
+netvar-matched 0.0229σ to 1σ and at the GCP scale itself, against at most 1 replicate in 200 of
+any direction-free injection.
 
 The correlation region: the 1-second timescale (adopted 2026-09-18, second entry)
 ---------------------------------------------------------------------------------

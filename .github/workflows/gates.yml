@@ -116,12 +116,15 @@ jobs:
       # Both halves of an amendment's cascade: what it did to the binding documents, and
       # what it did to the measurements already recorded under the old construction. The
       # second was added 2026-08-27 after one amendment left three recorded conclusions
-      # standing on a harness it had changed underneath them.
-      - name: amendment cascade (documents and measurements)
+      # standing on a harness it had changed underneath them. The third, added 2026-10-15,
+      # checks that a tally quoted beside a dated diagnostics citation is in the entry it
+      # cites: an amendment booked figures "re-measured" that had reached no record.
+      - name: amendment cascade (documents, measurements and cited figures)
         run: >-
           uv run --no-sync pytest
           tests/audit/test_amendment_cascade.py
-          tests/audit/test_measurement_cascade.py -q
+          tests/audit/test_measurement_cascade.py
+          tests/audit/test_cited_figures.py -q
 
       - name: blinding and anchor quarantine
         run: uv run --no-sync pytest -m "blinding or quarantine" -q

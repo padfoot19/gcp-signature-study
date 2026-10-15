@@ -428,6 +428,31 @@ K7).
 
 **All eight lenses have run.** Left for the round: the orchestrator's reading pass, an audit gate for the round's recurring class, the write-up, and `review_coverage.pdf`.
 
+**Orchestrator reading pass, 2026-10-15:** all 2,262 source lines read after the last fix. The tests had been read in full twice this round, by lens 7 and by part B, so they were read only where this pass's fixes touched them. Two items:
+- **Recorded, not changed (E3 · verdict · unreachable).** A verdict whose every null draw pairs fewer than two bins reads `not_associated` at p = 1, not `descriptive_only`, so it would count toward `no_association_detected`. At the real families' density, about 0.973, a draw pairs about 97 % of the bins, and the identity is among the draws.
+- **Fixed.** `week_shift_null`'s parameters still said "weeks" where L1 made the rule whole weeks.
+
+**The round's recurring class, as a gate (`tests/audit/test_cited_figures.py`), 2026-10-15.** The class is **a figure quoted with no record behind it**. This round met it three times:
+- the serial-dependence figures (part B, L3), which the amendment booked as re-measured;
+- R3's "one definition", which only the script used (part A, L4);
+- K5's harness, whose recorded inflation belonged to the retired null (lens 4, S1).
+
+The gate checks the mechanical core. In every paragraph of `src/`, `tests/`, `scripts/` and `amendments.md` that cites a dated diagnostics entry, every tally k/n with n ≥ 10 must appear in a cited entry. Citations are found by the measurement-cascade gate's own parser.
+- **Measured before writing:**
+  - 48 integer fractions sat beside such citations, 13 of them absent from the cited entry;
+  - of the 371 decimals, 65 were absent, mostly levels and tolerances, so decimals are out of scope.
+- **What it found on the live tree, each checked by hand:**
+  - two wrong citations, fixed: this round's own serial-fixture docstring, and `supervised/level_locus.py`, whose 200/200 is in the 2026-09-18 entry it did not cite;
+  - two pins, each stating what is owed: amendment 2026-09-18 (second entry)'s re-measured 197/200 reached no diagnostics entry, the incident's shape on Study 1; and a Phase-4 script cites 2026-09-23 for a count recorded on 2026-09-25;
+  - three slash-separated numbers that are not tallies, each exempted with its reason;
+  - two lists (job ids, a parameter list), now excluded by rule.
+- **Power:**
+  - the incident's own paragraph, as written at `1120027`, is caught against the real entry it cited, on 64/200 and 1/200. Its 13/40 passes, because that entry holds an unrelated 13/40; the module says so;
+  - seven breaks of the gate in a copy are each caught, the live tree's `level_locus.py` defect among them.
+- It joins the cascade step in CI, which runs the gates by name.
+- **Not checked, by design:** decimals, uncited figures, and whether a recorded figure is still current.
+- **A sibling it does not cover:** 14 paragraphs in code cite a dated diagnostics entry that does not exist. A dangling citation is the same family, and is recorded here for a later round.
+
 **CLOSED 2026-10-06: `controls/runners/` — opened at `4f22779`, six chunks, preconditions computed before spending
 (2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
 two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
