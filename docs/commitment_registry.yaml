@@ -8034,9 +8034,9 @@ commitments:
       part on the re-registered calendar (events digest 11fe5e93), composed at 4fbe50c from stage 1
       and 2 and the recall replicate at 95acd4d and the first run's fidelity chunks at 6744972; the
       gate's §6.8.5 audits read it without failure. The weekly arm is now uniform above 0.01. The
-      7,000 kNN fields are copied to Vanda project storage
-      (/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/knn_fields, every file md5-checked against
-      the source); the scan chunks are on purgeable Atlas /hpctmp only.
+      7,000 kNN fields and the four scan replicates the verdict reads are copied to Vanda project
+      storage (/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/, knn_fields/ and scan/, every
+      file md5-checked against the source).
       Round 3 (amendments.md
       2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one

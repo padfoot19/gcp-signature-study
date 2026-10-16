@@ -4270,9 +4270,13 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
 - **The test's own size at 0.01.** The two models bracket it. Where it lies inside the bracket depends
   on how correlated the two rules are, which neither model represents.
 - **The pseudorandom stream.** (a-iv) on GCP's pseudorandom data is read when that stream is wired.
-- **Durability of the scan chunks.** The fidelity and recall chunks are on `/hpctmp` only, which is
-  purgeable. The records, calendar and verdict are in Atlas home and on the laptop. The 7,000 kept
-  fields were copied the same day, at the owner's request, to Vanda project storage,
-  `/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/knn_fields`, from the Vanda login node's mount of
-  Atlas `/hpctmp` (rsync, 15 min). Beside them are a `README.txt` and `MD5SUMS`, the checksums computed
-  on Atlas from the source files. `md5sum -c` on the copy passes for all 7,000, 44,183,552,000 bytes.
+- **Durability: settled the same day.** The records, calendar and verdict are in Atlas home and on the
+  laptop. The 7,000 kept fields and the four scan replicates the verdict reads (`rep00`–`rep02` from
+  the first run, this run's `rep03`; 268 files, 6.8 GB) were on purgeable `/hpctmp` only. At the
+  owner's request both were copied to Vanda project storage,
+  `/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/` (`knn_fields/`, and `scan/` in the layout
+  `compose --scan-dir` reads), by rsync from the Vanda login node's mount of Atlas `/hpctmp`. Beside
+  them are a `README.txt` and one `MD5SUMS`, the checksums computed on Atlas from the source files
+  with paths relative to that directory. `md5sum -c MD5SUMS` there passes for all 7,268 files. The
+  first run's own recall replicate (`s1_phase4_scan/rep03`, `9857518`) belongs to the superseded
+  verdict and was not copied.
