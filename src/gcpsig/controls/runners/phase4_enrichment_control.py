@@ -339,8 +339,10 @@ class TypeIArm:
         ``P(X >= n_rejected)`` under ``Binomial(n_reps, alpha)``, reported.
     ks_p
         K–S p of the p-values against Uniform(0, 1), reported and not gated: the decision reads
-        only the 0.01 tail (amendment 2026-10-02). On the main set's 5,479-day lattice the K–S is
-        calibrated, 0.057 at 0.05; it over-rejects only on short grids.
+        only the 0.01 tail (amendment 2026-10-02). On the whole-day null's 5,479 positions it was
+        calibrated, 0.057 at 0.05, and it over-rejects on short grids. The adopted whole-week null
+        has 783 positions on the main set (amendment 2026-10-10), where a calibrated arm's K–S
+        rejects 0.064–0.072 at 0.05 (``docs/phase4_diagnostics.md`` 2026-10-16).
     passed
         ``n_rejected < fail_at``, equivalently ``binomial_p > size``.
     """

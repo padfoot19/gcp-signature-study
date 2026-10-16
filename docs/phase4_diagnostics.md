@@ -4115,3 +4115,160 @@ shifts, and no shift lacked a statistic.
 - **M3's power replicates.** They read the same engine on kNN archives. M4 matched M3's records there,
   and this build matches M4's engine on M2.
 - **The rest of the §6.8.5 control under the new statistic.** That is the re-run.
+
+## 2026-10-16 — the §6.8.5 control re-run under the adopted §6.6 test, on the re-registered calendar: it passes every part, and the weekly arm is now uniform in the body
+
+**Why this was opened.** Amendment 2026-10-10 replaced §6.6's statistic with the min-p of the `full`
+and `central` rules under whole-week shifts. Its second entry re-registered the calendar with the
+2026-10-08 window repairs. Both made the 2026-10-07 verdict a verdict for a test and a calendar that
+no longer exist, and the amendment owes this re-run before lock-in. It keeps each kNN archive's score
+field, so that a later change to the statistic can re-read the 7,000 archives rather than regenerate
+them.
+
+### Provenance
+
+- **Clone and commit.** `~/gcpsig-p4run2` at **`95acd4d`** (the PBS pinned to `2c84993`'s code). This
+  time every record carries its own `git_head`, and every job log names the same commit.
+- **Calendar.** `~/s1_phase4_control_v2/calendar.json`, file sha256 `8eda165f…`, events digest
+  `11fe5e93…`: 411 headline events (410 before; #72 added, #223 and #274 reshaped, #96 re-dated).
+- **Stage 1:** array **1019435[]**, 75 tasks, submitted 2026-10-10 18:47 +08, all exit 0. 10,906
+  core-hours reserved (12 cores a task); the longest task took 23.1 h; no worker exceeded 1.2 GB.
+  The kNN tasks kept 7,000 fields as int32 ranks, 56 GB in `/hpctmp/e1353371/s1_phase4_knn_fields`.
+- **Stage 2:** **1019608[]** (indices 0–5), **1019609** (index 7, the ToD-matched placement) and
+  **1019610** (index 6, `all_1`, 4 workers in 64 GB; 46 GB peak, 11.3 GB a worker), all exit 0, 97
+  core-hours. They waited in the queue from 2026-10-11 to 2026-10-15.
+- **Recall replicate:** emit-and-fit **1019434** (10.5 h), scan **1019611[]** (blocks 15–19, 3.2–5.7
+  h each), all exit 0, about 407 core-hours.
+- **Fidelity scans:** reused, not re-run. `rep00`–`rep02` are links to the first run's chunks (jobs
+  1012516 and 1012811[], `6744972`), as prepared with the re-run.
+- **Composition:** `scripts/study1_phase4_control_run.py compose --record-logs ~/s1_phase4_control_v2/logs
+  --scan-dir ~/s1_phase4_control_v2/scan --fidelity-commit 6744972 --recall-commit 95acd4d` (full shas in
+  `~/s1_phase4_control_v2/compose_p4.sh`), from a clone `~/gcpsig-p4compose2` at **`4fbe50c`**, on the
+  login node `atlas9-c01`, 2026-10-16 17:39–17:42 +08, 3 min 14 s, 0.55 GB. `src/gcpsig/controls`,
+  `src/gcpsig/anomaly` and both run scripts are unchanged between `95acd4d` and `4fbe50c`.
+- **The verdict:** `~/s1_phase4_control_v2/verdict/phase4_enrichment_control_verdict.json`, md5
+  `417d485efe1fa829ab83b00c51f8eed0`, copied with the 84 records and the calendar to
+  `results/phase4_enrichment_control_2026-10-16/` (not committed).
+- **The lock-in gate's reading of it,** at `4fbe50c` on the laptop: the span, calendar, record and commit
+  audits return no failure, (a) re-derives from the recorded counts as passed, and the config echo
+  matches `PREREGISTERED_DEFAULTS` on all six keys.
+- **The lattice reading:** `scripts/study1_phase4_week_lattice.py`, on the laptop, seed `20261016`,
+  14 s; log `results/phase4_week_lattice_2026-10-16/week_lattice.log`.
+
+### What it measured
+
+**The verdict: `passed = True`, `synthetic_stand_in = False`, no failure reason.**
+
+| part | commit | source |
+|---|---|---|
+| type-I arms, positive placements, kNN cross-check, response | `95acd4d` | record |
+| recall | `95acd4d` | log |
+| fidelity, diurnality | `6744972` | log |
+
+**(a-i) and (a-ii)**, 9,900 replicates each; an arm fails at 133 rejections. The first run's counts
+(the replaced test, the old calendar) are beside them.
+
+| arm | p < 0.01 | rate | binomial p | K–S p | 2026-10-07 |
+|---|---|---|---|---|---|
+| null substrate | 62 | 0.0063 | 1.000 | 0.046 | 89 |
+| era | 89 | 0.0090 | 0.856 | 0.075 | 114 |
+| seasonal, December | 70 | 0.0071 | 0.999 | 0.917 | 92 |
+| seasonal, March | 97 | 0.0098 | 0.594 | 0.174 | 111 |
+| New Year | 50 | 0.0051 | 1.000 | 9e-58 | 48 |
+| weekly | 87 | 0.0088 | 0.899 | 0.180 | 77 |
+| diurnal | 79 | 0.0080 | 0.983 | 0.599 | 95 |
+| all, with bursts | 70 | 0.0071 | 0.999 | 3e-17 | 98 |
+
+**(a-iii)**, headline rejections in 1,000 kNN archives (fail at 22): era 18, December 11, March 8, New
+Year 3, weekly 7, diurnal 15, all 8 (first run: 18, 12, 13, 1, 9, 11, 10).
+
+**(a-iv)**: Q = 10.44, 2.09, 2.36; **pooled 14.89**, against the band of 38.94. Q, both lag
+correlations and (c) are bit-identical to the first verdict's, since the chunks are the same and none
+of them reads the calendar. The headline p, which does, is 0.997, 0.332 and 0.757 (first run 0.992,
+0.238, 0.658).
+
+**(b)**, 800 replicates per placement and magnitude; the first run's power in brackets:
+
+| magnitude | aligned, central window | magnitude | aligned, whole run | independent, whole run |
+|---|---|---|---|---|
+| 0 | 0.006 (0.010) | 0 | 0.010 (0.010) | 0.004 (0.005) |
+| 0.5 | **1.000** (0.064) | 0.01 | 0.066 (0.121) | 0.004 (0.005) |
+| 1.0 | 1.000 (0.249) | 0.02 | **0.340** (0.480) | 0.009 (0.010) |
+| 2.0 | 1.000 (0.824) | 0.04 | 0.964 (0.989) | 0.005 (0.009) |
+| 4.0 | 1.000 (1.000) | 0.08 | 1.000 (1.000) | 0.003 (0.003) |
+
+ToD-matched: 0.0025. **Scan recall:** aligned +1.2004 over 450 runs, independent +1.1976 over 461; the
+difference, 0.0028, is 0.35 of the run-clustered SE (0.0079). Equal.
+
+**(c)**, reported: ACF at 24 h 0.0013; time-of-day amplitude 0.038 normal-score units.
+
+**The p-value shapes** (the fraction of each arm's 9,900 p below each level):
+
+| arm | 0.01 | 0.05 | 0.10 | 0.25 | 0.50 | mean p | 2026-10-07: 0.05, 0.10, mean |
+|---|---|---|---|---|---|---|---|
+| null substrate | 0.0063 | 0.0496 | 0.0982 | 0.247 | 0.496 | 0.504 | 0.0509, 0.1000, 0.500 |
+| New Year | 0.0051 | 0.0331 | 0.0676 | 0.190 | 0.422 | 0.556 | 0.0270, 0.0586, 0.571 |
+| **weekly** | 0.0088 | **0.0503** | **0.0998** | **0.248** | **0.510** | **0.497** | 0.0599, 0.1390, 0.363 |
+| all, with bursts | 0.0071 | 0.0403 | 0.0854 | 0.223 | 0.458 | 0.530 | 0.0551, 0.1161, 0.458 |
+
+The other four arms are within binomial error of uniform at every level, as before.
+
+**The lattice.** Every p is a multiple of 1/783, and almost only of its even multiples. Counts at
+k/783 for k = 1, …, 7, summed over the eight arms: 2, 162, 5, 205, 17, 191, 22. A p of 1/783 needs the
+calendar to top both rules at once. Otherwise the shifts that top the other rule tie the calendar's
+min-p and count against it. `scripts/study1_phase4_week_lattice.py` brackets the effect between two
+exchangeable models:
+
+| model | size at 0.01 | K–S rejects at 0.05 (9,900 p, 2,000 replicates) |
+|---|---|---|
+| one rule (no ties) | 0.00894 = 7/783 | 0.064 (SE 0.006) |
+| independent rules (the most ties) | 0.00769, exact | 0.072 (SE 0.006) |
+
+The independent model's mass at k/783 per 9,900 replicates is 0.0, 25.3, 0.1, 25.1, 0.2, 25.3, 0.4,
+checked by 2,000,000 Monte Carlo draws (size 0.00772 against the exact 0.00769). The test's two rules
+are correlated, since `central`'s window lies inside `full`'s, so its size sits between the two.
+
+### What it means
+
+- **The §6.8.5 control passes under the adopted test, on the re-registered calendar, at production
+  scale.** No part of (a) fails, so Outcomes 1, 4, 5 and 13 stay reachable as confirmatory outcomes
+  (§10's map). (b) has no shortfall: both aligned placements reach full power at their top magnitude,
+  the independent and ToD-matched placements stay at or below α, and scan recall is equal.
+- **The adoption fixed what it was adopted for.** Under whole-day shifts the weekly arm ran hot above
+  the 0.01 tail (0.060 at 0.05, 0.139 at 0.10, mean p 0.363). Under whole-week shifts it is uniform:
+  0.0503, 0.0998, mean 0.497, K–S 0.180 where it was 0. `all_1`, which carries the same weekly
+  structure, moved from hot to conservative. New Year stays conservative throughout, as its exclusion
+  from the headline predicts.
+- **The arms' rates at 0.01 are what the lattice allows.** A calibrated arm's expected count is 76 to
+  89 of 9,900. Seven arms read 62–97, and the eight average 75.5, beside M4's 74.1 over its 20 arms
+  for the same rule (2026-10-09). New Year reads 50, below even the lower bracket, as it did under
+  the old test. The null substrate's 62 has a lower-tail probability of 0.055 at the lower bracket's
+  size, unremarkable over eight arms. Its K–S p of 0.046 is unremarkable too: on this lattice the K–S
+  rejects a calibrated arm 6.4–7.2% of the time at 0.05, not the 5.7% measured on the whole-day
+  lattice of 5,479 positions (2026-10-02).
+- **The cost is power against effects spread over a whole run.** At the curve's middle the aligned
+  whole-run placement falls from 0.480 to 0.340 at magnitude 0.02, and from 0.121 to 0.066 at 0.01.
+  Both versions reach 0.96–1.00 at 0.04. The fall is of the size M4 measured at score level for the
+  same rule against the replaced one: spread 1× from 0.855 to 0.748 (netvar) and from 0.710 to 0.598
+  (volatility), with another plant (2026-10-09). That entry traced part of it to the ties: the min-p
+  runs under nominal size, and "the size cost it power". Against the central window the adopted test
+  reaches 1.000 from magnitude 0.5, where the old test read 0.064. (b) decides only at the top
+  magnitude, so neither change moves the verdict.
+- **The structure response re-fits to the first run's exactly.** All six coefficients are equal, and
+  `response.json` is identical between the two record sets.
+
+### What this does not establish
+
+- **Anything about the real archive.** This is the control. The real-archive Phase 4 has not run.
+- **The central-window power as a power against real concentrated effects.** The central placement
+  plants in the very window the `central` rule reads, which flatters `central` and the min-p (as the
+  2026-10-08 entry says of M3). An effect concentrated away from the window's centre is not measured.
+- **The weekday profiles of the 2026-10-07 second entry, on this calendar.** M4 read them under the
+  adopted rule on the old calendar, where no arm of the 20 exceeded 98 of 9,900 (2026-10-09). They
+  were not re-run here, and amendment 2026-10-10 (second entry) leaves them **unmeasured**.
+- **The test's own size at 0.01.** The two models bracket it. Where it lies inside the bracket depends
+  on how correlated the two rules are, which neither model represents.
+- **The pseudorandom stream.** (a-iv) on GCP's pseudorandom data is read when that stream is wired.
+- **Durability.** The 7,000 kept fields (56 GB) and the fidelity and recall chunks are on `/hpctmp`,
+  which is purgeable. The records, calendar and verdict are in home and on the laptop; the fields and
+  chunks are not.

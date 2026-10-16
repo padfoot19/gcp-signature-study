@@ -8030,6 +8030,11 @@ commitments:
       verdict one for the replaced statistic, on the calendar before the #96 correction (amendment
       2026-10-08, seventh entry): the §6.8.5 re-run under the amended §6.6 is owed, keeping each
       kNN archive's score field this time.
+      RE-RUN COMPOSED 2026-10-16 (docs/phase4_diagnostics.md 2026-10-16): the verdict passed every
+      part on the re-registered calendar (events digest 11fe5e93), composed at 4fbe50c from stage 1
+      and 2 and the recall replicate at 95acd4d and the first run's fidelity chunks at 6744972; the
+      gate's §6.8.5 audits read it without failure. The weekly arm is now uniform above 0.01. The
+      7,000 kNN fields are kept on purgeable /hpctmp only.
       Round 3 (amendments.md
       2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one

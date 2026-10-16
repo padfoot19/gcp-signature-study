@@ -8185,6 +8185,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **basis**.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **basis**.
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **basis**.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 control under this entry's test, on the calendar of the second entry: it passes every part, and the weekly arm is uniform above 0.01. Its `newyear_1` and `era_1` arms read the new statistic at score level and on kNN archives, which the 2026-09-23 and 2026-09-25 lines above leave to it; both pass. Added 2026-10-16, when the re-run was composed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07, 2026-10-08 and 2026-10-09.
 
@@ -8226,6 +8227,7 @@ Read with both, the snapshot gives **445** accepted events (**411** in the headl
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unmeasured**. As above, for M2b.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **unmeasured**. As above, for M4.
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The production build's conformance compares two computations on the same calendar, whichever it is.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 re-run read the re-registered calendar (events digest `11fe5e93…`) and kept every kNN archive's field. Added 2026-10-16, when the re-run was composed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-10.
 
