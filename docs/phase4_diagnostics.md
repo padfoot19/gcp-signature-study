@@ -4133,7 +4133,8 @@ them.
   `11fe5e93…`: 411 headline events (410 before; #72 added, #223 and #274 reshaped, #96 re-dated).
 - **Stage 1:** array **1019435[]**, 75 tasks, submitted 2026-10-10 18:47 +08, all exit 0. 10,906
   core-hours reserved (12 cores a task); the longest task took 23.1 h; no worker exceeded 1.2 GB.
-  The kNN tasks kept 7,000 fields as int32 ranks, 56 GB in `/hpctmp/e1353371/s1_phase4_knn_fields`.
+  The kNN tasks kept 7,000 fields as int32 ranks, 6,311,936 bytes each: 44.2 GB, 56 GB allocated in
+  `/hpctmp/e1353371/s1_phase4_knn_fields`.
 - **Stage 2:** **1019608[]** (indices 0–5), **1019609** (index 7, the ToD-matched placement) and
   **1019610** (index 6, `all_1`, 4 workers in 64 GB; 46 GB peak, 11.3 GB a worker), all exit 0, 97
   core-hours. They waited in the queue from 2026-10-11 to 2026-10-15.
@@ -4269,6 +4270,9 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
 - **The test's own size at 0.01.** The two models bracket it. Where it lies inside the bracket depends
   on how correlated the two rules are, which neither model represents.
 - **The pseudorandom stream.** (a-iv) on GCP's pseudorandom data is read when that stream is wired.
-- **Durability.** The 7,000 kept fields (56 GB) and the fidelity and recall chunks are on `/hpctmp`,
-  which is purgeable. The records, calendar and verdict are in home and on the laptop; the fields and
-  chunks are not.
+- **Durability of the scan chunks.** The fidelity and recall chunks are on `/hpctmp` only, which is
+  purgeable. The records, calendar and verdict are in Atlas home and on the laptop. The 7,000 kept
+  fields were copied the same day, at the owner's request, to Vanda project storage,
+  `/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/knn_fields`, from the Vanda login node's mount of
+  Atlas `/hpctmp` (rsync, 15 min). Beside them are a `README.txt` and `MD5SUMS`, the checksums computed
+  on Atlas from the source files. `md5sum -c` on the copy passes for all 7,000, 44,183,552,000 bytes.
