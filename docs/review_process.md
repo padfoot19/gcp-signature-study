@@ -188,6 +188,46 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `study2/gdelt/clustering/` — at `72b545e`, one chunk, preconditions computed before spending
+(2026-10-17).** The GlobalEventID deduplication behind the frozen families: the frozen dedup key
+(Stage A), cluster assignment with the per-cluster aggregates the families read (Stage B: the
+deduplicated event count and the KILL dedup-max), and the exploratory event-arc operators with their
+injection validation. The last unreviewed Study-2 surface.
+
+**Surface: 3,050 lines, one chunk** — `__init__.py` (109), `dedup_key.py` (172), `cluster.py` (362),
+`arcs.py` (470), `arcs_validation.py` (492) = 1,605 src, with `tests/study2/gdelt/clustering/`
+`test_dedup_key.py` (203), `test_cluster.py` (359), `test_arcs.py` (406), `test_arcs_validation.py`
+(477) = 1,445 tests. Mirror coverage 4 of 4 modules.
+
+> **Stake profile.** Unlike the anomaly surface, part of this one has produced a real artifact. The
+> KILL dedup-max path (`cluster.py` → `families/human_impact.py` → `l2/chunked.py`, `l2/series.py`)
+> built `human_impact_max` and its siblings in the full-span `l2.parquet` of 2026-08-02. So a defect
+> there can be `number · actual`. That `l2.parquet` is owed a regeneration after the re-fetch, which
+> bounds how long such a number stands. The deduplicated event count is built and unwired (registry
+> `s2-02a`), and the event-arc operators are exploratory-supplementary with no consumer, so defects
+> there are `latent`.
+
+**Preconditions, computed at `72b545e` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc names the surface | **FIRES** — `proposal_study2.tex` §`sec:families-deferred` names "the `GlobalEventID` clustering that defines real-world events (used by family 1's event-centric facets and family 5's deduplication)"; §`sec:boundary-commit` item 2 commits to deduplicated event counts; §`app:fam-impact` reads the primary over a bin's distinct `KILL` tolls. Two registry entries name the surface's symbols: `s2-08d` (implemented) and `s2-02a` (`implemented_unwired`). **Handed in:** the re-fetch round left the clustering bridge owed (`s2-l2-08`): the full-corpus L2 must read both feeds' mentions through it, and the surface has no notion of a feed. |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires |
+| 4 | seams | always | fires — consumes `binning.assign`, `binning.grid`, `projection.fields.hash_doc_url`, `families.attention`, `families.base`, `families.novelty_validation` and `sweep.universe`; consumed by `families/human_impact.py` and through it the L2 build |
+| 5 | reuse | a definition also made elsewhere | **FIRES** — `arcs._peak_episode_bounds` and `families.attention._elevated_episode_duration` write the same gap-bridging rule (`np.diff(…) > gap + 1`); `arcs._ols_slope` sits beside the attention family's velocity. By name only `_EXPORTS` collides, the project-wide lazy-export pattern. |
+| 6 | conformance | a cited paper absent from §12.1, or uncited method code | **FIRES on uncited method code** — the surface cites no published method. Jaccard (`_top_decile_jaccard`, `population_divergence_report`), Spearman (`population_divergence_report`), an OLS slope (`_ols_slope`) and a two-generator permutation check (`arc_two_generator_report`) carry no `References`; `kill_dedup_percentile` cites the design notes and App A.5, not its interpolation rule. |
+| — | mutation harness | once, after the fixes | runs; a clustering chunk was adjudicated in the tier-2 campaign (`3927f83`, `docs/test_provenance_audit.md`) |
+| 7 | vacuity | always, after the harness | fires |
+| 8 | linear | always, last | fires |
+
+**Ledgers that have adjudicated this surface:** `docs/study2_clustering_diagnostics.md` (Stage A's
+frozen key and its hand-audit, 2026-06-12; Stage B, 2026-06-12; KILL over the URL bridge,
+2026-07-17; the arcs build and their injection validation, 2026-07-28);
+`docs/study2_l2_diagnostics.md` (the KILL dedup columns in the L2 build, which read GKG only, and the
+import closure that reaches the frozen key); `docs/test_provenance_audit.md` (the
+tier-2 mutation adjudication). No code-review round has read it.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
