@@ -8417,6 +8417,12 @@ the corpus. No construction changes, so measurements of code behaviour stay `una
 - `docs/study2_clustering_diagnostics.md` 2026-07-17 — **unaffected**: fixture-only exercises.
   That translated mentions point at English events is an implementation requirement, not a
   disturbed measurement.
+- `docs/study2_clustering_diagnostics.md` 2026-06-12 — **unmeasured**: both of that day's
+  entries were validated on an English-only development window: Stage A's frozen dedup key and
+  Stage B's cluster assignment. Neither has seen a Translingual event.
+  *(Added 2026-10-17. This field named only the 2026-07-17 entry: the `clustering/`
+  round's lens 1, K6. The 2026-07-28 entries are fixture and synthetic exercises, so they are
+  unaffected.)*
 - `docs/study2_l2_diagnostics.md` 2026-07-22, 2026-07-26, 2026-07-29 (all three entries), 2026-08-01 —
   **unmeasured**: the memory and runtime models were sized on the English-feed L1. The full corpus
   is about 2.5× the GKG input by compressed bytes and about 2.7× by records in the 37 slices.
@@ -8541,3 +8547,59 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 - `docs/study2_acquisition_diagnostics.md` 2026-10-14 (fifth entry) — **basis**.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-14.
+
+## 2026-10-17 — families 2 and 5 apply the anniversary filter their appendices name; family 5 has no clustering role; the sweep's detection level is stated
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the committed English-feed L1 and `l2.parquet`.
+- **Found by:** the `study2/gdelt/clustering/` round's commitments lens (findings K1, K2, K5 and K7; `docs/review_process.md`).
+- **Verification:** each finding was re-run by the orchestrator before any edit. K1's effect is measured over the whole English span in `docs/study2_families_diagnostics.md` 2026-10-17. That measurement's unfiltered side reproduces the committed `l2.parquet` exactly.
+- **Decided:** by the owner on 2026-10-17. For K1, building the filter now, over registering it absent until the L2 rebuild and over dropping it from the text. For K5, family 5 has no clustering role, over committing a per-cluster sibling. For K2, stating the sweep's level at 0.05, over restating the two-arm rule without a threshold and over deferring.
+
+**Sections affected:**
+- `proposal_study2.tex`:
+  - `sec:pipeline-z`: one sentence states the detection level, and one says what it is;
+  - `sec:boundary-status`: one clause says the level is a reading rule;
+  - `sec:families-layers`: the tie rule loses its impact example (K7);
+  - `sec:families-deferred`: the clustering's consumers (K5);
+  - `app:fam-impact`: the two-arm rule's threshold (K2), and the gap figures re-measured under the filter (K1).
+
+  Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The findings and decisions:**
+1. **K1, the anniversary filter in families 2 and 5.**
+   - *Finding:* App A.5 puts the human-impact family "on the same GKG universe as the breadth and emotion families (… subject to the `V2.1ENHANCEDDATES` anniversary filter)" and takes its primary "across the contemporaneous, anniversary-filtered web articles in a bin"; App A.2 gives the emotion family the same filter. Neither family applied it. The chunked L2's GKG projection did not load the column, `emotion.py` called the filter build-deferred, `human_impact.py` said nothing, and no record carried the deferral forward. So `human_impact_max`, `human_impact_p95` and the four `emotion_polarity` columns of the 2026-08-02 `l2.parquet` are unfiltered.
+   - *Decision:* both families apply the GKG form of the rule the breadth family already applies (`s2-02b`, `s2-02f`), to every article they read, before the claims are deduplicated or the bin is aggregated. The text is unchanged except for the family-5 figures, which were measured on the unfiltered construction and are re-measured under the filter. Bins with a KILL claim: 379,667, the same number as unfiltered. Median gap: 8.24 (8.29 unfiltered). Spearman ρ between the arms: 0.38 (0.37). Share of bins above a 1-log-unit gap: 96.94 % (97.31 %). The filter drops 2.42 % of articles and empties no bin. It barely moves the primary, because the primary's level is set by extraction errors in contemporaneous articles, not by commemorations.
+   - The filter's reach on the Translingual feed is the one amendment 2026-10-14 disclosed for the breadth family; it now applies to these two families too.
+2. **K2, the threshold behind "unresolved between arms".**
+   - *Finding:* the two-arm rule (amendment 2026-08-22) refers to "the pre-registered decision threshold". Study 2 has no pre-registration, and its binding text never stated the sweep's detection level: `sec:pipeline-z` calls the envelope "level-α" and gives no α. The code used 0.05, a literal default in every reading function.
+   - *Decision:* `sec:pipeline-z` states the level, α = 0.05, as a reading rule of an exploratory study, and `sec:boundary-status` says so. The two-arm rule reads: where one arm's curve makes a claim at that level (detection in both halves under both readings, `sec:boundary-split`) and the other's does not, the family's contribution is reported as unresolved between arms.
+3. **K5, family 5 and the clustering.**
+   - *Finding:* `sec:families-deferred` lists the GlobalEventID clustering as "used by … family 5's deduplication", while App A.5 says "declustering does not apply here", since GKG has no GlobalEventID. Every rostered and measured family-5 quantity deduplicates claims and reads no cluster; the per-cluster KILL helper has no caller.
+   - *Decision:* family 5 has no clustering role. The parenthetical names family 1's event-centric facets only. `kill_dedup_max_per_cluster` stays, recorded as exploratory.
+4. **K7, the tie rule's impact example.** `sec:families-layers` listed "a bin with no recorded casualty count has no impact score" among the families' exact ties, against App A.5's rule that such a bin is undefined, never ranked. The example is removed; no rule changes.
+
+**Open with the owner:**
+- K3: whether Event breadth's reach is per raw GlobalEventID or per cluster. The binding text says both; the owner asked for a measurement first.
+- K8: the 95th-percentile arm's detrended scale collapses. In 52.7 % of bins the arm's toll is a year-valued number, so the trailing MAD nearly vanishes and about 28 % of bins read beyond |z| = 20. This is measured in `docs/study2_families_diagnostics.md` 2026-10-17 and holds with or without the filter. No code or text changes on it here.
+
+**In the same commit, adding nothing further to the protocol:**
+- `sweep.engine.DETECTION_ALPHA`, read by `SweepResult.reject`, `run_time_split`, `run_phi_sweep`, `run_phi_sweep_shared` and `curve_contrast`. The calibration modules keep their own literal 0.05, since they measure at a nominal level as a record.
+- Registry: `s2-02f` (filed and built), `s2-01c`, `s2-01d` and `s2-05e` filed; `s2-08d` re-statused `implemented_unwired` (K4); `s2-02a`, `s2-02b`, `s2-02e`, `s2-l2-08` and `s2-r7c` corrected.
+- The L2 golden reference regenerated: 12 of 49 digests, the six affected series and their state columns (`docs/optimization_ledger.md`).
+- `scripts/study2_gkg_anniversary_filter_effect.py`, the measurement's harness.
+- Amendment 2026-10-11's measurements field gains the two 2026-06-12 clustering entries, which it had left out (K6).
+
+**Measurements affected:**
+- `docs/study2_families_diagnostics.md` 2026-10-17 — **basis**: the filter's full-span effect on both families, and the family-5 figures restated under it.
+- `docs/study2_families_diagnostics.md` 2026-08-08 — **re-measured** in the 2026-10-17 entry. Under the filter, the gap figures `app:fam-impact` quotes move from 8.29, 0.37 and 97.31 % to 8.24, 0.38 and 96.94 %. The volume-proxy check moves by at most 0.003, and its conclusion holds.
+- `docs/study2_families_diagnostics.md` 2026-06-13 — **unmeasured**: that day's family-2 and family-5 entries took their smoke-week figures without the filter, and the figures were not re-run. The full-span figures of 2026-10-17 now carry family 5's level finding.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **unmeasured**: its per-family power read the real emotion and human-impact columns without the filter.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry) — **unmeasured**: its per-family table reads the real `emotion_polarity` and `human_impact_max` from the unfiltered `l2.parquet`. Under the filter, those detrended series correlate with the old ones at Spearman 0.995 and 0.968, but the table was not re-run.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-10 (second entry) — **unaffected**: its paired fraction for `human_impact_max` depends only on which bins are defined, and on the real span the filter changes none (2026-10-17).
+- `docs/study2_sweep_diagnostics.md` 2026-10-09 — **unmeasured**: its real `emotion_polarity` rows read the unfiltered column.
+- `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include the unfiltered emotion and human-impact columns.
+
+K2's detection level is the value every reading function already used as its default, so it moves no recorded figure. K5 and K7 change text only.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-17.

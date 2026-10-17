@@ -228,6 +228,41 @@ frozen key and its hand-audit, 2026-06-12; Stage B, 2026-06-12; KILL over the UR
 import closure that reaches the frozen key); `docs/test_provenance_audit.md` (the
 tier-2 mutation adjudication). No code-review round has read it.
 
+**Progress, lens 1 (commitments), 2026-10-17/18:** 7 findings, plus an eighth exposed by the
+orchestrator's measurement of K1. They are 4 E1 (K2, K3, K5, K8), 2 E2 (K1, K4) and 2 E5 (K6, K7).
+- Every finding was re-run before adoption.
+- There were four owner decisions (amendment 2026-10-17):
+  - K1: families 2 and 5 now apply the GKG anniversary filter their appendices name;
+  - K2: the sweep's detection level is stated as α = 0.05, and "unresolved between arms" is tied
+    to it;
+  - K5: family 5 has no clustering role;
+  - K3: measure before deciding.
+- K1 is measured over the whole English span (`docs/study2_families_diagnostics.md` 2026-10-17):
+  - the filter drops 2.42 % of articles, and the harness's unfiltered side reproduces `l2.parquet`
+    exactly;
+  - the family-5 figures in `app:fam-impact` are restated under it;
+  - the golden reference moved in 12 of 49 digests, and a revert check restores the old file
+    exactly (`docs/optimization_ledger.md`).
+- **K8, found by that measurement, `E1 · number · actual`:**
+  - in 52.7 % of bins the 95th-percentile arm's toll is a year-valued number, so the arm's
+    trailing MAD collapses and about 28 % of bins read beyond |z| = 20;
+  - the committed `l2.parquet` column has it, and the filter neither causes nor repairs it.
+- **Open with the owner:** K3, where the breadth measurement runs next, and K8.
+- Registry:
+  - `s2-02f`, `s2-01c`, `s2-01d` and `s2-05e` filed;
+  - `s2-08d` re-statused `implemented_unwired`;
+  - `s2-02a`, `s2-02b`, `s2-02e`, `s2-l2-08` and `s2-r7c` corrected.
+- `proposal_study2.tex` cascades into five sections and is rebuilt. Amendment 2026-10-11's
+  measurements field gains the two 2026-06-12 clustering entries (K6).
+- **Handed to later lenses, not reported by this one:**
+  - claims: the five "§4.4 (`sec:families-deferred`)" citations, where the section is §4.6;
+    `human_impact.py`'s "sibling wired … data-gated on the terminal stream landing"; `cluster.py`'s
+    citation of design notes §5; and `dedup_key.py`'s two different change records for the frozen
+    config;
+  - conformance: the p95 arm's linear interpolation, which the binding text does not specify;
+  - seams: both bridge functions silently skip a mention with no matching event, with no counter;
+  - vacuity: the frozen key's values are pinned only behaviourally, by cell-index assertions at 1°.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and

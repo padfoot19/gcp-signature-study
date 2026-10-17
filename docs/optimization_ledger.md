@@ -209,7 +209,7 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Golden-reference regenerations
 
 The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
-justification is recorded here. Three regenerations so far.
+justification is recorded here. Four regenerations so far.
 
 ### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
 
@@ -317,6 +317,37 @@ columns are unchanged.
 (37 verified unchanged). `test_the_corpus_actually_reaches_the_paths_it_claims_to` also asserts
 directly that the filter drops some articles and changes a `gkg_breadth` value, so a future corpus
 tweak that flattens this fails there rather than quietly reducing the gate's reach again.
+
+### 2026-10-17 — families 2 and 5 apply the GKG anniversary filter (not a performance change)
+
+**Claim class: not applicable. This is a correctness fix, and it moves twelve outputs.**
+Recorded here because the regeneration policy points at this file.
+
+App A.2 and A.5 of `proposal_study2.tex` give the emotion and human-impact families the GKG
+anniversary filter. Neither applied it until amendment 2026-10-17 (the `clustering/` round's
+lens 1, K1). The full-span effect is measured in `docs/study2_families_diagnostics.md`
+2026-10-17. The corpus did not need to change, because the 2026-09-12 regeneration above
+already put commemorative ENHANCED dates on 18 % of its articles. The L2 GKG projection gained
+`v21_enhanced_dates` in `_CHUNK_COLUMNS`.
+
+**What moved, and that is the check that nothing else did.**
+- Of 19 corpus digests: **none**.
+- Of 49 L2 digests: exactly **twelve**. These are `sal_` and `state_` for `emotion_polarity`,
+  `emotion_polarity_dediurn`, `emotion_polarity_mean`, `emotion_polarity_sum`,
+  `human_impact_max` and `human_impact_p95`.
+- The `state_` columns move here, unlike in 2026-09-12. These two families drop the filtered
+  article outright rather than only from a numerator. A corpus bin whose readings were all
+  commemorative therefore loses its row. Measured on the corpus: 297 human-impact bins and
+  194 emotion bins go from `defined` to `undefined_present`. One more human-impact bin goes
+  there from `no_baseline`, and one goes from `defined` to `no_baseline`, since its baseline
+  lost the rows. On the real span no bin loses its row
+  (see the diagnostics entry).
+
+**Revert check.** With `_contemporaneous_articles` replaced by keep-all in both modules, the
+whole-load digests equal the pre-regeneration file **exactly**: 0 fields differ. Against the
+committed file they differ in exactly those twelve. With the filter on, the digests match the
+committed file. Regenerated under `NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"`, as
+the gate's docstring requires.
 
 ---
 

@@ -900,8 +900,17 @@ commitments:
   # ---------------------------------------------------------------- ledger item 2
   - id: s2-02a-event-declustering
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 2 (cross-cutting rules)"
-    statement: "event declustering — deduplicated event counts, not raw GlobalEventID counts"
+    source: >
+      proposal_study2.tex sec:boundary-commit item 2 (cross-cutting rules); sec:families-layers
+      ("where a measure is event-based, the unit is the real-world event, not the GDELT
+      record"); app:gdelt ("every event-based count is taken over real-world events after the
+      GlobalEventID declustering"), scoped to the Event/Mentions families by app:fam-impact
+    statement: >
+      event declustering: where a measure on the Event/Mentions families is event-based, its unit
+      is the real-world event (the frozen GlobalEventID cluster, s2-08d), not the GDELT record.
+      Which frozen measures that binds is OPEN WITH THE OWNER (the clustering round's lens 1, K3):
+      Event breadth's per-event reach R(b) is computed per raw GlobalEventID, and app:fam-severity
+      describes breadth as "per GlobalEventID". The owner asked for a measurement first.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.clustering.cluster.deduplicated_event_count_per_bin
@@ -910,13 +919,15 @@ commitments:
       - tests/study2/gdelt/clustering/test_cluster.py
     wired_into: []
     note: >
-      THE GATE'S SECOND CATCH (2026-07-29), and the same failure mode as the time-split:
-      `deduplicated_event_count_per_bin` is built and tested, but its only references in
-      src/ are docstrings and the package `__init__` re-export — **nothing composes it**.
-      The frozen dedup key IS wired, via the kill_dedup_* kernels human_impact.py imports,
-      so the clustering artifact is live; the deduplicated per-bin COUNT — the
-      attention-mass count sibling the cross-cutting rules commit to — is not. Retire to
-      `implemented` when an L2 series or family consumes it.
+      THE GATE'S SECOND CATCH (2026-07-29): `deduplicated_event_count_per_bin` is built and
+      tested and nothing composes it. RESTATED 2026-10-17 by the clustering round's lens 1 (K3,
+      K4). The statement read "deduplicated event counts, not raw GlobalEventID counts", a phrase
+      no commit of proposal_study2.tex has contained. The note said "The frozen dedup key IS
+      wired, via the kill_dedup_* kernels human_impact.py imports, so the clustering artifact is
+      live", which is false: those kernels never read the key (s2-08d). Under the two-feed corpus
+      the count, when wired, reads both feeds' Events and Mentions over the whole span, since
+      translated mentions can point at English events and a mention whose GlobalEventID is absent
+      from `events` is skipped without a count.
 
   - id: s2-02b-anniversary-filter
     study: 2
@@ -936,8 +947,12 @@ commitments:
       - tests/study2/gdelt/families/test_attention.py
     wired_into:
       - src/gcpsig/study2/gdelt/families/attention.py
+      - src/gcpsig/study2/gdelt/families/human_impact.py
+      - src/gcpsig/study2/gdelt/families/emotion.py
     note: >
-      AMENDED 2026-09-13, `acquisition/` chunk 1 round 1 (finding K7, found while verifying K5).
+      The GKG form reaches the emotion and human-impact families since 2026-10-17 (s2-02f); until
+      then only the gkg_breadth arms applied it. AMENDED 2026-09-13, `acquisition/` chunk 1 round 1
+      (finding K7, found while verifying K5).
       The statement read "gap <= 3 d on ENHANCEDDATES references" — the GKG form — while the
       only filter symbol was `contemporaneous_mask`, which never reads ENHANCEDDATES: it takes
       `mention_time_date - event_time_date` from the Mentions table (and is also wired into
@@ -946,6 +961,42 @@ commitments:
       pointed at the other. Appendix C of proposal_study2.tex carried the same half-omission
       (its "Anniversary filter (all)" row listed only V2.1ENHANCEDDATES), reconciled by
       docs/amendments.md 2026-09-13. No code changed.
+
+  - id: s2-02f-gkg-anniversary-filter-impact-emotion
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-impact ("on the same GKG universe as the breadth and emotion
+      families (web-filtered by V2SOURCECOLLECTIONIDENTIFIER=1, and subject to the
+      V2.1ENHANCEDDATES anniversary filter)"; Primary: "across the contemporaneous,
+      anniversary-filtered web articles in a bin"); app:fam-emotion ("one row per article, and the
+      V2.1ENHANCEDDATES anniversary filter"); docs/amendments.md 2026-10-17
+    statement: >
+      the GKG form of the anniversary filter (s2-02b: an article is dropped when its dominant
+      fully-resolved V2.1ENHANCEDDATES reference is more than 3 d before its V2.1DATE) is applied
+      to the GKG records the human-impact family (the KILL max primary and the 95th-percentile
+      arm) and the emotional-intensity family read, before the per-bin claim dedup and before the
+      per-bin aggregation.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_p95_salience
+      - gcpsig.study2.gdelt.families.emotion.emotion_polarity_salience
+      - gcpsig.study2.gdelt.families.attention._contemporaneous_articles
+    exercised_by:
+      - tests/study2/gdelt/families/test_human_impact.py
+      - tests/study2/gdelt/families/test_emotion.py
+      - tests/study2/gdelt/l2/test_golden_reference.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+      - src/gcpsig/study2/gdelt/l2/series.py
+    note: >
+      FILED AND BUILT 2026-10-17 (the clustering round's lens 1, K1). Until then neither family
+      applied the filter the binding text gives them, and nothing recorded it: emotion.py called
+      it "build-deferred", human_impact.py said nothing, and the chunked L2's phase-1 GKG
+      projection did not load v21_enhanced_dates. So human_impact_max, human_impact_p95 and the
+      four emotion_polarity columns of the 2026-08-02 l2.parquet are unfiltered, and must be
+      rebuilt. The effect, measured over the whole English span, is
+      docs/study2_families_diagnostics.md 2026-10-17.
 
   - id: s2-02c-de-diurnalisation
     study: 2
@@ -969,8 +1020,10 @@ commitments:
     statement: >
       the top-k% cut is a RANK operation and several families produce exact ties BY
       CONSTRUCTION (persistence is zero for any non-elevated bin, the material-conflict
-      share is zero with no qualifying coverage, a bin with no casualty count has no impact
-      score). Where a tie straddles the cut, bins are admitted in ASCENDING BIN INDEX until
+      share is zero with no qualifying coverage). (A third example, "a bin with no casualty
+      count has no impact score", contradicted app:fam-impact's KILL-bearing-only rule: such a
+      bin is undefined, never ranked. Removed by amendment 2026-10-17, the clustering round's
+      lens 1, K7.) Where a tie straddles the cut, bins are admitted in ASCENDING BIN INDEX until
       the quota is filled — arbitrary in substance and deliberately so; what matters is that
       it is deterministic, fixed in advance, and independent of the RNG series, so E_k is a
       function of the salience data alone and is reproducible across runs.
@@ -1732,22 +1785,33 @@ commitments:
 
   - id: s2-08d-globaleventid-clustering
     study: 2
-    source: "proposal_study2.tex sec:families-deferred (families 1 and 5)"
+    source: >
+      proposal_study2.tex sec:families-deferred (family 1's event-centric facets; family 5 was
+      removed by amendment 2026-10-17, since app:fam-impact deduplicates claims and says
+      declustering does not apply to it)
     statement: "the GlobalEventID clustering that defines real-world events"
-    status: implemented
+    status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.clustering.dedup_key.event_dedup_key
       - gcpsig.study2.gdelt.clustering.dedup_key.FROZEN_DEDUP_KEY_CONFIG
     exercised_by:
       - tests/study2/gdelt/clustering/test_dedup_key.py
-    wired_into:
-      - src/gcpsig/study2/gdelt/clustering/cluster.py
+    wired_into: []
     note: >
-      THE ONE OF FIVE THAT IS BUILT. Frozen v1 2026-06-12, a parameter-free equivalence key
-      (no union-find), with the merge ratio and hand-audit recorded in
-      study2_clustering_diagnostics.md. Note the per-bin deduplicated COUNT it enables is
-      separately unwired (s2-02a), and the event-centric arcs it unlocks are exploratory
-      (arcs.py), so "the artifact is built" does not mean every consumer is live.
+      BUILT AND FROZEN (v1 2026-06-12, a parameter-free equivalence key; merge ratio and hand-audit
+      in study2_clustering_diagnostics.md), and COMPOSED INTO NO PRODUCTION PATH. Re-statused from
+      `implemented` by the clustering round's lens 1 (K4), 2026-10-17. Its wired_into named
+      src/gcpsig/study2/gdelt/clustering/cluster.py, the artifact's own package; there the key
+      reaches only assign_event_cluster_id, whose callers (deduplicated_event_count_per_bin,
+      kill_dedup_max_per_cluster, arcs.build_event_arcs) have no caller in src/ or scripts/.
+      Measured: with event_dedup_key and canonical_cluster_id made to raise, families/,
+      l2/test_golden_reference.py, l2/test_chunked.py and l2/test_series.py pass 271 of 271, while
+      test_cluster.py fails. The family-5 kernels (kill_dedup_max, kill_dedup_percentile)
+      deduplicate claims on (count_type, number, object_type, country_code) and never read the key.
+      Family 5's clustering role was removed by amendment 2026-10-17 (K5); the per-cluster KILL
+      helper kill_dedup_max_per_cluster is exploratory. Whether Event breadth reads clusters is
+      open with the owner (K3, s2-02a). Retire to `implemented` when an L2 series composes a
+      cluster id.
 
   - id: s2-08e-exo-endo-and-anticipation
     study: 2
@@ -6342,8 +6406,9 @@ commitments:
       feed and two tables whose rows are not the same bins. CLI: `python -m
       gcpsig.study2.gdelt.binning.feeds`. UNWIRED: the L2 reads L1 records from one root
       (`l2/load.py`, `l2/chunked.py`), so the full-corpus L2 also needs to read both feeds' roots
-      — and through them the clustering bridge both feeds' mentions — before the L2 rebuild after
-      the pull.
+      before the L2 rebuild after the pull. (This said "and through them the clustering bridge
+      both feeds' mentions" until 2026-10-17: the L2 reads no clustering symbol, and the family-5
+      claim kernels read the GKG union directly; the clustering round's lens 1, K6.)
 
 
       CORRECTED 2026-10-14 (re-fetch review, seams lens S1/S2; docs/study2_binning_diagnostics.md
@@ -6353,6 +6418,86 @@ commitments:
       disagrees with its root otherwise is refused as stale. Each bin status records the feed of
       the root it was built from (`gcpsig.bin_status.feed`); the combine refuses a table of the
       other feed, an already-combined one, and an output over either root's own table.
+
+  - id: s2-01c-impact-p95-arm
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-impact ("The arm of the sweep adds the 95th percentile (robust
+      to extraction outliers)"; "The two arms are one statistic at q=100 and q=95 over a bin's
+      distinct KILL tolls"); docs/amendments.md 2026-08-22
+    statement: >
+      the human-impact family's 95th-percentile arm: the same statistic as the max primary at
+      q = 95 instead of q = 100, over the log1p of the bin's distinct KILL tolls (claims
+      deduplicated on count type, number, object type and CountryCode, on the contemporaneous
+      articles), growth-detrended like the primary, built for every window beside it.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_p95_salience
+      - gcpsig.study2.gdelt.clustering.cluster.kill_dedup_percentile
+    exercised_by:
+      - tests/study2/gdelt/families/test_human_impact.py
+      - tests/study2/gdelt/clustering/test_cluster.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+      - src/gcpsig/study2/gdelt/l2/series.py
+    note: >
+      FILED 2026-10-17 by the clustering round's lens 1 (K2): built 2026-06-22, in the real
+      l2.parquet as human_impact_p95, and named by no entry until then. The percentile's
+      interpolation is numpy's default (linear), a choice the binding text does not make; it
+      equals the max at q = 100. OPEN WITH THE OWNER (K8, 2026-10-18): in 52.7 % of bins the
+      arm's toll is a year-valued number, the trailing MAD collapses, and about 28 % of bins
+      read beyond |z| = 20 (docs/study2_families_diagnostics.md 2026-10-17). The code conforms
+      to the text; the text's "robust to extraction outliers" premise does not hold for this
+      error.
+
+  - id: s2-01d-impact-two-arm-readout
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-impact, "Reading the primary against the 95th-percentile arm";
+      docs/amendments.md 2026-08-22 and 2026-10-17
+    statement: >
+      both impact arms are reported for every window; their divergence is reported as two
+      scalars (the median primary-minus-arm gap and the rank correlation between the arms) and
+      never as a per-bin filter; the maximum stays the primary; where one arm's curve makes a
+      claim at the sweep's detection level (s2-05e) and the other's does not, the family's
+      contribution is reported as "unresolved between arms" (not resolved toward either, not
+      dropped, not re-thresholded).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-17 by the clustering round's lens 1 (K2). Pre-committed by amendment
+      2026-08-22, registered by no entry, and computed by no code. Its rule referred to "the
+      pre-registered decision threshold", which nothing defined; amendment 2026-10-17 ties it to
+      the sweep's stated detection level and the claim rule of sec:boundary-split.
+
+  - id: s2-05e-sweep-detection-level
+    study: 2
+    source: >
+      proposal_study2.tex sec:pipeline-z ("The sweep's detection level is alpha=0.05") and
+      sec:boundary-status; docs/amendments.md 2026-10-17
+    statement: >
+      the sweep's detection level is alpha = 0.05: a curve detects when its sup-envelope p-value is
+      at most alpha. Every reading (a curve, each half of the time split under both readings, a
+      contrast, the phi axis) uses it. A reading rule of an exploratory study, not a confirmatory
+      threshold.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.engine.DETECTION_ALPHA
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_detection_level.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/engine.py
+      - src/gcpsig/study2/gdelt/sweep/split.py
+      - src/gcpsig/study2/gdelt/sweep/contrasts.py
+      - src/gcpsig/study2/gdelt/sweep/phi.py
+    note: >
+      FILED 2026-10-17 by the clustering round's lens 1 (K2). Until then the binding text called the
+      envelope "level-alpha" and gave no alpha, and 0.05 was a literal default in every reading
+      function; the impact family's two-arm rule referred to a threshold nothing defined. The
+      calibration modules (location_calibration*, split_calibration, stream_calibration) keep their
+      own literal 0.05, since they measure at a nominal level as a record, not as the decision.
 
   - id: s2-01b-family-sibling-and-variant-sets
     study: 2
@@ -6461,8 +6606,8 @@ commitments:
     note: >
       FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
       families.novelty_io.load_novelty_inputs, takes one root, and l2/novelty_column.py's
-      composition passes one. s2-l2-08's UNWIRED note names l2/load.py, l2/chunked.py and the
-      clustering bridge, not the novelty inputs, which are read from the fold roots rather than
+      composition passes one. s2-l2-08's UNWIRED note names l2/load.py and l2/chunked.py (and named a
+      clustering bridge the L2 does not read, corrected 2026-10-17), not the novelty inputs, which are read from the fold roots rather than
       from L1. For one root the draw's order is slices ascending, rows as written (novelty_io);
       for two roots no order is stated, and the realised S(b) depends on it, so it is fixed when
       the union loader is built, before RNG contact. The English-only input build measured ~23 h
