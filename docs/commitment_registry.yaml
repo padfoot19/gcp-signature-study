@@ -931,7 +931,10 @@ commitments:
       live", which is false: those kernels never read the key (s2-08d). Under the two-feed corpus
       the count, when wired, reads both feeds' Events and Mentions over the whole span, since
       translated mentions can point at English events and a mention whose GlobalEventID is absent
-      from `events` is skipped without a count.
+      from `events` is skipped without a count. When wired it must also apply the Event-stream
+      anniversary filter (sec:families-layers, MentionTimeDate against EventTimeDate):
+      deduplicated_event_count_per_bin counts every mention it can bridge, commemorative or not
+      (found 2026-10-18 by the clustering round's lens 3; not measured).
 
   - id: s2-02b-anniversary-filter
     study: 2

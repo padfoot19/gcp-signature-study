@@ -308,6 +308,43 @@ computed number moves.
   - claims not checked at full span: the bridge fields "byte-identical when they share an
     article", and `_SEP` never occurring inside a field.
 
+**Progress, lens 3 (invariants), 2026-10-18, at `9861b81`:** 8 findings: 1 `E1`, 1 `E5`, 6 `E3`.
+Every finding was re-run before adoption, I1 on three other days.
+- **I1, `E1 · number · actual`, open with the owner:** the 95th-percentile arm ranks a bin's
+  distinct claims, and `app:fam-impact` also calls its population "a bin's distinct KILL tolls".
+  - One toll survives the claim dedup as several claims that differ only in object type or
+    country, and the number of such variants tracks the number of articles carrying the toll.
+  - Over distinct numbers, the arm differs in every sampled bin.
+  - The owner asked for the full-span measurement first. It runs on Atlas, since full-span scans
+    hung the workstation twice.
+- **I3, reclassed `E5`:** the binding text never defines the frozen key. The geo cell's tie rule
+  is Python's half-to-even rounding. It is now stated and tested. Ties are common at GDELT's
+  centroids.
+- **I2:** a negative KILL toll is now refused by both kernels. Before, the max ignored it while the
+  percentile went NaN for 90 days. The English L1 has none: neither arm has a non-finite raw
+  value at full span.
+- **I4:** an arc that never reaches `min_count` has lifetime 0 and adds no persistence. It used
+  to read as a one-bin episode.
+- **I5:** the onset slope can be negative. This is disclosed; the edge's definition stays open.
+- **I6:** every arc entry point refuses parameters outside their domain.
+- **I7:** an instant outside the ns range is dropped. It used to wrap into the span.
+- **I8:**
+  - a non-finite coordinate is refused, which no real row reaches, since the parser maps it to
+    null;
+  - the key's undated bucket is now documented as what it is, a merge across time;
+  - refusing undated events waits on a full-span count of null `DATEADDED`, because the parser
+    can emit one.
+- Each fix is defended: reverting it, and removing any one of the three parameter-check call
+  sites, fails a new test.
+- Also fixed, from the cut list:
+  - `kill_dedup_percentile` says its population is claims;
+  - the `_SEP` comment no longer claims a code cannot contain it;
+  - `s2-02a` records that the count, once wired, owes the Event-stream anniversary filter.
+- **Handed on:**
+  - reuse: `arcs._reduce` and `_top_decile_jaccard` round the top-decile cutoff, where
+    `families/base.py` takes the ceiling;
+  - seams: duplicate GlobalEventIDs resolve last-wins in three `dict(zip(...))` maps.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
