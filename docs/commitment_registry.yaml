@@ -1806,8 +1806,12 @@ commitments:
       in study2_clustering_diagnostics.md), and COMPOSED INTO NO PRODUCTION PATH. Re-statused from
       `implemented` by the clustering round's lens 1 (K4), 2026-10-17. Its wired_into named
       src/gcpsig/study2/gdelt/clustering/cluster.py, the artifact's own package; there the key
-      reaches only assign_event_cluster_id, whose callers (deduplicated_event_count_per_bin,
-      kill_dedup_max_per_cluster, arcs.build_event_arcs) have no caller in src/ or scripts/.
+      reaches only assign_event_cluster_id. Its callers in src/ (deduplicated_event_count_per_bin,
+      kill_dedup_max_per_cluster, arcs.build_event_arcs) have no caller outside the clustering
+      package: build_event_arcs is called only by arcs.event_arc_salience and the exploratory
+      arcs_validation.recovery_report. scripts/study2_breadth_declustering_effect.py and
+      scripts/study2_breadth_winner_audit.py call assign_event_cluster_id directly, as K3's
+      measurements, not as a production path. (Corrected 2026-10-18 by the round's lens 2.)
       Measured: with event_dedup_key and canonical_cluster_id made to raise, families/,
       l2/test_golden_reference.py, l2/test_chunked.py and l2/test_series.py pass 271 of 271, while
       test_cluster.py fails. The family-5 kernels (kill_dedup_max, kill_dedup_percentile)

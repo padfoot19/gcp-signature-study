@@ -189,10 +189,12 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > operator; each one needs its producer traced.
 
 **OPEN: `study2/gdelt/clustering/` — at `72b545e`, one chunk, preconditions computed before spending
-(2026-10-17).** The GlobalEventID deduplication behind the frozen families: the frozen dedup key
-(Stage A), cluster assignment with the per-cluster aggregates the families read (Stage B: the
-deduplicated event count and the KILL dedup-max), and the exploratory event-arc operators with their
-injection validation. The last unreviewed Study-2 surface.
+(2026-10-17).** The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
+with its per-cluster aggregates (Stage B: the deduplicated event count, unwired, and an exploratory
+per-cluster KILL dedup-max), beside the claim-level KILL kernels family 5 reads; and the exploratory
+event-arc operators with their injection validation. The last unreviewed Study-2 surface. *(Until
+2026-10-18 this said "the per-cluster aggregates the families read". No family reads them: K4, K5,
+and the round's lens 2.)*
 
 **Surface: 3,050 lines, one chunk** — `__init__.py` (109), `dedup_key.py` (172), `cluster.py` (362),
 `arcs.py` (470), `arcs_validation.py` (492) = 1,605 src, with `tests/study2/gdelt/clustering/`
@@ -273,6 +275,38 @@ orchestrator's measurement of K1. They are 4 E1 (K2, K3, K5, K8), 2 E2 (K1, K4) 
   - conformance: the p95 arm's linear interpolation, which the binding text does not specify;
   - seams: both bridge functions silently skip a mention with no matching event, with no counter;
   - vacuity: the frozen key's values are pinned only behaviourally, by cell-index assertions at 1°.
+
+**Progress, lens 2 (claims), 2026-10-18, at `3580e2b`:** 8 findings, 0 E1: 7 `E5` and 1 `E4`.
+Every finding was re-run before adoption. In every one the document was the wrong side, and no
+computed number moves.
+- C1: six docstring sites still named family 5 a consumer of the frozen key, against K5.
+  Amendment 2026-08-09's row 4 gave the claim key the event key's config, and is annotated.
+- C2: `kill_dedup_percentile` quoted 2026-08-08's figures (about 4,000x, 97.31 %) and claimed
+  robustness to commemorative tolls. It now quotes 2026-10-18 and says the year-toll exclusion
+  is family 5's, not the kernel's. `human_impact.py`'s header is dated the same way.
+- C3: design notes §5 defines no "attention-mass count sibling"; the count now cites the
+  declustering rule.
+- C4: six citations gave `sec:families-deferred` as §4.4; it is §4.6. They now cite the label
+  alone.
+- C5–C7: a "data-gated" e2e that is unrun; "~23 %" where the diagnostics say 26.1 %; and two
+  change records for the frozen config, now a dated amendment.
+- C8 (`E4`): the test named for null mentions passed none, and a mutant without the null guard
+  survived it. It now passes a null, and the mutant fails.
+- Also fixed, from the cut list:
+  - the arcs validation's anchor and support claims;
+  - `test_dedup_key`'s "only inequality" claim;
+  - the spoke count (the market family is the eighth);
+  - "the real L2 … gated";
+  - the `s2-08d` note's caller list;
+  - this block's opening sentence.
+- Amendment 2026-10-17's measurements field gains the 2026-06-12 clustering entries. K5 removed
+  the consumer Stage A judged the key fit for.
+- **Handed on:**
+  - conformance: the p95 linear interpolation;
+  - seams: both bridges skip unmatched mentions silently;
+  - vacuity: the order-independence half of `test_determinism_and_order_independence`;
+  - claims not checked at full span: the bridge fields "byte-identical when they share an
+    article", and `_SEP` never occurring inside a field.
 
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
