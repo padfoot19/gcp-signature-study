@@ -401,6 +401,39 @@ and 1 `E4`, both `latent`. Every comparison ran on synthetic input.
     not the cause;
   - vacuity: neither across-bin selection is pinned to its rule.
 
+**Progress, lens 6 (conformance), 2026-10-18, at `a61c915`:** 6 uncited method sites and 1
+borderline, 5 findings: 1 `E1`, 3 `E4` and 1 `E5`. Every computation conforms to its published
+definition; the findings are about the binding text, the record, and what a check was read to
+establish. Each was re-run before any change (`study2_clustering_diagnostics.md` 2026-10-18,
+second entry).
+- **F1, `E1 · record · latent`, with the owner:** `app:fam-impact` calls the arm "the 95th
+  percentile" and names no estimator. The code is Hyndman & Fan type 7 in the `log1p` domain,
+  exact to 0.0. Under type 7 the top claim keeps weight 1.05 − 0.05n up to n = 20, so "robust to
+  a … mistyped top toll" holds only from 21 distinct claims.
+  - The owner gets it with I1, since both define the same arm.
+  - The relaunched I1 run measures how common small n is and what type 1 would move (Atlas
+    `1023813`).
+  - No protocol text has changed. The kernel's docstring now names type 7 and the small-n
+    weight.
+- **F2, `E4 · record · actual`:** the divergence report's p was scipy's iid approximation. A
+  whole-day-shift null is 1.30× and 2.17× wider. The p is dropped.
+- **F3, `E4 · record · actual`:** "ρ ≈ 1 with J ≈ 1 would mean a relabelling" was a bar velocity
+  could not fail. Its exact relabelling scores only 0.254 / 0.158, against the observed
+  0.213 / 0.128. The report now carries the relabelling's ρ and J. The 2026-07-28 verdict is
+  corrected for velocity and stands for persistence.
+- **F4, `E4 · record · actual`:** the two-generator arm passes a constant salience (sup-Z 46.33)
+  and fails only the stratum code. Its claim is restated as "the ordering is not the clock".
+- **F5, `E5 · record · latent`:** References were added for Spearman, Jaccard, OLS, RFC 7693,
+  Phipson & Smyth, and Hyndman & Fan.
+- Defended: making the report's relabelling the reading itself fails the new persistence test.
+  Two oracle tests pin the relabelling.
+- **Handed on:**
+  - vacuity: the two-generator test passes for a constant salience, and
+    `_top_decile_jaccard`'s stable tie rule is unpinned;
+  - claims, outside the surface: `novelty_validation`'s readability wording, and
+    `sweep/universe.py`'s quotation of "Ties at the threshold" with a clause the text no longer
+    has.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
