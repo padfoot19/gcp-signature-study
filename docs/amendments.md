@@ -8580,7 +8580,7 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 4. **K7, the tie rule's impact example.** `sec:families-layers` listed "a bin with no recorded casualty count has no impact score" among the families' exact ties, against App A.5's rule that such a bin is undefined, never ranked. The example is removed; no rule changes.
 
 **Open with the owner:**
-- K3: whether Event breadth's reach is per raw GlobalEventID or per cluster. The binding text says both; the owner asked for a measurement first.
+- K3: whether Event breadth's reach is per raw GlobalEventID or per cluster. The binding text says both; the owner asked for a measurement first. *(Decided 2026-10-18: per GlobalEventID; see that day's entry.)*
 - K8: the 95th-percentile arm's detrended scale collapses. In 52.7 % of bins the arm's toll is a year-valued number, so the trailing MAD nearly vanishes and about 28 % of bins read beyond |z| = 20. This is measured in `docs/study2_families_diagnostics.md` 2026-10-17 and holds with or without the filter. No code or text changes on it here.
 
 **In the same commit, adding nothing further to the protocol:**
@@ -8603,3 +8603,47 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 K2's detection level is the value every reading function already used as its default, so it moves no recorded figure. K5 and K7 change text only.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-17.
+
+## 2026-10-18 — Event breadth's reach is per GlobalEventID; the declustering rule covers counts of events and event-centric measures
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the committed English-feed L1.
+- **Found by:** the `study2/gdelt/clustering/` round's commitments lens (finding K3; `docs/review_process.md`), held open by amendment 2026-10-17 for a measurement.
+- **Verification:** measured on 44 two-day English windows, 8,098 bins, in `docs/study2_clustering_diagnostics.md` 2026-10-18. Each reading's winner was recomputed independently and matched the production share in every bin.
+- **Decided:** by the owner on 2026-10-18: per GlobalEventID, as built. The rejected alternatives were per cluster as the primary, a per-cluster sibling beside the per-GlobalEventID primary, and a new key fitted to breadth.
+
+**Sections affected:**
+- `proposal_study2.tex`:
+  - `sec:families-layers`: the declustering rule names what it binds, and states breadth as the exception, with the reason;
+  - `app:fam-attention`: breadth's events are raw GlobalEventIDs;
+  - `app:gdelt`: "every event-based count" becomes "every count of events", with breadth's exception;
+  - `app:fam-impact`: its quotation of `app:gdelt` follows that wording.
+
+  Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding and decision:**
+- *Finding:* the binding text gave Event breadth two units. `sec:families-layers` and `app:gdelt` put every event-based measure on the real-world event after the GlobalEventID declustering. `app:fam-severity` weights coverage "per `GlobalEventID`, as in the breadth family", and `app:fam-attention` calls Event breadth the baseline-zero case of GKG breadth "since ephemeral `GlobalEventID`s make every event a pure surge". The code took reach per raw GlobalEventID.
+- *Measurement (`docs/study2_clustering_diagnostics.md` 2026-10-18):*
+  - Breadth is the only frozen primary the unit can move. Geography's country and severity's QuadClass are constant within a cluster: 0 clusters with mixed QuadClass on three sampled days.
+  - Per cluster, 3,608 of 8,098 bins change, never downward. The top 1 % of bins shares 76.5 % of its members between the two readings.
+  - The movement is mostly the key's over-merge:
+    - clusters of 20 or more GlobalEventIDs hold a median 0.72 % of GlobalEventIDs, yet win 58.0 % of the changed bins;
+    - CAMEO roots 01–05 win 74.7 %;
+    - `USA`, a blank second actor and roots 01/02/04 alone win 44.1 %.
+  - A hand-audit of 18 changed bins by article URL found 11 that move by pooling distinct stories and 5 by merging codings of one story; 2 were unclear. In those 5 the gain is small. GDELT also splits one story across CAMEO roots, which the key keeps apart.
+- *Decision:* breadth's reach stays per GlobalEventID, and the text says so where the rule is stated.
+  - The declustering rule binds counts of events and event-centric measures: the deduplicated event count, and the event-centric arcs, which stay exploratory.
+  - Volume keeps multiplicity by its own rule.
+  - The geography and severity primaries do not depend on the unit.
+  - No code changes.
+
+**In the same commit, adding nothing further to the protocol:**
+- Registry: `s2-02a` and `s2-08d` record the decision.
+- `docs/review_process.md`: the round's progress paragraph.
+- Amendment 2026-10-17's "Open with the owner" points here for K3.
+
+**Measurements affected:**
+- `docs/study2_clustering_diagnostics.md` 2026-10-18 — **basis**: the per-GlobalEventID and per-cluster readings of Event breadth, and the hand-audit.
+- `docs/study2_clustering_diagnostics.md` 2026-06-12 — **unaffected**: both of that day's entries. Stage A's hand-audit, which first recorded the generic-actor over-merge, is cited as context. The key Stage A froze and the assignment Stage B built are unchanged, and so are their dev-window measurements.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-18.

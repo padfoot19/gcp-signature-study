@@ -247,7 +247,14 @@ orchestrator's measurement of K1. They are 4 E1 (K2, K3, K5, K8), 2 E2 (K1, K4) 
   - in 52.7 % of bins the 95th-percentile arm's toll is a year-valued number, so the arm's
     trailing MAD collapses and about 28 % of bins read beyond |z| = 20;
   - the committed `l2.parquet` column has it, and the filter neither causes nor repairs it.
-- **Open with the owner:** K3, where the breadth measurement runs next, and K8.
+- **K3, decided 2026-10-18 (amendment 2026-10-18):** Event breadth's reach stays per
+  GlobalEventID.
+  - Measured on 44 English windows (`docs/study2_clustering_diagnostics.md` 2026-10-18), per
+    cluster 3,608 of 8,098 bins change. Most of that is the key's over-merge: in a hand-audit by
+    article URL, 11 of 18 bins moved by pooling distinct stories.
+  - The declustering rule now names what it binds: counts of events, and event-centric measures.
+- **Open with the owner:** K8. The owner asked for an exclusion of year-valued tolls to be
+  measured over the full span first.
 - Registry:
   - `s2-02f`, `s2-01c`, `s2-01d` and `s2-05e` filed;
   - `s2-08d` re-statused `implemented_unwired`;

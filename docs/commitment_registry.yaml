@@ -902,15 +902,19 @@ commitments:
     study: 2
     source: >
       proposal_study2.tex sec:boundary-commit item 2 (cross-cutting rules); sec:families-layers
-      ("where a measure is event-based, the unit is the real-world event, not the GDELT
-      record"); app:gdelt ("every event-based count is taken over real-world events after the
-      GlobalEventID declustering"), scoped to the Event/Mentions families by app:fam-impact
+      ("where a measure counts events or follows one event through time, the unit is the
+      real-world event, not the GDELT record"); app:gdelt ("every count of events is taken over
+      real-world events after the GlobalEventID declustering"), scoped to the Event/Mentions
+      families by app:fam-impact
     statement: >
-      event declustering: where a measure on the Event/Mentions families is event-based, its unit
-      is the real-world event (the frozen GlobalEventID cluster, s2-08d), not the GDELT record.
-      Which frozen measures that binds is OPEN WITH THE OWNER (the clustering round's lens 1, K3):
-      Event breadth's per-event reach R(b) is computed per raw GlobalEventID, and app:fam-severity
-      describes breadth as "per GlobalEventID". The owner asked for a measurement first.
+      event declustering: where a measure on the Event/Mentions families counts events or follows
+      one event through time, its unit is the real-world event (the frozen GlobalEventID cluster,
+      s2-08d), not the GDELT record. Event breadth is the stated exception: its reach R(b) is per
+      raw GlobalEventID (amendment 2026-10-18, the owner's decision on the clustering round's
+      lens 1, K3, after docs/study2_clustering_diagnostics.md 2026-10-18). Volume keeps
+      multiplicity by its own rule; the geography and severity primaries do not depend on the
+      unit. So the rule binds the deduplicated event count (this entry's symbol) and the
+      exploratory event-centric arcs.
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.clustering.cluster.deduplicated_event_count_per_bin
@@ -1809,9 +1813,9 @@ commitments:
       test_cluster.py fails. The family-5 kernels (kill_dedup_max, kill_dedup_percentile)
       deduplicate claims on (count_type, number, object_type, country_code) and never read the key.
       Family 5's clustering role was removed by amendment 2026-10-17 (K5); the per-cluster KILL
-      helper kill_dedup_max_per_cluster is exploratory. Whether Event breadth reads clusters is
-      open with the owner (K3, s2-02a). Retire to `implemented` when an L2 series composes a
-      cluster id.
+      helper kill_dedup_max_per_cluster is exploratory. Event breadth reads no cluster: its reach
+      is per raw GlobalEventID (amendment 2026-10-18, K3; s2-02a). Retire to `implemented` when an
+      L2 series composes a cluster id.
 
   - id: s2-08e-exo-endo-and-anticipation
     study: 2
