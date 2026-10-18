@@ -371,6 +371,36 @@ hang the workstation.
     in Mentions;
   - reuse: the top-decile rounding.
 
+**Progress, lens 5 (reuse), 2026-10-18, at `a7f0b9f`:** 16 candidates, 2 findings, 0 E1: 1 `E2`
+and 1 `E4`, both `latent`. Every comparison ran on synthetic input.
+- **R1, `E2 · number · latent`:** the arcs' top-decile sum rounded its count, where App A.2's
+  within-bin rule takes the ceiling, `k = max(1, ⌈0.1m⌉)` (amendment 2026-08-09, row 7). At
+  m = 11 the arcs took 1 value and the frozen arms take 2.
+  - The rule now lives once, as `families.base.top_decile_count`, called by the emotion
+    family's top-decile mean, breadth's top-decile surge sum and the arcs.
+  - The frozen outputs are byte-identical: the golden gate passes unchanged.
+  - A direct test pins the rule. Before, only the golden gate held it.
+  - The across-bin selections (`_top_decile_jaccard`, `top_volume_decile`) match the sweep's
+    `a_counts` for every n from 2 to 100,000, so they keep rounding, and their recorded figures
+    stand.
+- **R2, `E4 · number · latent`:** the arcs' onset slope claims the frozen velocity's OLS, and
+  every slope fixture was linear, so a rise-over-run estimator passed them all. A cross-check
+  on three non-linear edges now pins it to `attention._rolling_ols_slope`.
+- Each fix is defended: reverting the shared rule, or swapping the estimator, fails the new
+  tests.
+- Also fixed, from the cut list:
+  - the K1 and K8 harnesses, and the 2026-10-18 entry's recipe, now name commit `5ae70cd`;
+    since `3580e2b` the production scorers drop year-valued claims themselves;
+  - `human_impact` records that the per-cluster kernel applies neither the exclusion nor the
+    anniversary filter;
+  - the kernel cites the frozen year bounds by name;
+  - pandas' `NaT` is a missing date in the key, as it is in the arcs.
+- **Handed on:**
+  - claims, outside the surface: `study2_translation_b_measure_diagnostics.md` records a
+    top-volume-decile leakAUC of 0.489, and HEAD gives 0.4496 on the same null. The rounding is
+    not the cause;
+  - vacuity: neither across-bin selection is pinned to its rule.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
