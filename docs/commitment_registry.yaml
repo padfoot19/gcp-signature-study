@@ -6427,8 +6427,9 @@ commitments:
     study: 2
     source: >
       proposal_study2.tex app:fam-impact ("The arm of the sweep adds the 95th percentile (robust
-      to extraction outliers)"; "The two arms are one statistic at q=100 and q=95 over a bin's
-      distinct KILL tolls"); docs/amendments.md 2026-08-22
+      to a hyperbolic or mistyped top toll)"; "The two arms are one statistic at q=100 and q=95
+      over a bin's distinct KILL tolls"); docs/amendments.md 2026-08-22 and 2026-10-18 (second
+      entry)
     statement: >
       the human-impact family's 95th-percentile arm: the same statistic as the max primary at
       q = 95 instead of q = 100, over the log1p of the bin's distinct KILL tolls (claims
@@ -6448,11 +6449,43 @@ commitments:
       FILED 2026-10-17 by the clustering round's lens 1 (K2): built 2026-06-22, in the real
       l2.parquet as human_impact_p95, and named by no entry until then. The percentile's
       interpolation is numpy's default (linear), a choice the binding text does not make; it
-      equals the max at q = 100. OPEN WITH THE OWNER (K8, 2026-10-18): in 52.7 % of bins the
-      arm's toll is a year-valued number, the trailing MAD collapses, and about 28 % of bins
-      read beyond |z| = 20 (docs/study2_families_diagnostics.md 2026-10-17). The code conforms
-      to the text; the text's "robust to extraction outliers" premise does not hold for this
-      error.
+      equals the max at q = 100. K8: in 52.7 % of bins the arm's toll was a year-valued number,
+      the trailing MAD collapsed, and about 28 % of bins read beyond |z| = 20
+      (docs/study2_families_diagnostics.md 2026-10-17). DECIDED 2026-10-18 by the owner: both
+      arms drop KILL claims numbered 1900–2030 (s2-01e), and the text's parenthetical no longer
+      claims robustness to extraction outliers. Under the exclusion 2.02 % of bins read beyond
+      |z| = 20, nearly all in April 2020 – October 2021 (docs/study2_families_diagnostics.md
+      2026-10-18).
+
+  - id: s2-01e-impact-year-toll-exclusion
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-impact (Primary: "Before either arm reads them, KILL claims
+      numbered 1900 to 2030 are dropped as years read as tolls"; the fifth caveat);
+      docs/amendments.md 2026-10-18 (second entry)
+    statement: >
+      both human-impact arms, the max primary and the 95th-percentile arm, drop every KILL claim
+      numbered 1900 to 2030 inclusive before the per-bin claim dedup and reduction; a bin left
+      with no KILL claim is undefined for the family, as one with none.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.human_impact.YEAR_TOLL_MIN
+      - gcpsig.study2.gdelt.families.human_impact.YEAR_TOLL_MAX
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_p95_salience
+    exercised_by:
+      - tests/study2/gdelt/families/test_human_impact.py
+      - tests/study2/gdelt/l2/test_golden_reference.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+      - src/gcpsig/study2/gdelt/l2/series.py
+    note: >
+      FILED AND BUILT 2026-10-18 (the clustering round's lens 1, K8; decided by the owner). The
+      bounds are the 2026-10-17 entry's definition of a year-valued toll, fixed before the
+      measurement; no other bounds were measured. The exploratory kill_dedup_max_per_cluster
+      does not apply the exclusion. The committed 2026-08-02 l2.parquet predates it, so its
+      human_impact_max and human_impact_p95 must be rebuilt (as for s2-02f). The golden corpus's
+      ordinary tolls stop at 89, so it gained year-valued claims to give the gate reach.
 
   - id: s2-01d-impact-two-arm-readout
     study: 2

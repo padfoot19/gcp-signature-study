@@ -8581,7 +8581,7 @@ The English feed is unaffected: the share of its GKG records with a year-bearing
 
 **Open with the owner:**
 - K3: whether Event breadth's reach is per raw GlobalEventID or per cluster. The binding text says both; the owner asked for a measurement first. *(Decided 2026-10-18: per GlobalEventID; see that day's entry.)*
-- K8: the 95th-percentile arm's detrended scale collapses. In 52.7 % of bins the arm's toll is a year-valued number, so the trailing MAD nearly vanishes and about 28 % of bins read beyond |z| = 20. This is measured in `docs/study2_families_diagnostics.md` 2026-10-17 and holds with or without the filter. No code or text changes on it here.
+- K8: the 95th-percentile arm's detrended scale collapses. In 52.7 % of bins the arm's toll is a year-valued number, so the trailing MAD nearly vanishes and about 28 % of bins read beyond |z| = 20. This is measured in `docs/study2_families_diagnostics.md` 2026-10-17 and holds with or without the filter. No code or text changes on it here. *(Decided 2026-10-18: both arms drop KILL claims numbered 1900–2030; see that day's second entry.)*
 
 **In the same commit, adding nothing further to the protocol:**
 - `sweep.engine.DETECTION_ALPHA`, read by `SweepResult.reject`, `run_time_split`, `run_phi_sweep`, `run_phi_sweep_shared` and `curve_contrast`. The calibration modules keep their own literal 0.05, since they measure at a nominal level as a record.
@@ -8645,5 +8645,57 @@ K2's detection level is the value every reading function already used as its def
 **Measurements affected:**
 - `docs/study2_clustering_diagnostics.md` 2026-10-18 — **basis**: the per-GlobalEventID and per-cluster readings of Event breadth, and the hand-audit.
 - `docs/study2_clustering_diagnostics.md` 2026-06-12 — **unaffected**: both of that day's entries. Stage A's hand-audit, which first recorded the generic-actor over-merge, is cited as context. The key Stage A froze and the assignment Stage B built are unchanged, and so are their dev-window measurements.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-18.
+
+## 2026-10-18 (second entry) — family 5 drops KILL claims numbered 1900–2030, in both arms
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the committed English-feed L1.
+- **Found by:** the orchestrator's full-span measurement of the `study2/gdelt/clustering/` round's finding K1 (`docs/study2_families_diagnostics.md` 2026-10-17, "A defect the run exposed"). It was recorded as K8 and held open by amendment 2026-10-17.
+- **Verification:** measured over the full English span in `docs/study2_families_diagnostics.md` 2026-10-18 under three readings: as built, the range dropped, and the range dropped only from claims with no object type. The as-built reading reproduces the 2026-10-17 series exactly. After the build, the production functions reproduce the measured range reading exactly over the full span, raw and detrended, in both arms (the same entry).
+- **Decided:** by the owner on 2026-10-18. Every KILL claim numbered 1900–2030 is dropped, in both arms. The rejected alternatives were dropping only claims with no object type, disclosure only, and dropping the 95th-percentile arm. Applying the exclusion to that arm alone was also rejected, so that the two arms keep reading one set of claims.
+
+**Sections affected:**
+- `proposal_study2.tex` `app:fam-impact`:
+  - Primary: one sentence states the exclusion;
+  - the arm's parenthetical no longer claims robustness to extraction outliers, only to a hyperbolic or mistyped top toll;
+  - "Reading the primary against the 95th-percentile arm": the gap figures are re-measured under the exclusion;
+  - Caveats: a fifth limit records why, what it costs, and what is not established.
+
+  Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding and decision:**
+- *Finding:* in 52.1 % of KILL-bearing bins (under the filter), the 95th-percentile arm's toll was a number between 1900 and 2030. These values recur exactly, so the arm's trailing 90-day MAD collapsed, and 100,722 bins (26.53 %) read beyond |z| = 20. The arm's detrended value worked almost as a two-state indicator. The text called the arm robust to extraction outliers, and that premise failed for the commonest extraction error, which sits at the 95th percentile rather than above it.
+- *Measurement (`docs/study2_families_diagnostics.md` 2026-10-18):*
+  - 4,492,734 of 106,688,869 KILL claims (4.21 %) are numbered 1900–2030, and 2000, 2014, 2013, 2019 and 2026 carry 95.1 % of them. Only 0.96 % equal the article's own publication year or the year before, and 2019 is the commonest year-valued 95th-percentile toll in 2015–2017. So they are mostly not remembered dates; what they are is not established.
+  - With them dropped, the arm's bins beyond |z| = 20 fall to 7,660 (2.02 %). 7,624 of those lie in April 2020 – October 2021, on a baseline that is narrow (MAD 0.14) but not degenerate.
+  - The max arm moves in 3.15 % of bins, at Spearman 0.999996 against as built. No bin loses its last KILL claim.
+  - Dropped only from claims with no object type, the year-valued tolls leave 2,437 bins beyond |z| = 20. But the arm's toll is still a year in 12.96 % of bins, and the median bin's toll is exactly 2,000.
+- *Decision:* both arms drop every KILL claim numbered 1900–2030 inclusive, before the claims are deduplicated.
+  - The bounds are frozen constants in `families/human_impact.py`, `YEAR_TOLL_MIN` = 1900 and `YEAR_TOLL_MAX` = 2030. They are the 2026-10-17 entry's definition of a year-valued toll, fixed before the measurement; no other bounds were measured.
+  - The cost is recorded, not measured: genuine tolls in the range are dropped too. 31.6 % of the claims numbered 2000 carry an object type.
+  - The 2020–21 residual is disclosed and not treated.
+  - The figures `app:fam-impact` quotes move. The median gap goes from 8.24 to 8.94, the Spearman ρ between the arms from 0.38 to 0.40, and the share of bins above a 1-log-unit gap from 96.94 % to 96.69 %.
+  - The Translingual feed gets the same rule; its year-valued share is not measured.
+  - `kill_dedup_max_per_cluster`, exploratory since amendment 2026-10-17, does not apply the exclusion.
+
+**In the same commit, adding nothing further to the protocol:**
+- Tests: the exclusion, both its bounds, and a bin left with no KILL claim, each through both arms' public functions. Three call-site mutants each fail them.
+- The L2 golden corpus gains year-valued KILL claims. Its ordinary tolls stop at 89, so the exclusion was a no-op on it. Only the corpus half of the reference moves. With the exclusion disabled, the four human-impact digests move on both producers (`docs/optimization_ledger.md`).
+- Registry: `s2-01e` filed and built; `s2-01c` records the decision.
+- `scripts/study2_kill_year_toll_exclusion_check.py`, the closing check. The measurement's two scripts were committed with it.
+- `docs/review_process.md`: the round's progress paragraph.
+- Amendment 2026-10-17's "Open with the owner" points here for K8.
+
+**Measurements affected:**
+- `docs/study2_families_diagnostics.md` 2026-10-18 — **basis**: the three readings, the claims, and the closing check that the build reproduces the measured range reading.
+- `docs/study2_families_diagnostics.md` 2026-10-17 — **re-measured** in the 2026-10-18 entry. Its family-5 figures move from 8.24, 0.381 and 96.94 % to 8.94, 0.400 and 96.69 %, and its 95th-percentile defect is the finding acted on here. Its emotion figures are unaffected.
+- `docs/study2_families_diagnostics.md` 2026-08-08 — **superseded**: its gap figures were re-measured on 2026-10-17 and again on 2026-10-18.
+- `docs/study2_families_diagnostics.md` 2026-06-13 — **unmeasured**: that day's family-5 smoke figures were taken with year-valued tolls in, and were not re-run. The other two entries that day do not read family 5.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **unmeasured**: its per-family power read the real human-impact columns with year-valued tolls in.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry) — **unmeasured**: its per-family table reads `human_impact_max`. The exclusion barely moves that series (Spearman 0.999996, detrended, against the filtered series), but the table was not re-run.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-10 (second entry) — **unaffected**: its paired fraction for `human_impact_max` depends only on which bins are defined, and on the real span the exclusion changes none (2026-10-18).
+- `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include both human-impact columns.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-18.

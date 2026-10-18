@@ -209,7 +209,7 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Golden-reference regenerations
 
 The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
-justification is recorded here. Four regenerations so far.
+justification is recorded here. Five regenerations so far.
 
 ### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
 
@@ -348,6 +348,32 @@ whole-load digests equal the pre-regeneration file **exactly**: 0 fields differ.
 committed file they differ in exactly those twelve. With the filter on, the digests match the
 committed file. Regenerated under `NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"`, as
 the gate's docstring requires.
+
+### 2026-10-18 — family 5 drops year-valued KILL tolls, and the corpus gains them (not a performance change)
+
+**Claim class: not applicable. This is a protocol change, and on this corpus it moves no output.**
+Recorded here because the regeneration policy points at this file.
+
+Amendment 2026-10-18 (second entry; the `clustering/` round's lens 1, K8) has both human-impact
+arms drop every KILL claim numbered 1900–2030. The full-span effect is measured in
+`docs/study2_families_diagnostics.md` 2026-10-18. The corpus's KILL tolls are drawn from 1–89,
+so the exclusion was a no-op here: with it built and the corpus unchanged, all 5 gate tests
+passed. The corpus therefore gains a year-valued KILL claim, with no object type, on 3 % of its
+articles, drawn from their own generator (`_SEED + 3`) so the earlier draws are untouched.
+
+**What moved, and that is the check that nothing else did.**
+- Of 19 corpus digests: exactly **one**, `gkg.v1_counts`.
+- Of 49 L2 digests: **none**. Every added toll is a year, the build drops it, and a bin left with
+  no other KILL claim was not KILL-bearing before. The chunked and checkpoint producers reproduce
+  the committed `sal_` / `state_` digests on the new corpus too.
+
+**Revert check.** With the exclusion disabled, the L2 digests differ from the committed file in
+exactly four fields, on both the whole-load and the chunked producer: `sal_` and `state_` for
+`human_impact_max` and `human_impact_p95`. The `state_` columns move because a bin whose only KILL
+claim is a year becomes KILL-bearing. `test_the_corpus_actually_reaches_the_paths_it_claims_to`
+now also asserts that contemporaneous articles carry year-valued tolls and that none sets a bin's
+max; with the exclusion disabled, it fails. Regenerated under
+`NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"`.
 
 ---
 

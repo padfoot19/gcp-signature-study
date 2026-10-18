@@ -253,8 +253,12 @@ orchestrator's measurement of K1. They are 4 E1 (K2, K3, K5, K8), 2 E2 (K1, K4) 
     cluster 3,608 of 8,098 bins change. Most of that is the key's over-merge: in a hand-audit by
     article URL, 11 of 18 bins moved by pooling distinct stories.
   - The declustering rule now names what it binds: counts of events, and event-centric measures.
-- **Open with the owner:** K8. The owner asked for an exclusion of year-valued tolls to be
-  measured over the full span first.
+- **K8, decided 2026-10-18 (amendment 2026-10-18, second entry):** both human-impact arms drop
+  every KILL claim numbered 1900–2030.
+  - Measured over the whole English span (`docs/study2_families_diagnostics.md` 2026-10-18): the
+    arm's bins beyond |z| = 20 fall from 26.53 % to 2.02 %, nearly all in April 2020 – October
+    2021, and the max moves in 3.15 % of bins.
+  - The golden corpus gains year-valued tolls, since the exclusion was a no-op on it.
 - Registry:
   - `s2-02f`, `s2-01c`, `s2-01d` and `s2-05e` filed;
   - `s2-08d` re-statused `implemented_unwired`;
