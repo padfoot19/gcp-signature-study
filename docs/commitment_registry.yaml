@@ -934,7 +934,14 @@ commitments:
       from `events` is skipped without a count. When wired it must also apply the Event-stream
       anniversary filter (sec:families-layers, MentionTimeDate against EventTimeDate):
       deduplicated_event_count_per_bin counts every mention it can bridge, commemorative or not
-      (found 2026-10-18 by the clustering round's lens 3; not measured).
+      (found 2026-10-18 by the clustering round's lens 3; not measured). The event arcs, which the
+      same rule binds, apply no Event-stream filter either. Also owed before wiring (the round's
+      lens 4, 2026-10-18):
+      - the bridge holds one Python object per events row, so a whole-span call needs an
+        array-backed map like the L2's GeidMap; any windowed call loses mentions of older events,
+        now counted per bin as n_unbridged;
+      - the owner's answer on whether one cluster may span the two feeds, since events rows carry
+        no feed marker and a per-feed reading needs a feed column attached at load.
 
   - id: s2-02b-anniversary-filter
     study: 2

@@ -345,6 +345,32 @@ Every finding was re-run before adoption, I1 on three other days.
     `families/base.py` takes the ceiling;
   - seams: duplicate GlobalEventIDs resolve last-wins in three `dict(zip(...))` maps.
 
+**Progress, lens 4 (seams), 2026-10-18, at `ead3fd5`:** 7 findings, 0 E1: 6 `E3` and 1 `E5`, all
+`latent`. Each was re-run on synthetic tables. The lens read 9 real files, since full-span reads
+hang the workstation.
+- **S1:** `parse_counts` stripped `object_type` and `country_code` but not the count type. A
+  padded `" KILL"` therefore dropped out of family 5. It is now stripped. No padded type was
+  found in four real slices, so this is prophylaxis for the queued re-projection.
+- **S2:** the deduplicated count reports `n_unbridged` per bin, where it used to drop a mention
+  whose event lies outside `events` without a count. The wiring needs are recorded in `s2-02a`.
+- **S3:** the arcs' zero anchor assumes a cluster's whole history. A windowed table truncates
+  early clusters. This is disclosed.
+- **S4:** a null GlobalEventID now bridges to nothing, the L2's own rule. It used to join null
+  to null.
+- **S5:** the surface has no feed notion, and events rows carry none. The question for the owner,
+  whether one cluster may span feeds, is recorded in `s2-02a` as owed before wiring.
+- **S6:** a GlobalEventID repeated under two keys is refused at all three bridges. They used to
+  keep the last row.
+- **S7:** the package roster names `kill_dedup_percentile`.
+- Each behavioural fix is defended: reverting it fails a new test.
+- **Owed full-span measurements:** duplicate and null GlobalEventIDs, padded count types and
+  negative KILL tolls on the re-fetch.
+- **Handed on:**
+  - claims: `sec:families-layers` quotes K3's 45 % without saying "English feed";
+  - acquisition: the per-line Latin-1 fallback can change a GKG URL's hash against the same URL
+    in Mentions;
+  - reuse: the top-decile rounding.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
