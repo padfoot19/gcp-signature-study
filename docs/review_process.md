@@ -462,6 +462,45 @@ the lines the round's fixes added elsewhere, on a line-level coverage map from `
 - **The 37 survivors are each adjudicated equivalent:** `frozen` 5, `strict-zip` 7, `message` 2,
   `minlength` 3, `floor` 1, `default` 6, `arbitrary` 4 and `invariance` 9.
 
+**Progress, lens 7 (vacuity), 2026-10-20, at `53560bd`:** 292 assertions examined and 20
+candidates perturbed: 7 findings, all `E4 · none · latent` except V2, which is `unreachable`.
+9 candidates were retracted when their tests failed correctly. The orchestrator re-ran every
+perturbation on an archive copy before any repair, and re-ran each one against the repairs
+afterwards. Every perturbation passed the old tests and fails the new ones, and an unmutated
+control passes.
+- **V1:** the frozen key's bytes were pinned nowhere; every test compared the key with itself. A
+  per-process salt, another separator, another field order and truncated BLAKE2b-512 all passed.
+  A known-answer test now writes out the Paris fixture's serialization and id, with the id
+  recomputed from the literal by `hashlib`. The "order-independent" half, `sorted(map(f, xs))`
+  against a permutation, is true of every function and is dropped.
+- **V2:** the kill-per-cluster order test's seeded shuffle left the GKG rows in place, and no
+  fixture repeated an article. A bridge that kept only an article's last capture passed. Every
+  row order now runs, and a test sends two captures of one article.
+- **V3:** every order test kept geid 1 before geid 2 inside their shared cluster. An id elected
+  from a cluster's first row passed all three. They now run every events order.
+- **V4:** at B = 200, seed 23, the two-generator test passed with the clock as the ordering
+  (p = 0.040). It now runs at B = 2000 and carries the stratum code as a control that must not
+  reject.
+- **V5:** the detection-level test read the default's name, so a module-local `DETECTION_ALPHA`
+  passed. Each reading module's source must now import the engine's and bind none of its own.
+- **V6:** the naive-time tests ran in CI's UTC, where a time read as local is the same as one
+  read as UTC. A fixture now pins the zone at UTC+8.
+- **V7:** a range of exactly one did not separate the guard's `> 0` from `>= 1`. A range of
+  one half is added.
+- **Also fixed, from the cut list:**
+  - two `match=` on prose dropped; removing either guard still fails its test;
+  - the overlap test re-seeded so planted bursts actually share bins, with an assertion that
+    they do;
+  - the year-toll test now runs without an object type, as its docstring said.
+- **Handed on:**
+  - outside the surface: `novelty_validation.top_volume_decile` passes with ceil for round,
+    since every n its tests use rounds the same either way;
+  - linear:
+    - `test_no_in_span_mentions_raises` tells its guard from numpy's own `ValueError` only by
+      message text;
+    - `event_arc_salience`'s sum aggregations add in cluster-id order;
+    - CI's UTC differs from the workstation's and Atlas's UTC+8.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
