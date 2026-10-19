@@ -332,8 +332,9 @@ Every finding was re-run before adoption, I1 on three other days.
   - a non-finite coordinate is refused, which no real row reaches, since the parser maps it to
     null;
   - the key's undated bucket is now documented as what it is, a merge across time;
-  - refusing undated events waits on a full-span count of null `DATEADDED`, because the parser
-    can emit one.
+  - refusing undated events waited on a full-span count of null `DATEADDED`, because the parser
+    can emit one. The census found none in 581,307,475 events, and the key has refused them
+    since 2026-10-19 (`study2_clustering_diagnostics.md` 2026-10-19).
 - Each fix is defended: reverting it, and removing any one of the three parameter-check call
   sites, fails a new test.
 - Also fixed, from the cut list:
@@ -363,6 +364,9 @@ hang the workstation.
   keep the last row.
 - **S7:** the package roster names `kill_dedup_percentile`.
 - Each behavioural fix is defended: reverting it fails a new test.
+- **Measured 2026-10-19 on the English L1** (`study2_clustering_diagnostics.md` 2026-10-19):
+  none of the four occurs at full span, and 54 of 113,078,142 KILL claims carry a null toll.
+  The re-fetch still owes the same counts.
 - **Owed full-span measurements:** duplicate and null GlobalEventIDs, padded count types and
   negative KILL tolls on the re-fetch.
 - **Handed on:**
