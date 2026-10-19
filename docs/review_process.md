@@ -438,6 +438,30 @@ second entry).
     `sweep/universe.py`'s quotation of "Ties at the threshold" with a clause the text no longer
     has.
 
+**Progress, mutation campaign, 2026-10-19, at `f537417`:** 404 mutants, the whole surface plus
+the lines the round's fixes added elsewhere, on a line-level coverage map from `tests/study2` and
+`tests/audit`, with the cap lifted. Run on the workstation; commands and adjudication are in
+`scripts/hpc/mutation/campaigns/s2clustering/`.
+- **First pass:** 80.4 % (325 of 404), 79 survivors, nothing undecided.
+- **After the round's tests: 90.8 % (367 of 404).**
+  - 18 kills came from six untested cells:
+    - the deduplicated count's out-of-span skip and the span's first bin;
+    - a zero toll;
+    - a three-field count block;
+    - the recovery's worst slope error;
+    - the divergence support counts;
+    - the divergence guard's degenerate cells.
+  - 24 came from pinning the recorded corpus. The generator's defaults, decay shape, background
+    and start bin all feed the corpus the arcs diagnostics figures were measured on, and nothing
+    pinned it. Its start bin moves velocity's recorded ρ from 0.213 to 0.211 with the corpus the
+    same size.
+- **One adjudication was wrong before it was checked.** Those 24 were first classed `default` and
+  `arbitrary`. An exhaustive comparison of the decay mutants over every (slope, rise, decay) the
+  generator can draw found that 7 of 8 change the counts. The argument "every test passes its own
+  values" was false for the one call that matters, the recorded corpus, which takes the defaults.
+- **The 37 survivors are each adjudicated equivalent:** `frozen` 5, `strict-zip` 7, `message` 2,
+  `minlength` 3, `floor` 1, `default` 6, `arbitrary` 4 and `invariance` 9.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
