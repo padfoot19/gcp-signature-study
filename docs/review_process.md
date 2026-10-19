@@ -510,6 +510,37 @@ control passes.
     - `event_arc_salience`'s sum aggregations add in cluster-id order;
     - CI's UTC differs from the workstation's and Atlas's UTC+8.
 
+**Progress, lens 8 (linear), pass A, the source, 2026-10-20, at `d906dfe`:** all 1,839 package
+lines and about 420 lines of the round's hunks elsewhere. 6 findings, no E1, none that moves a
+number; 5 were fixed and 1 was rejected. Four were records the round's own fixes left behind.
+Every finding was re-run before its fix. The owner's decisions (K3, K5, K8, I1, F1) and the I8
+refusal were each checked against the code and agree.
+- **L1:** `human_impact`'s header still quoted the arm's pre-I1 tail (2.0 %, April 2020 – October
+  2021) after `d906dfe` restated the same sentence in the binding text. It now reads 1.49 %, all
+  in 2020–21, and dates the 26.5 % and "at the 95th percentile" to the claims reading. The
+  kernel's docstring is changed with it.
+- **L2:** `population_divergence_report` kept the retired "ρ ≈ 1 with J ≈ 1" bar. Its persistence
+  sentence, written by lens 2, stated equal support as a property of the construction. A cluster
+  that lapses and returns is defined on the bin-series side alone (`n_bin_series_only=1`), so the
+  sentence is now scoped to the recorded corpus.
+- **L3:** the URL bridge's docstring and schema comment still named family 5 as its reader,
+  against K5. They now name the exploratory per-cluster kernel.
+- **L5:** five public entry points refuse an undated event and a non-finite coordinate, and none
+  said so. Each now has a `Raises` section.
+- **L6:** a `pragma: no cover` sat on a branch the battery's own short corpus reaches. It is
+  removed.
+- **Rejected, L4:** six calibration modules write 0.05 themselves. Amendment 2026-10-17 decided
+  that: "The calibration modules keep their own literal 0.05, since they measure at a nominal
+  level as a record."
+- **Lens 7's three hand-offs, answered:**
+  - the no-in-span guard is reachable, but raises the same type as numpy's own error;
+  - the arcs' sums add in the canonical cluster-id order;
+  - no producer's input depends on the process's time zone.
+- **For pass B:**
+  - `test_no_in_span_mentions_raises` kills its guard only through `match=`;
+  - `test_detection_level.py` says the level is "named once in code", which L4's decided
+    exception contradicts.
+
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_anomaly_review_2026-10-08.md`. Translation A: the unsupervised RNG anomaly scan, salience-blind by construction, and
