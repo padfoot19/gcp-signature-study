@@ -8700,3 +8700,55 @@ K2's detection level is the value every reading function already used as its def
 - `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include both human-impact columns.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-18.
+
+## 2026-10-20 — family 5's 95th-percentile arm ranks a bin's distinct KILL numbers, and the text names its estimator
+
+**Status of analysis at time of amendment:** none on RNG data. The GCP archive's 2015–2026 RNG side has been unreachable since 2026-05-06. The GDELT side was read from the English-feed L1 on Atlas.
+- **Found by:** the `study2/gdelt/clustering/` round. Lens 3 (invariants) raised I1: the arm ranked a bin's distinct *claims*, deduplicated on `(count_type, number, object_type, country_code)`, while `app:fam-impact` says it ranks "a bin's distinct `KILL` tolls". Lens 6 (conformance) raised F1: the text names no quantile estimator.
+- **Verification:** measured over the full English span in `docs/study2_families_diagnostics.md` 2026-10-20, through the production scaffold, with a control that reproduces every figure the 2026-10-18 entry records for the arm as built.
+- **Decided:** by the owner on 2026-10-20.
+  - I1: the arm ranks the distinct numbers. The rejected alternative was keeping the claims and rewording the text to say so.
+  - F1: the text names Hyndman & Fan's type 7, interpolated on the `log(1+·)` scale, and discloses the small-sample weight. The rejected alternative was type 1, the inverse empirical CDF.
+
+**Sections affected:**
+- `proposal_study2.tex` `app:fam-impact`:
+  - Primary: the arm's sentence names its population and its estimator, discloses when the top toll keeps weight, and gives the reason for counting numbers;
+  - "Reading the primary against the 95th-percentile arm": the gap figures are re-measured over distinct numbers;
+  - Caveats: the fifth limit's residual tail is re-measured, and its earlier figures are marked as measured on the claims.
+
+  Rebuilt in the same commit.
+- `proposal_v2.tex` and `pre_registration.md` are not affected: Study 1 has no GDELT corpus.
+
+**The finding and decision:**
+- *Finding (I1):* one toll survives the claim deduplication as several claims when it is reported under several object types or countries, and the arm counted it once per variant. At full span, 36.0 % of the 22,056,414 (bin, number) pairs survive as more than one claim. The number of variants rises with the articles carrying the toll, from a mean of 1.02 at one article to 7.53 at eleven or more, at Spearman 0.788. So coverage multiplicity, which the deduplication exists to remove, came back into the arm through the variants.
+- *Finding (F1):* the code uses numpy's default, Hyndman & Fan type 7, in the `log(1+·)` domain. Under it the top value keeps weight `1.05 − 0.05 n` in a bin of `n ≤ 20` distinct values, so "robust to a hyperbolic or mistyped top toll" held only from 21.
+- *Measurement (`docs/study2_families_diagnostics.md` 2026-10-20):*
+  - Ranking distinct numbers moves 99.22 % of bins, 54.14 % of them by more than one `log(1+·)` unit, at Spearman 0.709 (detrended) against the claims reading. The median arm toll goes from 878 to 20,000.
+  - The arm's bins beyond |z| = 20 go from 7,660 (2.02 %) to 5,643 (1.49 %), all of them in 2020–21.
+  - The figures `app:fam-impact` quotes move: the median gap from 8.94 to 7.37, the share of bins above a 1-log-unit gap from 96.69 % to 95.96 %, and the Spearman ρ between the arms from 0.40 to 0.56. The max arm is the same under both readings.
+  - The type-7 small-sample regime is 0.086 % of bins over claims and 0.75 % over numbers. Type 1 would have moved 75.23 % of bins by a median 0.037 (Spearman 0.977 with type 7) and widened the |z| > 20 tail to 2.70 %.
+- *Decision:*
+  - The arm is the 95th percentile, Hyndman & Fan type 7 on the `log(1+·)` scale, of a bin's distinct KILL numbers, after the anniversary filter and the year-toll exclusion.
+  - The claim deduplication stays as it was, and the max arm is unchanged by construction.
+  - The Translingual feed gets the same rule; its variant structure is not measured.
+
+**In the same commit, adding nothing further to the protocol:**
+- `clustering.cluster.kill_dedup_percentile` reduces the distinct numbers; its docstring records the population, the estimator and the small-sample weight.
+- Tests: a toll under three variants counts once, at the kernel and through the family arm, each against a hand-computed type-7 value.
+- The L2 golden corpus repeats the ordinary toll of 30 % of its KILL-bearing articles under another object type and country. No bin had carried one number twice, so the rule was a no-op on it. Only the corpus half of the reference moves. With the arm put back to ranking claims, `sal_human_impact_p95` moves on all three producer paths (`docs/optimization_ledger.md`).
+- Registry: `s2-01c` records the decision.
+- `docs/review_process.md`: the round's decided bullets.
+
+**Measurements affected:**
+- `docs/study2_families_diagnostics.md` 2026-10-20 — **basis**: the readings, the variants and the small-sample regime.
+- `docs/study2_families_diagnostics.md` 2026-10-18 — **re-measured** in the 2026-10-20 entry. Its arm figures, 8.94, 0.400, 96.69 % and the 2.02 % tail, were measured on the claims and move to 7.37, 0.556, 95.96 % and 1.49 %. Its max-arm figures and its year-toll findings are unaffected.
+- `docs/study2_families_diagnostics.md` 2026-10-17 — **superseded**: its arm figures were re-measured on 2026-10-18 and again on 2026-10-20.
+- `docs/study2_families_diagnostics.md` 2026-08-08 — **superseded**: its gap figures were re-measured since.
+- `docs/study2_families_diagnostics.md` 2026-06-13 — **unmeasured**: that day's family-5 smoke figures were taken on the claims, and were not re-run.
+- `docs/study2_translation_a_diagnostics.md` 2026-09-19 — **unmeasured**: its per-family power read the real human-impact columns, the arm among them, as then built.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-09 (second entry) — **unaffected**: its per-family table reads `human_impact_max`, which ranks the same values under both readings.
+- `docs/study2_translation_a_diagnostics.md` 2026-10-10 (second entry) — **unaffected**: its paired fraction for `human_impact_max` depends only on which bins are defined, and the rule changes no bin's definition.
+- `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include the arm.
+
+**Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-20.
+

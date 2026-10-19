@@ -6442,13 +6442,14 @@ commitments:
     source: >
       proposal_study2.tex app:fam-impact ("The arm of the sweep adds the 95th percentile (robust
       to a hyperbolic or mistyped top toll)"; "The two arms are one statistic at q=100 and q=95
-      over a bin's distinct KILL tolls"); docs/amendments.md 2026-08-22 and 2026-10-18 (second
-      entry)
+      over a bin's distinct KILL tolls"); docs/amendments.md 2026-08-22, 2026-10-18 (second
+      entry) and 2026-10-20
     statement: >
       the human-impact family's 95th-percentile arm: the same statistic as the max primary at
-      q = 95 instead of q = 100, over the log1p of the bin's distinct KILL tolls (claims
-      deduplicated on count type, number, object type and CountryCode, on the contemporaneous
-      articles), growth-detrended like the primary, built for every window beside it.
+      q = 95 instead of q = 100, Hyndman & Fan type 7 over the log1p of the bin's distinct KILL
+      numbers (after the claims are deduplicated on count type, number, object type and
+      CountryCode, on the contemporaneous articles), growth-detrended like the primary, built
+      for every window beside it.
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.families.human_impact.kill_dedup_p95_salience
@@ -6469,7 +6470,12 @@ commitments:
       arms drop KILL claims numbered 1900–2030 (s2-01e), and the text's parenthetical no longer
       claims robustness to extraction outliers. Under the exclusion 2.02 % of bins read beyond
       |z| = 20, nearly all in April 2020 – October 2021 (docs/study2_families_diagnostics.md
-      2026-10-18).
+      2026-10-18). DECIDED 2026-10-20 by the owner (amendment 2026-10-20): the arm ranks the
+      bin's distinct numbers, not its distinct claims (the clustering round's lens 3, I1), since
+      a toll's variants rise with the articles carrying it (Spearman 0.788); and the text names
+      type 7 (lens 6, F1), whose top value keeps weight in bins of 20 or fewer distinct numbers
+      (0.75 % of bins). Over numbers, 1.49 % of bins read beyond |z| = 20, all in 2020–21
+      (docs/study2_families_diagnostics.md 2026-10-20).
 
   - id: s2-01e-impact-year-toll-exclusion
     study: 2

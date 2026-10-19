@@ -261,6 +261,15 @@ orchestrator's measurement of K1. They are 4 E1 (K2, K3, K5, K8), 2 E2 (K1, K4) 
     arm's bins beyond |z| = 20 fall from 26.53 % to 2.02 %, nearly all in April 2020 – October
     2021, and the max moves in 3.15 % of bins.
   - The golden corpus gains year-valued tolls, since the exclusion was a no-op on it.
+- **I1 (lens 3) and F1 (lens 6), decided 2026-10-20 (amendment 2026-10-20):** the
+  95th-percentile arm ranks a bin's distinct KILL numbers, and the text names Hyndman & Fan
+  type 7 on the `log(1+·)` scale.
+  - Measured over the whole English span (`docs/study2_families_diagnostics.md` 2026-10-20):
+    - a toll's variants rise with its articles (Spearman 0.788), so the claims reading let
+      coverage back in;
+    - ranking numbers moves 99.2 % of bins, and the |z| > 20 tail falls from 2.02 % to 1.49 %;
+    - type 7's small-sample regime is 0.75 % of bins.
+  - The golden corpus repeats tolls under other variants, since the rule was a no-op on it.
 - Registry:
   - `s2-02f`, `s2-01c`, `s2-01d` and `s2-05e` filed;
   - `s2-08d` re-statused `implemented_unwired`;

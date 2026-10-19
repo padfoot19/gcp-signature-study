@@ -209,7 +209,7 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Golden-reference regenerations
 
 The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
-justification is recorded here. Five regenerations so far.
+justification is recorded here. Six regenerations so far.
 
 ### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
 
@@ -374,6 +374,31 @@ claim is a year becomes KILL-bearing. `test_the_corpus_actually_reaches_the_path
 now also asserts that contemporaneous articles carry year-valued tolls and that none sets a bin's
 max; with the exclusion disabled, it fails. Regenerated under
 `NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"`.
+
+### 2026-10-20 — family 5's 95th-percentile arm ranks distinct numbers, and the corpus repeats tolls (not a performance change)
+
+**Claim class: not applicable. This is a protocol change, and on this corpus it moves no output.**
+Recorded here because the regeneration policy points at this file.
+
+Amendment 2026-10-20 (the `clustering/` round's lens 3, I1) has the 95th-percentile arm rank a
+bin's distinct KILL numbers rather than its distinct claims. The full-span effect is measured in
+`docs/study2_families_diagnostics.md` 2026-10-20. No bin of the corpus carried one number twice,
+so the change was a no-op here: with it built and the corpus unchanged, all 5 gate tests passed.
+The corpus therefore repeats the ordinary toll of 30 % of the KILL-bearing articles under another
+object type and country, drawn from their own generator (`_SEED + 4`) so the earlier draws are
+untouched.
+
+**What moved, and that is the check that nothing else did.**
+- Of 19 corpus digests: exactly **one**, `gkg.v1_counts`.
+- Of 49 L2 digests: **none**. A repeated number adds no distinct number, so the arm as built
+  reads the same bins as before. The chunked and checkpoint producers reproduce the committed
+  digests on the new corpus too.
+
+**Revert check.** With the arm put back to ranking claims, on a copy of the tree, the L2 digests
+differ from the committed file in exactly one field, `sal_human_impact_p95`, on all three
+producer paths. `test_the_corpus_actually_reaches_the_paths_it_claims_to` now also asserts that
+the claims reading gives other values on this corpus, and it fails under the revert, as do the
+two new unit tests. Regenerated under `NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"`.
 
 ---
 
