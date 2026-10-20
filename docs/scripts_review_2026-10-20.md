@@ -22,7 +22,7 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 1 commitments | this file's first commit | 5 (K1–K5) | 1 | 5 | 0 |
+| 1 commitments | `14e3bac` | 5 (K1–K5) | 1 | 5 | 0 |
 
 ## 2. Findings
 

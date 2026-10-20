@@ -33,6 +33,19 @@
 #   qsub -J 0-5 -v STAGE=2,$V "$J"; qsub -v STAGE=2,INDEX=7,$V "$J"
 #   qsub -l select=1:ncpus=12:mem=64gb -v STAGE=2,INDEX=6,WORKERS=4,$V "$J"
 #
+# RE-RUN of 2026-10-21 (amendment 2026-10-21): the eight Type-I tasks only, on the fresh streams
+# (TYPE_I_STREAMS, 101 and 110-116), at the pin below. Stage-1 index 1 is the null arm, stage-2
+# indices 0-6 the structured arms (6 is all_1). Every other record is the 2026-10-10 re-run's,
+# copied in, and stage-2 index 7, the ToD-matched placement, is not re-run:
+#   OUT=$HOME/s1_phase4_control_v3 && mkdir -p "$OUT/records" "$OUT/logs" && \
+#   cp $HOME/s1_phase4_control_v2/calendar.json "$OUT/" && \
+#   (cd $HOME/s1_phase4_control_v2/records && cp response.json response_designed_00000.json \
+#     positive_*.json knn_*.json "$OUT/records/") && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4run3,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4run3/scripts/hpc/calibration/study1_phase4_control_run.pbs
+#   qsub -v STAGE=1,INDEX=1,$V "$J"; qsub -J 0-5 -v STAGE=2,$V "$J"
+#   qsub -l select=1:ncpus=12:mem=64gb -v STAGE=2,INDEX=6,WORKERS=4,$V "$J"
+#
 # THE FIRST RUN (2026-10-06), for the record:
 # SUBMIT (calendar copied into OUT first; the clone is at the pinned commit)
 #   OUT=$HOME/s1_phase4_control && mkdir -p "$OUT/records" "$OUT/logs" && \
@@ -59,7 +72,7 @@ IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 : "${IDX:?neither an array subjob nor INDEX set}"
 WORKERS="${WORKERS:-${NCPUS:-12}}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="2c84993"
+PRECOMMIT_SHA="14e3bac"
 SCRIPT=scripts/study1_phase4_control_run.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
