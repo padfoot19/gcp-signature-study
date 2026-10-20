@@ -42,17 +42,18 @@ from gcpsig.controls.phase4_control_run import (
 )
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
+    EMIT_RECORD,
     FIDELITY_REPLICATE_IDS,
     FIT_RECORD,
-    RECALL_PLANT_MULTIPLE,
     RECALL_REPLICATE,
     block_record_name,
+    check_scan_emissions,
     chunk_path,
     emit_replicate,
     fit_replicate,
     load_fit,
     recall_overlays,
-    recall_rho,
+    recall_plant_record,
     replicate_dir,
     replicate_seed,
     save_fit,
@@ -61,7 +62,6 @@ from gcpsig.controls.phase4_scan_run import (
     scan_chunks,
 )
 
-_EMITTED = "emitted.json"
 #: Every replicate the scan runs: (a-iv)'s three nulls, then the recall replicate.
 _REPLICATES = (*FIDELITY_REPLICATE_IDS, RECALL_REPLICATE)
 
@@ -88,26 +88,21 @@ def _write_json(path: Path, doc: dict[str, Any]) -> None:
 
 def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
     root, replicate, events = job
-    marker = replicate_dir(root, replicate) / _EMITTED
+    marker = replicate_dir(root, replicate) / EMIT_RECORD
+    recall = replicate == RECALL_REPLICATE
     if marker.exists():
+        # A recall archive planted on another calendar was skipped silently and read at the new one
+        # (the scripts/ round, lens 3, I1); it is refused instead.
+        if recall:
+            check_scan_emissions(root, ["recall"], _grid(), events)
         return f"rep {replicate}: emitted already; skipping"
     archive = _archive(root, replicate)
     if archive.exists():
         shutil.rmtree(archive)  # a job killed mid-emission; the marker is written last
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
-    recall = replicate == RECALL_REPLICATE
     overlays = recall_overlays(_grid(), events) if recall else ()
     report = emit_replicate(archive, _grid(), replicate, overlays=overlays)
-    plant = (
-        {
-            "generator": "SharedCoinInterEggGenerator",
-            "rho_over_rho_w": RECALL_PLANT_MULTIPLE,
-            "rho": recall_rho(),
-            "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
-        }
-        if recall
-        else None
-    )
+    plant = recall_plant_record(overlays, events) if recall else None
     _write_json(
         marker,
         {
@@ -125,14 +120,27 @@ def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
     return f"rep {replicate}: {report.days_processed} days in {time.perf_counter() - t0:.0f} s"
 
 
+def _copy_emission(root: Path, scan_dir: Path, replicate: int) -> None:
+    """Copy the archive's emission record beside the fit, where the composition reads it."""
+    source = replicate_dir(root, replicate) / EMIT_RECORD
+    target = replicate_dir(scan_dir, replicate) / EMIT_RECORD
+    if target.exists():
+        if target.read_bytes() != source.read_bytes():
+            raise RuntimeError(f"rep {replicate}: {target} is not this archive's emission record")
+        return
+    shutil.copyfile(source, target)
+
+
 def _fit_one(job: tuple[Path, Path, int]) -> str:
     root, scan_dir, replicate = job
     out = replicate_dir(scan_dir, replicate)
-    if (out / "fit.pkl").exists():
-        return f"rep {replicate}: fitted already; skipping"
-    if not (replicate_dir(root, replicate) / _EMITTED).exists():
+    if not (replicate_dir(root, replicate) / EMIT_RECORD).exists():
         raise RuntimeError(f"rep {replicate}: no complete archive to fit on")
+    if (out / "fit.pkl").exists():
+        _copy_emission(root, scan_dir, replicate)  # backfills a scan fitted before 2026-10-21
+        return f"rep {replicate}: fitted already; skipping"
     out.mkdir(parents=True, exist_ok=True)
+    _copy_emission(root, scan_dir, replicate)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
     fit = fit_replicate(
         _archive(root, replicate), _grid(), replicate_dir(root, replicate) / "cache"
@@ -231,7 +239,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     root, scan_dir = Path(args.archive_root), Path(args.scan_dir)
     chunks = scan_chunks(_grid())
     for r in _REPLICATES:
-        emitted = (replicate_dir(root, r) / _EMITTED).exists()
+        emitted = (replicate_dir(root, r) / EMIT_RECORD).exists()
         fitted = (replicate_dir(scan_dir, r) / "fit.pkl").exists()
         done = sum(chunk_path(scan_dir, r, c).exists() for c in chunks)
         print(f"rep {r}: emitted={emitted} fitted={fitted} chunks {done}/{len(chunks)}")

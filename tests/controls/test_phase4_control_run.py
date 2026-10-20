@@ -43,10 +43,14 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
 )
 from gcpsig.controls.phase4_scan_run import (
+    EMIT_RECORD,
     FIT_RECORD,
     RECALL_REPLICATE,
     block_record_name,
+    recall_overlays,
+    recall_plant_record,
     replicate_dir,
+    scan_chunks,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
@@ -247,13 +251,27 @@ def _record(
     return record
 
 
-def _scan_record(scan_dir: Path, replicate: int, head: str) -> None:
-    """Write one scan replicate's fit and block records, each naming ``head``, as the driver does."""
+def _scan_record(
+    scan_dir: Path, replicate: int, head: str, planted_on: tuple[EventWindow, ...] = EVENTS
+) -> None:
+    """Write one scan replicate's records as the driver does, each naming ``head``.
+
+    The emission record carries the recall plant on ``EVENTS`` (``recall_plant_record``), and one
+    block record claims every chunk of ``SMALL``'s grid.
+    """
     rep = replicate_dir(scan_dir, replicate)
     rep.mkdir(parents=True)
-    (rep / FIT_RECORD).write_text(json.dumps({"provenance": {"git_head": head}}))
+    provenance = {"git_head": head}
+    plant = (
+        recall_plant_record(recall_overlays(GRID, planted_on), planted_on)
+        if replicate == RECALL_REPLICATE
+        else None
+    )
+    (rep / EMIT_RECORD).write_text(json.dumps({"plant": plant, "provenance": provenance}))
+    (rep / FIT_RECORD).write_text(json.dumps({"provenance": provenance}))
+    chunks = [c.index for c in scan_chunks(GRID)]
     name = block_record_name(15, "20261015T134758")
-    (rep / name).write_text(json.dumps({"provenance": {"git_head": head}}))
+    (rep / name).write_text(json.dumps({"chunks_scanned": chunks, "provenance": provenance}))
 
 
 def _write(out: Path, record: dict[str, Any]) -> None:
@@ -340,6 +358,18 @@ class TestComputingCommits:
         result = compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
         # Read from the scan's own records (lens 1, K2; read by compose itself since lens 2, C3).
         assert result.part_commits["recall"] == {"commit": "dc5278c", "source": "record"}
+
+    def test_a_recall_replicate_planted_on_another_calendar_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """Lens 3, I1, through ``compose``: the plants were placed on the calendar less its last
+        event, and the composition reads them at its own."""
+        _minimal(tmp_path)
+        recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+        scan = tmp_path / "scan"
+        _scan_record(scan, RECALL_REPLICATE, "dc5278c", planted_on=EVENTS[:-1])
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
 
     def test_a_scan_commit_is_read_from_the_records_not_the_caller(self, tmp_path: Path) -> None:
         """K2's case, a typed ``deadbeef``, through ``compose``: refused, never recorded."""
@@ -500,6 +530,7 @@ class TestCompose:
         expected = type_i_arm(
             "null_substrate",
             phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=4),
+            stream=TYPE_I_STREAMS["null_substrate"],
         )
         assert compose(tmp_path, SMALL, EVENTS).type_i.arms[0] == expected
 
@@ -536,7 +567,8 @@ class TestCompose:
     def test_the_verdict_echoes_the_registered_streams(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
         echo = compose(tmp_path, SMALL, EVENTS).config_echo
-        assert echo["type_i_streams"] == TYPE_I_STREAMS
+        # Built from the composed arms' own streams (lens 3, I3): only the null arm is recorded here.
+        assert echo["type_i_streams"] == {"null_substrate": TYPE_I_STREAMS["null_substrate"]}
 
     def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)

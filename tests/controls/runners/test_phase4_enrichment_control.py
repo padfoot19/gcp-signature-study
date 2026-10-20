@@ -854,12 +854,14 @@ class TestDiurnality:
 # ------------------------------------------------------------------------------------ composition
 
 
-def _arms(n: int = 9_900, failing: str | None = None) -> list[TypeIArm]:
+def _arms(n: int = 9_900, failing: str | None = None, *, streams: bool = True) -> list[TypeIArm]:
+    """The eight arms, each stating its registered stream unless ``streams`` is false."""
     labels = ["null_substrate", *(m.label for m in STRUCTURED_MODELS)]
     out = []
     for label in labels:
         rejected = int(0.02 * n) if label == failing else int(0.009 * n)
-        out.append(type_i_arm(label, [0.001] * rejected + [0.5] * (n - rejected)))
+        stream = control.TYPE_I_STREAMS[label] if streams else None
+        out.append(type_i_arm(label, [0.001] * rejected + [0.5] * (n - rejected), stream=stream))
     return out
 
 
@@ -1142,6 +1144,17 @@ class TestTheGateReadsIt:
         verdict = self._gate(tmp_path, _registered())
         assert self._named(verdict) == [], self._named(verdict)
         assert not any(CONTROL_ID in f for f in verdict.config_audit_failures)
+
+    def test_arms_that_do_not_state_their_streams_are_refused(self, tmp_path: Path) -> None:
+        """Lens 3, I3: the 2026-10-16 arms, re-composed through the public composer.
+
+        The echo was the constant table, so arms of unknown stream passed the stream audit. It is
+        now built from the arms, and the gate refuses it.
+        """
+        result = _registered(arms=_arms(streams=False))
+        assert set(result.config_echo["type_i_streams"].values()) == {None}
+        verdict = self._gate(tmp_path, result)
+        assert any("type_i_streams" in r for r in self._named(verdict)), self._named(verdict)
 
     @pytest.mark.parametrize(
         "grid",

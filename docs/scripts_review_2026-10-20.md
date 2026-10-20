@@ -23,11 +23,14 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 1 commitments | `14e3bac` | 5 (K1–K5) | 1 | 5 | 0 |
-| 2 claims | this commit | 7 (C1–C7) | 0 | 7 | 0 |
+| 2 claims | `5273bd8` | 7 (C1–C7) | 0 | 7 | 0 |
+| 3 invariants | this commit | 6 (I1–I6) | 0 | 6 | 0 |
+| orchestrator | this commit | 1 (O1) | 0 | 1 | 0 |
 
 ## 2. Findings
 
-The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims.
+The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
+invariants, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -43,6 +46,13 @@ The Class column carries both axes (`docs/review_process.md` §5a). K is commitm
 | C5 | `combined_design`'s "Runs at" named M2's commit only; M2b's three arms ran at `91d953f` (script as at `501552a`) | its docstring | E5 · record · actual |
 | C6 | `fidelity_sizing`, which set the registered bands, called its 1998-08-04, 5,478-day grid "the production grid" | its docstring | E5 · record · actual |
 | C7 | `weekday_visibility` said the pinned script it imports "stays byte-identical"; lens 1 edited it | its comment | E5 · record · actual |
+| I1 | The recall archive's plants were placed at emit time and read at compose time on whatever calendar each was given, with nothing tying the two: the emit step skipped an existing replicate silently. Planted on the pre-repair calendar and read on the registered one, recall reads 1.201 aligned against 0.661 independent, and (b) fails | §6.8.5 (b) | E3 · number · latent |
+| I2 | The scan commit counted records, not chunks: a block resubmitted after a finished run (it scanned nothing) refused the part, and chunks no record claimed were vouched for by the rest | amendment 2026-10-02, fourth entry | E3 · verdict · latent |
+| I3 | The verdict's `type_i_streams` echo was the constant table, so the 2026-10-16 arms re-composed through the public composer passed the gate's stream audit | amendment 2026-10-21 | E3 · verdict · latent |
+| I4 | M4's `summarise` read every arm against 9,900's line whatever its count, and kept the last file per arm: an arm cut to 4,000 at 3× nominal read calibrated | M4's reading rule | E3 · record · latent |
+| I5 | `fidelity_sizing evaluate` pooled overlapping resubmissions, and `gapped_grid evaluate` pooled two deltas under one label | the registered bands; the superseded gap calibration | E3 · record · latent |
+| I6 | `scan_part_commit` raised `AttributeError`, not its documented `ValueError`, on a record that is not a JSON object | its Raises | E3 · none · latent |
+| O1 | K2's write-up and registry note counted 25 scan records on Atlas; the listing shows 24 | the listing | E5 · record · actual |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -62,8 +72,8 @@ The Class column carries both axes (`docs/review_process.md` §5a). K is commitm
 
 **K2.** `phase4_scan_run.scan_commits` reads each scan part's commit from its fit and scan-block
 records, which all carry `provenance.git_head`. A typed commit is a cross-check that must agree.
-- The 2026-10-16 verdict's typed commits agree with all 25 records on Atlas, read 2026-10-21, so that
-  record was right by care, not by check.
+- The 2026-10-16 verdict's typed commits agree with all 24 records on Atlas (four fits and twenty
+  blocks; this said 25: O1), read 2026-10-21, so that record was right by care, not by check.
 - Registry `s1-phase4-scan-part-commits`.
 - The driver's call site is not under test, since its calendar pin refuses a fixture. The re-run's
   composition exercises it on the real records.
@@ -117,6 +127,47 @@ reported number or verdict; every count, correlation and band the lens re-derive
     the part is then refused as mixing commits. The emit record's commit is never read.
   - **Lock-in:** the provisional 2026-07-18 Outcome-8 verdict ran under the retired per-chunk
     seeding at slot 7, as the follow-up did.
+
+**I1–I6 (lens 3, invariants).** 74 degenerate inputs run; none drew streams 101 or 110–116. Each
+finding re-verified before fixing; the real records were read first, so no fix refuses them.
+- **The 2026-10-16 scans pass the stricter rules** (Atlas, 2026-10-21). Every replicate's 60 chunks
+  are claimed once, by five block records. Every emission record names its fit's commit (6744972
+  for replicates 0–2, 95acd4d for 3). The v2 recall archive's planted seconds, 17957400 and
+  17991900, are the registered calendar's, recomputed locally in 1.8 s. The first run's archive
+  (`p4scan/rep03`, 21915900 and 22067400) is the pre-repair calendar's, and would be refused.
+- **I1.** The emission record now carries the calendar's digest (`recall_plant_record`). `emit`
+  refuses an existing recall archive planted on another calendar instead of skipping it. `fit`
+  copies the emission record beside the fit, backfilling a scan fitted earlier.
+  `check_scan_emissions` (called by `compose`) refuses a recall plant that is not the composing
+  calendar's, and an (a-iv) replicate with any plant. A record from before the digest is read on
+  its planted seconds, its generator and its strength.
+- **I2.** `scan_part_commit` reads the emission record too, and the blocks per chunk. A block that
+  scanned nothing is not counted. Unclaimed, twice-claimed or unplanned chunks are refused, as is
+  a block record that does not say what it scanned.
+- **I3.** `TypeIArm` carries its `stream`, both builders pass it, and the echo is built from the
+  arms. Stream-less arms, as the 2026-10-16 ones re-composed would be, are refused through the
+  real gate.
+- **I4, I5.** M4's `summarise` reads each arm at its own n and refuses a second file for an arm.
+  The recorded M4 summary reproduces unchanged. `fidelity_sizing` refuses duplicate replicates,
+  and `gapped_grid` refuses mixed deltas.
+- **I6.** `read_record` raises `ValueError` on a non-object.
+- **Mutants:** ten applied, each run after an unmutated control. Two survived the first tests: a
+  key-less block record (the coverage rule caught it first) and `compose`'s call of the emission
+  check (no test reached it through `compose`). Both tests were strengthened, and all ten are now
+  killed.
+- **Handed on:**
+  - **Phase-4 library chunk:** `box_pierce` drops NaN days from each lag sum but keeps them in the
+    denominator, so Q scales with day coverage (drift Q −29% at 10% missing days). Outcome 5's band
+    and (a-iv)'s were sized on gap-free fields.
+  - **Claims:** `_clustered_mean`'s "no two runs within two positions" fails for one independent
+    pair. In `recall_magnitude`, 23.6% of "unplanted" positions share a planted 300-s block.
+  - **Seams:** `scan_run emit` raises a bare traceback on a bad calendar. `save_chunk`/`save_fit`
+    write in place, not temp-and-rename.
+  - **Commitments:** `control_sizing size` at HEAD times replicates 0–2 of stream 101 and 0–1 of
+    116, and discards their p-values. It is a timing run that chooses nothing, so §11's rule does
+    not reach it. `scan_part_commit` has no log path for a null head, so it fails closed; every
+    current record carries one.
+  - **Vacuity:** covered by the tests added here (I1's and I2's cells).
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

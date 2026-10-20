@@ -451,23 +451,28 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_summarise(args: argparse.Namespace) -> int:
     """Type-I per arm and configuration, power per cell, and the plan's reading."""
+    # One file per arm, read at the arm's own count: a second file for an arm replaced the first,
+    # and every arm was read against 9,900's line whatever its n (the scripts/ round, lens 3, I4).
     arms: dict[str, F64] = {}
     for path in args.m2:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        if doc["arm"] in arms:
+            raise SystemExit(f"FATAL: {doc['arm']} is in more than one file")
         arms[doc["arm"]] = np.asarray(doc["p"])
-    fail_at = binomial_fail_at(9_900, cd.ALPHA, TYPE_I_ARM_SIZE)
     print("arm".ljust(20) + " n     " + "".join(f"{c:>11}" for c in CONFIGS))
-    worst = np.zeros(len(CONFIGS), dtype=np.int64)
+    above = np.zeros(len(CONFIGS), dtype=bool)
     for arm in cd.ARMS:
         if arm not in arms:
             continue
         p = arms[arm]
+        fail_at = binomial_fail_at(int(p.shape[0]), cd.ALPHA, TYPE_I_ARM_SIZE)
         counts = (p < cd.ALPHA).sum(axis=0)
-        worst = np.maximum(worst, counts)
+        above |= counts >= fail_at
         cells = "".join(f"{int(c):>10}{'*' if c >= fail_at else ' '}" for c in counts)
         print(f"{arm:20s} {p.shape[0]:5d} {cells}")
-    print(f"* = at or above (a)'s line ({fail_at} at 9,900); {len(arms)} arms read")
-    calibrated = {c: bool(worst[j] < fail_at) and len(arms) == 20 for j, c in enumerate(CONFIGS)}
+    line = binomial_fail_at(9_900, cd.ALPHA, TYPE_I_ARM_SIZE)
+    print(f"* = at or above (a)'s line at the arm's n ({line} at 9,900); {len(arms)} arms read")
+    calibrated = {c: not bool(above[j]) and len(arms) == 20 for j, c in enumerate(CONFIGS)}
     docs = [
         json.loads(p.read_text(encoding="utf-8"))
         for p in sorted(Path(args.power).glob("task_*.json"))

@@ -8343,12 +8343,15 @@ commitments:
       docs/amendments.md 2026-10-02 (fourth entry: each composed part of the §6.8.5 verdict names
       the commit that computed it), for the real-scan parts (a-iv), (c) and scan recall
     statement: >
-      The real-scan parts' computing commits are read from the scan's own fit and scan-block
-      records, one commit per part, and a commit typed on the command line must agree with them.
+      The real-scan parts' computing commits are read from the scan's own emission, fit and
+      scan-block records, one commit per part, with every planned chunk claimed by exactly one block
+      record; a commit typed on the command line must agree with them. The recall replicate's
+      archive must have been planted on the calendar being composed.
     status: implemented
     symbols:
       - gcpsig.controls.phase4_scan_run.scan_commits
       - gcpsig.controls.phase4_scan_run.scan_part_commit
+      - gcpsig.controls.phase4_scan_run.check_scan_emissions
     exercised_by:
       - tests/controls/test_phase4_scan_run.py
       - tests/controls/test_phase4_control_run.py
@@ -8359,12 +8362,19 @@ commitments:
       --fidelity-commit and --recall-commit straight to compose, which recorded each as read from a
       log, though nothing read a log or a scan record: a typed "deadbeef" composed. The 2026-10-16
       verdict's typed commits (6744972 for fidelity and diurnality, 95acd4d for recall) agree with
-      every fit and block record on Atlas (read 2026-10-21), so its record was right by care, not by
-      check. Lens 2 (C3) found compose still took the commits from its caller and labelled any it
+      every fit, block and emission record on Atlas (24 fit and block records, read 2026-10-21; this
+      said 25), so its record was right by care, not by check. Lens 2 (C3) found compose still took the commits from its caller and labelled any it
       was given "record", so a typed deadbeef composed through compose itself; compose now reads
       them from the scan directory (scan_dir), and the typed commits are a cross-check, refused when
-      they disagree or come without the directory (tests/controls/test_phase4_control_run.py). The
-      re-run's composition exercises the driver's call site on the real records.
+      they disagree or come without the directory (tests/controls/test_phase4_control_run.py). Lens
+      3 (I1, I2) found the records counted, not the chunks: a block resubmitted after a finished run
+      refused the part, and chunks no record claims were vouched for by the others. The commit is
+      now read per chunk, the emission record (copied beside the fit) joins it, and
+      check_scan_emissions refuses a recall archive planted on another calendar (it was skipped
+      silently at emit and read at the new calendar, where (b) then fails). The 2026-10-16 scans
+      pass both: every replicate's 60 chunks claimed once, every emission record at its fit's
+      commit, the recall plant's seconds equal to the registered calendar's (17957400, 17991900).
+      The re-run's composition exercises the driver's call site on the real records.
 
   - id: s1-phase4-run-driver
     study: 1

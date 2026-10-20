@@ -155,11 +155,17 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_evaluate(args: argparse.Namespace) -> int:
     """Summarise the null distribution of Q, its pooled 99th percentile, and the check's power."""
     groups: dict[tuple[str, float, float], list[float]] = {}
+    seen: dict[tuple[str, float, float], set[int]] = {}
     for f in sorted(Path(args.out).glob("*.json")):
         if f.name == "evaluation.json":
             continue
         d = json.loads(f.read_text())
         key = (d["part"], d["phi"], d.get("level_sd", LEVEL_SD))
+        reps = [int(r["rep"]) for r in d["rows"]]
+        # An overlapping resubmission double-counted its replicates (the scripts/ round, lens 3, I5).
+        if len(set(reps)) != len(reps) or seen.setdefault(key, set()) & set(reps):
+            raise SystemExit(f"FATAL: duplicate replicates in {key}")
+        seen[key] |= set(reps)
         groups.setdefault(key, []).extend(r["q"] for r in d["rows"])
     null = np.array(groups[("null", 0.0, LEVEL_SD)])
     rng = np.random.default_rng(SEED)

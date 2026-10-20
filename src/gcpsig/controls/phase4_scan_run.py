@@ -34,6 +34,7 @@ References
 from __future__ import annotations
 
 import json
+import math
 import multiprocessing as mp
 import pickle
 import re
@@ -67,6 +68,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     ScanFidelity,
     ScanRecall,
     diurnality_from_field,
+    events_digest,
     recall_placements,
     scan_fidelity,
     scan_recall,
@@ -97,8 +99,10 @@ RECALL_PLANT_MULTIPLE: Final[float] = 10.0
 #: design measurements' (1, 10-16; amendment 2026-10-21), the kNN archives' (40-46) and the
 #: response archives' (60-62).
 _ARCHIVE_STREAM: Final[int] = 70
-#: The records the scan driver writes beside a replicate's chunks: the scorer's fit, and one per
-#: scan block run. Each carries ``provenance.git_head``, which :func:`scan_part_commit` reads.
+#: The records the scan driver writes beside a replicate's chunks: the archive's emission (copied
+#: from the archive root when the replicate is fitted), the scorer's fit, and one per scan block
+#: run. Each carries ``provenance.git_head``, which :func:`scan_part_commit` reads.
+EMIT_RECORD: Final[str] = "emitted.json"
 FIT_RECORD: Final[str] = "fit.json"
 _BLOCK_RECORD: Final[str] = "block_{index:02d}_{stamp}.json"
 _BLOCK_RECORDS: Final[str] = "block_*.json"
@@ -389,40 +393,91 @@ def block_record_name(index: int, stamp: str) -> str:
     return _BLOCK_RECORD.format(index=index, stamp=stamp)
 
 
-def scan_part_commit(scan_dir: Path, replicates: Sequence[int]) -> str:
-    """Return the one commit that the replicates' fit and scan-block records name.
-
-    Each real-scan part of the §6.8.5 verdict names the commit that computed it (amendment
-    2026-10-02, fourth entry). The scan driver writes ``provenance.git_head`` into every fit and
-    block record, so the commit is read from them. Until 2026-10-21 it was typed on the command
-    line and recorded as read from a log, which nothing read: a typed ``deadbeef`` composed (the
-    ``scripts/`` round, lens 1, K2).
+def read_record(path: Path) -> dict[str, Any]:
+    """Return a driver record's JSON object.
 
     Raises
     ------
     ValueError
-        If a replicate has no fit record or no block record, a record names no commit, or the
-        records name more than one.
+        If the file is not JSON, or its JSON is not an object (the ``scripts/`` round, lens 3, I6:
+        a list raised ``AttributeError`` where the callers document ``ValueError``).
     """
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError(f"{path} is not a JSON object")
+    return doc
+
+
+def _record_head(path: Path, doc: Mapping[str, Any]) -> str:
+    provenance = doc.get("provenance")
+    head = provenance.get("git_head") if isinstance(provenance, dict) else None
+    if not isinstance(head, str) or not head or head == GIT_COMMIT_UNAVAILABLE:
+        raise ValueError(f"{path} names no commit")
+    return head
+
+
+def scan_part_commit(
+    scan_dir: Path,
+    replicates: Sequence[int],
+    grid: ControlGrid,
+    *,
+    chunk_days: int = SCAN_CHUNK_DAYS,
+) -> str:
+    """Return the one commit that computed the replicates: their emission, fit and every chunk.
+
+    Each real-scan part of the §6.8.5 verdict names the commit that computed it (amendment
+    2026-10-02, fourth entry). The scan driver writes ``provenance.git_head`` into the emission
+    record (copied beside the fit when it fits), the fit record and one record per block run, so the
+    commit is read from them. Until 2026-10-21 it was typed on the command line and recorded as read
+    from a log, which nothing read: a typed ``deadbeef`` composed (the ``scripts/`` round, lens 1,
+    K2).
+
+    The chunks are the computation, so the block records are read per chunk (lens 3, I2): every
+    planned chunk of a replicate must be claimed by exactly one record's ``chunks_scanned``. A
+    record that scanned nothing (a block resubmitted after it had finished) is not counted. A
+    walltime-killed block leaves chunks no record claims, and is refused rather than vouched for.
+
+    Raises
+    ------
+    ValueError
+        If a replicate has no emission, fit or block record; a block record has no
+        ``chunks_scanned``; a planned chunk is claimed by no record or by two, or a record claims
+        a chunk not planned; a record names no commit; or the records name more than one.
+    """
+    planned = [c.index for c in scan_chunks(grid, chunk_days=chunk_days)]
     commits: set[str] = set()
     for r in replicates:
         rep = replicate_dir(scan_dir, r)
-        blocks = sorted(rep.glob(_BLOCK_RECORDS))
-        if not (rep / FIT_RECORD).exists() or not blocks:
-            raise ValueError(f"replicate {r}: no fit record or no scan-block record in {rep}")
-        for path in (rep / FIT_RECORD, *blocks):
-            provenance = json.loads(path.read_text(encoding="utf-8")).get("provenance") or {}
-            head = provenance.get("git_head")
-            if not isinstance(head, str) or not head or head == GIT_COMMIT_UNAVAILABLE:
-                raise ValueError(f"{path} names no commit")
-            commits.add(head)
+        if not (rep / EMIT_RECORD).exists() or not (rep / FIT_RECORD).exists():
+            raise ValueError(f"replicate {r}: no emission or no fit record in {rep}")
+        for path in (rep / EMIT_RECORD, rep / FIT_RECORD):
+            commits.add(_record_head(path, read_record(path)))
+        claimed: list[int] = []
+        for path in sorted(rep.glob(_BLOCK_RECORDS)):
+            doc = read_record(path)
+            chunks = doc.get("chunks_scanned")
+            if not isinstance(chunks, list):
+                raise ValueError(f"{path} does not say which chunks it scanned")
+            if chunks:
+                claimed.extend(int(c) for c in chunks)
+                commits.add(_record_head(path, doc))
+        if sorted(claimed) != planned:
+            raise ValueError(
+                f"replicate {r}: block records claim chunks {sorted(claimed)}, not each of the "
+                f"{len(planned)} planned once"
+            )
     if len(commits) != 1:
         raise ValueError(f"the records of replicates {list(replicates)} name {sorted(commits)}")
     return commits.pop()
 
 
 def scan_commits(
-    scan_dir: Path, parts: Sequence[str], typed: Mapping[str, str | None] | None = None
+    scan_dir: Path,
+    parts: Sequence[str],
+    typed: Mapping[str, str | None] | None = None,
+    *,
+    grid: ControlGrid,
+    chunk_days: int = SCAN_CHUNK_DAYS,
 ) -> dict[str, str]:
     """Return each composed scan part's commit, read from its records (:func:`scan_part_commit`).
 
@@ -442,11 +497,67 @@ def scan_commits(
     stray = sorted(set(given_commits) - set(parts))
     if stray:
         raise ValueError(f"commits typed for parts not composed: {stray}")
-    out = {part: scan_part_commit(scan_dir, SCAN_PART_REPLICATES[part]) for part in parts}
+    out = {
+        part: scan_part_commit(scan_dir, SCAN_PART_REPLICATES[part], grid, chunk_days=chunk_days)
+        for part in parts
+    }
     for part, given in given_commits.items():
         if len(given) < 7 or not out[part].startswith(given):
             raise ValueError(f"{part}: typed commit {given!r}; its records name {out[part]!r}")
     return out
+
+
+def check_scan_emissions(
+    scan_dir: Path, parts: Sequence[str], grid: ControlGrid, events: Sequence[EventWindow]
+) -> None:
+    """Check each composed scan part's archives were emitted for this composition.
+
+    (a-iv)'s replicates must carry no plant. The recall replicate's plant must be the one
+    :func:`recall_overlays` gives on ``events``, the calendar being composed: the emission record's
+    ``events_sha256`` must be that calendar's digest, and its generator, plant strength and planted
+    seconds must equal :func:`recall_plant_record`'s. Until 2026-10-21 nothing tied the two: the
+    emit step skipped a replicate already emitted, whatever its calendar, and the composition read
+    the plants at its own (the ``scripts/`` round, lens 3, I1: a recall replicate planted on the
+    pre-repair calendar reads 1.201 aligned against 0.661 independent on the registered one, and
+    fails (b)). A record from before the digest was recorded is checked on the rest.
+
+    Raises
+    ------
+    ValueError
+        If a part is not a scan part, an emission record is missing or not an object, or a
+        replicate's plant is not the one this composition expects.
+    """
+    unknown = sorted(set(parts) - set(SCAN_PART_REPLICATES))
+    if unknown:
+        raise ValueError(f"not scan parts: {unknown}")
+    for part in parts:
+        for r in SCAN_PART_REPLICATES[part]:
+            path = replicate_dir(scan_dir, r) / EMIT_RECORD
+            if not path.exists():
+                raise ValueError(f"replicate {r}: no emission record in {path.parent}")
+            plant = read_record(path).get("plant")
+            if r != RECALL_REPLICATE:
+                if plant is not None:
+                    raise ValueError(f"(a-iv) replicate {r} was emitted with a plant")
+                continue
+            expected = recall_plant_record(recall_overlays(grid, events), events)
+            if not isinstance(plant, dict):
+                raise ValueError(f"the recall replicate was emitted without its plant: {path}")
+            digest = plant.get("events_sha256")
+            if digest is not None and digest != expected["events_sha256"]:
+                raise ValueError(f"the recall replicate was planted on calendar {digest}")
+            mismatched = [
+                k
+                for k in ("generator", "rho_over_rho_w", "seconds_planted")
+                if plant.get(k) != expected[k]
+            ]
+            rho = plant.get("rho")
+            if not isinstance(rho, float) or not math.isclose(rho, expected["rho"], rel_tol=1e-12):
+                mismatched.append("rho")
+            if mismatched:
+                raise ValueError(
+                    f"the recall replicate's plant differs from this calendar's in {mismatched}"
+                )
 
 
 def chunk_path(scan_dir: Path, replicate: int, chunk: ScanChunk) -> Path:
@@ -556,6 +667,23 @@ def recall_overlays(
     return plant_overlays(
         grid, [(aligned, rho), (independent, rho)], plant=SharedCoinInterEggGenerator
     )
+
+
+def recall_plant_record(
+    overlays: Sequence[SecondOverlay], events: Sequence[EventWindow]
+) -> dict[str, Any]:
+    """Return what the recall replicate's emission records of its plant, and the composition checks.
+
+    ``events_sha256`` is :func:`~gcpsig.controls.runners.phase4_enrichment_control.events_digest`
+    of the calendar the plants were placed on (:func:`check_scan_emissions`).
+    """
+    return {
+        "generator": SharedCoinInterEggGenerator.__name__,
+        "rho_over_rho_w": RECALL_PLANT_MULTIPLE,
+        "rho": recall_rho(),
+        "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
+        "events_sha256": events_digest(events),
+    }
 
 
 def planted_runs(

@@ -51,7 +51,7 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
-from gcpsig.controls.phase4_scan_run import scan_commits
+from gcpsig.controls.phase4_scan_run import check_scan_emissions, scan_commits
 from gcpsig.controls.runners._verdict import (
     _CODE_ROOT,
     GIT_COMMIT_UNAVAILABLE,
@@ -464,10 +464,9 @@ def compose(
     A part is included only if every one of its replicates is recorded; a part partly run is an
     error, a part not run is simply absent — and the composition then reads it as not recorded.
 
-    Every Type-I record must state its arm's registered stream (:data:`TYPE_I_STREAMS`). The
-    verdict echoes that table and the gate audits the echo, so this is the check that makes the echo
-    true of the records composed: the arms of 2026-10-16 drew the streams the adopted design was
-    chosen on, and state none (amendment 2026-10-21).
+    Every Type-I record must state its arm's registered stream (:data:`TYPE_I_STREAMS`), which the
+    arm then carries into the verdict's echo, and the gate audits the echo: the arms of 2026-10-16
+    drew the streams the adopted design was chosen on, and state none (amendment 2026-10-21).
 
     Raises
     ------
@@ -477,8 +476,9 @@ def compose(
         no arm or placement is recorded at all; if stage 2 is recorded without
         stage 1's response statistics, or ``response`` is not their fit; if a record names no
         commit and none is attested, or a part mixes commits; if a real-scan part is composed
-        without ``scan_dir``, its records name no single commit, or a typed commit disagrees with
-        them or is given without ``scan_dir``.
+        without ``scan_dir``, its records name no single commit or leave a chunk unclaimed, its
+        archives were not emitted for this calendar (the recall plant), or a typed commit disagrees
+        with them or is given without ``scan_dir``.
     """
     records = _records(out_dir, plan, events)
     stage_2 = [r for r in records if r["task"]["stage"] == 2]
@@ -506,7 +506,8 @@ def compose(
                     f"the registered stream of {label} is {TYPE_I_STREAMS[label]}"
                 )
         if found:
-            arms.append(type_i_arm(label, _contiguous(found, plan.n_type_i, label)))
+            values = _contiguous(found, plan.n_type_i, label)
+            arms.append(type_i_arm(label, values, stream=TYPE_I_STREAMS[label]))
     knn = []
     for m in STRUCTURED_MODELS:
         found = of("knn", m.label)
@@ -539,7 +540,8 @@ def compose(
             raise ValueError("a scan commit was typed without the scan directory")
         commits: dict[str, str] = {}
     else:
-        commits = scan_commits(scan_dir, scan_parts, typed_scan_commits)
+        commits = scan_commits(scan_dir, scan_parts, typed_scan_commits, grid=plan.grid)
+        check_scan_emissions(scan_dir, scan_parts, plan.grid, events)
     part_commits = {
         "type_i": _part_commit(of_kind("type_i"), "the type-I arms", attested),
         "positive": _part_commit(of_kind("positive"), "the positive placements", attested),

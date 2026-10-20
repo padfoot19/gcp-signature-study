@@ -262,7 +262,11 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
   - **K5:** this block's own errors.
 - **Lens 2 (claims) COMMITTED 2026-10-21:** 7 findings, no E1, all fixed. Most were in lens 1's own
   new text (C1, C2). C3 closed the rest of K2: `compose` now reads the scan commits itself.
-- **Lens 3 (invariants) next.**
+- **Lens 3 (invariants) COMMITTED 2026-10-21:** 6 findings, no E1, all fixed. They are the recall
+  plant's calendar (I1), the scan commit per chunk (I2), the stream echo from the arms (I3), and
+  three evaluators' and readers' cells. The 2026-10-16 scans were read on Atlas first and pass
+  every new rule.
+- **Lens 4 (seams) next.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

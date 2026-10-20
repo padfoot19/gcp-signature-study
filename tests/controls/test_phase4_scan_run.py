@@ -24,12 +24,14 @@ from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
+    EMIT_RECORD,
     FIDELITY_REPLICATE_IDS,
     FIT_RECORD,
     N_EGGS,
     RECALL_REPLICATE,
     ScanChunk,
     block_record_name,
+    check_scan_emissions,
     chunk_path,
     emit_replicate,
     fidelity_and_diurnality,
@@ -42,6 +44,7 @@ from gcpsig.controls.phase4_scan_run import (
     planted_scores,
     recall_from_field,
     recall_overlays,
+    recall_plant_record,
     recall_rho,
     replicate_dir,
     replicate_field,
@@ -455,46 +458,64 @@ class TestRecall:
 
 _FIDELITY_SHA = "67449724a7daf205aec7e4bc21f78e6d0b6cfc0b"
 _RECALL_SHA = "95acd4dffab4e3fe7a3c6b8b50ae366809b80d17"
+#: The main set, whose 60 chunks the production blocks claim 12 at a time.
+MAIN = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
+_BLOCKS = [list(range(12 * b, 12 * b + 12)) for b in range(5)]
 
 
-def _scan_records(scan_dir: Path, heads: dict[int, list[str | None]]) -> None:
-    """Write each replicate's fit record and one block record per further head, as the driver does.
+def _write(path: Path, doc: Any) -> None:
+    path.write_text(json.dumps(doc))
 
-    The heads are the 2026-10-16 verdict's: every record of (a-iv)'s replicates names ``6744972``
-    and the recall replicate's ``95acd4d`` (read on Atlas, 2026-10-21).
+
+def _scan_records(
+    scan_dir: Path,
+    heads: dict[int, list[str | None]],
+    claims: dict[int, list[list[int]]] | None = None,
+) -> None:
+    """Write each replicate's records as the driver does: emission, fit, then one per block.
+
+    ``heads[r]`` is ``[emission, fit, block 0, ...]``, and block b claims ``claims[r][b]``, by
+    default the production layout (five blocks of twelve chunks). The heads are the 2026-10-16
+    verdict's, read on Atlas on 2026-10-21: every record of (a-iv)'s replicates names ``6744972``
+    and the recall replicate's ``95acd4d``, the emission records among them; and each replicate's
+    60 chunks are claimed once.
     """
-    for replicate, (fit_head, *block_heads) in heads.items():
+    for replicate, (emit_head, fit_head, *block_heads) in heads.items():
         rep = replicate_dir(scan_dir, replicate)
         rep.mkdir(parents=True)
-        (rep / FIT_RECORD).write_text(json.dumps({"provenance": {"git_head": fit_head}}))
-        for i, head in enumerate(block_heads):
+        _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": emit_head}})
+        _write(rep / FIT_RECORD, {"provenance": {"git_head": fit_head}})
+        blocks = (claims or {}).get(replicate, _BLOCKS)
+        for i, (head, chunks) in enumerate(zip(block_heads, blocks, strict=True)):
             name = block_record_name(5 * replicate + i, "20261002T013358")
-            (rep / name).write_text(json.dumps({"provenance": {"git_head": head}}))
+            _write(rep / name, {"chunks_scanned": chunks, "provenance": {"git_head": head}})
 
 
 def _verdict_heads() -> dict[int, list[str | None]]:
-    heads: dict[int, list[str | None]] = {r: [_FIDELITY_SHA] * 6 for r in FIDELITY_REPLICATE_IDS}
-    heads[RECALL_REPLICATE] = [_RECALL_SHA] * 6
+    heads: dict[int, list[str | None]] = {r: [_FIDELITY_SHA] * 7 for r in FIDELITY_REPLICATE_IDS}
+    heads[RECALL_REPLICATE] = [_RECALL_SHA] * 7
     return heads
 
 
 class TestScanCommits:
-    """The scan parts' commits are read from their records (the ``scripts/`` round, lens 1, K2)."""
+    """The scan parts' commits are read from their records (the ``scripts/`` round, lens 1, K2),
+    per chunk (lens 3, I2)."""
 
     def test_each_part_reads_its_replicates_records(self, tmp_path: Path) -> None:
         _scan_records(tmp_path, _verdict_heads())
-        got = scan_commits(tmp_path, ["fidelity", "recall"])
+        got = scan_commits(tmp_path, ["fidelity", "recall"], grid=MAIN)
         assert got == {"fidelity": _FIDELITY_SHA, "recall": _RECALL_SHA}
 
     def test_a_typed_commit_must_agree_with_the_records(self, tmp_path: Path) -> None:
         _scan_records(tmp_path, _verdict_heads())
-        assert scan_commits(tmp_path, ["recall"], {"recall": "95acd4d"}) == {"recall": _RECALL_SHA}
+        got = scan_commits(tmp_path, ["recall"], {"recall": "95acd4d"}, grid=MAIN)
+        assert got == {"recall": _RECALL_SHA}
         with pytest.raises(ValueError):
-            scan_commits(tmp_path, ["recall"], {"recall": "deadbeef"})
+            scan_commits(tmp_path, ["recall"], {"recall": "deadbeef"}, grid=MAIN)
         with pytest.raises(ValueError):  # a prefix too short to name a commit
-            scan_commits(tmp_path, ["recall"], {"recall": "95a"})
+            scan_commits(tmp_path, ["recall"], {"recall": "95a"}, grid=MAIN)
         with pytest.raises(ValueError):  # typed for a part not composed
-            scan_commits(tmp_path, ["fidelity"], {"recall": "95acd4d"})
+            scan_commits(tmp_path, ["fidelity"], {"recall": "95acd4d"}, grid=MAIN)
 
     @pytest.mark.parametrize("head", [None, "", "unknown"])
     def test_a_record_naming_no_commit_is_refused(self, tmp_path: Path, head: str | None) -> None:
@@ -503,22 +524,149 @@ class TestScanCommits:
         for r in FIDELITY_REPLICATE_IDS:
             heads[r] = [head] * len(heads[r])
         _scan_records(tmp_path, heads)
-        assert scan_commits(tmp_path, ["recall"]) == {"recall": _RECALL_SHA}
+        assert scan_commits(tmp_path, ["recall"], grid=MAIN) == {"recall": _RECALL_SHA}
         with pytest.raises(ValueError):
-            scan_commits(tmp_path, ["fidelity"])
+            scan_commits(tmp_path, ["fidelity"], grid=MAIN)
 
-    def test_a_part_whose_records_name_two_commits_is_refused(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("which", [0, 1, 2])
+    def test_a_part_whose_records_name_two_commits_is_refused(
+        self, tmp_path: Path, which: int
+    ) -> None:
+        """The emission, the fit or one block at another commit: each is part of the computation."""
         heads = _verdict_heads()
-        heads[2][-1] = _RECALL_SHA  # one fidelity block re-run at the recall run's commit
+        heads[2][which] = _RECALL_SHA
         _scan_records(tmp_path, heads)
         with pytest.raises(ValueError):
-            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS)
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
 
     def test_a_replicate_without_its_records_is_refused(self, tmp_path: Path) -> None:
         heads = _verdict_heads()
-        heads[RECALL_REPLICATE] = [_RECALL_SHA]  # a fit record, no block run
-        _scan_records(tmp_path, heads)
+        heads[RECALL_REPLICATE] = [_RECALL_SHA] * 2  # emission and fit, no block run
+        _scan_records(tmp_path, heads, {RECALL_REPLICATE: []})
         with pytest.raises(ValueError):
-            scan_part_commit(tmp_path, (RECALL_REPLICATE,))
+            scan_part_commit(tmp_path, (RECALL_REPLICATE,), MAIN)
         with pytest.raises(ValueError):
-            scan_part_commit(tmp_path, (RECALL_REPLICATE + 1,))
+            scan_part_commit(tmp_path, (RECALL_REPLICATE + 1,), MAIN)
+        _scan_records(tmp_path / "no_emission", _verdict_heads())
+        (replicate_dir(tmp_path / "no_emission", 0) / EMIT_RECORD).unlink()
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path / "no_emission", FIDELITY_REPLICATE_IDS, MAIN)
+
+    def test_a_block_that_scanned_nothing_is_not_counted(self, tmp_path: Path) -> None:
+        """Lens 3, I2's first cell: block 0 resubmitted at HEAD after the run had finished."""
+        heads = _verdict_heads()
+        heads[0].append("5273bd8b9952f3ff9555312814ae9fcfa191a8c4")
+        _scan_records(tmp_path, heads, {0: [*_BLOCKS, []]})
+        got = scan_commits(tmp_path, ["fidelity"], grid=MAIN)
+        assert got == {"fidelity": _FIDELITY_SHA}
+
+    @pytest.mark.parametrize(
+        "blocks",
+        [
+            [*_BLOCKS[:4], list(range(48, 54))],  # a walltime-killed block: 54-59 unclaimed
+            [*_BLOCKS, [5]],  # chunk 5 claimed twice
+            [*_BLOCKS, [60]],  # a chunk not planned
+        ],
+    )
+    def test_chunks_not_claimed_exactly_once_are_refused(
+        self, tmp_path: Path, blocks: list[list[int]]
+    ) -> None:
+        """Lens 3, I2's second cell: records that do not cover the chunks cannot vouch for them."""
+        heads = _verdict_heads()
+        heads[0] = [_FIDELITY_SHA] * (2 + len(blocks))
+        _scan_records(tmp_path, heads, {0: blocks})
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
+    def test_a_block_record_without_its_chunks_is_refused(self, tmp_path: Path) -> None:
+        """An extra record that does not say what it scanned, every chunk claimed besides: it may
+        have scanned at its commit, so it is refused, not read as a no-op."""
+        _scan_records(tmp_path, _verdict_heads())
+        assert scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN) == _FIDELITY_SHA
+        extra = replicate_dir(tmp_path, 1) / block_record_name(5, "20261021T000000")
+        _write(extra, {"provenance": {"git_head": _RECALL_SHA}})
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
+    @pytest.mark.parametrize("doc", [[{"provenance": {"git_head": _RECALL_SHA}}], "x", 3])
+    def test_a_record_that_is_not_an_object_is_a_value_error(
+        self, tmp_path: Path, doc: Any
+    ) -> None:
+        """Lens 3, I6: a list raised ``AttributeError``."""
+        _scan_records(tmp_path, _verdict_heads())
+        _write(replicate_dir(tmp_path, RECALL_REPLICATE) / FIT_RECORD, doc)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, (RECALL_REPLICATE,), MAIN)
+
+
+class TestScanEmissions:
+    """The recall replicate's plant must be the composing calendar's (lens 3, I1)."""
+
+    grid = TestRecall.grid
+    events = TestRecall.events
+
+    def _emit(self, scan_dir: Path, plant: dict[str, Any] | None, replicate: int) -> None:
+        rep = replicate_dir(scan_dir, replicate)
+        rep.mkdir(parents=True, exist_ok=True)
+        _write(rep / EMIT_RECORD, {"plant": plant, "provenance": {"git_head": _RECALL_SHA}})
+
+    def _plant(self, events: Any) -> dict[str, Any]:
+        return recall_plant_record(recall_overlays(self.grid, events), events)
+
+    def test_the_composing_calendars_plant_passes(self, tmp_path: Path) -> None:
+        self._emit(tmp_path, self._plant(self.events), RECALL_REPLICATE)
+        check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_a_plant_on_another_calendar_is_refused(self, tmp_path: Path) -> None:
+        """Oracle: the plant computed on the calendar less its last event."""
+        self._emit(tmp_path, self._plant(self.events[:-1]), RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_the_digest_alone_refuses_another_calendar(self, tmp_path: Path) -> None:
+        """The same events in another order plant the same seconds; only the digest differs."""
+        reordered = tuple(reversed(self.events))
+        plant = self._plant(reordered)
+        assert plant["seconds_planted"] == self._plant(self.events)["seconds_planted"]
+        self._emit(tmp_path, plant, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_a_record_without_the_digest_is_read_on_its_planted_seconds(
+        self, tmp_path: Path
+    ) -> None:
+        """The 2026-10-16 recall record predates the digest; its seconds are the witness."""
+        plant = self._plant(self.events)
+        del plant["events_sha256"]
+        self._emit(tmp_path / "same", plant, RECALL_REPLICATE)
+        check_scan_emissions(tmp_path / "same", ["recall"], self.grid, self.events)
+        other = self._plant(self.events[:-1])
+        del other["events_sha256"]
+        self._emit(tmp_path / "other", other, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path / "other", ["recall"], self.grid, self.events)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("rho_over_rho_w", 5.0), ("rho", 1e-3), ("generator", "BinomialNullGenerator")],
+    )
+    def test_a_plant_of_another_strength_or_kind_is_refused(
+        self, tmp_path: Path, key: str, value: Any
+    ) -> None:
+        plant = self._plant(self.events)
+        plant[key] = value
+        self._emit(tmp_path, plant, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_a_fidelity_replicate_with_a_plant_or_no_record_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        for r in FIDELITY_REPLICATE_IDS:
+            self._emit(tmp_path, None, r)
+        check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
+        self._emit(tmp_path, self._plant(self.events), 1)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
+        with pytest.raises(ValueError):  # the recall replicate has no record here
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)

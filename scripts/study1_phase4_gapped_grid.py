@@ -166,6 +166,9 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         d = json.loads(f.read_text())
         parts[d["part"]] += d["rows"]
         if d["part"] == "power":
+            # Two alternatives were pooled under the last file's delta (the scripts/ round, lens 3, I5).
+            if delta is not None and d["delta"] != delta:
+                raise SystemExit(f"FATAL: power files at delta {delta} and {d['delta']}")
             delta = d["delta"]
     result: dict[str, Any] = {}
     for part, rows in parts.items():

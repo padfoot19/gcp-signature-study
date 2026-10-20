@@ -211,9 +211,10 @@ PLACEMENTS: Final[tuple[str, ...]] = (
     "independent_run",
     "tod_matched",
 )
-#: (a-i)'s and (a-ii)'s streams, by arm: the verdict echoes them, every Type-I task record states
-#: its own, and the lock-in gate reads the echo against this table, so a verdict whose arms drew
-#: the design measurements' streams is refused (amendment 2026-10-21).
+#: (a-i)'s and (a-ii)'s streams, by arm: every Type-I task record states its own, each arm carries
+#: it (:attr:`TypeIArm.stream`), the verdict echoes the arms' streams, and the lock-in gate reads the
+#: echo against this table, so a verdict whose arms drew the design measurements' streams, or do not
+#: say which, is refused (amendment 2026-10-21).
 TYPE_I_STREAMS: Final[dict[str, int]] = {
     label: _STREAMS[label] for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS))
 }
@@ -367,6 +368,11 @@ class TypeIArm:
         rejects 0.064–0.072 at 0.05 (``docs/phase4_diagnostics.md`` 2026-10-16).
     passed
         ``n_rejected < fail_at``, equivalently ``binomial_p > size``.
+    stream
+        The random stream the arm's replicates were drawn from, or ``None`` if the caller did not
+        say. The verdict's ``type_i_streams`` echo is built from it, so an arm whose stream is not
+        known cannot pass the gate's stream audit (the ``scripts/`` round, lens 3, I3: the echo was
+        the constant :data:`TYPE_I_STREAMS`, which the 2026-10-16 arms, re-composed, also stated).
     """
 
     label: str
@@ -379,6 +385,7 @@ class TypeIArm:
     ks_p: float
     alpha: float
     passed: bool
+    stream: int | None = None
 
 
 def phase4_type_i_block(
@@ -443,8 +450,11 @@ def type_i_arm(
     *,
     alpha: float = _ALPHA_TYPE_I,
     size: float = TYPE_I_ARM_SIZE,
+    stream: int | None = None,
 ) -> TypeIArm:
     """Read one arm's p-values: its rejection count against a one-sided exact binomial at ``size``.
+
+    ``stream`` is the stream the p-values were drawn from, carried into the verdict's echo.
 
     The rule is amendment 2026-10-02's, the owner's decision on review finding K1. Until then the
     arm passed at a rate within ``alpha + 3 SE``, 0.0130 at 9,900 replicates, which no amendment
@@ -470,6 +480,7 @@ def type_i_arm(
         ks_p=float(ks_uniformity_test(p).p_value),
         alpha=float(alpha),
         passed=n_rejected < fail_at,
+        stream=stream,
     )
 
 
@@ -1214,7 +1225,7 @@ def compose_phase4_enrichment_control(
         "calendar_sha256": str(events_sha256),
         "type_i_family_size": TYPE_I_FAMILY_SIZE,
         "type_i_arms": TYPE_I_ARMS,
-        "type_i_streams": dict(TYPE_I_STREAMS),
+        "type_i_streams": {a.label: a.stream for a in arms},
         "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
         "fidelity_band": FIDELITY_BAND,
         "positive_n_reps": int(positive.n_reps),
@@ -1262,6 +1273,7 @@ def run_phase4_enrichment_control(
             phase4_type_i_block(
                 grid, events, arm=arm, first=0, count=n_type_i, response=response, seed=seed
             ),
+            stream=_STREAMS[arm],
         )
         for arm in ("null_substrate", *_MODELS_BY_LABEL)
     ]
