@@ -469,7 +469,8 @@ the lines the round's fixes added elsewhere, on a line-level coverage map from `
   generator can draw found that 7 of 8 change the counts. The argument "every test passes its own
   values" was false for the one call that matters, the recorded corpus, which takes the defaults.
 - **The 37 survivors are each adjudicated equivalent:** `frozen` 5, `strict-zip` 7, `message` 2,
-  `minlength` 3, `floor` 1, `default` 6, `arbitrary` 4 and `invariance` 9.
+  `minlength` 3, `floor` 1, `default` 6, `arbitrary` 4 and `invariance` 9. Since lens 8 dropped a
+  message `match=`, one more is `message`: **366 of 404, 90.6 %**.
 
 **Progress, lens 7 (vacuity), 2026-10-20, at `53560bd`:** 292 assertions examined and 20
 candidates perturbed: 7 findings, all `E4 · none · latent` except V2, which is `unreachable`.
@@ -529,7 +530,7 @@ refusal were each checked against the code and agree.
   said so. Each now has a `Raises` section.
 - **L6:** a `pragma: no cover` sat on a branch the battery's own short corpus reaches. It is
   removed.
-- **Rejected, L4:** six calibration modules write 0.05 themselves. Amendment 2026-10-17 decided
+- **Rejected, L4:** seven calibration modules write 0.05 themselves (11 sites; pass A first counted six modules). Amendment 2026-10-17 decided
   that: "The calibration modules keep their own literal 0.05, since they measure at a nominal
   level as a record."
 - **Lens 7's three hand-offs, answered:**
@@ -540,6 +541,25 @@ refusal were each checked against the code and agree.
   - `test_no_in_span_mentions_raises` kills its guard only through `match=`;
   - `test_detection_level.py` says the level is "named once in code", which L4's decided
     exception contradicts.
+
+**Progress, lens 8 (linear), pass B, the tests, 2026-10-20, at `58967b2`:** all 1,987 package
+test lines and the round's test hunks elsewhere. 7 findings, all `latent`, none moving a number.
+Each was re-run by perturbation before its fix and after it.
+- **B1, `E4`:** `arc_two_generator_report` dropped its measure, B or seed unseen; its only test
+  passes the defaults. A fast test now records what reaches the harness.
+- **B2, `E4`:** no fixture mentioned one article under two events of a cluster, so counting the
+  URL twice in `n_bridged_articles` passed. A test now does.
+- **B3, `E4`:** `test_no_in_span_mentions_raises` killed its guard only through `match=`.
+  Without the guard numpy raises the same type on the same input, so the match is dropped and the
+  mutant adjudicated `message`. This settles lens 7's hand-off the other way: the guard is not
+  given a type of its own, since no caller parses it. The campaign reads 90.6 % on today's tests.
+- **B4, `E4`:** the fast pin of the recorded corpus checked its size, which a start-bin shift
+  leaves alone; only slow tests saw the shift. A digest of the mentions' draws now pins it.
+- **B5–B7, `E5`:** stale docstrings and a comment. The detection-level test now names the
+  calibration modules' decided exception, seven modules (pass A had counted six); the key's test
+  module no longer promises the order test lens 7 dropped; a "0.3° apart" comment is corrected.
+- **The adjudication table was re-checked at HEAD:** every row's argument holds. The I1 kernel's
+  new body had 7 mutants hand-run, of which 6 are killed, and the survivor is equivalent.
 
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:
