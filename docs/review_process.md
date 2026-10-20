@@ -188,6 +188,64 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, preconditions
+computed before spending (2026-10-20).** The 2026-08-25 round read the 18 top-level scripts that
+then existed. Since then 68 more have been added (19,216 lines). With the rest of `hpc/`,
+`diagnostics/` and `prepare_review_branch.py`, about 23,500 lines of `scripts/` have never had a
+round. None of the 68 has a test, and none is in CI's `mypy src tests`.
+
+**The plan, ordered by leverage, revisable as each chunk closes:**
+1. **Study 1's §6.8.5 control and the adopted §6.6 design**, 11 files, 3,446 lines: this chunk.
+2. The rest of Phase 4's measurements: `targeted_power`, `power_gcp_scale`, `knn_aggregate`,
+   `lowlevel_knn` and `seasonal_fixes` (3,077 lines).
+3. Phase 4's repairs and weekday work, and Study 1's §7.6 / §7.8 / §6.8.4 verifications and its
+   null-rate harness (about 4,600 lines, to be split).
+4. Study 2's location calibration (11 files, about 3,000 lines).
+5. Study 2's Translation A and sweep measurements (about 2,800 lines).
+6. Study 2's clustering-round measurements of 2026-10-18 to 2026-10-20 (10 files, about 2,000).
+7. `hpc/calibration/` (45 files, 4,711 lines), then the rest of `hpc/`, `diagnostics/` and
+   `prepare_review_branch.py`.
+
+**Chunk 1 surface: 3,446 lines.** All in `scripts/`, each `study1_phase4_*.py`:
+
+| file | lines | what it produced |
+|---|---|---|
+| `control_sizing` | 261 | the §6.8.5 control's production layout and its kNN bands (amendments 2026-09-26) |
+| `fidelity_sizing` | 220 | §6.8.5(a)'s scan-fidelity bands, 18.42 and 38.94 (amendments 2026-09-26) |
+| `control_run` | 224 | the §6.8.5 control's production arrays |
+| `scan_run` | 270 | §6.8.5's real-scan replicates |
+| `recall_magnitude` | 267 | how far a generator-(ii) plant moves the real scan's scores (§6.8.5 recall) |
+| `week_lattice` | 122 | the whole-week lattice's effect on §6.8.5's 0.01 tail and its K–S |
+| `combined_design` | 875 | the §6.6 combined `full` + `central` design, measured before adoption |
+| `combined_power` | 339 | that design's power at GCP scale |
+| `maxt` | 533 | max-T against min-p under week shifts, before the design was adopted |
+| `build_conformance` | 97 | the production §6.6 aggregate against the measurement it was adopted on |
+| `gapped_grid` | 238 | whether the production aggregate stays calibrated with windows left unscored |
+
+> **Stake profile.** Study 1 is confirmatory, and two of these scripts set registered values: the
+> §6.8.5 bands that decide whether Phase 4's calibration passes. The production runs produced the
+> §6.8.5 composition, which PASSED on 2026-10-16, the gate in front of the real archive. A defect
+> here can therefore be `number · actual` or `verdict · actual`, which no Study 2 surface could be.
+> The design measurements steered amendment 2026-10-10; a defect there is a record of a decision.
+
+**Preconditions, computed at `9314535` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry names `control_run` (3 entries), `scan_run` (1) and `gapped_grid` (1); the bands the two sizing scripts produced are registered in `pre_registration.md` §6.8.5, by amendments of 2026-09-26 that cite the scripts |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires |
+| 4 | seams | always | fires: reads `anomaly.enrichment`, `anomaly.scan`, `controls.phase4_fields`, `controls.phase4_control_run`, `controls.phase4_scan_run` and `controls.runners.phase4_enrichment_control`; launched by 10 PBS drivers in `hpc/calibration/` (891 lines, read here as the contract and reviewed in full with chunk 7) |
+| 5 | reuse | a definition also made elsewhere | **FIRES**: `fidelity_sizing` defines its own `box_pierce` and `daily_means`, and `maxt` its own `median_second_window`, all three also in `anomaly/enrichment.py`; `control_sizing`'s `load_calendar` is also in `controls/phase4_control_run.py` |
+| 6 | conformance | uncited method code | **FIRES**: K–S, Westfall–Young max-T and binomial tests; 2 of the 11 files carry References |
+| — | mutation harness | tests that execute the surface | **does not fire**: no test touches these scripts, and the harness's map reads `src/gcpsig` only |
+| 7 | vacuity | checks on the surface | **FIRES on the in-script checks**: 39 asserts and exits across the 11 files are the only tests these harnesses have |
+| 8 | linear | always, last | fires |
+
+**Ledgers that have adjudicated this surface:** `docs/phase4_diagnostics.md` (every script's dated
+measurement); `docs/preregistration_design_notes.md` (the §6.6 design); and amendments of 2026-09-26
+and 2026-10-10 (the bands and the adopted design). No code-review round has read these files.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
