@@ -188,8 +188,9 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**OPEN: `study2/gdelt/clustering/` — at `72b545e`, one chunk, preconditions computed before spending
-(2026-10-17).** The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
+**CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
+computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
+`docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
 with its per-cluster aggregates (Stage B: the deduplicated event count, unwired, and an exploratory
 per-cluster KILL dedup-max), beside the claim-level KILL kernels family 5 reads; and the exploratory
 event-arc operators with their injection validation. The last unreviewed Study-2 surface. *(Until
@@ -319,13 +320,14 @@ computed number moves.
 
 **Progress, lens 3 (invariants), 2026-10-18, at `9861b81`:** 8 findings: 1 `E1`, 1 `E5`, 6 `E3`.
 Every finding was re-run before adoption, I1 on three other days.
-- **I1, `E1 · number · actual`, open with the owner:** the 95th-percentile arm ranks a bin's
-  distinct claims, and `app:fam-impact` also calls its population "a bin's distinct KILL tolls".
+- **I1, `E1 · number · actual`, decided 2026-10-20 (amendment 2026-10-20):** the 95th-percentile
+  arm ranked a bin's distinct claims, and `app:fam-impact` also calls its population "a bin's
+  distinct KILL tolls".
   - One toll survives the claim dedup as several claims that differ only in object type or
     country, and the number of such variants tracks the number of articles carrying the toll.
   - Over distinct numbers, the arm differs in every sampled bin.
-  - The owner asked for the full-span measurement first. It runs on Atlas, since full-span scans
-    hung the workstation twice.
+  - The owner asked for the full-span measurement first. It ran on Atlas, since full-span scans
+    hung the workstation twice, and the arm now ranks the distinct numbers (`d906dfe`).
 - **I3, reclassed `E5`:** the binding text never defines the frozen key. The geo cell's tie rule
   is Python's half-to-even rounding. It is now stated and tested. Ties are common at GDELT's
   centroids.
@@ -419,8 +421,9 @@ borderline, 5 findings: 1 `E1`, 3 `E4` and 1 `E5`. Every computation conforms to
 definition; the findings are about the binding text, the record, and what a check was read to
 establish. Each was re-run before any change (`study2_clustering_diagnostics.md` 2026-10-18,
 second entry).
-- **F1, `E1 · record · latent`, with the owner:** `app:fam-impact` calls the arm "the 95th
-  percentile" and names no estimator. The code is Hyndman & Fan type 7 in the `log1p` domain,
+- **F1, `E1 · record · latent`, decided 2026-10-20 (amendment 2026-10-20):** `app:fam-impact`
+  called the arm "the 95th percentile" and named no estimator; it now names type 7 and discloses
+  the small-sample weight (`d906dfe`). The code is Hyndman & Fan type 7 in the `log1p` domain,
   exact to 0.0. Under type 7 the top claim keeps weight 1.05 − 0.05n up to n = 20, so "robust to
   a … mistyped top toll" holds only from 21 distinct claims.
   - The owner gets it with I1, since both define the same arm.
@@ -560,6 +563,19 @@ Each was re-run by perturbation before its fix and after it.
   module no longer promises the order test lens 7 dropped; a "0.3° apart" comment is corrected.
 - **The adjudication table was re-checked at HEAD:** every row's argument holds. The I1 kernel's
   new body had 7 mutants hand-run, of which 6 are killed, and the survivor is equivalent.
+
+**Close, 2026-10-20, at `da3495e`:** the orchestrator's pass and the round's gate.
+- **O1:** `kill_dedup_max_per_cluster` now says it applies neither family 5's anniversary filter
+  nor its year-toll exclusion.
+- **The gate, `tests/audit/test_binding_quotes.py`:** every quotation of `proposal_study2.tex`
+  in the registry's `source` fields and in the docstrings must still be in the text. This was the
+  round's recurring class: a copy of the binding text left behind when the text moved. On its
+  first run it found four, all corrected: `universe.py`'s tie rule with the clause K7's amendment
+  removed (G1), `s2-01c`'s pre-I1 sentence (G2), and two paraphrases written as quotations (G3,
+  G4). Restoring either stale quotation, or breaking any of its attribution, blanking, elision,
+  Greek or window rules, fails it.
+- `sec:families-layers` now says K3's 45 % was measured on 44 English-feed windows (lens 4's
+  hand-off).
 
 **CLOSED 2026-10-15: `study2/gdelt/anomaly/` — opened at `dac7553`, one chunk, preconditions computed
 before spending (2026-10-08).** 64 findings, 6 E1, each decided by the owner. Write-up:

@@ -35,7 +35,9 @@ were decided on 2026-09-26 and the record lagged) and the pre-registration fully
 \textbf{regenerated 2026-10-15}, after the GDELT re-fetch round closed (the re-fetch notes on the
 \texttt{projection/}, \texttt{binning/}, \texttt{streaming/} and \texttt{acquisition/} nodes, and the
 paragraph below; line counts are as before), and again the same day after Study~2's
-\texttt{anomaly/} round closed (its node, its paragraph and the next surface). \textbf{A snapshot, not a
+\texttt{anomaly/} round closed (its node, its paragraph and the next surface); \textbf{regenerated
+2026-10-20}, after Study~2's \texttt{clustering/} round closed (its node, its paragraph and the next
+surface). \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -68,7 +70,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{streaming/}{5,055 --- \textbf{BOTH CHUNKS DONE} 2026-09-11, 14 lenses + 2 mutation campaigns, $\ge$106 findings, \textbf{0$\to$10 registered commitments}, 2 spec amendments. Produced the L1 that will not be regenerated, so \emph{actual} was live: \textbf{4 findings reached the artifact or a published number} --- an all-malformed slice scored 0 instead of excluded (2,775 bins), a ``measured'' footprint 47\,\% low, a frozen spec claiming 100\,\% coverage where the artifact has 89.8\,\%, and a terminal manifest row regressing to \texttt{error}. Re-fetch diff 2026-10-15 (\texttt{feed\_root.py}, the staged reduce's declarations)}]
       [\D{l2/}{3,989 --- \textbf{BOTH CHUNKS DONE} 2026-09-13: 14 lenses + 2 mutation campaigns, 98 findings, 1 E1. Chunk 2: 52 findings, 0 E1, 14 self-inflicted (8 found by the last two lenses); 303 mutants, 56.3\,\%$\to$68.1\,\%. \texttt{l2.parquet} is owed a regeneration, so no finding moved a number in it. Found a mutation-harness defect (byte offsets as string indices)}]
       [\D{acquisition/}{4,721 --- \textbf{BOTH CHUNKS DONE} 2026-09-26; re-fetch diff 2026-10-15 (the Translingual feed, every slice requested)}]
-      [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
+      [\D{clustering/}{1,839 --- \textbf{DONE} 2026-10-20: 63 findings, \textbf{6 E1}, each decided by the owner; family~5's 95th-percentile arm drops year-valued tolls and ranks distinct numbers; mutation 90.6\,\%}]
       [\D{anomaly/}{2,262 --- Translation A, \textbf{DONE} 2026-10-15: 64 findings, \textbf{6 E1}, each decided by the owner; the null became whole-week shifts and the decision the event scale; mutation 85.5\,\%}]
     ]
     [\textbf{Study 1}, font=\ttfamily\bfseries
@@ -345,6 +347,20 @@ Python shim refuses whatever it does not stub. Several defects would have made a
 success over no new data: July's staging roots adopted (a re-fetch fetches nothing and reads
 DONE), a pull whose ledger skips every partition, and a deployed copy of each operator script
 that no repair reached. Write-up: \texttt{docs/hpc\_drivers\_review\_2026-09-24.md}.\\[6pt]
+\textbf{Study~2's \texttt{clustering/} is done --- 2026-10-20.} The GlobalEventID deduplication:
+the frozen dedup key, cluster assignment with its unwired count and an exploratory per-cluster KILL
+maximum, the claim-level KILL kernels family~5 reads, and the exploratory event arcs. Opened at 1,605
+source lines and closed at 1,839. Eight lenses one at a time, the linear lens in two passes, a
+mutation campaign (404 mutants, 80.4\,\%\,$\to$\,90.6\,\%), and the orchestrator's pass. \textbf{63
+findings, 6 E1}, each decided by the owner after a full-span measurement on Atlas (amendments
+2026-10-17, 2026-10-18 and its second entry, 2026-10-20). The decisions changed what families~2
+and~5 compute: both apply the anniversary filter, and family~5's arms drop KILL claims numbered
+1900--2030, which had set the 95th percentile in half of all bins; that arm now ranks distinct
+numbers, since a toll's variants track its coverage. The committed \texttt{l2.parquet} predates
+all of it and is owed a rebuild. 8 of the 63 were in the round's own records. Its recurring class,
+a copy of the binding text left behind when the text moved, became
+\texttt{tests/audit/test\_binding\_quotes.py}. Write-up:
+\texttt{docs/study2\_clustering\_review\_2026-10-17.md}.\\[6pt]
 \textbf{Study~2's \texttt{anomaly/} is done --- 2026-10-15.} Translation A: the salience-blind RNG
 anomaly scan and its continuous-salience enrichment, opened at 2,682 lines and closed at 4,888 as the
 round built what the binding text asked for. Eight lenses one at a time, the linear lens in two
@@ -375,7 +391,7 @@ amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned line
 rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
 the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
 \texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
-\textbf{Next (2026-10-15):} Study-2 \texttt{clustering/} (1,605). Then the rest of
+\textbf{Next (2026-10-20):} the rest of
 \texttt{scripts/} this tree used to show as done (the 25 drivers added since 2026-08-25, the rest
 of \texttt{hpc/}, \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}) and the rest of
 \texttt{controls/}.\\[6pt]
