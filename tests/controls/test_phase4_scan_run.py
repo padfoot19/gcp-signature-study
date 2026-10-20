@@ -7,6 +7,7 @@ production chunk count on the main set.
 
 from __future__ import annotations
 
+import json
 import pickle
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
@@ -24,9 +25,11 @@ from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
     FIDELITY_REPLICATE_IDS,
+    FIT_RECORD,
     N_EGGS,
     RECALL_REPLICATE,
     ScanChunk,
+    block_record_name,
     chunk_path,
     emit_replicate,
     fidelity_and_diurnality,
@@ -40,6 +43,7 @@ from gcpsig.controls.phase4_scan_run import (
     recall_from_field,
     recall_overlays,
     recall_rho,
+    replicate_dir,
     replicate_field,
     replicate_seed,
     save_chunk,
@@ -49,6 +53,8 @@ from gcpsig.controls.phase4_scan_run import (
     scan_chunk,
     scan_chunks,
     scan_chunks_parallel,
+    scan_commits,
+    scan_part_commit,
     window_seconds_mask,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -443,3 +449,76 @@ class TestRecall:
         one_sided = recall_from_field(self._field({"aligned": 1.0}), self.grid, self.events)
         assert not one_sided.equal and one_sided.aligned > one_sided.independent
         assert one_sided.n_runs_aligned == one_sided.n_runs_independent == 8
+
+
+# ------------------------------------------------------------------------- the parts' commits
+
+_FIDELITY_SHA = "67449724a7daf205aec7e4bc21f78e6d0b6cfc0b"
+_RECALL_SHA = "95acd4dffab4e3fe7a3c6b8b50ae366809b80d17"
+
+
+def _scan_records(scan_dir: Path, heads: dict[int, list[str | None]]) -> None:
+    """Write each replicate's fit record and one block record per further head, as the driver does.
+
+    The heads are the 2026-10-16 verdict's: every record of (a-iv)'s replicates names ``6744972``
+    and the recall replicate's ``95acd4d`` (read on Atlas, 2026-10-21).
+    """
+    for replicate, (fit_head, *block_heads) in heads.items():
+        rep = replicate_dir(scan_dir, replicate)
+        rep.mkdir(parents=True)
+        (rep / FIT_RECORD).write_text(json.dumps({"provenance": {"git_head": fit_head}}))
+        for i, head in enumerate(block_heads):
+            name = block_record_name(5 * replicate + i, "20261002T013358")
+            (rep / name).write_text(json.dumps({"provenance": {"git_head": head}}))
+
+
+def _verdict_heads() -> dict[int, list[str | None]]:
+    heads: dict[int, list[str | None]] = {r: [_FIDELITY_SHA] * 6 for r in FIDELITY_REPLICATE_IDS}
+    heads[RECALL_REPLICATE] = [_RECALL_SHA] * 6
+    return heads
+
+
+class TestScanCommits:
+    """The scan parts' commits are read from their records (the ``scripts/`` round, lens 1, K2)."""
+
+    def test_each_part_reads_its_replicates_records(self, tmp_path: Path) -> None:
+        _scan_records(tmp_path, _verdict_heads())
+        got = scan_commits(tmp_path, ["fidelity", "recall"])
+        assert got == {"fidelity": _FIDELITY_SHA, "recall": _RECALL_SHA}
+
+    def test_a_typed_commit_must_agree_with_the_records(self, tmp_path: Path) -> None:
+        _scan_records(tmp_path, _verdict_heads())
+        assert scan_commits(tmp_path, ["recall"], {"recall": "95acd4d"}) == {"recall": _RECALL_SHA}
+        with pytest.raises(ValueError):
+            scan_commits(tmp_path, ["recall"], {"recall": "deadbeef"})
+        with pytest.raises(ValueError):  # a prefix too short to name a commit
+            scan_commits(tmp_path, ["recall"], {"recall": "95a"})
+        with pytest.raises(ValueError):  # typed for a part not composed
+            scan_commits(tmp_path, ["fidelity"], {"recall": "95acd4d"})
+
+    @pytest.mark.parametrize("head", [None, "", "unknown"])
+    def test_a_record_naming_no_commit_is_refused(self, tmp_path: Path, head: str | None) -> None:
+        """Every record of the part names the same non-commit, so only this check can refuse it."""
+        heads = _verdict_heads()
+        for r in FIDELITY_REPLICATE_IDS:
+            heads[r] = [head] * len(heads[r])
+        _scan_records(tmp_path, heads)
+        assert scan_commits(tmp_path, ["recall"]) == {"recall": _RECALL_SHA}
+        with pytest.raises(ValueError):
+            scan_commits(tmp_path, ["fidelity"])
+
+    def test_a_part_whose_records_name_two_commits_is_refused(self, tmp_path: Path) -> None:
+        heads = _verdict_heads()
+        heads[2][-1] = _RECALL_SHA  # one fidelity block re-run at the recall run's commit
+        _scan_records(tmp_path, heads)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS)
+
+    def test_a_replicate_without_its_records_is_refused(self, tmp_path: Path) -> None:
+        heads = _verdict_heads()
+        heads[RECALL_REPLICATE] = [_RECALL_SHA]  # a fit record, no block run
+        _scan_records(tmp_path, heads)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, (RECALL_REPLICATE,))
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, (RECALL_REPLICATE + 1,))

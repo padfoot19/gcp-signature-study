@@ -36,6 +36,14 @@ Usage::
     python scripts/study1_phase4_combined_power.py run --task K --calendar C --control-dir D \
         --reps-per-task 25 --workers W --out DIR
     python scripts/study1_phase4_combined_power.py summarise DIR
+
+Runs at
+-------
+``a94fd2f``, the commit M3 ran at. It reads its fields through ``study1_phase4_combined_design``'s
+engine, which raises at HEAD (that script's "Runs at"). Its control, ``control_cell``, reads
+production's ``aggregate_enrichment`` as job 1010189's ``full`` rule under whole-day shifts; from
+``9efc527`` on, production returns the adopted min-p under whole-week shifts, so the control would
+stop the task. The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations

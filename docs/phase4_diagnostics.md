@@ -3900,8 +3900,11 @@ min-p in no cell.
 - **Concentrated effects away from the event's centre.** As before, the concentrated profile was
   planted in the central window, which flatters `central` and the min-p.
 - **Anything about the real archive**, including its weekday structure.
-- **The corrected calendar.** Every run here read `~/s1_phase4_control/calendar.json`, the calendar
-  of every §6.8.5 run (event digest `e34d7c83…`). That calendar predates the amendment of 2026-10-08
+- **The corrected calendar.** Every M2 run here read `~/s1_phase4_control/calendar.json`, the calendar
+  of every §6.8.5 run (event digest `e34d7c83…`). *(This read "every run"; M3 did not. Its power
+  replicates read job 1010189's 2026-09-19 calendar, 409 headline events, on
+  `targeted_power`'s 5,474-day grid of 782 weeks without padding: the `scripts/` round, lens 1, K3;
+  amendment 2026-10-21.)* That calendar predates the amendment of 2026-10-08
   (seventh entry), so three of event #96's five windows sit five days early. That is one event of the
   410. The amendment marks the earlier Phase-4 entries **unmeasured** for this reason; this entry
   stands the same way. M2b keeps this calendar so that its arms stay comparable with these. The
@@ -4023,7 +4026,9 @@ window, one per event. It adopts nothing.
   - So no code change since M2 moved a single p-value.
 - **Local copies.** `results/phase4_maxt_2026-10-09/` (md5 verified against Atlas), with the output of
   `summarise` in `summary.txt`.
-- **Calendar.** As M2's, so the first 2026-10-08 entry's caveat applies.
+- **Calendar.** The Type-I arms as M2's, so the first 2026-10-08 entry's caveat applies. The power
+  cells read M3's replicates, on 1010189's 2026-09-19 calendar (409 headline events) and a 5,474-day
+  grid. *(This read "As M2's" for both: the `scripts/` round, lens 1, K3; amendment 2026-10-21.)*
 
 ### What it measured
 
@@ -4231,6 +4236,16 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
 
 ### What it means
 
+> **A re-read, not an independent test (2026-10-21).** The (a-i) and (a-ii) arms here drew the
+> streams the §6.6 design measurements had drawn. Replicate r of each arm is the field M2 and M4
+> read as their replicate r, so the arms re-read the replicates the adopted test was chosen on:
+> the p-values correlate with M4's at 0.976–0.991 per arm, and 471 of the 604 rejections are among
+> M4's 558 (2026-10-21, this file). Amendment 2026-10-21 re-runs the eight arms on fresh streams.
+> The lock-in gate refuses this verdict, whose echo states no streams. The bullets below are left as
+> written. Where they read (a), and the weekly arm's uniformity in particular, they describe a
+> reproduction of M4's arms on the re-registered calendar, not a new observation. (a-iii), (a-iv),
+> (b) and (c) are unaffected.
+
 - **The §6.8.5 control passes under the adopted test, on the re-registered calendar, at production
   scale.** No part of (a) fails, so Outcomes 1, 4, 5 and 13 stay reachable as confirmatory outcomes
   (§10's map). (b) has no shortfall: both aligned placements reach full power at their top magnitude,
@@ -4280,3 +4295,87 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
   with paths relative to that directory. `md5sum -c MD5SUMS` there passes for all 7,268 files. The
   first run's own recall replicate (`s1_phase4_scan/rep03`, `9857518`) belongs to the superseded
   verdict and was not copied.
+
+## 2026-10-21 — the §6.8.5 control's Type-I arms re-read the replicates the adopted §6.6 design was chosen on
+
+**Why this was opened.** The `scripts/` round's lens 1 (commitments; finding K1, 2026-10-20) read
+that `scripts/study1_phase4_combined_design.py` drew its null and structured arms through the
+control's own stream helper, `phase4_enrichment_control._rng`, as both weekday scripts did. M4
+(`study1_phase4_maxt.py`) and the build's conformance draw through `combined_design._scores`. If
+so, replicate r of each design measurement and replicate r of the gate's arm are one field, and the
+2026-10-16 (a) re-reads the data the adopted test was chosen on. This entry measures that from the
+records. It changes no part of the control and no cut. The owner decided on it the same day
+(amendment 2026-10-21).
+
+### Provenance
+
+- **Script.** `scripts/study1_phase4_stream_reuse.py`, its two readings `reuse` and `draws`, on the
+  laptop at this entry's commit, 2026-10-21. `reuse` takes 1.5 s; `draws` takes 8 s an arm. It has no
+  seed of its own: it reads records, and re-draws replicates from the streams they were drawn on.
+- **Records read.**
+  - The 2026-10-16 verdict's records and calendar, `results/phase4_enrichment_control_2026-10-16/`.
+  - M4's per-arm records, `results/phase4_maxt_2026-10-09/m2/<arm>.json`, column `minp53` (the
+    adopted test).
+  - The calendar before the 2026-10-08 repairs, which the 2026-10-07 verdict and M4 read:
+    `results/phase4_enrichment_control_2026-10-07/calendar.json`, events digest `e34d7c83…`.
+- **The lens's reading.** Its own scratch scripts gave the same numbers; this script is their
+  committed form.
+
+### What it measured
+
+**One field, two readings.** Replicates 0–2 of `null_substrate` and of `weekly_1` were drawn from
+the design measurements' streams (`DESIGN_MEASUREMENT_STREAMS`) and read by the production aggregate:
+
+- On the re-registered calendar, all six equal the gate's recorded p bit for bit.
+- On the calendar before the repairs, all six equal M4's recorded `minp53` p bit for bit.
+
+So both records were drawn from those streams, each read on its own calendar.
+
+**The reuse, per arm.** 9,900 replicates each; rejections at 0.01, against a line of 133:
+
+| arm | gate, 2026-10-16 | M4, 2026-10-09 | shared | corr(p) | equal p |
+|---|---|---|---|---|---|
+| null substrate | 62 | 72 | 53 | 0.9906 | 332 |
+| era | 89 | 74 | 62 | 0.9762 | 246 |
+| seasonal, December | 70 | 72 | 60 | 0.9906 | 268 |
+| seasonal, March | 97 | 87 | 77 | 0.9905 | 287 |
+| New Year | 50 | 45 | 39 | 0.9904 | 288 |
+| weekly | 87 | 74 | 69 | 0.9898 | 296 |
+| diurnal | 79 | 71 | 59 | 0.9901 | 300 |
+| all, with bursts | 70 | 63 | 52 | 0.9812 | 246 |
+| **total** | **604** | **558** | **471** | | |
+
+The two record sets differ only in the calendar: four of 411 events, those the 2026-10-08 repairs
+touched. Independent fields would correlate near 0 and share about 4.4 rejections in all, the sum
+over arms of the two counts' product over 9,900.
+
+### What it means
+
+- **The 2026-10-16 (a-i) and (a-ii) re-read the selection data.** M2, M2b and M4 chose the adopted
+  test partly on these eight arms, which are eight of their 20. The gate read the same fields again,
+  at a correlation of about 0.99: 471 of its 604 rejections had already been seen by the selection.
+- **The stake is the record more than the verdict.** The design was not chosen on these arms' Type-I
+  alone. Every weekday remedy was calibrated on all 17 arms (2026-10-08), and the reading rule chose
+  on power and invariance. A passing calibration read again is not evidence that it was tuned to
+  pass. But the verdict is described as the test of the adopted design, and that description needs
+  replicates the design was not chosen on.
+- **The weekly arm's uniformity** (2026-10-16: "the adoption fixed what it was adopted for") is the
+  field M4's weekly arm already showed, read on a calendar four events different. It is a
+  reproduction, not a new observation.
+- **(a-iii), (a-iv), (b) and (c) drew no stream a design measurement read.** Their streams are 30–34
+  (placements and recall), 40–46 (kNN archives), 60–62 (response archives) and the real-scan
+  replicates. The design measurements read the fitted response, a parameter of the score model, and
+  drew none of its archives.
+
+### What this does not establish
+
+- **That the adopted test is miscalibrated.** Nothing here suggests it: every arm passes in both
+  readings.
+- **What fresh streams show.** That is the re-run amendment 2026-10-21 owes, on streams 101 and
+  110–116, fixed before any replicate.
+- **That no other gating control shares streams with the measurements that chose its design.** Only
+  §6.8.5 was read. A search of the scripts for imports of a control runner's private stream or seed
+  helpers found one other, `scripts/study1_protocol_null_rate.py`. It reproduces the §9
+  calibration's replicates (checked equal to `_run_replicate`) to measure a null rate; it chose no
+  design, so the rule does not reach it. A design measurement that re-typed a seed formula rather
+  than importing it would not be found that way.

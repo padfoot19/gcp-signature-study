@@ -43,6 +43,8 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
+    DESIGN_MEASUREMENT_STREAMS,
+    TYPE_I_STREAMS,
     ScanRecall,
     events_digest,
     phase4_positive_block,
@@ -126,6 +128,17 @@ class TestRunTask:
             record = run_task(task, SMALL, EVENTS, workers=workers)
             np.testing.assert_array_equal(record["values"], expected)
 
+    def test_a_type_i_record_states_its_arm_s_registered_stream(self) -> None:
+        """The record names the stream the block drew, which ``compose`` reads (2026-10-21)."""
+        for task in (
+            Task(1, "type_i", "null_substrate", 0, 1),
+            Task(2, "type_i", "weekly_1", 0, 1),
+        ):
+            record = run_task(task, SMALL, EVENTS, response=RESPONSE)
+            assert record["stream"] == TYPE_I_STREAMS[task.label]
+        positive = run_task(Task(1, "positive", "aligned_run", 0, 1), SMALL, EVENTS)
+        assert "stream" not in positive
+
     def test_a_knn_task_is_its_archives(self) -> None:
         grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
         plan = RunPlan(grid=grid, n_knn=1, knn_per_task=1)
@@ -207,7 +220,7 @@ def _record(
     git_head: str | None = "64b64ad",
 ) -> dict[str, Any]:
     stage = 2 if (kind == "type_i" and label != "null_substrate") or label == "tod_matched" else 1
-    return {
+    record: dict[str, Any] = {
         "task": {
             "stage": stage,
             "kind": kind,
@@ -223,6 +236,9 @@ def _record(
         "events_sha256": events_digest(events),
         "provenance": {"git_head": git_head},
     }
+    if kind == "type_i":
+        record["stream"] = TYPE_I_STREAMS[label]
+    return record
 
 
 def _write(out: Path, record: dict[str, Any]) -> None:
@@ -305,7 +321,8 @@ class TestComputingCommits:
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS, recall=recall)
         result = compose(tmp_path, SMALL, EVENTS, recall=recall, scan_commits={"recall": "dc5278c"})
-        assert result.part_commits["recall"] == {"commit": "dc5278c", "source": "log"}
+        # Read from the scan's own records (``phase4_scan_run.scan_commits``; lens 1, K2).
+        assert result.part_commits["recall"] == {"commit": "dc5278c", "source": "record"}
 
     def test_logs_attest_the_records_they_wrote(self, tmp_path: Path) -> None:
         """The task log's format: a ``HEAD    :`` line and a ``wrote <path>`` line per record."""
@@ -445,6 +462,41 @@ class TestCompose:
             phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=4),
         )
         assert compose(tmp_path, SMALL, EVENTS).type_i.arms[0] == expected
+
+    @pytest.mark.parametrize(
+        ("label", "stream"),
+        [
+            # The 2026-10-16 records: drawn on the design measurements' streams, stating none.
+            ("null_substrate", None),
+            # A record stating the stream it drew, when that is the design measurements' own.
+            ("null_substrate", DESIGN_MEASUREMENT_STREAMS["null_substrate"]),
+            # Another arm's registered stream.
+            ("null_substrate", TYPE_I_STREAMS["weekly_1"]),
+            ("weekly_1", DESIGN_MEASUREMENT_STREAMS["weekly_1"]),
+        ],
+    )
+    def test_a_type_i_record_off_its_registered_stream_is_refused(
+        self, tmp_path: Path, label: str, stream: int | None
+    ) -> None:
+        """Oracle: amendment 2026-10-21. Every other field of the record is as composes."""
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(fitted)))
+        compose(tmp_path, SMALL, EVENTS, response=fitted)
+        path = tmp_path / f"type_i_{label}_00000.json"
+        record = json.loads(path.read_text())
+        if stream is None:
+            del record["stream"]
+        else:
+            record["stream"] = stream
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, response=fitted)
+
+    def test_the_verdict_echoes_the_registered_streams(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        echo = compose(tmp_path, SMALL, EVENTS).config_echo
+        assert echo["type_i_streams"] == TYPE_I_STREAMS
 
     def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)

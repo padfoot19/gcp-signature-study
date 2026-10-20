@@ -50,6 +50,15 @@ Usage::
     python scripts/study1_phase4_combined_design.py run --arm A --calendar C --response R \
         --first F --count N --workers W --out FILE [--control RECORD]
     python scripts/study1_phase4_combined_design.py summarise FILE...
+
+Runs at
+-------
+``0bcd8a7``, the clone M2 ran from; its ``src/`` and this script are as at ``6f1a0da``. From
+``9efc527`` on, ``aggregate_enrichment`` returns the adopted test's result, which has no
+``statistic``, ``null_statistics`` or ``n_shifts_without_events``. So ``read_field`` (every
+replicate of ``run``) and ``check`` raise at HEAD. ``_scores`` still runs: M4 and the build's
+conformance import it, and it draws the streams M2 recorded (``DESIGN_MEASUREMENT_STREAMS``,
+amendment 2026-10-21). The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations
@@ -108,9 +117,9 @@ from gcpsig.controls.phase4_fields import (
     structured_scores,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
+    DESIGN_MEASUREMENT_STREAMS,
     TYPE_I_ARM_SIZE,
     _headline,
-    _rng,
     binomial_fail_at,
     central_position,
     events_digest,
@@ -399,6 +408,16 @@ def read_field(
         ]
     )
     return p, prod.p_value, prod.statistic
+
+
+def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
+    """M2's and M4's draws: the streams the control's (a-i)/(a-ii) arms used until 2026-10-21.
+
+    They were the control's own ``_rng``, so the gate re-read the replicates this design was
+    chosen on; the control's arms now draw fresh streams, and these stay as recorded so a re-run
+    reproduces the records (amendment 2026-10-21; the ``scripts/`` round, lens 1, K1).
+    """
+    return np.random.default_rng([seed, DESIGN_MEASUREMENT_STREAMS[stream], replicate])
 
 
 def _scores(arm: str, r: int) -> tuple[F64, B]:

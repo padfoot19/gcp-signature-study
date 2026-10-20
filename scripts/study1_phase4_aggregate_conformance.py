@@ -22,6 +22,14 @@ Recorded in ``docs/phase4_diagnostics.md`` 2026-09-25 (second entry).
 Usage::
 
     uv run python scripts/study1_phase4_aggregate_conformance.py CALENDAR_JSON [SEED]
+
+Runs at
+-------
+``a22c843``, where it was written and run (``docs/phase4_diagnostics.md`` 2026-09-25, second
+entry). From ``9efc527`` on, ``aggregate_enrichment``'s result has no ``statistic``,
+``null_statistics``, ``n_events``, ``n_events_empty`` or ``n_shifts_without_events``, which it reads,
+so it raises at HEAD. The construction it checks was replaced by amendment 2026-10-10, and
+``study1_phase4_build_conformance.py`` checks the adopted one. The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations

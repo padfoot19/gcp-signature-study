@@ -17,6 +17,13 @@ Usage::
 
 ``D`` holds M4's per-arm records (``<arm>.json``, configurations in ``study1_phase4_maxt.CONFIGS``
 order).
+
+Runs at
+-------
+``9efc527``, the build it checked. There the calendar pin is still the pre-repair file,
+``0a387eb8…``, on which its reference records were made. At HEAD ``load_main_set_calendar`` refuses
+that file. On the registered calendar, four events differ from the ones M4's records were made on,
+so the p-values differ and it reports "0 of 3 identical". The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations

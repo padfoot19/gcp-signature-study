@@ -251,6 +251,17 @@ it imports, it guards its work under `__main__`, and its mypy count may only fal
 measurement); `docs/preregistration_design_notes.md` (the §6.6 design); and amendments of 2026-09-26
 and 2026-10-10 (the bands and the adopted design). No code-review round has read these files.
 
+**Progress.** Write-up: `docs/scripts_review_2026-10-20.md`.
+- **Lens 1 (commitments) COMMITTED 2026-10-21:** 5 findings, 1 E1, decided by the owner.
+  - **K1 (E1):** the §6.8.5 arms had re-read the §6.6 design's selection data. The owner chose a
+    re-run on fresh streams and a §11 rule (amendment 2026-10-21). Both are built; the re-run on
+    Atlas is owed.
+  - **K2:** the scan parts' commits are now read from the scan's records.
+  - **K3:** §6.6's power sentence now names its calendar and grid.
+  - **K4:** each of six design scripts now names the commit it runs at.
+  - **K5:** this block's own errors.
+- **Lens 2 (claims) next.**
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment

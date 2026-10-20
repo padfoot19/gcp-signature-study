@@ -12,8 +12,8 @@ itself there.
 
 What it runs
 ------------
-The weekday-profile replicate of ``study1_phase4_weekday_profiles.py`` (weekly_1's own streams, the
-fitted response), with the profile scaled by ``--amplitudes``, through
+The weekday-profile replicate of ``study1_phase4_weekday_profiles.py`` (weekly_1's streams as they
+were until 2026-10-21, ``DESIGN_MEASUREMENT_STREAMS``; the fitted response), with the profile scaled by ``--amplitudes``, through
 ``build_aggregate_score_field`` and ``cross_day_structure``. A handful of replicates per cell: this is a
 visibility reading, not a rate.
 
@@ -46,10 +46,15 @@ from gcpsig.controls.phase4_fields import (
     score_frame,
     structured_scores,
 )
-from gcpsig.controls.runners.phase4_enrichment_control import _rng
+from gcpsig.controls.runners.phase4_enrichment_control import DESIGN_MEASUREMENT_STREAMS
 
 _PROFILES = ("weekend", "tuesday_low", "friday_high")
 _CONTEXT: dict[str, Any] = {}
+
+
+def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
+    """Draw as recorded: the control's stream for ``stream`` until 2026-10-21 (amendment 2026-10-21)."""
+    return np.random.default_rng([seed, DESIGN_MEASUREMENT_STREAMS[stream], replicate])
 
 
 def _profile(name: str) -> np.ndarray:

@@ -399,6 +399,8 @@ coverage:
                  # Three E4s, the unregistered commitments below. Its separable commitments:
                  #   open repository; just reproduce-all                s1-reproduction-release (absent)
                  #   RNG_SEED for the pipeline, audited by the gate      s1-rng-seed-scope
+                 #   a gating control's streams unread by its design's    s1-control-fresh-streams
+                 #     measurements; echoed, audited (2026-10-21)
                  #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
                  #                                                       s1-phase1-reproduction-tolerance (absent)
@@ -5024,6 +5026,44 @@ commitments:
       is a parameter or derived from one, except three verification runners
       (level_locus_verification, level_locus_persistence_verification, lag_structure_verification),
       whose dated seeds the amendment names as the measurement exception, as are the scripts'.
+      The seed is not the whole of a draw: the streams under it are s1-control-fresh-streams
+      (amendment 2026-10-21), since a verdict at the registered seed had re-read the replicates its
+      design was chosen on.
+
+  - id: s1-control-fresh-streams
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the reproducibility seed), as amended by docs/amendments.md
+      2026-10-21 (the owner's decision on the scripts/ round's finding K1)
+    statement: >
+      A design measurement may draw a control's random streams only to reproduce that control's
+      records. A control that gates a design chosen on a measurement draws streams that measurement
+      did not read, fixed in code before any replicate; its verdict echoes them, and the lock-in
+      gate audits them with the seed.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.phase4_enrichment_control.TYPE_I_STREAMS
+      - gcpsig.controls.runners.phase4_enrichment_control.DESIGN_MEASUREMENT_STREAMS
+    exercised_by:
+      - tests/controls/runners/test_phase4_enrichment_control.py
+      - tests/controls/test_phase4_control_run.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - src/gcpsig/controls/phase4_control_run.py
+    note: >
+      FILED 2026-10-21 with the amendment. Implemented for the one case found, §6.8.5: its (a-i) and
+      (a-ii) arms drew streams 1 and 10-16, which the §6.6 design measurements (M2, M2b, M4, the
+      weekday profiles) had drawn through the control's own _rng, so the 2026-10-16 verdict's (a)
+      re-read the adopted test's selection data (docs/phase4_diagnostics.md 2026-10-21: p-value
+      correlations 0.976-0.991 per arm, 471 of 604 rejections shared). The arms now draw 101 and
+      110-116 (TYPE_I_STREAMS); DESIGN_MEASUREMENT_STREAMS keeps the old ids for the design scripts,
+      which still reproduce their records. Each Type-I record states its stream and
+      phase4_control_run.compose refuses another; the verdict echoes type_i_streams, which
+      PREREGISTERED_DEFAULTS audits. Not audited elsewhere: no other gating control's streams have
+      been compared with the measurements that chose its design. A search for scripts importing a
+      control runner's private stream or seed helpers found only study1_protocol_null_rate.py, which
+      reproduces the §9 calibration's replicates to measure a rate and chooses no design.
 
   - id: s1-reproduction-release
     study: 1
@@ -8128,7 +8168,11 @@ commitments:
       reproduces the measured construction at production scale on the real calendar to 2.7e-15
       (scripts/study1_phase4_aggregate_conformance.py); calibrated on production's gapped grid,
       Type-I 0.0090 at alpha 0.01 over 1,000 replicates (scripts/study1_phase4_gapped_grid.py) —
-      docs/phase4_diagnostics.md 2026-09-25 (second entry). WIRED 2026-09-25: the Phase-4 run
+      docs/phase4_diagnostics.md 2026-09-25 (second entry). SUPERSEDED by amendment 2026-10-10:
+      those three figures are the replaced full-rule, whole-day test's, and both scripts raise from
+      9efc527 on (each one's "Runs at" names a22c843; the scripts/ round, lens 1, K4). The adopted test's conformance is
+      2026-10-09 (second entry), and its calibration on production's gaps is M2's and M4's arms,
+      which draw production_keep_mask. WIRED 2026-09-25: the Phase-4 run
       (run_phase4_anomaly_scan) scans, then runs the headline and the three sensitivity arms and writes
       their verdict; the headline alone sets the zone, which tests planting an effect in the
       New-Year and Peace-Day events pin, and the aggregate is shown to score exactly the windows the
@@ -8284,6 +8328,32 @@ commitments:
       (second order because the label-free score is near sign-blind). Still owed: the response
       regression run at production scale; an emitter option for diurnal network composition; the
       Atlas drivers for the score-level arms, (a-iii), (a-iv) and the recall replicate.
+  - id: s1-phase4-scan-part-commits
+    study: 1
+    source: >
+      docs/amendments.md 2026-10-02 (fourth entry: each composed part of the §6.8.5 verdict names
+      the commit that computed it), for the real-scan parts (a-iv), (c) and scan recall
+    statement: >
+      The real-scan parts' computing commits are read from the scan's own fit and scan-block
+      records, one commit per part, and a commit typed on the command line must agree with them.
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_scan_run.scan_commits
+      - gcpsig.controls.phase4_scan_run.scan_part_commit
+    exercised_by:
+      - tests/controls/test_phase4_scan_run.py
+      - tests/controls/test_phase4_control_run.py
+    wired_into:
+      - scripts/study1_phase4_control_run.py
+    note: >
+      FILED 2026-10-21 by the scripts/ round's lens 1 (finding K2). Until then the driver passed
+      --fidelity-commit and --recall-commit straight to compose, which recorded each as read from a
+      log, though nothing read a log or a scan record: a typed "deadbeef" composed. The 2026-10-16
+      verdict's typed commits (6744972 for fidelity and diurnality, 95acd4d for recall) agree with
+      every fit and block record on Atlas (read 2026-10-21), so its record was right by care, not by
+      check. The driver's call site is not under test (its calendar pin refuses a fixture); the
+      re-run's composition exercises it on the real records.
+
   - id: s1-phase4-run-driver
     study: 1
     source: >

@@ -133,6 +133,35 @@ class TestRegisteredConstants:
         }
         assert len(set(streams.values())) == len(streams)
 
+    def test_the_type_i_arms_draw_streams_no_design_measurement_read(self) -> None:
+        """Oracle: amendment 2026-10-21. The design measurements' streams are a recorded fact,
+        typed from the table the gate's arms drew until then (null 1, structured 10 + i); the
+        arms' own are the ones that amendment fixed before any replicate was drawn."""
+        assert control.DESIGN_MEASUREMENT_STREAMS == {
+            "null_substrate": 1,
+            "era_1": 10,
+            "seasonal_december_1": 11,
+            "seasonal_march_1": 12,
+            "newyear_1": 13,
+            "weekly_1": 14,
+            "diurnal_1": 15,
+            "all_1": 16,
+        }
+        assert control.TYPE_I_STREAMS == {
+            "null_substrate": 101,
+            "era_1": 110,
+            "seasonal_december_1": 111,
+            "seasonal_march_1": 112,
+            "newyear_1": 113,
+            "weekly_1": 114,
+            "diurnal_1": 115,
+            "all_1": 116,
+        }
+        assert set(control.TYPE_I_STREAMS) == set(control.DESIGN_MEASUREMENT_STREAMS)
+        assert set(control._STREAMS.values()).isdisjoint(
+            control.DESIGN_MEASUREMENT_STREAMS.values()
+        )
+
     def test_imports_in_either_order(self) -> None:
         """The control reads the enrichment module at import; neither order may cycle."""
         for order in (
@@ -164,8 +193,12 @@ class TestTypeIBlocks:
         np.testing.assert_array_equal(whole, parts)
 
     def test_a_replicate_reads_the_stated_field(self) -> None:
-        """Oracle: the null field and production gaps drawn by hand from replicate 3's stream."""
-        rng = np.random.default_rng([RNG_SEED, control._STREAMS["null_substrate"], 3])
+        """Oracle: the null field and production gaps drawn by hand from replicate 3's stream.
+
+        The stream is the one the verdict echoes (``TYPE_I_STREAMS``), so the echo is a statement
+        about the draw; the design measurements' stream gives another field (amendment 2026-10-21).
+        """
+        rng = np.random.default_rng([RNG_SEED, control.TYPE_I_STREAMS["null_substrate"], 3])
         scores = null_substrate_scores(GRID.n_windows, rng)
         keep = production_keep_mask(GRID.n_windows, rng)
         from gcpsig.anomaly.enrichment import aggregate_enrichment, aggregate_event_arms
@@ -173,6 +206,10 @@ class TestTypeIBlocks:
         expected = aggregate_enrichment(_field(scores, keep), aggregate_event_arms(EVENTS).headline)
         got = phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=3, count=1)
         assert got[0] == expected.p_value
+        old = np.random.default_rng(
+            [RNG_SEED, control.DESIGN_MEASUREMENT_STREAMS["null_substrate"], 3]
+        )
+        assert not np.array_equal(null_substrate_scores(GRID.n_windows, old), scores)
 
     def test_a_structured_arm_reads_its_structure(self) -> None:
         """A large response moves the p-values against the zero response on the same stream.

@@ -34,6 +34,13 @@ Usage::
         --reps-per-task 25 --workers W --out DIR
     python scripts/study1_phase4_maxt.py summarise --m2 FILE... --power DIR
 
+Runs at
+-------
+``991d39d``, the commit M4 ran at. ``power`` reads M3's replicates through
+``study1_phase4_combined_power``, whose control stops at HEAD (that script's "Runs at"). The
+records reproduce without it: ``summarise`` on ``results/phase4_maxt_2026-10-09/`` gives every
+§6.6 figure registered from them (the ``scripts/`` round, lens 1, K4).
+
 References
 ----------
 - Westfall, P. H. & Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley (single-step

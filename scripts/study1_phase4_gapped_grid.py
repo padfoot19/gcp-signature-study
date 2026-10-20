@@ -39,6 +39,13 @@ Usage::
         --workers 6 --calendar CAL --out DIR
     uv run python scripts/study1_phase4_gapped_grid.py run --part power --delta D ...
     uv run python scripts/study1_phase4_gapped_grid.py evaluate --out DIR
+
+Runs at
+-------
+``a22c843``, where it was written and run (``docs/phase4_diagnostics.md`` 2026-09-25, second
+entry). From ``9efc527`` on, ``aggregate_enrichment``'s result has no ``statistic`` or ``n_events``,
+which ``_one`` reads, so it raises at HEAD. Its measurement is of the replaced test, superseded by
+amendment 2026-10-10. The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations

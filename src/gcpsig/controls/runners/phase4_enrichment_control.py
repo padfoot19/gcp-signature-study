@@ -178,11 +178,27 @@ TARGET_POWER: Final[float] = 0.80
 RUN_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.01, 0.02, 0.04, 0.08)
 CENTRAL_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.5, 1.0, 2.0, 4.0)
 
-#: Random streams: replicate r of stream s draws from ``default_rng([seed, s, r])``; (b)'s
-#: score-level blocks add the magnitude, ``default_rng([seed, s, round(magnitude·1e6), r])``.
-_STREAMS: Final[dict[str, int]] = {
+#: The streams the §6.6 design measurements read for their null and structured arms
+#: (``docs/phase4_diagnostics.md``): the weekday profiles and their visibility in Q (2026-10-07,
+#: second entry), M2 and M2b (2026-10-08, both entries), M4 and the build's conformance with it
+#: (2026-10-09, both entries), all through ``scripts/study1_phase4_combined_design.py`` or the
+#: weekday scripts. They were (a-i)'s and (a-ii)'s until 2026-10-21, so the gate's replicate r was
+#: the field the adopted design was chosen on: the gate re-read its selection data, at p-value
+#: correlations of 0.976-0.991 per arm (the ``scripts/`` round, lens 1, K1). A control that gates a
+#: design chosen on its streams draws fresh ones, and a design measurement shares a control's
+#: streams only to reproduce its records (§11, amendment 2026-10-21).
+DESIGN_MEASUREMENT_STREAMS: Final[dict[str, int]] = {
     "null_substrate": 1,
     **{m.label: 10 + i for i, m in enumerate(STRUCTURED_MODELS)},
+}
+
+#: Random streams: replicate r of stream s draws from ``default_rng([seed, s, r])``; (b)'s
+#: score-level blocks add the magnitude, ``default_rng([seed, s, round(magnitude·1e6), r])``.
+#: (a-i)'s and (a-ii)'s are fresh as of amendment 2026-10-21, fixed before any replicate was drawn
+#: from them; no measurement read them before.
+_STREAMS: Final[dict[str, int]] = {
+    "null_substrate": 101,
+    **{m.label: 110 + i for i, m in enumerate(STRUCTURED_MODELS)},
     "aligned_run": 30,
     "aligned_central": 31,
     "independent_run": 32,
@@ -195,6 +211,12 @@ PLACEMENTS: Final[tuple[str, ...]] = (
     "independent_run",
     "tod_matched",
 )
+#: (a-i)'s and (a-ii)'s streams, by arm: the verdict echoes them, every Type-I task record states
+#: its own, and the lock-in gate reads the echo against this table, so a verdict whose arms drew
+#: the design measurements' streams is refused (amendment 2026-10-21).
+TYPE_I_STREAMS: Final[dict[str, int]] = {
+    label: _STREAMS[label] for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS))
+}
 _MODELS_BY_LABEL: Final[dict[str, StructureModel]] = {m.label: m for m in STRUCTURED_MODELS}
 
 
@@ -1192,6 +1214,7 @@ def compose_phase4_enrichment_control(
         "calendar_sha256": str(events_sha256),
         "type_i_family_size": TYPE_I_FAMILY_SIZE,
         "type_i_arms": TYPE_I_ARMS,
+        "type_i_streams": dict(TYPE_I_STREAMS),
         "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
         "fidelity_band": FIDELITY_BAND,
         "positive_n_reps": int(positive.n_reps),

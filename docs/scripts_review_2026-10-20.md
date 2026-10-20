@@ -1,0 +1,99 @@
+# Review of `scripts/`, the drivers added since 2026-08-25, 2026-10-20 →
+
+**Surface.** The 68 scripts added since the 2026-08-25 round, the rest of `hpc/` and `diagnostics/`,
+and `prepare_review_branch.py`: about 23,500 lines that had never had a round. They are sorted by
+what would be wrong today if they were wrong (`docs/scripts_triage_2026-10-21.md`), and every one is
+under the scripts gate (`tests/audit/test_scripts_gate.py`). The plan is by tier, in
+`docs/review_process.md`'s OPEN block.
+
+**Chunk 1** opened at `9314535`: Study 1's §6.8.5 control and the adopted §6.6 design, 11
+`study1_phase4_*.py` files, 3,446 lines.
+
+**Roster, in order** (`docs/review_process.md` §2): commitments, claims, invariants, seams, reuse,
+conformance, vacuity and linear. The mutation harness does not fire: no test executes these
+scripts. The lenses run one at a time, and each lens's fixes land before the next begins.
+
+**Stake profile.** Study 1 is confirmatory. Two of these scripts set registered values, the §6.8.5
+bands, and the production runs produced the §6.8.5 composition that PASSED on 2026-10-16, the gate in
+front of the real archive. A defect here can be `number · actual` or `verdict · actual`. The design
+measurements steered amendment 2026-10-10, so a defect there is a defect in the record of a decision.
+
+## 1. Findings by lens
+
+| lens | commit | findings | E1 | fixed | declined |
+|---|---|---|---|---|---|
+| 1 commitments | this file's first commit | 5 (K1–K5) | 1 | 5 | 0 |
+
+## 2. Findings
+
+The Class column carries both axes (`docs/review_process.md` §5a). K is commitments.
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| K1 | The §6.8.5 control's (a-i) and (a-ii) arms drew the streams the §6.6 design measurements had drawn, through the control's own `_rng`, so the 2026-10-16 (a) re-read the adopted test's selection data: p-value correlations 0.976–0.991 per arm, 471 of the gate's 604 rejections among M4's 558. §11 named the seed, not the streams under it | §11; §6.8 item 5 | E1 · record · actual |
+| K2 | The scan parts' commits were typed on the command line and recorded as read from a log; a typed `deadbeef` composed | amendment 2026-10-02, fourth entry | E2 · record · actual |
+| K3 | §6.6's power sentence read "on the production construction" without naming its calendar and grid: 409 headline events of the 2026-09-19 calendar on 5,474 days, not the registered 411 on 5,479. Two diagnostics sentences said M3 and M4 read M2's calendar | §6.6 | E5 · record · actual |
+| K4 | Six design scripts no longer run at HEAD against the code they measured, and a registry note cited a superseded figure as current | registry `s1-phase4-aggregate-enrichment` | E5 · record · latent |
+| K5 | This round's own OPEN block: precondition 1 counted raw mentions as registry entries, and `control_sizing`'s row credited it with the kNN band | `docs/review_process.md` | E5 · record · actual |
+
+**K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
+- **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
+  Three replicates each of two arms, drawn from the design streams, reproduce the gate's 2026-10-16
+  records on the re-registered calendar, and M4's on the calendar before the repairs, bit for bit.
+- **Built:**
+  - `DESIGN_MEASUREMENT_STREAMS` records the streams the design read (1, 10–16), and the design
+    scripts draw from it explicitly, so they still reproduce their records.
+  - The arms draw 101 and 110–116 (`TYPE_I_STREAMS`), fixed before any replicate.
+  - Each Type-I record states its stream, and `compose` refuses another.
+  - The verdict echoes `type_i_streams`, and the lock-in gate audits it with the seed. The
+    2026-10-16 verdict is refused.
+- **Amended:** §11's rule (amendment 2026-10-21), registry `s1-control-fresh-streams`.
+- **Owed:** the re-run of the eight arms on Atlas, composed with the recorded (a-iii), (a-iv), (b)
+  and (c).
+
+**K2.** `phase4_scan_run.scan_commits` reads each scan part's commit from its fit and scan-block
+records, which all carry `provenance.git_head`. A typed commit is a cross-check that must agree.
+- The 2026-10-16 verdict's typed commits agree with all 25 records on Atlas, read 2026-10-21, so that
+  record was right by care, not by check.
+- Registry `s1-phase4-scan-part-commits`.
+- The driver's call site is not under test, since its calendar pin refuses a fixture. The re-run's
+  composition exercises it on the real records.
+
+**K3.** §6.6's sentence names its calendar and grid (amendment 2026-10-21), and the two diagnostics
+sentences are corrected. The figures are not re-measured on the registered calendar. Lens 1's
+prediction that a re-measurement would move each cell by less than 0.03 is unmeasured.
+
+**K4.** Each of the six scripts states the commit it runs at in a "Runs at" section, and what fails
+at HEAD:
+
+| script | runs at |
+|---|---|
+| `combined_design` | `0bcd8a7` |
+| `combined_power` | `a94fd2f` |
+| `maxt` | `991d39d` |
+| `gapped_grid` | `a22c843` |
+| `aggregate_conformance` | `a22c843` |
+| `build_conformance` | `9efc527` |
+
+`s1-phase4-aggregate-enrichment`'s note marks the gapped-grid and conformance figures superseded.
+The scripts gate's mypy baseline already counts the removed fields these scripts read.
+
+**K5.** Corrected in `00d6b6e`.
+
+**Held (lens 1's cut list):**
+- the registered calendar `8eda165f…`;
+- the bands, 133 of 9,900 and 22 of 1,000;
+- `fidelity_sizing`'s re-typed `box_pierce` and `daily_means`, which equal production's bit for bit;
+- `maxt`'s `median_second_window`, which equals production's;
+- the week-lattice numbers;
+- the max-T margin of 0.02, which is in `991d39d`, before its measurement.
+
+**Handed to later lenses:**
+- **Claims:** compose's docstring "the real-scan parts carry none", now rewritten under K2; and the
+  2026-10-16 entry's "the adoption fixed what it was adopted for", now annotated under K1.
+- **Seams:** `build_conformance`'s loader.
+- **Reuse:** `control_sizing.load_calendar`, also in `controls/phase4_control_run.py`.
+- **Conformance:** `fidelity_sizing`'s resampled-triples band and `week_lattice`'s hypergeometric
+  model, both uncited.
+- **Vacuity:** `combined_design check`, which cannot run at HEAD (K4).
+- **Linear:** K4's scripts as a whole.

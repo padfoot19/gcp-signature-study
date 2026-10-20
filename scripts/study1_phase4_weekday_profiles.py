@@ -12,7 +12,7 @@ measurement: it changes no part of the registered control and no cut.
 
 What it runs
 ------------
-Exactly ``phase4_type_i_block``'s replicate for ``weekly_1`` — the null substrate field, the
+Exactly ``phase4_type_i_block``'s replicate for ``weekly_1`` as it was drawn until 2026-10-21 — the null substrate field, the
 production gaps, the kNN score's fitted second-order response (``records/response.json``) to the
 structure's covariates, the §6.6 headline p — with the weekly day profile replaced:
 
@@ -25,7 +25,8 @@ structure's covariates, the §6.6 headline p — with the weekly day profile rep
   ∓1.549, the rest at ±0.258.
 
 Each replicate r draws from ``default_rng([seed, stream(weekly_1), r])``, the production weekly
-arm's own stream, so the three profiles see the same null fields and gaps and differ only in their
+arm's stream until 2026-10-21 (``DESIGN_MEASUREMENT_STREAMS``; the arm draws a fresh one since
+amendment 2026-10-21, because this measurement chose on it), so the three profiles see the same null fields and gaps and differ only in their
 shape: a paired comparison. The weekly structure is deterministic (the era, seasonal, New-Year,
 diurnal and burst amplitudes are 0, and nothing is drawn after the structure), so its covariates are
 computed once.
@@ -89,10 +90,10 @@ from gcpsig.controls.phase4_fields import (
     structured_scores,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
+    DESIGN_MEASUREMENT_STREAMS,
     TYPE_I_ARM_SIZE,
     _headline,
     _headline_p,
-    _rng,
     binomial_fail_at,
     events_digest,
 )
@@ -140,8 +141,13 @@ def covariates(name: str) -> StructureCovariates:
 _CONTEXT: dict[str, Any] = {}
 
 
+def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
+    """Draw as recorded: the control's stream for ``stream`` until 2026-10-21 (amendment 2026-10-21)."""
+    return np.random.default_rng([seed, DESIGN_MEASUREMENT_STREAMS[stream], replicate])
+
+
 def _one(r: int) -> float:
-    """One replicate in a worker, as ``phase4_type_i_block`` draws it for ``weekly_1``."""
+    """One replicate in a worker, as ``phase4_type_i_block`` drew it for ``weekly_1`` until 2026-10-21."""
     plan = _CONTEXT["plan"]
     rng = _rng(plan.seed, _ARM, r)
     scores = null_substrate_scores(plan.grid.n_windows, rng)

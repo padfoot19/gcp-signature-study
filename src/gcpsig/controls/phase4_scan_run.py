@@ -33,6 +33,7 @@ References
 
 from __future__ import annotations
 
+import json
 import multiprocessing as mp
 import pickle
 import re
@@ -59,6 +60,7 @@ from gcpsig.anomaly.scan import (
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_REPLICATES,
     DiurnalityResult,
@@ -91,9 +93,21 @@ RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
 #: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
 #: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
 RECALL_PLANT_MULTIPLE: Final[float] = 10.0
-#: Seed stream of the replicates' archives, apart from the control's (1-33), the kNN archives'
-#: (40-46) and the response archives' (60-62).
+#: Seed stream of the replicates' archives, apart from the control's (30-34, 101, 110-116), the
+#: design measurements' (1, 10-16; amendment 2026-10-21), the kNN archives' (40-46) and the
+#: response archives' (60-62).
 _ARCHIVE_STREAM: Final[int] = 70
+#: The records the scan driver writes beside a replicate's chunks: the scorer's fit, and one per
+#: scan block run. Each carries ``provenance.git_head``, which :func:`scan_part_commit` reads.
+FIT_RECORD: Final[str] = "fit.json"
+_BLOCK_RECORD: Final[str] = "block_{index:02d}_{stamp}.json"
+_BLOCK_RECORDS: Final[str] = "block_*.json"
+#: The real-scan parts a verdict composes, and the replicates whose records name each one's commit.
+#: (c), diurnality, is read on (a-iv)'s replicate 0 and shares its commit.
+SCAN_PART_REPLICATES: Final[dict[str, tuple[int, ...]]] = {
+    "fidelity": FIDELITY_REPLICATE_IDS,
+    "recall": (RECALL_REPLICATE,),
+}
 
 
 def replicate_seed(replicate: int, *, seed: int = RNG_SEED) -> int:
@@ -368,6 +382,71 @@ def load_chunk(path: Path) -> pd.DataFrame:
 def replicate_dir(scan_dir: Path, replicate: int) -> Path:
     """Return the directory holding one replicate's fit and chunks."""
     return scan_dir / f"rep{replicate:02d}"
+
+
+def block_record_name(index: int, stamp: str) -> str:
+    """Return the file name of scan block ``index``'s record, for a run started at ``stamp``."""
+    return _BLOCK_RECORD.format(index=index, stamp=stamp)
+
+
+def scan_part_commit(scan_dir: Path, replicates: Sequence[int]) -> str:
+    """Return the one commit that the replicates' fit and scan-block records name.
+
+    Each real-scan part of the §6.8.5 verdict names the commit that computed it (amendment
+    2026-10-02, fourth entry). The scan driver writes ``provenance.git_head`` into every fit and
+    block record, so the commit is read from them. Until 2026-10-21 it was typed on the command
+    line and recorded as read from a log, which nothing read: a typed ``deadbeef`` composed (the
+    ``scripts/`` round, lens 1, K2).
+
+    Raises
+    ------
+    ValueError
+        If a replicate has no fit record or no block record, a record names no commit, or the
+        records name more than one.
+    """
+    commits: set[str] = set()
+    for r in replicates:
+        rep = replicate_dir(scan_dir, r)
+        blocks = sorted(rep.glob(_BLOCK_RECORDS))
+        if not (rep / FIT_RECORD).exists() or not blocks:
+            raise ValueError(f"replicate {r}: no fit record or no scan-block record in {rep}")
+        for path in (rep / FIT_RECORD, *blocks):
+            provenance = json.loads(path.read_text(encoding="utf-8")).get("provenance") or {}
+            head = provenance.get("git_head")
+            if not isinstance(head, str) or not head or head == GIT_COMMIT_UNAVAILABLE:
+                raise ValueError(f"{path} names no commit")
+            commits.add(head)
+    if len(commits) != 1:
+        raise ValueError(f"the records of replicates {list(replicates)} name {sorted(commits)}")
+    return commits.pop()
+
+
+def scan_commits(
+    scan_dir: Path, parts: Sequence[str], typed: Mapping[str, str | None] | None = None
+) -> dict[str, str]:
+    """Return each composed scan part's commit, read from its records (:func:`scan_part_commit`).
+
+    A commit typed for a part (``typed``, the driver's ``--fidelity-commit`` and
+    ``--recall-commit``) is a cross-check: it must be a prefix of the recorded one.
+
+    Raises
+    ------
+    ValueError
+        If a part is not a scan part, its records name no single commit, or a typed commit
+        disagrees with them or names a part not composed.
+    """
+    given_commits = {k: v for k, v in (typed or {}).items() if v}
+    unknown = sorted(set(parts) - set(SCAN_PART_REPLICATES))
+    if unknown:
+        raise ValueError(f"not scan parts: {unknown}")
+    stray = sorted(set(given_commits) - set(parts))
+    if stray:
+        raise ValueError(f"commits typed for parts not composed: {stray}")
+    out = {part: scan_part_commit(scan_dir, SCAN_PART_REPLICATES[part]) for part in parts}
+    for part, given in given_commits.items():
+        if len(given) < 7 or not out[part].startswith(given):
+            raise ValueError(f"{part}: typed commit {given!r}; its records name {out[part]!r}")
+    return out
 
 
 def chunk_path(scan_dir: Path, replicate: int, chunk: ScanChunk) -> Path:

@@ -43,8 +43,10 @@ from gcpsig.controls.phase4_control_run import (
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
     FIDELITY_REPLICATE_IDS,
+    FIT_RECORD,
     RECALL_PLANT_MULTIPLE,
     RECALL_REPLICATE,
+    block_record_name,
     chunk_path,
     emit_replicate,
     fit_replicate,
@@ -137,7 +139,7 @@ def _fit_one(job: tuple[Path, Path, int]) -> str:
     )
     save_fit(fit, out / "fit.pkl")
     _write_json(
-        out / "fit.json",
+        out / FIT_RECORD,
         {
             "replicate": replicate,
             "n_holdout": len(fit.holdout_window_starts),
@@ -209,7 +211,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     )
     stamp = started.strftime("%Y%m%dT%H%M%S")
     _write_json(
-        replicate_dir(scan_dir, block.replicate) / f"block_{args.index:02d}_{stamp}.json",
+        replicate_dir(scan_dir, block.replicate) / block_record_name(args.index, stamp),
         {
             "index": args.index,
             "replicate": block.replicate,

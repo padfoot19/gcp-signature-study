@@ -63,6 +63,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     POSITIVE_REPLICATES,
     RUN_MAGNITUDES,
     TYPE_I_REPLICATES,
+    TYPE_I_STREAMS,
     DiurnalityResult,
     Phase4EnrichmentControlResult,
     ScanFidelity,
@@ -219,6 +220,9 @@ def run_task(
 ) -> dict[str, Any]:
     """Run one task and return its record: the task, and its values in job order.
 
+    A Type-I record also states the stream its arm drew (:data:`TYPE_I_STREAMS`), which
+    :func:`compose` reads against the registered one (amendment 2026-10-21).
+
     ``fields_dir`` keeps every kNN archive's field there as its ranks
     (:func:`~gcpsig.controls.phase4_knn_archives.knn_archive_p`); other kinds ignore it.
 
@@ -235,7 +239,7 @@ def run_task(
             values = pool.map(_one, jobs, chunksize=1)
     else:
         values = [_one(j) for j in jobs]
-    return {
+    record: dict[str, Any] = {
         "task": asdict(task),
         "jobs": [[j[0], j[1], j[2], j[3]] for j in jobs],
         "values": values,
@@ -243,6 +247,9 @@ def run_task(
         "events_sha256": events_digest(events),
         "response": None if response is None else asdict(response),
     }
+    if task.kind == "type_i":
+        record["stream"] = TYPE_I_STREAMS[task.label]
+    return record
 
 
 def plan_record(plan: RunPlan) -> dict[str, Any]:
@@ -437,8 +444,11 @@ def compose(
 
     Each part names its computing commit (amendment 2026-10-02, fourth entry): a record's own
     ``git_head``, or failing that the commit ``attested`` for it from its job's log
-    (:func:`attest_commits_from_logs`); the real-scan parts carry none, so ``scan_commits`` names
-    them — ``"fidelity"`` (which (c)'s diurnality shares) and ``"recall"`` — from their jobs' logs.
+    (:func:`attest_commits_from_logs`). The real-scan parts' commits, ``scan_commits``, are read
+    from their own fit and scan-block records by
+    :func:`~gcpsig.controls.phase4_scan_run.scan_commits`: ``"fidelity"``, which (c)'s diurnality
+    shares, and ``"recall"``. They were typed on the command line until 2026-10-21 and recorded as
+    read from a log (the ``scripts/`` round, lens 1, K2).
 
     The structured arms and the ToD-matched placement (stage 2) read the fitted response. It is
     re-fitted here from stage 1's statistics (:func:`fit_response`), and every stage-2 record, and
@@ -450,11 +460,17 @@ def compose(
     A part is included only if every one of its replicates is recorded; a part partly run is an
     error, a part not run is simply absent — and the composition then reads it as not recorded.
 
+    Every Type-I record must state its arm's registered stream (:data:`TYPE_I_STREAMS`). The
+    verdict echoes that table and the gate audits the echo, so this is the check that makes the echo
+    true of the records composed: the arms of 2026-10-16 drew the streams the adopted design was
+    chosen on, and state none (amendment 2026-10-21).
+
     Raises
     ------
     ValueError
         If a part is recorded incompletely, a record was run under another plan, event calendar
-        or response, or no arm or placement is recorded at all; if stage 2 is recorded without
+        or response, a Type-I record states no stream or another than its arm's registered one, or
+        no arm or placement is recorded at all; if stage 2 is recorded without
         stage 1's response statistics, or ``response`` is not their fit; if a record names no
         commit and none is attested, a part mixes commits, or a real-scan part has no commit named.
     """
@@ -477,6 +493,12 @@ def compose(
     arms = []
     for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS)):
         found = of("type_i", label)
+        for r in found:
+            if r.get("stream") != TYPE_I_STREAMS[label]:
+                raise ValueError(
+                    f"{Task(**r['task']).name} drew stream {r.get('stream')!r}; "
+                    f"the registered stream of {label} is {TYPE_I_STREAMS[label]}"
+                )
         if found:
             arms.append(type_i_arm(label, _contiguous(found, plan.n_type_i, label)))
     knn = []
@@ -513,7 +535,7 @@ def compose(
     for part, given in (("fidelity", fidelity), ("recall", recall), ("diurnality", diurnality)):
         key = "fidelity" if part == "diurnality" else part
         if given is not None and key in scan_commits:
-            part_commits[part] = {"commit": scan_commits[key], "source": "log"}
+            part_commits[part] = {"commit": scan_commits[key], "source": "record"}
     headline = {e.event_id for e in aggregate_event_arms(events).headline}
     return compose_phase4_enrichment_control(
         arms=arms,

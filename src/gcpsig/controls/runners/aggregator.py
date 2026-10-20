@@ -191,6 +191,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     TYPE_I_ARM_SIZE,
     TYPE_I_ARMS,
     TYPE_I_FAMILY_SIZE,
+    TYPE_I_STREAMS,
     binomial_fail_at,
     commit_failures,
     present_parts,
@@ -600,12 +601,15 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # The four rule constants (a) is read by joined it on 2026-10-02 (review, chunk 6, S2): the echo
     # stated them and nothing read them, so a verdict composed under another kNN fail-at, family
     # size or fidelity band kept Outcomes 1, 4, 5 and 13. (a) itself is re-derived from the
-    # recorded counts (:func:`_rederive_phase4_type_i`).
+    # recorded counts (:func:`_rederive_phase4_type_i`). The Type-I streams joined it on
+    # 2026-10-21: the arms of the 2026-10-16 verdict drew the streams the adopted §6.6 design was
+    # chosen on, and a seed audit alone could not tell (``scripts/`` round, lens 1, K1).
     PHASE4_ENRICHMENT_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
         "type_i_family_size": float(TYPE_I_FAMILY_SIZE),
         "type_i_arms": int(TYPE_I_ARMS),
+        "type_i_streams": dict(TYPE_I_STREAMS),
         "knn_crosscheck_fail_at": int(KNN_CROSSCHECK_FAIL_AT),
         "fidelity_band": float(FIDELITY_BAND),
     },

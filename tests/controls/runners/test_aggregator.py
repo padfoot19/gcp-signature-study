@@ -1095,6 +1095,17 @@ def _phase4_enrichment_result(
             # Registered values the gate audits since the fourth entry (Appendix A).
             "type_i_family_size": 0.005,
             "type_i_arms": 8,
+            # The arms' streams, typed from amendment 2026-10-21.
+            "type_i_streams": {
+                "null_substrate": 101,
+                "era_1": 110,
+                "seasonal_december_1": 111,
+                "seasonal_march_1": 112,
+                "newyear_1": 113,
+                "weekly_1": 114,
+                "diurnal_1": 115,
+                "all_1": 116,
+            },
             "knn_crosscheck_fail_at": 22,
             "fidelity_band": 38.94,
             "positive_n_reps": 800,
@@ -2450,6 +2461,41 @@ class TestPhase4ControlRecords:
         assert any(
             PHASE4_ENRICHMENT_CONTROL_ID in f and key in f for f in verdict.config_audit_failures
         )
+
+    @pytest.mark.parametrize(
+        "streams",
+        [
+            None,  # the 2026-10-16 verdict's echo, which states none
+            # The design measurements' streams, on which the adopted §6.6 design was chosen.
+            {
+                "null_substrate": 1,
+                "era_1": 10,
+                "seasonal_december_1": 11,
+                "seasonal_march_1": 12,
+                "newyear_1": 13,
+                "weekly_1": 14,
+                "diurnal_1": 15,
+                "all_1": 16,
+            },
+        ],
+    )
+    def test_a_verdict_whose_arms_drew_the_design_streams_is_refused(
+        self, verdict_dir: Path, config_path: Path, streams: dict[str, int] | None
+    ) -> None:
+        """Oracle: amendment 2026-10-21 (§11): a control that gates a design chosen on its
+        streams draws fresh ones, and the gate reads the streams the verdict echoes."""
+        result = _phase4_enrichment_result()
+        assert self._refused(self._gate(verdict_dir, config_path, result)) == []
+        if streams is None:
+            del result["config_echo"]["type_i_streams"]
+        else:
+            result["config_echo"]["type_i_streams"] = streams
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert any(
+            PHASE4_ENRICHMENT_CONTROL_ID in f and "type_i_streams" in f
+            for f in verdict.config_audit_failures
+        )
+        assert self._refused(verdict)
 
     @pytest.mark.parametrize(("n", "refused"), [(799, True), (800, False), (3, True)])
     def test_b_needs_the_power_curve_floor(
@@ -3930,6 +3976,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "alpha",
         "type_i_family_size",
         "type_i_arms",
+        "type_i_streams",
         "knn_crosscheck_fail_at",
         "fidelity_band",
     },

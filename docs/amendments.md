@@ -8185,7 +8185,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **basis**.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **basis**.
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **basis**.
-- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 control under this entry's test, on the calendar of the second entry: it passes every part, and the weekly arm is uniform above 0.01. Its `newyear_1` and `era_1` arms read the new statistic at score level and on kNN archives, which the 2026-09-23 and 2026-09-25 lines above leave to it; both pass. Added 2026-10-16, when the re-run was composed.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 control under this entry's test, on the calendar of the second entry: it passes every part, and the weekly arm is uniform above 0.01. Its `newyear_1` and `era_1` arms read the new statistic at score level and on kNN archives, which the 2026-09-23 and 2026-09-25 lines above leave to it; both pass. Added 2026-10-16, when the re-run was composed. Its (a-i) and (a-ii) drew the streams the design measurements had read, so amendment 2026-10-21 re-runs them on fresh ones.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07, 2026-10-08 and 2026-10-09.
 
@@ -8227,7 +8227,7 @@ Read with both, the snapshot gives **445** accepted events (**411** in the headl
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unmeasured**. As above, for M2b.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **unmeasured**. As above, for M4.
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The production build's conformance compares two computations on the same calendar, whichever it is.
-- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 re-run read the re-registered calendar (events digest `11fe5e93…`) and kept every kNN archive's field. Added 2026-10-16, when the re-run was composed.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **re-run**. The §6.8.5 re-run read the re-registered calendar (events digest `11fe5e93…`) and kept every kNN archive's field. Added 2026-10-16, when the re-run was composed. Its (a-i) and (a-ii) are re-run on fresh streams under amendment 2026-10-21; the calendar is unchanged.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-10.
 
@@ -8752,3 +8752,56 @@ K2's detection level is the value every reading function already used as its def
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-20.
 
+
+## 2026-10-21 — the §6.8.5 control's Type-I arms draw streams no design measurement read, and §11 says when a measurement may share a control's streams; §6.6's power sentence names its calendar and grid
+
+**Status of analysis at time of amendment:** none on the real archive. Every number below is from synthetic score-level fields.
+- **Found by:** the `scripts/` review round, lens 1 (commitments), findings K1 and K3, 2026-10-20.
+- **Verification:** `scripts/study1_phase4_stream_reuse.py`, recorded in `docs/phase4_diagnostics.md` 2026-10-21.
+- **Decided:** by the owner on 2026-10-21 (K1). K3 corrects a description and decides nothing.
+
+**Sections affected:**
+- `pre_registration.md` §11 (the reproducibility seed gains a rule for the streams under it) and §6.6 (the constant rationale's power sentence).
+- `proposal_v2.tex` is not affected. Its compute paragraph asks for one seed, which stands, and its Phase-4 paragraph gives the power figures without naming the construction they were measured on.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **K1: the gate re-read the design's selection data.**
+   - The §6.6 design measurements drew their null and structured arms through the §6.8.5 control's own stream helper. M2 and M2b (`docs/phase4_diagnostics.md` 2026-10-08, both entries) and M4 (2026-10-09) did so through `scripts/study1_phase4_combined_design.py`; the weekday profiles and their visibility in Q (2026-10-07, second entry) through the two weekday scripts.
+   - So replicate r of each was the field the gate's arm draws as its replicate r. Re-drawn, three replicates each of two arms reproduce the gate's 2026-10-16 records on the re-registered calendar, and M4's on the calendar before the repairs, bit for bit.
+   - Over the eight arms the gate's p-values and M4's for the adopted test correlate at 0.976–0.991. 471 of the gate's 604 rejections at 0.01 are among M4's 558, where independent fields would share about 4.
+   - The design was not chosen on these arms' Type-I alone: every remedy was calibrated on all 17 arms, and the reading rule chose on power and invariance. So the verdict is not shown wrong. But the 2026-10-16 (a) re-reads the selection data; it does not test the adopted design on data it was not chosen on.
+   - §11 named the seed and its audit, not the streams under it, so neither the protocol nor the gate could tell.
+2. **K3: §6.6's power sentence did not name its calendar or grid.** "The production construction" named the holdout and the gaps, which the power harness reproduces. Its events are the 409 headline events of the 2026-09-19 power calendar, on a 5,474-day grid of 782 weeks without padding (`scripts/study1_phase4_combined_power.py`). The registered calendar has 411 on the main set's 5,479 days, padded to 783 weeks. Two diagnostics sentences said the M3 and M4 power runs read M2's calendar.
+
+**Decisions:**
+1. **The rule (§11)** (the owner, 2026-10-21). A design measurement may draw a control's random streams only to reproduce that control's records. A control that gates a design chosen on a measurement draws streams that measurement did not read, fixed in code before any replicate. Its verdict echoes them, and the lock-in gate audits them with the seed.
+2. **The re-run** (the owner, 2026-10-21). (a-i) and the seven (a-ii) arms are re-run for the adopted test on fresh streams: 101 for the null substrate, and 110–116 for the structured models in their registered order. They are fixed in this commit, before any replicate is drawn, and whatever they show is reported.
+   - (a-iii), (a-iv), (b) and (c) drew no stream a design measurement read, so they are composed as recorded.
+   - The fitted response is reused. It is a parameter of the score model that the design measurements also read; neither drew replicates from its archives.
+3. **The 2026-10-16 verdict is recorded as a re-read** in its diagnostics entry, and the gate now refuses it, since its echo states no streams.
+
+**Correction (K3):** §6.6's sentence names its calendar and grid. The figures are not re-measured on the registered calendar.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The streams.** `phase4_enrichment_control.DESIGN_MEASUREMENT_STREAMS` records the streams the design measurements read: 1 for the null substrate, 10–16 for the structured models. The design scripts now draw from it explicitly, so they still reproduce their records. `_STREAMS` gives the arms 101 and 110–116, and `TYPE_I_STREAMS` is the arms' table.
+- **The record and the composition.** Each Type-I task record states its arm's stream. `phase4_control_run.compose` refuses a record that states none, or a stream other than its arm's registered one.
+- **The gate.** The verdict echoes `type_i_streams`, and the lock-in gate's `PREREGISTERED_DEFAULTS` reads it with the seed. A verdict whose arms drew the design streams is refused, as is one that states none, like 2026-10-16's.
+- **Tests.**
+  - The two tables, typed from this entry.
+  - An arm's replicate, drawn by hand from the stream the verdict states.
+  - Compose refusing four records that are off their stream.
+  - The gate refusing the 2026-10-16 echo and the design streams.
+  - Each check's call site was broken in turn, and each break failed its test (five mutants).
+- **Registry.** `s1-control-fresh-streams` is filed, implemented for §6.8.5, and `s1-rng-seed-scope` points to it.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-21 — **basis**: the reuse, measured from the records.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **superseded** for (a-i) and (a-ii), a re-read of the design's selection data that the gate now refuses. Its (a-iii), (a-iv), (b) and (c) stand and are composed with the re-run's arms. The re-run is owed before lock-in.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unaffected**. The weekday profiles' numbers stand. Their scripts now draw the recorded streams explicitly, and reproduce them.
+- `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**. M2's numbers stand. Its calendar sentence is corrected: M3's power runs read the 2026-09-19 power calendar on a 5,474-day grid (K3).
+- `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. M2b's numbers stand, drawn as M2's were.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **unaffected**. M4's numbers stand. Its calendar sentence is corrected the same way for its power cells (K3).
+- `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The build's conformance compares two computations on one draw.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
