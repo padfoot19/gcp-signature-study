@@ -18,10 +18,12 @@ means of the de-seasonalised normal scores,
 
 pooled over the N real-scan replicates by summation, and it passes when the pooled Q sits below the
 99th percentile of the same statistic on the score model. This script measures that percentile on
-the production score path (:func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`), the
-production grid (5,478 days x 288 windows) and the production gap rule (a uniform 10% holdout and
-the last two grid positions absent). It also measures the check's power against a day-level AR(1),
-so the band is known to be able to fail.
+the production score path (:func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`), a
+sizing grid of 5,478 days x 288 windows from 1998-08-04, and the production gap rule (a uniform 10%
+holdout and the last two grid positions absent). It also measures the check's power against a
+day-level AR(1), so the band is known to be able to fail. (This said "the production grid". The
+production grid is the main set, 2000-01-01 for 5,479 days, on which ``docs/phase4_diagnostics.md``
+2026-10-02 (third entry) re-measured the bands: they stand. The ``scripts/`` round, lens 2, C6.)
 
 Design, fixed before any replicate
 ----------------------------------

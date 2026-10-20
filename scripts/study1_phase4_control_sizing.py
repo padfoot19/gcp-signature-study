@@ -19,7 +19,7 @@ It also builds the main-set calendar the control reads, from the registry snapsh
 reject, and those it does, as ``(id, start, end)`` UTC windows.
 
 Nothing here reads real GCP data. The score-level timings run the control's own replicates 0-2,
-which the production run recomputes identically; the kNN archive and the scan use sizing-only seeds,
+which the production run recomputed identically until amendment 2026-10-21 moved (a)'s streams; the kNN archive and the scan use sizing-only seeds,
 and nothing measured here enters the control's verdict.
 
 Usage::

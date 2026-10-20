@@ -58,8 +58,9 @@ def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
 
 
 def _profile(name: str) -> np.ndarray:
-    # The same three profiles as study1_phase4_weekday_profiles.profile, imported by path so the
-    # pinned measurement script stays byte-identical.
+    # The same three profiles as study1_phase4_weekday_profiles.profile, imported by path rather than
+    # copied. (This said the pinned script "stays byte-identical"; amendment 2026-10-21 edited its
+    # stream helper, and its ``profile`` is unchanged: the scripts/ round, lens 2, C7.)
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(

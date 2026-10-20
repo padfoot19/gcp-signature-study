@@ -31,6 +31,14 @@ shape: a paired comparison. The weekly structure is deterministic (the era, seas
 diurnal and burst amplitudes are 0, and nothing is drawn after the structure), so its covariates are
 computed once.
 
+Runs at
+-------
+``fd2f983``, the commit its records name; there it reproduces them exactly. At HEAD it refuses the
+calendar they were read on (``0a387eb8…``; the pin moved to the re-registered calendar with amendment
+2026-10-10, second entry), and its ``_headline_p`` is the adopted §6.6 test, not the whole-day
+``full`` rule it measured, so its built-in weekend control fails against the 2026-10-07 record. Its
+stream helper still draws the recorded fields. The ``scripts/`` round, lens 2, C1.
+
 How it is read (fixed before the run, 2026-10-07)
 -------------------------------------------------
 Each profile runs 9,900 replicates and is read at 0.01 against (a)'s own arm rule: 133 or more

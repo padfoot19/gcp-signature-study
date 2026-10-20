@@ -4374,8 +4374,30 @@ over arms of the two counts' product over 9,900.
 - **What fresh streams show.** That is the re-run amendment 2026-10-21 owes, on streams 101 and
   110–116, fixed before any replicate.
 - **That no other gating control shares streams with the measurements that chose its design.** Only
-  §6.8.5 was read. A search of the scripts for imports of a control runner's private stream or seed
-  helpers found one other, `scripts/study1_protocol_null_rate.py`. It reproduces the §9
-  calibration's replicates (checked equal to `_run_replicate`) to measure a null rate; it chose no
-  design, so the rule does not reach it. A design measurement that re-typed a seed formula rather
-  than importing it would not be found that way.
+  §6.8.5 was read. An AST walk of `scripts/` for underscore-prefixed names imported from
+  `gcpsig.controls` finds 17 imports, four of them by scripts that seed through a control runner:
+  - `scripts/study1_protocol_null_rate.py` reproduces the §9 calibration's replicates (checked
+    equal to `_run_replicate`) to measure a null rate. It chose no design, so the rule does not
+    reach it.
+  - `scripts/study1_xor_edge.py` seeds through `_control_id_int`, salted away from the §6.8.4
+    verdict's seed by `EDGE_SALT`, for exactly this reason (its docstring).
+  - `scripts/study1_subpath_signature_exploration.py` and `scripts/study1_subpath_origin_defect.py`
+    draw `_run_replicate_level` at arm slots 8 and 11, which `event_set_calibration` reserves for
+    scripts.
+  - **Slot 7, and slots 1–6.** The 2026-07-11 per-level follow-up, a design measurement run from
+    outside the repository, drew slot 7 (`docs/phase6_diagnostics.md`, "Per-level power
+    follow-up"). The Outcome-8 verdict control has drawn slot 7 since 2026-07-18. Likewise the
+    2026-07-10 production calibration, which rejected the whole-window construction, drew slots 1–6
+    on the same 11-point grid at c = 1.0 that today's §9 pass 1 reads. A replicate's seed is keyed
+    on (seed, arm, ρ, c, replicate), so the keys coincide. The draws do not: until `2eb5529`
+    (amendment 2026-08-21) each group's windows were seeded per chunk (`seed_seq.spawn(n_chunks)`),
+    and since then per window, which gives entirely different numbers at the same key (the
+    simulator's docstring). Both July measurements ran under the per-chunk scheme, so no verdict
+    computed at today's code shares their draws. The provisional Outcome-8 verdict of 2026-07-18
+    ran under the same per-chunk scheme at slot 7 and may share the follow-up's null baseline
+    draws, if the follow-up ran at c = 1.0, which its record does not state.
+  - A design measurement that re-typed a seed formula rather than importing it would not be found
+    this way.
+
+  *(Corrected the same day, the `scripts/` round's lens 2, C2: this said the search found one
+  script.)*

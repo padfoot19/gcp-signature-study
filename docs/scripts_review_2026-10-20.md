@@ -23,18 +23,26 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 1 commitments | `14e3bac` | 5 (K1–K5) | 1 | 5 | 0 |
+| 2 claims | this commit | 7 (C1–C7) | 0 | 7 | 0 |
 
 ## 2. Findings
 
-The Class column carries both axes (`docs/review_process.md` §5a). K is commitments.
+The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
 | K1 | The §6.8.5 control's (a-i) and (a-ii) arms drew the streams the §6.6 design measurements had drawn, through the control's own `_rng`, so the 2026-10-16 (a) re-read the adopted test's selection data: p-value correlations 0.976–0.991 per arm, 471 of the gate's 604 rejections among M4's 558. §11 named the seed, not the streams under it | §11; §6.8 item 5 | E1 · record · actual |
 | K2 | The scan parts' commits were typed on the command line and recorded as read from a log; a typed `deadbeef` composed | amendment 2026-10-02, fourth entry | E2 · record · actual |
 | K3 | §6.6's power sentence read "on the production construction" without naming its calendar and grid: 409 headline events of the 2026-09-19 calendar on 5,474 days, not the registered 411 on 5,479. Two diagnostics sentences said M3 and M4 read M2's calendar | §6.6 | E5 · record · actual |
-| K4 | Six design scripts no longer run at HEAD against the code they measured, and a registry note cited a superseded figure as current | registry `s1-phase4-aggregate-enrichment` | E5 · record · latent |
+| K4 | Seven design scripts no longer run at HEAD (six named by lens 1; `weekday_profiles` added by lens 2's C1) against the code they measured, and a registry note cited a superseded figure as current | registry `s1-phase4-aggregate-enrichment` | E5 · record · latent |
 | K5 | This round's own OPEN block: precondition 1 counted raw mentions as registry entries, and `control_sizing`'s row credited it with the kNN band | `docs/review_process.md` | E5 · record · actual |
+| C1 | Lens 1's own sentence "the design scripts still reproduce their records" was false for two of three: `weekday_profiles` at HEAD refuses its records' calendar and fails its own weekend control (exit 4); only the drawn fields reproduce | amendment 2026-10-21; registry `s1-control-fresh-streams` | E5 · record · actual |
+| C2 | Lens 1's search "found one other" script importing a control's private seed helpers; an AST walk finds four that seed | `phase4_diagnostics` 2026-10-21 | E5 · record · actual |
+| C3 | `compose` labelled any caller-supplied scan commit `"source": "record"`, so K2's typed `deadbeef` still composed through `compose` itself | amendment 2026-10-02, fourth entry | E4 · record · latent |
+| C4 | `combined_design` called its replicate §6.8.5 (a)'s, "on their own streams"; since `14e3bac` it is not | its docstring | E5 · record · latent |
+| C5 | `combined_design`'s "Runs at" named M2's commit only; M2b's three arms ran at `91d953f` (script as at `501552a`) | its docstring | E5 · record · actual |
+| C6 | `fidelity_sizing`, which set the registered bands, called its 1998-08-04, 5,478-day grid "the production grid" | its docstring | E5 · record · actual |
+| C7 | `weekday_visibility` said the pinned script it imports "stays byte-identical"; lens 1 edited it | its comment | E5 · record · actual |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -42,7 +50,8 @@ The Class column carries both axes (`docs/review_process.md` §5a). K is commitm
   records on the re-registered calendar, and M4's on the calendar before the repairs, bit for bit.
 - **Built:**
   - `DESIGN_MEASUREMENT_STREAMS` records the streams the design read (1, 10–16), and the design
-    scripts draw from it explicitly, so they still reproduce their records.
+    scripts draw from it explicitly, so the fields they draw are the recorded ones; each script
+    reproduces its records at the commit its "Runs at" names (corrected by lens 2, C1).
   - The arms draw 101 and 110–116 (`TYPE_I_STREAMS`), fixed before any replicate.
   - Each Type-I record states its stream, and `compose` refuses another.
   - The verdict echoes `type_i_streams`, and the lock-in gate audits it with the seed. The
@@ -63,7 +72,7 @@ records, which all carry `provenance.git_head`. A typed commit is a cross-check 
 sentences are corrected. The figures are not re-measured on the registered calendar. Lens 1's
 prediction that a re-measurement would move each cell by less than 0.03 is unmeasured.
 
-**K4.** Each of the six scripts states the commit it runs at in a "Runs at" section, and what fails
+**K4.** Each of the seven scripts states the commit it runs at in a "Runs at" section, and what fails
 at HEAD:
 
 | script | runs at |
@@ -74,11 +83,40 @@ at HEAD:
 | `gapped_grid` | `a22c843` |
 | `aggregate_conformance` | `a22c843` |
 | `build_conformance` | `9efc527` |
+| `weekday_profiles` | `fd2f983` (lens 2, C1) |
 
 `s1-phase4-aggregate-enrichment`'s note marks the gapped-grid and conformance figures superseded.
 The scripts gate's mypy baseline already counts the removed fields these scripts read.
 
 **K5.** Corrected in `00d6b6e`.
+
+**C1–C7 (lens 2, claims).** Each was re-verified before fixing. No false claim found would change a
+reported number or verdict; every count, correlation and band the lens re-derived reproduced.
+- **C1.** The sentences now say the design scripts draw the recorded *fields*, and that each script
+  reproduces its records at the commit its "Runs at" names. `weekday_profiles` gained one
+  (`fd2f983`), so K4 covers seven scripts. Lens 1's edit to it stands: without it, re-running the
+  script at HEAD would draw the gate's fresh streams, which §11 now forbids.
+- **C2.** The full enumeration is in `phase4_diagnostics` 2026-10-21. The lens's open case, slot 7,
+  was settled by the orchestrator. The 2026-07-11 per-level follow-up drew slot 7, and the
+  Outcome-8 verdict control draws it too; the 2026-07-10 calibration drew slots 1–6 on today's
+  pass-1 grid. The seed keys coincide, but both July runs seeded per chunk, a scheme `2eb5529`
+  retired on 2026-08-21, so no verdict computed at today's code shares their draws.
+- **C3.** `compose` now reads the scan commits itself from `scan_dir`; typed commits are a
+  cross-check. Tested through `compose` with K2's `deadbeef`. Reverting `compose` to trust its
+  caller fails 2 tests.
+- **C4–C7.** Docstrings and comments corrected, each with a note.
+- **From the cut list:** `control_run`'s "every subcommand reads the calendar" (`plan` does not);
+  `control_sizing`'s "the production run recomputes identically", true until the streams moved;
+  `s1-phase4-aggregate-enrichment`'s "M2's and M4's arms", now "M4's reading of M2's fields".
+- **Disclosure (§11).** To check C4 the lens drew replicate 0 of stream 101 locally, after the
+  Atlas re-run had drawn all 9,900: p = 0.020434227330779056, the Atlas record's own replicate 0
+  bit for bit. It chose nothing.
+- **Handed on:**
+  - **Seams/invariants:** `scan_part_commit` raises `AttributeError`, not `ValueError`, on a record
+    whose JSON is not an object. A block resubmitted at another commit adds a second record, and
+    the part is then refused as mixing commits. The emit record's commit is never read.
+  - **Lock-in:** the provisional 2026-07-18 Outcome-8 verdict ran under the retired per-chunk
+    seeding at slot 7, as the follow-up did.
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

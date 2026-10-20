@@ -51,6 +51,7 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
+from gcpsig.controls.phase4_scan_run import scan_commits
 from gcpsig.controls.runners._verdict import (
     _CODE_ROOT,
     GIT_COMMIT_UNAVAILABLE,
@@ -438,17 +439,20 @@ def compose(
     recall: ScanRecall | None = None,
     diurnality: DiurnalityResult | None = None,
     attested: Mapping[str, str] | None = None,
-    scan_commits: Mapping[str, str] | None = None,
+    scan_dir: Path | None = None,
+    typed_scan_commits: Mapping[str, str | None] | None = None,
 ) -> Phase4EnrichmentControlResult:
     """Assemble the verdict from the task records in ``out_dir`` and any real-scan parts.
 
     Each part names its computing commit (amendment 2026-10-02, fourth entry): a record's own
     ``git_head``, or failing that the commit ``attested`` for it from its job's log
-    (:func:`attest_commits_from_logs`). The real-scan parts' commits, ``scan_commits``, are read
-    from their own fit and scan-block records by
-    :func:`~gcpsig.controls.phase4_scan_run.scan_commits`: ``"fidelity"``, which (c)'s diurnality
-    shares, and ``"recall"``. They were typed on the command line until 2026-10-21 and recorded as
-    read from a log (the ``scripts/`` round, lens 1, K2).
+    (:func:`attest_commits_from_logs`). The real-scan parts' commits are read here from their own
+    fit and scan-block records in ``scan_dir``
+    (:func:`~gcpsig.controls.phase4_scan_run.scan_commits`): ``"fidelity"``, which (c)'s
+    diurnality shares, and ``"recall"``. A commit in ``typed_scan_commits`` is a cross-check and
+    must agree with them. Until 2026-10-21 the commits were typed on the command line and recorded
+    as read from a log (the ``scripts/`` round, lens 1, K2); until the same day's lens 2 (C3),
+    ``compose`` took them from its caller and recorded any it was given as read from a record.
 
     The structured arms and the ToD-matched placement (stage 2) read the fitted response. It is
     re-fitted here from stage 1's statistics (:func:`fit_response`), and every stage-2 record, and
@@ -472,7 +476,9 @@ def compose(
         or response, a Type-I record states no stream or another than its arm's registered one, or
         no arm or placement is recorded at all; if stage 2 is recorded without
         stage 1's response statistics, or ``response`` is not their fit; if a record names no
-        commit and none is attested, a part mixes commits, or a real-scan part has no commit named.
+        commit and none is attested, or a part mixes commits; if a real-scan part is composed
+        without ``scan_dir``, its records name no single commit, or a typed commit disagrees with
+        them or is given without ``scan_dir``.
     """
     records = _records(out_dir, plan, events)
     stage_2 = [r for r in records if r["task"]["stage"] == 2]
@@ -520,7 +526,20 @@ def compose(
     if not arms or not curves:
         raise ValueError("no type-I arm or no positive placement is recorded")
     attested = attested or {}
-    scan_commits = scan_commits or {}
+    scan_parts = [
+        part
+        for part, given in (
+            ("fidelity", fidelity if fidelity is not None else diurnality),
+            ("recall", recall),
+        )
+        if given is not None
+    ]
+    if scan_dir is None:
+        if any((typed_scan_commits or {}).values()):
+            raise ValueError("a scan commit was typed without the scan directory")
+        commits: dict[str, str] = {}
+    else:
+        commits = scan_commits(scan_dir, scan_parts, typed_scan_commits)
     part_commits = {
         "type_i": _part_commit(of_kind("type_i"), "the type-I arms", attested),
         "positive": _part_commit(of_kind("positive"), "the positive placements", attested),
@@ -534,8 +553,8 @@ def compose(
     # A composed scan part with no commit named is refused by the composer (``commit_failures``).
     for part, given in (("fidelity", fidelity), ("recall", recall), ("diurnality", diurnality)):
         key = "fidelity" if part == "diurnality" else part
-        if given is not None and key in scan_commits:
-            part_commits[part] = {"commit": scan_commits[key], "source": "record"}
+        if given is not None and key in commits:
+            part_commits[part] = {"commit": commits[key], "source": "record"}
     headline = {e.event_id for e in aggregate_event_arms(events).headline}
     return compose_phase4_enrichment_control(
         arms=arms,

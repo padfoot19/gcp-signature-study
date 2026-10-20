@@ -258,9 +258,11 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
     Atlas is owed.
   - **K2:** the scan parts' commits are now read from the scan's records.
   - **K3:** §6.6's power sentence now names its calendar and grid.
-  - **K4:** each of six design scripts now names the commit it runs at.
+  - **K4:** each of seven design scripts now names the commit it runs at (the seventh from lens 2).
   - **K5:** this block's own errors.
-- **Lens 2 (claims) next.**
+- **Lens 2 (claims) COMMITTED 2026-10-21:** 7 findings, no E1, all fixed. Most were in lens 1's own
+  new text (C1, C2). C3 closed the rest of K2: `compose` now reads the scan commits itself.
+- **Lens 3 (invariants) next.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

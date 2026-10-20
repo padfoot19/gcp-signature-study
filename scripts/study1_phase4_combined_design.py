@@ -12,7 +12,9 @@ imports this file's engine.
 
 What it runs
 ------------
-Each replicate is §6.8.5 (a)'s score-level replicate (``phase4_type_i_block``): the null substrate field,
+Each replicate is §6.8.5 (a)'s score-level replicate as ``phase4_type_i_block`` drew it until 2026-10-21,
+on the streams now recorded as ``DESIGN_MEASUREMENT_STREAMS`` (the control's arms draw fresh ones since
+amendment 2026-10-21): the null substrate field,
 the production gaps and, for a structured arm, the fitted structure response. It is read under
 **12 configurations**, rule × de-seasonalisation × null:
 
@@ -32,7 +34,7 @@ the production gaps and, for a structured arm, the fitted structure response. It
 dropped there, for both rules (decision D2'). Outcome 5's Q (``cross_day_structure`` on the H field) is
 recorded on every replicate.
 
-The 20 arms: the eight registered (a) arms on their own streams, and nine weekday arms on
+The 20 arms: the eight registered (a) arms on the streams those arms drew until 2026-10-21, and nine weekday arms on
 ``weekly_1``'s streams at the weekend shape's size (zero mean, SD √0.4 in A_W units): Tuesday low,
 Friday high and Friday + Saturday high at 1×, and Tuesday low and Friday + Saturday high at 0.1×,
 0.2× and 0.3×. Three more, from the plan of 2026-10-08, carry weekday-locked structure that is not a
@@ -53,7 +55,10 @@ Usage::
 
 Runs at
 -------
-``0bcd8a7``, the clone M2 ran from; its ``src/`` and this script are as at ``6f1a0da``. From
+``0bcd8a7``, the clone M2 ran its 17 arms from; its ``src/`` and this script are as at ``6f1a0da``.
+M2b's three weekday-locked arms (``fri_sat_bursts_1``, ``fri_sat_diurnal_1``, ``sun_thu_diurnal_1``;
+2026-10-08, second entry) ran at ``91d953f``, with this script as at ``501552a``, the version M4 and
+the build's conformance import. From
 ``9efc527`` on, ``aggregate_enrichment`` returns the adopted test's result, which has no
 ``statistic``, ``null_statistics`` or ``n_shifts_without_events``. So ``read_field`` (every
 replicate of ``run``) and ``check`` raise at HEAD. ``_scores`` still runs: M4 and the build's
@@ -414,8 +419,9 @@ def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
     """M2's and M4's draws: the streams the control's (a-i)/(a-ii) arms used until 2026-10-21.
 
     They were the control's own ``_rng``, so the gate re-read the replicates this design was
-    chosen on; the control's arms now draw fresh streams, and these stay as recorded so a re-run
-    reproduces the records (amendment 2026-10-21; the ``scripts/`` round, lens 1, K1).
+    chosen on; the control's arms now draw fresh streams, and these stay as recorded, so the fields
+    drawn are the recorded ones. The script as a whole reproduces its records only at the commits
+    its "Runs at" names (amendment 2026-10-21; the ``scripts/`` round, lens 1, K1, and lens 2, C1).
     """
     return np.random.default_rng([seed, DESIGN_MEASUREMENT_STREAMS[stream], replicate])
 

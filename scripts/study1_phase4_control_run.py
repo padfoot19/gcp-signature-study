@@ -4,7 +4,7 @@ The orchestration — the task table, one task, the response fit, the compositio
 ``gcpsig.controls.phase4_control_run`` and is tested there; this is its command line, plus the
 provenance a cluster record needs (commit, host, wall time, peak memory).
 
-Every subcommand reads the main-set calendar the sizing job built (``docs/phase4_diagnostics.md``
+Every subcommand but ``plan`` reads the main-set calendar the sizing job built (``docs/phase4_diagnostics.md``
 2026-09-26, second and third entries) and refuses any other: ``MAIN_SET_CALENDAR_SHA256`` pins
 the file's bytes, which carry the registry snapshot's sha256.
 
@@ -26,9 +26,8 @@ archive (amendment 2026-10-10, second entry).
 re-fits it from stage 1's statistics and refuses a file that differs (amendment 2026-10-02, sixth
 entry). Each composed part names its computing commit (fourth entry): ``--record-logs`` is the
 task jobs' PBS log directory, required while any record's ``git_head`` is null, as all of stage 1's
-are. The scan parts' commits are read from their fit and scan-block records
-(``phase4_scan_run.scan_commits``); ``--fidelity-commit`` and ``--recall-commit``, if given, must
-agree with them (the ``scripts/`` round, lens 1, K2: a typed commit had been recorded as read from
+are. ``compose`` reads the scan parts' commits from their fit and scan-block records in
+``--scan-dir``; ``--fidelity-commit`` and ``--recall-commit``, if given, must agree with them (the ``scripts/`` round, lens 1, K2: a typed commit had been recorded as read from
 a log).
 ``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks, and
 scan recall once the recall replicate has any chunk (it refuses a partial one).
@@ -64,7 +63,6 @@ from gcpsig.controls.phase4_scan_run import (
     load_replicate_field,
     recall_from_field,
     replicate_dir,
-    scan_commits,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     write_phase4_enrichment_control_verdict,
@@ -163,11 +161,6 @@ def cmd_compose(args: argparse.Namespace) -> int:
     # Each part names the commit that computed it (amendment 2026-10-02, fourth entry). Records
     # whose git_head is null take it from their job's log; the scan parts from their own records.
     attested = attest_commits_from_logs(Path(args.record_logs)) if args.record_logs else {}
-    parts = [p for p, given in (("fidelity", fidelity), ("recall", recall)) if given is not None]
-    typed = {"fidelity": args.fidelity_commit, "recall": args.recall_commit}
-    commits = scan_commits(Path(args.scan_dir), parts, typed) if args.scan_dir else {}
-    if not args.scan_dir and any(typed.values()):
-        raise SystemExit("FATAL: a scan commit was typed without --scan-dir")
     result = compose(
         out,
         plan,
@@ -177,7 +170,8 @@ def cmd_compose(args: argparse.Namespace) -> int:
         recall=recall,
         diurnality=diurnality,
         attested=attested,
-        scan_commits=commits,
+        scan_dir=Path(args.scan_dir) if args.scan_dir else None,
+        typed_scan_commits={"fidelity": args.fidelity_commit, "recall": args.recall_commit},
     )
     write_phase4_enrichment_control_verdict(result, args.verdict, notes=args.notes)
     print(f"passed={result.passed} stand_in={result.synthetic_stand_in} -> {args.verdict}")

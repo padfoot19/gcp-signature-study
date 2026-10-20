@@ -42,6 +42,12 @@ from gcpsig.controls.phase4_knn_archives import (
     fit_structure_response,
     knn_archive_p,
 )
+from gcpsig.controls.phase4_scan_run import (
+    FIT_RECORD,
+    RECALL_REPLICATE,
+    block_record_name,
+    replicate_dir,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
     TYPE_I_STREAMS,
@@ -241,6 +247,15 @@ def _record(
     return record
 
 
+def _scan_record(scan_dir: Path, replicate: int, head: str) -> None:
+    """Write one scan replicate's fit and block records, each naming ``head``, as the driver does."""
+    rep = replicate_dir(scan_dir, replicate)
+    rep.mkdir(parents=True)
+    (rep / FIT_RECORD).write_text(json.dumps({"provenance": {"git_head": head}}))
+    name = block_record_name(15, "20261015T134758")
+    (rep / name).write_text(json.dumps({"provenance": {"git_head": head}}))
+
+
 def _write(out: Path, record: dict[str, Any]) -> None:
     task = Task(**record["task"])
     (out / f"{task.name}.json").write_text(json.dumps(record))
@@ -320,9 +335,34 @@ class TestComputingCommits:
         recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS, recall=recall)
-        result = compose(tmp_path, SMALL, EVENTS, recall=recall, scan_commits={"recall": "dc5278c"})
-        # Read from the scan's own records (``phase4_scan_run.scan_commits``; lens 1, K2).
+        scan = tmp_path / "scan"
+        _scan_record(scan, RECALL_REPLICATE, "dc5278c")
+        result = compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
+        # Read from the scan's own records (lens 1, K2; read by compose itself since lens 2, C3).
         assert result.part_commits["recall"] == {"commit": "dc5278c", "source": "record"}
+
+    def test_a_scan_commit_is_read_from_the_records_not_the_caller(self, tmp_path: Path) -> None:
+        """K2's case, a typed ``deadbeef``, through ``compose``: refused, never recorded."""
+        _minimal(tmp_path)
+        recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+        scan = tmp_path / "scan"
+        _scan_record(scan, RECALL_REPLICATE, "dc5278c")
+        typed = {"recall": "dc5278c"}
+        result = compose(
+            tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan, typed_scan_commits=typed
+        )
+        assert result.part_commits["recall"]["commit"] == "dc5278c"
+        with pytest.raises(ValueError):
+            compose(
+                tmp_path,
+                SMALL,
+                EVENTS,
+                recall=recall,
+                scan_dir=scan,
+                typed_scan_commits={"recall": "deadbeef"},
+            )
+        with pytest.raises(ValueError):  # typed with no records to check it against
+            compose(tmp_path, SMALL, EVENTS, recall=recall, typed_scan_commits=typed)
 
     def test_logs_attest_the_records_they_wrote(self, tmp_path: Path) -> None:
         """The task log's format: a ``HEAD    :`` line and a ``wrote <path>`` line per record."""

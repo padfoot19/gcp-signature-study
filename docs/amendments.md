@@ -8784,7 +8784,7 @@ K2's detection level is the value every reading function already used as its def
 **Correction (K3):** §6.6's sentence names its calendar and grid. The figures are not re-measured on the registered calendar.
 
 **In the same commit, adding nothing further to the protocol:**
-- **The streams.** `phase4_enrichment_control.DESIGN_MEASUREMENT_STREAMS` records the streams the design measurements read: 1 for the null substrate, 10–16 for the structured models. The design scripts now draw from it explicitly, so they still reproduce their records. `_STREAMS` gives the arms 101 and 110–116, and `TYPE_I_STREAMS` is the arms' table.
+- **The streams.** `phase4_enrichment_control.DESIGN_MEASUREMENT_STREAMS` records the streams the design measurements read: 1 for the null substrate, 10–16 for the structured models. The design scripts now draw from it explicitly, so the fields they draw are the recorded ones. Each script reproduces its records at the commit its "Runs at" names. *(Corrected the same day, the `scripts/` round's lens 2, C1: this said the scripts "still reproduce their records". At HEAD only the weekday-visibility script does.)* `_STREAMS` gives the arms 101 and 110–116, and `TYPE_I_STREAMS` is the arms' table.
 - **The record and the composition.** Each Type-I task record states its arm's stream. `phase4_control_run.compose` refuses a record that states none, or a stream other than its arm's registered one.
 - **The gate.** The verdict echoes `type_i_streams`, and the lock-in gate's `PREREGISTERED_DEFAULTS` reads it with the seed. A verdict whose arms drew the design streams is refused, as is one that states none, like 2026-10-16's.
 - **Tests.**
@@ -8798,7 +8798,7 @@ K2's detection level is the value every reading function already used as its def
 **Measurements affected:**
 - `docs/phase4_diagnostics.md` 2026-10-21 — **basis**: the reuse, measured from the records.
 - `docs/phase4_diagnostics.md` 2026-10-16 — **superseded** for (a-i) and (a-ii), a re-read of the design's selection data that the gate now refuses. Its (a-iii), (a-iv), (b) and (c) stand and are composed with the re-run's arms. The re-run is owed before lock-in.
-- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unaffected**. The weekday profiles' numbers stand. Their scripts now draw the recorded streams explicitly, and reproduce them.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unaffected**. The weekday profiles' numbers stand. Their scripts now draw the recorded streams explicitly. `scripts/study1_phase4_weekday_profiles.py` reproduces its records at `fd2f983`, the commit they name, and `scripts/study1_phase4_weekday_visibility.py` reproduces its table at HEAD. *(Corrected the same day, lens 2, C1: this said both reproduce theirs.)*
 - `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**. M2's numbers stand. Its calendar sentence is corrected: M3's power runs read the 2026-09-19 power calendar on a 5,474-day grid (K3).
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. M2b's numbers stand, drawn as M2's were.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **unaffected**. M4's numbers stand. Its calendar sentence is corrected the same way for its power cells (K3).

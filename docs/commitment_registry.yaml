@@ -5057,13 +5057,22 @@ commitments:
       weekday profiles) had drawn through the control's own _rng, so the 2026-10-16 verdict's (a)
       re-read the adopted test's selection data (docs/phase4_diagnostics.md 2026-10-21: p-value
       correlations 0.976-0.991 per arm, 471 of 604 rejections shared). The arms now draw 101 and
-      110-116 (TYPE_I_STREAMS); DESIGN_MEASUREMENT_STREAMS keeps the old ids for the design scripts,
-      which still reproduce their records. Each Type-I record states its stream and
-      phase4_control_run.compose refuses another; the verdict echoes type_i_streams, which
-      PREREGISTERED_DEFAULTS audits. Not audited elsewhere: no other gating control's streams have
-      been compared with the measurements that chose its design. A search for scripts importing a
-      control runner's private stream or seed helpers found only study1_protocol_null_rate.py, which
-      reproduces the §9 calibration's replicates to measure a rate and chooses no design.
+      110-116 (TYPE_I_STREAMS); DESIGN_MEASUREMENT_STREAMS keeps the old ids, so the design scripts
+      draw the recorded fields, and each reproduces its records at the commit its "Runs at" names
+      (corrected 2026-10-21, lens 2, C1: this said they "still reproduce their records"). Each
+      Type-I record states its stream and phase4_control_run.compose refuses another; the verdict
+      echoes type_i_streams, which PREREGISTERED_DEFAULTS audits. Not audited elsewhere: no other
+      gating control's streams have been compared with the measurements that chose its design. An
+      AST walk of scripts/ for underscore-prefixed imports from gcpsig.controls finds four that
+      seed: study1_protocol_null_rate.py (reproduces the §9 calibration's replicates to measure a
+      rate; chooses no design), study1_xor_edge.py (_control_id_int, its seed salted away from the
+      verdict's by EDGE_SALT), and the two sub-path scripts (_run_replicate_level at arm slots 8 and
+      11, which event_set_calibration reserves for scripts). Slot 7 (the 2026-07-11 per-level
+      follow-up, and the Outcome-8 verdict control since 2026-07-18) and slots 1-6 (the 2026-07-10
+      production calibration, on today's pass-1 grid) share seed keys with today's controls but not
+      draws: both July measurements seeded per chunk, retired by 2eb5529 (2026-08-21) for per-window
+      seeding (docs/phase4_diagnostics.md 2026-10-21). (Corrected the same day, lens 2, C2: this
+      said the search found only study1_protocol_null_rate.py.)
 
   - id: s1-reproduction-release
     study: 1
@@ -8171,8 +8180,8 @@ commitments:
       docs/phase4_diagnostics.md 2026-09-25 (second entry). SUPERSEDED by amendment 2026-10-10:
       those three figures are the replaced full-rule, whole-day test's, and both scripts raise from
       9efc527 on (each one's "Runs at" names a22c843; the scripts/ round, lens 1, K4). The adopted test's conformance is
-      2026-10-09 (second entry), and its calibration on production's gaps is M2's and M4's arms,
-      which draw production_keep_mask. WIRED 2026-09-25: the Phase-4 run
+      2026-10-09 (second entry), and its calibration on production's gaps is M4's reading of M2's
+      fields, which draw production_keep_mask. WIRED 2026-09-25: the Phase-4 run
       (run_phase4_anomaly_scan) scans, then runs the headline and the three sensitivity arms and writes
       their verdict; the headline alone sets the zone, which tests planting an effect in the
       New-Year and Peace-Day events pin, and the aggregate is shown to score exactly the windows the
@@ -8344,15 +8353,18 @@ commitments:
       - tests/controls/test_phase4_scan_run.py
       - tests/controls/test_phase4_control_run.py
     wired_into:
-      - scripts/study1_phase4_control_run.py
+      - src/gcpsig/controls/phase4_control_run.py
     note: >
       FILED 2026-10-21 by the scripts/ round's lens 1 (finding K2). Until then the driver passed
       --fidelity-commit and --recall-commit straight to compose, which recorded each as read from a
       log, though nothing read a log or a scan record: a typed "deadbeef" composed. The 2026-10-16
       verdict's typed commits (6744972 for fidelity and diurnality, 95acd4d for recall) agree with
       every fit and block record on Atlas (read 2026-10-21), so its record was right by care, not by
-      check. The driver's call site is not under test (its calendar pin refuses a fixture); the
-      re-run's composition exercises it on the real records.
+      check. Lens 2 (C3) found compose still took the commits from its caller and labelled any it
+      was given "record", so a typed deadbeef composed through compose itself; compose now reads
+      them from the scan directory (scan_dir), and the typed commits are a cross-check, refused when
+      they disagree or come without the directory (tests/controls/test_phase4_control_run.py). The
+      re-run's composition exercises the driver's call site on the real records.
 
   - id: s1-phase4-run-driver
     study: 1
