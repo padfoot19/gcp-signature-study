@@ -9,6 +9,10 @@
   diagnostics results it disturbs, and give each one a verdict?
 - :mod:`.byte_identity` — pin a computed structure before a performance rework and verify
   it after, by per-field digest rather than by storing an artifact.
+- :mod:`.cited_figures` — does a tally quoted beside a dated diagnostics entry match the
+  entry (the ``study2/gdelt/anomaly/`` round's gate, 2026-10-15)?
+- :mod:`.binding_quotes` — is every quotation of ``proposal_study2.tex``, in the registry and in
+  the docstrings, still in it (the ``study2/gdelt/clustering/`` round's gate, 2026-10-20)?
 
 *This list named only two of the four submodules until 2026-09-08, and the two it omitted are
 the CI gates — so a docstring that reads as a contents page for the package left out its main

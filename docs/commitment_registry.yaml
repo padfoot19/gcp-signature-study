@@ -1070,7 +1070,7 @@ commitments:
     source: >
       proposal_study2.tex sec:boundary-commit item 3; App B sig-construction ("the
       construction, signature object and kernel alike, is the one used by the retrospective
-      study (its proposal S3, as amended 2026-07-11)"); sec:pipeline-structure ("the three
+      study (its proposal, §3, as amended 2026-07-11)"); sec:pipeline-structure ("the three
       summary statistics inherited from the retrospective study's network battery (the same
       routines)")
     statement: >
@@ -1373,7 +1373,7 @@ commitments:
 
   - id: s2-r9d-complement-dcor-sibling
     study: 2
-    source: "proposal_study2.tex sec:pipeline-unsupervised (\"a distance-correlation sibling reported\")"
+    source: "proposal_study2.tex sec:pipeline-unsupervised (\"A distance-correlation sibling on the same residuals is reported beside it\")"
     statement: >
       A distance-correlation sibling on the same event-scale residuals is reported beside the
       primary to catch nonlinear dependence, computed exactly (the V-statistic of Szekely et al.
@@ -6440,9 +6440,10 @@ commitments:
   - id: s2-01c-impact-p95-arm
     study: 2
     source: >
-      proposal_study2.tex app:fam-impact ("The arm of the sweep adds the 95th percentile (robust
-      to a hyperbolic or mistyped top toll)"; "The two arms are one statistic at q=100 and q=95
-      over a bin's distinct KILL tolls"); docs/amendments.md 2026-08-22, 2026-10-18 (second
+      proposal_study2.tex app:fam-impact ("The arm of the sweep adds the 95th percentile of the
+      bin's distinct KILL numbers, Hyndman and Fan's type 7 ... (robust to a hyperbolic or
+      mistyped top toll once a bin carries more than twenty distinct numbers"; "The two arms are
+      one statistic at q=100 and q=95 over a bin's distinct KILL tolls"); docs/amendments.md 2026-08-22, 2026-10-18 (second
       entry) and 2026-10-20
     statement: >
       the human-impact family's 95th-percentile arm: the same statistic as the max primary at
