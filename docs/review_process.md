@@ -194,23 +194,28 @@ then existed. Since then 68 more have been added (19,216 lines). With the rest o
 `diagnostics/` and `prepare_review_branch.py`, about 23,500 lines of `scripts/` have never had a
 round. None of the 68 has a test, and none is in CI's `mypy src tests`.
 
-**The plan, ordered by leverage, revisable as each chunk closes:**
+**The plan, revised 2026-10-21 by tier.** Every file was sorted by what would be wrong today if
+it were wrong (`docs/scripts_triage_2026-10-21.md`, the owner's step 1 of 2026-10-20). 10,939 of
+27,628 lines leave lens review: thin runners whose logic is in `src/`, and historical, dormant or
+record files. The scripts gate (`tests/audit/test_scripts_gate.py`, step 2) covers every script:
+it imports, it guards its work under `__main__`, and its mypy count may only fall.
 1. **Study 1's §6.8.5 control and the adopted §6.6 design**, 11 files, 3,446 lines: this chunk.
-2. The rest of Phase 4's measurements: `targeted_power`, `power_gcp_scale`, `knn_aggregate`,
-   `lowlevel_knn` and `seasonal_fixes` (3,077 lines).
-3. Phase 4's repairs and weekday work, and Study 1's §7.6 / §7.8 / §6.8.4 verifications and its
-   null-rate harness (about 4,600 lines, to be split).
-4. Study 2's location calibration (11 files, about 3,000 lines).
-5. Study 2's Translation A and sweep measurements (about 2,800 lines).
-6. Study 2's clustering-round measurements of 2026-10-18 to 2026-10-20 (10 files, about 2,000).
-7. `hpc/calibration/` (45 files, 4,711 lines), then the rest of `hpc/`, `diagnostics/` and
-   `prepare_review_branch.py`.
+   Its later lenses also read what it imports from the Phase-4 library (item 2).
+2. **The Phase-4 library**, read in full: `targeted_power`, `seasonal_fixes`, `knn_aggregate` and
+   `fullrule_rescue`, with `aggregate_conformance` (2,970 lines). The adopted design's measurements
+   import them, so they are live through chunk 1. Full roster.
+3. **The rest of tier A, and the drivers of production, lock-in and pending runs**:
+   - the scripts: `xor_edge`, `xor_verdict`, `generator_battery`, the three §7.6 / §7.8
+     verifications, and the L1 census (1,046 lines), with the full roster;
+   - the 14 drivers (1,810 lines), with seams, invariants and linear.
+4. **Tier B**, the evidence behind decisions in force (28 files, 7,417 lines, in two chunks):
+   claims, invariants and linear.
 
 **Chunk 1 surface: 3,446 lines.** All in `scripts/`, each `study1_phase4_*.py`:
 
 | file | lines | what it produced |
 |---|---|---|
-| `control_sizing` | 261 | the §6.8.5 control's production layout and its kNN bands (amendments 2026-09-26) |
+| `control_sizing` | 261 | the §6.8.5 control's production layout and the registered calendar (the kNN band of 22 is the runner's `binomial_fail_at`, not this script's; lens 1, K5) |
 | `fidelity_sizing` | 220 | §6.8.5(a)'s scan-fidelity bands, 18.42 and 38.94 (amendments 2026-09-26) |
 | `control_run` | 224 | the §6.8.5 control's production arrays |
 | `scan_run` | 270 | §6.8.5's real-scan replicates |
@@ -232,7 +237,7 @@ round. None of the 68 has a test, and none is in CI's `mypy src tests`.
 
 | # | lens | precondition | result |
 |---|---|---|---|
-| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry names `control_run` (3 entries), `scan_run` (1) and `gapped_grid` (1); the bands the two sizing scripts produced are registered in `pre_registration.md` §6.8.5, by amendments of 2026-09-26 that cite the scripts |
+| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry's `s1-phase4-enrichment-control` names `control_run.py` (three times) and `scan_run`'s driver, and `s1-phase4-aggregate-enrichment`'s note names `gapped_grid`; `fidelity_sizing`'s bands are registered in `pre_registration.md` §6.8.5, by amendments of 2026-09-26 and 2026-10-02 that cite it. *(Corrected 2026-10-21, lens 1's K5: this read "`control_run` (3 entries), `scan_run` (1) and `gapped_grid` (1)", raw mention counts, not entries.)* |
 | 2 | claims | always | fires |
 | 3 | invariants | always | fires |
 | 4 | seams | always | fires: reads `anomaly.enrichment`, `anomaly.scan`, `controls.phase4_fields`, `controls.phase4_control_run`, `controls.phase4_scan_run` and `controls.runners.phase4_enrichment_control`; launched by 10 PBS drivers in `hpc/calibration/` (891 lines, read here as the contract and reviewed in full with chunk 7) |
