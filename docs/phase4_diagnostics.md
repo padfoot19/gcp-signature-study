@@ -4576,3 +4576,55 @@ own match `TYPE_I_STREAMS`, and Outcomes 5 and 13 are reachable on it.
   `14e3bac` and drawn first by job 1024983 (02:23 +08). The `scripts/` round's lens 2 then drew it
   once, locally, after the run, to check a docstring, and it chose nothing. Its p, 0.020434…,
   equals this record's replicate 0 bit for bit.
+
+## 2026-10-21 (third entry) — Outcome 5's Box–Pierce Q with days that have no scored window: the old estimator shrank toward independence, the pair-normalised one holds its size
+
+**Why.** The `scripts/` round's chunk 2, lens 3, finding I1. `box_pierce` left a day with no scored
+window (`daily_means` gives it NaN) out of each lag sum but kept D, the days with a mean, as the
+scale and every one of them in the denominator. Scattered missing days therefore shrank each r_l by
+the share of pairs lost, and Q toward "no structure". The protocol did not say how such a day is
+treated. This measures the estimator as it was (transcribed as `sized_q`) against the
+pair-normalised one adopted by amendment 2026-10-21 (fourth entry): each lag's sum scaled by D − l,
+the pairs a gap-free series of D days has, over the pairs present.
+
+**Run.** `scripts/study1_phase4_bp_missing_days.py`, seed 20261021 fixed in the script before any
+series was drawn, on the working tree of this commit (`box_pierce` as amended), locally: 17.5 s,
+0.77 GB. A second run reproduces the output byte for byte. Synthetic day series of the main set's
+5,479 days: 5,000 stationary per condition; 30 drift series (AR(0.99) at 0.3 SD under unit noise)
+per condition; gaps of 10% or 30% of days, scattered at random or in 30-day outages.
+
+**Result.**
+
+| condition | null mean Q, before → after | null 99th | rate above 18.42 | drift Q kept |
+|---|---|---|---|---|
+| no day missing | 6.968 (identical) | 19.26 | 0.0130 | 1 |
+| 10% scattered | 6.380 → 7.087 | 17.02 → 18.89 | 0.0058 → 0.0114 | 0.747 → 0.830 |
+| 30% scattered | 4.874 → 6.960 | 13.12 → 18.67 | 0.0004 → 0.0112 | 0.349 → 0.499 |
+| 10% in 30-day outages | 6.875 → 6.966 | 18.26 → 18.42 | 0.0094 → 0.0100 | 0.879 → 0.891 |
+| 30% in 30-day outages | 6.722 → 6.994 | 17.42 → 18.21 | 0.0066 → 0.0090 | 0.688 → 0.716 |
+
+- **No day missing:** the two estimators agree bit for bit on all 5,020 series (5,000 stationary,
+  20 AR(0.9)). Every band and every recorded Q was computed on fields with no empty day, so none
+  moves. Checked on the stored fields too: the four replicates of the 2026-10-16 scan
+  (`~/s1_phase4_control_v2/scan` on Atlas, read at `f7a130a`) each have 0 empty days of 5,479, and
+  their Q are 10.444783, 2.090987 and 2.356149 for (a-iv) and 612.85 for the recall replicate, as
+  recorded. Lens 3 found 0 empty days in 300 production-shaped main-set fields, and the (a-iv)
+  generator keeps at least 20 of 30 eggs online every second.
+- **Scattered gaps:** the old estimator turned conservative, halving the band's size at 10% and all
+  but removing it at 30%, and it kept a drift's Q at about (1 − f)³. The scaled one keeps the null's
+  mean at about 7 and its rate at the band about where the gap-free series has it, and keeps a
+  drift's Q at about (1 − f)², which is the pairs the gaps actually remove.
+- **Outages in runs:** both lose little, since a run removes pairs only at its two edges.
+- **Nine valued days 600 apart:** the old estimator returned Q = 0.0, the healthiest value; the scaled
+  one finds no pair at lag 1 and leaves Q unread (`cross_day_structure` returns `None`).
+- **Monte Carlo error.** At 5,000 series a rate near 0.01 carries an SE of about 0.0014. The
+  gap-free run's 0.0130 is 2 SE above nominal; a 5,000-series check at another seed (99, not committed) read 0.0100
+  gap-free and 0.0100 at 10% scattered (0.0040 before).
+
+**What this does not establish.**
+- **The real archive's empty days.** How many days of 2000–2014 have no reporting egg is unknown
+  until Phase 1; the count is now reported beside Q.
+- **Real day-level structure.** The series are synthetic; a missing day's correlation with its
+  neighbours' structure (an outage that follows a drift, say) is not modelled.
+- **Partly scored days.** A day with few scored windows has a noisier mean, which can raise Q
+  (2026-10-02, third entry). That is unchanged.

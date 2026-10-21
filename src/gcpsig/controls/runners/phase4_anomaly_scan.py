@@ -89,6 +89,7 @@ from gcpsig.anomaly.enrichment import (
     aggregate_span_days,
     build_aggregate_score_field,
     cross_day_structure,
+    empty_days,
     has_scored_event,
     seasonal_amplitude,
 )
@@ -171,6 +172,9 @@ class Phase4AnomalyScanResult:
         Outcome 5's criterion — ``structure_q`` above the band and the headline not enriched — the
         outcome assembly's ``phase4_event_independent_anomalies``. ``False`` whenever the headline is
         enriched; otherwise ``None`` when ``structure_q`` is.
+    structure_empty_days
+        The days with no scored window, which ``structure_q`` leaves out; reported beside it
+        (amendment 2026-10-21, fourth entry).
     seasonal_amplitude
         Half the range of the harmonic the de-seasonalisation removed; reported, and not counted
         by Outcome 5.
@@ -185,6 +189,7 @@ class Phase4AnomalyScanResult:
     structure_q: float | None = None
     event_independent_anomalies: bool | None = None
     seasonal_amplitude: float | None = None
+    structure_empty_days: int | None = None
 
 
 def run_phase4_anomaly_scan(
@@ -382,6 +387,7 @@ def run_phase4_anomaly_scan(
         structure_q=structure_q,
         event_independent_anomalies=event_independent,
         seasonal_amplitude=seasonal_amplitude(score_field),
+        structure_empty_days=empty_days(score_field),
     )
 
 

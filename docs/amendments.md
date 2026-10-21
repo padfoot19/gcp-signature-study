@@ -8883,3 +8883,39 @@ Read as a record of where the sizes came from, the sentence was false for four o
 - `docs/phase4_diagnostics.md` 2026-09-25 — **basis**: era drift alone at 1× on fresh archives.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
+
+## 2026-10-21 (fourth entry) — Outcome 5's and (a-iv)'s Box–Pierce Q leave out a day with no scored window, scale each lag to its pairs, and report the count
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 3 (invariants), finding I1, 2026-10-21.
+- **Verification:** `scripts/study1_phase4_bp_missing_days.py`, recorded in `docs/phase4_diagnostics.md` 2026-10-21 (third entry).
+- **Decided:** by the owner on 2026-10-21.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 Outcome 5 (the statistic's treatment of a day with no scored window, and the outages sentence), §6.6 ("Reported alongside": the count), §6.8 item 5 ((a-iv): the count) and Appendix A (the Outcome-5 row).
+- `proposal_v2.tex` is not affected: its Outcome 5 names "a Box--Pierce statistic over lags of one to seven days", and how the statistic treats a missing day is below that sentence's grain.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** Nothing said how the Box–Pierce Q of Outcome 5 and of (a-iv) treats a day with no scored window. `gcpsig.anomaly.enrichment.box_pierce` left such a day (NaN in `daily_means`) out of each lag's sum but kept D, the days with a mean, as its scale and every one of them in the denominator. Scattered missing days therefore shrank each r_l by the share of pairs lost, and Q toward independence: with 10% of a stationary series' days missing at random its size against 18.42 was 0.0058, against 0.0130 with none missing, and a strong drift read Q = 0 with nine scattered days scored. §7.4's own sentence counts "clustered outages" among what makes Q large, while a whole day with no reporting egg enters as a missing day and cannot raise it. No synthetic field the bands were sized on, and none of the stored scan fields, has an empty day.
+
+**Decisions** (the owner, 2026-10-21):
+1. **The pair-normalised estimator.** Each lag's sum runs over the pairs of days that both have a mean and is scaled by D − l, the pairs a gap-free series of the D days has, over the pairs present. With no day missing the factor is exactly 1 and Q is the classical statistic bit for bit, so the bands 18.42 and 38.94 and every recorded Q stand. Q is unread when some lag has no pair. Measured: under 10% scattered gaps the null's rate above 18.42 is 0.0114, and a drift keeps its Q in proportion to the pairs the gaps leave.
+2. **The count of days with no scored window is reported beside Q**, for Outcome 5 and for each (a-iv) replicate.
+3. **§7.4's outages sentence is made exact:** a day with no scored window is left out, and an outage enters Q through the days it leaves partly scored.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The code.** `box_pierce` is pair-normalised and refuses a lag with no pair (`cross_day_structure` then returns `None`). `enrichment.empty_days` counts the days, and the Phase-4 run (`structure_empty_days`) and (a-iv)'s `ScanFidelity.empty_days` report it; a verdict composed before carries `None`.
+- **Tests.** The estimator transcribed in loops over a series with a missing day; the pre-amendment estimator, transcribed, equal to the new one bit for bit on gap-free series; nine valued days refused; the count through (a-iv) and through the Phase-4 run. Each call site was broken in turn (the scaling, the no-pair guard, and each report), and each break failed its test (four mutants).
+- **Registry.** `s1-outcome-5-criterion` and `s1-phase4-enrichment-control` record the count.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-21 (third entry) — **basis**: the two estimators compared, bit-identical without missing days.
+- `docs/phase4_diagnostics.md` 2026-09-26 — **unaffected**. The bands were sized on fields with no empty day, where the estimators agree bit for bit.
+- `docs/phase4_diagnostics.md` 2026-09-26 (third entry) — **unaffected**, as the first: its 38.94 and 18.42 are read on gap-free fields.
+- `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **unaffected**. Its re-measurement of Box–Pierce's null on the main set read gap-free fields. Its caveat on partly scored days is unchanged.
+- `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unaffected**. The weekday profiles' Q reads score-level fields with production's holdout, which leave no day empty.
+- `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**, as 2026-10-07 (second entry): M2's Q column reads the same kind of field.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iv) replicates have 0 empty days each, read on Atlas from the stored scan fields.
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**, as 2026-10-16: the verdict's (a-iv) Q are 10.444783, 2.090987 and 2.356149 under either estimator.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.

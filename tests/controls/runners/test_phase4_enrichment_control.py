@@ -33,6 +33,7 @@ from gcpsig.anomaly.enrichment import (
     box_pierce,
     build_aggregate_score_field,
     daily_means,
+    empty_days,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_fields import (
@@ -405,14 +406,42 @@ class TestBoxPierce:
         )
         assert box_pierce(x) == pytest.approx(q, rel=1e-12)
 
-    def test_a_missing_day_leaves_the_sums(self) -> None:
-        x = np.random.default_rng(1).standard_normal(40)
-        y = x.copy()
+    def test_a_missing_day_leaves_its_pairs_and_scales_each_lag(self) -> None:
+        """Oracle: amendment 2026-10-21 (fourth entry) written out in loops: each lag's sum runs
+        over the pairs of valued days and is scaled by (D − l) / pairs, with D = 39 valued days."""
+        y = np.random.default_rng(1).standard_normal(40)
         y[10] = np.nan
-        c = np.where(np.isfinite(y), y - np.nanmean(y), np.nan)
-        denom = np.nansum(c * c)
-        q = 39 * sum((np.nansum(c[lag:] * c[:-lag]) / denom) ** 2 for lag in range(1, 8))
-        assert box_pierce(y) == pytest.approx(q, rel=1e-12)
+        valued = [t for t in range(40) if t != 10]
+        mean = sum(y[t] for t in valued) / len(valued)
+        c = {t: y[t] - mean for t in valued}
+        denom = sum(c[t] ** 2 for t in valued)
+        q = 0.0
+        for lag in range(1, 8):
+            pairs = [(t, t + lag) for t in valued if t + lag in c]
+            q += (39 - lag) / len(pairs) * (sum(c[a] * c[b] for a, b in pairs) / denom) ** 2
+        assert box_pierce(y) == pytest.approx(39 * q, rel=1e-12)
+
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_with_no_day_missing_q_is_the_sized_statistic_bit_for_bit(self, seed: int) -> None:
+        """The bands were sized on gap-free fields by the estimator before the pair scaling,
+        transcribed here; on a gap-free series the two agree exactly, so 18.42, 38.94 and every
+        recorded Q stand (amendment 2026-10-21, fourth entry)."""
+        rng = np.random.default_rng(seed)
+        x = np.cumsum(rng.standard_normal(5_479)) * 0.01 + rng.standard_normal(5_479)
+        c = x - x.mean()
+        denom = float(np.nansum(c * c))
+        sized = 0.0
+        for lag in range(1, 8):
+            sized += (float(np.nansum(c[lag:] * c[:-lag])) / denom) ** 2
+        assert box_pierce(x) == 5_479 * sized
+
+    def test_a_lag_with_no_pair_of_valued_days_is_unread(self) -> None:
+        """The `scripts/` round, chunk 2, lens 3, I1: nine valued days 600 apart, of a strong
+        drift, read Q = 0, the healthiest value. No lag has a pair, so Q is unread."""
+        y = np.full(5_479, np.nan)
+        y[np.arange(0, 5_400, 600)] = np.arange(9.0)
+        with pytest.raises(ValueError):
+            box_pierce(y)
 
     def test_persistent_drift_is_large(self) -> None:
         rng = np.random.default_rng(2)
@@ -490,6 +519,17 @@ class TestScanFidelity:
                 )
             )
         return out
+
+    def test_a_day_with_no_scored_window_is_counted_and_left_out(self) -> None:
+        """Amendment 2026-10-21 (fourth entry): (a-iv) reports each replicate's days with no scored
+        window. Oracle: the first field with every window of its 21st day unscored."""
+        fields = self._fields()
+        present = fields[0].present.copy()
+        present[20 * WINDOWS_PER_DAY : 21 * WINDOWS_PER_DAY] = False
+        hollow = dataclasses.replace(fields[0], present=present)
+        assert (empty_days(fields[0]), empty_days(hollow)) == (0, 1)
+        assert np.isnan(daily_means(hollow)[20])
+        assert scan_fidelity([hollow, *fields[1:]], EVENTS).empty_days == (1, 0, 0)
 
     def test_daily_means_are_over_scored_windows(self) -> None:
         scores = np.random.default_rng(0).standard_normal(GRID.n_windows)

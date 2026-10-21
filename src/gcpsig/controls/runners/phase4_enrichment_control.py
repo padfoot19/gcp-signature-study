@@ -78,6 +78,7 @@ from gcpsig.anomaly.enrichment import (
     build_aggregate_score_field,
     central_grid_position,
     daily_means,
+    empty_days,
     median_second_window,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
@@ -564,6 +565,9 @@ class ScanFidelity:
         modelled 2/3 and 1/3.
     headline_p
         Each replicate's §6.6 headline p, reported.
+    empty_days
+        Each replicate's days with no scored window, which its Q leaves out; reported (amendment
+        2026-10-21, fourth entry). ``None`` in a verdict composed before it was recorded.
     """
 
     q: tuple[float, ...]
@@ -573,6 +577,7 @@ class ScanFidelity:
     lag1: tuple[float, ...]
     lag2: tuple[float, ...]
     headline_p: tuple[float, ...]
+    empty_days: tuple[int, ...] | None = None
 
 
 def scan_fidelity(
@@ -601,6 +606,7 @@ def scan_fidelity(
         lag1=tuple(_lag_correlation(f, 1) for f in fields),
         lag2=tuple(_lag_correlation(f, 2) for f in fields),
         headline_p=tuple(float(aggregate_enrichment(f, headline).p_value) for f in fields),
+        empty_days=tuple(empty_days(f) for f in fields),
     )
 
 

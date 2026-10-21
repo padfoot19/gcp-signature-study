@@ -90,6 +90,7 @@ __all__ = [
     "central_grid_position",
     "cross_day_structure",
     "daily_means",
+    "empty_days",
     "from_event_registry",
     "has_scored_event",
     "median_second_window",
@@ -1105,22 +1106,46 @@ def daily_means(field: AggregateScoreField) -> npt.NDArray[np.float64]:
     return out
 
 
-def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_DAYS) -> float:
-    """Box–Pierce Q = D · Σ_{l=1..max_lag} r_l² of a daily series, NaN days left out of each sum.
+def empty_days(field: AggregateScoreField) -> int:
+    """Count the days with no scored window, which Q leaves out.
 
-    ``r_l`` is the lag-l autocorrelation about the series' mean. For independent days each ``r_l``
-    is noise of order 1/√D and Q is close to χ² on ``max_lag`` degrees of freedom; days that
-    resemble their neighbours — persistent structure — make Q large.
+    :func:`daily_means` gives such a day no value; the count is reported beside Q (amendment
+    2026-10-21, fourth entry).
+    """
+    per_day = field.present.reshape(field.n_days, WINDOWS_PER_DAY)
+    return int(np.count_nonzero(~per_day.any(axis=1)))
+
+
+def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_DAYS) -> float:
+    """Box–Pierce Q = D · Σ_{l=1..max_lag} r_l² of a daily series, days with no value left out.
+
+    ``r_l`` is the lag-l autocorrelation about the series' mean, over the D days with a value. For
+    independent days each ``r_l`` is noise of order 1/√D and Q is close to χ² on ``max_lag``
+    degrees of freedom; days that resemble their neighbours — persistent structure — make Q large.
+
+    A day with no value (NaN: :func:`daily_means` gives one to a day with no scored window) leaves
+    every pair it is in out of its lag's sum, and each lag's sum is scaled by the pairs a gap-free
+    series of D days has, D − l, over the pairs present (the pair normalisation of a lag sum over
+    missing observations, Parzen 1963). With no day missing the factor is exactly 1, so Q is the
+    classical statistic bit for bit, as the §6.8.5 and Outcome 5 bands were sized. Before this
+    scaling, scattered missing days shrank each ``r_l`` by the share of pairs lost and so pushed Q
+    toward "no structure": a stationary series' mean Q fell from 7.0 to 6.2 with 10% of its days
+    missing at random, and a strong drift read Q = 0 with nine scattered days scored (amendment
+    2026-10-21, fourth entry; ``docs/phase4_diagnostics.md`` 2026-10-21, third entry).
 
     Raises
     ------
     ValueError
-        If fewer than ``max_lag + 2`` days have a value, or they do not vary.
+        If fewer than ``max_lag + 2`` days have a value, they do not vary, or no two valued days
+        are a lag apart for some lag.
 
     References
     ----------
     Box, G. E. P. & Pierce, D. A. (1970). Distribution of residual autocorrelations in
     autoregressive-integrated moving average time series models. *JASA* 65, 1509–1526.
+
+    Parzen, E. (1963). On spectral analysis with missing observations and amplitude modulation.
+    *Sankhyā A* 25, 383–392.
     """
     finite = np.isfinite(daily)
     d = int(finite.sum())
@@ -1132,7 +1157,11 @@ def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_
         raise ValueError("the daily series does not vary")
     q = 0.0
     for lag in range(1, max_lag + 1):
-        q += (float(np.nansum(x[lag:] * x[:-lag])) / denom) ** 2
+        products = x[lag:] * x[:-lag]
+        pairs = int(np.count_nonzero(np.isfinite(products)))
+        if pairs == 0:
+            raise ValueError(f"no two days {lag} apart both have a value")
+        q += ((d - lag) / pairs) * (float(np.nansum(products)) / denom) ** 2
     return d * q
 
 
@@ -1140,7 +1169,8 @@ def cross_day_structure(field: AggregateScoreField) -> float | None:
     """Outcome 5's statistic on a score field: Q over :data:`STRUCTURE_MAX_LAG_DAYS` day lags.
 
     ``None`` when too few days carry scores to read the lags — a span far shorter than any
-    production run.
+    production run — or no two scored days are a lag apart. Days with no scored window are left
+    out; :func:`empty_days` counts them.
     """
     try:
         return box_pierce(daily_means(field))

@@ -411,7 +411,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 1 commitments | `7240e20` | 9 (K1–K9) | 1 | 9 | 0 |
-| 2 claims | this commit | 10 (C1–C10) | 1 | 10 | 0 |
+| 2 claims | `35a6ba0` | 10 (C1–C10) | 1 | 10 | 0 |
+| 3 invariants | this commit | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -433,6 +434,10 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | C7 | "The year-shift null is no better than the day null anywhere": it is better in 85 cells, 0.32 → 0.13 under the 1× New-Year bump | its `evaluation.json` | E5 · record · actual |
 | C8 | Two PBS drivers say the scorer equivalence is "checked again inside every task", and `knn_aggregate` says it runs "on real windows"; it runs once per subjob in `check`, on Gaussian null windows | the code | E4 · record · actual |
 | C9 | `fullrule_rescue evaluate --previous` "asserts" the reproduction; it reports, and exits 0 on DIFFERS | the code | E4 · none · latent |
+| I1 | Outcome 5's and (a-iv)'s Box–Pierce Q left a day with no scored window out of each lag's sum but kept D, so scattered empty days pushed Q toward independence (size 0.0058 against 0.0130 at 10% missing at random; Q = 0 for a strong drift with nine scattered days), and the protocol did not say how such a day is treated | §7.4 Outcome 5, silent | E1 · verdict · latent |
+| I2 | The orchestrator's note above said every calendar consumer checks its digest; `aggregate_conformance`, `gapped_grid` and `fullrule_diagnose` do not, and `targeted_power calendar` builds 442 events silently without `configs/` | the readers | E5 · record · actual |
+| I3 | `targeted_power.build_geometry([])` gives T = NaN and p = 1/5,474, the floor, where its sibling `fullrule_rescue.geometries` refuses an empty arm | the sibling's guard | E3 · none · latent |
+| I4 | The probe and feature checks start `worst` at 0.0 and take Python's `max`, so a NaN gap reads 0.0 and passes the NaN-aware guards around them | the guards' intent | E3 · none · latent |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
@@ -467,6 +472,10 @@ the recommended option:
   silently built 442 events (`73e8060b…`): `load_event_registry` reads a missing overrides file as
   no overrides, by design (K5 of 2026-09-09). Every consumer of a calendar checks its digest
   (`targeted_power run`, the §6.8.5 control), so this is caught downstream; it is handed to lens 3.
+  *(Corrected by lens 3, I2: three readers skip the pin — `aggregate_conformance`, `gapped_grid` and
+  `fullrule_diagnose` — and `fullrule_rescue check` only prints counts. The five `run`s, `combined_power`,
+  `maxt` and the control refuse the 442-event file. Every recorded figure was read on the pinned
+  calendar, checked reader by reader.)*
 
 **Lens 1's cut list, examined and not reported:** amendment 2026-09-26 (second entry)'s Include filter
 (re-derived: 446 = 433 + 10 + 3 on the 5,474-day grid); production's New-Year rule and harmonic
@@ -529,3 +538,48 @@ semiannual mutant), raising at HEAD.
 - **Seams:** lens 1's docstring edit to `targeted_power` breaks the byte guards of the drivers that
   pin it (`combined_power`, `maxt_power`, `maxt_m2`, `era_resolution`); under the "Runs at" convention
   they are dated records, and no driver says so.
+
+**I1–I4 (lens 3, invariants).** 43 degenerate inputs run; none drew streams 101 or 110–116. No
+recorded figure moves.
+- **I1, decided by the owner on 2026-10-21** (amendment 2026-10-21, fourth entry; the recommended
+  options): the pair-normalised estimator, the count of empty days reported beside Q, and §7.4's
+  outages sentence made exact. Before deciding, the fix was measured
+  (`scripts/study1_phase4_bp_missing_days.py`, `phase4_diagnostics` 2026-10-21 third entry): it is
+  bit-identical on all 5,020 gap-free series; at 10% scattered gaps the null's rate above 18.42 is
+  0.0114 against the old 0.0058; nine scattered days read unread instead of 0. A first run at 300
+  series showed the new estimator's 99th percentile at 20.9, which I did not record until 5,000 series
+  resolved it (18.89, against 19.26 gap-free in the same run). On Atlas the four stored scan fields
+  have 0 empty days and their Q is as recorded, so the 2026-10-21 verdict is unaffected bit for bit.
+  Mutants, after an unmutated control: the scaling, the no-pair guard and each of the two reports,
+  each killed.
+- **I2.** The note above is corrected. The code is left: the readers that skip the pin are dated
+  records, and every figure they produced was checked against the pinned calendar.
+- **I3 and I4, declined, with the construction written down.** Both are reachable only by hand: every
+  `run` pins a non-empty 443-event calendar, and the generators emit no NaN second. A guard in either
+  would change the executable code of measurement scripts whose records reproduce and whose drivers
+  pin their bytes, for no recorded or future path. Handed to vacuity as guards that cannot fail on NaN.
+
+**Lens 3's answers to the hand-offs it took:**
+- **The weekly signature (lens 2's C1).** One mechanism, already in the 2026-10-07 record: shifting the
+  calendar a day moves Friday events to Saturday and makes it more weekend-heavy than itself. By shift
+  mod 7 the 1× class means are +1.07, +3.07, +1.08, −0.69, −1.94, −1.85 and −0.74, so 2 of 7 rotations sit
+  at or above the calendar, and the test is conservative at 1× and inflated at 0.3×. A Gaussian
+  mixture model reproduces 1× (0.000/0.009 against 0.000/0.005) and falls 2.5 SE short at 0.3× and
+  α = 0.05 (0.059 against 0.078), unexplained.
+- **365.25 against 365.2425.** After the harmonic fit, 0.0075 of the annual swing remains (0.015
+  semiannual), a slow leap-year wobble below the 0.03× tolerance; the stored `dsh` cells are nominal.
+- **`local` and `year` are not groups** (`week` is). Measured on 8,000 stationary fields over the real
+  calendar, both are nominal (0.0086 / 0.0501 and 0.0084 / 0.0504 at 0.01 / 0.05); no formula or
+  decision depends on their exactness. The "exhaustive shift group" wording goes to linear.
+
+**Handed on by lens 3:**
+- **Seams:** the scripts' `normal_scores` tie order against production's `run_rank` (disclosed,
+  unreachable); `whitener` lacks `fit_variance_norm`'s finiteness and rank guards (unreachable).
+- **Reuse:** `whitener` against `fit_variance_norm`; the leap-year New-Year rule written in both
+  `holiday_days` and `extra_multiplier` (they agree).
+- **Conformance:** I1's estimator against the missing-data autocorrelation literature (Parzen 1963 is
+  cited in `box_pierce`).
+- **Vacuity:** I4's guards cannot fail on NaN; `targeted_power`'s `probe_max_abs_gap` of 0.0 on tasks
+  with no probe (lens 2).
+- **Linear:** "exhaustive shift group" for `local`; the 2026-10-02 (third entry) caveat names only
+  partly scored days.

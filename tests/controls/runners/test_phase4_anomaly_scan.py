@@ -432,6 +432,19 @@ class TestOutcomeFiveCriterion:
         result = _run_long(tmp_path, _ORDINARY)
         assert result.structure_q is not None and result.structure_q < 18.42
         assert result.event_independent_anomalies is False
+        assert result.structure_empty_days == 0
+
+    def test_a_day_with_no_scored_window_is_counted_beside_q(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Amendment 2026-10-21 (fourth entry): Q leaves out a day with no scored window, and the
+        run reports how many it left out. Oracle: the frame less every window of its 31st day."""
+        frame = _long_scores(())
+        day = (frame["window_start"] - frame["window_start"].iloc[0]).dt.days.to_numpy()
+        substitute_scan["scores"] = frame[day != 30].reset_index(drop=True)
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.structure_empty_days == 1
+        assert result.structure_q is not None
 
     def test_persistent_drift_without_enrichment_is_outcome_five(
         self, substitute_scan: dict[str, Any], tmp_path: Path
