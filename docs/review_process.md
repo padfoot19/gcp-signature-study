@@ -345,6 +345,60 @@ entry); amendments 2026-09-25 (fifth and seventh entries: the aggregate and its 
   hand-offs: the kNN streams' disjointness pin; K7's day-of-year construction, owed before lock-in;
   the PBS bash guards and the `_start_state` copies, as chunk 1 carried them.
 
+**Chunk 3 OPENED 2026-10-22 at `8187bb0`: the rest of tier A and its drivers, 2,871 lines.** Seven
+tier-A scripts (1,046 lines, full roster) and the 14 tier-A drivers (1,825 lines, seams, invariants
+and linear only, per the triage):
+
+| file | lines | tier | what it produces |
+|---|---|---|---|
+| `study1_generator_battery.py` | 122 | A | generators (iii)/(iv)'s set-level verdicts (`s1-generator-iii-iv-set-level-battery`) |
+| `study1_xor_edge.py` | 191 | A | the selection of §6.8.4's registered magnitudes (`s1-xor-ablation-magnitudes`) |
+| `study1_xor_verdict.py` | 97 | A | §6.8.4's production verdict (`s1-xor-ablation-control`) |
+| `study1_level_locus_verification.py` | 147 | A | the §7.6 directional-rule verification |
+| `study1_level_locus_persistence_verification.py` | 147 | A | the §7.6 persistence verification |
+| `study1_lag_structure_verification.py` | 147 | A | the §7.8-C2 lag-reading verification |
+| `study2_l1_invariant_census.py` | 195 | A | the re-fetch census whose count the I8 refusal rests on |
+| `hpc/calibration/study1_calibration.pbs`, `run_calibration.sh` | 399 | A-drv | the §9 calibration's driver and its submission line |
+| `hpc/calibration/study1_level_locus_verification.pbs`, `…_persistence_verification.pbs`, `study1_lag_structure_verification.pbs` | 502 | A-drv | the three verifications |
+| `hpc/calibration/study1_phase4_control_run.pbs`, `…_control_sizing.pbs`, `…_recall_run.pbs`, `…_scan_run.pbs` | 372 | A-drv | the §6.8.5 control's production runs (chunk 1's scripts) |
+| `hpc/calibration/study1_xor_verdict.pbs` | 61 | A-drv | §6.8.4's production verdict |
+| `hpc/calibration/location_calibration_structure.pbs`, `location_calibration_v4_rho65_transfer.pbs` | 208 | A-drv | Study 2's pending location-calibration arrays (thin runners, tier R) |
+| `hpc/l2/run_l2.pbs`, `hpc/l2/README.md` | 283 | A-drv | Study 2's L2 assembly (`gcpsig.study2.gdelt.l2`), owed a re-run after the re-fetch |
+
+> **Stake profile.** Three of the seven write or selected values in force: §6.8.4's registered
+> magnitudes and its verdict, and the (iii)/(iv) set-level verdicts, all `implemented`. A defect
+> there can be `number · actual` or `verdict · actual`. The census's count is what Study 2's I8
+> refusal rests on (`study2_acquisition_diagnostics`), so it can be `number · actual` too. The three
+> verifications ran on Atlas (arrays `1008732[]`, `1008810[]` and `1009207[]`, `phase6_diagnostics`
+> 2026-09-18, its second entry, and 2026-09-19), and their runners are in `src/` under tests, so a defect in the
+> scripts is mostly in what they read back. The drivers launched the §6.8.5 runs of 2026-10-16 and
+> 2026-10-21 (the re-run's guard, `PRECOMMIT_SHA`, is `study1_phase4_control_run.pbs`'s) and will
+> launch the lock-in runs.
+
+**Preconditions, computed at `8187bb0` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry names `generator_battery` (11 times), `xor_edge` and `xor_verdict` (2 each), and the three verification runners (`s1-level-locus-*`, `s1-lag-*`); amendments cite `generator_battery` 6 times. The census has no entry |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires, on the scripts and the 14 drivers |
+| 4 | seams | always | fires: imports `controls.runners._verdict`, `event_set_calibration`, `xor_ablation`, `uniformity._control_id_int` (a private name), `phase4_control_run.run_provenance`, the three verification runners and `config.RNG_SEED`; the census reads L1 with pyarrow. The drivers launch chunk 1's Phase-4 scripts, two tier-R Study-2 runners, two older scripts (`event_set_calibration`, `level_share_directional`) and `gcpsig.study2.gdelt.l2` |
+| 5 | reuse | a definition also made elsewhere | **FIRES**: `_start_state` in `generator_battery` and `xor_verdict` (and `event_set_calibration`, chunk 1's tier-3 hand-off); `_read_records`, `_unique_by_replicate`, `_one`, `cmd_run` and `cmd_evaluate` in all three verifications |
+| 6 | conformance | uncited method code | **fires, thinly**: none of the seven carries a References section; the method code is `xor_edge`'s smallest-reaching selection and seed derivation and the census's per-day counts. The methods themselves are in `src/` |
+| — | mutation harness | tests that execute the surface | **does not fire**: `test_xor_ablation` and `test_generator_battery` import three of the scripts, but the harness maps `src/gcpsig` only |
+| 7 | vacuity | checks on the surface | **FIRES**: 14 asserts and exits across the seven, and the two test files that import `xor_edge`, `xor_verdict` and `generator_battery` |
+| 8 | linear | always, last | fires, on the scripts and the 14 drivers |
+
+**Carried in:** the PBS bash guards' untracked-file rule (chunk 1, lens 4), which this chunk's four
+§6.8.5 drivers carry; the `_start_state` copies (reuse); the kNN streams' disjointness pin (an E4 in
+`tests/`, outside the surface, done at the chunk's close). K7's day-of-year construction stays a
+lock-in item.
+
+**Ledgers that have adjudicated this surface:** `docs/phase6_diagnostics.md` (the verifications, the
+XOR edge and verdict, the generator battery), `docs/phase4_diagnostics.md` (the XOR edge),
+`docs/study2_acquisition_diagnostics.md` (the census); the `controls/runners/` round read the runners
+these scripts call, not the scripts. No code-review round has read these files.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment

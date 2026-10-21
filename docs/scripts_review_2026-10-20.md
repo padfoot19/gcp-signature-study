@@ -417,7 +417,7 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | 5 reuse | `6efdc9f` | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
 | 6 conformance | `27cc75b` | 6 (F1–F6); 12 methods checked against named alternatives | 1 | 5 | 1 |
 | 7 vacuity | `acd575e` | 10 (V1–V10), of 73 checks examined | 0 | 10 | 0 |
-| 8 linear | this commit | 8 (L1–L8), about 4,900 lines read; the carried unit question answered | 1 | 8 | 0 |
+| 8 linear | `8187bb0` | 8 (L1–L8), about 4,900 lines read; the carried unit question answered | 1 | 8 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -838,3 +838,12 @@ fixed, 6 declined (two each in lenses 3 and 4, one each in lenses 5 and 6).
   - the `_start_state` copies (tier 3);
   - K7's day-of-year construction, owed before lock-in;
   - the kNN streams' disjointness pin.
+
+## 4. Chunk 3: the rest of tier A and its drivers
+
+`generator_battery`, `xor_edge`, `xor_verdict`, the three verifications and the L1 census (full
+roster), with the 14 tier-A drivers (seams, invariants and linear). Finding numbers restart; elsewhere
+they are cited as "chunk 3's K1".
+
+| lens | commit | findings | E1 | fixed | declined |
+|---|---|---|---|---|---|
