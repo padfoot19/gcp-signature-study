@@ -8408,6 +8408,12 @@ commitments:
       (a-iv) reports each replicate's days with no scored window (ScanFidelity.empty_days; amendment
       2026-10-21, fourth entry), and its Q leaves them out as Outcome 5's does; the 2026-10-16
       replicates have none, so their Q is unchanged bit for bit.
+      The (a-ii) unit (A_W, MU_Z, RHO_T, BURST_*) and the kNN map seed are pinned to the adoption
+      measurement's source by tests/controls/test_phase4_port_provenance.py, which reads
+      scripts/study1_phase4_targeted_power.py and knn_aggregate.py with ast and never imports them
+      (the scripts/ round, chunk 2, lens 5, R1-R2: A_W doubled, each burst constant changed and the
+      map re-seeded from RNG_SEED all passed CI; 8 of 8 now fail). An amendment of §6.8.7's Z0 now
+      fails it until §6.8 item 5 says whether its unit follows.
   - id: s1-phase4-scan-part-commits
     study: 1
     source: >

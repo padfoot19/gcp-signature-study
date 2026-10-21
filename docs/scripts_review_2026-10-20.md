@@ -413,7 +413,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | 1 commitments | `7240e20` | 9 (K1–K9) | 1 | 9 | 0 |
 | 2 claims | `35a6ba0` | 10 (C1–C10) | 1 | 10 | 0 |
 | 3 invariants | `3b08d6e` | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
-| 4 seams | this commit | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
+| 4 seams | `29716f8` | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
+| 5 reuse | this commit | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -446,6 +447,9 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | S5 | `knn_aggregate` said its holdout is "scored along with every other window, as in production"; production never scored its holdout, at the script's pin as at HEAD | `gcpsig.anomaly.scan` | E5 · record · actual |
 | S6 | `aggregate_conformance` exits 1 both on its HEAD crash and on DIFFERS; nothing reads the code | — | E3 · none · latent |
 | S7 | This chunk's OPEN-block seam row named six of eight upstream modules and six of the importers | the inventory | E5 · none · actual |
+| R1 | §6.8 item 5's registered (a-ii) unit (`A_W`, `MU_Z`, `RHO_T`, `BURST_*`) is re-typed in `phase4_fields` from §6.8.7's anchor, with no pin to the scripts the binding text defines it by; `A_W` doubled and each burst constant changed passed every test | §6.8 item 5 (amendment 2026-10-21, third entry) | E4 · verdict · latent |
+| R2 | `phase4_knn_archives._MAP_SEED`, which amendment 2026-10-21 reuses as "the adoption measurement's seed", is a literal no test ties to it; re-seeding it from `RNG_SEED` passed CI | amendment 2026-10-21, first entry | E4 · record · latent |
+| R3 | The handed-on seed collision: `power_gcp_scale`'s power task `[SEED, 99, 0, 0]` and its AUC bootstrap `[SEED, 99]` share a stream; the `targeted_power` half cannot occur | SeedSequence padding | E3 · none · actual |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
@@ -631,3 +635,33 @@ re-run before the fix.
 - **Vacuity:** S2's missing live check; `fullrule_rescue`'s `--previous` matches replicate sets by
   count only; `seasonal_fixes`' `--previous` Part-B branch has no `exists()` guard.
 - **Linear:** S1's cascade; S3's correction.
+
+**R1–R3 (lens 5, reuse).** 28 candidates, 3 survived the cost bar; 1,037,420 seed keys enumerated
+across the five scripts, `power_gcp_scale`, the six importers and four `src` modules, collapsed as
+SeedSequence pads them.
+- **R1 and R2: one new test, `tests/controls/test_phase4_port_provenance.py`.** Re-verified first:
+  `A_W` doubled passes all 242 tests that reach the port (`test_phase4_fields`,
+  `test_phase4_knn_archives`, `test_phase4_enrichment_control`). The test reads
+  `study1_phase4_targeted_power.py` and `study1_phase4_knn_aggregate.py` with `ast`, never importing
+  them, evaluates the module-level constant expressions with production's `WINDOW_SECONDS`, and
+  requires `phase4_fields`' unit and `phase4_knn_archives._MAP_SEED` to equal them. Eight mutants
+  after an unmutated control: `A_W` ×2, `A_W` on W − 1, `MU_Z` and `RHO_T` each swapped, the burst
+  rate, mean and excess, and `_MAP_SEED` from `RNG_SEED`; all eight fail it. The lens's prototype also
+  compared `phase4_knn_archives`' copies with `phase4_fields`'; they are imports of the same objects,
+  so that assertion was vacuous and was dropped. An amendment of §6.8.7's Z₀ now fails CI until §6.8
+  item 5 says whether its unit follows.
+- **R3: no change.** Re-verified: the two keys give the same stream. Both draws are in a superseded
+  tier-C script, no reported quantity is a function of both, and re-keying would change its recorded
+  numbers. The other half (`cell ≥ 1000` in `targeted_power`) is unreachable, with 17 cells; lens 1's
+  `[S, 2, rep, 0] ≡ [S, 2, rep]` mechanism is real, but no three-word key of that form exists. The only
+  other equal pair is `_MAP_SEED` with the readout seed, which K9 made deliberate. This closes chunk
+  1's hand-off.
+
+**Handed on by lens 5:**
+- **Vacuity:** `test_burst_windows_carry_up_to_the_full_excess`'s band admits the burst-rate and
+  burst-mean mutants; the tests that compute expected values from the module's own `A_W` and
+  `BURST_EXCESS` cannot see the unit (now covered by the pin).
+- **Linear:** if §6.8 item 5's unit should follow a future Z₀ amendment, the protocol should say so;
+  `phase4_knn_archives`' "disjoint from the control's" streams sentence is true and unpinned.
+- **Seams:** `combined_power`'s corpus can include a circular wrap window production never fits (1 of
+  157,651 in replicate 0, about 0.2 expected per replicate); negligible, not among S1's departures.
