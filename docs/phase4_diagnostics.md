@@ -4433,7 +4433,10 @@ was. This is that run.
 - **Composition.** `~/s1_phase4_control_v3/compose_p4.sh`, from clone `~/gcpsig-p4compose3` at
   **`f7a130a`**, on the login node `atlas9-c01`, 2026-10-21 11:44:29–11:45:28 +08, 59 s, 0.56 GB.
 - **The verdict.** `~/s1_phase4_control_v3/verdict/phase4_enrichment_control_verdict.json`, md5
-  `2340f74792ce2c6a24c2760b7f3050bc`, in Atlas home beside the records (not copied to `results/`).
+  `2340f74792ce2c6a24c2760b7f3050bc`, in Atlas home beside the records. Copied the same day, with the
+  84 records, the calendar, the compose script and log, and the two readings and their logs, to
+  `results/phase4_enrichment_control_2026-10-21/` (not committed). All 92 files are md5-checked
+  against Atlas.
 - **The readings.** `~/s1_phase4_control_v3/read_v3.py` (the verdict, the shapes and the gate) and
   `fresh_vs_v2.py` (the independence check), with their logs. No seed of their own: they read
   records.
@@ -4511,8 +4514,9 @@ own match `TYPE_I_STREAMS`, and Outcomes 5 and 13 are reachable on it.
 - **The weekday profiles on fresh streams.** The nine weekday-mean and three weekday-locked arms are
   design measurements, not parts of (a). They stay as M2, M2b and M4 measured them, on the
   pre-repair calendar (amendment 2026-10-10, second entry: unmeasured on the re-registered one).
-- **Durability.** The verdict and the new records are in Atlas home, which is not purged, and
-  nowhere else yet. The scan parts are on `/hpctmp` and Vanda, as the 2026-10-16 entry records.
+- **Durability.** The verdict and the new records are in Atlas home, which is not purged, and in
+  `results/` on the workstation. The scan parts are on `/hpctmp` and Vanda, as the 2026-10-16 entry
+  records.
 - **That replicate 0 of stream 101 was unread before the run.** It was: the arms were fixed in
   `14e3bac` and drawn first by job 1024983 (02:23 +08). The `scripts/` round's lens 2 then drew it
   once, locally, after the run, to check a docstring, and it chose nothing. Its p, 0.020434…,

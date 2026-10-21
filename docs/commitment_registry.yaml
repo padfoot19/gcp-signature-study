@@ -8300,7 +8300,7 @@ commitments:
       arms were re-run on streams 101 and 110-116 (1024983, 1024984[], 1024985 at b4efe77) and
       composed at f7a130a with the 2026-10-16 run's other parts: every arm passes (52-98 of 9,900
       against 133), the verdict passes, and the gate reads it without a §6.8.5 finding. Verdict md5
-      2340f747, in Atlas ~/s1_phase4_control_v3/.
+      2340f747, in Atlas ~/s1_phase4_control_v3/ and results/phase4_enrichment_control_2026-10-21/.
       Round 3 (amendments.md
       2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one
