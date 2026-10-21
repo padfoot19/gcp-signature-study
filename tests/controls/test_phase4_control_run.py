@@ -32,6 +32,7 @@ from gcpsig.controls.phase4_control_run import (
     production_plan,
     run_provenance,
     run_task,
+    start_state,
     tasks,
     write_record,
 )
@@ -914,3 +915,100 @@ class TestRunProvenance:
         assert expected == GIT_COMMIT_UNAVAILABLE or re.fullmatch(r"[0-9a-f]{40}", expected)
         assert record["started"] == "2026-09-26T00:00:00+00:00" and record["wall_s"] == 1.5
         assert record["peak_rss_self_gb"] > 0.05 and record["peak_rss_worker_gb"] > 0.05
+
+
+# ------------------------------------------------------------------- the code a record names
+
+
+def _repo_with_driver(root: Path) -> tuple[Path, Path]:
+    """A real repository with one committed module under ``src/`` and one driver under
+    ``scripts/``: its code root and its driver."""
+    import shutil
+    import subprocess
+
+    git = shutil.which("git")
+    assert git is not None
+    code = root / "src" / "pkg"
+    code.mkdir(parents=True)
+    (code / "mod.py").write_text("x = 1\n")
+    driver = root / "scripts" / "driver.py"
+    driver.parent.mkdir()
+    driver.write_text("print(1)\n")
+    (root / ".gitignore").write_text(".venv/\n")
+    ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "-A"], [*ident, "commit", "-q", "-m", "t"]):
+        subprocess.run([git, *args], cwd=root, capture_output=True, check=True)
+    return code, driver
+
+
+class TestTheCodeARecordNames:
+    """Lens 5, R1: the §6.8.5 records resolved their commit with a copy of the verdict writer's
+    resolver that LA2's built-copy rule never reached, and the drivers had only the PBS guard,
+    which does not see untracked files. Oracle: real repositories built here."""
+
+    def test_a_clean_checkout_starts_and_names_its_head(self, tmp_path: Path) -> None:
+        import subprocess
+
+        code, driver = _repo_with_driver(tmp_path / "a")
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=code, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert start_state(driver, code_root=code) == head
+
+    @pytest.mark.parametrize("edit", ["driver", "untracked_src", "tracked_src"])
+    def test_a_dirty_checkout_is_refused(self, tmp_path: Path, edit: str) -> None:
+        code, driver = _repo_with_driver(tmp_path / "a")
+        if edit == "driver":
+            driver.write_text("print(2)\n")
+        elif edit == "untracked_src":  # a module git diff does not see, which can shadow mod.py
+            (code / "mod" / "__init__.py").parent.mkdir()
+            (code / "mod" / "__init__.py").write_text("x = 2\n")
+        else:
+            (code / "mod.py").write_text("x = 3\n")
+        with pytest.raises(RuntimeError):
+            start_state(driver, code_root=code)
+
+    def test_a_driver_in_another_checkout_is_refused(self, tmp_path: Path) -> None:
+        code, _ = _repo_with_driver(tmp_path / "a")
+        _, other = _repo_with_driver(tmp_path / "b")
+        with pytest.raises(RuntimeError):
+            start_state(other, code_root=code)
+
+    def test_a_built_copy_is_refused_and_its_records_name_no_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A copy of the package in the repository's ignored ``.venv/``: git resolves the
+        enclosing repository and a clean ``src/``, so only the copy's location can say."""
+        from gcpsig.controls.runners import _verdict
+        from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
+
+        root = tmp_path / "a"
+        _, driver = _repo_with_driver(root)
+        copy = root / ".venv" / "lib" / "pkg"
+        copy.mkdir(parents=True)
+        (copy / "mod.py").write_text("x = 99\n")
+        with pytest.raises(RuntimeError):
+            start_state(driver, code_root=copy)
+        monkeypatch.setattr(_verdict, "_CODE_ROOT", copy)
+        started = datetime(2026, 10, 21, tzinfo=UTC)
+        assert run_provenance(started=started, wall_s=0.0, workers=1)["git_head"] == (
+            GIT_COMMIT_UNAVAILABLE
+        )
+
+
+def test_a_task_record_is_written_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lens 5, R5: a write that dies before the rename leaves no record and no temporary, so the
+    resubmitted task runs; it left a truncated record the resubmission skipped."""
+    import os
+
+    record = _record("type_i", "null_substrate", 0, [0.5, 0.4])
+
+    def dies(*_: Any) -> None:
+        raise OSError("killed")
+
+    monkeypatch.setattr(os, "replace", dies)
+    with pytest.raises(OSError):
+        write_record(record, tmp_path)
+    assert list(tmp_path.iterdir()) == []

@@ -63,11 +63,7 @@ from gcpsig.anomaly.scan import (
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
-from gcpsig.controls.runners._verdict import (
-    _CODE_ROOT,
-    GIT_COMMIT_UNAVAILABLE,
-    _resolve_git_commit,
-)
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE, code_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_REPLICATES,
     DiurnalityResult,
@@ -379,7 +375,7 @@ def scan_and_save_chunks(
         chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
         todo.append(c)
     provenance = {
-        "git_head": _resolve_git_commit(_CODE_ROOT),
+        "git_head": code_commit(),
         "archive": str(archive_dir),
     }
     jobs = [
@@ -476,6 +472,10 @@ def read_record(path: Path) -> dict[str, Any]:
     return doc
 
 
+def _resolved(path: str) -> str:
+    return str(Path(path).resolve())
+
+
 def _record_head(path: Path, doc: Mapping[str, Any]) -> str:
     provenance = doc.get("provenance")
     head = provenance.get("git_head") if isinstance(provenance, dict) else None
@@ -555,7 +555,9 @@ def scan_part_commit(
         fit = read_record(rep / FIT_RECORD)
         commits.add(_record_head(rep / EMIT_RECORD, read_record(rep / EMIT_RECORD)))
         commits.add(_record_head(rep / FIT_RECORD, fit))
-        archives = {fit["archive"]} if isinstance(fit.get("archive"), str) else set()
+        # One archive spelled two ways (a symlinked root) is one archive: the driver compares
+        # resolved paths, and this compared strings (lens 5, R4).
+        archives = {_resolved(fit["archive"])} if isinstance(fit.get("archive"), str) else set()
         claims, keyless = _legacy_claims(rep)
         if keyless:
             raise ValueError(f"{keyless[0]} does not say which chunks it scanned")
@@ -574,7 +576,7 @@ def scan_part_commit(
                 provenance = doc.get("provenance")
                 archive = provenance.get("archive") if isinstance(provenance, dict) else None
                 if isinstance(archive, str):
-                    archives.add(archive)
+                    archives.add(_resolved(archive))
                 continue
             claimed = claims.get(index, [])
             if len(claimed) != 1:
@@ -669,13 +671,14 @@ def check_scan_emissions(
             if digest is not None and digest != expected["events_sha256"]:
                 raise ValueError(f"the recall replicate was planted on calendar {digest}")
             mismatched = [
-                k
-                for k in ("generator", "rho_over_rho_w", "seconds_planted")
-                if plant.get(k) != expected[k]
+                k for k in ("generator", "seconds_planted") if plant.get(k) != expected[k]
             ]
-            rho = plant.get("rho")
-            if not isinstance(rho, float) or not math.isclose(rho, expected["rho"], rel_tol=1e-12):
-                mismatched.append("rho")
+            for k in ("rho", "rho_over_rho_w"):  # a ratio of floats: compared to the last ulps
+                value = plant.get(k)
+                if not isinstance(value, float) or not isinstance(expected[k], float):
+                    mismatched.append(k)
+                elif not math.isclose(value, expected[k], rel_tol=1e-12):
+                    mismatched.append(k)
             if mismatched:
                 raise ValueError(
                     f"the recall replicate's plant differs from this calendar's in {mismatched}"
@@ -798,12 +801,26 @@ def recall_plant_record(
     """Return what the recall replicate's emission records of its plant, and the composition checks.
 
     ``events_sha256`` is :func:`~gcpsig.controls.runners.phase4_enrichment_control.events_digest`
-    of the calendar the plants were placed on (:func:`check_scan_emissions`).
+    of the calendar the plants were placed on (:func:`check_scan_emissions`). The generator and its
+    strength are read from the overlays themselves. They were typed constants, so the check compared
+    a constant with itself, and an archive planted by a superseded generator would compose (the
+    ``scripts/`` round, lens 5, R3).
+
+    Raises
+    ------
+    ValueError
+        If the overlays do not share one generator and one strength.
     """
+    kinds = {type(o.generator).__name__ for o in overlays}
+    rhos = {getattr(o.generator, "rho", None) for o in overlays}
+    if len(kinds) != 1 or len(rhos) != 1:
+        raise ValueError(f"the overlays carry generators {sorted(kinds)} at strengths {rhos}")
+    rho = rhos.pop()
+    rho_w = rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
     return {
-        "generator": SharedCoinInterEggGenerator.__name__,
-        "rho_over_rho_w": RECALL_PLANT_MULTIPLE,
-        "rho": recall_rho(),
+        "generator": kinds.pop(),
+        "rho_over_rho_w": None if rho is None else float(rho) / rho_w,
+        "rho": None if rho is None else float(rho),
         "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
         "events_sha256": events_digest(events),
     }

@@ -51,11 +51,12 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
-from gcpsig.controls.phase4_scan_run import check_scan_emissions, scan_commits
+from gcpsig.controls.phase4_scan_run import check_scan_emissions, scan_commits, write_exclusive
 from gcpsig.controls.runners._verdict import (
-    _CODE_ROOT,
     GIT_COMMIT_UNAVAILABLE,
-    _resolve_git_commit,
+    code_commit,
+    driver_repository_mismatch,
+    source_state,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CENTRAL_MAGNITUDES,
@@ -253,6 +254,35 @@ def run_task(
     return record
 
 
+def start_state(driver: Path, *, code_root: Path | None = None) -> str:
+    """Return the commit a §6.8.5 driver's records will name, refusing one that cannot vouch for a run.
+
+    The verdict drivers' start check (``scripts/study1_generator_battery.py``): the driver and the
+    ``gcpsig`` it imported must be one checkout, and ``src/`` and the driver clean, untracked files
+    included, which ``git diff`` (the PBS guard) does not see and which can shadow a tracked module.
+    The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1).
+
+    ``code_root`` is the imported code's location, by default this package's.
+
+    Raises
+    ------
+    RuntimeError
+        If the driver's repository is not the imported code's, the commit is unknown, or
+        ``src/`` or the driver is dirty or cannot be read.
+    """
+    root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
+    mismatch = driver_repository_mismatch(driver.resolve().parents[1], **root)
+    if mismatch is not None:
+        raise RuntimeError(mismatch)
+    commit, dirty = source_state(also=(driver,), **root)
+    if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
+        raise RuntimeError(
+            f"the code to run is at {commit} with src/ or {driver.name} dirty={dirty}; a record "
+            "must name a clean commit"
+        )
+    return commit
+
+
 def plan_record(plan: RunPlan) -> dict[str, Any]:
     """Return the plan as the JSON-able form a record carries (tuples as lists, as JSON reads)."""
     record = asdict(plan)
@@ -271,8 +301,9 @@ def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
     task = Task(**record["task"])
     path = out_dir / f"{task.name}.json"
     out_dir.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8") as fh:
-        json.dump(record, fh)
+    # Whole or not at all: a task killed mid-write left a truncated record that the resubmission
+    # skipped and compose could not parse (the scripts/ round, lens 5, R5).
+    write_exclusive(path, json.dumps(record).encode("utf-8"))
     return path
 
 
@@ -575,12 +606,14 @@ def compose(
 def run_provenance(*, started: datetime, wall_s: float, workers: int) -> dict[str, Any]:
     """Return the provenance a cluster record carries: code, host, timing, and peak memory.
 
-    The commit is resolved where the verdict writer resolves it, so it names the code that ran.
-    Peak memory is the process's own and its largest finished child's (the fork pool's workers).
+    The commit is resolved where the verdict writer resolves it (:func:`code_commit`), so it names
+    the code that ran, and a built copy reads unknown. It had a copy of the bare resolver, which
+    named the repository's HEAD for a built copy (the ``scripts/`` round, lens 5, R1). Peak memory
+    is the process's own and its largest finished child's (the fork pool's workers).
     """
     gib = 1024**2  # ru_maxrss is in KiB on Linux
     return {
-        "git_head": _resolve_git_commit(_CODE_ROOT),
+        "git_head": code_commit(),
         "host": os.uname().nodename,
         "started": started.isoformat(),
         "wall_s": wall_s,

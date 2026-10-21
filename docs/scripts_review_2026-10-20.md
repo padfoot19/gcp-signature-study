@@ -27,11 +27,12 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | 3 invariants | `c1ecf45` | 6 (I1–I6) | 0 | 6 | 0 |
 | orchestrator | `c1ecf45` | 1 (O1) | 0 | 1 | 0 |
 | 4 seams | `f7a130a` | 4 (S1–S4) | 0 | 4 | 0 |
+| 5 reuse | this commit | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
 
 ## 2. Findings
 
 The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
-invariants, S seams, O the orchestrator.
+invariants, S seams, R reuse, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -58,6 +59,11 @@ invariants, S seams, O the orchestrator.
 | S2 | Since I3, the gate refused a §6.8.5 verdict with an arm not run as a stream deviation, where the documented reading is "not recorded" (demotion); and it audited the echo's copy of the streams, never the arms' own | the runner's "a part not run leaves its verdict None" | E3 · verdict · latent |
 | S3 | The scan driver promises resume after a kill, and I2's per-chunk rule refused every resumed replicate: a killed block writes no block record, so its finished chunks were claimed by nothing. Chunks and fits were written in place | the driver's resume contract | E3 · verdict · latent |
 | S4 | `build_conformance` read M4's records without the calendar they carry, so at HEAD it reported "0 of N identical" as if the build had drifted | its siblings' calendar check | E3 · record · latent |
+| R1 | The §6.8.5 task and chunk records resolved their commit with a copy of the verdict writer's resolver that LA2's built-copy rule never reached; the drivers had only the PBS guard, which does not see untracked files | the verdict writer's provenance rule | E3 · record · latent |
+| R2 | `fidelity_sizing`, which sized the 38.94 and 18.42 bands, computed Q with its own copies of the statistic, the lag and the replicate count, so an amended statistic would be re-sized on the old one | the bands' re-sizing | E3 · number · latent |
+| R3 | The recall plant record stated its generator and strength as typed constants, so I1's check compared a constant with itself | I1's check | E3 · verdict · latent |
+| R4 | "Same archive" was checked on resolved paths by the driver and on strings by the composition: one archive through a symlinked root was refused after its scan | S1's tie | E3 · verdict · latent |
+| R5 | S3's whole-or-nothing write did not reach the §6.8.5 task records or `response.json` | S3 | E3 · none · latent |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -202,6 +208,44 @@ scan parts checked at `c1ecf45`, before the lens reported.
     emission records only beside the 15-GB archives until backfilled.
   - **Linear:** the remaining 16 `study1_phase4_*.pbs` drivers were read only for env vars and pins
     (chunk 7's).
+
+**R1–R5 (lens 5, reuse).** 23 candidates examined; 5 survived the cost bar and were fixed, each
+re-verified first. No recorded number moves: in a checkout the two resolvers agree, and the 2026-10-21
+re-run's records were written from one.
+- **R1.** `_verdict.code_commit` is now the one resolver: the verdict writer's default,
+  `run_provenance` and the chunk records. A built copy reads unknown, which the gate refuses.
+  `phase4_control_run.start_state` is the verdict drivers' start check, run by every record-writing
+  subcommand of both drivers. It refuses a mismatched checkout, an unknown commit, or a dirty
+  `src/` or driver, untracked files included.
+- **R2.** `fidelity_sizing` imports production's `box_pierce`, `daily_means`, the lag and the
+  replicate count. Its replicates are bit-identical before and after (Q 4.569948020667057 and
+  7.128508638028217 at reps 0 and 1; the power replicate 88.50960719800281). Its own gap draw is
+  kept, since swapping it would change the drawn fields, and its sentence now says it is not
+  `production_keep_mask`'s.
+- **R3.** `recall_plant_record` reads the generator and its strength from the overlays. The
+  strength and its ratio to ρ_w are compared to the last ulps; the v2 record's 10.0 meets
+  10.000000000000002.
+- **R4.** `scan_part_commit` compares resolved paths. Both spellings are tested.
+- **R5.** `write_record` and the driver's `response.json` use `write_exclusive`.
+- **Mutants:** nine applied after a passing control. Two survived the first tests:
+  - The start check's repository-mismatch branch is equivalent: a driver from another checkout
+    lies outside the code's repository, where `source_state` reads it as unknown, and refuses. It
+    is kept for its message.
+  - One of the two archive-resolve lines: its test spelled only the fit through the link. Both
+    orientations are now tested, and both lines are killed.
+- **Declined (18):** listed in the lens's report. Among them: `maxt`'s `median_second_window` and
+  the three `_rng` copies, which must stay frozen to reproduce their records; `control_sizing`'s
+  calendar loader, which saves nothing. Its stream-collision check found 0 collisions in 28
+  pairwise intersections of the §6.8.5 key families.
+- **Handed on:**
+  - **Chunk 7:** the bash provenance guard in the 16 PBS drivers lacks the untracked-file rule; the
+    Python start check is now the first line.
+  - **Tier 3:** `_start_state` is also copied in `generator_battery`, `xor_verdict` and
+    `event_set_calibration`.
+  - **Commitments:** `_part_commit`'s log fallback on an unknown head would re-attest the
+    repository HEAD for a built copy; it needs the same rule.
+  - **Chunk 2:** `targeted_power` and `power_gcp_scale` seed keys that collide under SeedSequence's
+    zero-padding (`cell ≥ 1000`, `(t0, t1) = (0, 0)`).
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

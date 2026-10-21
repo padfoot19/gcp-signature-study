@@ -269,7 +269,11 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
 - **Lens 4 (seams) COMMITTED 2026-10-21:** 4 findings, no E1, all fixed. The scan's resume
   contract against the per-chunk rule (S3, now per-chunk records written whole), the archive tie
   (S1), the gate's per-arm stream audit (S2), and `build_conformance`'s calendar check (S4).
-- **Lens 5 (reuse) next.**
+- **Lens 5 (reuse) COMMITTED 2026-10-21:** 5 findings of 23 candidates, no E1, all fixed. One commit
+  resolver with the drivers' start check (R1); `fidelity_sizing` on production's statistic,
+  bit-identical (R2); the plant record from the overlays (R3); archives compared resolved (R4); task
+  records written whole (R5).
+- **Lens 6 (conformance) next.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

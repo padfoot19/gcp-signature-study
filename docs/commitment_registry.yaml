@@ -8386,8 +8386,11 @@ commitments:
       record, so its finished chunks were claimed by nothing and the replicate could never compose.
       Each chunk now writes its own record (commit and archive) as it finishes, written whole or
       not at all, and is read before the block claims, which remain for scans made before
-      2026-10-21. The fit names its archive, and the backfill and the scan refuse another (S1). The
-      re-run's composition exercises the driver's call site on the real records.
+      2026-10-21. The fit names its archive, and the backfill and the scan refuse another (S1). Lens
+      5: the records' commit is _verdict.code_commit, the verdict writer's (R1; a built copy reads
+      unknown), the drivers run its start check, the plant record is read from the overlays (R3),
+      and archives compare resolved (R4). The re-run's composition exercises the driver's call site
+      on the real records.
 
   - id: s1-phase4-run-driver
     study: 1

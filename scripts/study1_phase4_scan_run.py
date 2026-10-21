@@ -39,6 +39,7 @@ from gcpsig.controls.phase4_control_run import (
     load_main_set_calendar,
     production_plan,
     run_provenance,
+    start_state,
 )
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
@@ -195,8 +196,17 @@ def _side_by_side(fn: Any, jobs: list[Any]) -> int:
     return 0
 
 
+def _start() -> None:
+    """Refuse to write records that would name code other than what runs (lens 5, R1)."""
+    try:
+        start_state(Path(__file__))
+    except RuntimeError as exc:
+        raise SystemExit(f"FATAL: {exc}") from None
+
+
 def cmd_emit(args: argparse.Namespace) -> int:
     """Emit the replicates' archives, one process each."""
+    _start()
     root = Path(args.archive_root)
     reps = _replicates(args.replicates)
     events: tuple[EventWindow, ...] = ()
@@ -211,6 +221,7 @@ def cmd_emit(args: argparse.Namespace) -> int:
 
 def cmd_fit(args: argparse.Namespace) -> int:
     """Fit each replicate's scorer once, one process each."""
+    _start()
     reps = _replicates(args.replicates)
     return _side_by_side(
         _fit_one, [(Path(args.archive_root), Path(args.scan_dir), r) for r in reps]
@@ -228,6 +239,7 @@ def cmd_blocks(args: argparse.Namespace) -> int:
 
 def cmd_scan(args: argparse.Namespace) -> int:
     """Scan one block's chunks not yet saved, saving each as it finishes."""
+    _start()
     blocks = scan_blocks(_grid(), _REPLICATES)
     if not 0 <= args.index < len(blocks):
         raise SystemExit(f"FATAL: index {args.index} outside 0-{len(blocks) - 1}")

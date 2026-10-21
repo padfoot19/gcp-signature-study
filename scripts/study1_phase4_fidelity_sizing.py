@@ -19,8 +19,9 @@ means of the de-seasonalised normal scores,
 pooled over the N real-scan replicates by summation, and it passes when the pooled Q sits below the
 99th percentile of the same statistic on the score model. This script measures that percentile on
 the production score path (:func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`), a
-sizing grid of 5,478 days x 288 windows from 1998-08-04, and the production gap rule (a uniform 10%
-holdout and the last two grid positions absent). It also measures the check's power against a
+sizing grid of 5,478 days x 288 windows from 1998-08-04, and a gap rule of the production shape (a
+uniform 10% holdout and the last two grid positions absent; its own draw, which differs from
+``production_keep_mask``'s by one position at replicate 0 and is equal in distribution: lens 5, R2). It also measures the check's power against a
 day-level AR(1), so the band is known to be able to fail. (This said "the production grid". The
 production grid is the main set, 2000-01-01 for 5,479 days, on which ``docs/phase4_diagnostics.md``
 2026-10-02 (third entry) re-measured the bands: they stand. The ``scripts/`` round, lens 2, C6.)
@@ -76,39 +77,31 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from gcpsig.anomaly.enrichment import WINDOWS_PER_DAY, build_aggregate_score_field
+from gcpsig.anomaly.enrichment import (
+    STRUCTURE_MAX_LAG_DAYS,
+    WINDOWS_PER_DAY,
+    box_pierce,
+    build_aggregate_score_field,
+    daily_means,
+)
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION
+from gcpsig.controls.runners.phase4_enrichment_control import FIDELITY_REPLICATES
 
 SEED = 20260926
 N_DAYS = 5_478
 N_WINDOWS = N_DAYS * WINDOWS_PER_DAY
 START = datetime(1998, 8, 4, tzinfo=timezone.utc)
 END = START + timedelta(days=N_DAYS)
-MAX_LAG = 7
-N_SCAN_REPLICATES = 3
+#: The statistic's lag and the replicates (a-iv) pools, read from the production check: this
+#: script's copies of them, and of ``box_pierce`` and ``daily_means``, could diverge from what the
+#: bands it sizes are read against (the scripts/ round, lens 5, R2). Bit-identical on the record's
+#: own replicates when the copies were removed (Q 4.569948020667057 and 7.128508638028217 at reps
+#: 0 and 1, before and after).
+MAX_LAG = STRUCTURE_MAX_LAG_DAYS
+N_SCAN_REPLICATES = FIDELITY_REPLICATES
 LEVEL_SD = 0.05
 PART_ID = {"null": 1, "power": 2}
 _STARTS = pd.Series(pd.date_range(START, periods=N_WINDOWS, freq="300s"))
-
-
-def box_pierce(daily: np.ndarray, max_lag: int = MAX_LAG) -> float:
-    """Box-Pierce Q of a daily series over lags 1..max_lag (NaN days dropped pairwise)."""
-    x = daily - np.nanmean(daily)
-    d = int(np.isfinite(x).sum())
-    denom = np.nansum(x * x)
-    q = 0.0
-    for lag in range(1, max_lag + 1):
-        prod = x[lag:] * x[:-lag]
-        q += (np.nansum(prod) / denom) ** 2
-    return float(d * q)
-
-
-def daily_means(values: np.ndarray, present: np.ndarray) -> np.ndarray:
-    """Mean of the present windows' values per day; NaN for a day with none."""
-    v = np.where(present, values, 0.0).reshape(N_DAYS, WINDOWS_PER_DAY)
-    n = present.reshape(N_DAYS, WINDOWS_PER_DAY).sum(1)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(n > 0, v.sum(1) / n, np.nan)
 
 
 def _one(job: tuple[str, int, float, float]) -> dict[str, Any]:
@@ -131,7 +124,7 @@ def _one(job: tuple[str, int, float, float]) -> dict[str, Any]:
     keep[-2:] = False
     frame = pd.DataFrame({"window_start": _STARTS[keep].to_numpy(), "score": scores[keep]})
     field = build_aggregate_score_field(frame, start_date=START, end_date=END)
-    q = box_pierce(daily_means(field.values, field.present))
+    q = box_pierce(daily_means(field))
     return {"rep": rep, "q": q}
 
 

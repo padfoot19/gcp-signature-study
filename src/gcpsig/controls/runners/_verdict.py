@@ -178,9 +178,7 @@ def write_verdict(
         # I7, 2026-09-24: default to the code's own location, not the output directory's. Written
         # into another repository, a verdict recorded THAT repository's HEAD; the provenance field
         # must name the code that ran, or "unknown" so the aggregator refuses it.
-        git_commit = (
-            _resolve_git_commit(repo_root) if repo_root is not None else _code_commit(_CODE_ROOT)
-        )
+        git_commit = _resolve_git_commit(repo_root) if repo_root is not None else code_commit()
 
     payload = VerdictPayload(
         schema_version=VERDICT_SCHEMA_VERSION,
@@ -300,6 +298,17 @@ def _code_commit(code_root: Path) -> str:
     if top is not None and _outside_tracked_src(code_root, top):
         return GIT_COMMIT_UNAVAILABLE
     return _resolve_git_commit(code_root)
+
+
+def code_commit(code_root: Path | None = None) -> str:
+    """Return the commit of the imported code: its repository's HEAD, or the sentinel for a built copy.
+
+    The one resolver for every record of the code that runs: :func:`write_verdict`'s default, the
+    §6.8.5 task records (``phase4_control_run.run_provenance``) and the scan's chunk records. Those
+    two had their own copy of the bare resolver, which LA2's built-copy rule never reached (the
+    ``scripts/`` round, lens 5, R1). ``code_root`` defaults to :data:`_CODE_ROOT`, read at call time.
+    """
+    return _code_commit(_CODE_ROOT if code_root is None else code_root)
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:

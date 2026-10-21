@@ -63,13 +63,15 @@ from gcpsig.controls.phase4_scan_run import (
     scan_part_commit,
     window_seconds_mask,
 )
-from gcpsig.controls.runners._verdict import _CODE_ROOT, _resolve_git_commit
+from gcpsig.controls.runners._verdict import code_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     diurnality_from_field,
+    recall_placements,
     scan_fidelity,
 )
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
+    InterEggCorrelationGenerator,
     PseudoArchiveEmitter,
     SharedCoinInterEggGenerator,
 )
@@ -228,7 +230,7 @@ class TestChunkedScan:
         archive, fit, _ = scanned
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=1)
-        head = _resolve_git_commit(_CODE_ROOT)
+        head = code_commit()
         for c in chunks:
             doc = json.loads(chunk_record_path(tmp_path, 0, c).read_text())
             assert doc["chunk"] == c.index
@@ -259,7 +261,7 @@ class TestChunkedScan:
         monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
         rest = scan_and_save_chunks(archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
         assert scanned == [0, 1] and set(rest) == {1}
-        head = _resolve_git_commit(_CODE_ROOT)
+        head = code_commit()
         rep = replicate_dir(tmp_path, 0)
         _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
         _write(rep / FIT_RECORD, {"archive": str(archive), "provenance": {"git_head": head}})
@@ -269,6 +271,31 @@ class TestChunkedScan:
         )
         with pytest.raises(ValueError):  # the fit and the chunks name different archives
             scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
+    @pytest.mark.parametrize("fit_through_link", [True, False])
+    def test_one_archive_spelled_through_a_symlink_is_one_archive(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        fit_through_link: bool,
+    ) -> None:
+        """Lens 5, R4: the fit and the chunks named one archive, one of them through a symlinked
+        root. The driver compares resolved paths; the composition compared strings."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        real_root = tmp_path / "hpctmp" / "p4scan"
+        (real_root / "rep00").mkdir(parents=True)
+        (tmp_path / "link").symlink_to(real_root)
+        real = real_root / "rep00" / "archive"
+        linked = tmp_path / "link" / "rep00" / "archive"
+        fit_archive, chunk_archive = (linked, real) if fit_through_link else (real, linked)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        scan_and_save_chunks(chunk_archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
+        head = code_commit()
+        rep = replicate_dir(tmp_path, 0)
+        _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
+        _write(rep / FIT_RECORD, {"archive": str(fit_archive), "provenance": {"git_head": head}})
+        assert scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == head
 
     def test_scores_without_a_record_are_scanned_again(
         self,
@@ -754,6 +781,20 @@ class TestScanEmissions:
         plant[key] = value
         self._emit(tmp_path, plant, RECALL_REPLICATE)
         with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_the_record_states_the_generator_the_overlays_carry(self, tmp_path: Path) -> None:
+        """Lens 5, R3: the record named a typed constant, so an archive planted by a superseded
+        generator composed against a calendar the current one plants."""
+        aligned, independent = recall_placements(self.grid, self.events)
+        rho = recall_rho()
+        other = plant_overlays(
+            self.grid, [(aligned, rho), (independent, rho)], plant=InterEggCorrelationGenerator
+        )
+        record = recall_plant_record(other, self.events)
+        assert record["generator"] == "InterEggCorrelationGenerator"
+        self._emit(tmp_path, record, RECALL_REPLICATE)
+        with pytest.raises(ValueError):  # the composing design plants SharedCoinInterEggGenerator
             check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
 
     def test_a_fidelity_replicate_with_a_plant_or_no_record_is_refused(

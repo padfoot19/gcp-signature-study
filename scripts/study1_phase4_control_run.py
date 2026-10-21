@@ -53,6 +53,7 @@ from gcpsig.controls.phase4_control_run import (
     production_plan,
     run_provenance,
     run_task,
+    start_state,
     tasks,
     write_record,
 )
@@ -63,6 +64,7 @@ from gcpsig.controls.phase4_scan_run import (
     load_replicate_field,
     recall_from_field,
     replicate_dir,
+    write_exclusive,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     write_phase4_enrichment_control_verdict,
@@ -94,8 +96,17 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _start() -> None:
+    """Refuse to write records that would name code other than what runs (lens 5, R1)."""
+    try:
+        start_state(Path(__file__))
+    except RuntimeError as exc:
+        raise SystemExit(f"FATAL: {exc}") from None
+
+
 def cmd_task(args: argparse.Namespace) -> int:
     """Run one task of a stage and write its record, unless it is recorded already."""
+    _start()
     events = _calendar(args.calendar)
     plan = production_plan()
     table = tasks(plan, args.stage)
@@ -126,6 +137,7 @@ def cmd_task(args: argparse.Namespace) -> int:
 
 def cmd_fit_response(args: argparse.Namespace) -> int:
     """Fit the second-order response from stage 1's designed archives, once."""
+    _start()
     _calendar(args.calendar)
     plan = production_plan()
     out = Path(args.out)
@@ -137,14 +149,14 @@ def cmd_fit_response(args: argparse.Namespace) -> int:
         "plan": plan_record(plan),
         "provenance": run_provenance(started=started, wall_s=time.perf_counter() - t0, workers=1),
     }
-    with (out / _RESPONSE).open("x", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=1)
+    write_exclusive(out / _RESPONSE, json.dumps(doc, indent=1).encode("utf-8"))  # whole or not
     print(json.dumps(doc["response"], indent=1))
     return 0
 
 
 def cmd_compose(args: argparse.Namespace) -> int:
     """Compose the verdict from every record in the output directory."""
+    _start()
     events = _calendar(args.calendar)
     out = Path(args.out)
     response = _read_response(out) if (out / _RESPONSE).exists() else None
