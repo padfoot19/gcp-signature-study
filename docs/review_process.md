@@ -295,6 +295,44 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
   hand-offs: `box_pierce`'s NaN-day scaling, the `targeted_power` and `power_gcp_scale` seed-key
   collisions, the Shao scorer's conformance, and `_part_commit`'s log fallback.
 
+**Chunk 2 OPENED 2026-10-21 at `a178d19`: the Phase-4 library, 2,978 lines.** All in `scripts/`,
+each `study1_phase4_*.py`:
+
+| file | lines | tier | what it produced |
+|---|---|---|---|
+| `targeted_power` | 1,193 | A-lib | the root every later Phase-4 measurement imports: targeted statistics at GCP scale (`phase4_diagnostics` 2026-09-19, second entry); it holds the week-wrap choice of `s1-outcome-13`'s open E1 (5,474 days) |
+| `seasonal_fixes` | 511 | A-lib | the seasonal-gap fixes (2026-09-19, second entry; 2026-09-20) |
+| `knn_aggregate` | 533 | A-lib | the reweighted kNN aggregate, basis of the adopted aggregate route (2026-09-20; 2026-09-23) |
+| `fullrule_rescue` | 610 | A-lib | the `full` rule's repairs (2026-09-23); read again by the combined design (2026-10-07, third entry) |
+| `aggregate_conformance` | 131 | A | the closing check of the production §6.6 aggregate against the construction it was measured as (2026-09-25, second entry; registry `s1-phase4-aggregate-enrichment`) |
+
+> **Stake profile.** None of the five sets a registered value. Four are the measurements the
+> adopted §6.6 aggregate route was chosen on, and two chunk-1 measurements import them
+> (`combined_power` and `gapped_grid`; `maxt` through `combined_power`), so a defect here is mostly
+> a defect in the record of a decision (`record`). `aggregate_conformance`
+> is the one check that the production aggregate is the construction those measurements read, so a
+> defect there can be `verdict · latent`. `targeted_power`'s 5,474-day trim is the one measurement
+> of an open E1's wrap choice, owed a decision before lock-in.
+
+**Preconditions, computed at `a178d19` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **FIRES**: `s1-phase4-aggregate-enrichment` names `aggregate_conformance` as its closing check; `s1-outcome-13`'s open E1 names `targeted_power`'s trim; amendment 2026-09-26 (second entry) cites `targeted_power`'s event filter. Also takes `_part_commit`'s log fallback (chunk 1, lens 5's hand-off, `controls/phase4_control_run.py`) |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires; takes `box_pierce`'s NaN-day scaling (`anomaly/enrichment.py`, chunk 1 lens 3's hand-off) |
+| 4 | seams | always | fires: imports `anomaly.scan`, `anomaly.score`, `anomaly.enrichment`, `controls.synthetic`, `paths.features` and `paths.transforms`; imported by chunk 1's `combined_power` and `gapped_grid` (and `maxt` through `combined_power`), and by `era_resolution`, `fullrule_diagnose` and `lowlevel_knn` |
+| 5 | reuse | a definition also made elsewhere | **FIRES**: `knn_aggregate` defines `monomial_block_sums`, `window_z`, `whitener` and `knn_scores`, all also in `controls/phase4_knn_archives.py`; `targeted_power` defines `load_calendar` (also `controls/phase4_control_run.py`) and `_day_info` (also `controls/phase4_fields.py`); ten function names recur across the five. Takes the `targeted_power` / `power_gcp_scale` seed-key collision (chunk 1 lens 5's hand-off; `power_gcp_scale` is tier C, read as the collision's other half only) |
+| 6 | conformance | uncited method code | **FIRES**: none of the five carries a References section; kNN scoring, harmonic de-seasonalisation, binomial and permutation tests. Takes the Shao 2023 scorer (`anomaly/score.py`, no §12.1 row) and Box–Pierce with missing days (chunk 1 lens 6's hand-offs) |
+| — | mutation harness | tests that execute the surface | **does not fire**: no test executes these scripts |
+| 7 | vacuity | checks on the surface | **FIRES on the in-script checks**: 28 asserts and exits across the five are the only tests they have |
+| 8 | linear | always, last | fires |
+
+**Ledgers that have adjudicated this surface:** `docs/phase4_diagnostics.md` (2026-09-19 second
+entry, 2026-09-20, 2026-09-23, 2026-09-25 second entry, 2026-09-26 second entry, 2026-10-07 third
+entry); amendments 2026-09-25 (fifth and seventh entries: the aggregate and its unscored windows),
+2026-09-26 (second entry: its event set) and 2026-10-10 (the adopted design). No code-review round has read these files.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
