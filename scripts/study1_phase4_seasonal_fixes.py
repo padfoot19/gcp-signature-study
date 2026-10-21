@@ -8,7 +8,10 @@ hold when the network variance swings seasonally in phase with the calendar's De
 clustering: the netvar statistic H2 rejected 0.027–0.035 of the time at α = 0.01 from 0.1× of
 the GCP-scale per-second excess upward (a ±0.16% swing). The week and era-local nulls did not
 help. The project lead asked (2026-09-19) for the measurements behind the three ways to close it.
-This script is those measurements. It gates nothing and moves nothing in the protocol.
+This script is those measurements. (Corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 2, C1: "holds Type-I against
+... weekly" is true at α = 0.01 only. Under the day null ``weekly_0.3`` reads 0.078 at α = 0.05 and its
+p-values are far from uniform, K–S 2.1e-21, where the week null is uniform; ``docs/phase4_diagnostics.md``
+2026-09-19, second entry, §3.) It gates nothing and moves nothing in the protocol.
 
 The three fixes
 ---------------

@@ -113,7 +113,9 @@ else
 fi
 
 # 3. The exact-score route equals KNNAnomalyScorer, and the wrapped generator equals the frozen
-#    one. Both are checked again inside every task.
+#    one. Both are checked again inside every task. (Corrected 2026-10-21, the scripts/ round, chunk
+#    2, lens 2, C8: only the generator and the feature map are checked again in each task; the
+#    scorer equivalence runs here, once.)
 if ! "$PY" "$SCRIPT" check 2>&1 | tee -a "$LOG"; then
   echo "FATAL: the equivalence check failed" | tee -a "$LOG"; exit 3
 fi

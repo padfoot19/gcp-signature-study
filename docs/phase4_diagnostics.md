@@ -2196,7 +2196,13 @@ The setup was a corpus of 157,788 binomial-null windows, k = 50, and the same Pa
 
 §1's Part C found that the day-shift null holds Type-I against era, diurnal, weekly and burst
 structure, but not against a **seasonal variance swing in phase with the calendar's December
-clustering**. The fixes measured here:
+clustering**. *(Corrected 2026-10-21, the `scripts/` round, chunk 2, lens 2, C1: true at α = 0.01 only. Under the day
+null `weekly_0.3` reads 0.078 at α = 0.05 (P = 1 × 10⁻⁴ under nominal; netvar, full set), and its
+p-values are far from uniform (K–S 2.1 × 10⁻²¹; `weekly_1` 8.2 × 10⁻¹⁵¹, conservative at 0.005),
+where the week null is uniform on both (K–S 0.50 and 0.36). That is the weekly failure the 2026-10-07
+entries found on the adopted route and amendment 2026-10-10 closed with whole-week shifts; it sat in
+this run's stored results, undisclosed. Recomputed from `results/phase4_targeted_2026-09-19/task_12.npz`
+and `task_13.npz`.)* The fixes measured here:
 
 - **Fix 1, a season-preserving null:** whole years ± 0–28 days, 798 shifts.
 - **Fix 2, label-free de-seasonalisation before ranking**, then the day-shift null, in two forms:
@@ -2240,6 +2246,8 @@ What the fixes do:
 
 - **Fix 2 with the harmonic fit (dsh) is nominal under every smooth seasonal shape** — any amplitude,
   any phase, semiannual — and under era, weekly, diurnal, bursts and both mixes, **at no power cost**.
+  *(Corrected 2026-10-21, C1: not under weekly at α = 0.05 — `dsh` reads `weekly_0.3` at 0.078, as
+  `raw` does, since de-seasonalisation by day of year cannot touch a weekday profile.)*
 - **The current test fails in both directions.** Under anti-phase, quadrature and semiannual structure
   it becomes conservative (Type-I 0.000), which costs power. dsh corrects both directions.
 - **Fix 1 (the year null) trades the seasonal failure for an era failure**: 3–4× nominal under
@@ -2322,12 +2330,14 @@ non-stationarity, and the rule that stays calibrated is the one that only sees c
 
 Every §5.1 feature coordinate is a polynomial of degree ≤ 5 in a sub-path's three one-second steps,
 and the feature spans exactly 44 dimensions (2026-09-18 entry). Computing the kNN in that span rather
-than in 1,364 coordinates takes a full-archive pass from ~180 to ~35 core-hours. It is the **same
-score**, not an approximation:
+than in 1,364 coordinates takes a full-archive pass from ~180 to ~35 core-hours. *(Corrected
+2026-10-21, the `scripts/` round, chunk 2, lens 2, C6: ~35 core-**minutes**, as the job's own sizing says
+(`scripts/hpc/calibration/study1_phase4_knn_aggregate.pbs`); a whole Type-I replicate of this job,
+archive, fit and pass, took 1.2–2.5 core-hours.)* It is the **same score**, not an approximation:
 
 - `check` reports a worst relative gap to `KNNAnomalyScorer` of **5.56 × 10⁻¹⁵** at the production
   rank 44;
-- in-task feature checks: worst **8.44 × 10⁻¹⁵** over all power tasks;
+- in-task feature checks: worst **8.44 × 10⁻¹⁵** over all power tasks *(corrected 2026-10-21, C10: 1.25 × 10⁻¹⁴, task 1; 8.44 × 10⁻¹⁵ is task 0's)*;
 - `reproduction_h2_gap = 0.0` in every task — the wrapped generator reproduces job 1009364's
   archives bit for bit, so these are the same synthetic archives the targeted statistics were
   measured on.
@@ -2427,7 +2437,10 @@ showing the real archive's day-of-year structure sits below the tolerance, discl
 - **One fixed-date shape was modelled.** Other holiday clusters, and structure present in some years
   only, were not.
 - **Replicate resolution.** 200 power replicates resolve about ±0.03; 400 Type-I replicates put a
-  binomial 95% interval of roughly ±0.007 on 0.010 and ±0.021 on 0.050. The `central`/α = 0.01 cells
+  binomial 95% interval of roughly ±0.007 on 0.010 and ±0.021 on 0.050. *(Corrected 2026-10-21, the `scripts/` round, chunk 2, lens 2,
+  C3: ±0.0098 on 0.010 on the same (Wald) basis as the ±0.021; exactly, −0.007 / +0.015. So the
+  `full`/seasonal cell's 0.018 at α = 0.01 (7 of 400, P = 0.11 under nominal) is not distinguishable
+  from nominal, and "does not repair the α = 0.01 one" above overstates it.)* The `central`/α = 0.01 cells
   (0.005) are consistent with nominal and cannot be shown to be *below* it.
 - **Two nulls, not three.** Only the day-shift and naive nulls run here. 1009481 already showed the
   year-shift null fails under era drift and costs power, so it was not carried forward.
@@ -2460,7 +2473,9 @@ object to any label-free statistic). This is the pre-committed measurement of th
 - **Second submission, array 1010189[]**, 40 subjobs, plan `ec6f8b4`, PBS `68b794c` → `49dd610`,
   clone `~/gcpsig-p4rescue`, 2026-09-21 13:30 to 2026-09-23. **All 40 exit 0**; every subjob printed
   `plan True; events {'all': 443, 'excl': 409, 'exclw': 401} ok True; scoring code == 1009608's True`;
-  no FATAL, traceback, kill or OOM in any log. Power tasks 3:37–5:31 wall, peak RSS 2.61 GB.
+  no FATAL, traceback, kill or OOM in any log. Power tasks 3:37–5:31 wall, peak RSS 2.61 GB. *(Corrected
+2026-10-21, the `scripts/` round, chunk 2, lens 2, C10: that is job 1009608's range; this job's power tasks took 3:38–7:26. Its feature
+check below is ≤ 1.25 × 10⁻¹⁴, not 8.4 × 10⁻¹⁵.)*
 - **The built-in provenance audit is EXACT**: the `raw`/`all`/`day` cells reproduce job 1009608 in
   **112 shared cells over 14 labels, worst absolute difference 0**. `seasonal_0.3` is skipped by
   design (200 replicates here, 400 there). Every task's internal guards held: reproduction gap 0.0,
@@ -2501,7 +2516,9 @@ but leave 0.055–0.065 at α = 0.05, cost more power, and — against the const
 `dsy0`, which removes a date-fixed bump exactly, is no better than `dsy3`, most likely because one
 sample per calendar date per year is a noisy baseline. The 200–400-replicate difference between them is
 not significant. The year-shift null is no better than the day null anywhere, and worse on `era_1`
-(0.035–0.050).
+(0.035–0.050). *(Corrected 2026-10-21, the `scripts/` round, chunk 2, lens 2, C7: it rejects less than the day null in 85
+cells, and under the 1× New-Year bump cuts `full`'s Type-I from 0.32 to 0.13 at α = 0.01; it fails
+the bar everywhere, which is what this meant.)*
 
 ### 3. It also fixes the seasonal and mix models — by coincidence of location
 
@@ -2509,7 +2526,8 @@ The generator's seasonal term is `cos(2π(doy − 355)/365.25)` (`build_structur
 21 December**. Excluding the New-Year events removes the events sitting at the seasonal peak, so
 `seasonal_0.3` and `mix_1` go from inflated (all-events 0.010 / 0.130 and 0.050 / 0.165; KS p < 0.001)
 to **conservative** (0 / 3 and 0 / 4 rejections of 200; KS p 0.043 and 0.369). This says nothing about a
-seasonal peak anywhere else — 1009364's June- and March-peaked models were not run here. Harmonic
+seasonal peak anywhere else — 1009364's June- and March-peaked models were not run here *(1009481's:
+`seasonal_fixes`' `seasonal_1_jun` and `seasonal_1_mar`; corrected 2026-10-21, C10)*. Harmonic
 de-seasonalisation handles any phase at no power cost (2026-09-19, second entry), so **`dsh` · `excl`
 is the combination with the right profile**: the exclusion for the fixed-date bump, `dsh` for smooth
 seasonality wherever it peaks.
@@ -2561,18 +2579,26 @@ and the bar's verdict above stands as the recorded reading. The same shape as §
 Calibrated on the New-Year bump at every size and on `era_1`, as 1009608 found. It is exposed at
 α = 0.05 to the seasonal model (0.070) and to `mix_1` (0.020 / 0.095, KS p < 0.001); `dsh` repairs
 `mix_1` (0.005 / 0.055) and leaves seasonal on the α = 0.05 bar (0.060). Its power is where it always
-was: 0.740 against a concentrated correlational effect, 0.075 against a spread one.
+was: 0.740 against a concentrated correlational effect, 0.075 against a spread one. *(Corrected
+2026-10-21, the `scripts/` round, chunk 2, lens 2, C5: those are its powers on the excluded set, `excl`. Where it always was, on all
+events, is 0.800 and 0.105; the New-Year exclusion costs `central` about six points.)*
 
 ### 7. Power cost of the repairs (200 replicates, α = 0.01, day null)
 
-| repair (`full`) | netvar spread 1× | volatility spread 1× | netvar spread ½× | mean drop, 12 cells | mean drop, spread cells |
+| repair (`full`) | netvar spread 1× | volatility spread 1× | netvar spread ½× | mean drop, 12 cells | mean drop, non-push spread cells |
 |---|---|---|---|---|---|
 | `raw` · `all` | 0.925 | 0.840 | 0.370 | +0.0000 | +0.0000 |
-| `raw` · `excl` | 0.885 | 0.785 | 0.340 | +0.0071 | +0.0287 |
-| `dsh` · `excl` | 0.895 | 0.775 | 0.325 | +0.0104 | +0.0337 |
-| `raw` · `exclw` | 0.905 | 0.775 | 0.310 | +0.0121 | +0.0362 |
-| `dsy0` · `all` | 0.915 | 0.790 | 0.295 | +0.0129 | +0.0312 |
-| `dsy3` · `all` | 0.940 | 0.820 | 0.310 | +0.0071 | +0.0238 |
+| `raw` · `excl` | 0.885 | 0.785 | 0.340 | +0.0071 | +0.0300 |
+| `dsh` · `excl` | 0.895 | 0.775 | 0.325 | +0.0104 | +0.0350 |
+| `raw` · `exclw` | 0.905 | 0.775 | 0.310 | +0.0121 | +0.0350 |
+| `dsy0` · `all` | 0.915 | 0.790 | 0.295 | +0.0129 | +0.0325 |
+| `dsy3` · `all` | 0.940 | 0.820 | 0.310 | +0.0071 | +0.0225 |
+
+*(Corrected 2026-10-21, the `scripts/` round, chunk 2, lens 2, C4: the last column read +0.0287, +0.0337, +0.0362, +0.0312 and
++0.0238, each the sum of the drops over all six spread cells divided by four, neither mean. It is now
+the mean over the four non-push spread cells (netvar and volatility at 1× and ½×); the six-cell means
+are +0.0192, +0.0225, +0.0242, +0.0208 and +0.0158. The ranking holds but for a tie, `dsh` · `excl`
+with `raw` · `exclw`. Recomputed from `results/phase4_fullrule_rescue_2026-09-21/evaluation.json`.)*
 
 The exclusion costs what event count alone predicts (√(409/443) = 0.96 on T): about three points on
 the spread cells that motivate the `full` rule.
@@ -2811,7 +2837,7 @@ lead split the arm on them the same day (`docs/amendments.md` 2026-09-26).
 |---|---|---|
 | emit 5,478 days of synthetic RNG (0.8 s/day) | ~1.2 core-h | ~1.2 |
 | features for 1.58 M windows, holdout + scored (50 ms/window) | ~22 core-h | ~22 |
-| kNN scoring | ~35 core-h (2026-09-19, 44-dim span) | **~0.9** (2.1 ms/query, 1 thread) |
+| kNN scoring | ~35 core-h (2026-09-19, 44-dim span) *(corrected 2026-10-21, C6: that figure is ~35 core-min, so this column's total is ~24 core-h, not ~58; the third entry below measured ~560)* | **~0.9** (2.1 ms/query, 1 thread) |
 | **per replicate** | **~58 core-h** | **~24 core-h** |
 | **× 9,900** | **~575k core-h** | **~240k core-h** |
 
@@ -3720,7 +3746,9 @@ this is a read-out of existing artifacts; nothing was run.
 ### Provenance
 
 - `results/phase4_fullrule_rescue_2026-09-21/task_*.npz`, axis layout from
-  `scripts/study1_phase4_fullrule_rescue.py` (`p[rep, cell, variant, geometry, choice, null]`).
+  `scripts/study1_phase4_fullrule_rescue.py` (`p[rep, cell, variant, geometry, choice, null]`; the
+  Type-I tasks have no cell axis, `p[rep, variant, geometry, choice, null]`, corrected 2026-10-21, the `scripts/` round, chunk 2, lens 2,
+  C10).
   Read at `dsh` · `excl` · day null, the adopted configuration, for `full` and `central`.
 - Combined decision read conservatively as Bonferroni: reject when either rule's p ≤ 0.005. The exact
   single-step min-p over the shift group needs every shift's statistic, which the task files do not

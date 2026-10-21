@@ -23,7 +23,9 @@ The score is the production score, computed exactly — not a surrogate
   singular values) is reproduced exactly in z coordinates. The kNN-Mean over k = 50 then runs in
   44 dimensions, in batches.
 - **Checked at startup**, with ``FATAL`` on failure:
-  - a small-corpus comparison against ``KNNAnomalyScorer`` on real windows;
+  - a small-corpus comparison against ``KNNAnomalyScorer`` on real windows *(the §5.1 features of
+    3,000 synthetic Gaussian null windows, in ``check`` only, once per subjob before ``run``;
+    corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 2, C8)*;
   - on probe windows of every task's first archive, the z coordinates against
     ``subpath_expected_signature``.
 

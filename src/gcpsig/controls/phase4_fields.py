@@ -264,8 +264,11 @@ class StructureModel:
 
 
 #: The seven (a-ii) models (amendment 2026-09-26). Each single structure is at 1× the GCP-scale
-#: excess, the size the adoption measurement read (``docs/phase4_diagnostics.md`` 2026-09-20 to
-#: 2026-09-25); the composite carries all of them together, with bursts.
+#: excess, as §6.8 item 5 registers (amendment 2026-10-21, third entry); the composite carries all
+#: of them together, with bursts. (This said "the size the adoption measurement read (2026-09-20 to
+#: 2026-09-25)": those runs read era and the New-Year feature alone at 1×, December seasonality
+#: alone only at 0.3×, weekly and diurnal only inside the composite, and March not at all, whose
+#: 1× is 2026-09-19 (second entry)'s. The ``scripts/`` round, chunk 2, lens 2, C2.)
 STRUCTURED_MODELS: Final[tuple[StructureModel, ...]] = (
     StructureModel("era_1", era=1.0),
     StructureModel("seasonal_december_1", seasonal=1.0),

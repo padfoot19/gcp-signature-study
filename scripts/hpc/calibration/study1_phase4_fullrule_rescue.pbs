@@ -154,7 +154,9 @@ else
 fi
 
 # 4. The scorer equals KNNAnomalyScorer, the wrapped generator equals the frozen one, and each
-#    dsy width removes what its construction implies. Checked again inside every task.
+#    dsy width removes what its construction implies. Checked again inside every task. (Corrected
+#    2026-10-21, the scripts/ round, chunk 2, lens 2, C8: the scorer equivalence runs here, once;
+#    each task re-checks the generator, the feature map and the dsy widths.)
 if ! "$PY" "$SCRIPT" check --calendar "$CALENDAR" 2>&1 | tee -a "$LOG"; then
   echo "FATAL: a startup check failed" | tee -a "$LOG"; exit 3
 fi

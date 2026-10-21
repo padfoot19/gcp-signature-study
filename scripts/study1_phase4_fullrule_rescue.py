@@ -37,6 +37,8 @@ Cells:
 
 - **Type-I**, on job 1009481's archives: the New-Year bump at **0.1x, 0.3x and 1.0x** (400
   replicates each — the dose-response 1009481 flagged as owed, which fixes the tolerance), plus
+  *(corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 2, C10: 400 at 0.1x and 0.3x and 200 at 1.0x, and 0.1x is new
+  here, a model ``models()`` defines, not one of 1009481's)*
   ``era_1``, ``seasonal_0.3`` and ``mix_1`` (200 each) as regression checks that a repair does not
   break a case already nominal.
 - **Power**, 200 replicates: job 1009608's 12 cells, so each repair's power cost is measured on the
@@ -52,8 +54,9 @@ Pre-committed readings (screening bars, not pre-registered cuts; nothing in §6.
 Provenance and its own check
 ---------------------------
 The archives, the effect seeds and the corpus seeds are job 1009608's, so the ``raw``/``all``/
-``full``/``day`` cells must reproduce that job's numbers exactly. ``evaluate --previous`` asserts
-that against its ``evaluation.json`` and prints the worst disagreement.
+``full``/``day`` cells must reproduce that job's numbers exactly. ``evaluate --previous`` compares
+them against its ``evaluation.json`` and reports EXACT or DIFFERS with the worst disagreement; it exits
+0 either way. (This said it "asserts" them; the ``scripts/`` round, chunk 2, lens 2, C9.)
 
 What it cannot settle
 ---------------------

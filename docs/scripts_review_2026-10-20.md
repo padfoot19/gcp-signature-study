@@ -410,7 +410,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 1 commitments | this commit | 9 (K1–K9) | 1 | 9 | 0 |
+| 1 commitments | `7240e20` | 9 (K1–K9) | 1 | 9 | 0 |
+| 2 claims | this commit | 10 (C1–C10) | 1 | 10 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -423,6 +424,16 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | K7 | A Phase-1 day-of-year diagnostic, owed in six records, had no home in the protocol or the registry | the records | E5 · record · latent |
 | K8 | `_part_commit` reads `"unknown"` from the log as it does null; since chunk 1's R1 `"unknown"` also marks a built copy, whose log would name HEAD. Unreachable: the start check refuses a built copy first | amendment 2026-10-02, fourth entry | E3 · none · latent |
 | K9 | §11's rule of 2026-10-21, read literally, covers (a-iii)'s feature map, fitted on the adoption measurement's seed; the fit is exact | §11 | E5 · none · latent |
+| C1 | 2026-09-19 (second entry) and `seasonal_fixes` said the day-shift null "holds Type-I against … weekly … structure"; the stored results show `weekly_0.3` at 0.078 at α = 0.05 (P = 1e-4) and K–S 2.1e-21 under it, uniform under the week null: the failure 2026-10-10 closed, sitting undisclosed in the record that was the day null's basis | the stored results | E5 · record · actual |
+| C2 | §6.8 item 5 (a-ii) set the structured models' sizes only as "the adoption measurement's (2026-09-20 to 2026-09-25)", which reads era and New Year alone at 1×, December alone only at 0.3×, weekly and diurnal only in the composite, and March not at all | §6.8 item 5 (a-ii) | E1 · record · actual |
+| C3 | "a binomial 95% interval of roughly ±0.007 on 0.010" at 400 replicates is ±0.0098 on the basis of its own ±0.021, so 7 of 400 read "not repaired" at P = 0.11 | the binomial | E5 · record · actual |
+| C4 | 2026-09-23's "mean drop, spread cells" column is the six spread cells' sum divided by four, neither mean | its `evaluation.json` | E5 · number · actual |
+| C5 | `central`'s power "where it always was: 0.740 … 0.075" is its excluded-set power; all events is 0.800 and 0.105 | its `evaluation.json` | E5 · record · actual |
+| C6 | A full-archive 44-dimensional kNN pass "from ~180 to ~35 core-hours" is ~35 core-minutes, and 2026-09-26 carried the slip into the §6.8.5 sizing table | the job's own sizing; its task records | E5 · record · actual |
+| C7 | "The year-shift null is no better than the day null anywhere": it is better in 85 cells, 0.32 → 0.13 under the 1× New-Year bump | its `evaluation.json` | E5 · record · actual |
+| C8 | Two PBS drivers say the scorer equivalence is "checked again inside every task", and `knn_aggregate` says it runs "on real windows"; it runs once per subjob in `check`, on Gaussian null windows | the code | E4 · record · actual |
+| C9 | `fullrule_rescue evaluate --previous` "asserts" the reproduction; it reports, and exits 0 on DIFFERS | the code | E4 · none · latent |
+| C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
 the recommended option:
@@ -475,3 +486,46 @@ is the owner's recorded choice; §12.1 has no ledger entry to hold.
 - **Conformance:** the harmonic's period (365.2425 days, not in §6.6 or Appendix A); the Shao scorer;
   Box–Pierce with missing days.
 - **Linear:** K2's correction against the cascade it names.
+
+**C1–C10 (lens 2, claims).** No stored number is wrong; every finding is the document's side. Each
+was re-derived from `results/` before the fix: the weekly cells from `task_12.npz` and `task_13.npz`
+(and `dsh` at 0.078 from the seasonal evaluation), the rescue figures from its `evaluation.json`,
+the walls and feature gaps from the task records, the scorer-check and `--previous` behaviour from
+the code. One more slip turned up in the checking: `fullrule_rescue` gave the 1.0× New-Year bump 400
+replicates, where it has 200 (folded into C10).
+- **C2, decided by the owner on 2026-10-21** (amendment 2026-10-21, third entry; the recommended
+  option): §6.8 item 5 states each single structure at 1× the GCP-scale excess and the composite
+  with bursts, records where each was read, and Appendix A gains the row. No value, stream or verdict
+  moves; `STRUCTURED_MODELS` and its order are unchanged.
+- **C1** is the finding with the most weight behind it: the weekly failure that forced amendment
+  2026-10-10 was in the stored results of the record that was the whole-day null's basis, 18 days
+  earlier, at α = 0.05 and in the p-value distribution. The record and the script's docstring now say
+  so. It holds at α = 0.01 (0.014, P ≈ 0.13), which is where the record looked.
+- **C3–C7 and C10** are corrected in place in `docs/phase4_diagnostics.md`, each dated. C4's column
+  now holds the four non-push spread cells' mean. C6's slip also reached the §6.8.5 sizing table's
+  per-replicate total (~58 core-h, ~24 corrected), and so §6.8 item 5's "about 24–58 core-hours each"
+  for the replaced (a). The measured ~560 core-h of the third entry that day, which §6.8 item 5 states
+  beside it, had already replaced both, so the owner's split stands and the binding sentence is left
+  as written.
+- **C8 and C9** are text fixes. Adding the scorer check to `run`, or a non-zero exit on DIFFERS, would
+  change the executable code of dated scripts whose drivers pin their bytes; both ran and their
+  records reproduce.
+
+**Lens 2's cut list:** the constants, counts, calendar, tables and figures of `targeted_power`,
+`seasonal_fixes`, `knn_aggregate`, `fullrule_rescue` and 2026-09-25 that it re-derived and found true
+(listed in its report); `aggregate_conformance` re-run at `a22c843` (CONFORMS, and DIFFERS on a
+semiannual mutant), raising at HEAD.
+
+**Handed on by lens 2:**
+- **Vacuity:** `targeted_power`'s `probe_max_abs_gap` is initialised to 0.0, so tasks 2–4 record 0.0
+  with no probe run; `--previous` exits 0 on DIFFERS; the scorer check never sees a production-size
+  corpus.
+- **Conformance and invariants:** the weekly model's day-null signature (inflated at 0.3×,
+  conservative at 1×) wants a written mechanism; the generator's seasonal cosine uses 365.25 days on
+  the day of year where `dsh` uses 365.2425 on the day index; the `local` null (±1–182 days) is called
+  an exhaustive shift group and is not a group.
+- **Linear:** amendment 2026-10-10's cascade omits 2026-09-19 (second entry), `dsh`'s basis, measured
+  under the null it replaced.
+- **Seams:** lens 1's docstring edit to `targeted_power` breaks the byte guards of the drivers that
+  pin it (`combined_power`, `maxt_power`, `maxt_m2`, `era_resolution`); under the "Runs at" convention
+  they are dated records, and no driver says so.

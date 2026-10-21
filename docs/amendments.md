@@ -5775,6 +5775,8 @@ its field carries no cross-day structure the model lacks, and one full-archive r
   - all of them together, with bursts.
 
   The sizes are the adoption measurement's (`docs/phase4_diagnostics.md` 2026-09-20 to 2026-09-25).
+  *(Corrected 2026-10-21, third entry: those runs do not hold all seven sizes; §6.8 item 5 now
+  states 1× for each, as built and run.)*
   Each structure enters the score field through the kNN score's response to it, regressed on kNN
   archives that the cross-check below does not read.
 - **(a-iii) kNN cross-check.** Every (a-ii) model is also read on 1,000 fresh kNN archives:
@@ -8846,5 +8848,38 @@ K2's detection level is the value every reading function already used as its def
 - `docs/phase4_diagnostics.md` 2026-09-23 — **unaffected**, as 2026-09-20: its tolerance for the unrepaired headline is the other.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **unaffected**. Its power cells on the 5,474-day grid stand, disclosed as such since this day's first entry; closing K7 changes no number.
 - `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iii) kNN records read the feature map K9 names; they reproduce as recorded.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
+
+## 2026-10-21 (third entry) — §6.8.5 (a-ii)'s structured models are registered at 1× the GCP-scale excess, which the measurement they were attributed to does not hold
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 2 (claims), finding C2, 2026-10-21.
+- **Decided:** by the owner on 2026-10-21.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 ((a-ii): the sizes stated) and Appendix A (a row for them).
+- `proposal_v2.tex` is not affected: it states Phase 4's calibration contingency (§7.5) and neither the structured models nor their sizes.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §6.8 item 5 (a-ii) set the seven models' sizes only as "the adoption measurement's (`docs/phase4_diagnostics.md` 2026-09-20 to 2026-09-25)", and nothing else stated them. Enumerated from the three jobs in that range:
+- era drift and the New-Year feature were read alone at 1× (`docs/phase4_diagnostics.md` 2026-09-23, 2026-09-25);
+- December seasonality was read alone only at 0.3× (2026-09-20, 2026-09-23), and at 1× only inside the composite;
+- weekly and diurnal structure were read only inside the composite;
+- March-peaked seasonality was not read at all; its 1× is `seasonal_fixes`' (2026-09-19, second entry).
+
+Read as a record of where the sizes came from, the sentence was false for four of the seven; read as the rule that set them, it was empty for March and ambiguous for December. `gcpsig.controls.phase4_fields.STRUCTURED_MODELS` has run every single structure at 1× since the control was built, and the composite all of them with bursts.
+
+**Decision** (the owner, 2026-10-21): §6.8 item 5 states the sizes — each single structure at 1× the GCP-scale excess, the composite all of them together, with bursts — and records where each was read. Appendix A gains the row. No value, stream or verdict moves: the streams 110–116 key on the models' order, which is unchanged, and the §6.8.5 verdict was read at these sizes.
+
+**In the same commit, adding nothing further to the protocol:** the 2026-09-26 entry's sentence is annotated, and `phase4_fields`' comment says what this entry says. The same lens corrected ten record sentences in `docs/phase4_diagnostics.md` and the scripts; none changes a number, a cut or a verdict (the round's write-up, §3).
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**. The verdict's (a-ii) arms were drawn at 1×, the sizes now stated.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iii) kNN archives carry the same models at 1×.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **basis**: the March-peaked model at 1×.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **basis**: December seasonality and the New-Year feature alone at 0.3×.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **basis**: era drift and the New-Year feature alone at 1×, and the composite at 1×.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **basis**: era drift alone at 1× on fresh archives.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
