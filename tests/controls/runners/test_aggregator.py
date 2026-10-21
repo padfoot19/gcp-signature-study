@@ -2515,6 +2515,8 @@ class TestPhase4ControlRecords:
             "type_i_streams" in f or ".stream" in f for f in verdict.config_audit_failures
         )
         assert not verdict.reachable_outcomes.get(5)
+        # Demoted, not refused: outcome 5 is unreachable either way (lens 7, V6).
+        assert self._refused(verdict) == []
 
     def test_arms_on_the_design_streams_are_refused_whatever_the_echo_says(
         self, verdict_dir: Path, config_path: Path

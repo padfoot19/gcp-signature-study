@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pickle
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
@@ -237,6 +238,40 @@ class TestChunkedScan:
             assert doc["provenance"] == {"git_head": head, "archive": str(archive)}
         assert recorded_chunks(tmp_path, 0) == {c.index for c in chunks}
 
+    def test_a_built_copy_s_chunk_records_name_no_commit(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Lens 7, V2: the oracle above is the code under test, which equals the bare resolver in a
+        checkout. Oracle here: a copy of the package in a real repository's ignored ``.venv/``,
+        whose chunk records must name no commit (R1)."""
+        import shutil
+        import subprocess
+
+        from gcpsig.controls.runners import _verdict
+        from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
+
+        repo = tmp_path / "repo"
+        (repo / "src" / "pkg").mkdir(parents=True)
+        (repo / "src" / "pkg" / "mod.py").write_text("x = 1\n")
+        (repo / ".gitignore").write_text(".venv/\n")
+        git = shutil.which("git")
+        assert git is not None
+        ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        for args in (["init", "-q"], ["add", "-A"], [*ident, "commit", "-q", "-m", "t"]):
+            subprocess.run([git, *args], cwd=repo, capture_output=True, check=True)
+        copy = repo / ".venv" / "lib" / "pkg"
+        copy.mkdir(parents=True)
+        monkeypatch.setattr(_verdict, "_CODE_ROOT", copy)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scan_and_save_chunks(tmp_path / "a", None, SCAN_GRID, chunks, tmp_path / "s", 0, workers=1)  # type: ignore[arg-type]
+        for c in chunks:
+            doc = json.loads(chunk_record_path(tmp_path / "s", 0, c).read_text())
+            assert doc["provenance"]["git_head"] == GIT_COMMIT_UNAVAILABLE
+
     def test_a_killed_block_resumes_and_composes(
         self,
         chunked: dict[int, pd.DataFrame],
@@ -321,8 +356,11 @@ class TestChunkedScan:
         """Oracle: a chunk scored with the reloaded fit equals one scored with the original."""
         archive, fit, _ = scanned
         save_fit(fit, tmp_path / "fit.pkl")
+        written = (tmp_path / "fit.pkl").read_bytes()
+        other = replace(fit, cache_key="0" * 16)  # another fit's bytes (lens 7, V8)
         with pytest.raises(FileExistsError):
-            save_fit(fit, tmp_path / "fit.pkl")
+            save_fit(other, tmp_path / "fit.pkl")
+        assert (tmp_path / "fit.pkl").read_bytes() == written
         back = load_fit(tmp_path / "fit.pkl")
         assert back.holdout_window_starts == fit.holdout_window_starts
         one_hour = ScanChunk(0, SCAN_GRID.start, SCAN_GRID.start + timedelta(hours=1))
@@ -337,11 +375,11 @@ class TestChunkedScan:
     def test_a_chunk_is_never_overwritten(
         self, chunked: dict[int, pd.DataFrame], tmp_path: Path
     ) -> None:
-        result = ScanResult(scores=chunked[0], n_skipped_windows=0)
-        save_chunk(result, tmp_path / "c.parquet")
+        save_chunk(ScanResult(scores=chunked[0], n_skipped_windows=0), tmp_path / "c.parquet")
         written = (tmp_path / "c.parquet").read_bytes()
+        other = ScanResult(scores=chunked[1], n_skipped_windows=0)  # other bytes (lens 7, V8)
         with pytest.raises(FileExistsError):
-            save_chunk(result, tmp_path / "c.parquet")
+            save_chunk(other, tmp_path / "c.parquet")
         assert (tmp_path / "c.parquet").read_bytes() == written
         assert [p.name for p in tmp_path.iterdir()] == ["c.parquet"]  # no temporary left
 
@@ -639,6 +677,33 @@ class TestScanCommits:
         with pytest.raises(ValueError):
             scan_commits(tmp_path, ["fidelity"], grid=MAIN)
 
+    @pytest.mark.parametrize("head", [None, "", "unknown"])
+    def test_own_chunk_records_naming_no_commit_are_refused(
+        self, tmp_path: Path, head: str | None
+    ) -> None:
+        """Lens 7, V4: chunks with records of their own, every record of the part naming the same
+        non-commit, so only the record-head check can refuse it (the block-claim check is not
+        reached)."""
+        heads = _verdict_heads()
+        for r in FIDELITY_REPLICATE_IDS:
+            heads[r] = [head, head]  # emission and fit
+        _scan_records(tmp_path, heads, {r: [] for r in FIDELITY_REPLICATE_IDS})
+        for r in FIDELITY_REPLICATE_IDS:
+            for index in range(60):
+                doc = {"chunk": index, "provenance": {"git_head": head}}
+                _write(replicate_dir(tmp_path, r) / f"chunk_{index:03d}.json", doc)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
+    def test_a_block_claim_naming_no_commit_is_a_value_error(self, tmp_path: Path) -> None:
+        """Lens 7, V4: one claim with no commit beside committed records. Without its own check
+        the null head reached ``sorted`` and raised ``TypeError``."""
+        heads = _verdict_heads()
+        heads[1][4] = None  # one block of replicate 1
+        _scan_records(tmp_path, heads)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
     @pytest.mark.parametrize("which", [0, 1, 2])
     def test_a_part_whose_records_name_two_commits_is_refused(
         self, tmp_path: Path, which: int
@@ -779,6 +844,19 @@ class TestScanEmissions:
     ) -> None:
         plant = self._plant(self.events)
         plant[key] = value
+        self._emit(tmp_path, plant, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    @pytest.mark.parametrize("key", ["rho", "rho_over_rho_w"])
+    def test_a_plant_a_millionth_stronger_is_refused(self, tmp_path: Path, key: str) -> None:
+        """Lens 7, V1: the cases above sit half a unit from the plant; this pins the tolerance.
+
+        A relative change of 2**-20 (about 1e-6, exactly representable) must be refused; the
+        comparison is to the last ulps (1e-12), which the v2 record's 10.000000000000002 meets.
+        """
+        plant = self._plant(self.events)
+        plant[key] = plant[key] * (1 + 2**-20)
         self._emit(tmp_path, plant, RECALL_REPLICATE)
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)

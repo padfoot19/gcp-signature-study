@@ -394,6 +394,9 @@ class TestComputingCommits:
             )
         with pytest.raises(ValueError):  # typed with no records to check it against
             compose(tmp_path, SMALL, EVENTS, recall=recall, typed_scan_commits=typed)
+        with pytest.raises(ValueError):  # no scan part at all: only that guard refuses (lens 7, V5)
+            compose(tmp_path, SMALL, EVENTS, typed_scan_commits=typed)
+        assert compose(tmp_path, SMALL, EVENTS).part_commits  # the mirror: nothing typed composes
 
     def test_logs_attest_the_records_they_wrote(self, tmp_path: Path) -> None:
         """The task log's format: a ``HEAD    :`` line and a ``wrote <path>`` line per record."""

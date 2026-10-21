@@ -276,7 +276,10 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
 - **Lens 6 (conformance) COMMITTED 2026-10-21:** 4 findings, no E1, all text, all fixed; 14 methods
   conformant, both lens-1 hand-offs among them. F1 corrects my 2026-10-21 sentence: the era arm's 98
   is above the lattice bracket, reported, no cut moves.
-- **Lens 7 (vacuity) next.**
+- **Lens 7 (vacuity) COMMITTED 2026-10-21:** 8 findings of 20 flagged, no E1, all fixed. They are
+  the round's own tests and the scripts gate (V7: module-level work beside the guard is now caught).
+  Each perturbation is re-applied after its fix and fails its test.
+- **Lens 8 (linear) next, last.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

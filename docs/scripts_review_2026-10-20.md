@@ -28,12 +28,13 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | orchestrator | `c1ecf45` | 1 (O1) | 0 | 1 | 0 |
 | 4 seams | `f7a130a` | 4 (S1–S4) | 0 | 4 | 0 |
 | 5 reuse | `c6c0983` | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
-| 6 conformance | this commit | 4 (F1–F4); 14 methods conformant | 0 | 4 | 0 |
+| 6 conformance | `1a69c91` | 4 (F1–F4); 14 methods conformant | 0 | 4 | 0 |
+| 7 vacuity | this commit | 8 (V1–V8), of 20 flagged (12 retracted) | 0 | 8 | 0 |
 
 ## 2. Findings
 
 The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
-invariants, S seams, R reuse, F conformance, O the orchestrator.
+invariants, S seams, R reuse, F conformance, V vacuity, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -69,6 +70,14 @@ invariants, S seams, R reuse, F conformance, O the orchestrator.
 | F2 | `week_lattice` and the 2026-10-16 entry called independent rules "the most ties"; negatively dependent rules tie more. A model-free bound holds the bracket under any dependence | the min-p lattice | E5 · none · latent |
 | F3 | `maxt`'s "standardised by construction" holds on the score model, not on the real scan, where SD(T_full) ≈ 0.953 | Westfall & Young's balance condition | E5 · none · latent |
 | F4 | The runner's composite size of (a), "about 0.017", is the replaced whole-day test's; under week shifts it is 0.010–0.011 | the runner's comment | E5 · none · latent |
+| V1 | The plant-strength test's cases sat half a unit from the plant, so `rel_tol` was unpinned from 1e-12 to 0.4 | R3's ulp comparison | E4 · verdict · latent |
+| V2 | The chunk-record commit test's oracle was the code under test; R1's built-copy rule was unpinned for chunk records | R1 | E4 · record · latent |
+| V3 | `maxt`'s "Runs at" did not say `m2` stops at HEAD | K4's rule | E5 · record · latent |
+| V4 | The no-commit test's two guards raised one type, so either could be deleted; deleting the claim check gave a `TypeError` | I2 | E4 · none · latent |
+| V5 | The typed-without-a-directory assertion was refused by another guard first | C3 | E4 · none · latent |
+| V6 | The missing-arm test asserted no demotion, only the absence of a stream failure | S2 | E4 · none · latent |
+| V7 | The scripts gate checked a guard line exists, not that module-level work stays under it | the gate's docstring | E4 · none · latent |
+| V8 | The no-overwrite tests wrote the same bytes twice, so an overwrite was indistinguishable from a refusal | S3 | E4 · none · latent |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -278,6 +287,32 @@ None of the four findings moves a band, cut or verdict, and each was re-derived 
   - Box–Pierce with missing days;
   - (a-iv)'s two low Q values (2.09, 2.36), jointly in the lower tail (p ≈ 0.011 under χ²₇), which
     a one-sided check cannot fail on.
+
+**V1–V8 (lens 7, vacuity).** About 150 assertions examined, 20 flagged, 12 retracted after the
+perturbation failed the test as it should. The 8 survivors are fixed, each with the lens's
+perturbation re-applied after the fix, and each now fails its test:
+- **V1.** A plant 2⁻²⁰ stronger, in `rho` and in its ratio, must be refused; `rel_tol` 0.4 now
+  fails.
+- **V2.** Chunk records from a built copy in a real repository's `.venv/` must name no commit;
+  restoring the bare resolver now fails.
+- **V3.** `maxt`'s "Runs at" names `m2`, and its comparison stands in M4's 20 records, each
+  9,900 of 9,900 identical.
+- **V4.** Own chunk records all naming a non-commit pin `_record_head`, and one null-headed block
+  claim beside committed records pins the claim check by type.
+- **V5.** A typed commit with no scan part at all is refused only by its own guard.
+- **V6.** The missing-arm test asserts demotion, i.e. no §6.8.5 refusal. If the owner answers
+  lens 4's open question (refuse or demote a partial (a)) the other way, this assertion flips with
+  it.
+- **V7.** `scripts_gate.works_at_import`: a script may run only imports, definitions,
+  assignments, its docstring, the guard, and the two set-up calls the scripts use
+  (`os.environ.setdefault`, `sys.path.insert`). The real tree passes. A guarded script that writes
+  a file at module level is caught. Assignments that call something still pass, disclosed.
+- **V8.** A second save of other scores or another fit must be refused and leave the first bytes.
+- **The lens-1 hand-off:** `maxt m2` was the one in-script control unrunnable at HEAD without saying
+  so (V3). `maxt check`, `fidelity_sizing run`, `control_sizing calendar` and both `summarise`
+  commands run at HEAD and reproduce their records.
+- **Harness note:** in a plain `git archive` copy `code_commit()` reads unknown, so the resume and
+  symlink tests fail there. The lens committed its copy first, and a future campaign must too.
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

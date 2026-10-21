@@ -39,7 +39,10 @@ Runs at
 ``991d39d``, the commit M4 ran at. ``power`` reads M3's replicates through
 ``study1_phase4_combined_power``, whose control stops at HEAD (that script's "Runs at"). The
 records reproduce without it: ``summarise`` on ``results/phase4_maxt_2026-10-09/`` gives every
-§6.6 figure registered from them (the ``scripts/`` round, lens 1, K4).
+§6.6 figure registered from them (the ``scripts/`` round, lens 1, K4). ``m2`` stops before drawing
+at HEAD: the calendar pin admits only the re-registered calendar, and M2's records name the one
+before the repairs. Its comparison stands in M4's 20 per-arm records, each controlled on 9,900 of
+9,900 replicates identical (``control``; lens 7, V3). ``check`` runs at HEAD.
 
 References
 ----------

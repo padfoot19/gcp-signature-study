@@ -13,7 +13,12 @@ has its own tests:
 - :func:`import_failures`: each script imports, in its own process. Importing runs only
   module-level code, which is where a renamed import breaks.
 - :func:`unguarded`: each script runs its work under ``if __name__ == "__main__":``, so importing
-  it, as the first check does, cannot start a computation.
+  it, as the first check does, cannot start a computation. :func:`works_at_import` checks the
+  other half: the guard line existing did not stop module-level work beside it from running (the
+  ``scripts/`` round, lens 7, V7). A script may run, at module level, only imports, definitions,
+  assignments, its docstring, the guard, and the two set-up calls the scripts use
+  (``os.environ.setdefault`` for thread pins and ``sys.path.insert``). An assignment that calls
+  something still passes, so a costly constant is not caught.
 - :func:`ratchet_failures`: mypy's error count per script may only fall. The baseline,
   ``tests/audit/scripts_mypy_baseline.json``, holds today's counts, most of them stub gaps in
   ``pyarrow.compute``. A script whose count rises fails. So does one whose count fell without
@@ -26,6 +31,7 @@ References
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -71,6 +77,38 @@ def script_files(root: Path = _REPO) -> list[Path]:
 def unguarded(root: Path = _REPO) -> list[str]:
     """Return the scripts with no ``if __name__ == "__main__":`` guard."""
     return [str(p) for p in script_files(root) if not _GUARD.search((root / p).read_text())]
+
+
+#: The calls a script may make at module level: thread pins, and its own directory on the path.
+_SETUP_CALLS: Final[frozenset[str]] = frozenset({"os.environ.setdefault", "sys.path.insert"})
+
+
+def _allowed_at_module_level(index: int, node: ast.stmt) -> bool:
+    if isinstance(
+        node,
+        (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    ):
+        return True
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        return True
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and index == 0:
+        return True  # the docstring
+    if isinstance(node, ast.If) and _GUARD.match(ast.unparse(node).splitlines()[0]):
+        return True
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+        return ast.unparse(node.value.func) in _SETUP_CALLS
+    return False
+
+
+def works_at_import(root: Path = _REPO) -> list[str]:
+    """Return ``path:line`` for each module-level statement that would run work on import."""
+    found = []
+    for path in script_files(root):
+        tree = ast.parse((root / path).read_text())
+        for index, node in enumerate(tree.body):
+            if not _allowed_at_module_level(index, node):
+                found.append(f"{path}:{node.lineno}")
+    return found
 
 
 def _import_one(path: Path, root: Path) -> str | None:

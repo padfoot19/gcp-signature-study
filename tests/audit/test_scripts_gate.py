@@ -18,11 +18,13 @@ from gcpsig.audit.scripts_gate import (
     ratchet_failures,
     script_files,
     unguarded,
+    works_at_import,
 )
 
 
 def test_every_script_guards_its_work() -> None:
     assert unguarded() == []
+    assert works_at_import() == []
 
 
 @pytest.mark.slow
@@ -73,6 +75,28 @@ def test_catches_a_script_that_works_at_import(tmp_path: Path) -> None:
     )
     assert unguarded(root) == ["scripts/bare.py"]
     assert len(import_failures(root)) == 1  # the bare script reads its own path as a float
+
+
+def test_catches_work_beside_a_guard(tmp_path: Path) -> None:
+    """Lens 7, V7: a guard line existing does not keep module-level work from running on import."""
+    root = _tree(
+        tmp_path,
+        {
+            "setup_only.py": (
+                '"""Doc."""\nimport os\nimport sys\nfrom pathlib import Path\n\n'
+                'os.environ.setdefault("OMP_NUM_THREADS", "1")\n'
+                "sys.path.insert(0, str(Path(__file__).resolve().parent))\nN = 3\n\n\n"
+                'def main() -> None:\n    pass\n\n\nif __name__ == "__main__":\n    main()\n'
+            ),
+            "works_beside_guard.py": (
+                "from pathlib import Path\n\n"
+                'Path(__file__).with_suffix(".ran").write_text("x")\n\n\n'
+                'if __name__ == "__main__":\n    pass\n'
+            ),
+        },
+    )
+    assert unguarded(root) == []  # both have the guard line
+    assert works_at_import(root) == ["scripts/works_beside_guard.py:3"]
 
 
 def test_the_ratchet_refuses_a_rise_and_a_fall_left_unrecorded() -> None:
