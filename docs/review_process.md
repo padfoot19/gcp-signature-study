@@ -266,7 +266,10 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
   plant's calendar (I1), the scan commit per chunk (I2), the stream echo from the arms (I3), and
   three evaluators' and readers' cells. The 2026-10-16 scans were read on Atlas first and pass
   every new rule.
-- **Lens 4 (seams) next.**
+- **Lens 4 (seams) COMMITTED 2026-10-21:** 4 findings, no E1, all fixed. The scan's resume
+  contract against the per-chunk rule (S3, now per-chunk records written whole), the archive tie
+  (S1), the gate's per-arm stream audit (S2), and `build_conformance`'s calendar check (S4).
+- **Lens 5 (reuse) next.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

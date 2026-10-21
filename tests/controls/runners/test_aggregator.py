@@ -1024,6 +1024,19 @@ def _generator_result(
     return d
 
 
+#: §6.8.5 (a)'s streams by arm, typed from amendment 2026-10-21.
+_P4C_STREAMS: dict[str, int] = {
+    "null_substrate": 101,
+    "era_1": 110,
+    "seasonal_december_1": 111,
+    "seasonal_march_1": 112,
+    "newyear_1": 113,
+    "weekly_1": 114,
+    "diurnal_1": 115,
+    "all_1": 116,
+}
+
+
 def _phase4_enrichment_result(
     *,
     type_i_passed: bool = True,
@@ -1057,6 +1070,7 @@ def _phase4_enrichment_result(
             "n_rejected": 200 if (label == "null_substrate" and not type_i_passed) else 99,
             "fail_at": 133,
             "passed": not (label == "null_substrate" and not type_i_passed),
+            "stream": _P4C_STREAMS[label],
         }
         for label in ("null_substrate", *models)
     ]
@@ -1096,16 +1110,7 @@ def _phase4_enrichment_result(
             "type_i_family_size": 0.005,
             "type_i_arms": 8,
             # The arms' streams, typed from amendment 2026-10-21.
-            "type_i_streams": {
-                "null_substrate": 101,
-                "era_1": 110,
-                "seasonal_december_1": 111,
-                "seasonal_march_1": 112,
-                "newyear_1": 113,
-                "weekly_1": 114,
-                "diurnal_1": 115,
-                "all_1": 116,
-            },
+            "type_i_streams": dict(_P4C_STREAMS),
             "knn_crosscheck_fail_at": 22,
             "fidelity_band": 38.94,
             "positive_n_reps": 800,
@@ -2495,6 +2500,33 @@ class TestPhase4ControlRecords:
             PHASE4_ENRICHMENT_CONTROL_ID in f and "type_i_streams" in f
             for f in verdict.config_audit_failures
         )
+        assert self._refused(verdict)
+
+    def test_an_arm_not_recorded_demotes_and_is_not_a_stream_deviation(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Lens 4, S2: seven arms read "(a) not recorded" (demotion), as a part not run does."""
+        result = _phase4_enrichment_result()
+        result["type_i"]["arms"] = result["type_i"]["arms"][:7]
+        result["type_i"]["passed"] = None
+        del result["config_echo"]["type_i_streams"]["all_1"]
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert not any(
+            "type_i_streams" in f or ".stream" in f for f in verdict.config_audit_failures
+        )
+        assert not verdict.reachable_outcomes.get(5)
+
+    def test_arms_on_the_design_streams_are_refused_whatever_the_echo_says(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Lens 4, S2: the gate read only the echo's copy of the streams."""
+        result = _phase4_enrichment_result()
+        assert self._refused(self._gate(verdict_dir, config_path, result)) == []
+        design = [1, 10, 11, 12, 13, 14, 15, 16]  # typed from amendment 2026-10-21
+        for arm, stream in zip(result["type_i"]["arms"], design, strict=True):
+            arm["stream"] = stream
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert any(".stream" in f for f in verdict.config_audit_failures)
         assert self._refused(verdict)
 
     @pytest.mark.parametrize(("n", "refused"), [(799, True), (800, False), (3, True)])

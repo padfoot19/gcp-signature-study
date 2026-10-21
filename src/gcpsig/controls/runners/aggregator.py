@@ -603,7 +603,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # size or fidelity band kept Outcomes 1, 4, 5 and 13. (a) itself is re-derived from the
     # recorded counts (:func:`_rederive_phase4_type_i`). The Type-I streams joined it on
     # 2026-10-21: the arms of the 2026-10-16 verdict drew the streams the adopted §6.6 design was
-    # chosen on, and a seed audit alone could not tell (``scripts/`` round, lens 1, K1).
+    # chosen on, and a seed audit alone could not tell (``scripts/`` round, lens 1, K1). The value
+    # here is the full table; the audit reads it for the arms the verdict records, and each arm's
+    # own stream (:func:`_phase4_stream_expectation`; lens 4, S2).
     PHASE4_ENRICHMENT_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
@@ -1096,6 +1098,9 @@ def _audit_config_echoes(
             if not isinstance(envelope["result"].get("selection"), dict):
                 absent.append("selection.")
             expected = {k: v for k, v in expected.items() if not k.startswith(tuple(absent))}
+        if control_id == PHASE4_ENRICHMENT_CONTROL_ID:
+            expected, arm_failures = _phase4_stream_expectation(envelope["result"], expected)
+            failures.extend(f"{control_id}.{f}" for f in arm_failures)
         actual = _audit_config_for(control_id, envelope["result"])
         for key, expected_value in expected.items():
             actual_value = actual.get(key, _MISSING)
@@ -1104,6 +1109,35 @@ def _audit_config_echoes(
                     f"{control_id}.{key}: expected {expected_value!r}, got {actual_value!r}"
                 )
     return (not failures), failures
+
+
+def _phase4_stream_expectation(
+    result: Mapping[str, Any], expected: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Return §6.8.5's expected echo for the arms this verdict records, and its arms' own failures.
+
+    The echo states the streams of the arms composed, so an arm not run is absent from it as from
+    ``type_i.arms``: (a) then reads "not recorded", which demotes, rather than a stream deviation,
+    which refuses. Each arm's own ``stream`` must be its registered one too, since the echo is a copy
+    the gate would otherwise read alone: arms on the design streams under an echo of the registered
+    ones passed (the ``scripts/`` round, lens 4, S2).
+    """
+    type_i = result.get("type_i")
+    arms = type_i.get("arms") if isinstance(type_i, Mapping) else None
+    if not isinstance(arms, list):
+        return dict(expected), []
+    labels = [a.get("label") for a in arms if isinstance(a, Mapping)]
+    streams = {label: TYPE_I_STREAMS.get(label) for label in labels if isinstance(label, str)}
+    failures = []
+    for arm in arms:
+        if not isinstance(arm, Mapping):
+            continue  # a malformed arm is refused by the record audit
+        label = arm.get("label")
+        registered = TYPE_I_STREAMS.get(label) if isinstance(label, str) else None
+        stream = arm.get("stream", _MISSING)
+        if not _values_equal(stream, registered):
+            failures.append(f"type_i.arms[{label}].stream: expected {registered!r}, got {stream!r}")
+    return {**expected, "type_i_streams": streams}, failures
 
 
 def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:

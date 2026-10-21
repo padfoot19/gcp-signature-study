@@ -22,6 +22,7 @@ import pytest
 from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
+from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
@@ -33,6 +34,7 @@ from gcpsig.controls.phase4_scan_run import (
     block_record_name,
     check_scan_emissions,
     chunk_path,
+    chunk_record_path,
     emit_replicate,
     fidelity_and_diurnality,
     fit_replicate,
@@ -46,6 +48,7 @@ from gcpsig.controls.phase4_scan_run import (
     recall_overlays,
     recall_plant_record,
     recall_rho,
+    recorded_chunks,
     replicate_dir,
     replicate_field,
     replicate_seed,
@@ -60,6 +63,7 @@ from gcpsig.controls.phase4_scan_run import (
     scan_part_commit,
     window_seconds_mask,
 )
+from gcpsig.controls.runners._verdict import _CODE_ROOT, _resolve_git_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     diurnality_from_field,
     scan_fidelity,
@@ -106,6 +110,16 @@ def chunked(scanned: tuple[Path, HoldoutFit, pd.DataFrame]) -> dict[int, pd.Data
     chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
     results = scan_chunks_parallel(archive, fit, SCAN_GRID, chunks, workers=1)
     return {c.index: r.scores for c, r in zip(chunks, results, strict=True)}
+
+
+def _counting(scanned: list[int], chunked: dict[int, pd.DataFrame]) -> Any:
+    """A stand-in for one chunk's scan: its recorded scores, noting which chunk was scanned."""
+
+    def scan(chunk: ScanChunk) -> ScanResult:
+        scanned.append(chunk.index)
+        return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+
+    return scan
 
 
 class TestChunkedScan:
@@ -207,6 +221,73 @@ class TestChunkedScan:
         )
         np.testing.assert_array_equal(field_.normal_scores, expected.normal_scores)
 
+    def test_each_chunk_records_its_commit_and_archive(
+        self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
+    ) -> None:
+        """Lens 4, S3: the record a chunk writes as it finishes, which composition reads."""
+        archive, fit, _ = scanned
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=1)
+        head = _resolve_git_commit(_CODE_ROOT)
+        for c in chunks:
+            doc = json.loads(chunk_record_path(tmp_path, 0, c).read_text())
+            assert doc["chunk"] == c.index
+            assert doc["provenance"] == {"git_head": head, "archive": str(archive)}
+        assert recorded_chunks(tmp_path, 0) == {c.index for c in chunks}
+
+    def test_a_killed_block_resumes_and_composes(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Lens 4, S3: chunk 0 finished, the job was killed in chunk 1 and wrote no block record;
+        the resubmission scans chunk 1 only, and the replicate composes."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scanned: list[int] = []
+
+        def killed_in_chunk_1(chunk: ScanChunk) -> ScanResult:
+            if chunk.index == 1:
+                raise KeyboardInterrupt
+            scanned.append(chunk.index)
+            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+
+        archive = tmp_path / "root" / "rep00" / "archive"
+        monkeypatch.setattr(scan_run, "_scan_one", killed_in_chunk_1)
+        with pytest.raises(KeyboardInterrupt):
+            scan_and_save_chunks(archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
+        monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
+        rest = scan_and_save_chunks(archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
+        assert scanned == [0, 1] and set(rest) == {1}
+        head = _resolve_git_commit(_CODE_ROOT)
+        rep = replicate_dir(tmp_path, 0)
+        _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
+        _write(rep / FIT_RECORD, {"archive": str(archive), "provenance": {"git_head": head}})
+        assert scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == head
+        _write(
+            rep / FIT_RECORD, {"archive": str(tmp_path / "other"), "provenance": {"git_head": head}}
+        )
+        with pytest.raises(ValueError):  # the fit and the chunks name different archives
+            scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
+    def test_scores_without_a_record_are_scanned_again(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A kill between a chunk's scores and its record leaves scores no record vouches for."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scanned: list[int] = []
+        monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
+        replicate_dir(tmp_path, 0).mkdir(parents=True)
+        save_chunk(
+            ScanResult(scores=chunked[0], n_skipped_windows=0), chunk_path(tmp_path, 0, chunks[0])
+        )
+        scan_and_save_chunks(tmp_path / "a", None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
+        assert scanned == [0, 1]
+        assert recorded_chunks(tmp_path, 0) == {0, 1}
+
     def test_a_fit_round_trips_and_is_never_overwritten(
         self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
     ) -> None:
@@ -231,8 +312,11 @@ class TestChunkedScan:
     ) -> None:
         result = ScanResult(scores=chunked[0], n_skipped_windows=0)
         save_chunk(result, tmp_path / "c.parquet")
+        written = (tmp_path / "c.parquet").read_bytes()
         with pytest.raises(FileExistsError):
             save_chunk(result, tmp_path / "c.parquet")
+        assert (tmp_path / "c.parquet").read_bytes() == written
+        assert [p.name for p in tmp_path.iterdir()] == ["c.parquet"]  # no temporary left
 
 
 class TestChunkTable:
@@ -576,6 +660,19 @@ class TestScanCommits:
         heads[0] = [_FIDELITY_SHA] * (2 + len(blocks))
         _scan_records(tmp_path, heads, {0: blocks})
         with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
+    def test_a_chunks_own_record_is_read_before_the_block_claims(self, tmp_path: Path) -> None:
+        """Lens 4, S3: replicate 0's chunks carry their own records and no block claims them."""
+        heads = _verdict_heads()
+        heads[0] = heads[0][:2]  # emission and fit only
+        _scan_records(tmp_path, heads, {0: []})
+        for index in range(60):
+            doc = {"chunk": index, "provenance": {"git_head": _FIDELITY_SHA}}
+            _write(replicate_dir(tmp_path, 0) / f"chunk_{index:03d}.json", doc)
+        assert scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN) == _FIDELITY_SHA
+        _write(replicate_dir(tmp_path, 0) / "chunk_007.json", dict(doc, chunk=5))
+        with pytest.raises(ValueError):  # chunk 5's record under chunk 7's name
             scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
 
     def test_a_block_record_without_its_chunks_is_refused(self, tmp_path: Path) -> None:

@@ -22,8 +22,9 @@ Runs at
 -------
 ``9efc527``, the build it checked. There the calendar pin is still the pre-repair file,
 ``0a387eb8…``, on which its reference records were made. At HEAD ``load_main_set_calendar`` refuses
-that file. On the registered calendar, four events differ from the ones M4's records were made on,
-so the p-values differ and it reports "0 of 3 identical". The ``scripts/`` round, lens 1, K4.
+that file, and on the registered calendar it stops before drawing a replicate, since each M4 record
+names the pre-repair calendar it was made on (lens 4, S4; it reported "0 of 3 identical", as if the
+build had drifted). The ``scripts/`` round, lens 1, K4.
 """
 
 from __future__ import annotations
@@ -43,9 +44,13 @@ import study1_phase4_combined_design as cd
 import study1_phase4_maxt as m4
 
 from gcpsig.anomaly.enrichment import aggregate_enrichment, build_aggregate_score_field
-from gcpsig.controls.phase4_control_run import load_main_set_calendar, production_plan
+from gcpsig.controls.phase4_control_run import (
+    load_main_set_calendar,
+    plan_record,
+    production_plan,
+)
 from gcpsig.controls.phase4_fields import StructureResponse, score_frame
-from gcpsig.controls.runners.phase4_enrichment_control import _headline
+from gcpsig.controls.runners.phase4_enrichment_control import _headline, events_digest
 
 _CTX: dict[str, Any] = {}
 #: M4's recorded configurations this compares, as positions in its record.
@@ -76,8 +81,20 @@ def main() -> int:
     args = ap.parse_args()
     plan = production_plan()
     doc = json.loads(Path(args.response).read_text(encoding="utf-8"))
+    if "plan" in doc and doc["plan"] != plan_record(plan):
+        raise SystemExit("FATAL: the response was fitted under another plan")
+    events = load_main_set_calendar(Path(args.calendar))
     cd._CTX.update(plan=plan, response=StructureResponse(**doc["response"]))
-    _CTX.update(grid=plan.grid, headline=_headline(load_main_set_calendar(Path(args.calendar))))
+    _CTX.update(grid=plan.grid, headline=_headline(events))
+    # Each record names its calendar, as maxt and combined_design check: at HEAD the only loadable
+    # calendar is the re-registered one, and the records are on the pre-repair one, so this read
+    # "0 of N identical" as if the build had drifted (the scripts/ round, lens 4, S4).
+    for arm in args.arms.split(","):
+        rec = json.loads((Path(args.m4_dir) / f"{arm}.json").read_text(encoding="utf-8"))
+        if rec.get("events_sha256") != events_digest(events):
+            raise SystemExit(
+                f"FATAL: {arm}'s record is on calendar {rec.get('events_sha256')}, not this one"
+            )
     total = same_total = 0
     for arm in args.arms.split(","):
         _s, _m, prof, amp = cd.ARMS[arm]

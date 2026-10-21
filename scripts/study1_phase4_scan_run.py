@@ -52,14 +52,17 @@ from gcpsig.controls.phase4_scan_run import (
     emit_replicate,
     fit_replicate,
     load_fit,
+    read_record,
     recall_overlays,
     recall_plant_record,
+    recorded_chunks,
     replicate_dir,
     replicate_seed,
     save_fit,
     scan_and_save_chunks,
     scan_blocks,
     scan_chunks,
+    write_exclusive,
 )
 
 #: Every replicate the scan runs: (a-iv)'s three nulls, then the recall replicate.
@@ -82,8 +85,8 @@ def _replicates(values: list[int]) -> list[int]:
 
 
 def _write_json(path: Path, doc: dict[str, Any]) -> None:
-    with path.open("x", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=1, default=str)
+    # Whole or not at all, refusing an existing file (lens 4, S3).
+    write_exclusive(path, json.dumps(doc, indent=1, default=str).encode("utf-8"))
 
 
 def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
@@ -120,10 +123,30 @@ def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
     return f"rep {replicate}: {report.days_processed} days in {time.perf_counter() - t0:.0f} s"
 
 
+def _fitted_archive(scan_dir: Path, replicate: int) -> str | None:
+    """Return the archive the replicate was fitted on: its fit record's, or its fit's cache's."""
+    out = replicate_dir(scan_dir, replicate)
+    archive = read_record(out / FIT_RECORD).get("archive") if (out / FIT_RECORD).exists() else None
+    if isinstance(archive, str):
+        return archive
+    if (out / "fit.pkl").exists():  # a fit recorded before 2026-10-21: its cache sits in its root
+        return str(Path(load_fit(out / "fit.pkl").cache_file).parent.parent / "archive")
+    return None
+
+
 def _copy_emission(root: Path, scan_dir: Path, replicate: int) -> None:
-    """Copy the archive's emission record beside the fit, where the composition reads it."""
+    """Copy the archive's emission record beside the fit, where the composition reads it.
+
+    Only from the archive the replicate was fitted on: a backfill given another root copied that
+    root's record, which then could not be replaced (lens 4, S1).
+    """
     source = replicate_dir(root, replicate) / EMIT_RECORD
     target = replicate_dir(scan_dir, replicate) / EMIT_RECORD
+    fitted = _fitted_archive(scan_dir, replicate)
+    if fitted is not None and Path(fitted).resolve() != _archive(root, replicate).resolve():
+        raise RuntimeError(
+            f"rep {replicate}: fitted on {fitted}, not on {_archive(root, replicate)}"
+        )
     if target.exists():
         if target.read_bytes() != source.read_bytes():
             raise RuntimeError(f"rep {replicate}: {target} is not this archive's emission record")
@@ -136,9 +159,12 @@ def _fit_one(job: tuple[Path, Path, int]) -> str:
     out = replicate_dir(scan_dir, replicate)
     if not (replicate_dir(root, replicate) / EMIT_RECORD).exists():
         raise RuntimeError(f"rep {replicate}: no complete archive to fit on")
-    if (out / "fit.pkl").exists():
+    if (out / FIT_RECORD).exists():
         _copy_emission(root, scan_dir, replicate)  # backfills a scan fitted before 2026-10-21
         return f"rep {replicate}: fitted already; skipping"
+    # A fit is done when its record is written, after the fit itself; a fit with no record is a
+    # job killed between the two, and is fitted again (lens 4, S3).
+    (out / "fit.pkl").unlink(missing_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     _copy_emission(root, scan_dir, replicate)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
@@ -153,6 +179,7 @@ def _fit_one(job: tuple[Path, Path, int]) -> str:
             "n_holdout": len(fit.holdout_window_starts),
             "n_holdout_signatures_fit": fit.n_holdout_signatures_fit,
             "cache_key": fit.cache_key,
+            "archive": str(_archive(root, replicate)),
             "provenance": run_provenance(
                 started=started, wall_s=time.perf_counter() - t0, workers=1
             ),
@@ -206,10 +233,17 @@ def cmd_scan(args: argparse.Namespace) -> int:
         raise SystemExit(f"FATAL: index {args.index} outside 0-{len(blocks) - 1}")
     block = blocks[args.index]
     scan_dir = Path(args.scan_dir)
+    archive = _archive(Path(args.archive_root), block.replicate)
+    if not (replicate_dir(scan_dir, block.replicate) / FIT_RECORD).exists():
+        raise SystemExit(f"FATAL: rep {block.replicate} is not fitted")
+    fitted = _fitted_archive(scan_dir, block.replicate)
+    if fitted is None or Path(fitted).resolve() != archive.resolve():
+        # Chunks scanned from another archive than the fit's were composed as its (lens 4, S1).
+        raise SystemExit(f"FATAL: rep {block.replicate} was fitted on {fitted}, not {archive}")
     fit = load_fit(replicate_dir(scan_dir, block.replicate) / "fit.pkl")
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
     skipped = scan_and_save_chunks(
-        _archive(Path(args.archive_root), block.replicate),
+        archive,
         fit,
         _grid(),
         block.chunks,
@@ -240,8 +274,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     chunks = scan_chunks(_grid())
     for r in _REPLICATES:
         emitted = (replicate_dir(root, r) / EMIT_RECORD).exists()
-        fitted = (replicate_dir(scan_dir, r) / "fit.pkl").exists()
-        done = sum(chunk_path(scan_dir, r, c).exists() for c in chunks)
+        fitted = (replicate_dir(scan_dir, r) / FIT_RECORD).exists()
+        recorded = recorded_chunks(scan_dir, r)
+        done = sum(c.index in recorded and chunk_path(scan_dir, r, c).exists() for c in chunks)
         print(f"rep {r}: emitted={emitted} fitted={fitted} chunks {done}/{len(chunks)}")
     return 0
 

@@ -5061,7 +5061,9 @@ commitments:
       draw the recorded fields, and each reproduces its records at the commit its "Runs at" names
       (corrected 2026-10-21, lens 2, C1: this said they "still reproduce their records"). Each
       Type-I record states its stream and phase4_control_run.compose refuses another; the verdict
-      echoes type_i_streams, which PREREGISTERED_DEFAULTS audits. Not audited elsewhere: no other
+      echoes type_i_streams, which PREREGISTERED_DEFAULTS audits for the arms the verdict records,
+      beside each arm's own stream (lens 4, S2: a missing arm read as a stream deviation, and arms
+      on the design streams under a registered echo passed). Not audited elsewhere: no other
       gating control's streams have been compared with the measurements that chose its design. An
       AST walk of scripts/ for underscore-prefixed imports from gcpsig.controls finds four that
       seed: study1_protocol_null_rate.py (reproduces the §9 calibration's replicates to measure a
@@ -8374,7 +8376,12 @@ commitments:
       silently at emit and read at the new calendar, where (b) then fails). The 2026-10-16 scans
       pass both: every replicate's 60 chunks claimed once, every emission record at its fit's
       commit, the recall plant's seconds equal to the registered calendar's (17957400, 17991900).
-      The re-run's composition exercises the driver's call site on the real records.
+      Lens 4 (S3) found the per-chunk rule broke the driver's resume: a killed block wrote no block
+      record, so its finished chunks were claimed by nothing and the replicate could never compose.
+      Each chunk now writes its own record (commit and archive) as it finishes, written whole or
+      not at all, and is read before the block claims, which remain for scans made before
+      2026-10-21. The fit names its archive, and the backfill and the scan refuse another (S1). The
+      re-run's composition exercises the driver's call site on the real records.
 
   - id: s1-phase4-run-driver
     study: 1

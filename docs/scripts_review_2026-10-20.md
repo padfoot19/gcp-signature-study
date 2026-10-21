@@ -24,13 +24,14 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 |---|---|---|---|---|---|
 | 1 commitments | `14e3bac` | 5 (K1–K5) | 1 | 5 | 0 |
 | 2 claims | `5273bd8` | 7 (C1–C7) | 0 | 7 | 0 |
-| 3 invariants | this commit | 6 (I1–I6) | 0 | 6 | 0 |
-| orchestrator | this commit | 1 (O1) | 0 | 1 | 0 |
+| 3 invariants | `c1ecf45` | 6 (I1–I6) | 0 | 6 | 0 |
+| orchestrator | `c1ecf45` | 1 (O1) | 0 | 1 | 0 |
+| 4 seams | this commit | 4 (S1–S4) | 0 | 4 | 0 |
 
 ## 2. Findings
 
 The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
-invariants, O the orchestrator.
+invariants, S seams, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -53,6 +54,10 @@ invariants, O the orchestrator.
 | I5 | `fidelity_sizing evaluate` pooled overlapping resubmissions, and `gapped_grid evaluate` pooled two deltas under one label | the registered bands; the superseded gap calibration | E3 · record · latent |
 | I6 | `scan_part_commit` raised `AttributeError`, not its documented `ValueError`, on a record that is not a JSON object | its Raises | E3 · none · latent |
 | O1 | K2's write-up and registry note counted 25 scan records on Atlas; the listing shows 24 | the listing | E5 · record · actual |
+| S1 | Composition at HEAD needs an emission record beside each scan replicate, which the 2026-10-16 producers never wrote there; the backfill that writes it copied from whatever archive root it was given | `compose` against the scan driver | E3 · verdict · latent |
+| S2 | Since I3, the gate refused a §6.8.5 verdict with an arm not run as a stream deviation, where the documented reading is "not recorded" (demotion); and it audited the echo's copy of the streams, never the arms' own | the runner's "a part not run leaves its verdict None" | E3 · verdict · latent |
+| S3 | The scan driver promises resume after a kill, and I2's per-chunk rule refused every resumed replicate: a killed block writes no block record, so its finished chunks were claimed by nothing. Chunks and fits were written in place | the driver's resume contract | E3 · verdict · latent |
+| S4 | `build_conformance` read M4's records without the calendar they carry, so at HEAD it reported "0 of N identical" as if the build had drifted | its siblings' calendar check | E3 · record · latent |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -168,6 +173,32 @@ finding re-verified before fixing; the real records were read first, so no fix r
     not reach it. `scan_part_commit` has no log path for a null head, so it fails closed; every
     current record carries one.
   - **Vacuity:** covered by the tests added here (I1's and I2's cells).
+
+**S1–S4 (lens 4, seams).** Each was re-verified before fixing. S1's live half was already settled:
+the emission records had been backfilled on Atlas from each replicate's own archive root, and the
+scan parts checked at `c1ecf45`, before the lens reported.
+- **S1.** The fit record names its archive. The backfill refuses a root other than the fitted
+  archive's: the fit record's, or for a fit recorded earlier its cache's, which sits in its root.
+  `scan` refuses to scan from another archive than the fit's. That closes the path by which recall
+  chunks scanned from an unplanted archive would read "equal". A missing emission record's error
+  names the backfill.
+- **S2.** The gate builds the expected echo from the arms the verdict records, and audits each
+  arm's own `stream` against `TYPE_I_STREAMS`. Seven arms read as "not recorded" and demote. Arms
+  on the design streams under a registered echo are refused.
+- **S3.** Each chunk writes its own record (commit and archive) as it finishes. `scan_part_commit`
+  reads it before the block claims, which remain the record for scans made before 2026-10-21. A
+  chunk is done when its scores and its record are both written. Scores with no record are removed
+  and scanned again. Chunks, fits and the driver's records are written whole or not at all
+  (`write_exclusive`). A fit is done when its record is written, and one without is fitted again.
+- **S4.** `build_conformance` refuses a record on another calendar, and a response fitted under
+  another plan, before drawing anything.
+- **Handed on:**
+  - **Commitments:** whether a partial (a) should be refused rather than demoted. S2's fix keeps
+    the documented demotion.
+  - **Owner:** every scan record the gate composes from lives on purgeable `/hpctmp`; the
+    emission records only beside the 15-GB archives until backfilled.
+  - **Linear:** the remaining 16 `study1_phase4_*.pbs` drivers were read only for env vars and pins
+    (chunk 7's).
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

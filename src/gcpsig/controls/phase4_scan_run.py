@@ -33,9 +33,11 @@ References
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import multiprocessing as mp
+import os
 import pickle
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -61,7 +63,11 @@ from gcpsig.anomaly.scan import (
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
-from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
+from gcpsig.controls.runners._verdict import (
+    _CODE_ROOT,
+    GIT_COMMIT_UNAVAILABLE,
+    _resolve_git_commit,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_REPLICATES,
     DiurnalityResult,
@@ -106,6 +112,10 @@ EMIT_RECORD: Final[str] = "emitted.json"
 FIT_RECORD: Final[str] = "fit.json"
 _BLOCK_RECORD: Final[str] = "block_{index:02d}_{stamp}.json"
 _BLOCK_RECORDS: Final[str] = "block_*.json"
+#: Each chunk's own record, written after its scores: the commit and the archive that scanned it.
+#: A block's record is written only when the whole block finishes, so a killed block's finished
+#: chunks were claimed by nothing and its replicate could never be composed (lens 4, S3).
+_CHUNK_RECORD: Final[str] = "chunk_{index:03d}.json"
 #: The real-scan parts a verdict composes, and the replicates whose records name each one's commit.
 #: (c), diurnality, is read on (a-iv)'s replicate 0 and shares its commit.
 SCAN_PART_REPLICATES: Final[dict[str, tuple[int, ...]]] = {
@@ -302,10 +312,43 @@ def scan_chunks_parallel(
         return pool.map(_scan_one, chunks, chunksize=1)
 
 
-def _scan_and_save(job: tuple[ScanChunk, Path]) -> tuple[int, int]:
-    chunk, path = job
+def write_exclusive(path: Path, data: bytes) -> None:
+    """Write ``path`` whole or not at all, refusing to replace a file already there.
+
+    The bytes go to a temporary sibling first, renamed into place, so a job killed mid-write
+    leaves at most the temporary, never a partial ``path`` that a resumed run counts as done
+    (lens 4, S3: chunks and fits were written in place).
+
+    Raises
+    ------
+    FileExistsError
+        If ``path`` exists.
+    """
+    if path.exists():
+        raise FileExistsError(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def chunk_record_path(scan_dir: Path, replicate: int, chunk: ScanChunk) -> Path:
+    """Return where a chunk's record (its commit and archive) is kept, beside its scores."""
+    return replicate_dir(scan_dir, replicate) / _CHUNK_RECORD.format(index=chunk.index)
+
+
+def _scan_and_save(job: tuple[ScanChunk, Path, Path, dict[str, str]]) -> tuple[int, int]:
+    chunk, path, record, provenance = job
     result = _scan_one(chunk)
     save_chunk(result, path)
+    doc = {
+        "chunk": chunk.index,
+        "n_skipped_windows": result.n_skipped_windows,
+        "provenance": provenance,
+    }
+    write_exclusive(record, json.dumps(doc, indent=1).encode("utf-8"))
     return chunk.index, result.n_skipped_windows
 
 
@@ -319,13 +362,35 @@ def scan_and_save_chunks(
     *,
     workers: int,
 ) -> dict[int, int]:
-    """Scan the chunks not yet saved, saving each as it finishes; return skipped-window counts.
+    """Scan the chunks not yet recorded, saving each as it finishes; return skipped-window counts.
 
-    A job killed part-way keeps the chunks it finished, and a rerun scans only the rest.
+    A job killed part-way keeps the chunks it finished, and a rerun scans only the rest. A chunk is
+    done when its scores and its record are both written (:func:`recorded_chunks`); scores with no
+    record, which a kill between the two leaves, are removed and the chunk is scanned again. Each
+    chunk's record names this process's commit and ``archive_dir`` (:func:`scan_part_commit`).
     """
-    todo = [c for c in chunks if not chunk_path(scan_dir, replicate, c).exists()]
-    replicate_dir(scan_dir, replicate).mkdir(parents=True, exist_ok=True)
-    jobs = [(c, chunk_path(scan_dir, replicate, c)) for c in todo]
+    rep = replicate_dir(scan_dir, replicate)
+    rep.mkdir(parents=True, exist_ok=True)
+    done = recorded_chunks(scan_dir, replicate)
+    todo = []
+    for c in chunks:
+        if c.index in done and chunk_path(scan_dir, replicate, c).exists():
+            continue
+        chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
+        todo.append(c)
+    provenance = {
+        "git_head": _resolve_git_commit(_CODE_ROOT),
+        "archive": str(archive_dir),
+    }
+    jobs = [
+        (
+            c,
+            chunk_path(scan_dir, replicate, c),
+            chunk_record_path(scan_dir, replicate, c),
+            provenance,
+        )
+        for c in todo
+    ]
     _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid)
     if workers <= 1 or len(jobs) <= 1:
         return dict(_scan_and_save(j) for j in jobs)
@@ -369,13 +434,16 @@ def save_chunk(result: ScanResult, path: Path) -> None:
     The field is not kept: its normal scores come from ranking every chunk together, so it is
     rebuilt from the chunks by :func:`replicate_field` whenever it is read.
 
+    Written whole or not at all (:func:`write_exclusive`).
+
     Raises
     ------
     FileExistsError
         If ``path`` exists.
     """
-    with path.open("xb") as fh:
-        result.scores.to_parquet(fh, index=False)
+    buffer = io.BytesIO()
+    result.scores.to_parquet(buffer, index=False)
+    write_exclusive(path, buffer.getvalue())
 
 
 def load_chunk(path: Path) -> pd.DataFrame:
@@ -416,6 +484,34 @@ def _record_head(path: Path, doc: Mapping[str, Any]) -> str:
     return head
 
 
+def _legacy_claims(rep: Path) -> tuple[dict[int, list[tuple[Path, str | None]]], list[Path]]:
+    """Each chunk's claims by block records, and the block records that do not say what they scanned."""
+    claims: dict[int, list[tuple[Path, str | None]]] = {}
+    keyless = []
+    for path in sorted(rep.glob(_BLOCK_RECORDS)):
+        doc = read_record(path)
+        chunks = doc.get("chunks_scanned")
+        if not isinstance(chunks, list):
+            keyless.append(path)
+            continue
+        provenance = doc.get("provenance")
+        head = provenance.get("git_head") if isinstance(provenance, dict) else None
+        for c in chunks:
+            claims.setdefault(int(c), []).append((path, head if isinstance(head, str) else None))
+    return claims, keyless
+
+
+def recorded_chunks(scan_dir: Path, replicate: int) -> set[int]:
+    """Return the chunks a record says were scanned: their own record, or a block record's claim.
+
+    Lenient, for resuming a scan: :func:`scan_part_commit` applies the composition's rule.
+    """
+    rep = replicate_dir(scan_dir, replicate)
+    own = {int(p.stem.split("_")[1]) for p in rep.glob("chunk_*.json")}
+    claims, _ = _legacy_claims(rep) if rep.exists() else ({}, [])
+    return own | set(claims)
+
+
 def scan_part_commit(
     scan_dir: Path,
     replicates: Sequence[int],
@@ -427,45 +523,71 @@ def scan_part_commit(
 
     Each real-scan part of the §6.8.5 verdict names the commit that computed it (amendment
     2026-10-02, fourth entry). The scan driver writes ``provenance.git_head`` into the emission
-    record (copied beside the fit when it fits), the fit record and one record per block run, so the
+    record (copied beside the fit when it fits), the fit record and each chunk's record, so the
     commit is read from them. Until 2026-10-21 it was typed on the command line and recorded as read
     from a log, which nothing read: a typed ``deadbeef`` composed (the ``scripts/`` round, lens 1,
     K2).
 
-    The chunks are the computation, so the block records are read per chunk (lens 3, I2): every
-    planned chunk of a replicate must be claimed by exactly one record's ``chunks_scanned``. A
-    record that scanned nothing (a block resubmitted after it had finished) is not counted. A
-    walltime-killed block leaves chunks no record claims, and is refused rather than vouched for.
+    The chunks are the computation, so the commit is read per chunk (lens 3, I2): each planned chunk
+    from its own record, which the scan writes as the chunk finishes (lens 4, S3), or, for a scan
+    made before those records, from the one block record that claims it. A chunk with neither, or
+    claimed by two block records, is refused. A block record that scanned nothing is not counted,
+    and one that does not say what it scanned is refused. Where the fit and the chunks name their
+    archive, it must be one archive.
 
     Raises
     ------
     ValueError
-        If a replicate has no emission, fit or block record; a block record has no
-        ``chunks_scanned``; a planned chunk is claimed by no record or by two, or a record claims
-        a chunk not planned; a record names no commit; or the records name more than one.
+        If a replicate has no emission or fit record; a planned chunk has no record and no single
+        block claim, or a block record claims a chunk not planned or does not say what it scanned;
+        the fit and a chunk name different archives; a record names no commit; or the records
+        name more than one.
     """
     planned = [c.index for c in scan_chunks(grid, chunk_days=chunk_days)]
     commits: set[str] = set()
     for r in replicates:
         rep = replicate_dir(scan_dir, r)
         if not (rep / EMIT_RECORD).exists() or not (rep / FIT_RECORD).exists():
-            raise ValueError(f"replicate {r}: no emission or no fit record in {rep}")
-        for path in (rep / EMIT_RECORD, rep / FIT_RECORD):
-            commits.add(_record_head(path, read_record(path)))
-        claimed: list[int] = []
-        for path in sorted(rep.glob(_BLOCK_RECORDS)):
-            doc = read_record(path)
-            chunks = doc.get("chunks_scanned")
-            if not isinstance(chunks, list):
-                raise ValueError(f"{path} does not say which chunks it scanned")
-            if chunks:
-                claimed.extend(int(c) for c in chunks)
-                commits.add(_record_head(path, doc))
-        if sorted(claimed) != planned:
             raise ValueError(
-                f"replicate {r}: block records claim chunks {sorted(claimed)}, not each of the "
-                f"{len(planned)} planned once"
+                f"replicate {r}: no emission or no fit record in {rep}; a scan fitted before "
+                "2026-10-21 is backfilled by `scan_run.py fit` with the archive root it was fitted on"
             )
+        fit = read_record(rep / FIT_RECORD)
+        commits.add(_record_head(rep / EMIT_RECORD, read_record(rep / EMIT_RECORD)))
+        commits.add(_record_head(rep / FIT_RECORD, fit))
+        archives = {fit["archive"]} if isinstance(fit.get("archive"), str) else set()
+        claims, keyless = _legacy_claims(rep)
+        if keyless:
+            raise ValueError(f"{keyless[0]} does not say which chunks it scanned")
+        stray = sorted(set(claims) - set(planned))
+        if stray:
+            raise ValueError(
+                f"replicate {r}: block records claim chunks {stray}, which are not planned"
+            )
+        for index in planned:
+            own = rep / _CHUNK_RECORD.format(index=index)
+            if own.exists():
+                doc = read_record(own)
+                if doc.get("chunk") != index:
+                    raise ValueError(f"{own} is the record of chunk {doc.get('chunk')}")
+                commits.add(_record_head(own, doc))
+                provenance = doc.get("provenance")
+                archive = provenance.get("archive") if isinstance(provenance, dict) else None
+                if isinstance(archive, str):
+                    archives.add(archive)
+                continue
+            claimed = claims.get(index, [])
+            if len(claimed) != 1:
+                raise ValueError(
+                    f"replicate {r}: chunk {index} has no record of its own and "
+                    f"{len(claimed)} block claims, not one"
+                )
+            path, head = claimed[0]
+            if head is None or not head or head == GIT_COMMIT_UNAVAILABLE:
+                raise ValueError(f"{path} names no commit")
+            commits.add(head)
+        if len(archives) > 1:
+            raise ValueError(f"replicate {r}: its fit and chunks name archives {sorted(archives)}")
     if len(commits) != 1:
         raise ValueError(f"the records of replicates {list(replicates)} name {sorted(commits)}")
     return commits.pop()
@@ -592,13 +714,14 @@ def save_fit(fit: HoldoutFit, path: Path) -> None:
     Every chunk of a replicate must be scored with the one fit: a second fit on the same archive
     is identical, but a fit replaced mid-run by another replicate's would not be.
 
+    Written whole or not at all (:func:`write_exclusive`).
+
     Raises
     ------
     FileExistsError
         If ``path`` exists.
     """
-    with path.open("xb") as fh:
-        pickle.dump(fit, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    write_exclusive(path, pickle.dumps(fit, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def load_fit(path: Path) -> HoldoutFit:
