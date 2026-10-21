@@ -309,7 +309,11 @@ WINDOW_LAG_CORRELATIONS: Final[tuple[float, ...]] = _lag_correlations(
     WINDOW_SECONDS, STRIDE_SECONDS
 )
 
-#: Year length, in days, of the label-free harmonic de-seasonalisation (the tropical year).
+#: Year length, in days, of the label-free harmonic de-seasonalisation: the Gregorian calendar's
+#: mean year. (This said "the tropical year", whose mean is 365.24219 days. Either leaves 0.0088 of a
+#: calendar-locked seasonal swing over the main set, and they differ by about 1e-7 on a noise
+#: field of day-mean SD 0.03; the name is kept, being echoed in the lock record. The ``scripts/``
+#: round, chunk 2, lens 6, F5.)
 TROPICAL_YEAR_DAYS: Final[float] = 365.2425
 
 #: Harmonics of the year removed on day means: annual and semiannual.
@@ -1124,14 +1128,19 @@ def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_
     degrees of freedom; days that resemble their neighbours — persistent structure — make Q large.
 
     A day with no value (NaN: :func:`daily_means` gives one to a day with no scored window) leaves
-    every pair it is in out of its lag's sum, and each lag's sum is scaled by the pairs a gap-free
-    series of D days has, D − l, over the pairs present (the pair normalisation of a lag sum over
-    missing observations, Parzen 1963). With no day missing the factor is exactly 1, so Q is the
+    every pair it is in out of its lag's sum, and each lag's *squared* correlation is scaled by the
+    pairs a gap-free series of D days has, D − l, over the pairs present. Under independent days a
+    lag sum over n pairs has variance n·σ⁴ whatever the gaps, so this keeps every ``r_l`` at its
+    gap-free null variance: it is Parzen's (1963) pair-normalised autocorrelation weighted by its own
+    pairs, the standardisation of Dunsmuir & Robinson (1981). Scaling the sum instead would square
+    the factor and over-reject under gaps (0.073 against 18.42 at 30% of days missing at random, the
+    ``scripts/`` round, chunk 2, lens 6, F1). With no day missing the factor is exactly 1, so Q is the
     classical statistic bit for bit, as the §6.8.5 and Outcome 5 bands were sized. Before this
     scaling, scattered missing days shrank each ``r_l`` by the share of pairs lost and so pushed Q
-    toward "no structure": a stationary series' mean Q fell from 7.0 to 6.2 with 10% of its days
+    toward "no structure": a stationary series' mean Q fell from 7.0 to 6.4 with 10% of its days
     missing at random, and a strong drift read Q = 0 with nine scattered days scored (amendment
-    2026-10-21, fourth entry; ``docs/phase4_diagnostics.md`` 2026-10-21, third entry).
+    2026-10-21, fourth entry, corrected 2026-10-22; ``docs/phase4_diagnostics.md`` 2026-10-21, third
+    entry).
 
     Raises
     ------
@@ -1146,6 +1155,9 @@ def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_
 
     Parzen, E. (1963). On spectral analysis with missing observations and amplitude modulation.
     *Sankhyā A* 25, 383–392.
+
+    Dunsmuir, W. & Robinson, P. M. (1981). Asymptotic theory for time series containing missing and
+    amplitude modulated observations. *Sankhyā A* 43, 260–281.
     """
     finite = np.isfinite(daily)
     d = int(finite.sum())

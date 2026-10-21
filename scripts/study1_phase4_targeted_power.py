@@ -750,7 +750,11 @@ _NS_TABLE: F64 | None = None
 
 
 def normal_scores(w: F64) -> F64:
-    """Archive-wide van der Waerden normal scores of one statistic's window values."""
+    """Archive-wide normal scores of one statistic's window values.
+
+    The positions are Hazen's, Φ⁻¹((r − ½)/n), which §6.6 states. (This said "van der Waerden",
+    whose form is Φ⁻¹(r/(n + 1)); the ``scripts/`` round, chunk 2, lens 6, F4.)
+    """
     global _NS_TABLE
     if _NS_TABLE is None or _NS_TABLE.size != w.size:
         _NS_TABLE = ndtri((np.arange(1, w.size + 1) - 0.5) / w.size)

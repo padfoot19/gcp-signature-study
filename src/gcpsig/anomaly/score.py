@@ -32,6 +32,16 @@ happens to be a corpus member) is well-defined and is the small
 piece of evidence the chunk-3 driver will rely on when it has to
 score windows that overlap the holdout corpus.
 
+Squared distances
+-----------------
+The mean is of Shao's *squared* variance-norm distances — his conformance distance
+(Def. 3.2) is ``p(y − x, y − x)``, a squared norm — where Angiulli & Pizzuti (2002) sum metric
+distances. For ``k > 1`` the two could rank queries differently. Measured at production geometry
+(a corpus of 157,651, ``k = 50``): rank correlation 1.00000, the top 1% shared at 0.995, and AUC
+equal to four decimals in three effect cells, so the squared form was kept and registered
+(``docs/pre_registration.md`` §6.6 step 2, amendment 2026-10-22; ``docs/phase4_diagnostics.md``
+2026-10-22; the ``scripts/`` round, chunk 2, lens 6, F2).
+
 Out-of-subspace saturation
 --------------------------
 The variance-norm primitive returns ``+∞`` for a query that excites

@@ -414,7 +414,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | 2 claims | `35a6ba0` | 10 (C1–C10) | 1 | 10 | 0 |
 | 3 invariants | `3b08d6e` | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
 | 4 seams | `29716f8` | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
-| 5 reuse | this commit | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
+| 5 reuse | `6efdc9f` | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
+| 6 conformance | this commit | 6 (F1–F6); 12 methods checked against named alternatives | 1 | 5 | 1 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -450,6 +451,12 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | R1 | §6.8 item 5's registered (a-ii) unit (`A_W`, `MU_Z`, `RHO_T`, `BURST_*`) is re-typed in `phase4_fields` from §6.8.7's anchor, with no pin to the scripts the binding text defines it by; `A_W` doubled and each burst constant changed passed every test | §6.8 item 5 (amendment 2026-10-21, third entry) | E4 · verdict · latent |
 | R2 | `phase4_knn_archives._MAP_SEED`, which amendment 2026-10-21 reuses as "the adoption measurement's seed", is a literal no test ties to it; re-seeding it from `RNG_SEED` passed CI | amendment 2026-10-21, first entry | E4 · record · latent |
 | R3 | The handed-on seed collision: `power_gcp_scale`'s power task `[SEED, 99, 0, 0]` and its AUC bootstrap `[SEED, 99]` share a stream; the `targeted_power` half cannot occur | SeedSequence padding | E3 · none · actual |
+| F1 | Amendment 2026-10-21 (fourth entry), §7.4 and Appendix A said each lag's *sum* is scaled by (D − l)/pairs; `box_pierce` scales its *squared* correlation. Read literally, the words over-reject: 0.0217 at 10% of days missing, 0.0730 at 30%, against 0.0130 and 0.0107. My own transcription | §7.4 Outcome 5 against the code | E1 · verdict · latent |
+| F2 | The Phase-4 score's aggregation over its 50 neighbours was unstated: `KNNAnomalyScorer` averages Shao's squared distances, where Angiulli & Pizzuti (cited) sum metric ones | §6.6 step 2 | E5 · none · latent |
+| F3 | `box_pierce`'s docstring said the null mean fell to 6.2 at 10% missing; its cited record says 6.380 | the record | E5 · record · actual |
+| F4 | `targeted_power` called its normal scores van der Waerden's; the formula is Hazen's | §6.6 | E5 · none · latent |
+| F5 | `TROPICAL_YEAR_DAYS = 365.2425` is called the tropical year; it is the Gregorian mean year (tropical 365.24219), immaterial | the constant | E5 · none · latent |
+| F6 | `targeted_power._dprime`'s SE omits the d²/2n term, understating it by half in the 10× cells; the one claim that reads it is conservative in that direction | Hedges & Olkin | E3 · none · latent |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
@@ -665,3 +672,35 @@ SeedSequence pads them.
   `phase4_knn_archives`' "disjoint from the control's" streams sentence is true and unpinned.
 - **Seams:** `combined_power`'s corpus can include a circular wrap window production never fits (1 of
   157,651 in replicate 0, about 0.2 expected per replicate); negligible, not among S1's departures.
+
+**F1–F6 (lens 6, conformance).** 18 uncited method uses in the five scripts (12 published, 6 the
+project's own) and 5 cited sources not yet in §12.1; 12 methods checked against named alternatives,
+each prediction committed before its run. No code disagrees with the method it implements.
+- **F1, decided by the owner on 2026-10-22** (amendment 2026-10-22; the recommended option, words to
+  the code). My wording of the 2026-10-21 Box–Pierce decision put the scaling on the lag's sum, which
+  squares the factor; the code, the tests and every figure the owner decided on use the squared
+  correlation, Dunsmuir & Robinson's (1981) standardisation. Re-measured as a committed run
+  (`study1_phase4_bp_missing_days.py words`, `phase4_diagnostics` 2026-10-22 second entry) before the
+  question went to the owner. Corrected: §7.4, Appendix A, the 2026-10-21 record (annotated), the
+  docstring (Dunsmuir & Robinson cited; both citations checked by web search), the test's oracle
+  sentence, the registry and §12.1. The transcription test kills the words' form: 2.9% apart on its
+  fixture, and a mutant to that form fails it.
+- **F2, decided by the owner on 2026-10-22:** squared distances kept, registered in §6.6 step 2, and
+  disclosed in `score.py`. The owner question the `study2/gdelt/anomaly/` round handed on now has its
+  measurement (`study1_phase4_knn_distance_form.py`, `phase4_diagnostics` 2026-10-22), which
+  reproduced the lens's scratch run exactly: Spearman 1.00000, top 1% shared at 0.995, AUC equal to
+  four decimals. §12.1 gains the Study-1 scorer's row.
+- **F3–F5:** corrected in place. F5's comment keeps the constant's name, which the lock record echoes;
+  the period moves a noise-field fit by about 1e-7 (re-measured: 1.5e-7).
+- **F6, declined:** a dated script, and the only claim that reads the SE ("within 2.44 SE across 96
+  comparisons", 2026-09-19 second entry) errs conservative.
+
+**Lens 6's conformant methods:** `box_pierce` as built (χ²₇ under every gap pattern measured); Shao's
+Algorithm 1 at k = 1 and the span route; H1–H4 and L1/L2 (unit variance, uncorrelated; the physicists'
+Hermite form separates); single-step min-p (size 0.0080 against the lattice bound 0.00894); Phipson–Smyth
+over the day and week groups; the Bonferroni batteries; harmonic OLS; `deseason_local` and
+`deseason_doy` against their own descriptions; `season_estimate`.
+
+**Handed on by lens 6:**
+- **Vacuity:** the transcription test's oracle now names the corrected form (done here); nothing else.
+- **Linear:** F1's cascade, now at eight sites; F3 and F4.

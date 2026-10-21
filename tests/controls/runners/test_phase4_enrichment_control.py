@@ -407,8 +407,10 @@ class TestBoxPierce:
         assert box_pierce(x) == pytest.approx(q, rel=1e-12)
 
     def test_a_missing_day_leaves_its_pairs_and_scales_each_lag(self) -> None:
-        """Oracle: amendment 2026-10-21 (fourth entry) written out in loops: each lag's sum runs
-        over the pairs of valued days and is scaled by (D − l) / pairs, with D = 39 valued days."""
+        """Oracle: amendment 2026-10-21 (fourth entry, as corrected 2026-10-22) written out in
+        loops: each lag's sum runs over the pairs of valued days, and its squared correlation is
+        scaled by (D − l) / pairs, with D = 39 valued days. Scaling the sum instead (the entry's
+        words before the correction) differs by 2.9% here, so this kills that form too."""
         y = np.random.default_rng(1).standard_normal(40)
         y[10] = np.nan
         valued = [t for t in range(40) if t != 10]

@@ -5517,8 +5517,9 @@ commitments:
       the input without enrichment, not with it; a planted seasonal cycle of 0.2 is recovered as
       0.206 and leaves Q at 4.72. Mutation: 6 of 6 killed.
       AMENDED 2026-10-21 (docs/amendments.md 2026-10-21, fourth entry; the scripts/ round, chunk 2,
-      lens 3, I1): a day with no scored window is left out and each lag's sum is scaled by its
-      gap-free pair count over the pairs present (box_pierce), bit-identical with no day missing;
+      lens 3, I1): a day with no scored window is left out and each lag's squared correlation is
+      scaled by its gap-free pair count over the pairs present (box_pierce; this said the sum,
+      corrected 2026-10-22 by lens 6, F1), bit-identical with no day missing;
       Q is unread when a lag has no pair; the run reports structure_empty_days beside Q
       (enrichment.empty_days). Before, scattered empty days shrank Q toward independence: size
       0.0058 against 0.0130 at 10% missing at random, and Q = 0 for a strong drift with nine

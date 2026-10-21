@@ -22,9 +22,15 @@ On series of the main set's 5,479 days, seed ``SEED``:
   gaps to Q without (``N_DRIFT`` series).
 - **Nine valued days 600 apart:** what each estimator returns.
 
+``words`` (added 2026-10-22, the ``scripts/`` round, chunk 2, lens 6, F1): amendment 2026-10-21
+(fourth entry) said each lag's *sum* is scaled by (D − l)/pairs, where ``box_pierce`` scales its
+squared correlation. ``words`` compares the two on 3,000 stationary series per condition, 0%, 10% and
+30% of days missing at random, seed ``WORDS_SEED``. The default run's output is unchanged by it.
+
 Usage::
 
     python scripts/study1_phase4_bp_missing_days.py
+    python scripts/study1_phase4_bp_missing_days.py words
 
 References
 ----------
@@ -80,6 +86,43 @@ def _gaps(rng: np.random.Generator, x: F64, share: float, kind: str) -> F64:
     return out
 
 
+#: Fixed before the ``words`` comparison drew any series.
+WORDS_SEED = 20261022
+N_WORDS = 3_000
+
+
+def words_q(daily: F64, max_lag: int = STRUCTURE_MAX_LAG_DAYS) -> float:
+    """Return Q as the 2026-10-21 (fourth entry) words read: each lag's sum scaled, then squared."""
+    finite = np.isfinite(daily)
+    d = int(finite.sum())
+    x = np.where(finite, daily - daily[finite].mean(), np.nan)
+    denom = float(np.nansum(x * x))
+    q = 0.0
+    for lag in range(1, max_lag + 1):
+        products = x[lag:] * x[:-lag]
+        pairs = int(np.count_nonzero(np.isfinite(products)))
+        q += (((d - lag) / pairs) * float(np.nansum(products)) / denom) ** 2
+    return d * q
+
+
+def words() -> None:
+    """Compare the words' estimator with ``box_pierce`` under scattered missing days."""
+    rng = np.random.default_rng(WORDS_SEED)
+    for share in (0.0, 0.1, 0.3):
+        a, b = [], []
+        for _ in range(N_WORDS):
+            z = rng.standard_normal(N_DAYS)
+            if share:
+                z[rng.choice(N_DAYS, int(share * N_DAYS), replace=False)] = np.nan
+            a.append(words_q(z))
+            b.append(box_pierce(z))
+        wa, wb = np.array(a), np.array(b)
+        print(
+            f"{share:.0%} scattered: words mean {wa.mean():.2f} rate {np.mean(wa > STRUCTURE_Q_BAND):.4f}"
+            f" | code mean {wb.mean():.2f} rate {np.mean(wb > STRUCTURE_Q_BAND):.4f}"
+        )
+
+
 def main() -> None:
     """Run the three readings and print them."""
     rng = np.random.default_rng(SEED)
@@ -123,4 +166,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    words() if sys.argv[1:] == ["words"] else main()

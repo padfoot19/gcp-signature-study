@@ -4585,7 +4585,9 @@ scale and every one of them in the denominator. Scattered missing days therefore
 the share of pairs lost, and Q toward "no structure". The protocol did not say how such a day is
 treated. This measures the estimator as it was (transcribed as `sized_q`) against the
 pair-normalised one adopted by amendment 2026-10-21 (fourth entry): each lag's sum scaled by D − l,
-the pairs a gap-free series of D days has, over the pairs present.
+the pairs a gap-free series of D days has, over the pairs present. *(Corrected 2026-10-22: each lag's
+**squared** correlation is scaled, as the code and every figure below do; the sum scaled would square
+the factor. The `scripts/` round, chunk 2, lens 6, F1.)*
 
 **Run.** `scripts/study1_phase4_bp_missing_days.py`, seed 20261021 fixed in the script before any
 series was drawn, on the working tree of this commit (`box_pierce` as amended), locally: 17.5 s,
@@ -4628,3 +4630,65 @@ per condition; gaps of 10% or 30% of days, scattered at random or in 30-day outa
   neighbours' structure (an outage that follows a drift, say) is not modelled.
 - **Partly scored days.** A day with few scored windows has a noisier mean, which can raise Q
   (2026-10-02, third entry). That is unchanged.
+
+## 2026-10-22 — kNN-Mean over squared or over metric variance-norm distances: the two rank windows alike at production geometry
+
+**Why.** `gcpsig.anomaly.score.KNNAnomalyScorer` averages a query's k = 50 smallest *squared*
+variance-norm distances; Shao et al. (2023) define the conformance distance as a squared norm
+(Def. 3.2) at k = 1, and Angiulli & Pizzuti (2002), cited for kNN-Mean, sum *metric* distances.
+For k > 1 the two could rank windows differently. The `study2/gdelt/anomaly/` round handed the
+question to the owner, unmeasured (`docs/review_process.md`, 2026-10-15); the `scripts/` round's
+chunk 2, lens 6, F2, measured it, and this records the run.
+
+**Run.** `scripts/study1_phase4_knn_distance_form.py`, seed 202610226 fixed in the script before any
+window was drawn, at `6efdc9f` (code unchanged since), locally: 81 s, 0.80 GB. It uses the Phase-4
+library's exact 44-dimensional span route (`study1_phase4_knn_aggregate`: feature map, whitening,
+corpus size 157,651), which equals `KNNAnomalyScorer` to 4.98e-15. Gaussian null windows: a corpus
+of 157,651 and 20,000 null queries; 5,000 windows of each effect. The lens's scratch run at the same
+seed printed the same figures.
+
+**Result.**
+
+| reading | squared mean (code) | metric mean (Angiulli & Pizzuti) | k-th (kNN-D) | k = 1 (Shao) |
+|---|---|---|---|---|
+| Spearman with the code, null | 1 | **1.00000** | — | 0.957 |
+| AUC, variance inflation 3× | 0.6530 | 0.6530 | 0.6519 | 0.6518 |
+| AUC, variance inflation 10× | 0.9092 | 0.9092 | 0.9075 | 0.9095 |
+| AUC, volatility 10× | 0.8220 | 0.8220 | 0.8213 | 0.8187 |
+
+- The top 1% of null queries by the two means share 0.995 of their members.
+- The span route's distance from a corpus window to itself is at most 1.08e-19, against a median
+  k = 1 score of 1.69e-4, so `score_query`'s zero branch, which the route omits, cannot matter.
+
+**What this does not establish.** Gaussian null windows and three effect cells only; binomial and
+structured windows, and Study 2's corpus, were not run. The two forms are monotone in each other
+only per neighbourhood, so a corpus with very uneven neighbour spacing could separate them more.
+
+## 2026-10-22 (second entry) — the Box–Pierce estimator as amendment 2026-10-21 (fourth entry) worded it over-rejects under gaps; the one built holds its size
+
+**Why.** The `scripts/` round's chunk 2, lens 6, F1: the amendment, §7.4 and Appendix A said each
+lag's *sum* is scaled by (D − l) over the pairs present; `box_pierce` scales each lag's *squared*
+correlation. This compares the two, so the owner's choice between moving the words and moving the
+code is made on numbers.
+
+**Run.** `scripts/study1_phase4_bp_missing_days.py words`, seed 20261022 fixed in the script, at
+`6efdc9f` (`box_pierce` unchanged since `3b08d6e`), locally: 3,000 stationary series of 5,479 days per
+condition, days removed at random.
+
+**Result.**
+
+| days missing | words' estimator: mean Q, rate above 18.42 | `box_pierce`: mean Q, rate above 18.42 |
+|---|---|---|
+| none | 7.18, 0.0160 | 7.18, 0.0160 (identical) |
+| 10% | 7.81, **0.0217** | 7.03, 0.0130 |
+| 30% | 9.93, **0.0730** | 6.96, 0.0107 |
+
+- With no day missing the two are one statistic. Under gaps the words' form inflates the null by
+  about D / pairs, roughly 1/(1 − f), and its size with it; `box_pierce` keeps its size where the
+  gap-free series has it. The gap-free rate of 0.0160 is this run's Monte Carlo draw at 3,000 series
+  (SE about 0.0023); the 5,000-series runs of 2026-10-21 (third entry) read 0.0130 and 0.0100.
+- Lens 6's independent run (its seed, 4,000 series) read 0.0220 against 0.0112 at 10% and 0.0727
+  against 0.0107 at 30%, and found `box_pierce` within 0.18% of Dunsmuir & Robinson's (1981)
+  standardisation, Σ n_l·r̂_l² with Parzen's pair-normalised r̂_l.
+
+**What this does not establish.** Synthetic independent days only, as 2026-10-21 (third entry).

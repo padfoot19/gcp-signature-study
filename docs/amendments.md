@@ -8899,7 +8899,7 @@ Read as a record of where the sizes came from, the sentence was false for four o
 **The finding.** Nothing said how the Box–Pierce Q of Outcome 5 and of (a-iv) treats a day with no scored window. `gcpsig.anomaly.enrichment.box_pierce` left such a day (NaN in `daily_means`) out of each lag's sum but kept D, the days with a mean, as its scale and every one of them in the denominator. Scattered missing days therefore shrank each r_l by the share of pairs lost, and Q toward independence: with 10% of a stationary series' days missing at random its size against 18.42 was 0.0058, against 0.0130 with none missing, and a strong drift read Q = 0 with nine scattered days scored. §7.4's own sentence counts "clustered outages" among what makes Q large, while a whole day with no reporting egg enters as a missing day and cannot raise it. No synthetic field the bands were sized on, and none of the stored scan fields, has an empty day.
 
 **Decisions** (the owner, 2026-10-21):
-1. **The pair-normalised estimator.** Each lag's sum runs over the pairs of days that both have a mean and is scaled by D − l, the pairs a gap-free series of the D days has, over the pairs present. With no day missing the factor is exactly 1 and Q is the classical statistic bit for bit, so the bands 18.42 and 38.94 and every recorded Q stand. Q is unread when some lag has no pair. Measured: under 10% scattered gaps the null's rate above 18.42 is 0.0114, and a drift keeps its Q in proportion to the pairs the gaps leave.
+1. **The pair-normalised estimator.** Each lag's sum runs over the pairs of days that both have a mean and is scaled by D − l, the pairs a gap-free series of the D days has, over the pairs present. *(Corrected 2026-10-22: it is each lag's **squared** correlation that is scaled, which is what the code does and what the figures below measured; scaling the sum squares the factor and over-rejects under gaps. Amendment 2026-10-22.)* With no day missing the factor is exactly 1 and Q is the classical statistic bit for bit, so the bands 18.42 and 38.94 and every recorded Q stand. Q is unread when some lag has no pair. Measured: under 10% scattered gaps the null's rate above 18.42 is 0.0114, and a drift keeps its Q in proportion to the pairs the gaps leave.
 2. **The count of days with no scored window is reported beside Q**, for Outcome 5 and for each (a-iv) replicate.
 3. **§7.4's outages sentence is made exact:** a day with no scored window is left out, and an outage enters Q through the days it leaves partly scored.
 
@@ -8944,3 +8944,32 @@ Read as a record of where the sizes came from, the sentence was false for four o
 - `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**. M3's power cells carry both departures and say so through its harness's records; no number changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+## 2026-10-22 — Outcome 5's Box–Pierce estimator described as built; the Phase-4 score registered as kNN-Mean over squared variance-norm distances
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 6 (conformance), findings F1 and F2, 2026-10-22.
+- **Verification:** F1, `scripts/study1_phase4_bp_missing_days.py words`, recorded in `docs/phase4_diagnostics.md` 2026-10-22 (second entry); F2, `scripts/study1_phase4_knn_distance_form.py`, recorded in 2026-10-22.
+- **Decided:** by the owner on 2026-10-22 (both).
+
+**Sections affected:**
+- `pre_registration.md` §7.4 Outcome 5 and Appendix A's Outcome-5 row (F1), and §6.6 step 2 (F2).
+- `proposal_v2.tex` is not affected: it names a Box–Pierce statistic over lags of one to seven days, and a variance-normalised k-nearest-neighbour score, without either detail.
+- `proposal_study2.tex` is not affected: its scan names a variance-normalised k-nearest-neighbour score and states no aggregation. Study 2's scorer is Study 1's.
+
+**The findings.**
+1. **F1 (E1): the binding words described a different Box–Pierce estimator from the one built.** Amendment 2026-10-21 (fourth entry), §7.4 Outcome 5 and Appendix A said each lag's *sum* is scaled by D − l over the pairs present. `box_pierce` scales each lag's *squared* correlation by that factor, which keeps every r_l at its gap-free null variance: under independent days a lag sum over n pairs has variance n·σ⁴ whatever the gaps, and this is Dunsmuir & Robinson's (1981) standardisation of Parzen's (1963) pair-normalised autocorrelation. Read literally, the words square the factor and over-reject. Re-run on 3,000 stationary series of 5,479 days per condition (`docs/phase4_diagnostics.md` 2026-10-22, second entry), the rate above 18.42 under the words' estimator against the code's: 0.0217 against 0.0130 at 10% of days missing at random, and 0.0730 against 0.0107 at 30% (the gap-free rate in the same run, 0.0160, is common to both). The figures the owner decided on (0.0114 at 10%) are the code's; the words transcribed it wrongly, in this entry's author's hand. No stored field has an empty day, so nothing recorded moves.
+2. **F2: the score's aggregation over its k neighbours was unstated.** §6.6 step 2 named a "variance-norm-weighted k-nearest-neighbour distance" with k = 50. `KNNAnomalyScorer` averages Shao's squared distances; Angiulli & Pizzuti, cited for kNN-Mean, sum metric distances. The question was handed to the owner by the `study2/gdelt/anomaly/` round without a measurement. Measured at production geometry (`docs/phase4_diagnostics.md` 2026-10-22): rank correlation 1.00000 over 20,000 null queries, the top 1% shared at 0.995, and AUC equal to four decimals in three effect cells.
+
+**Decisions** (the owner, 2026-10-22):
+1. **F1: the words follow the code.** §7.4, Appendix A and the 2026-10-21 (fourth entry) record say each lag's squared correlation is scaled; the code, its tests and every figure are unchanged.
+2. **F2: kNN-Mean over squared distances is kept and registered** in §6.6 step 2, with the departure from Angiulli & Pizzuti disclosed in the scorer.
+
+**In the same commit, adding nothing further to the protocol:** `box_pierce`'s docstring states the form and cites Dunsmuir & Robinson (1981) beside Parzen (1963); its transcription test names the corrected oracle and is shown to kill the words' form (2.9% apart on its fixture; a mutant to that form fails it); `score.py` states the squared form; `docs/test_provenance_audit.md` §12.1 gains the Study-1 scorer's row and updates Box–Pierce's; the same lens's record corrections (F3–F5) are in the round's write-up.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-22 — **basis**: the two distance forms compared (F2).
+- `docs/phase4_diagnostics.md` 2026-10-22 (second entry) — **basis**: the words' estimator against the one built (F1).
+- `docs/phase4_diagnostics.md` 2026-10-21 (third entry) — **unaffected**. Its figures were computed by the code's estimator, which this entry's words now describe; its description of the estimator is annotated.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.
