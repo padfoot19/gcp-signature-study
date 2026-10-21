@@ -25,7 +25,9 @@ The score is the production score, computed exactly — not a surrogate
 - **Checked at startup**, with ``FATAL`` on failure:
   - a small-corpus comparison against ``KNNAnomalyScorer`` on real windows *(the §5.1 features of
     3,000 synthetic Gaussian null windows, in ``check`` only, once per subjob before ``run``;
-    corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 2, C8)*;
+    corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 2, C8; its 40 queries are one batch,
+    and ``score_windows`` and ``window_z``, which ``run`` scores with, are not reached by it: lens 7,
+    V3)*;
   - on probe windows of every task's first archive, the z coordinates against
     ``subpath_expected_signature``.
 

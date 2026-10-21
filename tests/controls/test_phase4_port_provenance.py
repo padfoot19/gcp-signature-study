@@ -100,3 +100,26 @@ def test_the_map_seed_is_the_adoption_measurements() -> None:
     head, tail = _map_seed_key()
     assert head == "base.SEED_WINDOWS"
     assert archives._MAP_SEED == (_script_constants()["SEED_WINDOWS"], tail)
+
+
+def test_the_script_takes_its_window_from_production() -> None:
+    """The constants are evaluated with production's ``WINDOW_SECONDS`` and ``math``, so the script
+    must import the first from ``gcpsig.anomaly.scan`` and rebind neither: a script-level
+    ``WINDOW_SECONDS = 600`` passed the two tests above (the `scripts/` round, chunk 2, lens 7, V9).
+    """
+    tree = ast.parse(_TARGETED.read_text(encoding="utf-8"))
+    imported = {
+        (node.module, alias.name)
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    assert ("gcpsig.anomaly.scan", "WINDOW_SECONDS") in imported
+    bound = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+    assert not bound & {"WINDOW_SECONDS", "math"}

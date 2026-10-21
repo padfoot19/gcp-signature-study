@@ -43,6 +43,7 @@ import pytest
 import gcpsig.anomaly as anomaly
 import gcpsig.anomaly.scan as scan_module
 from gcpsig.anomaly import EventWindow
+from gcpsig.anomaly.enrichment import box_pierce, cross_day_structure, daily_means
 from gcpsig.anomaly.scan import ScanResult
 from gcpsig.controls.runners import (
     KNOWN_CONTROL_IDS,
@@ -435,16 +436,28 @@ class TestOutcomeFiveCriterion:
         assert result.structure_empty_days == 0
 
     def test_a_day_with_no_scored_window_is_counted_beside_q(
-        self, substitute_scan: dict[str, Any], tmp_path: Path
+        self, substitute_scan: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Amendment 2026-10-21 (fourth entry): Q leaves out a day with no scored window, and the
-        run reports how many it left out. Oracle: the frame less every window of its 31st day."""
+        run reports how many it left out. Oracle: the frame less every window of its 31st day, and
+        Box–Pierce on the run's own field with that day's mean absent. Filling or interpolating the
+        day passed the count alone (the `scripts/` round, chunk 2, lens 7, V1)."""
+        seen: dict[str, Any] = {}
+        real = cross_day_structure
+
+        def spy(field: Any) -> float | None:
+            seen["field"] = field
+            return real(field)
+
+        monkeypatch.setattr(runner, "cross_day_structure", spy)
         frame = _long_scores(())
         day = (frame["window_start"] - frame["window_start"].iloc[0]).dt.days.to_numpy()
         substitute_scan["scores"] = frame[day != 30].reset_index(drop=True)
         result = _run_long(tmp_path, _ORDINARY)
         assert result.structure_empty_days == 1
-        assert result.structure_q is not None
+        means = daily_means(seen["field"])
+        assert int(np.isnan(means).sum()) == 1
+        assert result.structure_q == pytest.approx(box_pierce(means), rel=1e-12)
 
     def test_persistent_drift_without_enrichment_is_outcome_five(
         self, substitute_scan: dict[str, Any], tmp_path: Path

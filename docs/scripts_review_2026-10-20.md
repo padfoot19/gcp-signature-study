@@ -415,7 +415,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | 3 invariants | `3b08d6e` | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
 | 4 seams | `29716f8` | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
 | 5 reuse | `6efdc9f` | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
-| 6 conformance | this commit | 6 (F1–F6); 12 methods checked against named alternatives | 1 | 5 | 1 |
+| 6 conformance | `27cc75b` | 6 (F1–F6); 12 methods checked against named alternatives | 1 | 5 | 1 |
+| 7 vacuity | this commit | 10 (V1–V10), of 73 checks examined | 0 | 10 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -457,6 +458,16 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | F4 | `targeted_power` called its normal scores van der Waerden's; the formula is Hazen's | §6.6 | E5 · none · latent |
 | F5 | `TROPICAL_YEAR_DAYS = 365.2425` is called the tropical year; it is the Gregorian mean year (tropical 365.24219), immaterial | the constant | E5 · none · latent |
 | F6 | `targeted_power._dprime`'s SE omits the d²/2n term, understating it by half in the 10× cells; the one claim that reads it is conservative in that direction | Hedges & Olkin | E3 · none · latent |
+| V1 | The Phase-4 run's empty-day test asserted the count and that Q is a number; interpolating the empty day passed | the test's docstring ("Q leaves out") | E4 · verdict · latent |
+| V2 | (a-iv)'s empty-day test asserted "left out" of `daily_means`, never of the Q the band reads; zero-filling the day passed | the same | E4 · verdict · latent |
+| V3 | Every kNN equivalence check ran one batch and one window chunk: later batches reusing the first's norms (78.5% wrong) and every chunk scoring the first chunk's windows passed, in the `src` port and the scripts | production's 1.4M windows | E4 · verdict · latent |
+| V4 | The burst band admitted a factor 0.43–2.67: a halved burst mean passed, and it is the only check on how `_draw_bursts` uses the pinned constants | §6.8.5 (a-ii)'s composite | E4 · verdict · latent |
+| V5 | Probe and feature gaps start at 0.0, so a check over nothing reads as a pass: `targeted_power` tasks 2–4 record 0.0 with no probe run | the 2026-09-19 record's "~10⁻¹³" | E4 · record · actual |
+| V6 | `reproduction_check` compares the current generator with itself on one seed, so it cannot see a changed seed or law, yet is cited as the archives' provenance | 2026-09-20's record | E4 · record · actual |
+| V7 | `dsy_check` plants its bump in every year, so it cannot see whether the baseline leaves the own year out; without leave-one-year-out it reads 1.0 and 0.757 again | 2026-09-23's record | E4 · none · latent |
+| V8 | Two guards each shared their exception type with another path: the no-pair test sat on the count guard's boundary, and the covariate-shape test used a shape numpy's own broadcast error refuses | §2.6 of the testing instructions | E4 · none · latent |
+| V9 | The provenance pin evaluated the script's expressions with a `WINDOW_SECONDS` it injects; a script-level rebinding passed | lens 5's pin | E4 · none · latent |
+| V10 | `fullrule_rescue._compare`'s EXACT compares rejection rates, blind to a p-value change that crosses no α | 2026-09-23's record | E4 · none · latent |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
@@ -704,3 +715,48 @@ over the day and week groups; the Bonferroni batteries; harmonic OLS; `deseason_
 **Handed on by lens 6:**
 - **Vacuity:** the transcription test's oracle now names the corrected form (done here); nothing else.
 - **Linear:** F1's cascade, now at eight sites; F3 and F4.
+
+**V1–V10 (lens 7, vacuity).** 73 checks examined (33 in the scripts, 40 test assertions); 24 flagged
+and perturbed, plus a §2.6 sweep deleting 15 guards with no prior suspicion. No E1: the code is right on
+every path checked, and the checks are weaker than they claimed.
+- **Six strengthened in `src`'s tests (V1–V4, V8, V9).** Each was re-verified, then each lens
+  perturbation re-run against the strengthened test after an unmutated pass. All nine mutants fail it:
+  - interpolating the empty day;
+  - zero-filling it in (a-iv);
+  - later batches reusing the first's norms;
+  - every chunk scoring the first;
+  - a halved burst mean, and a 1.5× rate (the old band passed the first in the same run);
+  - a count guard one day tighter;
+  - the covariate guard deleted;
+  - a script-level `WINDOW_SECONDS = 600`.
+
+  The tests:
+  - V1 spies on the field the run reads and requires Q to be Box–Pierce on its daily means, the
+    empty day absent.
+  - V2 requires the same of (a-iv)'s Q.
+  - V3 runs the two port tests at batches of 7 and chunks of 500.
+  - V4 tests `_draw_bursts` directly over 40,000 days, against 1/120 ± 4 SD.
+  - V8 adds the no-pair test's consecutive twin and gives the covariate test a broadcastable shape.
+  - V9 requires the script to import `WINDOW_SECONDS` from production and rebind neither it nor
+    `math`.
+- **Five annotated in the records (V3's script half, V5, V6, V7, V10).** The scripts are dated, and
+  their drivers pin their bytes, so their checks stay as run and the records say what each one could
+  see:
+  - `targeted_power` tasks 2–4's gap of 0.0 means no probe ran there;
+  - the reproduction gap cannot see a changed seed, so the archives' provenance is the driver's byte
+    guard;
+  - EXACT compares rates, and the per-replicate p and t of the 200 power replicates are bit-equal
+    (I re-read them: true);
+  - the `dsy` check cannot see leave-one-year-out (I re-ran it without the terms: 1.0 and 0.757, passing);
+  - `knn_aggregate`'s scorer check is one batch.
+- **Lens 3's I4 hand-off answered:** the NaN-blind guards could not have hidden a NaN in any recorded
+  figure. All 10.3M stored floats across the four runs are NaN-free, and the one model outside that
+  read is NaN-free by construction.
+
+**Lens 7's retractions:** `dsy_check`'s leap-year axis, `reproduction_check` against a hook writing
+into the seconds, the pin's missing-names assertion (three perturbations), `box_pierce`'s three guards
+deleted (two raise a different type), the zero-fill form of V1 (killed elsewhere), `empty_days`
+counting partly empty days (killed by the hollow test), `seasonal_fixes`' Part-B branch (loud), and the
+partial-block and holdout-below-k guards (redundant with numpy's own refusal).
+
+**Handed on by lens 7:** to linear, the record annotations above as written; nothing else.

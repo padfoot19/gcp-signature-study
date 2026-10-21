@@ -437,6 +437,14 @@ class TestBoxPierce:
             sized += (float(np.nansum(c[lag:] * c[:-lag])) / denom) ** 2
         assert box_pierce(x) == 5_479 * sized
 
+    def test_nine_consecutive_valued_days_are_read(self) -> None:
+        """The no-pair test's twin, so that test's refusal is the no-pair guard's: the same nine
+        values, consecutive, have pairs at every lag and are read. A count guard one day tighter
+        refused both and passed it (the `scripts/` round, chunk 2, lens 7, V8)."""
+        y = np.full(5_479, np.nan)
+        y[100:109] = np.arange(9.0)
+        assert np.isfinite(box_pierce(y))
+
     def test_a_lag_with_no_pair_of_valued_days_is_unread(self) -> None:
         """The `scripts/` round, chunk 2, lens 3, I1: nine valued days 600 apart, of a strong
         drift, read Q = 0, the healthiest value. No lag has a pair, so Q is unread."""
@@ -531,7 +539,12 @@ class TestScanFidelity:
         hollow = dataclasses.replace(fields[0], present=present)
         assert (empty_days(fields[0]), empty_days(hollow)) == (0, 1)
         assert np.isnan(daily_means(hollow)[20])
-        assert scan_fidelity([hollow, *fields[1:]], EVENTS).empty_days == (1, 0, 0)
+        fidelity = scan_fidelity([hollow, *fields[1:]], EVENTS)
+        assert fidelity.empty_days == (1, 0, 0)
+        # The Q the band reads leaves the day out; the count alone passed a zero-filled day (V7).
+        assert fidelity.q[0] == pytest.approx(
+            box_pierce(daily_means(hollow), max_lag=control.FIDELITY_MAX_LAG_DAYS), rel=1e-12
+        )
 
     def test_daily_means_are_over_scored_windows(self) -> None:
         scores = np.random.default_rng(0).standard_normal(GRID.n_windows)

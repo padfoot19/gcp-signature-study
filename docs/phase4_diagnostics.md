@@ -2111,7 +2111,9 @@ definitive snapshot is still owed.
 
 Six signed functionals of each 900-s window, each an **exact linear readout of the §5.1 feature**.
 The readout matched the direct computation to 4.6 × 10⁻¹³ on all 340,000 Part-A windows, and probe
-windows in the simulated archives matched to ~10⁻¹³:
+windows in the simulated archives matched to ~10⁻¹³ *(in tasks 1 and 5–20; tasks 2–4 record 0.0 because
+no probe ran there — probes sit on replicate 0, which only task 1 draws, and a gap that starts at 0.0
+reads a check over nothing as a pass. the `scripts/` round, chunk 2, lens 7, V5)*:
 
 | name | what it reads |
 |---|---|
@@ -2340,7 +2342,10 @@ archive, fit and pass, took 1.2–2.5 core-hours.)* It is the **same score**, no
 - in-task feature checks: worst **8.44 × 10⁻¹⁵** over all power tasks *(corrected 2026-10-21, C10: 1.25 × 10⁻¹⁴, task 1; 8.44 × 10⁻¹⁵ is task 0's)*;
 - `reproduction_h2_gap = 0.0` in every task — the wrapped generator reproduces job 1009364's
   archives bit for bit, so these are the same synthetic archives the targeted statistics were
-  measured on.
+  measured on. *(Qualified 2026-10-22, the `scripts/` round, chunk 2, lens 7, V6: the gap compares the wrapped generator with
+  the current one on the same seed, so it reads 0.0 with the seed or the law changed too; what makes
+  these 1009364's archives is the driver's byte guard on the generator's code. Downstream, the 200
+  power replicates of 1010189 reproduce this job's day-null p and t bit for bit, re-read 2026-10-22.)*
 - Corpus 157,651 windows (the 10% variance-norm holdout), k = 50.
 
 ### 1. Power — 200 replicates, α = 0.01, day-shift null
@@ -2480,7 +2485,11 @@ check below is ≤ 1.25 × 10⁻¹⁴, not 8.4 × 10⁻¹⁵.)*
   **112 shared cells over 14 labels, worst absolute difference 0**. `seasonal_0.3` is skipped by
   design (200 replicates here, 400 there). Every task's internal guards held: reproduction gap 0.0,
   feature check ≤ 8.4 × 10⁻¹⁵, `dsy0` removes a planted date-fixed bump 1.0000 with flat residual 0.0,
-  `dsy3` 0.7567.
+  `dsy3` 0.7567. *(Qualified 2026-10-22, the `scripts/` round, chunk 2, lens 7: EXACT compares rejection rates, so it cannot see a
+  p-value change that crosses no α (V10); re-read per replicate, the 200 power replicates' day-null p
+  and t equal 1009608's bit for bit, which is the stronger statement. The `dsy` check plants its bump
+  in every year, so it cannot see whether the baseline leaves the own year out: without the
+  leave-one-year-out terms it reads 1.0000 and 0.7567 again (V7).)*
 - Artifacts `results/phase4_fullrule_rescue_2026-09-21/` (40 × npz/json, `evaluation.json`, the
   calendar). Diagnostics `scripts/study1_phase4_fullrule_diagnose.py`, seed 20260923.
 

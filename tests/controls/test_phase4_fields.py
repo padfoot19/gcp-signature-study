@@ -19,12 +19,14 @@ from gcpsig.anomaly.scan import build_window_starts
 from gcpsig.controls.phase4_fields import (
     A_W,
     BURST_EXCESS,
+    SECONDS_PER_DAY,
     STRUCTURED_MODELS,
     WINDOWS_PER_DAY,
     ControlGrid,
     StructureCovariates,
     StructureModel,
     StructureResponse,
+    _draw_bursts,
     null_substrate_scores,
     production_keep_mask,
     score_frame,
@@ -254,6 +256,16 @@ class TestBursts:
         # The expected fraction of time in a burst: one per 30 days, 6 h long, is 1/120.
         assert 0.4 / 120 < float(cov.mean()) / full < 2.5 / 120
 
+    def test_bursts_cover_a_hundred_and_twentieth_of_the_time(self) -> None:
+        """Oracle: one burst per 30 days, exponential with mean 6 h, covers 1/120 of the time in
+        expectation. Over 40,000 days the summed duration's SD is √(2/λ) of its mean, λ = 40,000/30
+        bursts, so 4 SD is ±0.155. The band above admitted a halved mean (the `scripts/` round, chunk
+        2, lens 7, V4); the summed duration, not the union, keeps overlaps out of it."""
+        grid = _grid(date(2001, 1, 1), 40_000)
+        starts, ends = _draw_bursts(grid, np.random.default_rng(11))
+        share = float((ends - starts).sum()) / (grid.n_days * SECONDS_PER_DAY) * 120
+        assert abs(share - 1.0) < 4 * math.sqrt(2 / (40_000 / 30))
+
 
 class TestComposite:
     def test_multipliers_compose_by_product(self) -> None:
@@ -307,7 +319,9 @@ class TestStructuredScores:
         assert got[0] == got[1] > 0
 
     def test_rejects_mismatched_covariates(self) -> None:
-        cov = StructureCovariates(np.zeros(5), np.zeros(5), np.zeros(4))
+        """A broadcastable shape, so the refusal is the guard's: with (4,) numpy's own broadcast
+        error raised the same type with the guard deleted (lens 7, V8)."""
+        cov = StructureCovariates(np.zeros(5), np.zeros(5), np.zeros(1))
         zero = StructureResponse(
             variance=0.0, variance_sq=0.0, mean=0.0, mean_sq=0.0, lag=0.0, lag_sq=0.0
         )

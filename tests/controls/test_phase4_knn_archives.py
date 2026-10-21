@@ -27,6 +27,7 @@ from gcpsig.anomaly.enrichment import (
 from gcpsig.anomaly.score import KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
+from gcpsig.controls import phase4_knn_archives as archives_module
 from gcpsig.controls.phase4_fields import (
     A_W,
     BURST_EXCESS,
@@ -129,8 +130,11 @@ class TestMonomialBlockSums:
 
 
 class TestTheScoreIsProductions:
-    def test_span_route_equals_the_production_scorer(self) -> None:
-        """Oracle: KNNAnomalyScorer on real §5.1 features — the adoption's start-up check."""
+    def test_span_route_equals_the_production_scorer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Oracle: KNNAnomalyScorer on real §5.1 features — the adoption's start-up check. Batches of
+        7 make the 20 queries span three batches, where 128 ran one and a later batch's error could
+        not show (the `scripts/` round, chunk 2, lens 7, V3)."""
+        monkeypatch.setattr(archives_module, "_BATCH", 7)
         rng = np.random.default_rng(99)
         xs = rng.standard_normal((620, 900))
         feats = np.vstack([subpath_expected_signature(x, tau=3, depth=5) for x in xs])
@@ -206,7 +210,12 @@ class TestSimulateSeconds:
 class TestArchiveScores:
     GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 6)
 
-    def test_scores_the_kept_against_the_holdout_corpus(self) -> None:
+    def test_scores_the_kept_against_the_holdout_corpus(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: the kept windows scored unchunked. Chunks of 500 split the 1,553 kept windows,
+        where 65,536 left one chunk (lens 7, V3)."""
+        monkeypatch.setattr(archives_module, "_WINDOW_CHUNK", 500)
         rng = np.random.default_rng(4)
         z = simulate_block_z(_realised(self.GRID), rng)
         keep = production_keep_mask(self.GRID.n_windows, rng)
