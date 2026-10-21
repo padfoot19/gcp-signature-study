@@ -436,6 +436,11 @@ def realise_structure(
     lag-1 correlation is the era's. The era draws one independent standard normal per calendar year
     of the span for each of the three; bursts are then drawn if the model has them.
 
+    One departure from the port's source: a second covered by two bursts carries the burst excess
+    once here, where the adoption measurement's builder (``scripts/study1_phase4_targeted_power.py``)
+    multiplied it once per burst. Overlaps cover about 3.3e-5 of archive seconds; no recorded figure
+    reads the difference (the ``scripts/`` round, chunk 2, lens 4, S4).
+
     Raises
     ------
     ValueError

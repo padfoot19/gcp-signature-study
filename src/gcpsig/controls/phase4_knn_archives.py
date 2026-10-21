@@ -209,7 +209,9 @@ def simulate_seconds(
 
     Unit normals, then each day's lag-1 correlation (continuing the previous day's last value), then
     scaled by the root of the per-second variance multiplier (day × diurnal × burst), then shifted
-    by the day's mean — the adoption measurement's order.
+    by the day's mean — the adoption measurement's order. Overlapping bursts carry the excess once
+    (:func:`~gcpsig.controls.phase4_fields.realise_structure`), not once per burst as the adoption
+    measurement's builder did (the ``scripts/`` round, chunk 2, lens 4, S4).
 
     Returns
     -------

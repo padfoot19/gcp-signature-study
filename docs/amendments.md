@@ -8919,3 +8919,28 @@ Read as a record of where the sizes came from, the sentence was false for four o
 - `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**, as 2026-10-16: the verdict's (a-iv) Q are 10.444783, 2.090987 and 2.356149 under either estimator.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
+
+## 2026-10-21 (fifth entry) — §6.6's power sentence names two departures of its harness from production
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 4 (seams), finding S1, 2026-10-21.
+- **Decided:** nothing. This corrects a description; no rule, figure or cut changes.
+
+**Sections affected:**
+- `pre_registration.md` §6.6 (the constant rationale's power sentence).
+- **Cascade into `proposal_v2.tex` §5.1** (the Phase-4 paragraph, which gives the same figures), rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §6.6 gives the adopted test's power "on the production construction — the holdout unscored, the production gaps", with 0.525 and 0.388 "against the same effects confined to each event's central window"; the proposal repeats the figures. The harness (`scripts/study1_phase4_combined_power.py`, M3 and M4) inherits two departures from the Phase-4 measurement library, each disclosed in a dated record and in neither binding sentence:
+1. **The plant.** `scripts/study1_phase4_targeted_power.py` plants a concentrated effect at the centre of each event's first registered window. For 9 of the 12 multi-window headline events that is not §5.3's central window, which the `central` rule reads, so the concentrated cells are slightly understated: 0.002–0.003 of mean power (`docs/phase4_diagnostics.md` 2026-10-09).
+2. **The corpus.** `scripts/study1_phase4_knn_aggregate.py` takes the kNN corpus from the archive before the effect is planted. About 5% of a production holdout would carry a spread effect, which lowers event windows' anomaly, so the figures slightly overstate power (2026-09-20; 2026-09-25, inherited by 1010189).
+
+**Correction:** §6.6 and the proposal name both. The figures are not re-measured.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-09 — **basis**: the plant's cost, measured against §5.3's centre.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **basis**: the null-archive corpus, disclosed by the job that introduced it.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **basis**: the corpus disclosure, inherited by 1010189.
+- `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**. M3's power cells carry both departures and say so through its harness's records; no number changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

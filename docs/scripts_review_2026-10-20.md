@@ -412,7 +412,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 |---|---|---|---|---|---|
 | 1 commitments | `7240e20` | 9 (K1–K9) | 1 | 9 | 0 |
 | 2 claims | `35a6ba0` | 10 (C1–C10) | 1 | 10 | 0 |
-| 3 invariants | this commit | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
+| 3 invariants | `3b08d6e` | 4 (I1–I4), 43 degenerate inputs run | 1 | 2 | 2 |
+| 4 seams | this commit | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -438,6 +439,13 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | I2 | The orchestrator's note above said every calendar consumer checks its digest; `aggregate_conformance`, `gapped_grid` and `fullrule_diagnose` do not, and `targeted_power calendar` builds 442 events silently without `configs/` | the readers | E5 · record · actual |
 | I3 | `targeted_power.build_geometry([])` gives T = NaN and p = 1/5,474, the floor, where its sibling `fullrule_rescue.geometries` refuses an empty arm | the sibling's guard | E3 · none · latent |
 | I4 | The probe and feature checks start `worst` at 0.0 and take Python's `max`, so a NaN gap reads 0.0 and passes the NaN-aware guards around them | the guards' intent | E3 · none · latent |
+| S1 | §6.6's power sentence, and the proposal's, gave M3/M4's figures "on the production construction" against effects "confined to each event's central window"; the harness plants a concentrated effect at the first registered window's centre (not §5.3's window for 9 of 12 multi-window events) and draws its kNN corpus before the effect, both disclosed only in dated records | §6.6; `proposal_v2.tex` §5.1 | E5 · record · actual |
+| S2 | Nothing executable checks the library's engine against production's aggregate at HEAD, and production's field builder was refactored (`2c84993`) after the last check | the registry's conformance claim | E4 · none · latent |
+| S3 | Lens 2's hand-off blamed the docstring edits for four drivers' refusal; nine drivers pin a chunk file, and all have refused since September because their guards diff `src/` | the drivers' guards | E5 · record · actual |
+| S4 | Overlapping bursts compound in the adoption archives (once per burst) but not in the `src` port that claims to port them | the port's docstrings | E5 · none · actual |
+| S5 | `knn_aggregate` said its holdout is "scored along with every other window, as in production"; production never scored its holdout, at the script's pin as at HEAD | `gcpsig.anomaly.scan` | E5 · record · actual |
+| S6 | `aggregate_conformance` exits 1 both on its HEAD crash and on DIFFERS; nothing reads the code | — | E3 · none · latent |
+| S7 | This chunk's OPEN-block seam row named six of eight upstream modules and six of the importers | the inventory | E5 · none · actual |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
@@ -537,7 +545,12 @@ semiannual mutant), raising at HEAD.
   under the null it replaced.
 - **Seams:** lens 1's docstring edit to `targeted_power` breaks the byte guards of the drivers that
   pin it (`combined_power`, `maxt_power`, `maxt_m2`, `era_resolution`); under the "Runs at" convention
-  they are dated records, and no driver says so.
+  they are dated records, and no driver says so. *(Corrected by lens 4, S3: nine drivers pin a chunk file
+  — `targeted`, `lowlevel_knn`, `seasonal_fixes`, `knn_aggregate`, `fullrule_rescue`, `era_resolution`,
+  `combined_power`, `maxt_power`, `maxt_m2` — and each has refused at HEAD since September, because its
+  guard diffs `src/` too and `src/` has changed 51–93 files since each pin; the docstring edits only add
+  to that. The chunk's executable code is AST-identical to every pin, so the C8/C9 and I3/I4 declines,
+  which rest on the code that ran, stand. None of the nine drives an owed run.)*
 
 **I1–I4 (lens 3, invariants).** 43 degenerate inputs run; none drew streams 101 or 110–116. No
 recorded figure moves.
@@ -583,3 +596,38 @@ recorded figure moves.
   with no probe (lens 2).
 - **Linear:** "exhaustive shift group" for `local`; the 2026-10-02 (third entry) caveat names only
   partly scored days.
+
+**S1–S7 (lens 4, seams).** Eight upstream modules traced at each pin and at HEAD, and every
+downstream importer and driver. No E1, and no reported number or verdict moves. Each finding was
+re-run before the fix.
+- **S1.** Corrected in §6.6 and the proposal (amendment 2026-10-21, fifth entry; the PDF rebuilt).
+  Re-verified: on the pinned calendar 9 of the 12 multi-window events have the plant outside §5.3's
+  window, and `combined_power` scores the effect windows against a corpus drawn from the null blocks.
+  The figures are not re-measured; the record already prices the first (0.002–0.003 of mean power).
+- **S2.** Not built, with the reason written down. Production is pinned at HEAD to a brute-force
+  transcription of §6.6 (`TestAgainstTheBruteForceTranscription`), so a refactor that broke the
+  aggregate would fail CI; what no test can say is whether the frozen scripts' engine still equals
+  production, which matters only to a re-run of them at HEAD. That was re-checked and recorded in the
+  registry: the full rule agrees to 2.71e-15 (nulls 2.89e-15, p equal), and the central rule on the 431
+  single-window events to 5e-14 (I re-ran both; the lens's "identical" for the central rule is
+  agreement to 1e-13).
+- **S3.** The hand-off above is corrected. The nine drivers' lack of a "dated record" line goes to
+  chunk 7 with the PBS guards.
+- **S4.** Both port docstrings now state the departure; 3.3e-5 of seconds are compounded in the
+  adoption archives (309 of 400 burst draws carry an overlap), and no recorded figure reads it.
+- **S5.** A dated correction like C8's.
+- **S6.** No change: no reader.
+- **S7.** The OPEN-block row now matches the inventory.
+- **Also fixed from the lens's notes:** `targeted_power`'s "Runs at" says Part A differs from Atlas's
+  stored task 0 by up to 2.0e-13 (host BLAS, not isolated); the day-of-year entry notes that its
+  units need a translation the library does not supply.
+
+**Handed on by lens 4:**
+- **Reuse:** `combined_power` re-derives `knn_aggregate._corpus`'s private holdout draw; private
+  symbols read across files (`_probes`, `_feature_check`, `_corpus`, `_N_CORPUS`, `rs._GEOS`,
+  `rs._type1_rep`); the five ported pairs, duplicated and bit-equal.
+- **Conformance:** the z-route omits `score_query`'s zero and out-of-subspace branches (equal on the
+  span by isometry; unreachable).
+- **Vacuity:** S2's missing live check; `fullrule_rescue`'s `--previous` matches replicate sets by
+  count only; `seasonal_fixes`' `--previous` Part-B branch has no `exists()` guard.
+- **Linear:** S1's cascade; S3's correction.

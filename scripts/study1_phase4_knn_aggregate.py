@@ -35,7 +35,9 @@ What it measures (fixed before any production run)
   ``study1_phase4_targeted_power.py`` runs with its per-chunk block function wrapped, so this script
   sees the same seconds. An in-run guard checks the H2 block sums against a plain call.
 - **The corpus** is a uniform 10% holdout of the archive's windows (157,651), scored along with
-  every other window, as in production.
+  every other window, as in production. *(Corrected 2026-10-21, the ``scripts/`` round, chunk 2, lens 4, S5: production's scan
+  never scored its holdout, at this script's pin as at HEAD (``gcpsig.anomaly.scan``); the
+  difference is disclosed in ``docs/phase4_diagnostics.md`` 2026-09-25, second entry.)*
 - **Power (tasks 0–7, replicates 0–199, 25 each).** Effects: netvar, push and volatility; spread or
   concentrated; 1× and ½×. These are job 1009364's cells and effect seeds. The temporal cells are
   omitted: the kNN's measured lag response is about 5% of the optimum. Only the windows touching an

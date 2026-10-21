@@ -8217,7 +8217,13 @@ commitments:
       K5: both are §6.8.5 (a), s1-phase4-enrichment-control. Amendment 2026-09-26 re-specified the
       pipeline calibration as (a-iii)'s kNN archives on production's geometry and (a-iv)'s real
       scan, and the composed verdict passed: docs/phase4_diagnostics.md 2026-10-21, second entry.
-      "Under their own entries" named an entry the second never had.) The top-500 API in the same module, which implemented the replaced
+      "Under their own entries" named an entry the second never had.) RE-CHECKED at HEAD 3b08d6e
+      (the scripts/ round, chunk 2, lens 4, S2): aggregate_conformance adapted to the adopted
+      result's fields, on the pinned 443-event calendar, seed 20260925: the full rule's T agrees
+      to 2.71e-15 relative, its 781 week-shift nulls to 2.89e-15, p equal; the central rule on the
+      431 single-window events agrees to 5e-14 relative, its nulls to 1.1e-13 (the scripts read the
+      first window's centre, so multi-window events differ by design). Production is pinned at HEAD by
+      tests/anomaly/test_enrichment_aggregate.py's brute-force transcription of §6.6. The top-500 API in the same module, which implemented the replaced
       test, was removed on 2026-10-08 once nothing called it (s1-topk-enrichment-retired).
       AMENDED AND REBUILT 2026-10-10: the full and central rules, the whole-week-shift
       null on the span padded to whole weeks, and their single-step min-p replace the full rule
@@ -8253,7 +8259,11 @@ commitments:
       The owner adopted it as a reported diagnostic. It discloses whether the window the headline
       removes carries archive structure. The tolerances it is read against are the replaced test's
       (below 0.3x for a fixed-date bump under the full rule, 2026-09-20; below 0.1x for the
-      unrepaired all-events test, 2026-09-23); none was measured for the adopted test.
+      unrepaired all-events test, 2026-09-23); none was measured for the adopted test. The
+      fixed-date model's units are per-second network variance in A_W units; the library has no
+      label-free estimator in them that sees a seven-day bump (seasonal_fixes.season_estimate reads
+      an annual harmonic), so the construction owed before lock-in supplies the translation
+      (the scripts/ round, chunk 2, lens 4).
 
   - id: s1-phase4-enrichment-control
     study: 1

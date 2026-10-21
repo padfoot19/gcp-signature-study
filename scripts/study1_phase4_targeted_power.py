@@ -118,7 +118,9 @@ Usage::
 Runs at
 -------
 ``run`` and ``evaluate`` reproduce at HEAD on the pinned calendar (``CALENDAR_SHA256``
-``00f32529…``): Part C's stationary replicate 0 is bit-identical. ``calendar`` rebuilds that pin
+``00f32529…``): Part C's stationary replicate 0 is bit-identical. Part A is bit-identical across
+commits on one host and differs from Atlas's stored ``task_00`` by up to 2.0e-13, most likely the
+host's BLAS in the readout's least-squares fit (not isolated; the ``scripts/`` round, chunk 2, lens 4). ``calendar`` rebuilds that pin
 only before ``0f37ff4`` (at ``46f1be2``, from the snapshot ``REGISTRY_HTML_SHA256`` with the
 repository's ``configs/``); from ``0f37ff4`` on, the 2026-10-08 window repairs give 444 events
 (``2ca9bcba…``), which ``run`` refuses. The ``scripts/`` round, chunk 2, lens 1, K6.
