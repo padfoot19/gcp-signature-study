@@ -867,7 +867,7 @@ K7).
   - midrank Spearman;
   - Shao's norm at the Study-2 seam.
 - **Handed on:**
-  - **To the owner, at Study 1's `anomaly/` round:** kNN-Mean averages Shao's *squared* distance over k = 50, where Angiulli & Pizzuti's weight sums *metric* distances. For k > 1 the two can rank queries differently, and no recorded decision covers it. Study 2 inherits the choice verbatim. Study 1's scorer has no §12.1 row.
+  - **To the owner, at Study 1's `anomaly/` round:** kNN-Mean averages Shao's *squared* distance over k = 50, where Angiulli & Pizzuti's weight sums *metric* distances. For k > 1 the two can rank queries differently, and no recorded decision covers it. Study 2 inherits the choice verbatim. Study 1's scorer has no §12.1 row. *(Decided 2026-10-22 by the owner: squared distances kept and registered in §6.6 step 2, measured immaterial at production geometry — Spearman 1.00000 with the metric form; `docs/amendments.md` 2026-10-22; §12.1 now has the row. The `scripts/` round, chunk 2, lens 6, F2.)*
   - **To lens 7 (vacuity):** tests whose noise is the first draw of the same seed as `make_week_universe`'s salience, making the score an exact multiple of the salience (seeds 5, 7, 11, 47 and 55 have the construction).
   - **A design note at stake none:** the V-statistic sibling turns conservative when draws pair fewer bins than the observed (Type-I 0.020 against about 0.04 at a DEFINED density of 0.7). At the real families' density of about 0.973 it is immaterial, and the sibling never decides.
 
