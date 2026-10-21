@@ -273,7 +273,10 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
   resolver with the drivers' start check (R1); `fidelity_sizing` on production's statistic,
   bit-identical (R2); the plant record from the overlays (R3); archives compared resolved (R4); task
   records written whole (R5).
-- **Lens 6 (conformance) next.**
+- **Lens 6 (conformance) COMMITTED 2026-10-21:** 4 findings, no E1, all text, all fixed; 14 methods
+  conformant, both lens-1 hand-offs among them. F1 corrects my 2026-10-21 sentence: the era arm's 98
+  is above the lattice bracket, reported, no cut moves.
+- **Lens 7 (vacuity) next.**
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

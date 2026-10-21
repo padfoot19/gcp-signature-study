@@ -144,7 +144,9 @@ TYPE_I_REPLICATES: Final[int] = replicates_for_cut(AGGREGATE_P_THRESHOLD)
 #: significant under a one-sided exact binomial at ``TYPE_I_FAMILY_SIZE / TYPE_I_ARMS``, so a
 #: calibrated control fails (a-i)/(a-ii) with probability at most 0.005, the family-wise size (a-iii)
 #: holds over its seven models (amendment 2026-10-02). (a) as a whole, with (a-iii) and (a-iv), fails
-#: a calibrated control with probability about 0.017 (review, chunk 6, C3).
+#: a calibrated control with probability about 0.010-0.011 under the adopted week-shift test, nearly
+#: all of it (a-iv)'s 0.010; it was about 0.017 under the whole-day test it replaced (review, chunk 6,
+#: C3; recomputed at the week lattice's size by the scripts/ round, lens 6, F4).
 TYPE_I_ARMS: Final[int] = 1 + len(STRUCTURED_MODELS)
 TYPE_I_FAMILY_SIZE: Final[float] = 0.005
 TYPE_I_ARM_SIZE: Final[float] = TYPE_I_FAMILY_SIZE / TYPE_I_ARMS

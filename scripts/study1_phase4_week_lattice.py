@@ -17,7 +17,12 @@ of the verdict depend on that lattice and neither was measured on it:
 What it computes
 ----------------
 Two exchangeable models bracket the test, which correlates its two rules (``central``'s window lies
-inside ``full``'s):
+inside ``full``'s). The bracket holds under any dependence: each step in m adds at most two
+positions to the union of the two rules' top-m sets, so 6 or 7 positions reach C <= 7, and the size
+lies in [6/783, 7/783]. The independent model is not the most tied: negatively dependent rules sit
+at 6/783 (the ``scripts/`` round, lens 6, F2; ``docs/phase4_diagnostics.md`` 2026-10-16).
+
+The two models:
 
 - **one rule**: the two rules agree, so p is uniform on {1, ..., 783}/783 and has no ties;
 - **independent rules**: the identity's ranks ``a`` and ``b`` in the two rules are independent and

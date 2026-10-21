@@ -4228,11 +4228,17 @@ exchangeable models:
 | model | size at 0.01 | K–S rejects at 0.05 (9,900 p, 2,000 replicates) |
 |---|---|---|
 | one rule (no ties) | 0.00894 = 7/783 | 0.064 (SE 0.006) |
-| independent rules (the most ties) | 0.00769, exact | 0.072 (SE 0.006) |
+| independent rules | 0.00769, exact | 0.072 (SE 0.006) |
 
 The independent model's mass at k/783 per 9,900 replicates is 0.0, 25.3, 0.1, 25.1, 0.2, 25.3, 0.4,
 checked by 2,000,000 Monte Carlo draws (size 0.00772 against the exact 0.00769). The test's two rules
 are correlated, since `central`'s window lies inside `full`'s, so its size sits between the two.
+*(Corrected 2026-10-21, the `scripts/` round's lens 6, F2: the independent row said "the most ties".
+Negatively dependent rules tie more: at ρ = −0.9 exactly 6 positions reach C ≤ 7 in every
+realisation, a size of 6/783 = 0.00766. The bracket holds under any dependence all the same. Each
+step in m adds at most two positions to the union of the two rules' top-m sets, so 6 or 7 positions
+reach C ≤ 7 in every realisation, and the size lies in [6/783, 7/783]. This was checked by
+simulation at ρ = −0.9, 0, 0.5 and 0.95, with seed 777101.)*
 
 ### What it means
 
@@ -4284,7 +4290,9 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
   adopted rule on the old calendar, where no arm of the 20 exceeded 98 of 9,900 (2026-10-09). They
   were not re-run here, and amendment 2026-10-10 (second entry) leaves them **unmeasured**.
 - **The test's own size at 0.01.** The two models bracket it. Where it lies inside the bracket depends
-  on how correlated the two rules are, which neither model represents.
+  on how correlated the two rules are, which neither model represents. *(2026-10-21: the bracket
+  holds under any dependence, and the 2026-10-21 records place the size at about 0.0078; see the
+  correction above and the 2026-10-21 second entry.)*
 - **The pseudorandom stream.** (a-iv) on GCP's pseudorandom data is read when that stream is wired.
 - **Durability: settled the same day.** The records, calendar and verdict are in Atlas home and on the
   laptop. The 7,000 kept fields and the four scan replicates the verdict reads (`rep00`–`rep02` from
@@ -4501,10 +4509,24 @@ own match `TYPE_I_STREAMS`, and Outcomes 5 and 13 are reachable on it.
   uniformity was a reproduction of M4's arm. Here it is a new observation: 0.0524 at 0.05, 0.1024
   at 0.10, mean 0.501, K–S 0.913. `all_1`, which carries the same weekly structure, is conservative
   again, and New Year is conservative throughout, as its exclusion from the headline predicts.
-- **The rates at 0.01 are where the lattice puts them.** The eight arms average 74.0 rejections of
-  9,900, beside 75.5 for the re-read and 74.1 for M4's 20 arms. A calibrated arm's expected count on
-  the week lattice is 76–89 (the 2026-10-16 entry's bracket), and every arm here is in or below it.
-  The null arm's 82 and the era arm's 98 are the highest, with binomial p 0.965 and 0.554.
+- **The rates at 0.01, against the lattice: seven arms in or below the bracket, the era arm above
+  it.**
+  - The eight arms average 74.0 rejections of 9,900, beside 75.5 for the re-read and 74.1 for M4's
+    20 arms. A calibrated arm's expected count on the week lattice is 76–89 (the 2026-10-16 entry's
+    bracket). Seven of the eight are in or below it.
+  - **The era arm's 98 is above it.** The records place the test's size at about 0.0078, from the
+    share of their rejections on odd lattice steps, 30 of 592, read through a Gaussian-copula model
+    of the two rules (the `scripts/` round's lens 6). At that size the era count's one-sided p is
+    0.012, or 0.092 as the largest of eight.
+  - **The era model also tops the kNN cross-check,** 18 of 1,000: p 0.0011 at that size, or 0.008
+    over seven models.
+  - **Both pass the registered rule** (98 < 133; 18 < 22). They would also pass lines computed at
+    the lattice size (108 and 19).
+  - **What it is.** Era drift is not invariant under the circular whole-week shift; that is the
+    structure (a-ii)'s era arm exists to model. At score level it uses most of the test's built-in
+    conservativeness, 0.0099 against about 0.0078. This is reported; no cut moves.
+  - *(Corrected the same day, lens 6, F1: this said every arm was in or below the bracket, and
+    gave era's binomial p at the nominal 0.01 only, 0.554.)*
 
 ### What this does not establish
 

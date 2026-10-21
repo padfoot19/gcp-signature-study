@@ -108,8 +108,11 @@ MARGIN: Final[float] = 0.02
 def maxt_p(t_a: F64, t_b: F64) -> float:
     """Return the single-step max-T p over the shift group, ties counted against.
 
-    Both statistics are Σ z_e / √M, standardised by construction, so their larger compares like with
-    like. ``#{k : max(T_a(k), T_b(k)) >= max(T_a(0), T_b(0))} / G``; exact under the invariance the
+    Both statistics are Σ z_e / √M, standardised on the score model's lag correlations (2/3, 1/3),
+    so there their larger compares like with like. The real scan's measured lag correlations (0.593,
+    0.265) leave SD(T_full) about 0.953 on the registered calendar, against 1 for ``central``, so on
+    the scan max-T would lean toward ``central``. The adopted min-p ranks each rule separately and is
+    unaffected (the ``scripts/`` round, lens 6, F3). ``#{k : max(T_a(k), T_b(k)) >= max(T_a(0), T_b(0))} / G``; exact under the invariance the
     shift null rests on, as the min-p is.
 
     References

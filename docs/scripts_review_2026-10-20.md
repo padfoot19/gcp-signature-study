@@ -27,12 +27,13 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | 3 invariants | `c1ecf45` | 6 (I1–I6) | 0 | 6 | 0 |
 | orchestrator | `c1ecf45` | 1 (O1) | 0 | 1 | 0 |
 | 4 seams | `f7a130a` | 4 (S1–S4) | 0 | 4 | 0 |
-| 5 reuse | this commit | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
+| 5 reuse | `c6c0983` | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
+| 6 conformance | this commit | 4 (F1–F4); 14 methods conformant | 0 | 4 | 0 |
 
 ## 2. Findings
 
 The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
-invariants, S seams, R reuse, O the orchestrator.
+invariants, S seams, R reuse, F conformance, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -64,6 +65,10 @@ invariants, S seams, R reuse, O the orchestrator.
 | R3 | The recall plant record stated its generator and strength as typed constants, so I1's check compared a constant with itself | I1's check | E3 · verdict · latent |
 | R4 | "Same archive" was checked on resolved paths by the driver and on strings by the composition: one archive through a symlinked root was refused after its scan | S1's tie | E3 · verdict · latent |
 | R5 | S3's whole-or-nothing write did not reach the §6.8.5 task records or `response.json` | S3 | E3 · none · latent |
+| F1 | My 2026-10-21 entry said every fresh arm is in or below the week-lattice bracket; the era arm's 98 is above it (one-sided p 0.012 at the size the records indicate, 0.092 as the largest of eight), and era tops the kNN check too | the records | E5 · record · actual |
+| F2 | `week_lattice` and the 2026-10-16 entry called independent rules "the most ties"; negatively dependent rules tie more. A model-free bound holds the bracket under any dependence | the min-p lattice | E5 · none · latent |
+| F3 | `maxt`'s "standardised by construction" holds on the score model, not on the real scan, where SD(T_full) ≈ 0.953 | Westfall & Young's balance condition | E5 · none · latent |
+| F4 | The runner's composite size of (a), "about 0.017", is the replaced whole-day test's; under week shifts it is 0.010–0.011 | the runner's comment | E5 · none · latent |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -246,6 +251,33 @@ re-run's records were written from one.
     repository HEAD for a built copy; it needs the same rule.
   - **Chunk 2:** `targeted_power` and `power_gcp_scale` seed keys that collide under SeedSequence's
     zero-padding (`cell ≥ 1000`, `(t0, t1) = (0, 0)`).
+
+**F1–F4 (lens 6, conformance).** 13 uncited method uses in 8 files and one cited source not yet in
+the conformance audit (Westfall & Young, at three sites). 14 methods were found conformant. Both
+lens-1 hand-offs are among them:
+- **The resampled-triples band.** It is the plug-in estimate of the 3-fold convolution's 99th
+  percentile under independence. On a χ²₇ surrogate it gives 38.913 against 38.932, with an SD of
+  0.70.
+- **`week_lattice`'s model.** Brute force through production's `_minp_p_value` reproduces it.
+
+None of the four findings moves a band, cut or verdict, and each was re-derived before the fix:
+- **F1 is the orchestrator's own sentence.** It is corrected in the 2026-10-21 second entry, and the
+  era reading is recorded there as a reported observation:
+  - **The arm:** 98 rejections, above the bracket's 89; one-sided p 0.012 at the size the records
+    indicate (about 0.0078).
+  - **The kNN check:** era is top here too, 18 of 1,000 (p 0.0011).
+  - **Both pass,** under the registered lines and under lines computed at the lattice size alike.
+  - **Why it shows:** era drift is the structure the whole-week shift cannot absorb.
+- **F2.** The bound was re-checked: at ρ = −0.9 exactly 6 positions reach C ≤ 7 in all 4,000
+  realisations. The script docstring and the 2026-10-16 entry are corrected.
+- **F3.** The docstring is qualified. Min-p, the adopted test, is unaffected.
+- **F4.** The comment is recomputed as 0.0111 at 7/783 and 0.0101 at 0.00769. The dated 2026-10-02
+  sentences stand as history.
+- **Not examined** (for a later chunk or the owner):
+  - the Shao 2023 scorer's conformance, which has no §12.1 row;
+  - Box–Pierce with missing days;
+  - (a-iv)'s two low Q values (2.09, 2.36), jointly in the lower tail (p ≈ 0.011 under χ²₇), which
+    a one-sided check cannot fail on.
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;
