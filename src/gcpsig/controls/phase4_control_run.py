@@ -478,7 +478,8 @@ def compose(
     Each part names its computing commit (amendment 2026-10-02, fourth entry): a record's own
     ``git_head``, or failing that the commit ``attested`` for it from its job's log
     (:func:`attest_commits_from_logs`). The real-scan parts' commits are read here from their own
-    fit and scan-block records in ``scan_dir``
+    emission, fit and per-chunk records in ``scan_dir``, block records being the fallback for a
+    scan made before 2026-10-21
     (:func:`~gcpsig.controls.phase4_scan_run.scan_commits`): ``"fidelity"``, which (c)'s
     diurnality shares, and ``"recall"``. A commit in ``typed_scan_commits`` is a cross-check and
     must agree with them. Until 2026-10-21 the commits were typed on the command line and recorded

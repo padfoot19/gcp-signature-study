@@ -1002,7 +1002,7 @@ class TestTheCodeARecordNames:
 def test_a_task_record_is_written_whole_or_not_at_all(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Lens 5, R5: a write that dies before the rename leaves no record and no temporary, so the
+    """Lens 5, R5: a write that dies before the link leaves no record and no temporary, so the
     resubmitted task runs; it left a truncated record the resubmission skipped."""
     import os
 
@@ -1011,7 +1011,7 @@ def test_a_task_record_is_written_whole_or_not_at_all(
     def dies(*_: Any) -> None:
         raise OSError("killed")
 
-    monkeypatch.setattr(os, "replace", dies)
+    monkeypatch.setattr(os, "link", dies)
     with pytest.raises(OSError):
         write_record(record, tmp_path)
     assert list(tmp_path.iterdir()) == []

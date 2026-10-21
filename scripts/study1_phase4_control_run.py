@@ -26,8 +26,8 @@ archive (amendment 2026-10-10, second entry).
 re-fits it from stage 1's statistics and refuses a file that differs (amendment 2026-10-02, sixth
 entry). Each composed part names its computing commit (fourth entry): ``--record-logs`` is the
 task jobs' PBS log directory, required while any record's ``git_head`` is null, as all of stage 1's
-are. ``compose`` reads the scan parts' commits from their fit and scan-block records in
-``--scan-dir``; ``--fidelity-commit`` and ``--recall-commit``, if given, must agree with them (the ``scripts/`` round, lens 1, K2: a typed commit had been recorded as read from
+are. ``compose`` reads the scan parts' commits from their emission, fit and per-chunk records in
+``--scan-dir`` (block records for a scan made before 2026-10-21); ``--fidelity-commit`` and ``--recall-commit``, if given, must agree with them (the ``scripts/`` round, lens 1, K2: a typed commit had been recorded as read from
 a log).
 ``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks, and
 scan recall once the recall replicate has any chunk (it refuses a partial one).

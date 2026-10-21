@@ -8,7 +8,10 @@ this gate was built, five design measurements read ``AggregateEnrichment`` field
 exist, and one script ran its whole measurement on import.
 
 Three checks, each over every Python file under ``scripts/`` outside the mutation harness, which
-has its own tests:
+has its own tests, and the two benchmark drivers in ``scripts/hpc/bench/``: tier C in the triage,
+dormant since 2026-09-23, and ``bench_phase4.py`` runs its benchmark at import, so importing it
+would run it. (This said "every Python file under ``scripts/``" without the second exception; the
+``scripts/`` round, lens 8, L6.)
 
 - :func:`import_failures`: each script imports, in its own process. Importing runs only
   module-level code, which is where a renamed import breaks.
@@ -45,7 +48,7 @@ from typing import Final
 _REPO: Final[Path] = Path(__file__).resolve().parents[3]
 
 #: Where the scripts are; the mutation harness, its drivers and its campaign records have their own
-#: tests and are left out.
+#: tests and are left out, and so are the benchmark drivers (``scripts/hpc/bench/``, tier C).
 _SCRIPT_GLOBS: Final[tuple[str, ...]] = (
     "scripts/*.py",
     "scripts/diagnostics/*.py",

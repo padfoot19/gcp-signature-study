@@ -169,12 +169,14 @@ POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERAN
 TARGET_POWER: Final[float] = 0.80
 #: (b)'s magnitude grids, in score-SD units, spanning null to saturation on the registered calendar.
 #: An effect over every window of a run of n windows moves its z by about δ·n/√(3n). On the pinned
-#: calendar's 410 headline events (median 74 windows, mean 177) T moves by about 124δ, so the run
-#: grid's steps shift T by about 1.2, 2.5, 5.0 and 9.9: its rise is resolved between 0.01 and 0.04,
+#: calendar's 411 headline events (median 74 windows, mean 144) T moves by about 120δ, so the run
+#: grid's steps shift T by about 1.2, 2.4, 4.8 and 9.6: its rise is resolved between 0.01 and 0.04,
 #: and 0.08 sits at saturation. An effect in the central window alone is diluted by the whole run's
-#: standard deviation — T moves by about 1.7·g for the same events, g the planted window's
+#: standard deviation — T moves by about 1.6·g for the same events, g the planted window's
 #: normal-score shift, which saturates near +4 — so its grid runs to saturation. (This read 58δ and
-#: 2.4·g, for "409 events of ~24 windows", which the calendar does not have; review, chunk 6, C6.) Whether it reaches
+#: 2.4·g, for "409 events of ~24 windows", which the calendar does not have; review, chunk 6, C6.
+#: Then 410 events, mean 177, 124δ and 1.7·g, the calendar before its 2026-10-10 re-registration;
+#: the central figure is 1.64·g on both: the scripts/ round, lens 8, L7.) Whether it reaches
 #: the target on long events is the reported finding the placement exists to show
 #: (``docs/phase4_diagnostics.md`` 2026-09-20: the `full` rule's power depends on the placement).
 RUN_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.01, 0.02, 0.04, 0.08)
@@ -1148,7 +1150,7 @@ def compose_phase4_enrichment_control(
     ``events_sha256`` is :func:`events_digest` of the accepted events the parts read, echoed as
     ``calendar_sha256``: the gate refuses a verdict read on any calendar but the registered one
     (amendment 2026-10-02, third entry). A control composed on 1 or 35 events was admitted like
-    the real 410 (review, chunk 6, I1).
+    the real calendar's 410 headline events, 411 since its re-registration (review, chunk 6, I1).
 
     Raises
     ------

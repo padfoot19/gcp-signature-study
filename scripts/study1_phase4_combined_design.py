@@ -860,6 +860,14 @@ def cmd_summarise(args: argparse.Namespace) -> int:
         if arm not in arms:
             continue
         docs = sorted(arms[arm], key=lambda d: d["first"])
+        # Each replicate read once, in one unbroken run: a repeated or overlapping file counted
+        # its replicates twice, against the line for twice the n (the scripts/ round, lens 8, L4;
+        # maxt's I4 and the evaluators' I5 were fixed for this, this sibling was not).
+        end = docs[0]["first"]
+        for d in docs:
+            if d["first"] != end:
+                raise SystemExit(f"FATAL: {arm}: files overlap or leave a gap at {d['first']}")
+            end += len(d["p"])
         p = np.concatenate([np.asarray(d["p"]) for d in docs])
         q = np.concatenate([np.asarray(d["q"]) for d in docs])
         n = p.shape[0]

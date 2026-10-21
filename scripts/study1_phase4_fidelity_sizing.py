@@ -20,9 +20,14 @@ pooled over the N real-scan replicates by summation, and it passes when the pool
 99th percentile of the same statistic on the score model. This script measures that percentile on
 the production score path (:func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`), a
 sizing grid of 5,478 days x 288 windows from 1998-08-04, and a gap rule of the production shape (a
-uniform 10% holdout and the last two grid positions absent; its own draw, which differs from
-``production_keep_mask``'s by one position at replicate 0 and is equal in distribution: lens 5, R2). It also measures the check's power against a
-day-level AR(1), so the band is known to be able to fail. (This said "the production grid". The
+uniform 10% holdout and the last two grid positions absent). The holdout is its own draw, a
+uniform 10% of all 5,478 x 288 positions, the two absent ones included, not
+``production_keep_mask``'s 10% of the windows that fit: from one generator state the two masks are
+independent draws, differing in 284,110 positions at replicate 0 where two independent holdouts
+differ in about 283,980, and the kept count is the same except when the holdout lands on an absent
+position (one more kept at replicate 1). (Lens 5, R2, said they differed "by one position at
+replicate 0" and were "equal in distribution"; the ``scripts/`` round, lens 8, L5.) It also
+measures the check's power against a day-level AR(1), so the band is known to be able to fail. (This said "the production grid". The
 production grid is the main set, 2000-01-01 for 5,479 days, on which ``docs/phase4_diagnostics.md``
 2026-10-02 (third entry) re-measured the bands: they stand. The ``scripts/`` round, lens 2, C6.)
 

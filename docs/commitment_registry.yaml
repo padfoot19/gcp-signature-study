@@ -8352,9 +8352,10 @@ commitments:
       the commit that computed it), for the real-scan parts (a-iv), (c) and scan recall
     statement: >
       The real-scan parts' computing commits are read from the scan's own emission, fit and
-      scan-block records, one commit per part, with every planned chunk claimed by exactly one block
-      record; a commit typed on the command line must agree with them. The recall replicate's
-      archive must have been planted on the calendar being composed.
+      per-chunk records, one commit per part, every planned chunk recorded by its own record or,
+      for a scan made before 2026-10-21, claimed by exactly one block record; a commit typed on the
+      command line must agree with them. The recall replicate's archive must have been planted on
+      the calendar being composed.
     status: implemented
     symbols:
       - gcpsig.controls.phase4_scan_run.scan_commits
@@ -8382,6 +8383,11 @@ commitments:
       silently at emit and read at the new calendar, where (b) then fails). The 2026-10-16 scans
       pass both: every replicate's 60 chunks claimed once, every emission record at its fit's
       commit, the recall plant's seconds equal to the registered calendar's (17957400, 17991900).
+      Those are totals per placement, so they cannot see a window moved at its length, as #96's
+      repair moved one; the 2026-10-16 recall record carries no calendar digest, and what places it
+      on the registered calendar is its emit commit's pin (95acd4d, MAIN_SET_CALENDAR_SHA256
+      8eda165f..., which includes #96's repair). Records written since lens 3 carry the digest,
+      which refuses the move (the scripts/ round, lens 8, L1).
       Lens 4 (S3) found the per-chunk rule broke the driver's resume: a killed block wrote no block
       record, so its finished chunks were claimed by nothing and the replicate could never compose.
       Each chunk now writes its own record (commit and archive) as it finishes, written whole or
@@ -8390,7 +8396,8 @@ commitments:
       5: the records' commit is _verdict.code_commit, the verdict writer's (R1; a built copy reads
       unknown), the drivers run its start check, the plant record is read from the overlays (R3),
       and archives compare resolved (R4). The re-run's composition exercises the driver's call site
-      on the real records.
+      on the real records. Lens 8 (L2): this statement still named the block records alone after S3;
+      it now names the per-chunk records first.
 
   - id: s1-phase4-run-driver
     study: 1

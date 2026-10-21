@@ -63,6 +63,7 @@ from gcpsig.controls.phase4_scan_run import (
     scan_commits,
     scan_part_commit,
     window_seconds_mask,
+    write_exclusive,
 )
 from gcpsig.controls.runners._verdict import code_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -382,6 +383,26 @@ class TestChunkedScan:
             save_chunk(other, tmp_path / "c.parquet")
         assert (tmp_path / "c.parquet").read_bytes() == written
         assert [p.name for p in tmp_path.iterdir()] == ["c.parquet"]  # no temporary left
+
+    def test_a_writer_that_loses_the_race_refuses(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Lens 8, L3: another writer lands between this one's write and its publish, as a
+        resubmitted subjob beside a running one does. It checked, then renamed over the winner."""
+        import os
+
+        target = tmp_path / "chunk_000.json"
+        real_link = os.link
+
+        def other_writer_first(src: Any, dst: Any) -> None:
+            Path(dst).write_bytes(b"theirs")
+            real_link(src, dst)
+
+        monkeypatch.setattr(os, "link", other_writer_first)
+        with pytest.raises(FileExistsError):
+            write_exclusive(target, b"mine")
+        assert target.read_bytes() == b"theirs"
+        assert [p.name for p in tmp_path.iterdir()] == ["chunk_000.json"]
 
 
 class TestChunkTable:
@@ -821,10 +842,11 @@ class TestScanEmissions:
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
 
-    def test_a_record_without_the_digest_is_read_on_its_planted_seconds(
+    def test_a_record_without_the_digest_is_read_on_its_planted_totals(
         self, tmp_path: Path
     ) -> None:
-        """The 2026-10-16 recall record predates the digest; its seconds are the witness."""
+        """The 2026-10-16 recall record predates the digest; its planted-second totals refuse a
+        calendar of other lengths."""
         plant = self._plant(self.events)
         del plant["events_sha256"]
         self._emit(tmp_path / "same", plant, RECALL_REPLICATE)
@@ -834,6 +856,25 @@ class TestScanEmissions:
         self._emit(tmp_path / "other", other, RECALL_REPLICATE)
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path / "other", ["recall"], self.grid, self.events)
+
+    def test_an_event_moved_at_its_length_is_refused_by_the_digest_only(
+        self, tmp_path: Path
+    ) -> None:
+        """Lens 8, L1: event 3 a day later, as #96 was re-dated on 2026-10-08. Oracle: the planted
+        seconds' totals are unchanged, so a record without the digest passes; with it, refused."""
+        day = pd.Timedelta(days=1)
+        moved = tuple(
+            EventWindow(e.event_id, e.start + day, e.end + day) if e.event_id == 3 else e
+            for e in self.events
+        )
+        plant = self._plant(moved)
+        assert plant["seconds_planted"] == self._plant(self.events)["seconds_planted"]
+        self._emit(tmp_path / "digest", plant, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path / "digest", ["recall"], self.grid, self.events)
+        del plant["events_sha256"]
+        self._emit(tmp_path / "legacy", plant, RECALL_REPLICATE)
+        check_scan_emissions(tmp_path / "legacy", ["recall"], self.grid, self.events)
 
     @pytest.mark.parametrize(
         ("key", "value"),

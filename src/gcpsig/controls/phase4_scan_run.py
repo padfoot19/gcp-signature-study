@@ -40,6 +40,7 @@ import multiprocessing as mp
 import os
 import pickle
 import re
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -311,21 +312,27 @@ def scan_chunks_parallel(
 def write_exclusive(path: Path, data: bytes) -> None:
     """Write ``path`` whole or not at all, refusing to replace a file already there.
 
-    The bytes go to a temporary sibling first, renamed into place, so a job killed mid-write
+    The bytes go to a temporary sibling first, linked into place, so a job killed mid-write
     leaves at most the temporary, never a partial ``path`` that a resumed run counts as done
-    (lens 4, S3: chunks and fits were written in place).
+    (lens 4, S3: chunks and fits were written in place). The link is the refusal: it fails if
+    ``path`` exists, at the instant it would be made, so of two writers racing one path (a
+    resubmitted array beside a subjob still running) exactly one lands. This checked
+    ``path.exists()`` and then renamed, which replaces whatever is there: two writers past the
+    check both succeeded, the second silently replacing the first's record, in 100 of 100 forked
+    races (the ``scripts/`` round, lens 8, L3). The temporary's name is unique, not the process
+    id, which two nodes' jobs can share. A filesystem without hard links raises ``OSError``.
 
     Raises
     ------
     FileExistsError
         If ``path`` exists.
     """
-    if path.exists():
-        raise FileExistsError(path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(name)
     try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.link(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -643,7 +650,12 @@ def check_scan_emissions(
     emit step skipped a replicate already emitted, whatever its calendar, and the composition read
     the plants at its own (the ``scripts/`` round, lens 3, I1: a recall replicate planted on the
     pre-repair calendar reads 1.201 aligned against 0.661 independent on the registered one, and
-    fails (b)). A record from before the digest was recorded is checked on the rest.
+    fails (b)). A record from before the digest was recorded is checked on the rest, and the rest
+    cannot place a plant: the planted seconds are a total per placement, so a calendar that moves a
+    window and keeps its length plants the same totals. #96's repair (2026-10-08) is such a move, and
+    the registered calendar with it undone passes (the ``scripts/`` round, lens 8, L1). The
+    pre-repair calendar fails on the totals only because three other repairs changed lengths. What
+    places a digest-less record's calendar is its emit commit's pin, ``MAIN_SET_CALENDAR_SHA256``.
 
     Raises
     ------

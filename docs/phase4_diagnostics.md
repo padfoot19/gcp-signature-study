@@ -4437,7 +4437,12 @@ was. This is that run.
 - **Scan parts.** Those of 2026-10-16 (`~/s1_phase4_control_v2/scan`). Their emission records were
   backfilled beside the fits from each replicate's own archive root, by `scan_run.py fit`
   (lenses 3 and 4). Both scan commits are read from the records: 6744972 for (a-iv) and (c),
-  95acd4d for recall. The recall plant was checked against the registered calendar.
+  95acd4d for recall. The recall plant was checked against the registered calendar's on its
+  generator, strength and planted-second totals. Its record predates the calendar digest, and the
+  totals cannot see a window moved at its length, as #96's 2026-10-08 repair moved one; that the
+  archive was planted on the registered calendar rests on its emit commit's pin (95acd4d,
+  `MAIN_SET_CALENDAR_SHA256` = 8eda165f…, the calendar composed here). (This said "checked against
+  the registered calendar"; the `scripts/` round, lens 8, L1.)
 - **Composition.** `~/s1_phase4_control_v3/compose_p4.sh`, from clone `~/gcpsig-p4compose3` at
   **`f7a130a`**, on the login node `atlas9-c01`, 2026-10-21 11:44:29–11:45:28 +08, 59 s, 0.56 GB.
 - **The verdict.** `~/s1_phase4_control_v3/verdict/phase4_enrichment_control_verdict.json`, md5

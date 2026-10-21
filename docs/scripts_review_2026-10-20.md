@@ -29,12 +29,14 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | 4 seams | `f7a130a` | 4 (S1–S4) | 0 | 4 | 0 |
 | 5 reuse | `c6c0983` | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
 | 6 conformance | `1a69c91` | 4 (F1–F4); 14 methods conformant | 0 | 4 | 0 |
-| 7 vacuity | this commit | 8 (V1–V8), of 20 flagged (12 retracted) | 0 | 8 | 0 |
+| 7 vacuity | `4e2657f` | 8 (V1–V8), of 20 flagged (12 retracted) | 0 | 8 | 0 |
+| 8 linear | this commit | 8 (L1–L8), about 10,300 lines read | 0 | 8 | 0 |
+| **chunk 1** | | **48** | **1** | **48** | **0** |
 
 ## 2. Findings
 
 The Class column carries both axes (`docs/review_process.md` §5a). K is commitments, C claims, I
-invariants, S seams, R reuse, F conformance, V vacuity, O the orchestrator.
+invariants, S seams, R reuse, F conformance, V vacuity, L linear, O the orchestrator.
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -78,6 +80,14 @@ invariants, S seams, R reuse, F conformance, V vacuity, O the orchestrator.
 | V6 | The missing-arm test asserted no demotion, only the absence of a stream failure | S2 | E4 · none · latent |
 | V7 | The scripts gate checked a guard line exists, not that module-level work stays under it | the gate's docstring | E4 · none · latent |
 | V8 | The no-overwrite tests wrote the same bytes twice, so an overwrite was indistinguishable from a refusal | S3 | E4 · none · latent |
+| L1 | A recall emission record without the calendar digest is checked on its planted-second totals, which cannot see a window moved at its length. #96's 2026-10-08 repair is such a move, and the registered calendar with it undone passes. The docstring, the registry note, I1 below and `phase4_diagnostics` 2026-10-21 (second entry) said the plant was checked against the registered calendar | I1's check | E3 · verdict · latent |
+| L2 | `s1-phase4-scan-part-commits`'s statement and two docstrings still named the block records as the scan commits' source, each chunk claimed by exactly one; since S3 a chunk's own record comes first | the registry; S3 | E5 · record · actual |
+| L3 | `write_exclusive` checked, then renamed over whatever was there: two writers past the check both succeeded, the second replacing the first's record, in 100 of 100 forked races | its docstring; S3, R5 | E3 · record · latent |
+| L4 | `combined_design summarise` read a repeated or overlapping file twice, against the line for twice the n; its siblings were fixed for exactly this (I4, I5) | M2's reading | E3 · record · latent |
+| L5 | R2's new sentence in `fidelity_sizing` said its holdout differs from production's by one position at replicate 0 and is equal in distribution. They are independent draws, 284,110 positions apart, and the kept counts differ when the holdout lands on an absent position | its docstring | E5 · none · actual |
+| L6 | The scripts gate's docstring and the OPEN block said it covers every script outside the mutation harness; the two benchmark drivers are outside its globs, and one runs its benchmark at import | the gate's docstring | E5 · none · actual |
+| L7 | Three sentences gave the registered calendar 410 headline events, a mean of 177 windows and 124δ; since 2026-10-10 it has 411, 144 and 120δ | the registered calendar | E5 · none · actual |
+| L8 | The control's PBS header gave the 2026-10-10 re-run's recipe "at the pin below", and lens 1 moved that pin to `14e3bac`, at which the arms draw the fresh streams | the 2026-10-10 run's pin | E5 · record · actual |
 
 **K1, decided by the owner on 2026-10-21: re-run on fresh streams, and a rule.**
 - **Measured** (`scripts/study1_phase4_stream_reuse.py`, `docs/phase4_diagnostics.md` 2026-10-21).
@@ -163,6 +173,9 @@ finding re-verified before fixing; the real records were read first, so no fix r
   for replicates 0–2, 95acd4d for 3). The v2 recall archive's planted seconds, 17957400 and
   17991900, are the registered calendar's, recomputed locally in 1.8 s. The first run's archive
   (`p4scan/rep03`, 21915900 and 22067400) is the pre-repair calendar's, and would be refused.
+  *(Lens 8, L1: those are totals per placement. They refuse the pre-repair calendar only because
+  three repairs changed lengths; #96's re-dating keeps them. The v2 archive's calendar rests on its
+  emit commit's pin, not on this check.)*
 - **I1.** The emission record now carries the calendar's digest (`recall_plant_record`). `emit`
   refuses an existing recall archive planted on another calendar instead of skipping it. `fit`
   copies the emission record beside the fit, backfilling a scan fitted earlier.
@@ -313,6 +326,61 @@ perturbation re-applied after the fix, and each now fails its test:
   commands run at HEAD and reproduce their records.
 - **Harness note:** in a plain `git archive` copy `code_commit()` reads unknown, so the resume and
   symlink tests fail there. The lens committed its copy first, and a future campaign must too.
+
+**L1–L8 (lens 8, linear).** About 10,300 lines read in order: the 14 scripts, this round's `src/`
+(`phase4_scan_run`, `phase4_control_run`, `_verdict`, `scripts_gate` in full), its tests and its
+governance text. No finding changes a reported number or verdict. Every figure the lens re-derived
+from `results/` reproduced, among them the 2026-10-21 entry's 592 rejections, the lines of 108 and
+19, the era p 0.0124 and the verdict's md5. Four of the eight sit one step past a fix this round
+made: L1 past I1, L2 and L3 past S3, L4 past I4 and I5. Six are in this round's own code or text.
+Each was re-verified by re-running the lens's demonstration before the fix:
+- **L1.** Corrected in the docstring and the three record sentences. The 2026-10-16 recall archive
+  is on the registered calendar by its emit commit's pin: `95acd4d`'s `MAIN_SET_CALENDAR_SHA256` is
+  `8eda165f…`, the calendar composed, and it includes #96's repair. No code can do better for a
+  record that has no digest. A test now states the limit: event 3 moved a day at its length keeps
+  the totals, passes without the digest, and is refused with it, as every record since lens 3 is.
+- **L2.** The statement now names the emission, fit and per-chunk records, with block claims the
+  fallback for scans made before 2026-10-21; so do the two docstrings.
+- **L3.** `write_exclusive` publishes with `os.link`, which refuses an existing path at the instant
+  it links. The temporary's name is unique (`mkstemp`), not the process id, which two nodes' jobs
+  can share. The lens's race now lands one writer in 100 of 100. Test: a writer that loses the race
+  is refused and the winner's bytes stand. Mutants, after an unmutated control passed: link to
+  rename fails three tests; the old check-then-rename fails the new test alone. A filesystem
+  without hard links raises `OSError`, which is loud.
+- **L4.** `summarise` refuses files that overlap or leave a gap. The 20-file summary is
+  byte-identical to `summary_m2_all20.txt`; the null arm split 5,000 + 4,900 reads as the one
+  9,900; a repeated file and a gap exit 1.
+- **L5.** Re-measured: the masks differ in 284,110, 284,189 and 283,546 positions at replicates
+  0–2, where independent holdouts differ in about 283,980. The sentence says so. Nothing moves: the
+  bands were re-measured on the main set on 2026-10-02.
+- **L6.** The gate's docstring, its glob comment and the OPEN block name the exclusion. Coverage was
+  not widened: `bench_phase4.py` would need a guard first, and it is a tier-C record as run.
+- **L7.** The three sentences restated. `RUN_MAGNITUDES` is unchanged. The central-window figure,
+  re-derived on both calendars, is 1.64·g, where the comment said 1.7.
+- **L8.** The 2026-10-10 block names `2c84993`.
+
+The lens's cut list, examined and not reported, leaves two notes. `scan_and_save_chunks` rescans a
+chunk whose record survives its deleted scores, then refuses the record: a manual deletion, disclosed
+here. `build_conformance` accepts a response with no `plan` key where its siblings require one, intent
+unverified. Lens 5's hand-off of `_part_commit`'s log fallback went to commitments after it had run,
+so it is carried to chunk 2.
+
+**Chunk 1 CLOSED.** 48 findings, 1 E1, all fixed, none declined.
+- **By class:** E1 1, E2 1, E3 18, E4 8, E5 20. **By stake:** `verdict · latent` 9,
+  `number · latent` 2, `record · actual` 13, `record · latent` 11, `none · actual` 3,
+  `none · latent` 10. No finding is `number · actual` or `verdict · actual`.
+- **The E1** (K1) is the one with a measured consequence: the 2026-10-16 (a) re-read the design's
+  selection data. The owner chose a re-run on fresh streams, and it passed (2026-10-21).
+- **With the owner, no cut moved:**
+  - the era arm above the lattice bracket (F1);
+  - (a-iv)'s two low Q values;
+  - lens 4's question: should a partial (a) be refused or demoted?
+- **Carried to chunk 2** (the Phase-4 library, full roster):
+  - `box_pierce`'s NaN-day scaling;
+  - the seed-key collisions in `targeted_power` and `power_gcp_scale`;
+  - the Shao scorer's conformance;
+  - `_part_commit`'s log fallback.
+- **Carried to later chunks:** the PBS bash guards (chunk 7); the `_start_state` copies (tier 3).
 
 **Held (lens 1's cut list):**
 - the registered calendar `8eda165f…`;

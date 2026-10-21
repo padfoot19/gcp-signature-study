@@ -23,7 +23,9 @@
 # the whole task.
 #
 # RE-RUN of 2026-10-10 (the amended §6.6 and the re-registered calendar; amendment 2026-10-10, both
-# entries), at the pin below. The calendar is the 445-event file (sha256 8eda165f...) that
+# entries), at PRECOMMIT_SHA="2c84993" (the pin below is the 2026-10-21 re-run's: at it the Type-I
+# arms draw streams 101 and 110-116, not this run's; the scripts/ round, lens 8, L8). The calendar
+# is the 445-event file (sha256 8eda165f...) that
 # `scripts/study1_phase4_control_sizing.py calendar` writes from the pinned snapshot:
 #   OUT=$HOME/s1_phase4_control_v2 && mkdir -p "$OUT/records" "$OUT/logs" && cd "$OUT/logs" && \
 #   V=REPO=$HOME/gcpsig-p4run2,OUTDIR=$OUT,FIELDS=/hpctmp/$USER/s1_phase4_knn_fields,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra

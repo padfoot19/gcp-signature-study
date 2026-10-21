@@ -197,8 +197,10 @@ round. None of the 68 has a test, and none is in CI's `mypy src tests`.
 **The plan, revised 2026-10-21 by tier.** Every file was sorted by what would be wrong today if
 it were wrong (`docs/scripts_triage_2026-10-21.md`, the owner's step 1 of 2026-10-20). 10,939 of
 27,628 lines leave lens review: thin runners whose logic is in `src/`, and historical, dormant or
-record files. The scripts gate (`tests/audit/test_scripts_gate.py`, step 2) covers every script:
-it imports, it guards its work under `__main__`, and its mypy count may only fall.
+record files. The scripts gate (`tests/audit/test_scripts_gate.py`, step 2) covers every script
+but the mutation harness's, which have their own tests, and the two dormant benchmark drivers in
+`scripts/hpc/bench/` (one runs its benchmark at import): it imports, it guards its work under
+`__main__`, and its mypy count may only fall. *(This said "every script"; lens 8, L6.)*
 1. **Study 1's §6.8.5 control and the adopted §6.6 design**, 11 files, 3,446 lines: this chunk.
    Its later lenses also read what it imports from the Phase-4 library (item 2).
 2. **The Phase-4 library**, read in full: `targeted_power`, `seasonal_fixes`, `knn_aggregate` and
@@ -279,7 +281,19 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
 - **Lens 7 (vacuity) COMMITTED 2026-10-21:** 8 findings of 20 flagged, no E1, all fixed. They are
   the round's own tests and the scripts gate (V7: module-level work beside the guard is now caught).
   Each perturbation is re-applied after its fix and fails its test.
-- **Lens 8 (linear) next, last.**
+- **Lens 8 (linear) COMMITTED 2026-10-21:** 8 findings, no E1, all fixed. Six are in this round's
+  own code or text, four one step past one of its fixes. Two in code: `write_exclusive` now refuses
+  a concurrent writer (L3: it checked, then renamed over the winner), and `combined_design
+  summarise` refuses a repeated or overlapping file (L4). Six in text, among them L1: a digest-less
+  recall record is checked on totals that cannot see #96's re-dating, so its calendar rests on its
+  emit commit's pin.
+- **Chunk 1 CLOSED 2026-10-21:** 48 findings, 1 E1 (K1, decided by the owner), all fixed, none
+  declined. No finding is `number · actual` or `verdict · actual`. With the owner, no cut moved: the
+  era arm above the lattice bracket (F1), (a-iv)'s low Q values, and whether a partial (a) is
+  refused or demoted (lens 4).
+- **Next: chunk 2, the Phase-4 library** (item 2 above), with the full roster. It takes chunk 1's
+  hand-offs: `box_pierce`'s NaN-day scaling, the `targeted_power` and `power_gcp_scale` seed-key
+  collisions, the Shao scorer's conformance, and `_part_commit`'s log fallback.
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

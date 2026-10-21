@@ -22,7 +22,8 @@ touches. Two things change, both production's:
   archive spans 5,474 days, exactly 782 weeks, so W needs no padding.
 
 The event set is 1010189's ``excl`` (its 2026-09-19 calendar, sha pinned, less every event touching
-29 December – 4 January): 409 events, against the registered calendar's 410 headline events.
+29 December – 4 January): 409 events, against the registered calendar's 411 headline events (410
+before its 2026-10-10 re-registration; the ``scripts/`` round, lens 8, L7).
 
 The control
 -----------
