@@ -9,6 +9,7 @@ the structure's multipliers in the series.
 
 from __future__ import annotations
 
+import itertools
 import math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,7 @@ from gcpsig.anomaly.score import KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_knn_archives as archives_module
+from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_fields import (
     A_W,
     BURST_EXCESS,
@@ -58,6 +60,7 @@ from gcpsig.controls.phase4_knn_archives import (
     whitener,
     window_z,
 )
+from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.paths.features import subpath_expected_signature
 
 UTC = timezone.utc
@@ -358,3 +361,24 @@ class TestFitStructureResponse:
             fit_structure_response({k: v for k, v in ok.items() if k != "lag"})
         with pytest.raises(ValueError):
             fit_structure_response({**ok, "mean": [_stats("lag", 0, 0.1, 0.0, 0)]})
+
+
+class TestStreams:
+    def test_the_archives_streams_are_disjoint_from_every_other_family(self) -> None:
+        """Oracle: the five stream tables, read from their modules (the ``scripts/`` round, chunk 2,
+        lens 8: "disjoint from the control's" was true and unpinned).
+
+        Every family draws replicate ``r`` of stream ``s`` from ``[seed, s, r]`` on the same seed,
+        so two families sharing a stream number start that replicate from the same generator state.
+        """
+        families = {
+            "control": set(control._STREAMS.values()),
+            "design measurements": set(control.DESIGN_MEASUREMENT_STREAMS.values()),
+            "kNN archives": {
+                archives_module._KNN_STREAM_BASE + i for i in archives_module._MODEL_INDEX.values()
+            },
+            "response archives": set(archives_module._RESPONSE_STREAMS.values()),
+            "scan archives": {scan_run._ARCHIVE_STREAM},
+        }
+        for (a, x), (b, y) in itertools.combinations(families.items(), 2):
+            assert x.isdisjoint(y), (a, b, sorted(x & y))
