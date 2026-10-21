@@ -5776,7 +5776,8 @@ its field carries no cross-day structure the model lacks, and one full-archive r
 
   The sizes are the adoption measurement's (`docs/phase4_diagnostics.md` 2026-09-20 to 2026-09-25).
   *(Corrected 2026-10-21, third entry: those runs do not hold all seven sizes; §6.8 item 5 now
-  states 1× for each, as built and run.)*
+  states 1× for each single structure, as built and run, and since 2026-10-22 (second entry) the
+  unit's value and the composite's bursts.)*
   Each structure enters the score field through the kNN score's response to it, regressed on kNN
   archives that the cross-check below does not read.
 - **(a-iii) kNN cross-check.** Every (a-ii) model is also read on 1,000 fresh kNN archives:
@@ -8176,6 +8177,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 **Measurements affected:**
 - `docs/phase4_diagnostics.md` 2026-09-20 — **superseded**. Its power figures were for the all-windows rule alone under whole-day shifts, on archives that scored the holdout. 2026-10-09 measured the adopted test on the production construction.
 - `docs/phase4_diagnostics.md` 2026-09-23 — **unmeasured**. The headline exclusion was chosen under the whole-day null, and its New-Year arms were not re-run under the new statistic. The §6.8.5 re-run's `newyear_1` arm reads it at score level and on kNN archives.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **unmeasured**. The harmonic de-seasonalisation's case against seasonality peaking away from December was read under whole-day shifts, and §6.6 cites it. The §6.8.5 re-run's December- and March-peaked arms read it under this entry's test, at score level and on kNN archives. *(Added 2026-10-22: the line was missing, and the gate cannot see an entry the amendment never cites; the `scripts/` round's finding L3, chunk 2.)*
 - `docs/phase4_diagnostics.md` 2026-09-25 — **unmeasured**. The era calibration on 1,200 kNN archives read the old statistic. M2's `era_1` arm passed the new one at score level (2026-10-09); the kNN arm is the §6.8.5 re-run's.
 - `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **superseded**. Its conformance was the old aggregate's. 2026-10-09 (second entry) is the new one's.
 - `docs/phase4_diagnostics.md` 2026-10-02 — **unaffected**. The binomial line of 133 tests for inflation at 0.01 whatever the lattice; under week shifts a calibrated test's size is at most 7/783.
@@ -8781,7 +8783,7 @@ K2's detection level is the value every reading function already used as its def
 2. **The re-run** (the owner, 2026-10-21). (a-i) and the seven (a-ii) arms are re-run for the adopted test on fresh streams: 101 for the null substrate, and 110–116 for the structured models in their registered order. They are fixed in this commit, before any replicate is drawn, and whatever they show is reported.
    - (a-iii), (a-iv), (b) and (c) drew no stream a design measurement read, so they are composed as recorded.
    - The fitted response is reused. It is a parameter of the score model that the design measurements also read; neither drew replicates from its archives.
-   - The kNN archives' feature map is reused. It is an exact fit: its fitting points are drawn from the adoption measurement's seed (`phase4_knn_archives._MAP_SEED`), and fitted from any other the coefficients differ by at most 5.8e-14 relative, so the draw carries no randomness a replicate reads. *(Added 2026-10-21, second entry: the `scripts/` round's finding K9, chunk 2; the owner's decision.)*
+   - The kNN archives' feature map is reused. It is an exact fit: its fitting points are drawn from the adoption measurement's seed (`phase4_knn_archives._MAP_SEED`), and fitted from three other seeds the coefficients differed by at most 5.8e-14 relative (corrected 2026-10-22 from "from any other … differ": three seeds were measured; the `scripts/` round's finding L6, chunk 2), so the draw carries no randomness a replicate reads. *(Added 2026-10-21, second entry: the `scripts/` round's finding K9, chunk 2; the owner's decision.)*
 3. **The 2026-10-16 verdict is recorded as a re-read** in its diagnostics entry, and the gate now refuses it, since its echo states no streams.
 
 **Correction (K3):** §6.6's sentence names its calendar and grid. The figures are not re-measured on the registered calendar.
@@ -8866,9 +8868,10 @@ K2's detection level is the value every reading function already used as its def
 - era drift and the New-Year feature were read alone at 1× (`docs/phase4_diagnostics.md` 2026-09-23, 2026-09-25);
 - December seasonality was read alone only at 0.3× (2026-09-20, 2026-09-23), and at 1× only inside the composite;
 - weekly and diurnal structure were read only inside the composite;
-- March-peaked seasonality was not read at all; its 1× is `seasonal_fixes`' (2026-09-19, second entry).
+- March-peaked seasonality was not read at all; its 1× is `seasonal_fixes`' (2026-09-19, second entry);
+- the composite those runs read (`mix_1`) had neither March-peaked seasonality nor the New-Year feature, so the composite as registered was not read either *(added 2026-10-22, second entry: the `scripts/` round's finding L2, chunk 2)*.
 
-Read as a record of where the sizes came from, the sentence was false for four of the seven; read as the rule that set them, it was empty for March and ambiguous for December. `gcpsig.controls.phase4_fields.STRUCTURED_MODELS` has run every single structure at 1× since the control was built, and the composite all of them with bursts.
+Read as a record of where the sizes came from, the sentence was false for five of the seven *(corrected 2026-10-22, second entry, from "four": L2)*; read as the rule that set them, it was empty for March and ambiguous for December. `gcpsig.controls.phase4_fields.STRUCTURED_MODELS` has run every single structure at 1× since the control was built, and the composite all of them with bursts.
 
 **Decision** (the owner, 2026-10-21): §6.8 item 5 states the sizes — each single structure at 1× the GCP-scale excess, the composite all of them together, with bursts — and records where each was read. Appendix A gains the row. No value, stream or verdict moves: the streams 110–116 key on the models' order, which is unchanged, and the §6.8.5 verdict was read at these sizes.
 
@@ -8879,7 +8882,7 @@ Read as a record of where the sizes came from, the sentence was false for four o
 - `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iii) kNN archives carry the same models at 1×.
 - `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **basis**: the March-peaked model at 1×.
 - `docs/phase4_diagnostics.md` 2026-09-20 — **basis**: December seasonality and the New-Year feature alone at 0.3×.
-- `docs/phase4_diagnostics.md` 2026-09-23 — **basis**: era drift and the New-Year feature alone at 1×, and the composite at 1×.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **basis**: era drift and the New-Year feature alone at 1×, and the design measurements' composite at 1×, which had neither March-peaked seasonality nor the New-Year feature *(corrected 2026-10-22, second entry, from "the composite at 1×": L2)*.
 - `docs/phase4_diagnostics.md` 2026-09-25 — **basis**: era drift alone at 1× on fresh archives.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
@@ -8971,5 +8974,33 @@ Read as a record of where the sizes came from, the sentence was false for four o
 - `docs/phase4_diagnostics.md` 2026-10-22 — **basis**: the two distance forms compared (F2).
 - `docs/phase4_diagnostics.md` 2026-10-22 (second entry) — **basis**: the words' estimator against the one built (F1).
 - `docs/phase4_diagnostics.md` 2026-10-21 (third entry) — **unaffected**. Its figures were computed by the code's estimator, which this entry's words now describe; its description of the estimator is annotated.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.
+
+## 2026-10-22 (second entry) — §6.8.5's (a-ii) unit fixed at 0.334, and the composite's bursts stated
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 8 (linear), finding L1, and the round's carried question on the unit, 2026-10-22.
+- **Decided:** by the owner on 2026-10-22 (both).
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 ((a-ii): the unit's value and the bursts) and Appendix A (the structured-model sizes row).
+- `proposal_v2.tex` is not affected: it states Phase 4's calibration contingency (§7.5) and neither the structured models nor their sizes.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **L1 (E1): the composite's bursts were sized in no binding text.** Amendment 2026-10-21 (third entry) replaced "The sizes are the adoption measurement's" with each single structure at 1× the GCP-scale excess and "the composite all of them together, with bursts". The bursts are not a single structure. Their rate, durations and excess — one per 30 days, a 6-h mean, 10× the unit — appeared in neither `pre_registration.md` nor this file, and the replaced sentence had been their only pointer, to the scripts. The 2026-09-26 entry's annotation, "1× for each", was false for them. Two constructions existed: `targeted_power` multiplied the excess once per overlapping burst, `phase4_fields` applies it once (the round's finding S4; overlaps cover about 3.3e-5 of archive seconds).
+2. **The unit's value.** §6.8 item 5 defined the unit as the one the design measurements' models are multiples of, which is `targeted_power`'s literal `Z0 = 0.334`; `phase4_fields` derived it from §6.8.7's anchor, `gcpsig.controls.anchor.GCP_ANCHOR_Z0`. They agree today. An amendment of Z₀ would have moved the control's arms and not the definition, and `tests/controls/test_phase4_port_provenance.py` failed on that divergence without saying which side was right.
+
+**Decisions** (the owner, 2026-10-22):
+1. **The bursts are registered as built:** starts a Poisson process at one per 30 days, uniform over the span; durations exponential with a 6-h mean, clipped to the span; the network variance × (1 + 10·A_W) inside a burst, once where two overlap. The §6.8.5 verdicts were read on this construction.
+2. **The unit is fixed at 0.334** — A_W = 0.334·√(2/900) on the per-second network variance, and 0.334/√900 and 0.334/√899 for the era's mean shift and lag-1 correlation — and does not follow an amendment of §6.8.7's Z₀. The structures are nuisance models, and the design measurements and the passed §6.8.5 verdict read them at this value; the (b) positive control is already anchor-independent. A Z₀ amendment that should resize them would say so, as a decision of its own.
+
+**In the same commit, adding nothing further to the protocol:** `phase4_fields` carries the literal as `STRUCTURE_Z0` and no longer imports the anchor, and every value it derives is unchanged bit for bit. The provenance test pins the literal to `targeted_power`'s and checks that the module reads no anchor; a mutant that reads it again fails. The 2026-09-26 entry's annotation is completed. The same lens's finding L2 is corrected in the 2026-10-21 (third entry) record and §6.8 item 5's annotation: the design measurements' composite (`mix_1`) had neither March-peaked seasonality nor the New-Year feature, so the composite as registered was not read either, and the replaced sentence was false for five of the seven, not four.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**. Its composite arm drew these bursts on `phase4_fields`' construction, with the unit at 0.334.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iii) kNN archives carry the same bursts and unit.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **basis**: `targeted_power`'s unit and burst model, set there and read in its Part C.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.

@@ -8413,8 +8413,10 @@ commitments:
       measurement's source by tests/controls/test_phase4_port_provenance.py, which reads
       scripts/study1_phase4_targeted_power.py and knn_aggregate.py with ast and never imports them
       (the scripts/ round, chunk 2, lens 5, R1-R2: A_W doubled, each burst constant changed and the
-      map re-seeded from RNG_SEED all passed CI; 8 of 8 now fail). An amendment of §6.8.7's Z0 now
-      fails it until §6.8 item 5 says whether its unit follows.
+      map re-seeded from RNG_SEED all passed CI; 8 of 8 now fail). §6.8 item 5 fixes the unit at
+      0.334, not at §6.8.7's Z0, and states the composite's bursts (amendment 2026-10-22, second
+      entry): phase4_fields carries the literal as STRUCTURE_Z0, and the same test checks the module
+      reads no anchor (a mutant reading it again fails).
   - id: s1-phase4-scan-part-commits
     study: 1
     source: >

@@ -19,7 +19,9 @@ On series of the main set's 5,479 days, seed ``SEED``:
 - **Missing days:** 10% and 30% of days removed, scattered at random or in 30-day outages; on
   stationary series the mean and 99th percentile of Q and its rate above Outcome 5's band 18.42
   (``N_NULL`` series), and on a drift (AR(0.99) at 0.3 SD under unit noise) the ratio of Q with the
-  gaps to Q without (``N_DRIFT`` series).
+  gaps to Q without (``N_DRIFT`` series). The outages are ``int(share · 5,479 / 30)`` windows whose
+  starts may fall within 30 days of each other, so they remove 9.42% and 25.75% of days in
+  expectation, not 10% and 30% (the ``scripts/`` round, chunk 2, lens 8, L4).
 - **Nine valued days 600 apart:** what each estimator returns.
 
 ``words`` (added 2026-10-22, the ``scripts/`` round, chunk 2, lens 6, F1): amendment 2026-10-21

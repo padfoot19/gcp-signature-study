@@ -48,7 +48,6 @@ import numpy.typing as npt
 import pandas as pd
 
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
-from gcpsig.controls.anchor import GCP_ANCHOR_Z0
 
 F64 = npt.NDArray[np.float64]
 
@@ -56,16 +55,21 @@ SECONDS_PER_DAY: Final[int] = 86_400
 WINDOWS_PER_DAY: Final[int] = SECONDS_PER_DAY // STRIDE_SECONDS
 BLOCKS_PER_WINDOW: Final[int] = WINDOW_SECONDS // STRIDE_SECONDS
 
+#: The z the GCP-scale unit puts in one 900-s window, fixed at the design measurements' 0.334. It is
+#: not read from §6.8.7's anchor (``gcpsig.controls.anchor.GCP_ANCHOR_Z0``), so an amendment of Z₀
+#: does not resize the (a-ii) structures (§6.8 item 5; amendment 2026-10-22, second entry).
+STRUCTURE_Z0: Final[float] = 0.334
 #: The GCP-scale excess in per-second network variance: a 900-s window whose variance is raised by
-#: A_W reads Z₀ = 0.334 on its energy statistic. The adoption measurement's structure amplitudes are
-#: multiples of it.
-A_W: Final[float] = GCP_ANCHOR_Z0 * math.sqrt(2.0 / WINDOW_SECONDS)
-#: The GCP-scale per-second mean shift: a 900-s window's mean reads Z₀.
-MU_Z: Final[float] = GCP_ANCHOR_Z0 / math.sqrt(WINDOW_SECONDS)
-#: The GCP-scale lag-1 correlation: a 900-s window's lag-1 statistic reads Z₀.
-RHO_T: Final[float] = GCP_ANCHOR_Z0 / math.sqrt(WINDOW_SECONDS - 1)
+#: A_W reads STRUCTURE_Z0 on its energy statistic. The adoption measurement's structure amplitudes
+#: are multiples of it.
+A_W: Final[float] = STRUCTURE_Z0 * math.sqrt(2.0 / WINDOW_SECONDS)
+#: The GCP-scale per-second mean shift: a 900-s window's mean reads STRUCTURE_Z0.
+MU_Z: Final[float] = STRUCTURE_Z0 / math.sqrt(WINDOW_SECONDS)
+#: The GCP-scale lag-1 correlation: a 900-s window's lag-1 statistic reads STRUCTURE_Z0.
+RHO_T: Final[float] = STRUCTURE_Z0 / math.sqrt(WINDOW_SECONDS - 1)
 
-#: Bursts of the composite model: a Poisson rate, exponential durations, and a variance excess.
+#: Bursts of the composite model: a Poisson rate, exponential durations, and a variance excess,
+#: carried once where two overlap (§6.8 item 5; amendment 2026-10-22, second entry).
 BURST_RATE_PER_DAY: Final[float] = 1.0 / 30.0
 BURST_MEAN_SECONDS: Final[float] = 6.0 * 3600.0
 BURST_EXCESS: Final[float] = 10.0 * A_W
@@ -267,8 +271,10 @@ class StructureModel:
 #: excess, as §6.8 item 5 registers (amendment 2026-10-21, third entry); the composite carries all
 #: of them together, with bursts. (This said "the size the adoption measurement read (2026-09-20 to
 #: 2026-09-25)": those runs read era and the New-Year feature alone at 1×, December seasonality
-#: alone only at 0.3×, weekly and diurnal only inside the composite, and March not at all, whose
-#: 1× is 2026-09-19 (second entry)'s. The ``scripts/`` round, chunk 2, lens 2, C2.)
+#: alone only at 0.3×, weekly and diurnal only inside their composite, and March not at all, whose
+#: 1× is 2026-09-19 (second entry)'s. The ``scripts/`` round, chunk 2, lens 2, C2. Their composite,
+#: ``mix_1``, had neither March-peaked seasonality nor the New-Year feature, so ``all_1`` was not
+#: read either; lens 8, L2.)
 STRUCTURED_MODELS: Final[tuple[StructureModel, ...]] = (
     StructureModel("era_1", era=1.0),
     StructureModel("seasonal_december_1", seasonal=1.0),

@@ -541,7 +541,7 @@ class TestScanFidelity:
         assert np.isnan(daily_means(hollow)[20])
         fidelity = scan_fidelity([hollow, *fields[1:]], EVENTS)
         assert fidelity.empty_days == (1, 0, 0)
-        # The Q the band reads leaves the day out; the count alone passed a zero-filled day (V7).
+        # The Q the band reads leaves the day out; the count alone passed a zero-filled day (V2).
         assert fidelity.q[0] == pytest.approx(
             box_pierce(daily_means(hollow), max_lag=control.FIDELITY_MAX_LAG_DAYS), rel=1e-12
         )

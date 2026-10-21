@@ -11,9 +11,10 @@ production's ``WINDOW_SECONDS``, which the script imports from ``gcpsig.anomaly.
 
 The `scripts/` round, chunk 2, lens 5 (R1, R2): the existing tests express their expected values in
 the module's own units, so ``A_W`` doubled, ``MU_Z`` and ``RHO_T`` swapped or each burst constant
-changed passed all of them, and so did ``_MAP_SEED`` re-seeded from ``RNG_SEED``. An amendment of
-§6.8.7's Z₀ would move the (a-ii) arms with nothing failing; this test makes it fail until §6.8 item
-5's unit is decided in writing.
+changed passed all of them, and so did ``_MAP_SEED`` re-seeded from ``RNG_SEED``. §6.8 item 5 fixes
+the unit at 0.334 rather than at §6.8.7's Z₀ (amendment 2026-10-22, second entry), so
+``phase4_fields`` carries its own literal; the last test checks it does not read the anchor, which
+equals the literal today and so would pass every other test here.
 """
 
 from __future__ import annotations
@@ -83,6 +84,7 @@ def test_the_gcp_scale_unit_is_the_design_measurements() -> None:
     ``phase4_knn_archives`` imports these from ``phase4_fields``, so one module carries them.
     """
     script = _script_constants()
+    assert fields.STRUCTURE_Z0 == script["Z0"]
     assert (fields.A_W, fields.MU_Z, fields.RHO_T) == (
         script["A_W"],
         script["MU_Z"],
@@ -123,3 +125,28 @@ def test_the_script_takes_its_window_from_production() -> None:
         if isinstance(target, ast.Name)
     }
     assert not bound & {"WINDOW_SECONDS", "math"}
+
+
+def test_the_unit_does_not_follow_the_anchor() -> None:
+    """§6.8 item 5 fixes the unit at 0.334, not at §6.8.7's Z₀ (amendment 2026-10-22, second entry).
+
+    Oracle: ``phase4_fields``' own source. Read from ``gcpsig.controls.anchor``, the unit equals the
+    script's while Z₀ is 0.334, so the value tests above cannot see it; an amendment of Z₀ would then
+    resize the (a-ii) structures.
+    """
+    tree = ast.parse(Path(fields.__file__).read_text(encoding="utf-8"))
+    imported = {
+        f"{node.module}.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    } | {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    assert not {name for name in imported if "anchor" in name}
+    named = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    named |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    assert "GCP_ANCHOR_Z0" not in named

@@ -300,7 +300,7 @@ each `study1_phase4_*.py`:
 
 | file | lines | tier | what it produced |
 |---|---|---|---|
-| `targeted_power` | 1,193 | A-lib | the root every later Phase-4 measurement imports: targeted statistics at GCP scale (`phase4_diagnostics` 2026-09-19, second entry); it holds the week-wrap choice of `s1-outcome-13`'s open E1 (5,474 days) |
+| `targeted_power` | 1,193 | A-lib | the root every later Phase-4 measurement imports: targeted statistics at GCP scale (`phase4_diagnostics` 2026-09-19, second entry); it holds the week-wrap choice of `s1-outcome-13`'s E1 (5,474 days) *(called "open" here; lens 1's K3 closed it the same day, amendment 2026-10-21, second entry; lens 8, L7)* |
 | `seasonal_fixes` | 511 | A-lib | the seasonal-gap fixes (2026-09-19, second entry; 2026-09-20) |
 | `knn_aggregate` | 533 | A-lib | the reweighted kNN aggregate, basis of the adopted aggregate route (2026-09-20; 2026-09-23) |
 | `fullrule_rescue` | 610 | A-lib | the `full` rule's repairs (2026-09-23); read again by the combined design (2026-10-07, third entry) |
@@ -313,7 +313,8 @@ each `study1_phase4_*.py`:
 > test and raises at HEAD, so it is a dated record too. *(This said it was "the one check that the
 > production aggregate is the construction those measurements read", so a defect there could be
 > `verdict · latent`; that check is `build_conformance`, chunk 1's. Lens 1, K4.)* `targeted_power`'s 5,474-day trim is the one measurement
-> of an open E1's wrap choice, owed a decision before lock-in.
+> of an open E1's wrap choice, owed a decision before lock-in. *(K3 decided it the same day,
+> amendment 2026-10-21, second entry; lens 8, L7.)*
 
 **Preconditions, computed at `a178d19` before spending anything:**
 
@@ -333,6 +334,16 @@ each `study1_phase4_*.py`:
 entry, 2026-09-20, 2026-09-23, 2026-09-25 second entry, 2026-09-26 second entry, 2026-10-07 third
 entry); amendments 2026-09-25 (fifth and seventh entries: the aggregate and its unscored windows),
 2026-09-26 (second entry: its event set) and 2026-10-10 (the adopted design). No code-review round has read these files.
+
+- **Chunk 2 CLOSED 2026-10-22:** 57 findings, 5 E1 (K1, C2, I1, F1, L1), each decided by the owner
+  with the recommended option; 51 fixed, 6 declined. None moved a value, a stream or a verdict, and no
+  cut moved. Two measurements were added (`bp_missing_days`, both modes; `knn_distance_form`). The
+  last E1 (lens 8, L1): C2's fix had left the composite's bursts in no binding text. They are
+  registered as built, and the (a-ii) unit is fixed at 0.334 rather than following §6.8.7's Z₀
+  (amendment 2026-10-22, second entry). Write-up §3.
+- **Next: chunk 3** (item 3 above), the rest of tier A and the 14 drivers. It takes the carried
+  hand-offs: the kNN streams' disjointness pin; K7's day-of-year construction, owed before lock-in;
+  the PBS bash guards and the `_start_state` copies, as chunk 1 carried them.
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:

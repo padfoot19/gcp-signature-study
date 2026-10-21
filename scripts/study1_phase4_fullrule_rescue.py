@@ -69,7 +69,8 @@ What it cannot settle
   ``exclw`` is the honest variant and is why it is here.
 - Everything inherited from 1009608: synthetic Gaussian archives, the corpus drawn from the null
   archive in the power cells (a slight overstatement of power), and the shift nulls enumerating
-  their group exhaustively rather than drawing B = 10,000.
+  their shift sets exhaustively rather than drawing B = 10,000 (``day`` and ``week`` are groups;
+  ``local`` and ``year`` are fixed shift sets, not groups: the ``scripts/`` round, chunk 2, lens 8, L5).
 
 Usage::
 

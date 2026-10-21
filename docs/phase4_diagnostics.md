@@ -2293,7 +2293,10 @@ those windows are themselves event windows.
   180 core-hours per replicate; §2's set-level numbers are an analytic translation.
 - **The shift nulls enumerate their groups exhaustively** — 5,473, 781, 364 and 798 shifts — rather
   than drawing B = 10,000 resamples. That bears on adoption under the B ≥ 10,000 rule. The 364-shift
-  local null cannot resolve α/4.
+  local null cannot resolve α/4. *(Corrected 2026-10-22: only the day and week shifts are groups
+  under addition mod 5,474 days; the local and year shifts are fixed shift sets, not groups (1 + 182
+  and 337 + 337 fall outside them), and were measured nominal on 8,000 stationary fields. The
+  `scripts/` round, chunk 2, lens 8, L5.)*
 - **Calendar details.**
   - The snapshot is the 2026-09-19 live registry, not the Phase-1 snapshot.
   - M = 443: event 493 (2014-12-28) lies past the 782-week circular archive.
@@ -2626,7 +2629,8 @@ the spread cells that motivate the `full` rule.
   it; `exclw`'s fifteen days does as well on the bump and is the honest variant.
 - Everything inherited from 1009608: synthetic Gaussian archives; the power cells' corpus drawn from the
   null archive, which slightly overstates power; the shift nulls enumerating their group exhaustively
-  (5,473 day shifts, 798 year shifts) rather than drawing B = 10,000.
+  (5,473 day shifts, 798 year shifts) rather than drawing B = 10,000. *(Corrected 2026-10-22: the year
+  shifts are a fixed shift set, not a group; the `scripts/` round, chunk 2, lens 8, L5.)*
 
 
 ## 2026-09-25 — the `era_1` cell resolved on fresh archives: ERA-NOMINAL
@@ -4625,12 +4629,18 @@ per condition; gaps of 10% or 30% of days, scattered at random or in 30-day outa
   but removing it at 30%, and it kept a drift's Q at about (1 − f)³. The scaled one keeps the null's
   mean at about 7 and its rate at the band about where the gap-free series has it, and keeps a
   drift's Q at about (1 − f)², which is the pairs the gaps actually remove.
-- **Outages in runs:** both lose little, since a run removes pairs only at its two edges.
+- **Outages in runs:** both lose little, since a run removes pairs only at its two edges. *(Corrected
+  2026-10-22: the outages are int(share · 5,479 / 30) windows whose starts may fall within 30 days of
+  each other, so the rows labelled 10% and 30% remove 9.42% and 25.75% of days in expectation, not
+  10% and 30%; part of the contrast with the 30% scattered row is that four-point difference. The
+  `scripts/` round, chunk 2, lens 8, L4.)*
 - **Nine valued days 600 apart:** the old estimator returned Q = 0.0, the healthiest value; the scaled
   one finds no pair at lag 1 and leaves Q unread (`cross_day_structure` returns `None`).
 - **Monte Carlo error.** At 5,000 series a rate near 0.01 carries an SE of about 0.0014. The
-  gap-free run's 0.0130 is 2 SE above nominal; a 5,000-series check at another seed (99, not committed) read 0.0100
-  gap-free and 0.0100 at 10% scattered (0.0040 before).
+  gap-free run's 0.0130 is 2 SE above nominal; a 5,000-series check at another seed read 0.0100
+  gap-free and 0.0102 at 10% scattered (0.0042 before). *(Corrected 2026-10-22 from "(99, not
+  committed) … 0.0100 at 10% scattered (0.0040 before)", which came from a variant not in the
+  repository. These are the committed script's with `SEED = 99`, re-run on 2026-10-22; L4.)*
 
 **What this does not establish.**
 - **The real archive's empty days.** How many days of 2000–2014 have no reporting egg is unknown

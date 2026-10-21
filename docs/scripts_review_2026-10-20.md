@@ -416,7 +416,8 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | 4 seams | `29716f8` | 7 (S1–S7), 8 upstream modules and 9 drivers traced | 0 | 5 | 2 |
 | 5 reuse | `6efdc9f` | 3 (R1–R3), of 28 candidates | 0 | 2 | 1 |
 | 6 conformance | `27cc75b` | 6 (F1–F6); 12 methods checked against named alternatives | 1 | 5 | 1 |
-| 7 vacuity | this commit | 10 (V1–V10), of 73 checks examined | 0 | 10 | 0 |
+| 7 vacuity | `acd575e` | 10 (V1–V10), of 73 checks examined | 0 | 10 | 0 |
+| 8 linear | this commit | 8 (L1–L8), about 4,900 lines read; the carried unit question answered | 1 | 8 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -469,6 +470,14 @@ Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
 | V9 | The provenance pin evaluated the script's expressions with a `WINDOW_SECONDS` it injects; a script-level rebinding passed | lens 5's pin | E4 · none · latent |
 | V10 | `fullrule_rescue._compare`'s EXACT compares rejection rates, blind to a p-value change that crosses no α | 2026-09-23's record | E4 · none · latent |
 | C10 | Five transcription slips: a feature-check worst of 8.44e-15 (1.25e-14), 1010189's power-task walls (1009608's), "1009364's" June and March models (1009481's), `fullrule_rescue`'s 400 replicates at 1.0× (200) and 0.1× as 1009481's (new), and 2026-10-07 (third entry)'s axis layout for the Type-I tasks | the records | E5 · record · actual |
+| L1 | C2's fix stated the six single structures' size and left the composite's bursts — one per 30 days, a 6-h mean, 10× the unit, applied once or compounded where two overlap — in no binding text; the replaced sentence had been their only pointer, and "1× for each" was false for them | §6.8 item 5 and Appendix A against `phase4_fields`' constants | E1 · record · actual |
+| L2 | The design measurements' composite (`mix_1`) had neither March-peaked seasonality nor the New-Year feature, so the registered composite was never read either: the replaced sentence was false for five of the seven, and "inside the composite" named a different composite | the 2026-10-21 (third entry) record | E5 · record · actual |
+| L3 | Amendment 2026-10-10's measurement field omitted 2026-09-19 (second entry), the harmonic de-seasonalisation's basis, read under the whole-day null it replaced; the gate cannot see an entry the amendment never cites | 2026-10-10's own cascade | E5 · record · actual |
+| L4 | The "30-day outages" rows remove 9.42% and 25.75% of days in expectation, the outages being free to overlap; and the seed-99 side check's 10%-scattered figures came from code not in the repository | the 2026-10-21 (third entry) record | E5 · record · actual |
+| L5 | "Exhaustive shift group" for the `local` and `year` nulls, which are not closed under addition (1 + 182, 337 + 337) | two scripts' docstrings and two records | E5 · record · actual |
+| L6 | K9's annotation said the map's fit differs by at most 5.8e-14 from "any other" seed; three were measured | the 2026-10-21 K9 annotation | E5 · none · actual |
+| L7 | Chunk 2's OPEN block still called `s1-outcome-13`'s week-wrap E1 open and owed, after K3 closed it | the block's own row | E5 · none · actual |
+| L8 | A test comment cited V7 for the zero-fill finding, which is V2 | the test's comment | E5 · none · actual |
 
 **K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
 the recommended option:
@@ -760,3 +769,72 @@ counting partly empty days (killed by the hollow test), `seasonal_fixes`' Part-B
 partial-block and holdout-below-k guards (redundant with numpy's own refusal).
 
 **Handed on by lens 7:** to linear, the record annotations above as written; nothing else.
+
+**L1–L8 (lens 8, linear).** About 4,900 lines read at `acd575e`: the five scripts in full, the two
+measurement scripts and the provenance test this round added, and every changed hunk of
+`a178d19..acd575e` with the code around it. One E1 (L1). Every figure the chunk quotes was re-derived,
+and all reproduce except one side check (L4). Each finding was re-verified before the fix.
+- **L1 and the carried unit question, decided by the owner on 2026-10-22** (amendment 2026-10-22,
+  second entry), each the recommended option:
+  - the bursts are registered as built: one per 30 days, a 6-h exponential mean, 10× the unit,
+    applied once where two overlap;
+  - the unit is fixed at 0.334 and does not follow §6.8.7's Z₀. `phase4_fields` carries the literal
+    as `STRUCTURE_Z0` and no longer imports the anchor; every value it derives is unchanged.
+
+  The provenance test pins the literal to `targeted_power`'s and checks that the module reads no
+  anchor. Two mutants each fail exactly one test after an unmutated pass: the anchor read again,
+  and the literal at 0.335.
+- **L2:** corrected in the 2026-10-21 (third entry) record, §6.8 item 5's annotation and
+  `phase4_fields`' comment.
+- **L3:** 2026-10-10's field gains the line, `unmeasured`; the §6.8.5 re-run's December- and
+  March-peaked arms read the de-seasonalisation under the new test. Re-verified first: §6.6 cites the
+  entry "under whole-day shifts".
+- **L4:** the realised shares are exact expectations over the 5,449 possible starts (the lens's
+  replay of the run read 0.0942 and 0.2576). The seed-99 line was re-run with the committed script:
+  0.0100 gap-free reproduces, and 10% scattered reads 0.0102 (0.0042 before) where the record said
+  0.0100 (0.0040). Both are annotated, and the script's docstring states the shares.
+- **L5:** four sites corrected; lens 3's nominal measurement of both sets stands.
+- **L6–L8:** corrected in place.
+
+**Re-derived by lens 8, all matching:**
+- `bp_missing_days` in both modes, and `knn_distance_form`;
+- the scorer check, and the calendar's counts;
+- C1, C3–C7 and C10's figures; V5, V6 and V10's; K2's counts; (a-iv)'s three Q;
+- the reading copies' md5s.
+
+**Lens 8's hand-offs, checked:**
+- 2026-10-10's cascade: L3.
+- The group wording: L5.
+- 2026-10-02 (third entry)'s caveat on partly scored days: still true. That run read gap-free fields,
+  and 2026-10-21 (third entry) carries the empty-day caveat itself.
+- The unit's dependence on Z₀: decided above.
+- `phase4_knn_archives`' streams, called disjoint from the control's: true and unpinned (an E4,
+  carried).
+
+**Lens 8's cut list, examined and not reported:**
+- §7.4's "about 0.011" and §12.1's Box–Pierce row each set figures from two runs side by side;
+  both are real.
+- `TROPICAL_YEAR_DAYS`' "0.0088", whose construction the lens could not identify.
+- The registry's S2 re-check, from an uncommitted adaptation.
+- A rounded wall time, a mislabelled `_STILL` model and a "p < 0.01" print header (the code tests ≤).
+
+**Chunk 2 CLOSED.** 57 findings, 5 E1, all decided by the owner and each the recommended option; 51
+fixed, 6 declined (two each in lenses 3 and 4, one each in lenses 5 and 6).
+- **By class:** E1 5, E3 6, E4 15, E5 31. **By stake:** `record · actual` 24, `verdict · latent` 8,
+  `number · actual` 1 (C4, a recorded mean), `record · latent` 3, `none · actual` 6,
+  `none · latent` 15. No finding is `verdict · actual`.
+- **The five E1:**
+  - K1: Outcome 13 carries no battery;
+  - C2: the (a-ii) sizes, 1× each;
+  - I1: the Box–Pierce Q pair-normalised, the empty-day count reported;
+  - F1: the Box–Pierce words follow the code;
+  - L1: the composite's bursts as built, and the unit fixed at 0.334.
+
+  None moved a value, a stream or a verdict. The owner also decided K3, K7, K9 and F2.
+- **No cut moved.** Two measurements were added and recorded (`bp_missing_days`, both modes;
+  `knn_distance_form`). The §6.8.5 verdict of 2026-10-21 stands.
+- **Carried to later chunks:**
+  - the PBS bash guards and the nine drivers' "dated record" notes (chunk 7);
+  - the `_start_state` copies (tier 3);
+  - K7's day-of-year construction, owed before lock-in;
+  - the kNN streams' disjointness pin.

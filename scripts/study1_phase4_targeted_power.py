@@ -87,8 +87,11 @@ Three calendar-shift nulls move the whole calendar rigidly and circularly:
 - ``local``: shifts of ±1–182 days, 364 of them, keeping events near their own era.
 
 A ``naive`` N(0, 1) reference is reported beside them: the i.i.d. null, which shows how much each
-structure matters. p-values are Phipson–Smyth over the exhaustive shift group; decisions are at
-α = 0.01 and 0.05.
+structure matters. p-values are Phipson–Smyth over each null's full shift set, enumerated; decisions
+are at α = 0.01 and 0.05. ``day`` and ``week`` are groups under addition mod 5,474 days; ``local`` is
+not (1 + 182 falls outside it), so its exactness is not the group argument's (the ``scripts/`` round,
+chunk 2, lens 8, L5; lens 3 measured its size as nominal, ``docs/scripts_review_2026-10-20.md``
+§3).
 
 What it does not establish
 --------------------------
