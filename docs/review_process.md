@@ -254,8 +254,8 @@ and 2026-10-10 (the bands and the adopted design). No code-review round has read
 **Progress.** Write-up: `docs/scripts_review_2026-10-20.md`.
 - **Lens 1 (commitments) COMMITTED 2026-10-21:** 5 findings, 1 E1, decided by the owner.
   - **K1 (E1):** the §6.8.5 arms had re-read the §6.6 design's selection data. The owner chose a
-    re-run on fresh streams and a §11 rule (amendment 2026-10-21). Both are built; the re-run on
-    Atlas is owed.
+    re-run on fresh streams and a §11 rule (amendment 2026-10-21). Both are built, and the re-run on Atlas passed on the fresh streams
+    (`phase4_diagnostics` 2026-10-21, second entry).
   - **K2:** the scan parts' commits are now read from the scan's records.
   - **K3:** §6.6's power sentence now names its calendar and grid.
   - **K4:** each of seven design scripts now names the commit it runs at (the seventh from lens 2).

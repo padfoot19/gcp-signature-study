@@ -4240,7 +4240,8 @@ are correlated, since `central`'s window lies inside `full`'s, so its size sits 
 > streams the §6.6 design measurements had drawn. Replicate r of each arm is the field M2 and M4
 > read as their replicate r, so the arms re-read the replicates the adopted test was chosen on:
 > the p-values correlate with M4's at 0.976–0.991 per arm, and 471 of the 604 rejections are among
-> M4's 558 (2026-10-21, this file). Amendment 2026-10-21 re-runs the eight arms on fresh streams.
+> M4's 558 (2026-10-21, this file). Amendment 2026-10-21 re-runs the eight arms on fresh streams;
+> the re-run passes (2026-10-21, second entry).
 > The lock-in gate refuses this verdict, whose echo states no streams. The bullets below are left as
 > written. Where they read (a), and the weekly arm's uniformity in particular, they describe a
 > reproduction of M4's arms on the re-registered calendar, not a new observation. (a-iii), (a-iv),
@@ -4401,3 +4402,118 @@ over arms of the two counts' product over 9,900.
 
   *(Corrected the same day, the `scripts/` round's lens 2, C2: this said the search found one
   script.)*
+
+## 2026-10-21 (second entry) — the §6.8.5 Type-I arms re-run on fresh streams: every arm passes, the verdict passes, and the fields are independent of the ones the design was chosen on
+
+**Why this was opened.** Amendment 2026-10-21 found that the 2026-10-16 verdict's (a-i) and (a-ii)
+re-read the replicates the adopted §6.6 test was chosen on (the first entry of the day). The owner
+decided on a re-run of the eight arms on streams no design measurement had read, 101 and 110–116.
+They were fixed in `14e3bac` before any replicate, and the result was to be reported, whatever it
+was. This is that run.
+
+### Provenance
+
+- **Code.** Clone `~/gcpsig-p4run3` at **`b4efe77`**, whose `src/` and control script equal `14e3bac`
+  (the PBS guard `PRECOMMIT_SHA`). It was deployed by bundle, since nothing after `9314535` is on
+  GitHub.
+- **Jobs** (all exit 0):
+  - stage-1 index 1, the null arm: **1024983**, 02:23–02:58 +08, 12 workers, 3.4 GB;
+  - stage-2 indices 0–5: **1024984[]**, 02:58–04:30, 35–40 min each at 12 workers, 2.8–3.3 GB;
+  - stage-2 index 6, `all_1`: **1024985**, 04:03–11:43, at 4 workers in 64 GB, 44.7 GB. This took
+    7 h 40 min against the 2026-10-15 run's 4 h 11 min, on another node, with all four workers busy
+    throughout (CPU time 4× wall time).
+  - About 144 core-hours reserved: 52 for the seven light arms, 92 for `all_1`.
+- **Records.** Every Type-I record names `b4efe77` and its arm's stream (101, 110–116). The other
+  76 records (response, placements, kNN) are the 2026-10-16 run's, copied into
+  `~/s1_phase4_control_v3/records` with its calendar (events digest `11fe5e93…`).
+- **Scan parts.** Those of 2026-10-16 (`~/s1_phase4_control_v2/scan`). Their emission records were
+  backfilled beside the fits from each replicate's own archive root, by `scan_run.py fit`
+  (lenses 3 and 4). Both scan commits are read from the records: 6744972 for (a-iv) and (c),
+  95acd4d for recall. The recall plant was checked against the registered calendar.
+- **Composition.** `~/s1_phase4_control_v3/compose_p4.sh`, from clone `~/gcpsig-p4compose3` at
+  **`f7a130a`**, on the login node `atlas9-c01`, 2026-10-21 11:44:29–11:45:28 +08, 59 s, 0.56 GB.
+- **The verdict.** `~/s1_phase4_control_v3/verdict/phase4_enrichment_control_verdict.json`, md5
+  `2340f74792ce2c6a24c2760b7f3050bc`, in Atlas home beside the records (not copied to `results/`).
+- **The readings.** `~/s1_phase4_control_v3/read_v3.py` (the verdict, the shapes and the gate) and
+  `fresh_vs_v2.py` (the independence check), with their logs. No seed of their own: they read
+  records.
+
+### What it measured
+
+**The verdict: `passed = True`, `synthetic_stand_in = False`, no failure reason.** The lock-in gate,
+at `f7a130a`, raises no §6.8.5 finding and no config-audit failure. The echo's streams and each arm's
+own match `TYPE_I_STREAMS`, and Outcomes 5 and 13 are reachable on it.
+
+| part | commit | source |
+|---|---|---|
+| type-I arms | `b4efe77` | record |
+| positive placements, kNN cross-check, response | `95acd4d` | record |
+| recall | `95acd4d` | record (the scan's own records) |
+| fidelity, diurnality | `6744972` | record (the scan's own records) |
+
+**(a-i) and (a-ii)**, 9,900 replicates each; an arm fails at 133 rejections. Each arm is beside
+2026-10-16's count, the re-read.
+
+| arm | stream | p < 0.01 | rate | binomial p | K–S p | 2026-10-16 |
+|---|---|---|---|---|---|---|
+| null substrate | 101 | 82 | 0.0083 | 0.965 | 0.409 | 62 |
+| era | 110 | 98 | 0.0099 | 0.554 | 0.199 | 89 |
+| seasonal, December | 111 | 73 | 0.0074 | 0.997 | 0.519 | 70 |
+| seasonal, March | 112 | 72 | 0.0073 | 0.998 | 0.114 | 97 |
+| New Year | 113 | 52 | 0.0053 | 1.000 | 3e-46 | 50 |
+| weekly | 114 | 78 | 0.0079 | 0.987 | 0.913 | 87 |
+| diurnal | 115 | 74 | 0.0075 | 0.996 | 0.269 | 79 |
+| all, with bursts | 116 | 63 | 0.0064 | 1.000 | 9e-11 | 70 |
+
+(a-iii), (a-iv), (b) and (c) are 2026-10-16's records and read as they did.
+- (a-iii): kNN rejections 18, 11, 8, 3, 7, 15 and 8 of 1,000, against 22.
+- (a-iv): pooled Q 14.89, against 38.94.
+- (b): ToD-matched 0.0025. Recall 1.2004 aligned and 1.1976 independent: equal.
+
+**The p-value shapes** (the fraction of each arm's 9,900 p below each level):
+
+| arm | 0.01 | 0.05 | 0.10 | 0.25 | 0.50 | mean p |
+|---|---|---|---|---|---|---|
+| null substrate | 0.0083 | 0.0501 | 0.1021 | 0.2546 | 0.5045 | 0.498 |
+| era | 0.0099 | 0.0541 | 0.1060 | 0.2563 | 0.5019 | 0.497 |
+| seasonal, December | 0.0074 | 0.0479 | 0.0977 | 0.2475 | 0.5024 | 0.499 |
+| seasonal, March | 0.0073 | 0.0487 | 0.1012 | 0.2473 | 0.4925 | 0.504 |
+| New Year | 0.0053 | 0.0363 | 0.0760 | 0.2023 | 0.4317 | 0.547 |
+| **weekly** | 0.0079 | **0.0524** | **0.1024** | **0.2476** | **0.5005** | **0.501** |
+| diurnal | 0.0075 | 0.0501 | 0.0997 | 0.2535 | 0.5072 | 0.495 |
+| all, with bursts | 0.0064 | 0.0415 | 0.0856 | 0.2253 | 0.4717 | 0.524 |
+
+**The fields are fresh.** Against the 2026-10-16 arms, replicate for replicate:
+- the p-values correlate at −0.016 to +0.022 per arm, where the re-read correlated with M4's at
+  0.976–0.991;
+- 2 of the 592 rejections are shared with 2026-10-16's 604, where independent fields would share
+  about 4.6.
+
+### What it means
+
+- **The §6.8.5 control passes on replicates the adopted design was not chosen on.** No part of (a)
+  fails, so Outcomes 1, 4, 5 and 13 stay reachable as confirmatory outcomes, as far as this control
+  decides them (§10's map). This verdict supersedes 2026-10-16's (a-i) and (a-ii).
+- **The adoption's reading of the weekly arm holds on fresh draws.** The 2026-10-16 entry's
+  uniformity was a reproduction of M4's arm. Here it is a new observation: 0.0524 at 0.05, 0.1024
+  at 0.10, mean 0.501, K–S 0.913. `all_1`, which carries the same weekly structure, is conservative
+  again, and New Year is conservative throughout, as its exclusion from the headline predicts.
+- **The rates at 0.01 are where the lattice puts them.** The eight arms average 74.0 rejections of
+  9,900, beside 75.5 for the re-read and 74.1 for M4's 20 arms. A calibrated arm's expected count on
+  the week lattice is 76–89 (the 2026-10-16 entry's bracket), and every arm here is in or below it.
+  The null arm's 82 and the era arm's 98 are the highest, with binomial p 0.965 and 0.554.
+
+### What this does not establish
+
+- **Anything about the real archive.** This is the control. The real-archive Phase 4 has not run.
+- **(a-iii), (a-iv), (b) and (c) on fresh streams.** No design measurement read their streams
+  (amendment 2026-10-21), so they were not re-run. Their records are 2026-10-16's.
+- **The weekday profiles on fresh streams.** The nine weekday-mean and three weekday-locked arms are
+  design measurements, not parts of (a). They stay as M2, M2b and M4 measured them, on the
+  pre-repair calendar (amendment 2026-10-10, second entry: unmeasured on the re-registered one).
+- **Durability.** The verdict and the new records are in Atlas home, which is not purged, and
+  nowhere else yet. The scan parts are on `/hpctmp` and Vanda, as the 2026-10-16 entry records.
+- **That replicate 0 of stream 101 was unread before the run.** It was: the arms were fixed in
+  `14e3bac` and drawn first by job 1024983 (02:23 +08). The `scripts/` round's lens 2 then drew it
+  once, locally, after the run, to check a docstring, and it chose nothing. Its p, 0.020434…,
+  equals this record's replicate 0 bit for bit.

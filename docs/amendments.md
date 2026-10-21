@@ -8797,7 +8797,8 @@ K2's detection level is the value every reading function already used as its def
 
 **Measurements affected:**
 - `docs/phase4_diagnostics.md` 2026-10-21 — **basis**: the reuse, measured from the records.
-- `docs/phase4_diagnostics.md` 2026-10-16 — **superseded** for (a-i) and (a-ii), a re-read of the design's selection data that the gate now refuses. Its (a-iii), (a-iv), (b) and (c) stand and are composed with the re-run's arms. The re-run is owed before lock-in.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **superseded** for (a-i) and (a-ii), a re-read of the design's selection data that the gate now refuses. Its (a-iii), (a-iv), (b) and (c) stand and are composed with the re-run's arms.
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **re-run**. The eight arms on streams 101 and 110–116: every arm passes (52–98 rejections of 9,900, against 133), the verdict passes, and the gate reads it without a §6.8.5 finding. The fields are independent of 2026-10-16's (p-value correlations −0.016 to +0.022). Added the same day, when the re-run was composed.
 - `docs/phase4_diagnostics.md` 2026-10-07 (second entry) — **unaffected**. The weekday profiles' numbers stand. Their scripts now draw the recorded streams explicitly. `scripts/study1_phase4_weekday_profiles.py` reproduces its records at `fd2f983`, the commit they name, and `scripts/study1_phase4_weekday_visibility.py` reproduces its table at HEAD. *(Corrected the same day, lens 2, C1: this said both reproduce theirs.)*
 - `docs/phase4_diagnostics.md` 2026-10-08 — **unaffected**. M2's numbers stand. Its calendar sentence is corrected: M3's power runs read the 2026-09-19 power calendar on a 5,474-day grid (K3).
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. M2b's numbers stand, drawn as M2's were.

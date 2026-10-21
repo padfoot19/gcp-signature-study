@@ -26,7 +26,7 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | 2 claims | `5273bd8` | 7 (C1–C7) | 0 | 7 | 0 |
 | 3 invariants | `c1ecf45` | 6 (I1–I6) | 0 | 6 | 0 |
 | orchestrator | `c1ecf45` | 1 (O1) | 0 | 1 | 0 |
-| 4 seams | this commit | 4 (S1–S4) | 0 | 4 | 0 |
+| 4 seams | `f7a130a` | 4 (S1–S4) | 0 | 4 | 0 |
 
 ## 2. Findings
 
@@ -72,8 +72,11 @@ invariants, S seams, O the orchestrator.
   - The verdict echoes `type_i_streams`, and the lock-in gate audits it with the seed. The
     2026-10-16 verdict is refused.
 - **Amended:** §11's rule (amendment 2026-10-21), registry `s1-control-fresh-streams`.
-- **Owed:** the re-run of the eight arms on Atlas, composed with the recorded (a-iii), (a-iv), (b)
-  and (c).
+- **Re-run, 2026-10-21** (`phase4_diagnostics` 2026-10-21, second entry). The eight arms on the
+  fresh streams, composed with the recorded (a-iii), (a-iv), (b) and (c).
+  - Every arm passes: 52–98 rejections of 9,900, against 133. The verdict passes, and the gate
+    reads it without a §6.8.5 finding.
+  - The fields are independent of 2026-10-16's: p-value correlations −0.016 to +0.022 per arm.
 
 **K2.** `phase4_scan_run.scan_commits` reads each scan part's commit from its fit and scan-block
 records, which all carry `provenance.git_head`. A typed commit is a cross-check that must agree.
