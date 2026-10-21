@@ -304,14 +304,15 @@ each `study1_phase4_*.py`:
 | `seasonal_fixes` | 511 | A-lib | the seasonal-gap fixes (2026-09-19, second entry; 2026-09-20) |
 | `knn_aggregate` | 533 | A-lib | the reweighted kNN aggregate, basis of the adopted aggregate route (2026-09-20; 2026-09-23) |
 | `fullrule_rescue` | 610 | A-lib | the `full` rule's repairs (2026-09-23); read again by the combined design (2026-10-07, third entry) |
-| `aggregate_conformance` | 131 | A | the closing check of the production §6.6 aggregate against the construction it was measured as (2026-09-25, second entry; registry `s1-phase4-aggregate-enrichment`) |
+| `aggregate_conformance` | 131 | A | the closing check of the **replaced** §6.6 aggregate (`full` alone, whole-day shifts) against the construction it was measured as (2026-09-25, second entry; registry `s1-phase4-aggregate-enrichment`); it raises from `9efc527` on, and the adopted test's check is chunk 1's `build_conformance` *(this row called it the production aggregate's closing check; lens 1, K4)* |
 
 > **Stake profile.** None of the five sets a registered value. Four are the measurements the
 > adopted §6.6 aggregate route was chosen on, and two chunk-1 measurements import them
 > (`combined_power` and `gapped_grid`; `maxt` through `combined_power`), so a defect here is mostly
-> a defect in the record of a decision (`record`). `aggregate_conformance`
-> is the one check that the production aggregate is the construction those measurements read, so a
-> defect there can be `verdict · latent`. `targeted_power`'s 5,474-day trim is the one measurement
+> a defect in the record of a decision (`record`). `aggregate_conformance` checks the replaced
+> test and raises at HEAD, so it is a dated record too. *(This said it was "the one check that the
+> production aggregate is the construction those measurements read", so a defect there could be
+> `verdict · latent`; that check is `build_conformance`, chunk 1's. Lens 1, K4.)* `targeted_power`'s 5,474-day trim is the one measurement
 > of an open E1's wrap choice, owed a decision before lock-in.
 
 **Preconditions, computed at `a178d19` before spending anything:**

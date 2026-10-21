@@ -105,7 +105,8 @@ What it does not establish
 - **The calendar is a 2026-09-19 snapshot of the live registry, not the Phase-1 snapshot.** Event
   493 (2014-12-28) lies past day 5,474 and is dropped, so M = 443. For the 12 events with several
   registered windows, the §5.3 central window uses the first window's midpoint; the protocol does
-  not yet fix this.
+  not yet fix this. (It does since amendment 2026-10-08, seventh entry: the registered window
+  holding the event's median second. This script's ``central`` is the first window's, as run.)
 
 Usage::
 
@@ -113,6 +114,14 @@ Usage::
     # Atlas: scripts/hpc/calibration/study1_phase4_targeted.pbs (array 0-20)
     python scripts/study1_phase4_targeted_power.py run --task I --calendar C --out DIR
     uv run python scripts/study1_phase4_targeted_power.py evaluate --out DIR
+
+Runs at
+-------
+``run`` and ``evaluate`` reproduce at HEAD on the pinned calendar (``CALENDAR_SHA256``
+``00f32529…``): Part C's stationary replicate 0 is bit-identical. ``calendar`` rebuilds that pin
+only before ``0f37ff4`` (at ``46f1be2``, from the snapshot ``REGISTRY_HTML_SHA256`` with the
+repository's ``configs/``); from ``0f37ff4`` on, the 2026-10-08 window repairs give 444 events
+(``2ca9bcba…``), which ``run`` refuses. The ``scripts/`` round, chunk 2, lens 1, K6.
 """
 
 from __future__ import annotations

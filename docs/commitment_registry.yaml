@@ -3111,7 +3111,7 @@ commitments:
       is a reported anomaly naming roster composition and seasonal period as the unmatched
       covariates (amendment 2026-10-10: the week-shift-null diagnostic is retired, the
       §6.6 null now being that null).
-    status: absent
+    status: implemented_unwired
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
       - gcpsig.supervised.outcome.assemble_base_outcome
@@ -3119,6 +3119,16 @@ commitments:
       - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      DECIDED 2026-10-21 (docs/amendments.md 2026-10-21, second entry; the scripts/ round, chunk
+      2, lens 1). K7's open E1 below is closed as decided by amendment 2026-10-10 Decision 3: the
+      span is padded to 783 whole weeks, so every shift keeps weekday, and the diagnostic is
+      retired, so "survive" holds by construction. The trimmed-grid power figures (5,474 days, 782
+      weeks, scripts/study1_phase4_targeted_power.py and study1_phase4_combined_power.py) stay
+      disclosed in §6.6. The outcome carries no §6.9 battery (the owner's decision on K1: §7.4's
+      clause struck, §7.7 and BATTERY_OVERLAY_OUTCOMES unchanged). Status: the "still absent"
+      below named the diagnostic and the escalation branch, neither of which exists now; the
+      routing is built and tested (tests/supervised/test_outcome.py) and composed by no production
+      caller, as for s1-base-outcome-assembly, so implemented_unwired. The older notes follow.
       OPEN E1, recorded by the owner's choice (amendments.md 2026-10-02; chunk-6 commitments lens,
       finding K7): the main set's 5,479 days are 782 weeks and 5 days, so a circular whole-week
       shift does not keep weekday across the wrap (the one measurement script,
@@ -5074,7 +5084,11 @@ commitments:
       production calibration, on today's pass-1 grid) share seed keys with today's controls but not
       draws: both July measurements seeded per chunk, retired by 2eb5529 (2026-08-21) for per-window
       seeding (docs/phase4_diagnostics.md 2026-10-21). (Corrected the same day, lens 2, C2: this
-      said the search found only study1_protocol_null_rate.py.)
+      said the search found only study1_protocol_null_rate.py.) The (a-iii) kNN archives' feature
+      map is fitted on the adoption measurement's seed (phase4_knn_archives._MAP_SEED), and is
+      reused beside the fitted response by the owner's decision: it is an exact fit, its
+      coefficients moving by at most 5.8e-14 relative under three other seeds (amendment
+      2026-10-21, second entry; the scripts/ round, chunk 2, lens 1, K9).
 
   - id: s1-reproduction-release
     study: 1
@@ -8192,7 +8206,11 @@ commitments:
       (the runner claimed one from chunk 6); a verdict of the retired top-k test is refused.
       §9.3's own entry (s1-block-length-calibration) was removed with its code. Still owed, under
       their own entries: the re-specified §6.8 item 5 control and the calibration through the
-      production pipeline. The top-500 API in the same module, which implemented the replaced
+      production pipeline. (DISCHARGED, corrected 2026-10-21 by the scripts/ round, chunk 2, lens 1,
+      K5: both are §6.8.5 (a), s1-phase4-enrichment-control. Amendment 2026-09-26 re-specified the
+      pipeline calibration as (a-iii)'s kNN archives on production's geometry and (a-iv)'s real
+      scan, and the composed verdict passed: docs/phase4_diagnostics.md 2026-10-21, second entry.
+      "Under their own entries" named an entry the second never had.) The top-500 API in the same module, which implemented the replaced
       test, was removed on 2026-10-08 once nothing called it (s1-topk-enrichment-retired).
       AMENDED AND REBUILT 2026-10-10: the full and central rules, the whole-week-shift
       null on the span padded to whole weeks, and their single-step min-p replace the full rule
@@ -8204,6 +8222,31 @@ commitments:
       measurement's recorded p for both rules and the min-p exactly on M2's replicates
       (docs/phase4_diagnostics.md 2026-10-09). The §6.8.5 control's central placement now reads
       the same window (central_position delegates here).
+
+  - id: s1-phase4-day-of-year-diagnostic
+    study: 1
+    source: >
+      docs/pre_registration.md §6.6 ("Also reported, deciding nothing — the real archive's
+      day-of-year structure"), docs/amendments.md 2026-10-21 (second entry); owed in
+      docs/phase4_diagnostics.md 2026-09-19 (second entry), 2026-09-20, 2026-09-23 and 2026-09-25,
+      docs/preregistration_design_notes.md 2026-09-21, scripts/study1_phase4_fullrule_rescue.py
+    statement: >
+      A label-free Phase-1 profile of the real archive by calendar date, pooled across the main
+      set's years, reports the departure of 29 December - 4 January from the rest of the year in
+      the units of the design measurements' fixed-date model, against the tolerances they set for
+      the replaced test. It decides nothing: the headline's New-Year exclusion is unconditional.
+      Its construction is fixed in full before lock-in.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-21 by the scripts/ round, chunk 2, lens 1 (finding K7): six records called a
+      "Phase-1 day-of-year diagnostic" owed, and nothing in the protocol or the registry named it.
+      The owner adopted it as a reported diagnostic. It discloses whether the window the headline
+      removes carries archive structure. The tolerances it is read against are the replaced test's
+      (below 0.3x for a fixed-date bump under the full rule, 2026-09-20; below 0.1x for the
+      unrepaired all-events test, 2026-09-23); none was measured for the adopted test.
 
   - id: s1-phase4-enrichment-control
     study: 1

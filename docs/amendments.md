@@ -6943,7 +6943,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **K2 — the lock-in gate inverted the Lock-in clause for Phase 4.** "The first analytical run on the main set ... begins only after this document is OSF-registered". The Phase-4 run scores the main set and reads its events. The gate refused a Phase-4 verdict unless it declared `synthetic_stand_in: false`, with a message asking for "the real scan for Phase 4", and it admitted a real one without a finding (since `c71ffff`, 2026-09-26, which added the run's registered-values audit). **Decision:** a Phase-4 verdict present at lock-in that is not a declared stand-in is refused, because the main set would have been analysed early. A declared stand-in's constants are still audited, as a dry run of the runner. Auditing the real verdict's constants and span is owed by the post-lock outcome assembly (`docs/commitment_registry.yaml`, `s1-phase4-run-driver`, `s1-phase4-run-span`). **The protocol text is unchanged:** the Lock-in clause already says this, and the gate now does.
 
-**Not decided, by the owner's choice (K7):** Outcome 13's pre-committed week-shift diagnostic does not say how a circular whole-week shift treats the main set's 5,479 days, which are 782 weeks and 5 days, so weekday is not kept across the wrap; nor what "survive" means. It is recorded open in `s1-outcome-13-label-free-enrichment`, to be decided with a measurement when the diagnostic is built, and before lock-in.
+**Not decided, by the owner's choice (K7):** Outcome 13's pre-committed week-shift diagnostic does not say how a circular whole-week shift treats the main set's 5,479 days, which are 782 weeks and 5 days, so weekday is not kept across the wrap; nor what "survive" means. It is recorded open in `s1-outcome-13-label-free-enrichment`, to be decided with a measurement when the diagnostic is built, and before lock-in. *(Closed 2026-10-21, second entry: decided by amendment 2026-10-10 Decision 3, which pads the span to 783 whole weeks and retires the diagnostic.)*
 
 **In the same commit, adding nothing to the protocol:** the registry corrections of findings K3, K5, K6, K7 and K8 — the Phase-4 run's entries recorded as composed into a runner nothing calls, the §6.8.5 entry recorded as wired, and entries filed for the scan's construction, the pseudorandom arms, the run's driver and its span.
 
@@ -8779,6 +8779,7 @@ K2's detection level is the value every reading function already used as its def
 2. **The re-run** (the owner, 2026-10-21). (a-i) and the seven (a-ii) arms are re-run for the adopted test on fresh streams: 101 for the null substrate, and 110–116 for the structured models in their registered order. They are fixed in this commit, before any replicate is drawn, and whatever they show is reported.
    - (a-iii), (a-iv), (b) and (c) drew no stream a design measurement read, so they are composed as recorded.
    - The fitted response is reused. It is a parameter of the score model that the design measurements also read; neither drew replicates from its archives.
+   - The kNN archives' feature map is reused. It is an exact fit: its fitting points are drawn from the adoption measurement's seed (`phase4_knn_archives._MAP_SEED`), and fitted from any other the coefficients differ by at most 5.8e-14 relative, so the draw carries no randomness a replicate reads. *(Added 2026-10-21, second entry: the `scripts/` round's finding K9, chunk 2; the owner's decision.)*
 3. **The 2026-10-16 verdict is recorded as a re-read** in its diagnostics entry, and the gate now refuses it, since its echo states no streams.
 
 **Correction (K3):** §6.6's sentence names its calendar and grid. The figures are not re-measured on the registered calendar.
@@ -8804,5 +8805,46 @@ K2's detection level is the value every reading function already used as its def
 - `docs/phase4_diagnostics.md` 2026-10-08 (second entry) — **unaffected**. M2b's numbers stand, drawn as M2's were.
 - `docs/phase4_diagnostics.md` 2026-10-09 — **unaffected**. M4's numbers stand. Its calendar sentence is corrected the same way for its power cells (K3).
 - `docs/phase4_diagnostics.md` 2026-10-09 (second entry) — **unaffected**. The build's conformance compares two computations on one draw.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.
+
+## 2026-10-21 (second entry) — Outcome 13 carries no §6.9 battery; its open wrap question is closed as decided; the real archive's day-of-year structure is reported beside §6.6; §6.6's era-calibration sentence names the test it read
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 2 (the Phase-4 library), lens 1 (commitments), findings K1, K2, K3, K7 and K9, 2026-10-21.
+- **Decided:** by the owner on 2026-10-21 (K1, K3, K7, K9). K2 corrects a description and decides nothing.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 Outcome 13 (the battery clause struck) and §6.6 (the constant rationale's calibration sentence; a reported diagnostic added to "Reported alongside").
+- **Cascade into `proposal_v2.tex` §7.4** (Outcome 13 in "Named Outcomes", whose battery clause is struck), rebuilt in the same commit. Its decision tree already applies the battery overlay to Outcomes 1, 4, 6, 8 and 12 only, and is unchanged.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **K1 (E1): §7.4 and §7.7 disagreed on Outcome 13's battery.** §7.4 Outcome 13 read "the §6.9 battery applied as for any other rejection leaf". §7.7 applies the battery overlay to "every one of those five rejection outcomes", 1, 4, 6, 8 and 12, and `gcpsig.supervised.outcome` follows it (`BATTERY_OVERLAY_OUTCOMES`; `battery_overlay_applies` is false for Outcome 13). Since 2026-08-16 the clause sat on the diagnostic's escalation branch; amendment 2026-10-10 retired the diagnostic, which made it unconditional, and its "Sections affected" did not name §7.7. Both sections are normative (`s1-outcome-precedence-normative`). The battery's §6.9.1–§6.9.4 coordinates stratify a Test-A rejection, which Outcome 13, by definition, has not got: the reason §7.7 routes a base Outcome 8 through §6.9.9 instead.
+2. **K2: §6.6's constant rationale credited the replaced test's era calibration to the headline.** "On those archives the headline test shows no significant Type-I inflation" was written on 2026-09-25 for `full` alone under whole-day shifts, and carried unchanged into the adopted text on 2026-10-10, whose own "Measurements affected" marks that calibration unmeasured for the adopted test. "Not run on this route" was no longer true either: §6.8.5 (a) and the 20 calibration arms read the adopted test on weekly, diurnal and March-peaking structure singly. The adopted test's era readings are the highest of its arms: 98 of 9,900 at score level and 18 of 1,000 on kNN archives (`docs/phase4_diagnostics.md` 2026-10-21, second entry).
+3. **K3: the open E1 of 2026-10-02 (K7) was decided without saying so.** It asked how a circular whole-week shift treats 5,479 days, and what "survive" means. Amendment 2026-10-10 Decision 3 pads the span with two unscored days to 783 whole weeks, so every shift keeps weekday, and retires the diagnostic, so an enrichment meeting the criterion survives it by construction. The registry still described K7 as waiting for the diagnostic to be built. One thing it named stays true, and was disclosed by the first entry of this day: §6.6's power figures were read on `scripts/study1_phase4_targeted_power.py`'s 5,474-day, 782-week grid, which needs no padding, while the test pads.
+4. **K7: a diagnostic six records call owed had no home.** `docs/phase4_diagnostics.md` 2026-09-19 (second entry), 2026-09-20, 2026-09-23 and 2026-09-25, `docs/preregistration_design_notes.md` (2026-09-21) and `scripts/study1_phase4_fullrule_rescue.py` say a Phase-1 day-of-year diagnostic of the real archive is owed: whether it carries a fixed-date New-Year feature, against the tolerances those runs set. Nothing in the protocol or the registry named it.
+5. **K9: §11's rule of this day read literally covers the kNN feature map.** The §6.8.5 (a-iii) kNN archives fit the §5.1 feature's monomial map on the adoption measurement's seed (`phase4_knn_archives._MAP_SEED`), a stream that measurement read. The fit is exact: production's coefficients are the `_MAP_SEED` fit bit for bit, and fitted from three other seeds they differ by 7.5e-15 to 5.8e-14 relative.
+
+**Decisions** (the owner, 2026-10-21):
+1. **Outcome 13 carries no §6.9 battery (K1).** The clause is struck from §7.4 Outcome 13 and `proposal_v2.tex`. §7.7 and the code are unchanged.
+2. **K7 of 2026-10-02 is closed as decided** by amendment 2026-10-10 Decision 3 (K3). The trim-against-padding split of the power figures stays disclosed.
+3. **The real archive's day-of-year structure is reported beside §6.6** (K7). A label-free Phase-1 profile by calendar date, pooled across the main set's years: the departure of 29 December – 4 January from the rest of the year, in the units of the design measurements' fixed-date model, against the tolerances they set for the replaced test. It decides nothing, since the exclusion is unconditional. Its construction is fixed in full before lock-in. Registry: `s1-phase4-day-of-year-diagnostic`, absent.
+4. **The feature map joins the fitted response in this day's first entry's list of reused parameters** (K9). No record moves.
+
+**Correction (K2):** §6.6's sentence names the test it read, and states the adopted test's era readings.
+
+**In the same commit, adding nothing further to the protocol:**
+- **Registry.** `s1-outcome-13-label-free-enrichment` becomes `implemented_unwired`: what its old note named as absent, the diagnostic and the escalation, no longer exist, and the routing is built and tested but composed by nothing. `s1-phase4-day-of-year-diagnostic` is filed. `s1-phase4-aggregate-enrichment`'s note no longer calls the §6.8 item 5 control and the pipeline calibration owed: §6.8.5 (a) discharged both, composed and passed (`docs/phase4_diagnostics.md` 2026-10-21, second entry).
+- **The scripts.** `scripts/study1_phase4_targeted_power.py` gains a "Runs at" section: `run` and `evaluate` reproduce at HEAD on the pinned calendar, which `calendar` rebuilds only before `0f37ff4`.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **basis**: the adopted test's era readings that K2's correction states.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unaffected**. Its 1,200-archive calibration stands for the test it read, the replaced one; §6.6 now says so. Amendment 2026-10-10 already marks it unmeasured for the adopted test.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **unaffected**. Its harmonic evidence stands for the whole-day null it read, which §6.6 now states. It is also among the records that call the day-of-year diagnostic owed (K7), which this entry registers.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **unaffected**. Its tolerance for a fixed-date feature is one the new diagnostic is read against; nothing in it changes.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **unaffected**, as 2026-09-20: its tolerance for the unrepaired headline is the other.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **unaffected**. Its power cells on the 5,474-day grid stand, disclosed as such since this day's first entry; closing K7 changes no number.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. Its (a-iii) kNN records read the feature map K9 names; they reproduce as recorded.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-21.

@@ -378,6 +378,10 @@ def _part_commit(
     A record names no commit when its ``git_head`` is null (Atlas's git 1.8.3 at ``64b64ad``) or
     :data:`~gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`, which the current writer
     records where git cannot run; either is read from its log (review, chunk 6, round 8, L3).
+    ``GIT_COMMIT_UNAVAILABLE`` also marks a built copy (``code_commit``), whose log would name the
+    repository's HEAD, not the code's commit. No record of one exists: the drivers' start check
+    (:func:`start_state`) refuses a built copy before any record is written, so the log reading
+    applies only where git failed after it passed (the ``scripts/`` round, chunk 2, lens 1, K8).
 
     Raises
     ------

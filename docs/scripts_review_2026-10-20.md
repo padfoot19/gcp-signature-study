@@ -7,7 +7,10 @@ under the scripts gate (`tests/audit/test_scripts_gate.py`). The plan is by tier
 `docs/review_process.md`'s OPEN block.
 
 **Chunk 1** opened at `9314535`: Study 1's §6.8.5 control and the adopted §6.6 design, 11
-`study1_phase4_*.py` files, 3,446 lines.
+`study1_phase4_*.py` files, 3,446 lines. Closed at `a178d19`.
+
+**Chunk 2** opened at `a178d19` (OPEN block `0f1512e`): the Phase-4 library, 5 files, 2,978 lines.
+Its findings are in §3.
 
 **Roster, in order** (`docs/review_process.md` §2): commitments, claims, invariants, seams, reuse,
 conformance, vacuity and linear. The mutation harness does not fire: no test executes these
@@ -30,7 +33,7 @@ measurements steered amendment 2026-10-10, so a defect there is a defect in the 
 | 5 reuse | `c6c0983` | 5 (R1–R5), of 23 candidates | 0 | 5 | 0 |
 | 6 conformance | `1a69c91` | 4 (F1–F4); 14 methods conformant | 0 | 4 | 0 |
 | 7 vacuity | `4e2657f` | 8 (V1–V8), of 20 flagged (12 retracted) | 0 | 8 | 0 |
-| 8 linear | this commit | 8 (L1–L8), about 10,300 lines read | 0 | 8 | 0 |
+| 8 linear | `a178d19` | 8 (L1–L8), about 10,300 lines read | 0 | 8 | 0 |
 | **chunk 1** | | **48** | **1** | **48** | **0** |
 
 ## 2. Findings
@@ -399,3 +402,76 @@ so it is carried to chunk 2.
   model, both uncited.
 - **Vacuity:** `combined_design check`, which cannot run at HEAD (K4).
 - **Linear:** K4's scripts as a whole.
+
+## 3. Chunk 2: the Phase-4 library
+
+`targeted_power`, `seasonal_fixes`, `knn_aggregate`, `fullrule_rescue` and `aggregate_conformance`.
+Finding numbers restart; elsewhere they are cited as "chunk 2's K1".
+
+| lens | commit | findings | E1 | fixed | declined |
+|---|---|---|---|---|---|
+| 1 commitments | this commit | 9 (K1–K9) | 1 | 9 | 0 |
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| K1 | §7.4 Outcome 13 applied "the §6.9 battery … as for any other rejection leaf"; §7.7 applies it to Outcomes 1, 4, 6, 8 and 12, and so does the code. The clause sat on the diagnostic's escalation branch until 2026-10-10 retired the diagnostic and made it unconditional, without naming §7.7 | §7.4 Outcome 13 against §7.7, both normative | E1 · verdict · latent |
+| K2 | §6.6's constant rationale credited the replaced test's 1,200-archive era calibration to "the headline test", and said weekly, diurnal and March structure "were not run on this route", which §6.8.5 (a) since ran for the adopted test | §6.6; amendment 2026-10-10's own cascade | E5 · record · actual |
+| K3 | The open E1 of 2026-10-02 (K7) was recorded as waiting for Outcome 13's diagnostic, which 2026-10-10 retired; its wrap question was answered by 2026-10-10 Decision 3 (783 padded weeks) | registry `s1-outcome-13-label-free-enrichment` | E5 · record · actual |
+| K4 | This chunk's OPEN block called `aggregate_conformance` the production aggregate's closing check; it checks the replaced test and raises from `9efc527` on | its own "Runs at" | E5 · record · actual |
+| K5 | `s1-phase4-aggregate-enrichment` called the §6.8 item 5 control and the pipeline calibration "still owed, under their own entries"; §6.8.5 (a) discharged both, and the second never had an entry | amendment 2026-09-25, fifth entry | E5 · record · actual |
+| K6 | `targeted_power calendar` rebuilds its pinned calendar only before `0f37ff4` (444 events, `2ca9bcba…`, at HEAD), and the script did not say so; a sentence said §5.3 does not fix the central window | its pins | E5 · record · latent |
+| K7 | A Phase-1 day-of-year diagnostic, owed in six records, had no home in the protocol or the registry | the records | E5 · record · latent |
+| K8 | `_part_commit` reads `"unknown"` from the log as it does null; since chunk 1's R1 `"unknown"` also marks a built copy, whose log would name HEAD. Unreachable: the start check refuses a built copy first | amendment 2026-10-02, fourth entry | E3 · none · latent |
+| K9 | §11's rule of 2026-10-21, read literally, covers (a-iii)'s feature map, fitted on the adoption measurement's seed; the fit is exact | §11 | E5 · none · latent |
+
+**K1, K3, K7 and K9, decided by the owner on 2026-10-21** (amendment 2026-10-21, second entry), each
+the recommended option:
+- **K1:** Outcome 13 carries no battery. The clause is struck from §7.4 and `proposal_v2.tex` §7.4;
+  §7.7 and `BATTERY_OVERLAY_OUTCOMES` are unchanged. Re-verified first: the 2026-08-16 text put the
+  clause on the "If it **does** survive" branch, and 2026-10-10 left it standing alone.
+- **K3:** K7 of 2026-10-02 is closed as decided by 2026-10-10 Decision 3. The registry entry becomes
+  `implemented_unwired`, since what its note called absent no longer exists.
+- **K7:** the real archive's day-of-year structure is reported beside §6.6, deciding nothing.
+  Registered `s1-phase4-day-of-year-diagnostic`, absent; its construction is fixed before lock-in.
+- **K9:** the feature map joins the fitted response in the first entry's list of reused
+  parameters. Re-measured: production's coefficients are the `_MAP_SEED` fit bit for bit, and three
+  other seeds move them by 7.5e-15 to 5.8e-14 relative.
+
+**The rest:**
+- **K2.** §6.6's sentence now names the replaced test and states the adopted test's era readings.
+  Re-verified: P(X ≥ 18 | 1,000, 7/783) = 0.0048, about the size of the one cell the 2026-09-25
+  entry called significant (`era_1`'s 7 of 200, 0.004 at 0.01), which it then resolved nominal.
+- **K4.** The OPEN block's row and stake sentence are corrected; `aggregate_conformance` is weighted
+  as a dated record by the later lenses.
+- **K5.** The note says §6.8.5 (a) discharged both. The lens proposed a new entry for the pipeline
+  calibration; declined as a duplicate of `s1-phase4-enrichment-control`, which registers it.
+- **K6.** A "Runs at" section, and the §5.3 sentence annotated. Re-verified: at HEAD `calendar` gives
+  444 events, `2ca9bcba…`; at `46f1be2` with the repository's `configs/`, 443 and `00f32529…`; Part C's
+  stationary replicate 0 re-run at HEAD equals the record bit for bit.
+- **K8.** The docstring states the built-copy case and why no record of one exists. Narrowing the
+  fallback to null, as the amendment's text reads, would flip
+  `test_the_unavailable_sentinel_is_read_from_the_log`, which pins the one reachable case (git
+  failing after the start check passed), so it is not done.
+- **Orchestrator note.** Re-running K6 at `46f1be2`, my first copy lacked `configs/`, and `calendar`
+  silently built 442 events (`73e8060b…`): `load_event_registry` reads a missing overrides file as
+  no overrides, by design (K5 of 2026-09-09). Every consumer of a calendar checks its digest
+  (`targeted_power run`, the §6.8.5 control), so this is caught downstream; it is handed to lens 3.
+
+**Lens 1's cut list, examined and not reported:** amendment 2026-09-26 (second entry)'s Include filter
+(re-derived: 446 = 433 + 10 + 3 on the 5,474-day grid); production's New-Year rule and harmonic
+equal the scripts'; the (a-ii) structure constants match `phase4_fields`; the 7-day exclusion width
+is the owner's recorded choice; §12.1 has no ledger entry to hold.
+
+**Handed on:**
+- **Claims:** `phase4_fields`' "the size the adoption measurement read (2026-09-20 to 2026-09-25)";
+  `knn_aggregate`'s "as in production" and its "Result" section inside a pre-committed docstring;
+  2026-10-07 (third entry)'s axis layout `p[rep, cell, …]`, which fits only the power tasks.
+- **Invariants:** a calendar built without `configs/` (the orchestrator note); `box_pierce`'s NaN-day
+  scaling (chunk 1).
+- **Seams:** `targeted_power calendar` → `run`; `aggregate_conformance`'s exit 1 on both a crash and
+  `DIFFERS`.
+- **Reuse:** the seed-key collisions, confirmed in mechanism (SeedSequence pads short entropy with
+  zeros, so `[S, 2, rep, 0] ≡ [S, 2, rep]`).
+- **Conformance:** the harmonic's period (365.2425 days, not in §6.6 or Appendix A); the Shao scorer;
+  Box–Pierce with missing days.
+- **Linear:** K2's correction against the cascade it names.
