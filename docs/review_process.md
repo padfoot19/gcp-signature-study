@@ -211,7 +211,9 @@ but the mutation harness's, which have their own tests, and the two dormant benc
      verifications, and the L1 census (1,046 lines), with the full roster;
    - the 14 drivers (1,810 lines), with seams, invariants and linear.
 4. **Tier B**, the evidence behind decisions in force (28 files, 7,417 lines, in two chunks):
-   claims, invariants and linear.
+   claims, invariants and linear. *(Chunk 3's lens 1, K3, moved the three §7.6 / §7.8-C2
+   verifications to B and their drivers to C, 2026-10-22. Chunk 3 reads them at full roster, so tier
+   B's chunks keep the 28 files above.)*
 
 **Chunk 1 surface: 3,446 lines.** All in `scripts/`, each `study1_phase4_*.py`:
 
@@ -365,21 +367,26 @@ and linear only, per the triage):
 | `hpc/calibration/location_calibration_structure.pbs`, `location_calibration_v4_rho65_transfer.pbs` | 208 | A-drv | Study 2's pending location-calibration arrays (thin runners, tier R) |
 | `hpc/l2/run_l2.pbs`, `hpc/l2/README.md` | 283 | A-drv | Study 2's L2 assembly (`gcpsig.study2.gdelt.l2`), owed a re-run after the re-fetch |
 
-> **Stake profile.** Three of the seven write or selected values in force: §6.8.4's registered
-> magnitudes and its verdict, and the (iii)/(iv) set-level verdicts, all `implemented`. A defect
-> there can be `number · actual` or `verdict · actual`. The census's count is what Study 2's I8
-> refusal rests on (`study2_acquisition_diagnostics`), so it can be `number · actual` too. The three
-> verifications ran on Atlas (arrays `1008732[]`, `1008810[]` and `1009207[]`, `phase6_diagnostics`
-> 2026-09-18, its second entry, and 2026-09-19), and their runners are in `src/` under tests, so a defect in the
-> scripts is mostly in what they read back. The drivers launched the §6.8.5 runs of 2026-10-16 and
-> 2026-10-21 (the re-run's guard, `PRECOMMIT_SHA`, is `study1_phase4_control_run.pbs`'s) and will
-> launch the lock-in runs.
+> **Stake profile.** Two of the seven wrote values in force: §6.8.4's registered magnitudes,
+> whose registered rule reads a pooled probe this script does not hold (K5), and its production
+> verdict (Atlas `1014059`). A defect there can be `number · actual` or `verdict · actual`. The
+> (iii)/(iv) battery has never run, so a defect there is `verdict · latent`. The census's counts are
+> `number · actual` for themselves; I8's refusal of an undated event is unconditional code, and the
+> count only shows it will not fire on the rebuild. The three verifications ran on Atlas (arrays
+> `1008732[]`, `1008810[]` and `1009207[]`, `phase6_diagnostics` 2026-09-18, its second entry, and
+> 2026-09-19), passed, and are the adoption basis, tier B by the triage's own rule; they stay on
+> this chunk's full roster since it opened with them. Their runners are in `src/` under tests.
+> Every pinned driver (10 of the 14; not `study1_calibration.pbs` or `run_l2.pbs`) refuses at HEAD,
+> since each pins `src/` to the commit its run was fixed at: the §6.8.5 drivers launched the runs of
+> 2026-10-16 and 2026-10-21, and a lock-in re-run re-pins its driver. *(Corrected 2026-10-22 by
+> lens 1, K3: this counted the never-run (iii)/(iv) verdicts as in force, called the census's count
+> what I8 rests on, and said the drivers will launch the lock-in runs as they stand.)*
 
 **Preconditions, computed at `8187bb0` before spending anything:**
 
 | # | lens | precondition | result |
 |---|---|---|---|
-| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry names `generator_battery` (11 times), `xor_edge` and `xor_verdict` (2 each), and the three verification runners (`s1-level-locus-*`, `s1-lag-*`); amendments cite `generator_battery` 6 times. The census has no entry |
+| 1 | commitments | binding doc or registry names the surface | **FIRES**: the registry names `study1_generator_battery` twice, `xor_edge` and `xor_verdict` twice each, and the three verification runners (`s1-level-locus-*`, `s1-lag-*`); amendments cite `study1_generator_battery` once. The census has no entry *(this said 11 and 6, which counted `src/`'s `*_generator_battery*` names and a test file; lens 1, K3)* |
 | 2 | claims | always | fires |
 | 3 | invariants | always | fires, on the scripts and the 14 drivers |
 | 4 | seams | always | fires: imports `controls.runners._verdict`, `event_set_calibration`, `xor_ablation`, `uniformity._control_id_int` (a private name), `phase4_control_run.run_provenance`, the three verification runners and `config.RNG_SEED`; the census reads L1 with pyarrow. The drivers launch chunk 1's Phase-4 scripts, two tier-R Study-2 runners, two older scripts (`event_set_calibration`, `level_share_directional`) and `gcpsig.study2.gdelt.l2` |

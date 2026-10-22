@@ -31,23 +31,28 @@ How each was decided, in order:
 Every "basis" disposition kept a script at B or above. Only a decision's later replacement moved it
 to C.
 
+*(Corrected 2026-10-22, the `scripts/` round's chunk 3, lens 1, K3: the three §7.6 / §7.8-C2
+verifications had run and passed, so they are tier B, the adoption basis, and their drivers are
+records (C). Chunk 3 had opened with them and keeps them on its full roster. The (iii)/(iv) battery
+has not run.)*
+
 | tier | files | lines | review |
 |---|---|---|---|
-| A | 16 | 2,868 | full roster |
+| A | 13 | 2,427 | full roster |
 | A-lib | 7 | 4,594 | full roster |
-| A-drv | 14 | 1,810 | seams, invariants, linear |
-| B | 28 | 7,417 | claims, invariants, linear |
+| A-drv | 11 | 1,308 | seams, invariants, linear |
+| B | 31 | 7,858 | claims, invariants, linear |
 | R | 10 | 2,744 | the scripts gate only |
-| C | 97 | 8,195 | note only |
+| C | 100 | 8,697 | note only |
 
 ## Every file
 
 | file | lines | tier | why |
 |---|---|---|---|
-| `study1_generator_battery.py` | 122 | A | writes generators (iii)/(iv)'s set-level verdicts (s1-generator-iii-iv-set-level-battery) |
-| `study1_lag_structure_verification.py` | 147 | A | the pre-committed §7.8-C2 verification; driver present, not yet recorded as run |
-| `study1_level_locus_persistence_verification.py` | 147 | A | the pre-committed §7.6 persistence verification; not yet recorded as run |
-| `study1_level_locus_verification.py` | 147 | A | the pre-committed §7.6 directional-rule verification; not yet recorded as run |
+| `study1_generator_battery.py` | 122 | A | will write generators (iii)/(iv)'s set-level verdicts (s1-generator-iii-iv-set-level-battery); not yet run |
+| `study1_lag_structure_verification.py` | 147 | B | the pre-committed §7.8-C2 verification; ran (Atlas 1009207[], PASS, `phase6_diagnostics` 2026-09-19) |
+| `study1_level_locus_persistence_verification.py` | 147 | B | the pre-committed §7.6 persistence verification; ran (Atlas 1008810[], PASS, 2026-09-18 second entry) |
+| `study1_level_locus_verification.py` | 147 | B | the pre-committed §7.6 directional-rule verification; ran (Atlas 1008732[], PASS, 2026-09-18) |
 | `study1_phase4_aggregate_conformance.py` | 123 | A | closing check of the production aggregate; named by s1-phase4-aggregate-enrichment |
 | `study1_phase4_build_conformance.py` | 97 | A | closing check that the production §6.6 test reproduces the adopted measurement |
 | `study1_phase4_control_run.py` | 224 | A | runs and composes the §6.8.5 control; its verdict passed on 2026-10-16 and is re-run at lock-in |
@@ -59,7 +64,7 @@ to C.
 | `study1_phase4_week_lattice.py` | 122 | A | reads the week lattice's effect on §6.8.5's registered tail and its K–S |
 | `study1_xor_edge.py` | 191 | A | selected §6.8.4's registered magnitudes (s1-xor-ablation-magnitudes) |
 | `study1_xor_verdict.py` | 97 | A | writes §6.8.4's production verdict (s1-xor-ablation-control) |
-| `study2_l1_invariant_census.py` | 195 | A | re-run on the re-fetch; the I8 refusal rests on its count |
+| `study2_l1_invariant_census.py` | 195 | A | re-run on the re-fetch; its count shows I8's unconditional refusal of an undated event will not fire on the rebuild |
 | `study1_phase4_combined_design.py` | 875 | A-lib | M2, the §6.6 design adopted by amendment 2026-10-10; imported by combined_power, maxt and build_conformance |
 | `study1_phase4_combined_power.py` | 339 | A-lib | M3, the adopted design's power; imported by maxt |
 | `study1_phase4_fullrule_rescue.py` | 610 | A-lib | imported by combined_power, era_resolution and fullrule_diagnose |
@@ -71,9 +76,9 @@ to C.
 | `hpc/calibration/location_calibration_v4_rho65_transfer.pbs` | 112 | A-drv | drives a production, lock-in or pending run |
 | `hpc/calibration/run_calibration.sh` | 140 | A-drv | drives a production, lock-in or pending run |
 | `hpc/calibration/study1_calibration.pbs` | 259 | A-drv | drives a production, lock-in or pending run |
-| `hpc/calibration/study1_lag_structure_verification.pbs` | 169 | A-drv | drives a production, lock-in or pending run |
-| `hpc/calibration/study1_level_locus_persistence_verification.pbs` | 170 | A-drv | drives a production, lock-in or pending run |
-| `hpc/calibration/study1_level_locus_verification.pbs` | 163 | A-drv | drives a production, lock-in or pending run |
+| `hpc/calibration/study1_lag_structure_verification.pbs` | 169 | C | launched a verification already recorded |
+| `hpc/calibration/study1_level_locus_persistence_verification.pbs` | 170 | C | launched a verification already recorded |
+| `hpc/calibration/study1_level_locus_verification.pbs` | 163 | C | launched a verification already recorded |
 | `hpc/calibration/study1_phase4_control_run.pbs` | 99 | A-drv | drives a production, lock-in or pending run |
 | `hpc/calibration/study1_phase4_control_sizing.pbs` | 67 | A-drv | drives a production, lock-in or pending run |
 | `hpc/calibration/study1_phase4_recall_run.pbs` | 102 | A-drv | drives a production, lock-in or pending run |

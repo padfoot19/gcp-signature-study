@@ -197,6 +197,9 @@ coverage:
                  #   coverage matching for the spectral summaries        s1-phase5-coverage-matching
                  #   D2 estimator convention                             s1-phase5-d2-estimator-convention
                  # The last three are `absent` and two are OPEN §6.7 decisions deferred to §9.
+                 # An eighth, added 2026-10-22 (the scripts/ round, chunk 3, K2): the settlement of
+                 # its nonlinear reading, owed by amendment 2026-09-28 after the registered (iv) run,
+                 # s1-section-6-7-nonlinear-reading-settlement (absent).
                  # That is what `reconciled` means: the commitments are MAPPED, and an honest
                  # annotated absence is a mapping. It does not mean the section is discharged.
                  "6.7",
@@ -432,6 +435,8 @@ coverage:
                  #   binding at OSF registration with the hash recorded    s1-calibration-lock-record (absent)
                  #   post-lock: Appendix A, §7 and §4's splits fixed       s1-post-lock-freeze (absent)
                  #   main set only after lock and §9 passed               s1-lock-in-gate, s1-phase4-run-driver (absent)
+                 #   the verdicts it reads tied to the lock commit        s1-lock-in-verdict-commit-tie (absent;
+                 #     added 2026-10-22, the scripts/ round, chunk 3, K1)
                  "13", "Lock-in clause",
                  # §8, reconciled 2026-10-08 arm by arm. One E1, decided by the owner
                  # (amendments.md 2026-10-08, fourth entry): the active-egg strata overlapped at 15
@@ -7682,7 +7687,10 @@ commitments:
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). UNWIRED TWICE OVER:
       nothing outside tests calls aggregate_verdicts (no CLI; controls/__init__ and
       runners/__init__ only re-export it), and none of the verdict writers it reads has a
-      production caller either. The one calibration path run in production,
+      production caller either (no longer true: scripts/study1_xor_verdict.py,
+      study1_generator_battery.py, study1_event_set_calibration.py and study1_phase4_control_run.py
+      each call a verdict writer, from 2026-09-27 on; the gate itself still has no caller. The
+      scripts/ round, chunk 3, K4). The one calibration path run in production,
       scripts/study1_event_set_calibration.py, wrote checkpoints with no verdict envelope at all
       (no control_id; the gate raises ValueError on one, seams lens 2026-09-25). Since chunk 4 K2
       (2026-09-28) its write-verdicts stage assembles the event-set and set-level §6.8(v) verdicts
@@ -8659,3 +8667,58 @@ commitments:
       phase4_enrichment_control (aggregator re-exports it), §4.3's MAIN_SET in gcpsig.config, and
       main_set_events is the membership rule; phase4_control_run.load_main_set_calendar refuses a
       file whose events are not the registered calendar, so a one-sided edit fails at task start.
+  - id: s1-lock-in-verdict-commit-tie
+    study: 1
+    source: >
+      docs/pre_registration.md Lock-in clause ("The first analytical run on the **main set** ... begins only
+      after this document is OSF-registered, the git commit hash is recorded here, and Phase 6
+      calibration (§9) has passed on the tuning set"); docs/controls_runners_review_2026-09-24.md,
+      chunk 4, carried items ("The lock-in-wide tie (each verdict's commit exists and equals the lock
+      commit, with `git_dirty`) goes to the owner at lock-in.")
+    statement: >
+      The verdicts the lock-in gate reads are tied to the lock-in commit: each names a clean commit,
+      and a verdict computed by code other than the lock-in commit's is re-run there or refused (the
+      owner's question, deferred to lock-in on 2026-09-28; the form of the tie is the owner's).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-22 by the scripts/ round, chunk 3, commitments lens (K1), as an inferred
+      commitment [A]: the Lock-in clause records one commit hash and requires §9 to have passed, and
+      the controls/runners/ chunk-4 round handed the tie to the owner at lock-in, recorded only in its
+      write-up. aggregator._audit_git_commits accepts any non-empty string ("5c56720", "deadbeef").
+      The production §6.8.4 verdict (Atlas 1014059) was computed at 5c56720; its driver now refuses
+      at HEAD (study1_xor_verdict.pbs pins src/ to bb28a2a), and its record says it "is re-run at the
+      lock-in commit" if the runner's code changes (docs/phase6_diagnostics.md 2026-10-01, second
+      entry), which nothing enforces. That verdict's only copy is
+      /hpctmp/e1353371/s1_xor_verdict/verdicts/xor_ablation.json on Atlas (md5 328d004e…, checked
+      2026-10-22), which /hpctmp purges. Beside the other lock-in owner question in
+      s1-calibration-lock-record.
+  - id: s1-section-6-7-nonlinear-reading-settlement
+    study: 1
+    source: >
+      docs/amendments.md 2026-09-28 (K1, "Decision: measure, report, then amend": "§6.7's sentence
+      is amended after the registered (iv) run shows where each responds"); docs/pre_registration.md
+      §6.7 (purely nonlinear coupling "is null in the linear primary M_b by construction but present
+      in D²", and the reading "a null M_b primary alongside a present D² indicates purely-nonlinear
+      coupling") and §6.8 item 3 ("§6.7's wording is settled after the registered run")
+    statement: >
+      §6.7's claim that purely nonlinear coupling is null in the linear primary M_b by construction,
+      and the Outcome-8 nonlinear reading built on it, are settled by a dated amendment on the
+      registered generator-(iv) set-level run's measured M_b-joint and D2 powers by magnitude, at
+      the registered geometry and floors, once that run exists.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-22 by the scripts/ round, chunk 3, commitments lens (K2). The owner deferred the
+      settlement on 2026-09-28; until now it lived only in amendments.md, in §6.8 item 3, and in
+      s1-generator-iv-d2-calibration's note, an `implemented` entry, so the backlog did not show it,
+      and s1-phase5-exploratory-arm's statement still restates the reading unqualified. The
+      registered run is scripts/study1_generator_battery.py --only iv, owed with the §9 lock-in job
+      (its docstring's timing) at the registered M, which waits on Phase 1. Measured so far only at
+      M = 20 events, B = 199, 20 replicates (docs/phase6_diagnostics.md 2026-09-28 second and third
+      entries): the joint rejected (iv) at 1.00 at omega 0.4 and 0.30 at 0.2, and at omega 0.05 and 0.1
+      D2 rejected at 0.70-1.00 where the joint read 0.00-0.15.

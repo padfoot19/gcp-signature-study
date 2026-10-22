@@ -847,3 +847,48 @@ they are cited as "chunk 3's K1".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
+| 1 commitments | this commit | 5 (K1–K5) | 0 | 5 | 0 |
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| K1 | The lock-in gate accepts any non-empty string as a verdict's commit (`"deadbeef"` passes). The tie to the lock commit, handed to the owner at lock-in on 2026-09-28, was recorded only in a review write-up. §6.8.4's production verdict was computed at `5c56720`, its driver refuses at HEAD, and its one copy is on purgeable `/hpctmp`, where its record said a local copy also existed | the Lock-in clause; `_audit_git_commits` | E5 · record · actual |
+| K2 | §6.7's "null in the linear primary M_b by construction" is owed a settlement after the registered (iv) run (amendment 2026-09-28). The debt lived in an `implemented` entry's note, §6.7 carried no pointer to the measurement against it, and the run has no driver | §6.7; amendment 2026-09-28 | E5 · record · actual |
+| K3 | This chunk's OPEN block and the triage counted the never-run (iii)/(iv) verdicts as in force, the three verifications as unrun (they ran and passed), and `src/` names as the script's (11 and 6 for 2 and 1) | the OPEN block; the triage | E5 · record · actual |
+| K4 | `s1-lock-in-gate`'s note said none of the verdict writers it reads has a production caller; four have | the registry | E5 · record · actual |
+| K5 | `xor_edge`'s docstring and its test presented the single-draw selection as the registered rule; since amendment 2026-10-01 the rule reads a 2,400-simulation pooled estimate, whose probe is quoted in its record and is not in `scripts/` | §6.8 item 4 | E5 · record · latent |
+
+**K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
+E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
+- **K1:** `s1-lock-in-verdict-commit-tie` is registered `absent` beside `s1-calibration-lock-record`,
+  and the Lock-in clause's mapping comment names it. The verdict file was checked on Atlas: 3,032
+  bytes, md5 `328d004e…`, the only copy; the 2026-10-01 (second entry) record is corrected. The
+  tie's form is the owner's at lock-in. The lens's options:
+  - (a) each verdict's commit equals the lock commit, clean;
+  - (b) its import closure equals the lock commit's, so doc-only commits pass;
+  - (c) every verdict is re-run at the lock commit by procedure, disclosed, with no gate;
+  - (d) the present behaviour, disclosed.
+
+  Under (a) or (b), §6.8.4's verdict needs its driver re-pinned and a re-run.
+- **K2:** `s1-section-6-7-nonlinear-reading-settlement` is registered `absent`, and §6.7 carries an
+  in-place pointer to the 2026-09-28 measurement and §6.8 item 3. It adds no rule; the owner's
+  decision of 2026-09-28 stands.
+- **K3:** the OPEN block and the triage are corrected. The verifications move to tier B and their
+  three drivers to C; chunk 3 keeps all six on its roster.
+- **K4:** the note is corrected; the status stays `implemented_unwired`, since the gate has no caller.
+- **K5:** both docstrings say what the single-draw selector is and where the registered rule's
+  estimate came from.
+
+**Lens 1 found clean:** §6.8.4 at the gate (every registered default audited bit for bit, the 400
+floor, the demotion set {1, 4, 6, 12}); the battery's defaults against the registered values, and
+its c checked against §9.1's selection; §11's fresh streams for §6.8.4 and the battery; the
+verifications' bytes unchanged since their pre-commit SHAs; and the census, which carries no
+commitment, so its absence from the registry is correct.
+
+**Handed on by lens 1:**
+- **Claims:** `xor_edge`'s "eight octaves" for `K_MAX` (twelve); its "must equal 1012849's: a check",
+  which the script does not make; the census docstring's run (2026-10-19, not job 1471410).
+- **Invariants:** the census takes its days from `events/` only, so a `mentions/` or `gkg/` day with
+  no events partition is skipped silently.
+- **Seams:** every pinned driver refuses at HEAD (10 of 14); `generator_battery` has no driver.
+- **Reuse:** the `_start_state` copies.
+- **Vacuity:** `TestTheEdgeGrid` pins the single-draw selector (its docstring now says so).

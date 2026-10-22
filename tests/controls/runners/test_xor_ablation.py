@@ -381,8 +381,8 @@ class TestTheEdgeGrid:
 
     Oracle: Appendix A's "§6.8.4 substrate magnitudes" row, (i) on {0.05·2^(−k/4)} and (ii) on
     {0.5·2^(−k/4)} (amendment 2026-09-28, third entry), written here as literals. The driver
-    reads the runner's grid constants; the runner's defaults are replaced when the edge run's
-    selection is registered, and a grid read from them would then move.
+    reads the runner's grid constants, not its defaults, which since amendment 2026-10-01 are the
+    registered magnitudes: a grid read from them would have moved when they were registered.
     """
 
     def test_the_grid_is_appendix_as_quarter_octave_grid(self) -> None:
@@ -406,7 +406,12 @@ class TestTheEdgeGrid:
             assert rho == 0.5 / 2.0**j
 
     def test_the_selection_is_the_smallest_magnitude_reaching_the_target(self) -> None:
-        """§6.8 item 4: the smallest grid point whose rate *reaches* 0.90, so 0.90 itself counts."""
+        """The edge run's single-draw selector: the smallest grid point whose rate *reaches* 0.90.
+
+        §6.8 item 4's rule reads the rate pooled over 2,400 simulations since amendment 2026-10-01,
+        which this selector did not compute (the ``scripts/`` round, chunk 3, lens 1, K5); its
+        "reaches" is the rule's, so 0.90 itself counts.
+        """
         smallest = _load_edge_driver().smallest_reaching
         points = [(0.4, 1.0), (0.2, 0.90), (0.1, 0.8925), (0.05, 0.3)]
         assert smallest(points, 0.90) == 0.2

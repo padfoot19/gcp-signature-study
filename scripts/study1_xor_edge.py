@@ -11,9 +11,16 @@ the bracket:
 * (i) the bias offset, on {0.05·2^(−k/4)}, reading the level-1 rate;
 * (ii) the AR coefficient, on {0.5·2^(−k/4)}, reading the level-≥ 2 rate.
 
-The runner's defaults are those grids' tops, where the check is saturated
+The runner's defaults were those grids' tops, where the check is saturated
 (``docs/phase6_diagnostics.md`` 2026-09-26, second entry). This measures the edge so the selected
 magnitudes can be registered by amendment before lock.
+
+Runs at HEAD, and what the registered rule reads instead: since amendment 2026-10-01 the rate is
+the 2,400-simulation estimate pooled over six seeds, whose probe is quoted in
+``docs/phase6_diagnostics.md`` 2026-10-01 and is not in ``scripts/``. That estimate selected (i) at
+k = 31 and (ii) at k = 11, the runner's defaults now; this run's single n = 400 draw selected
+(i) at k = 30. Its curve located the bracket the probe read. (The ``scripts/`` round, chunk 3,
+lens 1, K5.)
 
 The grid was factor-2 until amendment 2026-09-28 (third entry). Its run (Atlas ``1012849``)
 selected 0.000390625 and 0.125, where levels 2 and 3 also rejected (i) at 0.99, so the check
@@ -48,8 +55,8 @@ Pinned choices, none of which the registered rule states:
   p-values, which are bit-exact across power-of-two c in float64 (amendment 2026-09-27, second
   entry).
 
-It writes one JSON per grid point, then ``xor_edge.json`` with both curves and the rule's
-selections. It also records substrate (ii)'s level-1 rate at every point, which is reported and
+It writes one JSON per grid point, then ``xor_edge.json`` with both curves and the single-draw
+rule's selections, which the registered magnitudes are not (above). It also records substrate (ii)'s level-1 rate at every point, which is reported and
 gates nothing (amendment 2026-09-26, sixth entry). Nothing here reads real GCP data or writes a
 verdict.
 
