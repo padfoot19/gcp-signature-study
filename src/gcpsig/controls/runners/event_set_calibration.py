@@ -338,7 +338,8 @@ _ARM_THRESHOLD: Final[int] = 4
 _ARM_PHASE5_FLOOR: Final[int] = 5
 _ARM_TESTC_FLOOR: Final[int] = 6
 _ARM_O8_VERDICT: Final[int] = 7
-#: 8, 11 and 20 are taken by scripts (subpath exploration, the origin defect, splice visibility).
+#: 8, 11, 20 and 21 are taken by scripts (subpath exploration, the origin defect, splice
+#: visibility, the protocol null rate); a test reads the scripts for them.
 _ARM_GEN_III: Final[int] = 9
 _ARM_GEN_IV: Final[int] = 10
 #: The (iii) run's generator-(ii) Phase-5 positive control at ρ_w (review, chunk 4, I4).

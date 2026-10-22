@@ -17,8 +17,8 @@ The plan, the criteria and the seed live in
 
 Before any re-run
 -----------------
-The recorded run is the record (``docs/phase6_diagnostics.md``), and four gaps are owed a fix
-before this script runs again (the ``scripts/`` round, chunk 3, lens 3, I4 and I5):
+The recorded run is the record (``docs/phase6_diagnostics.md``), and five gaps are owed a fix
+before this script runs again (the ``scripts/`` round, chunk 3, lens 3, I4 and I5; lens 7):
 
 - **Provenance.** Its driver's guard reads tracked files only, this script makes no start check,
   and neither the records nor ``verdict.json`` name a commit; ``evaluate`` imports whatever
@@ -30,6 +30,8 @@ before this script runs again (the ``scripts/`` round, chunk 3, lens 3, I4 and I
 - **A crashed** ``evaluate`` leaves any earlier ``verdict.json`` in place, and exits with the FAIL
   status.
 - **Completeness** counts a gated cell's replicates, not its planned indices.
+- **The exit status** ``evaluate`` returns, 1 on a FAIL, is the one thing a hand-run reads, and no
+  test checks it: returning 0 on a FAIL passes every test while printing "VERDICT: FAIL".
 
 Usage::
 

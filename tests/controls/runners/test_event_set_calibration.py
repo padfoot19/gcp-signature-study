@@ -1700,6 +1700,42 @@ class TestPreRegisteredCalibrationGeometry:
         assert len(slots) >= 7, "every arm must be represented, or this proves nothing"
         assert len(set(slots.values())) == len(slots), f"colliding arm slots: {slots}"
 
+    def test_no_arm_slot_is_one_a_script_takes(self) -> None:
+        """The scripts seed through the same ``[master, ARM_SLOT, ρ, c, replicate]`` scheme, so a
+        slot one of them passes is a collision too; the module reserved theirs in a comment, which
+        named three of the four (the ``scripts/`` round, chunk 3, lens 7, V7). Oracle: the
+        scripts' own integer ``arm=`` arguments, to a spec or a runner, read with ``ast``."""
+        import ast
+
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        ours = {
+            getattr(esc, name)
+            for name in dir(esc)
+            if name.startswith("_ARM_") and isinstance(getattr(esc, name), int)
+        }
+        theirs: set[tuple[str, int]] = set()
+        for path in sorted((Path(__file__).resolve().parents[3] / "scripts").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            constants = {
+                target.id: node.value.value
+                for node in tree.body
+                if isinstance(node, (ast.Assign, ast.AnnAssign))
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, int)
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                if isinstance(target, ast.Name)
+            }
+            for kw in ast.walk(tree):
+                if isinstance(kw, ast.keyword) and kw.arg == "arm":
+                    if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int):
+                        theirs.add((path.name, kw.value.value))
+                    elif isinstance(kw.value, ast.Name) and kw.value.id in constants:
+                        theirs.add((path.name, constants[kw.value.id]))
+        assert len(theirs) >= 4, f"the scripts' slots were not read: {theirs}"
+        taken = sorted((name, slot) for name, slot in theirs if slot in ours)
+        assert not taken, f"slots the module also uses: {taken}"
+
 
 class TestSubpathFeatureIntegration:
     """Construction unit tests live in tests/paths/test_features.py; this

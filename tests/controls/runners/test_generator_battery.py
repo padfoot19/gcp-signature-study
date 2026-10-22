@@ -624,6 +624,9 @@ class TestTheDriverRecordsTheCodeThatRan:
         monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
         assert driver.main() == 0
         assert driver.writes == [("iii", "a" * 40)]
+        # The run is the one asked for: the c read off the command line, as ``xor_verdict``'s
+        # test reads its run (lens 7's D2); every other value is the runner's registered default.
+        assert driver.runs == [{"generator": "iii", "c_phi": 0.5, "n_workers": 1}]
 
     @pytest.mark.parametrize("state", [("a" * 40, True), ("a" * 40, None), ("unknown", False)])
     def test_a_dirty_or_unknown_tree_is_refused_before_any_run(
@@ -634,10 +637,13 @@ class TestTheDriverRecordsTheCodeThatRan:
             driver.main()
         assert driver.runs == [] and driver.writes == []
 
+    @pytest.mark.parametrize("now", [("b" * 40, False), ("a" * 40, True), ("a" * 40, None)])
     def test_a_commit_landing_mid_run_refuses_the_write(
-        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, now: tuple[str, bool | None]
     ) -> None:
-        states = iter([("a" * 40, False), ("b" * 40, False)])
+        """A move is a new commit or, at the same commit, a tree turned dirty or unreadable: an
+        uncommitted edit mid-run, which a spawned worker imports (lens 7, V5)."""
+        states = iter([("a" * 40, False), now])
         monkeypatch.setattr(driver, "source_state", lambda **_: next(states))
         with pytest.raises(SystemExit):
             driver.main()

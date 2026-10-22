@@ -68,7 +68,9 @@ PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" -c 'import gcpsig, iisignature, nu
 #    when 7330123 lifted the construction into paths/transforms.py, and cost
 #    job 994638 a false FATAL on 2026-08-31. This asserts the property the
 #    amendment restored, which survives any refactor that keeps the semantics,
-#    on this clone's code: status 2 if gcpsig imports from anywhere else.
+#    on this clone's code: status 2 if gcpsig imports from anywhere else, which
+#    this script exits 3 on, apart from the superseded construction's 1, so the
+#    two refusals are told apart (the scripts/ round, chunk 3, lens 7, V3).
 set +e
 PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" - "$REPO/src" <<'PYEOF'
 import os
@@ -96,7 +98,10 @@ sys.exit(0 if delta > 1.0 else 1)
 PYEOF
 GUARD=$?
 set -e
-[ "$GUARD" -ne 2 ] || fail "the deploy guard did not read this clone's code; see the line above"
+[ "$GUARD" -ne 2 ] || {
+  echo "ERROR: the deploy guard did not read this clone's code; see the line above" >&2
+  exit 3
+}
 [ "$GUARD" -eq 0 ] || fail \
   "the sub-path feature is invariant to each sub-window's first second —
        this clone computes the SUPERSEDED (pre-2026-08-19) construction"

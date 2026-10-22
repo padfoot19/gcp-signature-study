@@ -330,7 +330,18 @@ def test_the_submit_wrapper_refuses_a_gcpsig_from_another_tree(tmp_path: Path) -
     other.mkdir(parents=True)
     (other / "__init__.py").write_text(f"__path__.append({str(_ROOT / 'src' / 'gcpsig')!r})\n")
     done = _submit_dry(tmp_path, f"export PYTHONPATH={other.parent}")
-    assert done.returncode == 1, done.stdout
+    assert done.returncode == 3, done.stderr
+    assert "DRY_RUN set" not in done.stdout
+
+
+def test_the_submit_wrapper_tells_a_superseded_construction_from_another_tree(
+    tmp_path: Path,
+) -> None:
+    """The mirror of the case above: a guard reading this clone's code and finding the superseded
+    construction exits 1, not 3. Both refusals exited 1 until lens 7 (V3), so the other-tree case
+    passed with its own refusal deleted, by falling through to this one's misdiagnosis."""
+    done = _submit_dry(tmp_path, 'if [ "$1" = - ]; then cat >/dev/null; exit 1; fi')
+    assert done.returncode == 1, done.stderr
     assert "DRY_RUN set" not in done.stdout
 
 

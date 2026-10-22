@@ -852,7 +852,8 @@ they are cited as "chunk 3's K1".
 | 3 invariants | `eb56908` | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
 | 4 seams | `e8b5966` | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
 | 5 reuse | `ad5c52a` | 2 (R1–R2), of 20 candidates | 0 | 2 | 0 |
-| 6 conformance | this commit | 5 (F1–F5); 30 methods, rules or recorded claims checked | 0 | 5 | 0 |
+| 6 conformance | `d68dfb5` | 5 (F1–F5); 30 methods, rules or recorded claims checked | 0 | 5 | 0 |
+| 7 vacuity | this commit | 8 (V1–V8); 71 checks examined, 37 mutants on 23 of them | 0 | 8 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -889,6 +890,14 @@ they are cited as "chunk 3's K1".
 | F3 | The replicate rule asks 900 of a rate read against 0.90, and the magnitude selection read a single n = 400 draw against it; the floors list omitted the selection, and the 2026-10-01 re-basing was disclosed only as made after the edge run | §6.8's replicate counts | E5 · record · actual (binding text) |
 | F4 | (iii)'s separation reads its 0.10 bar on the largest of 11 estimates, which the 900 floor does not resolve: half the flat curves at a true 0.086 fail; §6.8(v)'s visibility bar has the same shape over 7 | §6.8's replicate counts | E5 · record · latent (binding text) |
 | F5 | The lag record said the approximation understates misreads in both weakest cells; the data supports it in one (P = 0.41 and 0.021) | the binomial and Poisson tails | E5 · none · actual |
+| V1 | R1's end check was tested at two of its six writes; the other four, the §6.8.5 verdict among them, were reached by no test, and deleting any of them passed | R1's own claim | E4 · none · latent |
+| V2 | The quote gate dropped every comparison: `normalise("power ≥ 0.80") == normalise("power ≤ 0.80")`, so a registry quotation with both of §6.8 item 3's gates reversed passed | the binding text | E4 · none · latent |
+| V3 | `run_calibration.sh`'s two refusals both exited 1, so the other-tree test passed with its refusal deleted, by falling through to the superseded-construction misdiagnosis I7 had fixed | I7 | E4 · none · latent |
+| V4 | No census test read the events counts the census exists for, and the fixture wrote the ids as the dates, so the two null counts were one count | the census's hand-count oracle | E4 · none · latent |
+| V5 | Both verdict drivers' end check was tested for a new commit only; a tree turned dirty at the same commit, an uncommitted edit a spawned worker imports, wrote | the drivers' docstrings | E4 · none · latent |
+| V6 | The census's refusal of a missing stream directory had no test; skipping the absent stream wrote a clean `census.json` | I2 | E4 · none · latent |
+| V7 | The arm-slot test read only `src`'s slots, so moving one onto a script's slot passed; the reservation comment named three of the scripts' four | the seeding scheme | E4 · none · latent |
+| V8 | `TestTheEdgeGrid`'s monotone fixture let a first-crossing or last-point selector pass, and nothing pinned `edge_seed()` | `xor_edge`'s docstring; the 2026-10-01 record | E4 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -1102,3 +1111,63 @@ cause not established.
 **Handed on by lens 6:**
 - **Vacuity:** `TestTheEdgeGrid` uses a monotone curve, so a first-crossing `smallest_reaching` passes
   it; nothing pins the level-1 test's unequal-size behaviour.
+
+**V1–V8 (lens 7, vacuity).** 71 checks examined: 19 in-script checks of the seven scripts and 52
+tests across the ten files on the surface. 23 were perturbed with 37 mutants, after four positive
+controls and an unmutated control per file; 21 mutants survived into the 8 findings, 9 flagged checks
+were killed and retracted, and 6 survivors were cut. No E1, and nothing moves: every finding is a
+test or a check that could not fail. Each was re-run before the fix, and every named mutant now
+fails a test.
+- **V1:** the response fit, the §6.8.5 verdict (`cmd_compose`), the scorer fit and the scan block
+  record are driven as the task and the emission were: the write names the start commit while the
+  write-time resolver names another, and a move refuses it. Six mutants fail: each of the four end
+  checks deleted, the verdict stamped with the write-time commit, the fit record's `git_head`
+  dropped.
+- **V2:** `binding_quotes.normalise` keeps a comparison as a word, one per direction (`≥`, `>=` and
+  `\geq` all read `ge`; `≲`, `≳`, `<`, `>`, `≠`, `≪` and `≫` likewise). The real registry and
+  docstrings still pass, and the lens's two-edit reversal of `s1-synthetic-injection-power-gate`
+  fails with both fragments named. Testing it found an older gap, which loses rather than passes: a
+  LaTeX Greek command before a subscript (`\rho_w`) lost its letter, since `_` is a word character
+  to `\b`; command names now end at the first non-letter.
+- **V3:** the other-tree refusal exits 3 and its test asserts 3; a mirror test runs a guard that
+  finds the superseded construction and asserts 1. Deleting the refusal, the heredoc's status 2
+  becoming 1 and the refusal exiting 1 each fail.
+- **V4, V6:** `_events` takes its dates apart from its ids. A hand-counted day in which every events
+  count differs from every other (6 rows, 1 null id, 2 undated, 1 within-file repeat, 3 distinct, 2
+  repeated, 2 rows beyond first; one zero and one negative KILL) is compared whole, and a tree with no
+  `gkg/` must exit 1 with no `census.json`. Mutants A1–A5 each fail.
+- **V5:** both mid-run tests run over a new commit, a dirty tree and an unreadable tree at the start
+  commit, and `xor_verdict`'s dirt test reads both calls. C1, D1 and C2 fail.
+- **V7:** a test reads every integer `arm=` the scripts pass (8, 11, 20, 21) with `ast` and requires
+  `src`'s slots to be apart from them; the comment names 21. Slot 11 runs on another master seed, so
+  its collision would be harmless; the test reserves all four, as the comment always did. Moving O8's
+  slot onto 8, or the (iii) positive control's onto 21, fails.
+- **V8:** a curve that dips and recovers, in both orders, selects 0.1, and `edge_seed()` is pinned to
+  the recorded 2415238380 and kept apart from `RNG_SEED`. B1–B4 fail.
+
+**Two of lens 7's cuts, closed anyway, each one assertion on this chunk's own fix:** `run_l2.pbs`'s
+`code=` line is checked against git's HEAD (S1's third leg; deleting the line passed), and the
+battery driver's test reads the run's arguments, as `xor_verdict`'s does (hard-coding `c_phi=1.0`
+passed; the lock-in gate's c audit would have caught it downstream).
+
+**Cut by lens 7, recorded:**
+- `run_l2.pbs`'s `PYTHONPATH` export is unpinned, since the test environment resolves `gcpsig` to
+  `REPO/src` already; production refuses loudly without it.
+- The three verifications' `evaluate` exit status is untested: with `return 0`, a FAIL fixture exits
+  0 while printing "VERDICT: FAIL" and writing `passed=false`. Its one consumer is a hand-run, so it
+  joins each script's "Before any re-run" list.
+- `test_the_unit_does_not_follow_the_anchor` checks the bare import name only, so an aliased import
+  passes.
+- The `_RUNS_AGAIN` rules are static by declaration: `mkdir -p "$OUTDIR/log"` under a `logs/` LOG, or
+  the untracked clause inverted, passes them, and both fail loudly at job start.
+
+**Lens 6's unequal-size hand-off, not taken up by lens 7 and left as recorded:** no registered run
+of the level-1 test is at unequal sizes, so its behaviour there is the 2026-09-27 record's figures,
+now cited in `xor_ablation`'s References, and no test pins it.
+
+**Handed on by lens 7:**
+- **Outside this surface:** `gcpsig.audit.amendments.normalise`, the amendment gate's, erases
+  direction the same way (`≥` and `≤` both vanish). Its docstring declares letters and digits
+  deliberate, and its own tests have not been run against the mapping; it goes to the next round
+  over `audit/`.
+- **Linear:** `event_set_calibration.py`'s slot comment is corrected here (lens 5's item).

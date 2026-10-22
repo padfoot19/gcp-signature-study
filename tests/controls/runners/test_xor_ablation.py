@@ -418,6 +418,22 @@ class TestTheEdgeGrid:
         assert smallest(points, 0.95) == 0.4
         assert smallest(points, 1.01) is None
 
+    def test_the_selection_reads_the_whole_curve_in_either_order(self) -> None:
+        """Oracle: the driver's "read off the whole curve, not off a descent that stops early". A
+        curve that dips and recovers tells the minimum apart from a first crossing and from the
+        last point in list order; a monotone descending one cannot (lens 7, V8)."""
+        smallest = _load_edge_driver().smallest_reaching
+        points = [(0.4, 1.0), (0.2, 0.85), (0.1, 0.95), (0.05, 0.3)]
+        assert smallest(points, 0.90) == 0.1
+        assert smallest(points[::-1], 0.90) == 0.1
+
+    def test_the_seed_is_the_recorded_one_and_not_the_verdicts(self) -> None:
+        """Oracle: the master seed ``docs/phase6_diagnostics.md`` 2026-10-01 records, and the
+        driver's reason for it: a curve on the verdict's draws would make the verdict a replay."""
+        seed = _load_edge_driver().edge_seed()
+        assert seed == 2415238380
+        assert seed != RNG_SEED
+
 
 # ---------------------------------------------------------------------------
 # End-to-end small sweep (slow)
@@ -1115,10 +1131,13 @@ class TestTheVerdictDriver:
             driver.main()
         assert driver.runs == [] and driver.writes == []
 
+    @pytest.mark.parametrize("now", [("b" * 40, False), ("a" * 40, True), ("a" * 40, None)])
     def test_a_commit_landing_mid_run_refuses_the_write(
-        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, now: tuple[str, bool | None]
     ) -> None:
-        states = iter([("a" * 40, False), ("b" * 40, False)])
+        """A move is a new commit or, at the same commit, a tree turned dirty or unreadable: an
+        uncommitted edit mid-run, which a spawned worker imports (lens 7, V5)."""
+        states = iter([("a" * 40, False), now])
         monkeypatch.setattr(driver, "source_state", lambda **_: next(states))
         with pytest.raises(SystemExit):
             driver.main()
@@ -1136,4 +1155,6 @@ class TestTheVerdictDriver:
 
         monkeypatch.setattr(driver, "source_state", state)
         driver.main()
-        assert [Path(p).name for p in seen[0]["also"]] == ["study1_xor_verdict.py"]
+        assert [[Path(p).name for p in call["also"]] for call in seen] == [
+            ["study1_xor_verdict.py"]
+        ] * 2

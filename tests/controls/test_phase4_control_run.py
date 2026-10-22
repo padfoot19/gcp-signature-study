@@ -1035,7 +1035,9 @@ def _load_script(name: str) -> Any:
 class TestTheDriversStampTheStartCommit:
     """R1 through the scripts' own entry points: a record names the commit its task started at,
     after a check that nothing moved, and a move refuses the write. The write-time resolver is made
-    to name another commit, so a record taking it is told apart."""
+    to name another commit, so a record taking it is told apart. All six writes are driven; four,
+    the §6.8.5 verdict among them, were reached by no test (the ``scripts/`` round, chunk 3, lens
+    7, V1)."""
 
     @pytest.fixture(autouse=True)
     def _elsewhere(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1104,6 +1106,144 @@ class TestTheDriversStampTheStartCommit:
         else:
             script._emit_one(job)
             assert json.loads(marker.read_text())["provenance"]["git_head"] == "a" * 40
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_response_fit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        import argparse
+        from dataclasses import dataclass
+
+        @dataclass
+        class Fitted:
+            slope: float
+
+        script = _load_script("study1_phase4_control_run")
+        writes: list[bytes] = []
+        monkeypatch.setattr(script, "start_state", lambda _driver: "a" * 40)
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(script, "_calendar", lambda _path: [])
+        monkeypatch.setattr(script, "production_plan", lambda: None)
+        monkeypatch.setattr(script, "plan_record", lambda _plan: {})
+        monkeypatch.setattr(script, "fit_response", lambda _out, _plan: Fitted(1.0))
+        monkeypatch.setattr(script, "write_exclusive", lambda _path, data: writes.append(data))
+        args = argparse.Namespace(out=str(tmp_path), calendar="unused")
+        if moved:
+            with pytest.raises(SystemExit):
+                script.cmd_fit_response(args)
+            assert writes == []
+        else:
+            assert script.cmd_fit_response(args) == 0
+            assert [json.loads(w)["provenance"]["git_head"] for w in writes] == ["a" * 40]
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_the_verdict(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        """The §6.8.5 verdict the lock-in gate reads, the write lens 7 found no test reached (V1)."""
+        import argparse
+        from types import SimpleNamespace
+
+        script = _load_script("study1_phase4_control_run")
+        commits: list[str | None] = []
+        monkeypatch.setattr(script, "start_state", lambda _driver: "a" * 40)
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(script, "_calendar", lambda _path: [])
+        monkeypatch.setattr(script, "production_plan", lambda: None)
+        monkeypatch.setattr(
+            script,
+            "compose",
+            lambda *a, **k: SimpleNamespace(
+                passed=True, synthetic_stand_in=False, failure_reason=None
+            ),
+        )
+        monkeypatch.setattr(
+            script,
+            "write_phase4_enrichment_control_verdict",
+            lambda _result, _path, *, notes, git_commit: commits.append(git_commit),
+        )
+        args = argparse.Namespace(
+            out=str(tmp_path),
+            calendar="unused",
+            scan_dir=None,
+            record_logs=None,
+            fidelity_commit=None,
+            recall_commit=None,
+            verdict=str(tmp_path / "verdict.json"),
+            notes="",
+        )
+        if moved:
+            with pytest.raises(SystemExit):
+                script.cmd_compose(args)
+            assert commits == []
+        else:
+            assert script.cmd_compose(args) == 0
+            assert commits == ["a" * 40]
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_scorer_fit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        from types import SimpleNamespace
+
+        script = _load_script("study1_phase4_scan_run")
+        root, scan_dir = tmp_path / "archives", tmp_path / "scan"
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(script, "_grid", lambda: None)
+        monkeypatch.setattr(script, "_copy_emission", lambda *_: None)
+        monkeypatch.setattr(
+            script,
+            "fit_replicate",
+            lambda *_: SimpleNamespace(
+                holdout_window_starts=[], n_holdout_signatures_fit=0, cache_key="k"
+            ),
+        )
+        monkeypatch.setattr(script, "save_fit", lambda *_: None)
+        emitted = script.replicate_dir(root, 0) / script.EMIT_RECORD
+        emitted.parent.mkdir(parents=True)
+        emitted.write_text("{}")
+        record = script.replicate_dir(scan_dir, 0) / script.FIT_RECORD
+        job = (root, scan_dir, 0, "a" * 40)
+        if moved:
+            with pytest.raises(RuntimeError):
+                script._fit_one(job)
+            assert not record.exists()
+        else:
+            script._fit_one(job)
+            assert json.loads(record.read_text())["provenance"]["git_head"] == "a" * 40
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_scan_block(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        import argparse
+        from types import SimpleNamespace
+
+        script = _load_script("study1_phase4_scan_run")
+        root, scan_dir = tmp_path / "archives", tmp_path / "scan"
+        block = SimpleNamespace(replicate=0, chunks=[SimpleNamespace(index=0)])
+        monkeypatch.setattr(script, "start_state", lambda _driver: "a" * 40)
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(script, "_grid", lambda: None)
+        monkeypatch.setattr(script, "scan_blocks", lambda *_: [block])
+        monkeypatch.setattr(script, "_fitted_archive", lambda *_: str(script._archive(root, 0)))
+        monkeypatch.setattr(script, "load_fit", lambda _path: None)
+        monkeypatch.setattr(script, "scan_and_save_chunks", lambda *a, **k: {0: 0})
+        fitted = script.replicate_dir(scan_dir, 0) / script.FIT_RECORD
+        fitted.parent.mkdir(parents=True)
+        fitted.write_text("{}")
+        args = argparse.Namespace(
+            index=0, scan_dir=str(scan_dir), archive_root=str(root), workers=1
+        )
+        before = set(fitted.parent.iterdir())
+        if moved:
+            with pytest.raises(SystemExit):
+                script.cmd_scan(args)
+            assert set(fitted.parent.iterdir()) == before
+        else:
+            assert script.cmd_scan(args) == 0
+            (written,) = set(fitted.parent.iterdir()) - before
+            assert json.loads(written.read_text())["provenance"]["git_head"] == "a" * 40
 
 
 def test_a_task_record_is_written_whole_or_not_at_all(
