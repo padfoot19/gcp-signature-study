@@ -874,6 +874,25 @@ def test_a_non_finite_c_is_refused_at_entry(monkeypatch: pytest.MonkeyPatch, c_p
     assert calls == []
 
 
+@pytest.mark.parametrize("c_phi", [0.0, -0.0, -0.5])
+def test_a_non_positive_c_is_refused_at_entry(
+    monkeypatch: pytest.MonkeyPatch, c_phi: float
+) -> None:
+    """φ_n = cⁿ rescales a level only while c > 0 (the ``scripts/`` round, chunk 3, lens 3, I3).
+
+    At c = 0 every level's statistic is 0 and every p-value 1, so the control failed on
+    substrates that carry the effect (rates 0.00 / 0.00 at n = 10), and the gate, which audits no
+    c for §6.8.4, would have read that FAIL. Refused at entry, before any Test B runs.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    calls: list[int] = []
+    monkeypatch.setattr(xor, "run_test_b_on_features", lambda *a, **k: calls.append(1))
+    with pytest.raises(ValueError):
+        run_xor_ablation(**{**_MINIMAL, "c_phi": c_phi}, sub_window_tau=3)  # type: ignore[arg-type]
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "bad",
     [

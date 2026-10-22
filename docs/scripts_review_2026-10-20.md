@@ -848,7 +848,8 @@ they are cited as "chunk 3's K1".
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 1 commitments | `46eab09` | 5 (K1–K5) | 0 | 5 | 0 |
-| 2 claims | this commit | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
+| 2 claims | `930e075` | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
+| 3 invariants | this commit | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -865,6 +866,14 @@ they are cited as "chunk 3's K1".
 | C6 | "Eight octaves" for `K_MAX` (twelve), and (i)'s curve reaches α only at the span's last point, not "well inside" it | amendment 2026-09-28, third entry; 1012849's table | E4 · none · latent |
 | C7 | The census record blamed its 60.7 GB peak on the final `np.unique` and asked a rerun for more; the rerun of the same code peaked at 23.4 GB for the whole job | job 1471410 | E5 · none · actual |
 | C8 | The census docstring promised a count of ids repeating "inside one slice file or across files"; the code counts within-file repeat rows and no across-files split | the code | E4 · none · latent |
+| I1 | A census rerun into an existing `OUT_DIR` reported that directory's earlier tree: resume keys on a day's name, which every pull and feed shares, and nothing named the root | the census's resume | E3 · number · latent |
+| I2 | The census took its days from `events/` alone: a day only `mentions/` or `gkg/` held was skipped, and an empty or absent stream read as clean | the census's own claim of a full span | E3 · number · latent |
+| I3 | `run_xor_ablation` at c = 0 wrote a FAIL (every rate 0.00), which the gate, auditing no c for §6.8.4, would read as demoting Outcomes 1, 4, 6 and 12; the guard checked finiteness only | φ_n = cⁿ, invariant only for c > 0 | E3 · verdict · latent |
+| I4 | An untracked module under `src/` passed every pinned driver's bash guard; the verifications also make no start check, and their records and verdicts name no commit | the drivers' provenance | E3 · record · latent |
+| I5 | The verifications' resume survives whole-line kills only (a torn line stops it), a crashed `evaluate` leaves an old PASS in place, and completeness counts replicates, not the planned indices | the scripts' "Resumable" | E3 · record · latent |
+| I6 | An ignored, deliberately built bytecode shadow (a sourceless `.pyc` package, an unchecked-hash `.pyc`) passes both the bash guard and `source_state` | `source_state` | E3 · verdict · latent |
+| I7 | `run_calibration.sh` ran its deploy guard under the system `python3` with no `PYTHONPATH`: a false FATAL without numpy, and a false pass on another checkout's venv | the guard's own claim | E3 · none · latent |
+| I8 | After a census day raised, the pool drained every remaining day with the stall watchdog off | the watchdog | E3 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -933,3 +942,45 @@ its counts on a synthetic tree, run with `gcpsig` unimportable; the 3.11 pool ha
 - **Vacuity:** the census has no test (the lens's synthetic tree is a ready oracle); the
   verifications' `evaluate` exit codes are untested through the scripts.
 - **Linear:** `xor_verdict`'s "bit-exact across c": the rates are, its `config_echo.c_phi` is not.
+
+**I1–I8 (lens 3, invariants).** The seven scripts and the 14 drivers, 61 degenerate inputs or guard
+cells, each through a real script or driver. No E1 and no recorded number or verdict moves: for the
+English re-fetch the mentions totals equal the campaign's, so no mentions day was skipped (whether a
+gkg day was cannot be read from any record, which counted claims, not rows).
+- **I1, I2, I8, fixed in the census**, which runs again on the Translingual L1:
+  - each day file and `census.json` name the L1 root, and a rerun into another root's `OUT_DIR` is
+    refused;
+  - the days are the union of the three streams, each stream's partitions, files and empty
+    partitions are counted, gkg rows beside claims, and a missing stream directory is refused;
+  - a day that raises stops the run with status 1.
+
+  Its first test file, `tests/study2/gdelt/clustering/test_l1_invariant_census_script.py`, runs
+  the script on hand-counted trees. Writing it found a defect in the fix: `os._exit` left each
+  spawned worker alive holding the output pipes, as the stall exit always had, so both exits now
+  kill the workers first. Five mutants each fail it: events-only days, no root check, a drained
+  pool, no empty-partition count, and no kill (by its timeout).
+- **I3, fixed in the runner:** `run_xor_ablation` refuses c ≤ 0 beside its non-finite refusal; a
+  mutant restoring the finite-only guard fails the new test's three cases.
+- **I4, fixed in the seven drivers that run again:** the guard refuses an untracked file under `src/`
+  or the driven script. Checked by hand in a scratch clone (refused with one, past the guard
+  without), pinned by `test_a_driver_that_runs_again_refuses_an_untracked_file`, which fails when
+  the clause is removed. The drivers of recorded runs are left as they ran.
+- **I4, I5, declined in code for the three verifications:** they ran and passed, and the follow-ups
+  need cells their plans lack, so a code change buys nothing for a recorded run. Each script now
+  says what a re-run must fix first, and the three records' "byte-identical" carries the limit.
+  The runner files differ from their pins by refactors only, but code they import has moved (§7.8-C2's
+  one-sided reading), so an `evaluate` at HEAD is not a re-reading of the recorded run.
+- **I6, declined:** both vectors take a deliberate build, and refusing every ignored file would
+  refuse every run. `source_state`'s docstring states the scope.
+- **I7, fixed:** the interpreter check runs first, the guard runs on `$CAL_VENV`'s interpreter with
+  this clone's `src`, and a `gcpsig` from another tree is refused. Two behavioural tests drive the
+  script; each fails on its mutant (the old script; no root check).
+
+**Handed on by lens 3:**
+- **Seams:** five drivers check the import root with `assert …startswith(…)`, which `-O` strips and
+  which has no separator, where the other five use `sys.exit` with `os.sep`; `xor_verdict.pbs` does
+  not create `OUTDIR`.
+- **Reuse:** the three verifications share `_read_records` and `cmd_evaluate`.
+- **Vacuity:** the verifications' `run` and `evaluate` have no script-level test (lens 3's fixtures
+  are in its scratch directory).
+- **Linear:** `xor_edge.py` resolves `run_provenance` after the run and makes no dirty check.

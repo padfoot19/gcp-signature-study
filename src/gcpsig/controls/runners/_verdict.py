@@ -362,6 +362,12 @@ def source_state(
     when the imported code is not the repository's tracked ``src/`` (a built copy in its ignored
     ``.venv/``; review, chunk 4, linear LA2), or when a path in ``also`` lies outside the
     repository; the commit is then :data:`GIT_COMMIT_UNAVAILABLE` or the repository's.
+
+    Ignored files are not read, and two can be imported: a sourceless ``.pyc`` package beside a
+    module (``compileall -b``) and an unchecked-hash ``.pyc`` in ``__pycache__``. Each takes a
+    deliberate build, so this check is for an ordinary dirty tree, not for a bypass (the
+    ``scripts/`` round, chunk 3, lens 3, I6, declined: refusing every ignored file would refuse
+    every run, since importing writes ``__pycache__``).
     """
     commit = _resolve_git_commit(code_root)
     top = code_repository(code_root)

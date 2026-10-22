@@ -407,7 +407,7 @@ before amendments (`anomaly/rank.py`, `study2/gdelt/anomaly/blind.py`), now corr
 mutants, one per rule and one stale quote restored, each fail it.
 
 **Carried in:** the PBS bash guards' untracked-file rule (chunk 1, lens 4), which this chunk's four
-§6.8.5 drivers carry; the `_start_state` copies (reuse); the kNN streams' disjointness pin (an E4 in
+§6.8.5 drivers carry (done by lens 3, I4, in the seven drivers that run again); the `_start_state` copies (reuse); the kNN streams' disjointness pin (an E4 in
 `tests/`, outside the surface; done 2026-10-22 as `TestStreams` in `test_phase4_knn_archives.py`,
 which two mutants fail: the kNN base moved onto the control's streams, the scan's onto a response
 stream). K7's day-of-year construction stays a

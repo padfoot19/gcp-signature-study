@@ -320,16 +320,19 @@ def run_xor_ablation(
     Raises
     ------
     ValueError
-        On a non-finite ``c_phi``, ``n_simulations < 1``, fewer than 2 event or baseline windows,
+        On a non-finite or non-positive ``c_phi``, ``n_simulations < 1``, fewer than 2 event or baseline windows,
         an out-of-range ``alpha`` / threshold, or a magnitude its generator refuses
         (``marginal_bias_p_offset`` outside [−0.5, 0.5], ``ar_rho`` outside (−1, 1)) — all before
         any Test B runs.
     """
-    if not np.isfinite(c_phi):
-        # §6.8.4 names no c because its verdict is invariant to finite c; a non-finite c made
-        # every level's p-value the floor, and the control passed on substrates carrying
-        # nothing, where the gate, which audits no c, could not see it (review, chunk 3, I1).
-        raise ValueError(f"c_phi must be finite; got {c_phi}")
+    if not np.isfinite(c_phi) or c_phi <= 0:
+        # §6.8.4 names no c because its verdict is invariant to finite c > 0, where φ_n = cⁿ only
+        # rescales each level. A non-finite c made every level's p-value the floor, and the
+        # control passed on substrates carrying nothing, where the gate, which audits no c, could
+        # not see it (review, chunk 3, I1). At c = 0 every level's statistic is 0, and the control
+        # failed on substrates carrying the effect, a FAIL the gate would read as demoting
+        # Outcomes 1, 4, 6 and 12 (the scripts/ round, chunk 3, lens 3, I3).
+        raise ValueError(f"c_phi must be finite and positive; got {c_phi}")
     if n_simulations < 1:
         raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
     if n_event_paths < 2 or n_baseline_paths < 2:

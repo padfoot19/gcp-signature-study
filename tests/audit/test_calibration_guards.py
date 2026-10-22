@@ -35,6 +35,7 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -219,6 +220,29 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
     assert re.search(r"realpath\(gcpsig\.__file__\)\.startswith\(", code), name
 
 
+#: The tier-A drivers that will run again (``docs/scripts_triage_2026-10-21.md``). Their guard also
+#: refuses an untracked file under ``src/`` or the driven script, which ``git diff`` cannot see: an
+#: untracked package shadowing a tracked module passed every guard (the ``scripts/`` round, chunk 3,
+#: lens 3, I4). The drivers of recorded runs are left as they ran.
+_REFUSES_UNTRACKED = frozenset(
+    {
+        "location_calibration_structure.pbs",
+        "location_calibration_v4_rho65_transfer.pbs",
+        "study1_phase4_control_run.pbs",
+        "study1_phase4_control_sizing.pbs",
+        "study1_phase4_recall_run.pbs",
+        "study1_phase4_scan_run.pbs",
+        "study1_xor_verdict.pbs",
+    }
+)
+
+
+@pytest.mark.parametrize("name", sorted(_REFUSES_UNTRACKED))
+def test_a_driver_that_runs_again_refuses_an_untracked_file(name: str) -> None:
+    code = _code(name)
+    assert re.search(r'git status --porcelain --untracked-files=all -- src "\$\w+"', code), name
+
+
 @pytest.mark.parametrize("job", [None, "study1_calibration.pbs"])
 def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
     """``run_calibration.sh`` submitted the 2026-08-22 record, which the lock-in gate refuses.
@@ -239,6 +263,57 @@ def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
     )
     assert done.returncode == 1, done.stderr
     assert "pre-submit checks" not in done.stdout
+
+
+def _submit_dry(tmp_path: Path, wrapper: str) -> subprocess.CompletedProcess[str]:
+    """``run_calibration.sh`` through its checks, its venv's interpreter a wrapper script."""
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    python = venv / "bin" / "python"
+    python.write_text(f'#!/bin/sh\n{wrapper}\nexec {sys.executable} "$@"\n')
+    python.chmod(0o755)
+    job = tmp_path / "lockin.pbs"
+    job.write_text("# a stand-in job; DRY_RUN never submits it\n")
+    head = subprocess.run(
+        ["git", "-C", str(_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "DRY_RUN": "1",
+        "PBS": str(job),
+        "OUTDIR": str(tmp_path / "out"),
+        "CAL_VENV": str(venv),
+        "EXPECT_SHA": head,
+    }
+    return subprocess.run(
+        ["bash", str(_CAL / "run_calibration.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+
+def test_the_submit_wrappers_deploy_guard_runs_on_the_venv_and_this_clone(tmp_path: Path) -> None:
+    """It ran under ``${PYTHON:-python3}`` with no ``PYTHONPATH``: a system python3 without numpy
+    failed it as if the construction were superseded (the ``scripts/`` round, chunk 3, lens 3,
+    I7). Oracle: the venv's interpreter imports this clone's code, which passes it."""
+    done = _submit_dry(tmp_path, "")
+    assert done.returncode == 0, done.stderr
+    assert "origin-restart" in done.stdout
+
+
+def test_the_submit_wrapper_refuses_a_gcpsig_from_another_tree(tmp_path: Path) -> None:
+    """Another checkout's ``gcpsig``, here this clone's code under another package root, passed the
+    guard while the job would read a different tree (I7). The guard now requires this clone's."""
+    other = tmp_path / "other" / "gcpsig"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text(f"__path__.append({str(_ROOT / 'src' / 'gcpsig')!r})\n")
+    done = _submit_dry(tmp_path, f"export PYTHONPATH={other.parent}")
+    assert done.returncode == 1, done.stdout
+    assert "DRY_RUN set" not in done.stdout
 
 
 @pytest.mark.parametrize(

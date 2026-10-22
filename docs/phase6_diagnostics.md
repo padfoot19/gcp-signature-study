@@ -1996,7 +1996,7 @@ bidirectional mean shift — instead of neither.
 Atlas array **1008732[]** (14 subjobs, 12 cores / 32 GB each, `parallel`; nodes cnode-33-43-28 and
 neighbours; started 2026-09-18T00:20:48+08, last finished 05:11:24+08; no FATAL, traceback or kill in
 any subjob log). Clone `~/gcpsig-s1locus` at `2cbaec7`, code byte-identical to the pre-commitment
-`5c82b21`; env `~/gcpsig-mm` (Python 3.11.16, numpy 2.4.6, scipy 1.17.1). Plan, criteria and seed
+`5c82b21`; *(Byte-identical in its tracked files: the driver's guard could not see an untracked one, and neither the records nor the verdict name the commit that evaluated them. The `scripts/` round, chunk 3, lens 3, I4, 2026-10-22.)* env `~/gcpsig-mm` (Python 3.11.16, numpy 2.4.6, scipy 1.17.1). Plan, criteria and seed
 (2026091703) fixed before the first replicate in `docs/preregistration_design_notes.md` 2026-09-17.
 Geometry: N = 30, T = 900 s, 450 event / 4,500 baseline windows, τ_s = 3, L = 5, c = 0.5, 200
 replicates per cell, B = 100. Artifacts: `~/s1_level_locus_verification/` on Atlas;
@@ -2053,7 +2053,7 @@ either coherence cell. Completeness: 200/200 with 0 degenerate everywhere.
 
 Atlas array **1008810[]** (same shape and settings; node cnode-33-43-47 and neighbours; started
 2026-09-18T04:20:30+08, last finished 07:10:08+08; no FATAL, traceback or kill). Clone
-`~/gcpsig-s1persist` at `4e4e88f`, code byte-identical to the pre-commitment `e120f59`. Plan, criteria
+`~/gcpsig-s1persist` at `4e4e88f`, code byte-identical to the pre-commitment `e120f59`. *(Byte-identical in its tracked files: the driver's guard could not see an untracked one, and neither the records nor the verdict name the commit that evaluated them. The `scripts/` round, chunk 3, lens 3, I4, 2026-10-22.)* Plan, criteria
 and seed (2026091704) fixed before the first replicate in `docs/preregistration_design_notes.md`
 2026-09-18. Same geometry and replicate count. Artifacts:
 `~/s1_level_locus_persistence_verification/` on Atlas;
@@ -2253,7 +2253,7 @@ resolution at large effects with confident misreadings at small ones; the interv
 Atlas array **1009207[]** (16 subjobs, one per cell; nodes cnode-33-43-20, -22, -23, -25, -36, -44 and
 -47; first started 2026-09-18T18:37+08, last finished 2026-09-19T00:18+08; every subjob exit 0; no
 FATAL, traceback or kill). Clone `~/gcpsig-s1lag` at `9ee1519`, code byte-identical to the
-pre-commitment `9eede70`. Plan, criteria and seed (2026091805) were fixed before the first replicate in
+pre-commitment `9eede70`. *(Byte-identical in its tracked files: the driver's guard could not see an untracked one, and neither the records nor the verdict name the commit that evaluated them. The `scripts/` round, chunk 3, lens 3, I4, 2026-10-22.)* Plan, criteria and seed (2026091805) were fixed before the first replicate in
 `docs/preregistration_design_notes.md` 2026-09-18 (second entry). That entry discloses one earlier
 smoke replicate (within-egg AR 0.02, replicate 0), which the run recomputed identically. Production
 geometry (N = 30, T = 900 s, 450 / 4,500 windows, τ_s = 3, L = 5, c = 0.5), 200 replicates per cell,

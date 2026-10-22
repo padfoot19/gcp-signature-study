@@ -57,14 +57,28 @@ git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null || fail \
   "HEAD ($(git rev-parse --short HEAD)) predates $EXPECT_SHA, the origin-restart fix.
        This clone would measure the SUPERSEDED sub-path construction.
        Fix: git fetch origin && git checkout main && git pull --ff-only"
+#    The interpreter first, since the behavioural check below runs on it. Until 2026-10-22 that
+#    check ran under `${PYTHON:-python3}` with no PYTHONPATH: on a host whose system python3 has
+#    no numpy it failed as if the construction were superseded, and with another checkout's
+#    editable venv it passed a superseded clone (the scripts/ round, chunk 3, lens 3, I7).
+[ -x "$CAL_VENV/bin/python" ] || fail "no interpreter at $CAL_VENV/bin/python (run: uv sync)"
+PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" -c 'import gcpsig, iisignature, numpy, sklearn' \
+  2>/dev/null || fail "$CAL_VENV cannot import the package and its deps (run: uv sync)"
 #    Behavioural, not a grep for a source line: that form went stale in silence
 #    when 7330123 lifted the construction into paths/transforms.py, and cost
 #    job 994638 a false FATAL on 2026-08-31. This asserts the property the
-#    amendment restored, which survives any refactor that keeps the semantics.
-"${PYTHON:-python3}" - <<'PYEOF' || fail \
-  "the sub-path feature is invariant to each sub-window's first second —
-       this clone computes the SUPERSEDED (pre-2026-08-19) construction"
+#    amendment restored, which survives any refactor that keeps the semantics,
+#    on this clone's code: status 2 if gcpsig imports from anywhere else.
+set +e
+PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" - "$REPO/src" <<'PYEOF'
+import os
 import sys
+
+import gcpsig
+
+if not os.path.realpath(gcpsig.__file__).startswith(os.path.realpath(sys.argv[1]) + os.sep):
+    print(f"  gcpsig imports from {gcpsig.__file__}, not {sys.argv[1]}")
+    sys.exit(2)
 
 import numpy as np
 
@@ -80,6 +94,12 @@ delta = float(np.abs(base - moved).max())
 print(f"  origin-restart: max|delta| = {delta:.4g} (need > 1.0)")
 sys.exit(0 if delta > 1.0 else 1)
 PYEOF
+GUARD=$?
+set -e
+[ "$GUARD" -ne 2 ] || fail "the deploy guard did not read this clone's code; see the line above"
+[ "$GUARD" -eq 0 ] || fail \
+  "the sub-path feature is invariant to each sub-window's first second —
+       this clone computes the SUPERSEDED (pre-2026-08-19) construction"
 echo "  HEAD          : $(git rev-parse --short HEAD)  $(git log -1 --format=%s)"
 
 # 2. A dirty tree means the artifacts cannot be attributed to a commit, which
@@ -92,11 +112,7 @@ if [ "$DIRTY" -ne 0 ]; then
   git status --short | sed 's/^/             /'
 fi
 
-# 3. The interpreter, and that it can import the package. `uv sync` on a fresh
-#    clone is the usual omission.
-[ -x "$CAL_VENV/bin/python" ] || fail "no interpreter at $CAL_VENV/bin/python (run: uv sync)"
-"$CAL_VENV/bin/python" -c 'import gcpsig, iisignature, numpy, sklearn' 2>/dev/null \
-  || fail "$CAL_VENV cannot import the package and its deps (run: uv sync)"
+# 3. The interpreter, checked in step 1, since the behavioural guard runs on it.
 echo "  python        : $($CAL_VENV/bin/python -V) at $CAL_VENV"
 
 # 4. Existing checkpoints. The stages resume past these, which is the intended

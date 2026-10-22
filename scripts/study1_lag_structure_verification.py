@@ -15,6 +15,22 @@ The plan, the criteria and the seed live in
     Read every cell's records, apply the four pre-committed criteria and write
     ``<out>/verdict.json``. Exit status 0 on PASS, 1 on FAIL.
 
+Before any re-run
+-----------------
+The recorded run is the record (``docs/phase6_diagnostics.md``), and four gaps are owed a fix
+before this script runs again (the ``scripts/`` round, chunk 3, lens 3, I4 and I5):
+
+- **Provenance.** Its driver's guard reads tracked files only, this script makes no start check,
+  and neither the records nor ``verdict.json`` name a commit; ``evaluate`` imports whatever
+  ``gcpsig`` its interpreter finds. The code that judged the recorded run is therefore not
+  recorded. The runner file differs from its pin only by refactors, but code it imports has moved
+  since, so an ``evaluate`` at HEAD is not a re-reading of the recorded run.
+- **Resume.** It survives a kill between lines only: a short write (quota, a full disk) leaves a
+  torn last line, which stops both ``run`` and ``evaluate`` with a traceback.
+- **A crashed** ``evaluate`` leaves any earlier ``verdict.json`` in place, and exits with the FAIL
+  status.
+- **Completeness** counts a gated cell's replicates, not its planned indices.
+
 Usage::
 
     uv run python scripts/study1_lag_structure_verification.py run --cell-index 0 --workers 12 --out DIR
