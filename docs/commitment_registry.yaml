@@ -8691,9 +8691,10 @@ commitments:
       The production §6.8.4 verdict (Atlas 1014059) was computed at 5c56720; its driver now refuses
       at HEAD (study1_xor_verdict.pbs pins src/ to bb28a2a), and its record says it "is re-run at the
       lock-in commit" if the runner's code changes (docs/phase6_diagnostics.md 2026-10-01, second
-      entry), which nothing enforces. That verdict's only copy is
-      /hpctmp/e1353371/s1_xor_verdict/verdicts/xor_ablation.json on Atlas (md5 328d004e…, checked
-      2026-10-22), which /hpctmp purges. Beside the other lock-in owner question in
+      entry), which nothing enforces. That verdict's only copy was
+      /hpctmp/e1353371/s1_xor_verdict/verdicts/xor_ablation.json on Atlas, which purges; since
+      2026-10-22 it is also in ~/s1_xor_verdict/ on Atlas and results/s1_xor_verdict_2026-10-01/
+      locally (md5 328d004e…, all three verified). Beside the other lock-in owner question in
       s1-calibration-lock-record.
   - id: s1-section-6-7-nonlinear-reading-settlement
     study: 1
