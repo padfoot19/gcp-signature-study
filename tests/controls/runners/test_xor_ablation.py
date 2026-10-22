@@ -1085,6 +1085,18 @@ class TestTheVerdictDriver:
             driver.main()
         assert driver.runs == [] and driver.writes == []
 
+    @pytest.mark.parametrize("c_phi", ["0.75", str(2.0**-300), "4.0"])
+    def test_a_c_off_the_grid_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, c_phi: str
+    ) -> None:
+        """Amendment 2026-10-22 (third entry): at c = 2⁻³⁰⁰ levels ≥ 2 underflow and the verdict
+        fails, which the gate, auditing no c for §6.8.4, would read as demoting four outcomes."""
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        monkeypatch.setattr("sys.argv", ["driver", "--out", str(tmp_path), "--c-phi", c_phi])
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+
     def test_a_driver_in_another_repository_is_refused_before_any_run(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

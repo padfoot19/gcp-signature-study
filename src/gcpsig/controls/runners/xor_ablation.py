@@ -331,7 +331,9 @@ def run_xor_ablation(
         # control passed on substrates carrying nothing, where the gate, which audits no c, could
         # not see it (review, chunk 3, I1). At c = 0 every level's statistic is 0, and the control
         # failed on substrates carrying the effect, a FAIL the gate would read as demoting
-        # Outcomes 1, 4, 6 and 12 (the scripts/ round, chunk 3, lens 3, I3).
+        # Outcomes 1, 4, 6 and 12 (the scripts/ round, chunk 3, lens 3, I3). Far below 1 a level
+        # underflows the same way (levels >= 2 at c = 2**-300), so the verdict's driver refuses a
+        # c off the §9.1 grid (amendment 2026-10-22, third entry).
         raise ValueError(f"c_phi must be finite and positive; got {c_phi}")
     if n_simulations < 1:
         raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")

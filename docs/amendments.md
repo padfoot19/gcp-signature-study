@@ -9004,3 +9004,27 @@ Read as a record of where the sizes came from, the sentence was false for five o
 - `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **basis**: `targeted_power`'s unit and burst model, set there and read in its Part C.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.
+
+## 2026-10-22 (third entry) — §6.8.4's float64 bit-exactness is bounded to the §9.1 grid, and its driver refuses a c off it
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 3, lens 4 (seams), finding S2, 2026-10-22.
+- **Decided:** by the owner on 2026-10-22.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4 (the float64 sentence of the paragraph on c).
+- `proposal_v2.tex` is not affected: it states neither the XOR-ablation control's c nor its float64 behaviour.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §6.8 item 4 said §6.8.4's verdict "is bit-exact for c a power of two" (amendment 2026-09-27, second entry). φ-scaling multiplies level n's Gram matrix by c²ⁿ, so a power of two small or large enough takes a level out of float64's range. At c = 2⁻³⁰⁰, level 2's c⁴ = 2⁻¹²⁰⁰ is below the smallest positive float64, 2⁻¹⁰⁷⁴: levels ≥ 2 read zero, every permutation ties, and substrate (ii) fails. The gate audits no c for §6.8.4 (amendment 2026-09-25, eighth entry), so it would read that FAIL as demoting Outcomes 1, 4, 6 and 12. The runner refused only a non-finite or non-positive c. No registered c is near the edge: the §9.1 grid's powers of two scale level 5 by 2⁻²⁰ to 2¹⁰, and its driver passes 0.5.
+
+**Decision** (the owner, 2026-10-22): the sentence is bounded to the powers of two at which no level under- or overflows, every one on the §9.1 grid, with the arithmetic that shows the edge; and `scripts/study1_xor_verdict.py` refuses a `--c-phi` off `LOCKED_PHI_C_GRID` before anything runs. No rule changes: §6.8.4 still names no c, and the gate still audits none for it.
+
+**In the same commit, adding nothing further to the protocol:** the runner's comment on its c guard and the driver's docstring say the same; a driver test refuses c = 0.75, 2⁻³⁰⁰ and 4 before any run. The same lens's other four findings are in the round's write-up (§4).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. Its c were 0.25, 0.5, 1, 1.5 and 3, all on the grid.
+- `docs/phase6_diagnostics.md` 2026-09-27 (second entry) — **unaffected**. It measured c on the grid.
+- `docs/phase6_diagnostics.md` 2026-10-01 (second entry) — **unaffected**. The production verdict ran at c = 0.5.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.

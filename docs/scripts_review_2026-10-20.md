@@ -849,7 +849,8 @@ they are cited as "chunk 3's K1".
 |---|---|---|---|---|---|
 | 1 commitments | `46eab09` | 5 (K1–K5) | 0 | 5 | 0 |
 | 2 claims | `930e075` | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
-| 3 invariants | this commit | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
+| 3 invariants | `eb56908` | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
+| 4 seams | this commit | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -874,6 +875,11 @@ they are cited as "chunk 3's K1".
 | I6 | An ignored, deliberately built bytecode shadow (a sourceless `.pyc` package, an unchecked-hash `.pyc`) passes both the bash guard and `source_state` | `source_state` | E3 · verdict · latent |
 | I7 | `run_calibration.sh` ran its deploy guard under the system `python3` with no `PYTHONPATH`: a false FATAL without numpy, and a false pass on another checkout's venv | the guard's own claim | E3 · none · latent |
 | I8 | After a census day raised, the pool drained every remaining day with the stall watchdog off | the watchdog | E3 · none · latent |
+| S1 | `run_l2.pbs`: `REPO` decided no code (an editable install imports from where it was installed), `VENV` is a name the Atlas profile overwrites, and nothing recorded which code assembled the L2; `reduce_chunk.pbs` had the same shape until 2026-09-24 | the HPC drivers round's S5 | E3 · number · latent |
+| S2 | §6.8 item 4's "bit-exact for c a power of two" fails at extreme powers of two: at c = 2⁻³⁰⁰ levels ≥ 2 underflow and the verdict fails, which the gate (no c audit) would read as demoting four outcomes; lens 3's c ≤ 0 guard left this open | §6.8 item 4 | E5 · record · latent (binding text) |
+| S3 | Lens 3's untracked-file clause reaches no run until its driver is re-pinned: HEAD's copies refuse at their pins, and the queued location packs run `89e3eec`'s copies, without it | lens 3's I4 record | E5 · record · actual |
+| S4 | Five live drivers checked the import root with `assert`, which `python -O` strips, and with no separator, so `src2/` passed; `control_sizing`'s script has no start check of its own | the gate's "imported from the clone" | E3 · none · latent |
+| S5 | Live drivers did not create `OUTDIR`, so a submission without the recipe's `mkdir` died at the first `tee` with no FATAL line and no log: three named by the lens, and the two location drivers the new test found | the drivers' refusal contract | E3 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -984,3 +990,42 @@ gkg day was cannot be read from any record, which counted claims, not rows).
 - **Vacuity:** the verifications' `run` and `evaluate` have no script-level test (lens 3's fixtures
   are in its scratch directory).
 - **Linear:** `xor_edge.py` resolves `run_provenance` after the run and makes no dirty check.
+
+**S1–S5 (lens 4, seams).** Every seam of the seven scripts and 14 drivers traced in both directions,
+at HEAD and at each recorded run's pin. No E1 and no recorded number or verdict moves: the in-force
+§6.8.4 verdict reads clean through the HEAD gate.
+- **S2, decided by the owner on 2026-10-22** (amendment 2026-10-22, third entry), the recommended
+  option: §6.8 item 4's float64 sentence is bounded to the powers of two at which no level under- or
+  overflows, every one on the §9.1 grid, with the arithmetic that shows the edge (c = 2⁻³⁰⁰ puts
+  level 2's c⁴ below float64's smallest positive number); the lens's scratch run is not cited. The
+  verdict's driver refuses a `--c-phi` off `LOCKED_PHI_C_GRID` before anything runs, and a mutant
+  without the refusal fails the new test's three cases.
+- **S1, fixed as `reduce_chunk.pbs` was:** `run_l2.pbs` takes its interpreter as `L2_PYTHON`, puts
+  `$REPO/src` first, refuses any other `gcpsig`, and prints the commit; the README's recipes pass
+  `L2_PYTHON`, and its "always passes `--chunk-days`" is corrected. A test drives the driver with a
+  `gcpsig` from another root (refused before its banner) and as deployed (this clone's code); the
+  old driver and a mutant without the refusal each fail it.
+- **S3:** the record is corrected where it lives, the live-driver set's docstring in
+  `test_calibration_guards.py`, which now says the rules reach a run only once its driver is
+  re-pinned.
+- **S4, S5:** the five drivers use the `sys.exit` form with `os.sep`, and every live driver creates
+  `OUTDIR` before its first log line. Two tests over the live set pin both; the S5 test found that the
+  two location drivers lacked it too, where the lens had them creating it. A mutant of each fails.
+  `study1_xor_edge.pbs`, a record, is left as it ran.
+
+**Held by lens 4:** the census's new keys break no reader; the `c ≤ 0` refusal breaks no caller; the
+untracked clause holds in a bundle clone, with `__pycache__`, with a `.venv` inside the clone and with
+an `egg-info`; the verifications' records carry every key HEAD's summarisers read; BLAS threads leave
+the Gram matrices md5-identical at 1 to 8.
+
+**Lens 4's cut list, one item recorded:** the gate's temporal audit reads a verdict file's mtime, so
+the preserved §6.8.4 copies (made with `-p`) are refused once `registered.yaml` exists, and a plain
+copy would pass. That is now on the lock-in question's registry entry (`s1-lock-in-verdict-commit-tie`).
+
+**Handed on by lens 4:**
+- **Reuse:** `generator_battery` and `xor_verdict` compare their start and end commits, while chunk 1's
+  Phase-4 scripts discard `start_state`'s return and stamp a write-time commit.
+- **Vacuity:** no test pins `edge_seed()` = 2415238380.
+- **Linear:** the ρ ≥ 0.65 driver's header names the floor-90 plan, which `transfer` refuses;
+  `scan_run.pbs` has no index-range check; `run_calibration.sh` refuses the record job by basename
+  and appends to an untracked, unignored `submissions.log`.

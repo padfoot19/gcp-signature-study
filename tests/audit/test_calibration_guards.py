@@ -220,11 +220,15 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
     assert re.search(r"realpath\(gcpsig\.__file__\)\.startswith\(", code), name
 
 
-#: The tier-A drivers that will run again (``docs/scripts_triage_2026-10-21.md``). Their guard also
-#: refuses an untracked file under ``src/`` or the driven script, which ``git diff`` cannot see: an
-#: untracked package shadowing a tracked module passed every guard (the ``scripts/`` round, chunk 3,
-#: lens 3, I4). The drivers of recorded runs are left as they ran.
-_REFUSES_UNTRACKED = frozenset(
+#: The tier-A drivers that will run again (``docs/scripts_triage_2026-10-21.md``), held to three rules
+#: the drivers of recorded runs, left as they ran, are not (the ``scripts/`` round, chunk 3): the
+#: guard refuses an untracked file under ``src/`` or the driven script, which ``git diff`` cannot see
+#: (lens 3, I4); the import root is checked with ``sys.exit`` and a separator, since ``python -O``
+#: strips an ``assert`` and ``src2/`` passes a bare prefix (lens 4, S4); and ``OUTDIR`` is created
+#: before the first log line (S5). Each driver pins ``src/`` to its run's commit, so the rules reach
+#: a run only once its driver is re-pinned: the location packs queued on 2026-09-24 run ``89e3eec``'s
+#: copies, without the first, under that day's clean-tree read (S3).
+_RUNS_AGAIN = frozenset(
     {
         "location_calibration_structure.pbs",
         "location_calibration_v4_rho65_transfer.pbs",
@@ -237,10 +241,24 @@ _REFUSES_UNTRACKED = frozenset(
 )
 
 
-@pytest.mark.parametrize("name", sorted(_REFUSES_UNTRACKED))
+@pytest.mark.parametrize("name", sorted(_RUNS_AGAIN))
 def test_a_driver_that_runs_again_refuses_an_untracked_file(name: str) -> None:
     code = _code(name)
     assert re.search(r'git status --porcelain --untracked-files=all -- src "\$\w+"', code), name
+
+
+@pytest.mark.parametrize("name", sorted(_RUNS_AGAIN))
+def test_a_driver_that_runs_again_checks_its_import_root_with_a_separator(name: str) -> None:
+    code = _code(name)
+    assert not re.search(r"assert os\.path\.realpath\(gcpsig\.__file__\)", code), name
+    assert re.search(r"realpath\('\$REPO/src'\) \+ os\.sep", code), name
+
+
+@pytest.mark.parametrize("name", sorted(_RUNS_AGAIN))
+def test_a_driver_that_runs_again_creates_its_out_dir_before_its_log(name: str) -> None:
+    code = _code(name)
+    made, first_tee = code.find('mkdir -p "$OUTDIR'), code.find("tee ")
+    assert made != -1 and (first_tee == -1 or made < first_tee), name
 
 
 @pytest.mark.parametrize("job", [None, "study1_calibration.pbs"])

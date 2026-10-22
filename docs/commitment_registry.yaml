@@ -8700,7 +8700,10 @@ commitments:
       2026-10-22 it is also in ~/s1_xor_verdict/ on Atlas and results/s1_xor_verdict_2026-10-01/
       locally (md5 328d004e…, all three verified). The runner itself, xor_ablation.py, was unchanged
       from 5c56720 until 2026-10-22, when it gained a refusal of c <= 0 (the scripts/ round, chunk
-      3, lens 3, I3); nothing it computes for c > 0 changed. Beside the other lock-in owner question in
+      3, lens 3, I3); nothing it computes for c > 0 changed. The gate's temporal audit reads a
+      verdict file's mtime: the preserved copies keep 2026-10-01's and are refused once
+      registered.yaml exists, while a plain copy would pass, so the audit measures the copy, not the
+      run (the scripts/ round, chunk 3, lens 4's cut list; controls/runners/ chunk 2, K8). Beside the other lock-in owner question in
       s1-calibration-lock-record.
   - id: s1-section-6-7-nonlinear-reading-settlement
     study: 1

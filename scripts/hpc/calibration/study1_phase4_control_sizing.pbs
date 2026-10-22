@@ -44,6 +44,9 @@ export PYTHONPATH="$REPO/src"
 if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 cd "$REPO"
 PY="$CAL_VENV/bin/python"
+# Created here, not only in the SUBMIT recipe: without it the first `tee` failed with no FATAL
+# line and no log (the scripts/ round, chunk 3, lens 4, S5).
+mkdir -p "$OUTDIR"
 LOG="$OUTDIR/sizing.log"
 {
   echo "=== §6.8.5 control sizing ==="
@@ -62,7 +65,9 @@ if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --qui
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
   echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
 fi
-if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
 "$PY" "$SCRIPT" size --calendar "$OUTDIR/calendar.json" \

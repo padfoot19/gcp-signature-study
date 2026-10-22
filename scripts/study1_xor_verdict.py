@@ -12,9 +12,12 @@ What it runs
 :func:`gcpsig.controls.runners.xor_ablation.run_xor_ablation` at its registered defaults — N = 30
 eggs per window, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, n = 400 per substrate,
 α = 0.05 per level unadjusted, the 0.80 pass rule, the bias offset 2.323×10⁻⁴ and the AR coefficient
-7.433×10⁻² — on ``RNG_SEED``, then :func:`write_xor_ablation_verdict`. ``--c-phi`` is passed through:
-§6.8.4 names no c, and at a power-of-two c the verdict is bit-exact across c (amendment 2026-09-27,
-second entry). Nothing here reads real GCP data.
+7.433×10⁻² — on ``RNG_SEED``, then :func:`write_xor_ablation_verdict`. ``--c-phi`` must be on the
+§9.1 grid (``LOCKED_PHI_C_GRID``) and is passed through: §6.8.4 names no c, and at a power-of-two c
+on that grid the verdict is bit-exact across c (amendment 2026-09-27, second entry). Far from it a
+level under- or overflows: at c = 2⁻³⁰⁰ levels ≥ 2 underflow to zero and the verdict fails, so a c
+off the grid is refused before anything runs (amendment 2026-10-22, third entry). Nothing here
+reads real GCP data.
 
 Provenance
 ----------
@@ -41,6 +44,7 @@ from gcpsig.controls.runners._verdict import (
     source_state,
 )
 from gcpsig.controls.runners.xor_ablation import run_xor_ablation, write_xor_ablation_verdict
+from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 
 _REPO = Path(__file__).resolve().parents[1]
 #: This driver stamps what it writes, so an edit to it is dirt too (review, chunk 4, S6).
@@ -70,6 +74,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--c-phi", type=float, required=True)
     args = parser.parse_args()
+    if args.c_phi not in LOCKED_PHI_C_GRID:
+        sys.exit(f"refused: --c-phi {args.c_phi} is not on the §9.1 grid {LOCKED_PHI_C_GRID}")
     start = _start_state()
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / VERDICT_NAME
