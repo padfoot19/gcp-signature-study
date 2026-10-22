@@ -3031,7 +3031,7 @@ commitments:
     source: >
       docs/pre_registration.md §6.8 item 4 ("the smallest point of a quarter-octave grid ...
       whose rate on synthetic data reaches **0.90**, the rate estimated from 2,400 simulations";
-      it read "whose rate measured on synthetic data at n = 400 reaches 0.90" until amendment
+      it read 'whose rate measured on synthetic data at n = 400 reaches 0.90' until amendment
       2026-10-01; quote corrected 2026-10-22, the scripts/ round, chunk 3, C2) and Appendix A ("§6.8.4 substrate magnitudes"), amendment 2026-09-26, fifth
       entry; quarter-octave since 2026-09-28, third entry
     statement: >
@@ -5347,8 +5347,8 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §4.1 ("The Hypothesis Registry of formal events is GCP's HTML page";
-      it read "The associated Hypothesis Registry of formal events is downloaded from the same
-      source" until amendment 2026-10-08, sixth entry; quote corrected 2026-10-22, chunk 3, C2);
+      it read 'The associated Hypothesis Registry of formal events is downloaded from the same
+      source' until amendment 2026-10-08, sixth entry; quote corrected 2026-10-22, chunk 3, C2);
       §4.2 fourth bullet (registry-row completeness)
     statement: >
       The Hypothesis Registry is GCP's HTML page pred_formal.html; the snapshot the analysis
@@ -8596,8 +8596,8 @@ commitments:
   - id: s1-phase4-run-span
     study: 1
     source: >
-      docs/pre_registration.md §2.2 ("shifted rigidly by whole weeks across the main set"; "by
-      whole days" until amendment 2026-10-10, quote corrected 2026-10-22, chunk 3, C2), §6.6
+      docs/pre_registration.md §2.2 ("shifted rigidly by whole weeks across the main set"; 'by
+      whole days' until amendment 2026-10-10, quote corrected 2026-10-22, chunk 3, C2), §6.6
       (the scan, its normal scores and the null over the main set, as amended 2026-10-02), §4.3
       (the replication set "held out completely until main analysis is complete and frozen");
       docs/amendments.md 2026-10-02 (K4)

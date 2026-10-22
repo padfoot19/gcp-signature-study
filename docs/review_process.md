@@ -397,6 +397,15 @@ and linear only, per the triage):
 | 7 | vacuity | checks on the surface | **FIRES**: 14 asserts and exits across the seven, and the two test files that import `xor_edge`, `xor_verdict` and `generator_battery` |
 | 8 | linear | always, last | fires, on the scripts and the 14 drivers |
 
+**Done during the chunk:** a gate for Study 1's registry and docstring quotations of
+`pre_registration.md`, carried from lens 2's C2 (2026-10-22): `test_binding_quotes.py` now reads
+both binding texts. Generalising it fixed two parser defects it shared with Study 2's gate, a
+short quotation pairing its closing mark with the next one's opening, and a quotation's code
+literals blanked so it could never match; and a paper's title before a References entry is no
+longer read as that entry's quotation. It found two docstrings quoting §6.6 and §3.2 as they read
+before amendments (`anomaly/rank.py`, `study2/gdelt/anomaly/blind.py`), now corrected. Four
+mutants, one per rule and one stale quote restored, each fail it.
+
 **Carried in:** the PBS bash guards' untracked-file rule (chunk 1, lens 4), which this chunk's four
 §6.8.5 drivers carry; the `_start_state` copies (reuse); the kNN streams' disjointness pin (an E4 in
 `tests/`, outside the surface; done 2026-10-22 as `TestStreams` in `test_phase4_knn_archives.py`,

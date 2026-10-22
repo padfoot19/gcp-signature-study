@@ -3,15 +3,17 @@ r"""Phase 4 ranking step: descending score sort with deterministic tie-break.
 Turns chunk 3's ``(window_start, score)`` DataFrame into a
 ``(rank, window_start, score)`` DataFrame, sorted descending on
 ``score`` with secondary ascending sort on ``window_start`` for
-deterministic tie-breaking. Chunk 5's enrichment will consume the
-output; top-``k`` selection (``k = 500``) is an enrichment-specific
-parameter that lives there, not here.
+deterministic tie-breaking. The enrichment step's score field
+(:func:`gcpsig.anomaly.enrichment.build_aggregate_score_field`) reads
+this ranking for its normal scores; the top-``k`` selection
+(``k = 500``) it once fed was retired by amendment 2026-09-25.
 
 Decisions locked in chunk 4
 ---------------------------
 - **Descending sort.** Higher score = more anomalous = lower rank-
-  index. Rank 1 is the most anomalous window. Matches the pre-reg's
-  §6.6 wording "windows ranked highest by signature anomaly score".
+  index. Rank 1 is the most anomalous window. It matched §6.6's
+  wording until amendment 2026-09-25 replaced the top-``k`` rule:
+  'windows ranked highest by signature anomaly score'.
 - **``+∞`` lands at the top.** Saturating windows (any ``+∞`` in
   the kNN-Mean's ``k`` nearest distances per chunk 2) rank above
   every finite-score window. There may be multiple ``+∞`` windows;
@@ -41,8 +43,9 @@ new locked parameters.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.6 ("windows ranked highest by
-  signature anomaly score").
+- ``docs/pre_registration.md`` §6.6 (until amendment 2026-09-25,
+  'windows ranked highest by signature anomaly score'; now the
+  aggregate's normal scores).
 - ``docs/phase4_diagnostics.md`` chunk-4 entry.
 """
 
