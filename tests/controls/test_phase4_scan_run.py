@@ -333,6 +333,36 @@ class TestChunkedScan:
         _write(rep / FIT_RECORD, {"archive": str(fit_archive), "provenance": {"git_head": head}})
         assert scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == head
 
+    def test_the_chunk_records_name_the_commit_the_caller_started_at(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Lens 8, L3: the records named the commit current when the scan began, after the task's
+        start, so a commit landing between the two labelled chunks the old code computed. The
+        resolver is made to name another commit, so a record taking it is told apart."""
+        monkeypatch.setattr(scan_run, "code_commit", lambda: "b" * 40)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scan_and_save_chunks(
+            tmp_path / "a",
+            None,  # type: ignore[arg-type]
+            SCAN_GRID,
+            chunks,
+            tmp_path / "s",
+            0,
+            workers=1,
+            git_head="a" * 40,
+        )
+        heads = {
+            json.loads(chunk_record_path(tmp_path / "s", 0, c).read_text())["provenance"][
+                "git_head"
+            ]
+            for c in chunks
+        }
+        assert heads == {"a" * 40}
+
     def test_scores_without_a_record_are_scanned_again(
         self,
         chunked: dict[int, pd.DataFrame],

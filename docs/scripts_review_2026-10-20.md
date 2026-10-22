@@ -853,7 +853,8 @@ they are cited as "chunk 3's K1".
 | 4 seams | `e8b5966` | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
 | 5 reuse | `ad5c52a` | 2 (R1–R2), of 20 candidates | 0 | 2 | 0 |
 | 6 conformance | `d68dfb5` | 5 (F1–F5); 30 methods, rules or recorded claims checked | 0 | 5 | 0 |
-| 7 vacuity | this commit | 8 (V1–V8); 71 checks examined, 37 mutants on 23 of them | 0 | 8 | 0 |
+| 7 vacuity | `7fd4d59` | 8 (V1–V8); 71 checks examined, 37 mutants on 23 of them | 0 | 8 | 0 |
+| 8 linear | this commit | 8 (L1–L8); 3,100 lines read in full, and every hunk of the chunk's diff | 0 | 8 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -898,6 +899,14 @@ they are cited as "chunk 3's K1".
 | V6 | The census's refusal of a missing stream directory had no test; skipping the absent stream wrote a clean `census.json` | I2 | E4 · none · latent |
 | V7 | The arm-slot test read only `src`'s slots, so moving one onto a script's slot passed; the reservation comment named three of the scripts' four | the seeding scheme | E4 · none · latent |
 | V8 | `TestTheEdgeGrid`'s monotone fixture let a first-crossing or last-point selector pass, and nothing pinned `edge_seed()` | `xor_edge`'s docstring; the 2026-10-01 record | E4 · none · latent |
+| L1 | I1's fix keyed the census's resume on the root's path, where a re-fetch lands, so a tree replaced there resumed with the old tree's counts at exit 0; and its root check read the hidden temporary a killed write leaves, so an empty one stopped every later start | I1; I8's refusal, which reads these counts | E3 · number · latent |
+| L2 | S1's commit line used `git -C`, which Atlas's git 1.8.3 lacks, so on the cluster the L2 log always read `code=unknown`; lens 7's assertion took its oracle from the workstation's git | S1; `phase4_diagnostics` 2026-09-26, fifth entry | E3 · record · latent |
+| L3 | R1 missed one writer: the scan's chunk records resolved their own commit after the task started, so a commit in between labelled chunks the old code computed, and a resubmission's block record named code that computed none. `xor_edge` has no start or end check | R1 | E3 · record · latent |
+| L4 | V2 kept direction, but the quote gate still erased a bound's sign, a subscript index and an exponent: §7.8-C2's rule quoted with `d < 1.96·SE(d)`, or γ̂₂ for γ̂₁, or 10⁻⁶ for 10⁻⁴, passed | the binding text | E4 · none · latent |
+| L5 | S2 bounded the bit-exactness claim in the binding text and one script; the runner's docstring, `xor_edge` and `xor_verdict.pbs` still said it of every power of two, and the verdict file is not bit-exact across c (its echoed c differs) | amendment 2026-10-22, third entry | E4 · none · latent |
+| L6 | V3 told another tree (3) from the superseded construction (1), but a crash in the guard is Python's 1, so a renamed function read as the superseded construction: job 994638's class of false FATAL | the guard's comment | E3 · none · latent |
+| L7 | `run_calibration.sh` refused the 2026-08-22 record by file name only (a symlink or an unedited copy passed), and appended to an untracked, unignored log in the tree that its own dirty check then reported | S2 (chunk 4) | E3 · none · latent |
+| L8 | The ρ ≥ 0.65 transfer driver's WHAT block was the floor-90 driver's, copied: it named the floor-90 plan, which `transfer` refuses, and v4's 8 fixed scenarios, which the scope cuts to 4 | the script's plan check; `fixed_transfer_scenarios()` | E4 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -1171,3 +1180,77 @@ now cited in `xor_ablation`'s References, and no test pins it.
   deliberate, and its own tests have not been run against the mapping; it goes to the next round
   over `audit/`.
 - **Linear:** `event_set_calibration.py`'s slot comment is corrected here (lens 5's item).
+
+**L1–L8 (lens 8, linear).** 3,100 lines read in full (the seven scripts and 14 drivers) and every
+hunk of the chunk's diff, 35 files. No E1, no binding text, and nothing moves. Five of the eight
+were this chunk's own fixes, each solving the case in front of it and not the next one out (L1 of
+I1, L2 of S1, L3 of R1, L4 of V2, L6 of V3); the lesson of 2026-09-07 held again. Each was re-run
+before its fix, and every mutant below fails a test.
+- **L1:** each day file lists its partition (every stream's slice files, by name, size and
+  mtime), and a rerun censuses again any day whose listing changed; the root check reads
+  `[!.]*.json`. Tests: a tree replaced at the same root gives the new tree's hand count, equal to
+  a fresh `OUT_DIR`'s, and an empty `.{day}.json` does not block the resume. Three mutants fail:
+  the changed days ignored, the listing never compared, the temporaries globbed.
+- **L2:** `git rev-parse HEAD`, run in `REPO`. The driver test now runs under a git that refuses
+  `-C`, as 1.8.3 does, with the oracle from the real git; restoring `-C` fails it.
+- **L3:** `scan_and_save_chunks` takes `git_head`, and `cmd_scan` passes its start commit. Tested
+  in the library (records name the commit handed in while the resolver names another) and at the
+  driver (V1's block test reads what it hands down); either half reverted fails. `xor_edge`'s run
+  is a record, so its gap joins a "Before any re-run" note, as the verifications' did (lens 3, I4).
+- **L4:** a sign before a number (`−`, `⁻`, `₋`, or a hyphen before a digit outside a word or date)
+  and each superscript or subscript digit are kept as words. The real registry and docstrings
+  still pass. Three cases on the real text, each quotation required to be read, catch the sign,
+  the index and the exponent; my first fixture was under the 18-character minimum and was not read
+  at all, which the read assertion now guards.
+- **L5:** the three sentences are bounded to the §9.1 grid, and the verdict driver's two now say
+  that the rates and pass are bit-exact across c and the echoed c is not.
+- **L6:** the guard's statuses are ones Python never uses for itself: 3 for another tree's code,
+  5 for the superseded construction (exit 1, as before), and anything else, a crash among them,
+  exits 4 as "the guard did not run". The mirror test runs the real interpreter's crash. Four
+  mutants fail: a crash read as superseded, the superseded arm dropped, the root status at 2, the
+  root arm dropped.
+- **L7:** the record is refused by content as well, against git's blob of it (`hash-object`
+  follows a symlink), and the log is written under `OUTDIR`. A symlink and a copy are each refused;
+  dropping the content check fails both.
+- **L8:** the header names this branch's plan and the 4 fixed scenarios.
+
+**Lens 4's index-range hand-off, answered:** `scan_run.pbs` had no index check, and none was needed
+at its pin (`18425fd`'s script refuses an index of 15 or more). HEAD's script has 20 blocks, 15-19
+the recall replicate's, so a re-pin would have let this driver run them. The driver now refuses an
+index outside 0-14, as `recall_run.pbs` refuses one outside 15-19. Exercised in isolation (0 and 14
+run; 15, 19 and -1 exit 2); untestable through the driver at HEAD, which refuses at its pin first.
+
+**Cut by lens 8, recorded:** negated or compound relations (`\nleq`, `≰`, `\geqq`) unmapped, with no
+occurrence in either text; a decimal point erased (`1.5` reads as `15`), shared with
+`amendments.normalise` and handed with it; `xor_verdict` accepting 1.5 and 3.0, owner-decided
+(amendment 2026-10-22, third entry); the level-locus driver's EVALUATE line lacking `PYTHONPATH`,
+disclosed in its "Before any re-run" block; four reasoned items (hidden directories read as days,
+a forked pool's sibling emissions on a raise, the kNN fields written before `_unmoved`, paths with
+spaces in `qsub -v`); the verifications' untracked clause, declined by lens 3.
+
+**Handed on to tier B (chunks 4a and 4b):**
+- **Invariants:** any script that resumes by file name under a canonical root, or globs `*.json`
+  beside its own hidden temporaries, has L1's two shapes; grep `glob("*.json")` beside
+  `os.replace`.
+- **Linear:** grep tier B's drivers and scripts for `git -C` (L2); on this surface only
+  `run_l2.pbs` had it.
+
+**Chunk 3 CLOSED.** 49 findings, 0 E1; 46 fixed, 3 declined (all lens 3: the verifications' I4 and
+I5 in code, which their "Before any re-run" notes record, and I6, a deliberately built bytecode
+shadow). Four binding-text changes, each decided by the owner with the recommended option:
+S2 (amendment 2026-10-22, third entry) and F1, F3, F4 (amendment 2026-10-23).
+- **By class:** E3 18, E4 15, E5 16. **By stake:** `record · actual` 11, `record · latent` 8,
+  `number · latent` 4, `verdict · latent` 2, `none · actual` 2, `none · latent` 22. No finding is
+  `verdict · actual` or `number · actual`.
+- **Nothing moved:** no value, stream, verdict or cut. One check was measured and recorded (the
+  §6.8.4 probe's overdispersed (ii) cell at k = 12, `23997a4`; k = 11 stands), and the §6.8.4
+  verdict was copied off purgeable `/hpctmp` (`8438b45`).
+- **Built during the chunk:** Study 1's quotation gate (`e8d937a`), which lenses 7 and 8 then made
+  read direction, sign, index and exponent; the census's first tests; the §6.8.5 records' start
+  commit at every write.
+- **Carried:**
+  - the lock-in commit tie (K1) and §6.7's settlement (K2), both registered `absent`, to lock-in;
+  - re-pin items: `xor_edge`'s start check, the verifications' five gaps, `scan_run.pbs`'s index
+    check exercised through the driver;
+  - `amendments.normalise`'s erased direction, sign and decimal point, to the next `audit/` round;
+  - K7's day-of-year construction, before lock-in.

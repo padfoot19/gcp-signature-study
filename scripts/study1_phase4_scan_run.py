@@ -269,6 +269,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         scan_dir,
         block.replicate,
         workers=args.workers,
+        git_head=commit,
     )
     stamp = started.strftime("%Y%m%dT%H%M%S")
     try:

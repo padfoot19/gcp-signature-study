@@ -364,13 +364,17 @@ def scan_and_save_chunks(
     replicate: int,
     *,
     workers: int,
+    git_head: str | None = None,
 ) -> dict[int, int]:
     """Scan the chunks not yet recorded, saving each as it finishes; return skipped-window counts.
 
     A job killed part-way keeps the chunks it finished, and a rerun scans only the rest. A chunk is
     done when its scores and its record are both written (:func:`recorded_chunks`); scores with no
     record, which a kill between the two leaves, are removed and the chunk is scanned again. Each
-    chunk's record names this process's commit and ``archive_dir`` (:func:`scan_part_commit`).
+    chunk's record names ``archive_dir`` and ``git_head``, the commit the calling task started at,
+    or failing one the commit current at this call (:func:`scan_part_commit`). The scan driver
+    passes its start commit: resolved here, a commit landing after the task started labelled
+    chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3).
     """
     rep = replicate_dir(scan_dir, replicate)
     rep.mkdir(parents=True, exist_ok=True)
@@ -382,7 +386,7 @@ def scan_and_save_chunks(
         chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
         todo.append(c)
     provenance = {
-        "git_head": code_commit(),
+        "git_head": git_head if git_head is not None else code_commit(),
         "archive": str(archive_dir),
     }
     jobs = [

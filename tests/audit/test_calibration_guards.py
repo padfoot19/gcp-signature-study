@@ -283,15 +283,18 @@ def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
     assert "pre-submit checks" not in done.stdout
 
 
-def _submit_dry(tmp_path: Path, wrapper: str) -> subprocess.CompletedProcess[str]:
+def _submit_dry(
+    tmp_path: Path, wrapper: str, job: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """``run_calibration.sh`` through its checks, its venv's interpreter a wrapper script."""
     venv = tmp_path / "venv"
     (venv / "bin").mkdir(parents=True)
     python = venv / "bin" / "python"
     python.write_text(f'#!/bin/sh\n{wrapper}\nexec {sys.executable} "$@"\n')
     python.chmod(0o755)
-    job = tmp_path / "lockin.pbs"
-    job.write_text("# a stand-in job; DRY_RUN never submits it\n")
+    if job is None:
+        job = tmp_path / "lockin.pbs"
+        job.write_text("# a stand-in job; DRY_RUN never submits it\n")
     head = subprocess.run(
         ["git", "-C", str(_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
@@ -334,15 +337,39 @@ def test_the_submit_wrapper_refuses_a_gcpsig_from_another_tree(tmp_path: Path) -
     assert "DRY_RUN set" not in done.stdout
 
 
-def test_the_submit_wrapper_tells_a_superseded_construction_from_another_tree(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("guard", "status"),
+    [
+        ('if [ "$1" = - ]; then cat >/dev/null; exit 5; fi', 1),
+        (f'if [ "$1" = - ]; then exec {sys.executable} -c "raise ImportError(1)"; fi', 4),
+    ],
+    ids=["superseded", "crashed"],
+)
+def test_the_submit_wrapper_tells_its_guards_outcomes_apart(
+    tmp_path: Path, guard: str, status: int
 ) -> None:
-    """The mirror of the case above: a guard reading this clone's code and finding the superseded
-    construction exits 1, not 3. Both refusals exited 1 until lens 7 (V3), so the other-tree case
-    passed with its own refusal deleted, by falling through to this one's misdiagnosis."""
-    done = _submit_dry(tmp_path, 'if [ "$1" = - ]; then cat >/dev/null; exit 1; fi')
-    assert done.returncode == 1, done.stderr
+    """The mirror of the case above. The guard's superseded verdict (its status 5) exits 1, and a
+    guard that crashed, Python's own 1, exits 4. Both refusals exited 1 until lens 7 (V3), so the
+    other-tree case passed with its refusal deleted; and until lens 8 (L6) a crash, a renamed
+    function, read as the superseded construction. Oracle: the real interpreter's crash status."""
+    done = _submit_dry(tmp_path, guard)
+    assert done.returncode == status, done.stderr
     assert "DRY_RUN set" not in done.stdout
+
+
+@pytest.mark.parametrize("how", ["symlink", "copy"])
+def test_the_submit_wrapper_refuses_the_record_under_another_name(tmp_path: Path, how: str) -> None:
+    """The record was refused by its file name only (lens 8, L7). Oracle: git's blob of the record;
+    the stand-in job of the cases above, which differs from it, passes."""
+    record = _CAL / "study1_calibration.pbs"
+    job = tmp_path / "s1_lockin.pbs"
+    if how == "symlink":
+        job.symlink_to(record)
+    else:
+        job.write_bytes(record.read_bytes())
+    done = _submit_dry(tmp_path, "", job=job)
+    assert done.returncode == 1, done.stderr
+    assert "pre-submit checks" not in done.stdout
 
 
 @pytest.mark.parametrize(

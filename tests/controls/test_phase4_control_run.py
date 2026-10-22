@@ -1228,7 +1228,13 @@ class TestTheDriversStampTheStartCommit:
         monkeypatch.setattr(script, "scan_blocks", lambda *_: [block])
         monkeypatch.setattr(script, "_fitted_archive", lambda *_: str(script._archive(root, 0)))
         monkeypatch.setattr(script, "load_fit", lambda _path: None)
-        monkeypatch.setattr(script, "scan_and_save_chunks", lambda *a, **k: {0: 0})
+        handed: list[str | None] = []
+
+        def scan(*_: Any, git_head: str | None = None, **__: Any) -> dict[int, int]:
+            handed.append(git_head)
+            return {0: 0}
+
+        monkeypatch.setattr(script, "scan_and_save_chunks", scan)
         fitted = script.replicate_dir(scan_dir, 0) / script.FIT_RECORD
         fitted.parent.mkdir(parents=True)
         fitted.write_text("{}")
@@ -1244,6 +1250,7 @@ class TestTheDriversStampTheStartCommit:
             assert script.cmd_scan(args) == 0
             (written,) = set(fitted.parent.iterdir()) - before
             assert json.loads(written.read_text())["provenance"]["git_head"] == "a" * 40
+            assert handed == ["a" * 40]  # the chunk records' commit too (lens 8, L3)
 
 
 def test_a_task_record_is_written_whole_or_not_at_all(

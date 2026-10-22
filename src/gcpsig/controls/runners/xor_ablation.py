@@ -59,7 +59,10 @@ distribution both scale by c²ⁿ, and the RBF bandwidth, set by the median heur
 them. The pass criterion reads only those unadjusted per-level p-values, so in ℝ ``c_phi`` cannot
 move the verdict.
 
-In float64 that holds bit-exactly for c a power of two, the selected 0.5 included. At other c,
+In float64 that holds bit-exactly for c a power of two at which no level under- or overflows,
+every power of two on the §9.1 grid, the selected 0.5 included; at c = 2⁻³⁰⁰, which this runner
+accepts, levels ≥ 2 underflow to zero and (ii) fails, so the verdict's driver refuses a c off the
+grid (amendment 2026-10-22, third entry; the ``scripts/`` round, chunk 3, lens 8, L5). At other c,
 Test B's exact ``perm >= obs`` count meets exact-in-ℝ ties. At level 1 the statistic sits on the
 integer trial-sum lattice, with about 1.3 tied permutations per Test B at the registered geometry,
 and a rescaling that is not a power of two changes the rounding that breaks each tie. So c = 1.5

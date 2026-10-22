@@ -14,10 +14,10 @@ eggs per window, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, n = 
 α = 0.05 per level unadjusted, the 0.80 pass rule, the bias offset 2.323×10⁻⁴ and the AR coefficient
 7.433×10⁻² — on ``RNG_SEED``, then :func:`write_xor_ablation_verdict`. ``--c-phi`` must be on the
 §9.1 grid (``LOCKED_PHI_C_GRID``) and is passed through: §6.8.4 names no c, and at a power-of-two c
-on that grid the verdict is bit-exact across c (amendment 2026-09-27, second entry). Far from it a
-level under- or overflows: at c = 2⁻³⁰⁰ levels ≥ 2 underflow to zero and the verdict fails, so a c
-off the grid is refused before anything runs (amendment 2026-10-22, third entry). Nothing here
-reads real GCP data.
+on that grid the verdict's rates and pass are bit-exact across c, though the c it echoes is not
+(amendment 2026-09-27, second entry; lens 8, L5). Far from it a level under- or overflows: at
+c = 2⁻³⁰⁰ levels ≥ 2 underflow to zero and the verdict fails, so a c off the grid is refused
+before anything runs (amendment 2026-10-22, third entry). Nothing here reads real GCP data.
 
 Provenance
 ----------

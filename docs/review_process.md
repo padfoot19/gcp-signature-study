@@ -418,6 +418,17 @@ XOR edge and verdict, the generator battery), `docs/phase4_diagnostics.md` (the 
 `docs/study2_acquisition_diagnostics.md` (the census); the `controls/runners/` round read the runners
 these scripts call, not the scripts. No code-review round has read these files.
 
+- **Chunk 3 CLOSED 2026-10-23:** 49 findings, 0 E1; 46 fixed, 3 declined. Four binding-text changes,
+  each decided by the owner with the recommended option: S2 (amendment 2026-10-22, third entry:
+  §6.8 item 4's bit-exactness bounded to the §9.1 grid) and F1, F3, F4 (amendment 2026-10-23: the
+  selection probability names its event, the selection's 900 floor is listed, the max-read bars
+  disclose their level). No value, stream, verdict or cut moved; no finding is `verdict · actual`
+  or `number · actual`. Built during the chunk: Study 1's quotation gate, which now reads
+  direction, sign, index and exponent; the census's first tests; the §6.8.5 records' start commit
+  at every write. Five of lens 8's eight were this chunk's own fixes one step out. Write-up §4.
+- **Next: tier B** (item 4 above), in two chunks (4a, 4b), claims, invariants and linear each.
+  Lens 8's two hand-offs go with it: L1's resume-by-name and hidden-temporary shapes, and `git -C`.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment

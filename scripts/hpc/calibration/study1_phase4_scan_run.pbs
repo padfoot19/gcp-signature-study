@@ -83,6 +83,12 @@ case "$STEP" in
     ;;
   scan)
     : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
+    # (a-iv)'s blocks only. The pinned script refuses an index of 15 or more, but HEAD's has 20
+    # blocks, 15-19 the recall replicate's, which study1_phase4_recall_run.pbs runs and checks;
+    # a re-pin would have let this driver run them (the scripts/ round, chunk 3, lens 8).
+    if [ "$PBS_ARRAY_INDEX" -lt 0 ] || [ "$PBS_ARRAY_INDEX" -gt 14 ]; then
+      echo "FATAL: (a-iv)'s blocks are 0-14; got $PBS_ARRAY_INDEX" | tee -a "$LOG"; exit 2
+    fi
     "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive-root "$ARCHIVES" \
       --scan-dir "$SCAN_DIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
     ;;

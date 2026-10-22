@@ -46,6 +46,13 @@ case "$(basename "$PBS")" in
        every record it produces (review, chunk 4, S2). Name the lock-in job instead." ;;
 esac
 [ -f "$PBS" ] || fail "no job file at $PBS"
+# By content as well as by name: a symlink to the record, or an unedited copy under another name,
+# passed the name check (the scripts/ round, chunk 3, lens 8, L7). An edited copy, which is how the
+# lock-in job starts, is not the record and passes.
+RECORD_BLOB="$(git rev-parse HEAD:scripts/hpc/calibration/study1_calibration.pbs 2>/dev/null || true)"
+[ -z "$RECORD_BLOB" ] || [ "$(git hash-object "$PBS")" != "$RECORD_BLOB" ] || fail \
+  "$PBS is study1_calibration.pbs, the 2026-08-22 record (job 989811), under another name; the
+       lock-in gate refuses every record it produces. Name the lock-in job instead."
 
 echo "=== pre-submit checks ==========================================="
 
@@ -68,9 +75,12 @@ PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" -c 'import gcpsig, iisignature, nu
 #    when 7330123 lifted the construction into paths/transforms.py, and cost
 #    job 994638 a false FATAL on 2026-08-31. This asserts the property the
 #    amendment restored, which survives any refactor that keeps the semantics,
-#    on this clone's code: status 2 if gcpsig imports from anywhere else, which
-#    this script exits 3 on, apart from the superseded construction's 1, so the
-#    two refusals are told apart (the scripts/ round, chunk 3, lens 7, V3).
+#    on this clone's code. Its statuses are ones Python never uses for itself:
+#    3 if gcpsig imports from anywhere else, which this script exits 3 on, and 5
+#    for the superseded construction, which it exits 1 on. Any other status is a
+#    guard that did not run (a crash is Python's 1), and exits 4: until lens 8
+#    (L6) a crash read as the superseded construction, the job-994638 class of
+#    false FATAL, and until lens 7 (V3) so did another tree's code.
 set +e
 PYTHONPATH="$REPO/src" "$CAL_VENV/bin/python" - "$REPO/src" <<'PYEOF'
 import os
@@ -80,7 +90,7 @@ import gcpsig
 
 if not os.path.realpath(gcpsig.__file__).startswith(os.path.realpath(sys.argv[1]) + os.sep):
     print(f"  gcpsig imports from {gcpsig.__file__}, not {sys.argv[1]}")
-    sys.exit(2)
+    sys.exit(3)
 
 import numpy as np
 
@@ -94,17 +104,19 @@ perturbed[0::TAU] += 5.0
 moved = subpath_expected_signature(perturbed, tau=TAU, depth=4)
 delta = float(np.abs(base - moved).max())
 print(f"  origin-restart: max|delta| = {delta:.4g} (need > 1.0)")
-sys.exit(0 if delta > 1.0 else 1)
+sys.exit(0 if delta > 1.0 else 5)
 PYEOF
 GUARD=$?
 set -e
-[ "$GUARD" -ne 2 ] || {
-  echo "ERROR: the deploy guard did not read this clone's code; see the line above" >&2
-  exit 3
-}
-[ "$GUARD" -eq 0 ] || fail \
-  "the sub-path feature is invariant to each sub-window's first second —
-       this clone computes the SUPERSEDED (pre-2026-08-19) construction"
+case "$GUARD" in
+  0) ;;
+  3) echo "ERROR: the deploy guard did not read this clone's code; see the line above" >&2
+     exit 3 ;;
+  5) fail "the sub-path feature is invariant to each sub-window's first second —
+       this clone computes the SUPERSEDED (pre-2026-08-19) construction" ;;
+  *) echo "ERROR: the deploy guard did not run (status $GUARD); see the traceback above" >&2
+     exit 4 ;;
+esac
 echo "  HEAD          : $(git rev-parse --short HEAD)  $(git log -1 --format=%s)"
 
 # 2. A dirty tree means the artifacts cannot be attributed to a commit, which
@@ -149,7 +161,9 @@ JOBID=$(qsub \
   "$PBS")
 
 echo "submitted: $JOBID"
-echo "$(date -Is)  $JOBID  HEAD=$(git rev-parse HEAD)  outdir=$OUTDIR" >> "$REPO/scripts/hpc/calibration/submissions.log"
+# Beside the run's output, not in the tree: there it was untracked and unignored, and the dirty
+# check above reported it on every submission after the first (lens 8, L7).
+echo "$(date -Is)  $JOBID  HEAD=$(git rev-parse HEAD)  outdir=$OUTDIR" >> "$OUTDIR/submissions.log"
 echo
 echo "  watch:    qstat -f $JOBID | head -30"
 echo "  progress: tail -f $OUTDIR/run.log"

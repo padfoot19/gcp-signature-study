@@ -57,13 +57,22 @@ Pinned choices, none of which the registered rule states:
   would make the verdict at the selected magnitude a replay of this run, and so pass by
   construction.
 * **c = 0.5,** the §9.1-selected c. §6.8.4 names no c. Its verdict reads per-level unadjusted
-  p-values, which are bit-exact across power-of-two c in float64 (amendment 2026-09-27, second
-  entry).
+  p-values, which are bit-exact in float64 across the powers of two on the §9.1 grid (amendment
+  2026-09-27, second entry; bounded to the grid by amendment 2026-10-22, third entry).
 
 It writes one JSON per grid point, then ``xor_edge.json`` with both curves and the single-draw
 rule's selections, which the registered magnitudes are not (above). It also records substrate
 (ii)'s level-1 rate at every point, which is reported and gates nothing (amendment 2026-09-26,
 sixth entry). Nothing here reads real GCP data or writes a verdict.
+
+Before any re-run
+-----------------
+The recorded runs are the record (``docs/phase6_diagnostics.md`` 2026-09-28, fourth entry, and
+2026-10-01), and one gap is owed a fix before this script runs again (the ``scripts/`` round,
+chunk 3, lens 8, L3): it makes no start check and resolves its commit after the run, so a dirty
+tree passes and a commit landing mid-run is stamped on the old code's curve. Import
+:func:`gcpsig.controls.phase4_control_run.start_state` and ``unmoved``, as the §6.8.5 scripts do,
+and pass the start commit to ``run_provenance(git_head=...)``.
 
 Usage::
 
