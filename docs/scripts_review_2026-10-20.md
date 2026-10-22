@@ -1254,3 +1254,18 @@ S2 (amendment 2026-10-22, third entry) and F1, F3, F4 (amendment 2026-10-23).
     check exercised through the driver;
   - `amendments.normalise`'s erased direction, sign and decimal point, to the next `audit/` round;
   - K7's day-of-year construction, before lock-in.
+
+## 5. Chunk 4a: Study 1's tier-B scripts and Study 2's chance-claim measurement
+
+`level_locus_parity`, `era_resolution`, the two weekday scripts, `protocol_null_rate`,
+`splice_visibility` and `test_d_band_reading`, with `sweep_chance_claims` and
+`sweep_envelope_small_b`: 9 files, 3,649 lines, each the measured basis of a decision in force or
+of an open owner question. Tier B's roster: claims, invariants and linear. Finding numbers restart;
+elsewhere they are cited as "chunk 4a's C1". OPEN block: `docs/review_process.md`, "Chunk 4a
+OPENED".
+
+| lens | commit | findings | E1 | fixed | declined |
+|---|---|---|---|---|---|
+| 2 claims | | | | | |
+| 3 invariants | | | | | |
+| 8 linear | | | | | |

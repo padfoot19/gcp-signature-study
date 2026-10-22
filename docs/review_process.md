@@ -429,6 +429,50 @@ these scripts call, not the scripts. No code-review round has read these files.
 - **Next: tier B** (item 4 above), in two chunks (4a, 4b), claims, invariants and linear each.
   Lens 8's two hand-offs go with it: L1's resume-by-name and hidden-temporary shapes, and `git -C`.
 
+**Chunk 4a OPENED 2026-10-23 at `f1f33bb`: Study 1's tier-B scripts and Study 2's chance-claim
+measurement, 9 files, 3,649 lines.** Tier B's 28 files (7,445 lines at `f1f33bb`; the triage's 7,417
+was taken before chunk 1's edits to the two weekday scripts and the scripts gate's own `__main__`
+guard in `epoch_confound`) split in two:
+4a takes Study 1's seven and the Study-2 measurement (two scripts) that pairs with `protocol_null_rate`, since the
+two complete-null rates were asked together and each has an owner question open; 4b takes Study 2's
+other nineteen (3,796 lines). Roster, per the triage: claims, invariants and linear, one at a time.
+
+| file | lines | what it is the basis of |
+|---|---|---|
+| `study1_level_locus_parity.py` | 1,013 | §7.6's rebuild on the sign-flip parity (`phase6_diagnostics` 2026-09-17, its second entry, 2026-09-18 third entry; amendment 2026-10-01, third entry) |
+| `study1_phase4_era_resolution.py` | 299 | the aggregate's `era_1` cell, ERA-NOMINAL (`phase4_diagnostics` 2026-09-25) |
+| `study1_phase4_weekday_profiles.py` | 327 | the §6.6 weekday remedy (`phase4_diagnostics` 2026-10-07, second entry) |
+| `study1_phase4_weekday_visibility.py` | 133 | the same remedy's visibility check |
+| `study1_protocol_null_rate.py` | 628 | the confirmatory tree's complete-null rate, 0.016 (`phase6_diagnostics` 2026-10-10); the Phase-5 zone mapping is an open owner question |
+| `study1_splice_visibility.py` | 119 | generator (ii)'s use against §9's tests (`phase6_diagnostics` 2026-09-28) |
+| `study1_test_d_band_reading.py` | 91 | Test D's band reading (`phase3_diagnostics` 2026-10-07) |
+| `study2_sweep_chance_claims.py` | 921 | Study 2's chance-claim rate, 0.042 over 19 headline curves (`study2_sweep_diagnostics` 2026-10-10); §8's reading rule and the cross-curve multiplicity are open owner questions |
+| `study2_sweep_envelope_small_b.py` | 118 | that entry's small-B envelope reading |
+
+> **Stake profile.** Nothing here computes a value in force, so no defect can be `verdict · actual`.
+> Each script is the measured basis of a decision in force or of an open owner question, so a wrong
+> recorded figure is `record · actual`, and `number · actual` where the figure itself steered the
+> decision (the 0.016 and 0.042 rates, §7.6's parity values, the weekday inflation). A defect of that
+> kind reopens the decision it supports; the fix would be a re-measurement and the owner's call, not
+> an edit. A script that would mislead a re-run gets a "Before any re-run" block, as chunk 3's records
+> did.
+
+**Preconditions, computed at `f1f33bb` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 2 | claims | always | fires: nine docstrings and five dated records, each with figures to re-derive |
+| 3 | invariants | always | fires: three scripts resume by file name (`protocol_null_rate` line 330, `chance_claims` 605, `era_resolution` 221), the shape chunk 3's lens 8 handed on (L1); both null-rate scripts write `rep_*.json` through `.tmp` and `os.replace`, which their `rep_*.json` glob does not read |
+| 8 | linear | always, last | fires |
+| — | off the roster (tier B) | commitments, seams, reuse, conformance, vacuity | not run, by the triage. Seen while computing these: four scripts import private names (`_child_seeds`, `_standardise_pooled`, `_level_offsets`, `_simulate_group`, `_windows_from_trial_sums`, `_generate_window_trial_sums`), none carries a References section, and 23 asserts, raises and exits are their only checks. The linear lens reads them as it meets them |
+| — | mutation harness | tests that execute the surface | **does not fire**: no test imports these scripts; the scripts gate imports each and counts its mypy errors |
+
+`git -C` (chunk 3's L2): no occurrence in the nine. **Ledgers that have adjudicated this surface:**
+the five dated records above, `docs/preregistration_design_notes.md` (2026-09-17, 2026-09-18 and
+its second entry, 2026-09-23) and amendments 2026-10-01 (third entry) and 2026-10-21. No code-review
+round has read these files; chunk 1's lenses 1 and 2 edited the two weekday scripts (K1's streams,
+C1's "Runs at").
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment
