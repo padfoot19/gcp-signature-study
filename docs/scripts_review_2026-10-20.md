@@ -847,7 +847,8 @@ they are cited as "chunk 3's K1".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 1 commitments | this commit | 5 (K1–K5) | 0 | 5 | 0 |
+| 1 commitments | `46eab09` | 5 (K1–K5) | 0 | 5 | 0 |
+| 2 claims | this commit | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -856,6 +857,14 @@ they are cited as "chunk 3's K1".
 | K3 | This chunk's OPEN block and the triage counted the never-run (iii)/(iv) verdicts as in force, the three verifications as unrun (they ran and passed), and `src/` names as the script's (11 and 6 for 2 and 1) | the OPEN block; the triage | E5 · record · actual |
 | K4 | `s1-lock-in-gate`'s note said none of the verdict writers it reads has a production caller; four have | the registry | E5 · record · actual |
 | K5 | `xor_edge`'s docstring and its test presented the single-draw selection as the registered rule; since amendment 2026-10-01 the rule reads a 2,400-simulation pooled estimate, whose probe is quoted in its record and is not in `scripts/` | §6.8 item 4 | E5 · record · latent |
+| C1 | The census cited only the 2026-10-19 record, which says its re-fetch run is owed; it ran (job 1471410, the same blob) and nothing pointed there | `study2_acquisition_diagnostics` 2026-10-20 | E5 · record · actual |
+| C2 | `s1-xor-ablation-magnitudes` quoted §6.8 item 4's superseded n = 400 rule; two siblings quoted text amended since (§2.2's "whole days", §4.1's "downloaded from the same source") and two misquoted it. Study-1 registry quotes have no gate | §6.8 item 4, §2.2, §4.1, §5.2, §9.4 | E5 · record · actual |
+| C3 | K5's residue: four sentences still said `xor_edge` selected the registered magnitudes, or exists so they can be registered | §6.8 item 4 | E5 · record · actual |
+| C4 | "`evaluate` requires exactly the planned count, so a short run cannot pass", in all three verifications: only gated cells are counted, and a run short on reported cells passes | the runners' `evaluate` | E4 · none · latent |
+| C5 | `xor_edge` called the octave points' reproduction of 1012849 "a check"; the script makes none, and the comparison was made by hand in the record | the script | E4 · none · latent |
+| C6 | "Eight octaves" for `K_MAX` (twelve), and (i)'s curve reaches α only at the span's last point, not "well inside" it | amendment 2026-09-28, third entry; 1012849's table | E4 · none · latent |
+| C7 | The census record blamed its 60.7 GB peak on the final `np.unique` and asked a rerun for more; the rerun of the same code peaked at 23.4 GB for the whole job | job 1471410 | E5 · none · actual |
+| C8 | The census docstring promised a count of ids repeating "inside one slice file or across files"; the code counts within-file repeat rows and no across-files split | the code | E4 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -892,3 +901,35 @@ commitment, so its absence from the registry is correct.
 - **Seams:** every pinned driver refuses at HEAD (10 of 14); `generator_battery` has no driver.
 - **Reuse:** the `_start_state` copies.
 - **Vacuity:** `TestTheEdgeGrid` pins the single-draw selector (its docstring now says so).
+
+**C1–C8 (lens 2, claims).** All seven scripts read in full; each finding re-verified before the
+fix. No E1 and no number or verdict moves: every figure in the three verification records, the
+§6.8.4 verdict record and the two census tables re-derives exactly from what is on disk.
+- **C1, C7:** the 2026-10-19 record's "owed" bullet points to the discharging run, and its memory
+  sentence is corrected from that run's recorded peak alone (the lens's bytes-per-id measurement
+  was a scratch run, so it is not cited). The census docstring names the run.
+- **C2:** five registry quotes corrected, each with the text it once quoted where the text was
+  amended. I re-ran the lens's scan over all 59 Study-1 quotes of `pre_registration.md`: the four
+  it still flags are its own normalisation (α against "alpha", ρ against "rho", markup), all present
+  in the text. A gate for these quotes is carried to the chunk's close (`test_binding_quotes.py`
+  covers only `proposal_study2.tex`).
+- **C3, C5, C6:** `xor_edge`'s docstring, the triage row and the OPEN block corrected. The octave
+  floats' equality stays pinned by `test_its_octave_points_are_the_factor_2_runs_grid_exactly`.
+- **C4:** the doc side, as the lens recommends. Making `evaluate` count reported cells would add a
+  completeness rule the pre-commitment did not make; the recorded runs had 200 in every cell.
+- **C8:** the docstring says what is counted. Both pulls read 0, so no figure moves.
+
+**Re-derived by lens 2, all matching:** `edge_seed()` 2415238380; the 49-point grid and its octave
+floats; the registered defaults bit for bit at k = 31 and k = 11; the §6.8.4 verdict file's
+rates, commit, seed and echoes; the pooled probe's md5 from its record; power-of-two c leaving all
+96 p-value tuples unchanged at a tiny geometry; every gated and reported count of the three
+verifications; the census's 4,044 days (identical sets in the three streams on the first pull) and
+its counts on a synthetic tree, run with `gcpsig` unimportable; the 3.11 pool hang at workers × cap.
+
+**Handed on by lens 2:**
+- **Invariants:** a torn last line in a verification's `<label>.jsonl` stops its resume
+  (`JSONDecodeError`); the re-fetch's per-stream day sets were never compared.
+- **Seams:** `study1_xor_edge.pbs` line 13 repeats C5's unmade check.
+- **Vacuity:** the census has no test (the lens's synthetic tree is a ready oracle); the
+  verifications' `evaluate` exit codes are untested through the scripts.
+- **Linear:** `xor_verdict`'s "bit-exact across c": the rates are, its `config_echo.c_phi` is not.

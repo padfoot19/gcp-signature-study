@@ -62,7 +62,7 @@ has not run.)*
 | `study1_phase4_recall_magnitude.py` | 267 | A | measured the recall plant the §6.8.5 control registers |
 | `study1_phase4_scan_run.py` | 270 | A | runs §6.8.5's real-scan replicates for the verdict |
 | `study1_phase4_week_lattice.py` | 122 | A | reads the week lattice's effect on §6.8.5's registered tail and its K–S |
-| `study1_xor_edge.py` | 191 | A | selected §6.8.4's registered magnitudes (s1-xor-ablation-magnitudes) |
+| `study1_xor_edge.py` | 191 | A | located the bracket in which the pooled probe selected §6.8.4's registered magnitudes (s1-xor-ablation-magnitudes; chunk 3, C3) |
 | `study1_xor_verdict.py` | 97 | A | writes §6.8.4's production verdict (s1-xor-ablation-control) |
 | `study2_l1_invariant_census.py` | 195 | A | re-run on the re-fetch; its count shows I8's unconditional refusal of an undated event will not fire on the rebuild |
 | `study1_phase4_combined_design.py` | 875 | A-lib | M2, the §6.6 design adopted by amendment 2026-10-10; imported by combined_power, maxt and build_conformance |

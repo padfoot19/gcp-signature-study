@@ -7,7 +7,9 @@ The plan, the criteria and the seed live in
     Run cell ``I`` of the plan (one PBS array subjob per cell). Resumable: each finished
     replicate is appended to ``<out>/<label>.jsonl`` and flushed, and a restart skips the
     replicate indices already there. ``--n-sim`` exists for smoke runs only — :func:`evaluate`
-    requires exactly the planned count, so a short run cannot pass.
+    requires exactly the planned count in every gated cell, so a short gated cell fails; a reported
+    cell is read at whatever count it has, and the verdict's ``n_sim`` is the plan's, not a count.
+    The recorded run had 200 in every cell (the ``scripts/`` round, chunk 3, C4).
 
 ``evaluate``
     Read every cell's records, apply the four pre-committed criteria and write

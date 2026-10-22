@@ -354,7 +354,7 @@ and linear only, per the triage):
 | file | lines | tier | what it produces |
 |---|---|---|---|
 | `study1_generator_battery.py` | 122 | A | generators (iii)/(iv)'s set-level verdicts (`s1-generator-iii-iv-set-level-battery`) |
-| `study1_xor_edge.py` | 191 | A | the selection of §6.8.4's registered magnitudes (`s1-xor-ablation-magnitudes`) |
+| `study1_xor_edge.py` | 191 | A | the bracket in which a pooled probe selected §6.8.4's registered magnitudes (`s1-xor-ablation-magnitudes`; lens 2, C3) |
 | `study1_xor_verdict.py` | 97 | A | §6.8.4's production verdict (`s1-xor-ablation-control`) |
 | `study1_level_locus_verification.py` | 147 | A | the §7.6 directional-rule verification |
 | `study1_level_locus_persistence_verification.py` | 147 | A | the §7.6 persistence verification |
@@ -367,9 +367,10 @@ and linear only, per the triage):
 | `hpc/calibration/location_calibration_structure.pbs`, `location_calibration_v4_rho65_transfer.pbs` | 208 | A-drv | Study 2's pending location-calibration arrays (thin runners, tier R) |
 | `hpc/l2/run_l2.pbs`, `hpc/l2/README.md` | 283 | A-drv | Study 2's L2 assembly (`gcpsig.study2.gdelt.l2`), owed a re-run after the re-fetch |
 
-> **Stake profile.** Two of the seven wrote values in force: §6.8.4's registered magnitudes,
-> whose registered rule reads a pooled probe this script does not hold (K5), and its production
-> verdict (Atlas `1014059`). A defect there can be `number · actual` or `verdict · actual`. The
+> **Stake profile.** One of the seven wrote a value in force, §6.8.4's production verdict (Atlas
+> `1014059`), and one located the bracket in which a pooled probe it does not hold selected
+> §6.8.4's registered magnitudes (K5; lens 2, C3). A defect in the first can be `verdict · actual`,
+> and in the second `number · actual` only through the bracket. The
 > (iii)/(iv) battery has never run, so a defect there is `verdict · latent`. The census's counts are
 > `number · actual` for themselves; I8's refusal of an undated event is unconditional code, and the
 > count only shows it will not fire on the rebuild. The three verifications ran on Atlas (arrays
