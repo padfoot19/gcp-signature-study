@@ -1092,10 +1092,12 @@ units.
   level-1 test's validity at equal sizes, with the 2026-09-27 record's unequal-size figures; both
   citations were checked by web search. The mechanism is unpinned, so it has no §12.1 row yet.
 
-**Noted by lens 6, a check owed:** the six per-seed (ii) rates at k = 12 (0.845–0.923) spread more
-than six binomial draws should (p = 0.037 on 5 df at the smallest dispersion consistent with the
-endpoints). If real, (ii)'s bracket is resolved at t ≈ 1.5, not z ≈ 2.3; the selection rule reads the
-point estimate, so no value moves either way. Reading `1014030`'s six JSONs on Atlas settles it.
+**Noted by lens 6, a check owed, and made:** the six per-seed (ii) rates at k = 12 (0.845–0.923)
+looked overdispersed from their endpoints. Read from `1014030`'s six JSONs on Atlas (357, 358, 356,
+338, 369 and 347 of 400), the dispersion χ² is 13.8 on 5 df, p = 0.017, while the other three cells
+are binomial (p 0.61–0.73). On the between-seed SE (0.0108) the bracket's 0.885 sits 1.35 below 0.90,
+not 2.2. The selection reads the point estimate, so k = 11 stands; recorded on the 2026-10-01 entry,
+cause not established.
 
 **Handed on by lens 6:**
 - **Vacuity:** `TestTheEdgeGrid` uses a monotone curve, so a first-crossing `smallest_reaching` passes
