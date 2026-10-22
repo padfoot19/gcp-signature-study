@@ -2353,7 +2353,10 @@ The resolution rates match the §4 predictions within replicate noise:
 
 Misreads are higher than predicted only in the two weakest cells: 0.5% against 0.26%, and 1.0% against
 0.11%. Where the contrast is barely resolved, the approximation understates them. Everywhere else the
-misread count is zero, as predicted.
+misread count is zero, as predicted. *(Corrected 2026-10-23: the data supports "understates" in one of
+the two cells. At the ρ\* push, 1 misread against 0.52 expected has P(≥ 1) = 0.41, consistent with the
+prediction; at factor AR 0.2, 2 against 0.22 has P(≥ 2) = 0.021. The `scripts/` round, chunk 3, lens 6,
+F5.)*
 
 ### What this does not establish
 
@@ -3331,7 +3334,7 @@ Per seed, (i)'s level-1 rate at k = 31 ran 0.905–0.935, and (ii)'s min-over-2.
 
 ### 3. Reading
 
-- **(i)'s edge is at k = 31.** Its pooled level-1 rate there is 0.920 (0.9204 ± 0.0055), and one step down, at k = 32, it is 0.802 (0.8021 ± 0.0081) — the bracket on one basis. The edge run's single draw read k = 31 at 0.8950, 358 of 400; at a true 0.920 a draw of 359 or fewer has probability **0.059** (exact binomial). The rule stepped up one point on that draw.
+- **(i)'s edge is at k = 31.** Its pooled level-1 rate there is 0.920 (0.9204 ± 0.0055), and one step down, at k = 32, it is 0.802 (0.8021 ± 0.0081) — the bracket on one basis. The edge run's single draw read k = 31 at 0.8950, 358 of 400; at a true 0.920 a draw of 359 or fewer has probability **0.059** (exact binomial). *(Corrected 2026-10-23: 0.059 is at the pooled 0.9204; at 0.920 the same tail is 0.0625. The `scripts/` round, chunk 3, lens 6, F1.)* The rule stepped up one point on that draw.
 - **(ii)'s edge is at k = 11**, on either basis: 0.960 there, 0.885 one step down. A fresh n = 400 draw at k = 12 would reach 0.90 with probability about **0.20**, so the single-draw rule was draw-sensitive on (ii) too.
 - **What a wrong-level pipeline does**, per n = 400 verdict (exact binomial at the pooled rate, against the 0.80 pass line):
 
@@ -3372,7 +3375,7 @@ At k = 30 a level-3 reading of (i) passes, against §6.8 item 4's "sits near the
 | (ii) smallest over levels 2..5 | **0.9700** | 0.960 | 0.80 |
 | (ii) level 1, reported, gating nothing | 0.0500 | 0.046 | — |
 
-Both rates sit within one standard error of the pooled estimates (0.014 and 0.009 at n = 400).
+Both rates sit within one standard error of the pooled estimates (0.014 and 0.009 at n = 400). *(Corrected 2026-10-23: (i) sits within 0.2 standard errors; (ii), 0.970 against 0.960, sits 0.010 away, about 1.2 standard errors at the observed rate and about 1.0 at the pooled one. The agreement is ordinary; the sentence overstated it. The `scripts/` round, chunk 3, lens 6, F2.)*
 
 **Read through the lock-in gate.** The verdict envelope names §6.8.4 and commit `5c56720`. The aggregator's config audit (`_audit_config_echoes`) passes on it with no failure, and its replicate floors raise nothing: every echoed value is the registered one, the magnitudes bit for bit. A passing §6.8.4 demotes nothing (§10).
 

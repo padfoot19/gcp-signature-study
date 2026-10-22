@@ -6682,7 +6682,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item names no magnitude, count or target.
 - `proposal_study2.tex` is not affected; this is Study 1.
 
-**What the rule, as registered, selected.** The rule takes, for each substrate, the smallest quarter-octave grid point whose rate reaches 0.90. Its rate was the edge run's single n = 400 draw. That draw selected (i) 2.762×10⁻⁴ (k = 30) and (ii) 7.433×10⁻² (k = 11). The pooled 2,400-simulation estimate puts (i)'s level-1 rate at 0.920 at k = 31, where the edge run read 0.8950 (358 of 400); a draw that low has probability 0.059 at a true 0.920. The rule stepped up one point on it. At k = 30 a pipeline reading (i) at level 3 passes the check (0.895 pooled), against §6.8 item 4's "sits near the 0.80 line", which was written for k = 31. (ii)'s single-draw selection was draw-sensitive too: at k = 12 (true 0.885) a fresh draw reaches 0.90 about 20% of the time.
+**What the rule, as registered, selected.** The rule takes, for each substrate, the smallest quarter-octave grid point whose rate reaches 0.90. Its rate was the edge run's single n = 400 draw. That draw selected (i) 2.762×10⁻⁴ (k = 30) and (ii) 7.433×10⁻² (k = 11). The pooled 2,400-simulation estimate puts (i)'s level-1 rate at 0.920 at k = 31, where the edge run read 0.8950 (358 of 400); a draw that low has probability 0.059 at a true 0.920. *(Corrected 2026-10-23: 0.059 is the chance of a draw below 0.90, 359 of 400 or fewer, at the pooled 0.9204; a draw of 358 or fewer has 0.041. Amendment 2026-10-23.)* The rule stepped up one point on it. At k = 30 a pipeline reading (i) at level 3 passes the check (0.895 pooled), against §6.8 item 4's "sits near the 0.80 line", which was written for k = 31. (ii)'s single-draw selection was draw-sensitive too: at k = 12 (true 0.885) a fresh draw reaches 0.90 about 20% of the time.
 
 **Decision: the rate is estimated from 2,400 simulations.**
 - **The rule:** for each substrate, the smallest quarter-octave grid point whose rate reaches 0.90, the rate estimated from 400 simulations on each of six seeds (21–26), apart from the edge run's and the verdict's. The n = 400 edge run over the whole grid locates the bracket, and both points of each bracket are measured on the pooled basis.
@@ -9028,3 +9028,32 @@ Read as a record of where the sizes came from, the sentence was false for five o
 - `docs/phase6_diagnostics.md` 2026-10-01 (second entry) — **unaffected**. The production verdict ran at c = 0.5.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-22.
+
+## 2026-10-23 — §6.8.4's selection probability names its event; the magnitude selection's replicate floor is listed; the bars read on a maximum disclose their effective level
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `scripts/` review round, chunk 3, lens 6 (conformance), findings F1, F3 and F4, 2026-10-22.
+- **Decided:** by the owner on 2026-10-23 (all three).
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4 (the 2026-10-01 parenthetical: F1, and F3's note), §6.8's replicate counts (the floors list: F3; the disclosure after its first sentence: F4) and Appendix A's derived-floors row (F3).
+- `proposal_v2.tex` is not affected: it names the visibility bar, and neither the replicate floors nor how a bar is read over grid points.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **F1: the probability named the wrong event.** §6.8 item 4 said the edge run's 358 of 400 at k = 31 was "a draw that low", with probability 0.059 at a true 0.920. A draw of 358 or fewer has probability 0.041 at the pooled 0.9204; 0.059 is the chance of a draw below 0.90, 359 or fewer, which is the event that made the single-draw rule step up. The number was the argument's; the words were not.
+2. **F3: the magnitude selection's floor was not listed.** The replicate rule (amendment 2026-09-25, eighth entry) asks n ≥ 100·max/min of a rate read against a cut: 900 against 0.90, which `calibration_utils.replicates_for_cut(0.90)` returns. The magnitude rule registered the next day read a single n = 400 draw against 0.90. The 2,400-simulation basis of 2026-10-01 meets the floor, but the text disclosed that change only as made after the edge run was seen, and the floors list named only §6.8.4's 0.80 pass rule.
+3. **F4: two bars are read on a maximum.** The floors resolve one rate against one cut. The generator-(iii) separation fails if any of 11 grid points' Phase-5 rates, each at 900 replicates, exceeds 0.10, and the §6.8(v) visibility bar does the same over 7 points of Test A. For a flat true rate the 11-point rule passes half the time at 0.086, and fails a true 0.09 with probability 0.80; the 7-point rule passes half the time at 0.088. These follow from the binomial distribution in closed form (P(pass) = F(90; 900, p) to the power of the number of points). Both errors are conservative, and at the rates expected, near α, both pass with probability about 1. Neither gate has run.
+
+**Decisions** (the owner, 2026-10-23):
+1. **F1:** the sentence names the event and the rate: "a draw below 0.90 (359 of 400 or fewer) has probability 0.059 at the pooled 0.9204". The 2026-10-01 entry and its record are annotated.
+2. **F3:** the floors list and Appendix A gain "§6.8.4's magnitude selection 900, met by the registered 2,400", and §6.8 item 4 notes that the n = 400 basis was under it, so a reader sees that a rule registered before the edge run already required the larger basis.
+3. **F4:** both rules stay as registered, and §6.8's replicate counts disclose that a bar read on the largest of several estimates is effectively lower, with each rule's effective level. No rule changes.
+
+**In the same commit, adding nothing further to the protocol:** the same lens's F2 and F5 correct two sentences of `docs/phase6_diagnostics.md`, and `xor_ablation`'s docstring cites Romano (1990) and Chung & Romano (2013) for the level-1 permutation test's validity at equal sizes under unequal spreads (the round's write-up, §4).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-01 — **unaffected**. Its figures stand; its "at a true 0.920" is annotated to 0.9204.
+- `docs/phase6_diagnostics.md` 2026-10-01 (second entry) — **unaffected**. The verdict ran at the registered magnitudes, selected on the 2,400 basis.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-23.

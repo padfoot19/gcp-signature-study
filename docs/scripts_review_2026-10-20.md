@@ -851,7 +851,8 @@ they are cited as "chunk 3's K1".
 | 2 claims | `930e075` | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
 | 3 invariants | `eb56908` | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
 | 4 seams | `e8b5966` | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
-| 5 reuse | this commit | 2 (R1–R2), of 20 candidates | 0 | 2 | 0 |
+| 5 reuse | `ad5c52a` | 2 (R1–R2), of 20 candidates | 0 | 2 | 0 |
+| 6 conformance | this commit | 5 (F1–F5); 30 methods, rules or recorded claims checked | 0 | 5 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -883,6 +884,11 @@ they are cited as "chunk 3's K1".
 | S5 | Live drivers did not create `OUTDIR`, so a submission without the recipe's `mkdir` died at the first `tee` with no FATAL line and no log: three named by the lens, and the two location drivers the new test found | the drivers' refusal contract | E3 · none · latent |
 | R1 | The start check exists three times, and the §6.8.5 scripts' copy dropped the end check: they checked at start and stamped the commit current at write time, so a commit landing mid-task was stamped on records the old code computed, which composition accepts when every record names it | §6.8 item 5 ("the commit of the code that computed it") | E3 · record · latent |
 | R2 | The battery spelled its verdict path twice; renaming the written one silently disabled LB6's refusal before any run, and its test's writer ignored the path | LB6 | E3 · none · latent |
+| F1 | §6.8 item 4's "a draw that low has probability 0.059": 358 or fewer is 0.041 at the pooled 0.9204; 0.059 is the chance of a draw below 0.90 (359 or fewer), and the record gave it at 0.920, where it is 0.0625 | the exact binomial | E5 · record · actual (binding text) |
+| F2 | The §6.8.4 verdict's "both rates within one standard error": (ii) is 0.010 from the pooled 0.960, about 1.2 SE at the record's own 0.009 | the binomial SE | E5 · record · actual |
+| F3 | The replicate rule asks 900 of a rate read against 0.90, and the magnitude selection read a single n = 400 draw against it; the floors list omitted the selection, and the 2026-10-01 re-basing was disclosed only as made after the edge run | §6.8's replicate counts | E5 · record · actual (binding text) |
+| F4 | (iii)'s separation reads its 0.10 bar on the largest of 11 estimates, which the 900 floor does not resolve: half the flat curves at a true 0.086 fail; §6.8(v)'s visibility bar has the same shape over 7 | §6.8's replicate counts | E5 · record · latent (binding text) |
+| F5 | The lag record said the approximation understates misreads in both weakest cells; the data supports it in one (P = 0.41 and 0.021) | the binomial and Poisson tails | E5 · none · actual |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -1068,3 +1074,29 @@ pinned to `d67242f`).
   scripts' 8, 11, 20 and 21.
 - **Linear:** `event_set_calibration.py`'s "8, 11 and 20 are taken by scripts" leaves out
   `study1_protocol_null_rate.py`'s 21; `xor_edge` can pass its start commit to `run_provenance`.
+
+**F1–F5 (lens 6, conformance).** 30 methods, rules or recorded statistical claims, each against a
+named alternative. No code departs from the method or rule it implements, and nothing moves: no
+number, verdict, stream or cut. Every other figure re-derives: the pooled SEs, the "about 0.20", the
+P(passes) table, the lag predictions and P(≥ 2 | λ = 0.22), the dead-harness edges, both generator
+units.
+- **F1, F3 and F4, decided by the owner on 2026-10-23** (amendment 2026-10-23), each the recommended
+  option:
+  - F1: §6.8 item 4 names the event and the rate; the 2026-10-01 entry and record are annotated;
+  - F3: the floors list and Appendix A gain the magnitude selection's 900, met by the registered
+    2,400, and §6.8 item 4 notes the n = 400 basis was under it;
+  - F4: both rules stay, and §6.8's replicate counts disclose each bar's effective level (0.086 over
+    11 points, 0.088 over 7), computed in closed form from the binomial.
+- **F2, F5:** the two record sentences are corrected in place.
+- **Romano (1990) and Chung & Romano (2013)** are now cited in `xor_ablation`'s References for the
+  level-1 test's validity at equal sizes, with the 2026-09-27 record's unequal-size figures; both
+  citations were checked by web search. The mechanism is unpinned, so it has no §12.1 row yet.
+
+**Noted by lens 6, a check owed:** the six per-seed (ii) rates at k = 12 (0.845–0.923) spread more
+than six binomial draws should (p = 0.037 on 5 df at the smallest dispersion consistent with the
+endpoints). If real, (ii)'s bracket is resolved at t ≈ 1.5, not z ≈ 2.3; the selection rule reads the
+point estimate, so no value moves either way. Reading `1014030`'s six JSONs on Atlas settles it.
+
+**Handed on by lens 6:**
+- **Vacuity:** `TestTheEdgeGrid` uses a monotone curve, so a first-crossing `smallest_reaching` passes
+  it; nothing pins the level-1 test's unequal-size behaviour.

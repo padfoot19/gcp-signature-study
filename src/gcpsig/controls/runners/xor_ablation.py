@@ -101,6 +101,13 @@ at 0.99 (2026-09-28, fourth entry).
 
 References
 ----------
+- Romano, J. P. (1990). On the behavior of randomization tests without a group invariance
+  assumption. *Journal of the American Statistical Association* 85(411), 686–692; and Chung, E. &
+  Romano, J. P. (2013). Exact and asymptotically robust permutation tests. *Annals of Statistics*
+  41(2), 484–507. Why the level-1 permutation test holds its size on substrate (ii), whose spreads
+  differ between events and baselines: the 20 + 20 windows are equal in size, and at unequal sizes
+  it does not, as ``docs/phase6_diagnostics.md`` 2026-09-27 measured (0.130–0.160 at 4:40,
+  0.000–0.010 at 40:4). Cited by the ``scripts/`` round, chunk 3, lens 6.
 - ``docs/pre_registration.md`` §6.8.4, §7.6, §10 (contingencies).
 - ``docs/phase3_diagnostics.md`` (Test B level mechanisms).
 - ``docs/phase6_diagnostics.md`` (this commit's design notes and
