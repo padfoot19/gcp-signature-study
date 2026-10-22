@@ -664,6 +664,25 @@ class TestTheDriverRecordsTheCodeThatRan:
         assert driver.main() == 0
         assert [r["generator"] for r in driver.runs] == ["iv"]
 
+    def test_the_refusal_reads_the_path_the_writer_writes(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ``scripts/`` round, chunk 3, lens 5, R2: the path was spelled twice, and renaming the
+        written one left LB6's refusal looking for a file never written. Oracle: the path the first
+        run's writer was handed, written, refuses the second run before it runs."""
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        paths: list[Path] = []
+        monkeypatch.setattr(
+            driver, "write_generator_battery_verdict", lambda _r, path, **_k: paths.append(path)
+        )
+        assert driver.main() == 0
+        (written,) = paths
+        written.write_text("{}\n")
+        driver.runs.clear()
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == []
+
     def test_the_driver_reads_itself_for_dirt(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

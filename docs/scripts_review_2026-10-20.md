@@ -850,7 +850,8 @@ they are cited as "chunk 3's K1".
 | 1 commitments | `46eab09` | 5 (K1–K5) | 0 | 5 | 0 |
 | 2 claims | `930e075` | 8 (C1–C8); every recorded figure re-derived | 0 | 8 | 0 |
 | 3 invariants | `eb56908` | 8 (I1–I8), 61 degenerate inputs run | 0 | 5 | 3 |
-| 4 seams | this commit | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
+| 4 seams | `e8b5966` | 5 (S1–S5), every seam of the 7 scripts and 14 drivers traced | 0 | 5 | 0 |
+| 5 reuse | this commit | 2 (R1–R2), of 20 candidates | 0 | 2 | 0 |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -880,6 +881,8 @@ they are cited as "chunk 3's K1".
 | S3 | Lens 3's untracked-file clause reaches no run until its driver is re-pinned: HEAD's copies refuse at their pins, and the queued location packs run `89e3eec`'s copies, without it | lens 3's I4 record | E5 · record · actual |
 | S4 | Five live drivers checked the import root with `assert`, which `python -O` strips, and with no separator, so `src2/` passed; `control_sizing`'s script has no start check of its own | the gate's "imported from the clone" | E3 · none · latent |
 | S5 | Live drivers did not create `OUTDIR`, so a submission without the recipe's `mkdir` died at the first `tee` with no FATAL line and no log: three named by the lens, and the two location drivers the new test found | the drivers' refusal contract | E3 · none · latent |
+| R1 | The start check exists three times, and the §6.8.5 scripts' copy dropped the end check: they checked at start and stamped the commit current at write time, so a commit landing mid-task was stamped on records the old code computed, which composition accepts when every record names it | §6.8 item 5 ("the commit of the code that computed it") | E3 · record · latent |
+| R2 | The battery spelled its verdict path twice; renaming the written one silently disabled LB6's refusal before any run, and its test's writer ignored the path | LB6 | E3 · none · latent |
 
 **K1–K5 (lens 1, commitments).** All 1,046 lines read, every finding re-verified before the fix. No
 E1 and no number or verdict moves. One owner question, deferred to lock-in, is now registered.
@@ -1029,3 +1032,39 @@ copy would pass. That is now on the lock-in question's registry entry (`s1-lock-
 - **Linear:** the ρ ≥ 0.65 driver's header names the floor-90 plan, which `transfer` refuses;
   `scan_run.pbs` has no index-range check; `run_calibration.sh` refuses the record job by basename
   and appends to an untracked, unignored `submissions.log`.
+
+**R1–R2 (lens 5, reuse).** 20 candidates examined, 2 kept. No E1 and no recorded number, record or
+verdict moves: the eight Type-I records of the 2026-10-21 re-run name `b4efe77`, whose `src/` and
+driver equal the pin `14e3bac`.
+- **R1, fixed in `src` and the two §6.8.5 scripts:** `phase4_control_run` gains `unmoved(commit,
+  driver)`, the end check beside `start_state`, and `run_provenance` takes the start commit as
+  `git_head`. `study1_phase4_control_run.py` (task, fit-response, compose) and
+  `study1_phase4_scan_run.py` (emission, fit, block) check that nothing moved before each write and
+  stamp the start commit. Five tests: `unmoved` on a real repository with a commit made between the
+  two checks, and the task and emission entry points with the write-time resolver made to name
+  another commit. Four mutants each fail one: either end check removed, the write-time stamp
+  restored, `unmoved` never refusing. The scan's chunk records already took their commit before the
+  scan began, so a commit mid-scan now refuses the block record and leaves the chunks naming the
+  code that ran.
+- **R1's consolidation, declined:** moving `start_state` into `_verdict.py` and the battery and
+  `xor_verdict` onto it would end the third copy, but those two already agree (same predicate, same
+  end check) and the move costs 17 monkeypatch rewrites and two re-pinned production drivers for no
+  change in behaviour. The verifications' owed start check (their "Before any re-run" block) should
+  import `start_state` and `unmoved` rather than add copies.
+- **R2, fixed:** one `verdict_path` for the refusal and the writer, and a test that writes the
+  file the first run's writer was handed and requires the second run to refuse before running; the
+  rename mutant fails it.
+
+**Declined by lens 5, among 18:** the verifications' shared helpers (records; each copy's "Before
+any re-run" block names its gaps); the import-root check's four spellings (one predicate, every live
+one with the separator, pinned); the verification drivers' re-typed plan constants (a deliberate
+cross-check); `xor_edge.grid()` against the runner's defaults (bit-equal at k = 31 and 11); the
+census's whitespace trim against the projection's `str.strip()` (equal on all 1,112,064 code points);
+`study2_kill_p95_population_effect.py`'s copy of the census pool loop (diverged, but a tier-B record
+pinned to `d67242f`).
+
+**Handed on by lens 5:**
+- **Vacuity:** `test_the_arm_slots_are_pairwise_distinct` reads only `src`'s `_ARM_*`, not the
+  scripts' 8, 11, 20 and 21.
+- **Linear:** `event_set_calibration.py`'s "8, 11 and 20 are taken by scripts" leaves out
+  `study1_protocol_null_rate.py`'s 21; `xor_edge` can pass its start commit to `run_provenance`.

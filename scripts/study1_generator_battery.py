@@ -56,6 +56,15 @@ _REPO = Path(__file__).resolve().parents[1]
 _DRIVER = (Path(__file__),)
 
 
+def verdict_path(out: Path, generator: str) -> Path:
+    """Return the file a generator's verdict is written to, which the refusal before a run reads.
+
+    The path was spelled at both sites, so renaming the written one left the refusal looking for a
+    file never written (the ``scripts/`` round, chunk 3, lens 5, R2).
+    """
+    return out / f"generator_{generator}.json"
+
+
 def _start_state() -> tuple[str, bool | None]:
     """Return the imported code's commit and dirty flag, or exit if they cannot vouch for a run."""
     mismatch = driver_repository_mismatch(_REPO)
@@ -85,9 +94,7 @@ def main() -> int:
     # battery had run, so a resubmission after a walltime kill during (iv) re-ran (iii) in full,
     # raised, and never reached (iv) (review, chunk 4, linear LB6).
     existing = [
-        str(args.out / f"generator_{g}.json")
-        for g in generators
-        if (args.out / f"generator_{g}.json").exists()
+        str(verdict_path(args.out, g)) for g in generators if verdict_path(args.out, g).exists()
     ]
     if existing:
         sys.exit(
@@ -107,7 +114,7 @@ def main() -> int:
                 f"refused: HEAD or src/ moved while generator ({generator}) ran ({start} -> {now}); "
                 "the verdict would not name the code that ran"
             )
-        path = args.out / f"generator_{generator}.json"
+        path = verdict_path(args.out, generator)
         write_generator_battery_verdict(result, path, git_commit=start[0])
         print(
             f"generator ({generator}): {time.perf_counter() - t0:.0f} s -> {path} at {start[0]}; "

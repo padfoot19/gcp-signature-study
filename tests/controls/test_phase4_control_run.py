@@ -34,6 +34,7 @@ from gcpsig.controls.phase4_control_run import (
     run_task,
     start_state,
     tasks,
+    unmoved,
     write_record,
 )
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
@@ -997,6 +998,112 @@ class TestTheCodeARecordNames:
         assert run_provenance(started=started, wall_s=0.0, workers=1)["git_head"] == (
             GIT_COMMIT_UNAVAILABLE
         )
+
+    def test_a_commit_landing_after_the_start_refuses_the_record(self, tmp_path: Path) -> None:
+        """The ``scripts/`` round, chunk 3, lens 5, R1: a record took its commit when it was written,
+        so a commit landing mid-task was stamped on what the old code computed. Oracle: a commit
+        made here between the start check and the write."""
+        import subprocess
+
+        code, driver = _repo_with_driver(tmp_path / "a")
+        head = start_state(driver, code_root=code)
+        unmoved(head, driver, code_root=code)  # nothing moved, nothing refused
+        (code / "mod.py").write_text("x = 4\n")
+        ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(
+            ["git", *ident, "commit", "-qam", "moved"], cwd=code, capture_output=True, check=True
+        )
+        with pytest.raises(RuntimeError):
+            unmoved(head, driver, code_root=code)
+        started = datetime(2026, 10, 22, tzinfo=UTC)
+        assert run_provenance(started=started, wall_s=0.0, workers=1, git_head=head)[
+            "git_head"
+        ] == (head)
+
+
+def _load_script(name: str) -> Any:
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestTheDriversStampTheStartCommit:
+    """R1 through the scripts' own entry points: a record names the commit its task started at,
+    after a check that nothing moved, and a move refuses the write. The write-time resolver is made
+    to name another commit, so a record taking it is told apart."""
+
+    @pytest.fixture(autouse=True)
+    def _elsewhere(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import gcpsig.controls.phase4_control_run as p4
+
+        monkeypatch.setattr(p4, "code_commit", lambda: "b" * 40)
+
+    @staticmethod
+    def _unmoved(moved: bool) -> Any:
+        def check(commit: str, driver: Path) -> None:
+            if moved:
+                raise RuntimeError("moved")
+
+        return check
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_control_task(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        import argparse
+
+        script = _load_script("study1_phase4_control_run")
+        writes: list[dict[str, Any]] = []
+        monkeypatch.setattr(script, "start_state", lambda _driver: "a" * 40)
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(script, "_calendar", lambda _path: [])
+        monkeypatch.setattr(script, "_read_response", lambda _out: None)
+        monkeypatch.setattr(script, "run_task", lambda *a, **k: {"values": []})
+
+        def write_record(record: dict[str, Any], out: Path) -> Path:
+            writes.append(record)
+            return out / "r.json"
+
+        monkeypatch.setattr(script, "write_record", write_record)
+        args = argparse.Namespace(
+            stage=2, index=0, out=str(tmp_path), workers=1, fields=None, calendar="unused"
+        )
+        if moved:
+            with pytest.raises(SystemExit):
+                script.cmd_task(args)
+            assert writes == []
+        else:
+            assert script.cmd_task(args) == 0
+            assert [w["provenance"]["git_head"] for w in writes] == ["a" * 40]
+
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_a_scan_emission(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+    ) -> None:
+        from types import SimpleNamespace
+
+        script = _load_script("study1_phase4_scan_run")
+        monkeypatch.setattr(script, "unmoved", self._unmoved(moved))
+        monkeypatch.setattr(
+            script,
+            "emit_replicate",
+            lambda *a, **k: SimpleNamespace(days_processed=1, total_egg_seconds=2, years=[]),
+        )
+        marker = script.replicate_dir(tmp_path, 0) / script.EMIT_RECORD
+        marker.parent.mkdir(parents=True)
+        job = (tmp_path, 0, (), "a" * 40)
+        if moved:
+            with pytest.raises(RuntimeError):
+                script._emit_one(job)
+            assert not marker.exists()
+        else:
+            script._emit_one(job)
+            assert json.loads(marker.read_text())["provenance"]["git_head"] == "a" * 40
 
 
 def test_a_task_record_is_written_whole_or_not_at_all(

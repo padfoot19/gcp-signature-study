@@ -40,6 +40,7 @@ from gcpsig.controls.phase4_control_run import (
     production_plan,
     run_provenance,
     start_state,
+    unmoved,
 )
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
@@ -90,8 +91,8 @@ def _write_json(path: Path, doc: dict[str, Any]) -> None:
     write_exclusive(path, json.dumps(doc, indent=1, default=str).encode("utf-8"))
 
 
-def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
-    root, replicate, events = job
+def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...], str]) -> str:
+    root, replicate, events, commit = job
     marker = replicate_dir(root, replicate) / EMIT_RECORD
     recall = replicate == RECALL_REPLICATE
     if marker.exists():
@@ -107,6 +108,7 @@ def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
     overlays = recall_overlays(_grid(), events) if recall else ()
     report = emit_replicate(archive, _grid(), replicate, overlays=overlays)
     plant = recall_plant_record(overlays, events) if recall else None
+    unmoved(commit, Path(__file__))  # raises in the worker; the pool hands it to the parent
     _write_json(
         marker,
         {
@@ -117,7 +119,7 @@ def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
             "egg_seconds": report.total_egg_seconds,
             "years": [y.year for y in report.years],
             "provenance": run_provenance(
-                started=started, wall_s=time.perf_counter() - t0, workers=1
+                started=started, wall_s=time.perf_counter() - t0, workers=1, git_head=commit
             ),
         },
     )
@@ -155,8 +157,8 @@ def _copy_emission(root: Path, scan_dir: Path, replicate: int) -> None:
     shutil.copyfile(source, target)
 
 
-def _fit_one(job: tuple[Path, Path, int]) -> str:
-    root, scan_dir, replicate = job
+def _fit_one(job: tuple[Path, Path, int, str]) -> str:
+    root, scan_dir, replicate, commit = job
     out = replicate_dir(scan_dir, replicate)
     if not (replicate_dir(root, replicate) / EMIT_RECORD).exists():
         raise RuntimeError(f"rep {replicate}: no complete archive to fit on")
@@ -173,6 +175,7 @@ def _fit_one(job: tuple[Path, Path, int]) -> str:
         _archive(root, replicate), _grid(), replicate_dir(root, replicate) / "cache"
     )
     save_fit(fit, out / "fit.pkl")
+    unmoved(commit, Path(__file__))
     _write_json(
         out / FIT_RECORD,
         {
@@ -182,7 +185,7 @@ def _fit_one(job: tuple[Path, Path, int]) -> str:
             "cache_key": fit.cache_key,
             "archive": str(_archive(root, replicate)),
             "provenance": run_provenance(
-                started=started, wall_s=time.perf_counter() - t0, workers=1
+                started=started, wall_s=time.perf_counter() - t0, workers=1, git_head=commit
             ),
         },
     )
@@ -196,17 +199,21 @@ def _side_by_side(fn: Any, jobs: list[Any]) -> int:
     return 0
 
 
-def _start() -> None:
-    """Refuse to write records that would name code other than what runs (lens 5, R1)."""
+def _start() -> str:
+    """Return the commit the records will name, or exit if the code cannot vouch for a run (R1).
+
+    Each record names it after :func:`unmoved` confirms the code did not move while the record was
+    computed; it took the write-time commit until 2026-10-22 (the ``scripts/`` round, chunk 3, R1).
+    """
     try:
-        start_state(Path(__file__))
+        return start_state(Path(__file__))
     except RuntimeError as exc:
         raise SystemExit(f"FATAL: {exc}") from None
 
 
 def cmd_emit(args: argparse.Namespace) -> int:
     """Emit the replicates' archives, one process each."""
-    _start()
+    commit = _start()
     root = Path(args.archive_root)
     reps = _replicates(args.replicates)
     events: tuple[EventWindow, ...] = ()
@@ -216,15 +223,15 @@ def cmd_emit(args: argparse.Namespace) -> int:
         events = tuple(load_main_set_calendar(Path(args.calendar)))
     for r in reps:
         replicate_dir(root, r).mkdir(parents=True, exist_ok=True)
-    return _side_by_side(_emit_one, [(root, r, events) for r in reps])
+    return _side_by_side(_emit_one, [(root, r, events, commit) for r in reps])
 
 
 def cmd_fit(args: argparse.Namespace) -> int:
     """Fit each replicate's scorer once, one process each."""
-    _start()
+    commit = _start()
     reps = _replicates(args.replicates)
     return _side_by_side(
-        _fit_one, [(Path(args.archive_root), Path(args.scan_dir), r) for r in reps]
+        _fit_one, [(Path(args.archive_root), Path(args.scan_dir), r, commit) for r in reps]
     )
 
 
@@ -239,7 +246,7 @@ def cmd_blocks(args: argparse.Namespace) -> int:
 
 def cmd_scan(args: argparse.Namespace) -> int:
     """Scan one block's chunks not yet saved, saving each as it finishes."""
-    _start()
+    commit = _start()
     blocks = scan_blocks(_grid(), _REPLICATES)
     if not 0 <= args.index < len(blocks):
         raise SystemExit(f"FATAL: index {args.index} outside 0-{len(blocks) - 1}")
@@ -264,6 +271,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
         workers=args.workers,
     )
     stamp = started.strftime("%Y%m%dT%H%M%S")
+    try:
+        unmoved(commit, Path(__file__))
+    except RuntimeError as exc:
+        raise SystemExit(f"FATAL: {exc}") from None
     _write_json(
         replicate_dir(scan_dir, block.replicate) / block_record_name(args.index, stamp),
         {
@@ -272,7 +283,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
             "chunks_scanned": sorted(skipped),
             "windows_skipped": {str(k): v for k, v in sorted(skipped.items())},
             "provenance": run_provenance(
-                started=started, wall_s=time.perf_counter() - t0, workers=args.workers
+                started=started,
+                wall_s=time.perf_counter() - t0,
+                workers=args.workers,
+                git_head=commit,
             ),
         },
     )

@@ -55,6 +55,7 @@ from gcpsig.controls.phase4_control_run import (
     run_task,
     start_state,
     tasks,
+    unmoved,
     write_record,
 )
 from gcpsig.controls.phase4_fields import StructureResponse
@@ -96,17 +97,25 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _start() -> None:
-    """Refuse to write records that would name code other than what runs (lens 5, R1)."""
+def _start() -> str:
+    """Return the commit the records will name, or exit if the code cannot vouch for a run (R1)."""
     try:
-        start_state(Path(__file__))
+        return start_state(Path(__file__))
+    except RuntimeError as exc:
+        raise SystemExit(f"FATAL: {exc}") from None
+
+
+def _unmoved(commit: str) -> None:
+    """Refuse a write once the code moved since start (the ``scripts/`` round, chunk 3, R1)."""
+    try:
+        unmoved(commit, Path(__file__))
     except RuntimeError as exc:
         raise SystemExit(f"FATAL: {exc}") from None
 
 
 def cmd_task(args: argparse.Namespace) -> int:
     """Run one task of a stage and write its record, unless it is recorded already."""
-    _start()
+    commit = _start()
     events = _calendar(args.calendar)
     plan = production_plan()
     table = tasks(plan, args.stage)
@@ -126,8 +135,9 @@ def cmd_task(args: argparse.Namespace) -> int:
     record: dict[str, Any] = run_task(
         task, plan, events, response=response, workers=args.workers, fields_dir=fields
     )
+    _unmoved(commit)
     record["provenance"] = run_provenance(
-        started=started, wall_s=time.perf_counter() - t0, workers=args.workers
+        started=started, wall_s=time.perf_counter() - t0, workers=args.workers, git_head=commit
     )
     path = write_record(record, out)
     print(f"{task.name}: {len(record['values'])} values in {record['provenance']['wall_s']:.0f} s")
@@ -137,17 +147,20 @@ def cmd_task(args: argparse.Namespace) -> int:
 
 def cmd_fit_response(args: argparse.Namespace) -> int:
     """Fit the second-order response from stage 1's designed archives, once."""
-    _start()
+    commit = _start()
     _calendar(args.calendar)
     plan = production_plan()
     out = Path(args.out)
     started = datetime.now(timezone.utc)
     t0 = time.perf_counter()
     response = fit_response(out, plan)
+    _unmoved(commit)
     doc = {
         "response": asdict(response),
         "plan": plan_record(plan),
-        "provenance": run_provenance(started=started, wall_s=time.perf_counter() - t0, workers=1),
+        "provenance": run_provenance(
+            started=started, wall_s=time.perf_counter() - t0, workers=1, git_head=commit
+        ),
     }
     write_exclusive(out / _RESPONSE, json.dumps(doc, indent=1).encode("utf-8"))  # whole or not
     print(json.dumps(doc["response"], indent=1))
@@ -156,7 +169,7 @@ def cmd_fit_response(args: argparse.Namespace) -> int:
 
 def cmd_compose(args: argparse.Namespace) -> int:
     """Compose the verdict from every record in the output directory."""
-    _start()
+    commit = _start()
     events = _calendar(args.calendar)
     out = Path(args.out)
     response = _read_response(out) if (out / _RESPONSE).exists() else None
@@ -185,7 +198,10 @@ def cmd_compose(args: argparse.Namespace) -> int:
         scan_dir=Path(args.scan_dir) if args.scan_dir else None,
         typed_scan_commits={"fidelity": args.fidelity_commit, "recall": args.recall_commit},
     )
-    write_phase4_enrichment_control_verdict(result, args.verdict, notes=args.notes)
+    _unmoved(commit)
+    write_phase4_enrichment_control_verdict(
+        result, args.verdict, notes=args.notes, git_commit=commit
+    )
     print(f"passed={result.passed} stand_in={result.synthetic_stand_in} -> {args.verdict}")
     if result.failure_reason:
         print(f"failure: {result.failure_reason}")

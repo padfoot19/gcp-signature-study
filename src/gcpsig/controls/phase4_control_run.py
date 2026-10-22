@@ -260,7 +260,8 @@ def start_state(driver: Path, *, code_root: Path | None = None) -> str:
     The verdict drivers' start check (``scripts/study1_generator_battery.py``): the driver and the
     ``gcpsig`` it imported must be one checkout, and ``src/`` and the driver clean, untracked files
     included, which ``git diff`` (the PBS guard) does not see and which can shadow a tracked module.
-    The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1).
+    The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1). A record names
+    this commit, after :func:`unmoved` confirms nothing moved while it was computed.
 
     ``code_root`` is the imported code's location, by default this package's.
 
@@ -281,6 +282,28 @@ def start_state(driver: Path, *, code_root: Path | None = None) -> str:
             "must name a clean commit"
         )
     return commit
+
+
+def unmoved(commit: str, driver: Path, *, code_root: Path | None = None) -> None:
+    """Refuse a record whose code moved since :func:`start_state` named ``commit``.
+
+    The verdict drivers' end check (the ``controls/runners/`` chunk-4 I7 rule): a commit landing
+    while a task ran was stamped on records the old code computed, since the record took its commit
+    when it was written. The §6.8.5 drivers checked at start only and stamped the write-time commit
+    (the ``scripts/`` round, chunk 3, lens 5, R1).
+
+    Raises
+    ------
+    RuntimeError
+        If the commit, or the cleanliness of ``src/`` and the driver, is not what it was at start.
+    """
+    root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
+    now = source_state(also=(driver,), **root)
+    if now != (commit, False):
+        raise RuntimeError(
+            f"HEAD or src/ moved while the task ran ({commit} -> {now}); the record would not name "
+            "the code that ran"
+        )
 
 
 def plan_record(plan: RunPlan) -> dict[str, Any]:
@@ -608,17 +631,22 @@ def compose(
     )
 
 
-def run_provenance(*, started: datetime, wall_s: float, workers: int) -> dict[str, Any]:
+def run_provenance(
+    *, started: datetime, wall_s: float, workers: int, git_head: str | None = None
+) -> dict[str, Any]:
     """Return the provenance a cluster record carries: code, host, timing, and peak memory.
 
-    The commit is resolved where the verdict writer resolves it (:func:`code_commit`), so it names
-    the code that ran, and a built copy reads unknown. It had a copy of the bare resolver, which
-    named the repository's HEAD for a built copy (the ``scripts/`` round, lens 5, R1). Peak memory
-    is the process's own and its largest finished child's (the fork pool's workers).
+    ``git_head`` is the commit :func:`start_state` named, which the §6.8.5 drivers pass after
+    :func:`unmoved`. Left out, the commit is resolved now, where the verdict writer resolves it
+    (:func:`code_commit`), and a built copy reads unknown; that names the code that ran only if
+    nothing moved while it ran (the ``scripts/`` round, chunk 3, lens 5, R1). It had a copy of the
+    bare resolver, which named the repository's HEAD for a built copy (the ``scripts/`` round, lens
+    5, R1). Peak memory is the process's own and its largest finished child's (the fork pool's
+    workers).
     """
     gib = 1024**2  # ru_maxrss is in KiB on Linux
     return {
-        "git_head": code_commit(),
+        "git_head": code_commit() if git_head is None else git_head,
         "host": os.uname().nodename,
         "started": started.isoformat(),
         "wall_s": wall_s,
