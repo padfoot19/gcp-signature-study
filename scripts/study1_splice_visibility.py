@@ -20,7 +20,9 @@ draws), on a one-point grid ρ = 1e-9. At that ρ the event windows come from ge
 Gaussian — with a correlation no test can see (1e-9 against the §6.8.7 bracket's floor of
 4.26e-5), so Test A's rejection rate there is its rejection rate for the marginal alone. It runs at
 c = 1 (the pass-1 curve) and c = 0.5 (the selected c), each on its own replicates, in seed arm 20,
-apart from the calibration's arms 1-7.
+apart from the calibration's arms (1-7, 9, 10 and 12 since; 1-7 when this ran) and the other
+scripts' 8, 11 and 21. *(Corrected 2026-10-23: this said "arms 1-7", true at ``2180c38`` only. The
+``scripts/`` round, chunk 4a, lens 8, L8.)*
 
 The expected answer under "the marginal is invisible" is the Type-I rate, 0.05; the recorded
 Type-I at ρ = 0 is the comparison. Nothing here reads real GCP data or enters a verdict.
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -65,6 +68,12 @@ def main() -> int:
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    # Refused before the two curves (about 175 core-hours), not at the write after them (lens 8,
+    # L6). The write stays exclusive.
+    target = out / "splice_visibility.json"
+    if target.exists():
+        print(f"FATAL: {target} exists; move it aside to re-run", file=sys.stderr)
+        return 4
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
     results = {}
     for c in C_VALUES:
@@ -110,7 +119,7 @@ def main() -> int:
             started=started, wall_s=time.perf_counter() - t0, workers=args.workers
         ),
     }
-    with (out / "splice_visibility.json").open("x", encoding="utf-8") as fh:
+    with target.open("x", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1, default=str)
     return 0
 

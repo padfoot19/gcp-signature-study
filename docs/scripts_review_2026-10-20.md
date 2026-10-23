@@ -1267,8 +1267,9 @@ OPENED".
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 2 claims | `2985d58` | 8 (C1–C8); every recorded figure re-derived or its source named | 0 | 8 | 0 |
-| 3 invariants | this commit | 7 (I1–I7); 41 degenerate inputs run, every record set checked for exposure | 0 | 6 | 1 |
-| 8 linear | | | | | |
+| 3 invariants | `7838cdd` | 7 (I1–I7); 41 degenerate inputs run, every record set checked for exposure | 0 | 6 | 1 |
+| 8 linear | this commit | 8 (L1–L8); about 4,850 lines read, and every hunk of the chunk's diff | 0 | 8 | 0 |
+| **chunk 4a** | | **23** | **0** | **22** | **1** |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -1396,3 +1397,87 @@ do); `weekday_profiles run` writes its output before the weekend control is chec
 `splice_visibility` refuses an existing output only after both curves are computed;
 `protocol_null_rate`'s provenance goes to stdout only, and its records name no commit;
 `_mixed_power_one` halves `n_event` with `//`.
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| L1 | `protocol_null_rate` resumed onto records of any code: I2 stamped only the subjob count, the records name no commit or spec, and the identity check ran only on a subjob's first replicate, so a resume across a code change mixed two constructions at exit 0, and a resume onto the complete 2026-10-09 set re-reported it under new code | I2, one step out | E3 · number · latent |
+| L2 | Both null-rate read-outs wrote `summary.json` in place beside their records, and the Study-1 summary named neither Phase-4 record: the re-read C2's own correction names (on the re-registered calendar) would have rewritten the dated 0.016 as 0.015 in the same file; `era_resolution evaluate` likewise, and without `--previous` it drops the audit | I3's sibling | E3 · record · latent |
+| L3 | C6's "Runs at" bound, "the push cells differ by at most 0.0013", holds for the odd shares only: level shares move by up to 0.0023 and expected MMD² by up to 2.4 % at HEAD; and it named `_effects` for `_moment_effects` | C6, lens 2's own | E5 · record · actual |
+| L4 | `envelope_small_b`'s "(brute force)" p is a closed form on raw sums, equal to the definition at its geometry and not at large offsets (48 of 50 differ at 1e8); "unchanged since `ff74920`" was false through `24b14ae`'s constant (one `reject` does not call); and I6's oracle test ran only where the two forms cannot differ | the definition | E5 · none · actual |
+| L5 | I1's stamp named the pool by `meta.json`, which every `pool` call rewrites, so a resume onto byte-identical inputs was refused; and the run path compared the L2 with the designed `L2_MD5` nowhere, nor did the summary name its inputs | I1, one step out | E3 · none · latent |
+| L6 | `splice_visibility` refused an existing output only after both curves, about 175 core-hours | the record | E3 · none · latent |
+| L7 | `level_locus_parity`'s mixed-power cells split the events with `//`, so an odd `--n-event` pulled n − 1 windows where the record states n, against which C5's −‖a_odd‖²/(n − 1) reads | C5 | E3 · none · latent |
+| L8 | `splice_visibility` gave the calibration's arms as 1–7 (true at `2180c38` only; C4's correction missed it), and `weekday_profiles` named one calendar by two unlabelled digests (the file's sha256 and the events digest) | the slots; the record | E5 · none · actual |
+
+**Fixed in code: L1, L2 (the two null-rate read-outs), L5, L6 and L7.** As I1 and I2 were, and for
+the same reason: the two complete-null measurements are the likeliest to run again.
+- **L1:** each record now carries `inputs` (the commit and a digest of the replicate spec without
+  its index, so geometry, B, arm, c and seed), and a resume onto records of other inputs, of
+  another partition or unstamped is refused. Each invocation checks its own first replicate against
+  production; `summarise` refuses a set whose records name different inputs, and for stamped
+  records asks a check in every subjob, while unstamped ones keep I2's rule. `provenance()` gains
+  the `OSError` guard `chance_claims` has.
+- **L2:** both summaries refuse to replace an existing one (exit 4) and are written exclusively.
+  The Study-1 summary names each Phase-4 record (path, md5, events digest, plan) and the records'
+  inputs; the Study-2 summary names the records' inputs and whether their L2 is the designed one
+  (`l2_is_designed`). The two recorded read-outs, re-read into copies, equal their records apart
+  from those new keys.
+- **L5:** the pool is named by `basis.npz` and `pool.npy`, not `meta.json`, which keeps only its
+  completeness check. Keying the code on a content digest rather than the commit is declined: the
+  drivers pin one commit, and a refusal after a docs-only commit is loud where a mixed set is not;
+  each `run_inputs` docstring now says so.
+- **L6:** refused before the first curve, the write still exclusive. **L7:** an odd `--n-event` is
+  refused (exit 2).
+- **Tests:** the three lens-3 files grow to 21, 23 and 2, with `test_splice_visibility_script.py`
+  (1) added: an unstamped, other-spec, other-commit and other-partition resume each refused; a
+  resumed invocation checked again (in the slow test, which now runs two invocations); stamped
+  coverage; a second read refused with the summary's bytes unchanged; a no-op `pool` call that
+  leaves the resume running and a changed `pool.npy` that refuses it; the centred envelope p
+  against its definition at an offset of 1e8. Fourteen call-site mutants each fail them: every
+  new refusal deleted, each stamp unwritten or keyed back on `meta.json`, the identity check back
+  on the subjob's first replicate, stamped coverage waived, the summary's inputs and
+  `l2_is_designed` dropped, the splice and odd-count refusals deleted.
+
+**Text: L3, L4, L8, and L2's `era_resolution` note.** C6's bound now states each kind of field and
+the right function name; the envelope's docstring says what its p is, where it is the definition,
+and what changed since `ff74920`, and the test names its regime; the splice docstring lists the slots
+then and now; the weekday docstring labels both digests. `era_resolution`'s "Before any re-run"
+note adds that `evaluate` replaces its evaluation and, without `--previous`, drops the audit.
+
+**Hand-offs answered by lens 8:** `weekday_visibility` reproduces its table at HEAD (3 replicates,
+every cell inside the record's range), so its missing "Runs at" block misleads no one;
+`era_resolution`'s `check` passes at HEAD and its scripts are executable-identical to `d54bc76`, but
+89 `src/` files differ, so a replicate's reproduction is unverified (about 1.9 core-hours each, not
+run); the null rate's slot comment matches every source; both scripts refuse an index outside the
+partition, which the drivers reach only once re-pinned; `weekday_profiles run`'s write before its
+control is disclosed by I5's note and the driver's `rm -f`. Lens 2's corrections re-derive (C1, C2,
+C3, C5, C8, and C6's d_eq and π); C3's two sentences are both true; the C5 and C8 siblings elsewhere
+(`conceptual_model_notes.md`'s 10.5×, the 0.88–0.96 of route (c)) are right in context. No `git -C`
+in the nine scripts or their six drivers.
+
+**Cut by lens 8, recorded:** `cmd_check`'s no-op `replace(…, replicate=0)`; a record failing its
+identity check is written before the check (loud at `summarise`); a re-run's `tee` could truncate
+the parity `.log` files beside the protected `.json` (how they were made is undocumented); the
+parity docstring's subcommand list (fixed with C6); `chance_claims`' design-time "on 3,000 bins"
+and "uncommitted when written"; and re-derived and clean, `era_resolution`'s 0.781, 0.008, 1.000
+and 0.610, the weekday ∓1.549, ±0.258 and √0.4, the envelope's [0.036, 0.058].
+
+**Handed on to chunk 4b:** grep its 19 scripts for the three shapes this chunk found: read-outs that
+write their summary in place or name no input (L2); stamps keyed on per-invocation files or on HEAD
+alone (L5); "brute force" or leave-one-out labels on closed forms (L4). To the re-pin list (lock-in
+reminder 6): the null-rate and splice drivers, whose scripts' new refusals they reach only once
+re-pinned. To the next vacuity and seeding rounds: I7's aliasing.
+
+**Chunk 4a CLOSED.** 23 findings, 0 E1; 22 fixed, 1 declined (I7). One binding-text change, decided
+by the owner with the recommended option: C2 (amendment 2026-10-10, second entry, lists the null-rate
+entry as unmeasured).
+- **By class:** E3 12, E4 1, E5 10. **By stake:** `record · actual` 5, `number · actual` 2,
+  `record · latent` 6, `number · latent` 3, `none · actual` 2, `none · latent` 4, `none ·
+  unreachable` 1. No finding is `verdict · actual`.
+- **Nothing moved:** no value, verdict, stream or cut, and no decision basis. Two recorded figures
+  are corrected in their records (C5's ratios, 9.0× and 5.2× for the balanced push; C3's Outcome
+  2/11 split, conditional on an unrun Test C), and one is qualified (C1's rung survival, at c ≥ 1
+  only), which bears on the open multiplicity question. No recorded run was exposed to a guard gap.
+- **Built during the chunk:** the first tests of four tier-B scripts (the two complete-null
+  measurements, `level_locus_parity`, `splice_visibility`), and input stamps on both null-rate
+  measurements' records. Four of lens 8's eight were this chunk's own fixes one step out.

@@ -15,6 +15,7 @@ reads out end to end and each refusal is the guard's, not a missing field's.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -101,12 +102,42 @@ def _summarise(nr: ModuleType, out: Path, *, m4_seed: int = 7) -> int:
 
 
 def test_the_planned_set_reads_out(nr: ModuleType, tmp_path: Path) -> None:
-    """The control: every other test refuses a set that differs from this one in one respect."""
+    """The control: every other test refuses a set that differs from this one in one respect.
+    The summary names the Phase-4 records it read (lens 8, L2)."""
     _write_set(nr, tmp_path)
     assert _summarise(nr, tmp_path) == 0
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert summary["replicates"] == nr.N_REPLICATES
     assert summary["identity_checks"] == 4
+    m2 = summary["inputs"]["m2"]
+    assert m2["md5"] == hashlib.md5((tmp_path / "m2.json").read_bytes()).hexdigest()
+    assert (m2["events_sha256"], m2["plan"]) == ("e34d", {"seed": 7})
+    assert summary["inputs"]["records"] is None
+
+
+def test_a_second_read_does_not_replace_the_summary(nr: ModuleType, tmp_path: Path) -> None:
+    """The dated read-out sits beside its records; a re-read on other Phase-4 records rewrote it."""
+    _write_set(nr, tmp_path)
+    assert _summarise(nr, tmp_path) == 0
+    before = (tmp_path / "summary.json").read_bytes()
+    assert _summarise(nr, tmp_path, m4_seed=7) == 4
+    assert (tmp_path / "summary.json").read_bytes() == before
+
+
+def test_records_from_different_inputs_are_refused(nr: ModuleType, tmp_path: Path) -> None:
+    """One stamped record among unstamped ones: a resume onto the 2026-10-09 shape."""
+    _write_set(nr, tmp_path)
+    (stray,) = sorted((tmp_path / "records").glob("rep_00007_*.json"))
+    rec = json.loads(stray.read_text()) | {"inputs": {"git_head": "a", "spec_sha256": "b"}}
+    stray.write_text(json.dumps(rec))
+    assert _summarise(nr, tmp_path) == 4
+
+
+def test_a_resumed_subjob_checked_again_reads_out(nr: ModuleType, tmp_path: Path) -> None:
+    """Stamped records: each invocation checks its first replicate, so a resumed subjob 2 adds a
+    check at r = 6; every subjob is covered."""
+    _write_set(nr, tmp_path, checked=(0, 1, 2, 3, 6), n_subjobs=4)
+    assert _summarise(nr, tmp_path) == 0
 
 
 def test_a_subjob_lost_to_a_walltime_kill_is_refused(nr: ModuleType, tmp_path: Path) -> None:
@@ -127,8 +158,8 @@ def test_a_smoke_replicate_among_production_ones_is_refused(nr: ModuleType, tmp_
 
 @pytest.mark.parametrize(
     ("checked", "n_subjobs"),
-    [((0,), 4), ((0, 2, 3), None), ((), None)],
-    ids=["three-subjobs-unchecked", "a-gap-in-the-unstamped-checks", "no-check"],
+    [((0,), 4), ((0, 4, 8, 12), 4), ((0, 2, 3), None), ((), None)],
+    ids=["three-subjobs-unchecked", "one-subjob-checked-four-times", "an-unstamped-gap", "none"],
 )
 def test_identity_checks_that_miss_a_subjob_are_refused(
     nr: ModuleType, tmp_path: Path, checked: tuple[int, ...], n_subjobs: int | None
@@ -159,19 +190,34 @@ def test_a_subjob_outside_the_partition_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("held_b", "held_subjobs", "status"),
-    [(300, 1, 0), (10_000, 1, 4), (300, 2, 4)],
-    ids=["same", "other-geometry", "other-partition"],
+    ("stamp", "held_subjobs", "status"),
+    [
+        ("same", 1, 0),
+        ("none", 1, 4),
+        ("production-spec", 1, 4),
+        ("other-commit", 1, 4),
+        ("same", 2, 4),
+    ],
+    ids=["same", "unstamped", "other-geometry", "other-code", "other-partition"],
 )
 def test_a_resume_adopts_only_records_of_its_own_run(
-    nr: ModuleType, tmp_path: Path, held_b: int, held_subjobs: int, status: int
+    nr: ModuleType, tmp_path: Path, stamp: str, held_subjobs: int, status: int
 ) -> None:
-    """A ``--small`` run resuming onto a production record (or the reverse) adopted it. The
+    """A ``--small`` run resuming onto a production record (or the reverse), onto records of
+    other code, or onto the unstamped 2026-10-09 shape adopted them (lens 3, I2; lens 8, L1). The
     record on disk is replicate 0, which this one-subjob run would otherwise compute, so nothing
     is left to run and the status is the check's."""
+    inputs = {
+        "same": nr.run_inputs(small=True),
+        "none": None,
+        "production-spec": nr.run_inputs(small=False),
+        "other-commit": nr.run_inputs(small=True) | {"git_head": "0" * 40},
+    }[stamp]
     records = tmp_path / "records"
     records.mkdir()
-    rec = _record(nr, 0, b=held_b, identity=True) | {"n_subjobs": held_subjobs}
+    rec = _record(nr, 0, b=300, identity=True) | {"n_subjobs": held_subjobs}
+    if inputs is not None:
+        rec["inputs"] = inputs
     (records / "rep_00000.json").write_text(json.dumps(rec))
     assert _run(nr, tmp_path, subjob=0, n_subjobs=1, count=1) == status
 
@@ -185,16 +231,26 @@ def _cli_run(out: Path, *, subjob: int, n_subjobs: int, count: int) -> int:
 
 
 @pytest.mark.slow
-def test_a_run_stamps_its_partition_and_a_resume_under_another_is_refused(tmp_path: Path) -> None:
-    """One real replicate at the check's geometry (about 8 s): subjob 0 of 2 writes replicate 0,
-    checked against production and stamped with its subjob count. A one-subjob resume would read
-    it as its own and run replicate 1 beside it; the stamp refuses that before anything runs."""
+def test_a_run_stamps_its_records_and_checks_each_invocation(
+    nr: ModuleType, tmp_path: Path
+) -> None:
+    """Two real replicates at the check's geometry (about 8 s each). Subjob 0 of 2 writes
+    replicate 0, checked against production and stamped with its inputs and subjob count. A
+    resume of the same subjob, now to four replicates, runs replicate 2 and checks it too (lens 8,
+    L1: only the subjob's first was ever checked). A one-subjob resume would read both as its own
+    and run replicates 1 and 3 beside them; the stamp refuses that before anything runs."""
     assert _cli_run(tmp_path, subjob=0, n_subjobs=2, count=2) == 0
+    assert _cli_run(tmp_path, subjob=0, n_subjobs=2, count=4) == 0
     written = sorted((tmp_path / "records").glob("rep_*.json"))
-    assert [p.name for p in written] == ["rep_00000.json"]
-    rec = json.loads(written[0].read_text())
-    assert rec["n_subjobs"] == 2
-    assert rec["identity_with_production"] is True
-    assert sum(rec["test_b"]["null_argmax_counts"]) == 300
-    assert _cli_run(tmp_path, subjob=0, n_subjobs=1, count=2) == 4
-    assert sorted(p.name for p in (tmp_path / "records").glob("rep_*.json")) == ["rep_00000.json"]
+    assert [p.name for p in written] == ["rep_00000.json", "rep_00002.json"]
+    for path in written:
+        rec = json.loads(path.read_text())
+        assert rec["n_subjobs"] == 2
+        assert rec["inputs"] == nr.run_inputs(small=True)
+        assert rec["identity_with_production"] is True
+        assert sum(rec["test_b"]["null_argmax_counts"]) == 300
+    assert _cli_run(tmp_path, subjob=0, n_subjobs=1, count=4) == 4
+    assert [p.name for p in sorted((tmp_path / "records").glob("rep_*.json"))] == [
+        "rep_00000.json",
+        "rep_00002.json",
+    ]

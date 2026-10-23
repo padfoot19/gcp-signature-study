@@ -473,6 +473,19 @@ its second entry, 2026-09-23) and amendments 2026-10-01 (third entry) and 2026-1
 round has read these files; chunk 1's lenses 1 and 2 edited the two weekday scripts (K1's streams,
 C1's "Runs at").
 
+- **Chunk 4a CLOSED 2026-10-23:** 23 findings, 0 E1; 22 fixed, 1 declined (I7, a seed aliasing
+  with no shared quantity). One binding-text change, decided by the owner with the recommended
+  option: C2 (amendment 2026-10-10, second entry, lists the null-rate entry as unmeasured). No
+  value, verdict, stream, cut or decision basis moved, and no recorded run was exposed to a guard
+  gap; two recorded figures are corrected in their records (C5's ratios, C3's Outcome 2/11 split)
+  and one qualified (C1's rung survival, at c ≥ 1 only, which bears on the open multiplicity
+  question). Built during the chunk: the first tests of four tier-B scripts, and input stamps on
+  both complete-null measurements' records, whose read-outs now refuse any set but their plan.
+  Four of lens 8's eight were this chunk's own fixes one step out. Write-up §5.
+- **Next: chunk 4b**, Study 2's other nineteen tier-B scripts (3,796 lines), claims, invariants
+  and linear. Lens 8's three shapes go with it: read-outs written in place or naming no input,
+  stamps keyed on per-invocation files, and closed forms labelled brute force.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment

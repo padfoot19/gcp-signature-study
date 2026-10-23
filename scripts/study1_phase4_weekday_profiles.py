@@ -34,8 +34,8 @@ computed once.
 Runs at
 -------
 ``fd2f983``, the commit its records name; there it reproduces them exactly. At HEAD it refuses the
-calendar they were read on (``0a387eb8…``; the pin moved to the re-registered calendar with amendment
-2026-10-10, second entry), and its ``_headline_p`` is the adopted §6.6 test, not the whole-day
+calendar they were read on (file sha256 ``0a387eb8…``, events digest ``e34d7c83…``; the pin moved
+to the re-registered calendar with amendment 2026-10-10, second entry), and its ``_headline_p`` is the adopted §6.6 test, not the whole-day
 ``full`` rule it measured, so its built-in weekend control fails against the 2026-10-07 record. Its
 stream helper still draws the recorded fields. The ``scripts/`` round, lens 2, C1.
 
@@ -44,7 +44,7 @@ parts' p-values and checks only that they tile the replicates from 0. It does no
 parts' ``plan``, ``events_sha256``, ``response``, ``profile_values`` or ``git_head``, and it
 recomputes the arm bar for whatever count arrives, so two parts from different calendars, or a
 short run against a bar the plan never fixed, read as the measurement. The 2026-10-07 records are
-one 9,900-value part per profile, at ``fd2f983`` on calendar ``e34d7c83…``, so they were not
+one 9,900-value part per profile, at ``fd2f983`` on events digest ``e34d7c83…``, so they were not
 exposed. A re-run should refuse parts that differ in any of those fields and read 133 only at
 9,900. ``run`` also writes its output before the weekend control is checked, so a failed control
 leaves a file ``summarise`` will read if it is named.

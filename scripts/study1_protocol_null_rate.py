@@ -78,6 +78,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -87,7 +88,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -327,8 +328,21 @@ def _work(args: tuple[int, bool, bool]) -> dict[str, Any]:
     return rec
 
 
+def run_inputs(*, small: bool) -> dict[str, str]:
+    """Return what a replicate is computed from: the commit and the replicate spec's digest.
+
+    The spec is ``spec_for``'s, without the replicate index, so it holds the geometry, B, the arm,
+    c and the seed. A resume across a commit is refused even when only documents changed: the
+    driver pins one commit, and a refusal is loud where a mixed set is not (lens 8, L1).
+    """
+    spec = asdict(spec_for(0, small=small))
+    spec.pop("replicate")
+    digest = hashlib.sha256(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()
+    return {"git_head": str(provenance()["git_head"]), "spec_sha256": digest}
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    """Run this subjob's replicates, resumably; the first is checked against production."""
+    """Run this subjob's replicates, resumably; each invocation checks its first one."""
     out = Path(args.out) / "records"
     out.mkdir(parents=True, exist_ok=True)
     if args.n_subjobs < 1 or not 0 <= args.subjob < args.n_subjobs:
@@ -337,26 +351,26 @@ def cmd_run(args: argparse.Namespace) -> int:
     count = int(args.count) if args.count is not None else N_REPLICATES
     mine = [r for r in range(count) if r % args.n_subjobs == args.subjob]
     todo = [r for r in mine if not (out / f"rep_{r:05d}.json").exists()]
-    # A resume adopts what is on disk, so what is there must be this run's: the same permutation
-    # count and, once stamped, the same subjob count (chunk 4a, lens 3, I2).
-    b_run = spec_for(0, small=bool(args.small)).B
+    # A resume adopts what is on disk, so what is there must be this run's: the same commit and
+    # replicate spec (which holds B and the geometry) and the same subjob count. Unstamped records,
+    # the 2026-10-09 set's shape, say neither, so no resume onto them is legitimate (chunk 4a,
+    # lens 3, I2; lens 8, L1: a resume across a code change mixed two constructions at exit 0).
+    inputs = run_inputs(small=bool(args.small))
     for r in sorted(set(mine) - set(todo)):
         held = json.loads((out / f"rep_{r:05d}.json").read_text())
-        if (
-            sum(held["test_b"]["null_argmax_counts"]) != b_run
-            or held.get("n_subjobs", args.n_subjobs) != args.n_subjobs
-        ):
-            print(f"FATAL: rep_{r:05d}.json was not run with this run's settings", file=sys.stderr)
+        if held.get("inputs") != inputs or held.get("n_subjobs") != args.n_subjobs:
+            print(f"FATAL: rep_{r:05d}.json was not run with this run's inputs", file=sys.stderr)
             return 4
-    first = mine[0] if mine else None
+    # Each invocation checks its own first replicate against production, so a resume is checked
+    # too, not only the subjob's first run (lens 8, L1).
+    first = todo[0] if todo else None
     print(f"subjob {args.subjob}/{args.n_subjobs}: {len(todo)} of {len(mine)} to run", flush=True)
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
         # Written as each finishes, not in submission order: a walltime kill loses only the
         # replicates still running.
         futures = [ex.submit(_work, (r, r == first, bool(args.small))) for r in todo]
         for fut in as_completed(futures):
-            rec = fut.result()
-            rec["n_subjobs"] = args.n_subjobs
+            rec = fut.result() | {"inputs": inputs, "n_subjobs": args.n_subjobs}
             path = out / f"rep_{rec['r']:05d}.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(rec))
@@ -398,9 +412,10 @@ def record_problems(recs: list[dict[str, Any]]) -> list[str]:
 
     The headline is a rate over the planned replicates, so the read-out refuses a set that is
     partial, duplicated or past the plan, holds a replicate drawn at another permutation count
-    (``--small``), or whose identity checks are not each subjob's first replicate, all True.
-    Records from before the subjob count was stamped are read as having one subjob per identity
-    check (chunk 4a, lens 3, I2).
+    (``--small``), whose records name different inputs, or whose identity checks, all True, do
+    not reach every subjob. Records from before the stamps (the 2026-10-09 set) are read as one
+    set, with one subjob per identity check at its subjob's first replicate (chunk 4a, lens 3, I2;
+    lens 8, L1).
     """
     problems = []
     rs = sorted(int(rec["r"]) for rec in recs)
@@ -417,13 +432,20 @@ def record_problems(recs: list[dict[str, Any]]) -> list[str]:
         for rec in recs
         if "identity_with_production" in rec
     }
+    if len({json.dumps(rec.get("inputs"), sort_keys=True) for rec in recs}) > 1:
+        problems.append("the records were computed from different inputs")
     stamps = {rec.get("n_subjobs") for rec in recs}
     if len(stamps) > 1:
         problems.append(f"records carry different subjob counts {sorted(stamps, key=str)}")
     stamped = next(iter(stamps)) if len(stamps) == 1 else None
-    k = int(stamped) if stamped is not None else len(checks)
-    if not checks or not all(checks.values()) or sorted(checks) != list(range(k)):
-        problems.append(f"identity checks {checks} are not each of {k} subjobs' first, all True")
+    if stamped is not None:
+        # Each invocation checks its first replicate, so each subjob has at least one check.
+        covered = {r % int(stamped) for r in checks} == set(range(int(stamped)))
+    else:
+        # Unstamped records come from first runs only: one check per subjob, at r = 0 ... k - 1.
+        covered = bool(checks) and sorted(checks) == list(range(len(checks)))
+    if not checks or not all(checks.values()) or not covered:
+        problems.append(f"identity checks {checks} do not cover every subjob, all True")
     return problems
 
 
@@ -444,8 +466,30 @@ def phase4_problems(m2: dict[str, Any], m4: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _phase4_input(path: Path, doc: dict[str, Any]) -> dict[str, Any]:
+    """Name a Phase-4 record in the summary: which file, and which calendar and plan it read."""
+    return {
+        "path": str(path),
+        "md5": hashlib.md5(path.read_bytes()).hexdigest(),
+        "events_sha256": doc.get("events_sha256"),
+        "plan": doc.get("plan"),
+    }
+
+
 def cmd_summarise(args: argparse.Namespace) -> int:
-    """Read the records out under the pre-fixed reading; exits 4 if a check failed."""
+    """Read the records out under the pre-fixed reading; exits 4 if a check failed.
+
+    The summary names its inputs, and an existing one is refused rather than replaced: the dated
+    read-out sits beside the records it reads, so a re-read on other Phase-4 records (the
+    re-registered calendar's, say) would otherwise rewrite it in place (lens 8, L2).
+    """
+    summary_path = Path(args.out) / "summary.json"
+    if summary_path.exists():
+        print(
+            f"FATAL: {summary_path} exists; move it aside to read the records again",
+            file=sys.stderr,
+        )
+        return 4
     recs = [
         json.loads(p.read_text()) for p in sorted((Path(args.out) / "records").glob("rep_*.json"))
     ]
@@ -490,6 +534,11 @@ def cmd_summarise(args: argparse.Namespace) -> int:
     }
     n4 = q.size
     out: dict[str, Any] = {"replicates": n, "phase4_replicates": n4, "identity_checks": len(checks)}
+    out["inputs"] = {
+        "records": recs[0].get("inputs"),
+        "m2": _phase4_input(Path(args.m2), m2),
+        "m4": _phase4_input(Path(args.m4), m4),
+    }
 
     readings: dict[str, Any] = {}
     for b_key in ("p_maxstat", "p_bonferroni"):
@@ -610,7 +659,8 @@ def cmd_summarise(args: argparse.Namespace) -> int:
     out["test_c_runs"] = sum(rec["test_c"] is not None for rec in recs)
     out["seconds_per_replicate"] = float(np.mean([rec["seconds"] for rec in recs]))
     text = json.dumps(out, indent=2, default=float)
-    (Path(args.out) / "summary.json").write_text(text)
+    with summary_path.open("x") as fh:
+        fh.write(text)
     print(text)
     return 0
 
@@ -665,9 +715,12 @@ def cmd_check(_: argparse.Namespace) -> int:
 
 def provenance() -> dict[str, Any]:
     """Return the run's git HEAD, host, time and versions."""
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-    ).stdout.strip()
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+    except OSError:
+        head = ""
     return {
         "git_head": head,
         "host": platform.node(),

@@ -9,9 +9,10 @@ script as committed at ``eb52241`` (``xor``, ``profiles``, ``harness``), ``ae47c
 (``persistence``) and ``9eede70`` (``lag``); written before each commit, they name none. Since
 ``638d315`` (amendment 2026-10-01, third entry, C7) generator (i)'s trial variance is
 1 − δ²/200, not 1 − δ²/8, and the records were not regenerated. At HEAD ``xor`` reproduces its
-record exactly; ``profiles``, ``persistence`` and ``lag`` differ in the push cells by at most
-0.0013 (π 0.66759 → 0.66670), and no region classification changes. ``d_eq`` in
-``_effects`` is the superseded model's value (HEAD's ``profiles`` gives 0.012741007), so a
+record exactly. In ``profiles`` the push cells' odd shares differ by at most 0.0013, their level
+shares by at most 0.0023 (at 0.5σ) and their expected MMD² by up to 2.4 % (at 1σ); ``persistence``
+and ``lag`` differ by at most 0.0009 (π 0.66759 → 0.66670); no region classification changes.
+``d_eq`` in ``_moment_effects`` is the superseded model's value (HEAD's ``profiles`` gives 0.012741007), so a
 ``persistence`` or ``lag`` re-run at HEAD mixes the two models unless it takes HEAD's. *(Added
 2026-10-23, the ``scripts/`` round, chunk 4a, lens 2, C6: this said the script reproduces every
 number of 2026-09-17 with three subcommands.)*
@@ -1014,6 +1015,14 @@ def main() -> int:
     # longer reproduces three of its five files ("Runs at"), so a re-run must not replace it:
     # refused before anything is computed (chunk 4a, lens 3, I3).
     path = OUT_DIR / f"{args.cmd}.json"
+    # The mixed-power cells split the events half up, half down with ``//``: an odd count would
+    # pull n − 1 windows where the record states n, and C5's −‖a_odd‖²/(n − 1) reads n (lens 8, L7).
+    if args.cmd == "harness" and args.n_event % 2:
+        print(
+            f"FATAL: --n-event {args.n_event} is odd; the sign-mixed push needs an even count",
+            file=sys.stderr,
+        )
+        return 2
     if path.exists():
         print(
             f"FATAL: {path} exists: it is the dated record; move it aside to re-run",

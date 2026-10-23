@@ -35,3 +35,13 @@ def test_a_re_run_does_not_replace_the_dated_record(tmp_path: Path) -> None:
     before = hashlib.md5(record.read_bytes()).hexdigest()
     assert _xor(tmp_path) == 4
     assert hashlib.md5(record.read_bytes()).hexdigest() == before
+
+
+def test_an_odd_event_count_is_refused_before_the_harness_runs(tmp_path: Path) -> None:
+    """The sign-mixed push splits the events half up, half down with ``//``: at 451 it pulled 450
+    windows where the record states 451 (lens 8, L7). Refused at once, with the CLI's status."""
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "OMP_NUM_THREADS": "1"}
+    argv = [sys.executable, str(_SCRIPT), "harness", "--n-event", "451", "--workers", "1"]
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, env=env, timeout=60, check=False)
+    assert done.returncode == 2
+    assert not (tmp_path / "results").exists()

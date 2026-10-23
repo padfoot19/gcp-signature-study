@@ -56,6 +56,9 @@ the json. So a verdict can come from stale, smoke or failed task files without s
 recorded run's 25 metas are uniform (n_corpus 157,651, model ``era_1``, reproduction gap 0.0,
 feature check ≤ 1.06e-14), and its driver passes none of those options. A re-run should have
 ``evaluate`` read each json and refuse one missing, another model or corpus, or a failed check.
+``evaluate`` also replaces ``evaluation.json`` in place, and without ``--previous`` it drops the
+audit silently; a re-run should refuse an existing evaluation and record "audit: not run" (lens 8,
+L2).
 
 The frozen code is called, not copied: ``study1_phase4_fullrule_rescue`` (unchanged since
 ``ec6f8b4``) supplies the replicate, the geometries, the aggregation and the startup checks, and
