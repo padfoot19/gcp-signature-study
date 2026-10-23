@@ -48,6 +48,15 @@ line first. The recorded run's audit was EXACT. *(Corrected 2026-10-23: this sai
 "must" equal, as if the verdict depended on it. The ``scripts/`` round, chunk 4a, lens 2, C7, as
 chunk 2's C9 found in ``fullrule_rescue``.)*
 
+**Before any re-run** (the ``scripts/`` round, chunk 4a, lens 3, I4): ``evaluate`` reads each
+``task_XX.npz`` by name and never its ``task_XX.json``. A ``run`` that fails its feature check
+after the pool finishes records the failure in the json and leaves an earlier npz in place;
+``--smoke`` (which skips the calendar pin) is recorded in neither file, and ``--n-corpus`` only in
+the json. So a verdict can come from stale, smoke or failed task files without saying so. The
+recorded run's 25 metas are uniform (n_corpus 157,651, model ``era_1``, reproduction gap 0.0,
+feature check ≤ 1.06e-14), and its driver passes none of those options. A re-run should have
+``evaluate`` read each json and refuse one missing, another model or corpus, or a failed check.
+
 The frozen code is called, not copied: ``study1_phase4_fullrule_rescue`` (unchanged since
 ``ec6f8b4``) supplies the replicate, the geometries, the aggregation and the startup checks, and
 through it the generators and the scoring path 1010189 ran.

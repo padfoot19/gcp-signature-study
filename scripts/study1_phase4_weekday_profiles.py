@@ -39,6 +39,16 @@ calendar they were read on (``0a387eb8…``; the pin moved to the re-registered 
 ``full`` rule it measured, so its built-in weekend control fails against the 2026-10-07 record. Its
 stream helper still draws the recorded fields. The ``scripts/`` round, lens 2, C1.
 
+**Before any re-run** (the ``scripts/`` round, chunk 4a, lens 3, I5): ``summarise`` reads its
+parts' p-values and checks only that they tile the replicates from 0. It does not compare the
+parts' ``plan``, ``events_sha256``, ``response``, ``profile_values`` or ``git_head``, and it
+recomputes the arm bar for whatever count arrives, so two parts from different calendars, or a
+short run against a bar the plan never fixed, read as the measurement. The 2026-10-07 records are
+one 9,900-value part per profile, at ``fd2f983`` on calendar ``e34d7c83…``, so they were not
+exposed. A re-run should refuse parts that differ in any of those fields and read 133 only at
+9,900. ``run`` also writes its output before the weekend control is checked, so a failed control
+leaves a file ``summarise`` will read if it is named.
+
 How it is read (fixed before the run, 2026-10-07)
 -------------------------------------------------
 Each profile runs 9,900 replicates and is read at 0.01 against (a)'s own arm rule: 133 or more

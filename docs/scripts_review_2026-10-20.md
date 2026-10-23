@@ -1266,8 +1266,8 @@ OPENED".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 2 claims | this commit | 8 (C1–C8); every recorded figure re-derived or its source named | 0 | 8 | 0 |
-| 3 invariants | | | | | |
+| 2 claims | `2985d58` | 8 (C1–C8); every recorded figure re-derived or its source named | 0 | 8 | 0 |
+| 3 invariants | this commit | 7 (I1–I7); 41 degenerate inputs run, every record set checked for exposure | 0 | 6 | 1 |
 | 8 linear | | | | | |
 
 | # | Defect | Authority | Class |
@@ -1328,3 +1328,71 @@ checks one subjob's identity, not each; `era_resolution evaluate` reads `task_XX
 commit or plan check. Linear: `weekday_visibility` and `era_resolution` have no "Runs at" block;
 `envelope_small_b`'s "(brute force)" p is closed-form on raw sums, the form `chance_claims` avoids,
 and its "unchanged since `ff74920`" is false through `24b14ae`'s constant.
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| I1 | `chance_claims` resumed onto records of any L2 and any pool, finished or not (a killed `pool` job leaves a zero-filled `pool.npy` of the right shape), and its records named neither; `summarise` read 288 or 385 records as the 384-replicate measurement at exit 0. The L2 is owed a rebuild, so a re-measurement into the old directory would have reported the old records | the measurement's plan | E3 · number · latent |
+| I2 | `protocol_null_rate summarise` read any record set: 1,440 of 1,920, eight `--small` replicates at B = 300, the two mixed, an M4 of another plan, on one identity check for four subjobs; `run --subjob 4 --n-subjobs 4` ran nothing at exit 0, so `qsub -J 1-4` would leave subjob 0 unrun | the measurement's plan | E3 · number · latent |
+| I3 | `level_locus_parity` wrote its dated record under the working directory with no existence check; the record is the only copy (`results/` is ignored) and three of its five files no longer reproduce at HEAD (C6), so a re-run from the repository root replaced §7.6's basis with other numbers | the record | E3 · record · latent |
+| I4 | `era_resolution evaluate` read each `task_XX.npz` by name and never its `task_XX.json`, so a verdict could come from stale, `--smoke` or failed task files | C7's audit | E3 · record · latent |
+| I5 | `weekday_profiles summarise` concatenated parts of any provenance and recomputed the 133 bar for whatever count arrived | the reading fixed 2026-10-07 | E3 · record · latent |
+| I6 | Both scripts' exchangeable envelope p returned 0.0, a rejection, on a sweep whose null has no spread at any threshold, where production's `verdict_from_curves` raises; unreachable in the recorded runs, which call production first on the same curves | the engine's degenerate-sweep rule | E3 · none · unreachable |
+| I7 | NumPy's `SeedSequence` drops trailing zero words, so `default_rng([1, 0])` (`envelope_small_b`'s replicate 0) is `default_rng(1)` (`test_d_band_reading`'s draws): the two share their first draws. They share no quantity, and every other stream on the surface is distinct | the seeding scheme | E3 · none · latent |
+
+**No recorded run was exposed.** The lens checked every record set: the null rate's 1,920 replicates
+are r = 0–1919 once each, each subjob's first checked and True, every subjob started fresh, B =
+10,000 on every record; the chance claims' 384 are r = 0–383 once each at (500, 19) and their pool
+covers every row; the era run's 25 metas are uniform; the weekday records are one 9,900-value part
+per profile; the parity files keep their 2026-09-17/18 mtimes. Both recorded `summary.json` files
+are byte-identical under the new checks, and `era_resolution evaluate` reproduces its record.
+
+**I1, I2, I3 and I6 are fixed in code.** These are record scripts, which the round has otherwise
+annotated rather than changed, but the two complete-null measurements are the likeliest to run again:
+each has an open owner question, and Study 2's L2 is owed a rebuild. Every check refuses inputs only;
+none changes a computed value.
+- **I1:** `run` refuses a subjob outside its partition (exit 2) and a pool whose build did not finish
+  (no `meta.json`, rows short, a row off the span); each record now carries its inputs (`l2_md5`,
+  `pool_meta_md5`, `git_head`), and a resume onto records of other inputs, or onto the unstamped
+  2026-10-09 set, is refused. `summarise` refuses a set that is not replicates 0–383 once each (with
+  `--allow-smoke`, not unique) or whose records' inputs differ.
+- **I2:** `summarise` refuses (exit 4, before reading a field) a set that is not 0–1919 once each, a
+  record at another permutation count, identity checks that are not each subjob's first, all True,
+  and M2 and M4 records that differ in `first`, `count`, `plan` or `events_sha256`. `run` refuses a
+  subjob outside its partition (exit 2) and a resume onto a record of another geometry or partition,
+  and stamps each record's subjob count; unstamped records are read as one subjob per identity check,
+  which the recorded set satisfies (r = 0–3). This also covers the driver's unchecked
+  `PBS_ARRAY_INDEX` once it is re-pinned.
+- **I3:** a subcommand whose record exists is refused before anything is computed (exit 4), and the
+  write is exclusive.
+- **I6:** both functions raise `ValueError`, as production does.
+- **Tests:** `tests/controls/runners/test_protocol_null_rate_script.py` (15),
+  `tests/study2/gdelt/sweep/test_chance_claims_script.py` (20, one of which checks both envelope p
+  functions against their definition computed by brute force) and
+  `tests/supervised/test_level_locus_parity_script.py` (1), each against an unmutated control. Two
+  run a real replicate through the command line (slow-marked, about 8 s and 5 s). Twenty-three
+  call-site mutants each fail them: every refusal deleted, each stamp unwritten, the L2 digest blanked,
+  the uniqueness under `--allow-smoke`, both degenerate checks, the early refusal alone and with the
+  exclusive write. Two survived my first tests: the stamps a run writes (no test ran a replicate),
+  each now read by the slow tests.
+
+**I4 and I5 get "Before any re-run" notes**, as C7 and chunk 2's C9 did: both records reproduce, and
+at HEAD `weekday_profiles` refuses its records' calendar, so any run of it is a new measurement. Each
+note names the checks a re-run should add. **I7 is declined:** changing either seed would change a
+dated figure, and the pair shares no quantity. The arm-slot test (chunk 3's V7) compares slot integers
+and cannot see this aliasing; a test that the first `generate_state` of every registered stream are
+pairwise distinct would. Carried to the next round that reads the seeding scheme.
+
+**Cut by lens 3, recorded:** `era_resolution`'s `≤` against production's `<` and the weekday 0.01
+boundary (no p on the lattice equals either cut); a NaN AUC in the null rate (lowers the count); a
+torn `.json` from an interrupted copy (loud at `summarise`; `os.replace` prevents it on a kill);
+`done.jsonl`'s torn last line (loud); `weekday_visibility`'s negative amplitude (exploratory, no
+record, printed); the persistence `ZeroDivisionError` at p = q = 0 (loud; no defined effect has it).
+The `.tmp`-then-`os.replace` writes of both null-rate scripts are clean: chunk 3's hidden-temporary
+shape (L1) is absent.
+
+**Handed on to linear:** both null-rate drivers pass `PBS_ARRAY_INDEX` unchecked (the scripts now
+refuse an index outside the partition); the chance-claims run driver hashes no L2 (the records now
+do); `weekday_profiles run` writes its output before the weekend control is checked;
+`splice_visibility` refuses an existing output only after both curves are computed;
+`protocol_null_rate`'s provenance goes to stdout only, and its records name no commit;
+`_mixed_power_one` halves `n_event` with `//`.

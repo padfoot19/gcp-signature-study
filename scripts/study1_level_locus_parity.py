@@ -988,8 +988,8 @@ def cmd_lag(args: argparse.Namespace) -> dict[str, Any]:
     return out
 
 
-def main() -> None:
-    """Dispatch a subcommand and write its JSON under ``results/``."""
+def main() -> int:
+    """Dispatch a subcommand and write its JSON under ``results/``; refuses to replace one."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -1010,6 +1010,16 @@ def main() -> None:
     lg.add_argument("--workers", type=int, default=10)
     lg.add_argument("--n-windows", type=int, default=1500)
     args = parser.parse_args()
+    # The dated record is the only copy (``results/`` is ignored), and at HEAD the script no
+    # longer reproduces three of its five files ("Runs at"), so a re-run must not replace it:
+    # refused before anything is computed (chunk 4a, lens 3, I3).
+    path = OUT_DIR / f"{args.cmd}.json"
+    if path.exists():
+        print(
+            f"FATAL: {path} exists: it is the dated record; move it aside to re-run",
+            file=sys.stderr,
+        )
+        return 4
     t0 = time.time()
     result = {
         "xor": cmd_xor,
@@ -1019,12 +1029,15 @@ def main() -> None:
         "lag": cmd_lag,
     }[args.cmd](args)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    path = OUT_DIR / f"{args.cmd}.json"
-    path.write_text(
-        json.dumps(result | {"wall_seconds": round(time.time() - t0, 1)}, indent=1, default=float)
-    )
+    with path.open("x") as fh:
+        fh.write(
+            json.dumps(
+                result | {"wall_seconds": round(time.time() - t0, 1)}, indent=1, default=float
+            )
+        )
     print(f"wrote {path}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

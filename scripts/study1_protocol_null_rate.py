@@ -331,9 +331,23 @@ def cmd_run(args: argparse.Namespace) -> int:
     """Run this subjob's replicates, resumably; the first is checked against production."""
     out = Path(args.out) / "records"
     out.mkdir(parents=True, exist_ok=True)
+    if args.n_subjobs < 1 or not 0 <= args.subjob < args.n_subjobs:
+        print(f"FATAL: subjob {args.subjob} is not in [0, {args.n_subjobs})", file=sys.stderr)
+        return 2
     count = int(args.count) if args.count is not None else N_REPLICATES
     mine = [r for r in range(count) if r % args.n_subjobs == args.subjob]
     todo = [r for r in mine if not (out / f"rep_{r:05d}.json").exists()]
+    # A resume adopts what is on disk, so what is there must be this run's: the same permutation
+    # count and, once stamped, the same subjob count (chunk 4a, lens 3, I2).
+    b_run = spec_for(0, small=bool(args.small)).B
+    for r in sorted(set(mine) - set(todo)):
+        held = json.loads((out / f"rep_{r:05d}.json").read_text())
+        if (
+            sum(held["test_b"]["null_argmax_counts"]) != b_run
+            or held.get("n_subjobs", args.n_subjobs) != args.n_subjobs
+        ):
+            print(f"FATAL: rep_{r:05d}.json was not run with this run's settings", file=sys.stderr)
+            return 4
     first = mine[0] if mine else None
     print(f"subjob {args.subjob}/{args.n_subjobs}: {len(todo)} of {len(mine)} to run", flush=True)
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
@@ -342,6 +356,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         futures = [ex.submit(_work, (r, r == first, bool(args.small))) for r in todo]
         for fut in as_completed(futures):
             rec = fut.result()
+            rec["n_subjobs"] = args.n_subjobs
             path = out / f"rep_{rec['r']:05d}.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(rec))
@@ -378,6 +393,57 @@ def rate(k: int, n: int) -> dict[str, Any]:
     return {"k": k, "n": n, "p": k / n if n else math.nan, "wilson95": wilson(k, n)}
 
 
+def record_problems(recs: list[dict[str, Any]]) -> list[str]:
+    """Return why ``recs`` are not one complete run of this measurement; empty if they are.
+
+    The headline is a rate over the planned replicates, so the read-out refuses a set that is
+    partial, duplicated or past the plan, holds a replicate drawn at another permutation count
+    (``--small``), or whose identity checks are not each subjob's first replicate, all True.
+    Records from before the subjob count was stamped are read as having one subjob per identity
+    check (chunk 4a, lens 3, I2).
+    """
+    problems = []
+    rs = sorted(int(rec["r"]) for rec in recs)
+    if rs != list(range(N_REPLICATES)):
+        problems.append(
+            f"replicates are not 0-{N_REPLICATES - 1} once each: {len(rs)} records, "
+            f"{len(set(rs))} distinct"
+        )
+    perms = {int(sum(rec["test_b"]["null_argmax_counts"])) for rec in recs}
+    if perms != {B_PERM}:
+        problems.append(f"permutation counts {sorted(perms)}, not {B_PERM}")
+    checks = {
+        int(rec["r"]): rec["identity_with_production"]
+        for rec in recs
+        if "identity_with_production" in rec
+    }
+    stamps = {rec.get("n_subjobs") for rec in recs}
+    if len(stamps) > 1:
+        problems.append(f"records carry different subjob counts {sorted(stamps, key=str)}")
+    stamped = next(iter(stamps)) if len(stamps) == 1 else None
+    k = int(stamped) if stamped is not None else len(checks)
+    if not checks or not all(checks.values()) or sorted(checks) != list(range(k)):
+        problems.append(f"identity checks {checks} are not each of {k} subjobs' first, all True")
+    return problems
+
+
+def phase4_problems(m2: dict[str, Any], m4: dict[str, Any]) -> list[str]:
+    """Return why M2's and M4's records cannot be paired by row; empty if they can.
+
+    The combination pairs them by replicate index, which holds only if both cover the same
+    replicates of the same plan on the same calendar (chunk 4a, lens 3, I2).
+    """
+    problems = []
+    if m2["arm"] != "null_substrate" or m4["arm"] != "null_substrate":
+        problems.append("Phase-4 records are not the stationary arm")
+    for key in ("first", "count", "plan", "events_sha256"):
+        if m2.get(key) != m4.get(key):
+            problems.append(f"M2 and M4 differ in {key}")
+    if not len(m2["p"]) == len(m2["q"]) == len(m4["p"]) == m2.get("count"):
+        problems.append("M2's and M4's rows do not match their count")
+    return problems
+
+
 def cmd_summarise(args: argparse.Namespace) -> int:
     """Read the records out under the pre-fixed reading; exits 4 if a check failed."""
     recs = [
@@ -388,8 +454,10 @@ def cmd_summarise(args: argparse.Namespace) -> int:
         print("no records", file=sys.stderr)
         return 4
     checks = [rec["identity_with_production"] for rec in recs if "identity_with_production" in rec]
-    if not checks or not all(checks):
-        print(f"FATAL: identity checks {checks}", file=sys.stderr)
+    problems = record_problems(recs)
+    for msg in problems:
+        print(f"FATAL: {msg}", file=sys.stderr)
+    if problems:
         return 4
     # Test C's stand-in null: the unconditional subsample's AUCs, leave-one-out.
     uncond = {
@@ -410,8 +478,10 @@ def cmd_summarise(args: argparse.Namespace) -> int:
 
     m2 = json.loads(Path(args.m2).read_text())
     m4 = json.loads(Path(args.m4).read_text())
-    if m2["arm"] != "null_substrate" or m4["arm"] != "null_substrate":
-        print("FATAL: Phase-4 records are not the stationary arm", file=sys.stderr)
+    unpaired = phase4_problems(m2, m4)
+    for msg in unpaired:
+        print(f"FATAL: {msg}", file=sys.stderr)
+    if unpaired:
         return 4
     q = np.array(m2["q"], dtype=float)
     p4 = {

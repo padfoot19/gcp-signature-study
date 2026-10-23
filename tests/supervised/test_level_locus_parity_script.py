@@ -1,0 +1,37 @@
+"""Tests for ``scripts/study1_level_locus_parity.py``'s output — the basis of §7.6's rebuild
+(``docs/phase6_diagnostics.md`` 2026-09-17, its second entry, 2026-09-18 third entry).
+
+The script wrote ``results/level_locus_parity_2026-09-17/<subcommand>.json`` under the working
+directory with no existence check. Those files are the dated record and its only copy
+(``results/`` is ignored), and at HEAD three of the five no longer reproduce (its "Runs at"
+block), so a re-run from the repository root replaced the record with different numbers. The
+``scripts/`` round, chunk 4a, lens 3, I3.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_level_locus_parity.py"
+_RECORD = Path("results") / "level_locus_parity_2026-09-17" / "xor.json"
+
+
+def _xor(cwd: Path) -> int:
+    """``xor`` is the cheapest subcommand (about 3 s): pure NumPy, no ``gcpsig`` call."""
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "OMP_NUM_THREADS": "1"}
+    argv = [sys.executable, str(_SCRIPT), "xor"]
+    return subprocess.run(argv, cwd=cwd, capture_output=True, env=env, check=False).returncode
+
+
+def test_a_re_run_does_not_replace_the_dated_record(tmp_path: Path) -> None:
+    """The control first: with no record, ``xor`` writes one. Then the same command refuses,
+    with the refusal's status (not a crash's 1), and the record's bytes are unchanged."""
+    assert _xor(tmp_path) == 0
+    record = tmp_path / _RECORD
+    before = hashlib.md5(record.read_bytes()).hexdigest()
+    assert _xor(tmp_path) == 4
+    assert hashlib.md5(record.read_bytes()).hexdigest() == before
