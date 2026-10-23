@@ -40,9 +40,13 @@ The verdict is ERA-INFLATED if it reads INFLATED at either alpha, ERA-NOMINAL if
 UNRESOLVED otherwise. ``raw`` · ``excl`` — the cell that raised the flag — and every other cell are
 reported and decide nothing.
 
-**The audit.** Task 0 re-runs ``era_1`` replicates 0–49 through the same path; their p-values must
-equal job 1010189's task 28 exactly, in every cell. It is how this script proves it calls the frozen
-code the way 1010189 did.
+**The audit.** Task 0 re-runs ``era_1`` replicates 0–49 through the same path, and ``evaluate``
+compares their p-values with job 1010189's task 28 in every cell and prints EXACT or DIFFERS. It is
+how a reader checks that this script calls the frozen code the way 1010189 did. The verdict does
+not wait on it: ``evaluate`` writes one when the audit DIFFERS or was not run, so read the audit
+line first. The recorded run's audit was EXACT. *(Corrected 2026-10-23: this said the p-values
+"must" equal, as if the verdict depended on it. The ``scripts/`` round, chunk 4a, lens 2, C7, as
+chunk 2's C9 found in ``fullrule_rescue``.)*
 
 The frozen code is called, not copied: ``study1_phase4_fullrule_rescue`` (unchanged since
 ``ec6f8b4``) supplies the replicate, the geometries, the aggregation and the startup checks, and

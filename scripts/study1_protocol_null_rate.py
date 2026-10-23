@@ -24,8 +24,12 @@ replicate is checked equal to ``_run_replicate`` before its record counts.
   beside it.
 - **Phase 5.** The three summaries and the joint RBF, as ``_run_replicate`` runs them.
 - **Test C.** Production ``run_test_c_on_features``, the nested 5×5-CV AUC, on every replicate in
-  which Test A is marginal (the only zone where C can move the verdict) and on an unconditional
-  subsample (replicates 0–479). That subsample stands in for the label-permutation null, which is
+  which Test A is marginal (the only zone where C can move a replicate into or out of rejection)
+  and on an unconditional subsample (replicates 0–479). Elsewhere C is read as a clean null. That
+  default decides the routing between Outcomes 2 and 11 beside a clean-null A, and between a
+  strong and a suggestive rejection beside a clean A, but no positive count. *(Corrected
+  2026-10-23: this said C moves the verdict only when A is marginal; it moves it in three of
+  A's four zones. The `scripts/` round, chunk 4a, lens 2, C3.)* That subsample stands in for the label-permutation null, which is
   unbuilt (registry ``s1-test-c-label-permutation``, absent). Under the complete null the AUC's
   distribution across replicates is its permutation distribution.
 
@@ -119,7 +123,9 @@ from gcpsig.supervised.outcome import (
 from gcpsig.supervised.test_b import run_test_b_on_features
 from gcpsig.supervised.test_c import run_test_c_on_features
 
-#: Seed arm of this measurement under ``RNG_SEED`` (the calibration uses 1-12, the splice run 20).
+#: Seed arm of this measurement under ``RNG_SEED`` (the calibration uses 1-7, 9, 10 and 12, the
+#: sub-path scripts 8 and 11, the splice run 20). Its own slot: it reproduces the calibration's
+#: construction, not its draws (chunk 4a, lens 2, C4).
 MEASUREMENT_ARM: Final[int] = 21
 N_EGGS: Final[int] = 30
 DEPTH: Final[int] = 5
@@ -444,7 +450,10 @@ def cmd_summarise(args: argparse.Namespace) -> int:
                     )
                     return 4
                 else:
-                    zc = Zone.CLEAN_NULL  # never read: C moves the verdict only when A is marginal
+                    # Unrun C is read as a clean null. It is read: it splits Outcome 2 from 11 and a
+                    # strong from a suggestive rejection, but moves no replicate into or out of a
+                    # positive outcome (chunk 4a, lens 2, C3).
+                    zc = Zone.CLEAN_NULL
                 verdict = combined_verdict(za, zb, zc, window_robust=True)
                 zp5 = zone_of(
                     rec["p5_joint_p"],

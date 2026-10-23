@@ -4426,9 +4426,11 @@ over arms of the two counts' product over 9,900.
 - **That no other gating control shares streams with the measurements that chose its design.** Only
   §6.8.5 was read. An AST walk of `scripts/` for underscore-prefixed names imported from
   `gcpsig.controls` finds 17 imports, four of them by scripts that seed through a control runner:
-  - `scripts/study1_protocol_null_rate.py` reproduces the §9 calibration's replicates (checked
-    equal to `_run_replicate`) to measure a null rate. It chose no design, so the rule does not
-    reach it.
+  - `scripts/study1_protocol_null_rate.py` reproduces the §9 calibration's replicate construction
+    (checked equal to `_run_replicate`) on its own seed slot, 21, to measure a null rate. It chose
+    no design, so the rule does not reach it. *(Corrected 2026-10-23: this said it reproduces the
+    calibration's replicates, which in a stream audit reads as reusing their draws; it draws none
+    of them. The `scripts/` round, chunk 4a, lens 2, C4.)*
   - `scripts/study1_xor_edge.py` seeds through `_control_id_int`, salted away from the §6.8.4
     verdict's seed by `EDGE_SALT`, for exactly this reason (its docstring).
   - `scripts/study1_subpath_signature_exploration.py` and `scripts/study1_subpath_origin_defect.py`

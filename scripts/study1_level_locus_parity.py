@@ -1,7 +1,20 @@
 """§7.6 level-locus measurements of 2026-09-17: sign-flip parity, push size, and the XOR mask.
 
-Reproduces every number in ``docs/phase6_diagnostics.md`` 2026-09-17. Three subcommands, all
-synthetic, no real-archive data:
+Produced every number in ``docs/phase6_diagnostics.md`` 2026-09-17, its second entry and
+2026-09-18 (third entry). Five subcommands, all synthetic, no real-archive data: ``xor``,
+``profiles``, ``harness``, ``persistence`` and ``lag``.
+
+**Runs at.** The records in ``results/level_locus_parity_2026-09-17/`` were written with this
+script as committed at ``eb52241`` (``xor``, ``profiles``, ``harness``), ``ae47c0c``
+(``persistence``) and ``9eede70`` (``lag``); written before each commit, they name none. Since
+``638d315`` (amendment 2026-10-01, third entry, C7) generator (i)'s trial variance is
+1 − δ²/200, not 1 − δ²/8, and the records were not regenerated. At HEAD ``xor`` reproduces its
+record exactly; ``profiles``, ``persistence`` and ``lag`` differ in the push cells by at most
+0.0013 (π 0.66759 → 0.66670), and no region classification changes. ``d_eq`` in
+``_effects`` is the superseded model's value (HEAD's ``profiles`` gives 0.012741007), so a
+``persistence`` or ``lag`` re-run at HEAD mixes the two models unless it takes HEAD's. *(Added
+2026-10-23, the ``scripts/`` round, chunk 4a, lens 2, C6: this said the script reproduces every
+number of 2026-09-17 with three subcommands.)*
 
 ``xor``
     Bit-level simulation of the XOR mask (proposal §3.6): a shared tilt on each egg's raw bits,
@@ -12,14 +25,17 @@ synthetic, no real-archive data:
 ``profiles``
     Population (expected-value) Test-B quantities under the canonical §5.1 feature map
     (:func:`gcpsig.paths.features.subpath_expected_signature`), by common-random-number Monte
-    Carlo over ``K`` sub-paths. For the unbiased linear-kernel estimator
+    Carlo over ``K`` sub-paths. For the unbiased linear-kernel estimator on i.i.d. windows
     ``E[MMD²_(n)] = ‖c^n (E₁[S_n] − E₀[S_n])‖²`` exactly, so every expected share is a function of
-    the mean feature displacement alone. Reports the level-share profile and the **odd-word share**
+    the mean feature displacement alone. A sign-mixed shift here has independent signs; a balanced
+    half-up, half-down set is not i.i.d., and its odd part gains −‖a_odd‖²/(n − 1) (amendment
+    2026-10-01, third entry, C2; at the harness's n = 450 the netvar-matched push reads 9.0× ρ*,
+    not 10.5×: chunk 4a, lens 2, C5). Reports the level-share profile and the **odd-word share**
     (the part of the expected MMD² carried by coordinates that flip sign under ``z → −z``) for a
     consistent network mean shift across sizes, for generator (ii) coherence, and for a
-    sign-mixed shift (half the windows pushed up, half down); the two "GCP-scale" push sizes; the
-    mixed-shift size whose expected MMD² equals coherence at ρ*; and the level-2 contrast between
-    the squared 3-second displacement and the sum of squared steps.
+    sign-mixed shift (each window pushed up or down by an independent fair sign); the two
+    "GCP-scale" push sizes; the mixed-shift size whose expected MMD² equals coherence at ρ*; and
+    the level-2 contrast between the squared 3-second displacement and the sum of squared steps.
 
 ``harness``
     The same questions through the real entry points: ``scripts/study1_level_share_directional.py``
@@ -45,6 +61,7 @@ Usage::
     uv run python scripts/study1_level_locus_parity.py profiles --k 300000
     uv run python scripts/study1_level_locus_parity.py harness --workers 5
     uv run python scripts/study1_level_locus_parity.py persistence --k 300000
+    uv run python scripts/study1_level_locus_parity.py lag
 """
 
 from __future__ import annotations

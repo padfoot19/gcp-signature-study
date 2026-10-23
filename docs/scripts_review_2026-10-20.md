@@ -1266,6 +1266,65 @@ OPENED".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 2 claims | | | | | |
+| 2 claims | this commit | 8 (C1–C8); every recorded figure re-derived or its source named | 0 | 8 | 0 |
 | 3 invariants | | | | | |
 | 8 linear | | | | | |
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| C1 | `study2_sweep_diagnostics` 2026-10-10 read survival across rungs as strong evidence against chance, measured at c = 1 only; the rungs' half-level rejections correlate 0.37 at c = 0.25 and 0.13 at 0.5, against 0.07 at c ≥ 1, and 5 of c = 0.25's 11 τ_s = 3 claims are τ_s = 15 claims too | the records | E5 · record · actual |
+| C2 | Amendment 2026-10-10 (second entry) re-registered Phase 4's calendar and did not list `phase6_diagnostics` 2026-10-10, whose Phase-4 rates read the pre-repair records; the measurement gate reads only the entries an amendment cites | the measurement cascade | E5 · record · actual (binding text) |
+| C3 | `protocol_null_rate` said Test C moves the verdict only when A is marginal, and called its unrun-C default "never read"; C moves it in three of A's four zones, and 1,091 of the 1,450 Outcome-2 replicates are that default (about 52 would read 11) | `combined_verdict` | E5 · number · actual |
+| C4 | `phase4_diagnostics` 2026-10-21 and `s1-control-fresh-streams` said `protocol_null_rate` "reproduces the §9 calibration's replicates", in a stream audit; it reproduces their construction on its own slot, 21, and draws none of them | the seed entropy | E5 · record · actual |
+| C5 | The netvar-matched sign-mixed push's "10.5× the ρ\* point and 6.0× coherence at ρ_w" is the independent-sign value; the balanced set the harness draws is 9.0× and 5.2× at n = 450 (harness mean 0.3 SE from it, 4.5 SE from the record), the bias amendment 2026-10-01 (third entry, C2) applied to the level-1 share and not to these | the unbiased estimator | E5 · number · actual |
+| C6 | `level_locus_parity` "reproduces every number" of 2026-09-17 with "three subcommands": it has five, and since `638d315`'s δ²/200 fix three of them no longer reproduce their records (≤ 0.0013, no region moves); its `d_eq` is the old model's | the records | E5 · record · latent |
+| C7 | `era_resolution`'s audit p-values "must equal" 1010189's; `evaluate` writes a verdict when the audit differs or is absent (chunk 2's C9 shape) | the code | E4 · record · latent |
+| C8 | `phase6_diagnostics` 2026-09-28 said the recorded §9 curves read power 0.96 at ρ_w; 0.96 is route (c)'s c = 0.5 figure of 2026-07-10, and the curves read 1.00 (c = 0.5) and 0.98 (c = 1) | the curves | E5 · record · actual |
+
+**C2, decided by the owner on 2026-10-23: added as unmeasured.** Amendment 2026-10-10 (second entry)
+now lists `phase6_diagnostics` 2026-10-10 as **unmeasured**, with the re-read: the same fields give
+62 of 9,900 on the re-registered calendar, and the arm on its fresh streams 82, so the strict
+headline would read 0.015–0.017 (recorded 0.016) and the lenient 0.044–0.046 (0.045), inside the
+recorded interval; the registered route and Q are not re-read. The phase6 entry carries the matching
+note. The entry was committed the morning the amendment was made and cites none of it, so
+`test_measurement_cascade.py` could not see the omission. No rule closes that: the gate would need
+each record's inputs, which an entry states only in prose. Reading copy refreshed.
+
+**The rest are record and docstring corrections**, each a dated note beside the sentence it corrects,
+which stays as written (so C1's "or across rungs" sentence is still there, now bounded beneath):
+- **C1** bears on the open multiplicity question, which stays the owner's: any count of curves
+  should treat the two rungs at c < 1 as near one curve, as it treats a function and its own arm.
+- **C3:** the docstring and the comment now say what the default decides; the routing table carries
+  the 1,091 and the 52. No positive count, and neither headline, moves.
+- **C4** also corrects the script's slot comment (the calibration uses 1–7, 9, 10 and 12; 8 and 11
+  are the sub-path scripts').
+- **C5** is in the record and in the script's `profiles` docstring, which now says its sign-mixed
+  shift has independent signs. The 20 of 20 detection the persistence conjunct rests on stands.
+- **C6:** a "Runs at" block names the three commits the records were written at, what differs at
+  HEAD and why `d_eq` mixes the models on a re-run; the usage lists `lag`.
+- **C7** is a text fix, as chunk 2's C9 was: the recorded audit was EXACT, and changing the
+  evaluator would change a dated script whose record reproduces.
+
+**Lens 2's re-derivations** (its report's table, kept in the round's scratch): the tree's 0.016, 0.045,
+0.018, 0.047, 0.026 and 0.054, its zone counts and Wilson interval, Test C's AUCs; Study 2's S1–S4
+rates, primary-only and production readings, per-half sizes, the re-pairing test, the shared-chance
+correlations and the small-B envelope; every parity, persistence and lag value; the ERA-NOMINAL counts
+and audit; the weekday 606 and 407 of 9,900 and their Wilson intervals; Test D's band figures; the
+splice tails and routing. All match but C1's, C3's, C5's and C8's. Not re-run: `harness` (43
+minutes) and `weekday_visibility` (it would draw production-grid replicates from the design streams).
+
+**Cut by lens 2, recorded:** `s1-test-b-fwer-fallback`'s "the level with the widest null sets the max
+distribution", which the null argmax shares (0.21, 0.17, 0.17, 0.19, 0.26) do not bear out, off this
+surface and carried to lock-in reminder (2); three 2026-10-10 wordings (the "twice the largest"
+comparison, the floor "just inside" the 0.005 tail, a domination trigger defined only under
+injection); "rungs 0.08" against 0.074, now corrected with C1; "autocovariance excesses" for raw
+cross-moments; the netvar-matched push's "exactly (N−1)ρ_w", off by the d²/200 loss (2e-4 relative);
+`era_resolution`'s "unchanged since `ec6f8b4`" (only docstrings changed); figures recorded only on
+Atlas (the visibility Q table, the splice rates, the wall times).
+
+**Handed on.** Invariants: `chance_claims summarise` reads whatever `rep_*.json` exist, checking B and
+the family count but not that replicates 0–383 are present and unique; `protocol_null_rate summarise`
+checks one subjob's identity, not each; `era_resolution evaluate` reads `task_XX.npz` by name with no
+commit or plan check. Linear: `weekday_visibility` and `era_resolution` have no "Runs at" block;
+`envelope_small_b`'s "(brute force)" p is closed-form on raw sums, the form `chance_claims` avoids,
+and its "unchanged since `ff74920`" is false through `24b14ae`'s constant.

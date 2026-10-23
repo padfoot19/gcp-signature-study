@@ -5082,8 +5082,9 @@ commitments:
       on the design streams under a registered echo passed). Not audited elsewhere: no other
       gating control's streams have been compared with the measurements that chose its design. An
       AST walk of scripts/ for underscore-prefixed imports from gcpsig.controls finds four that
-      seed: study1_protocol_null_rate.py (reproduces the §9 calibration's replicates to measure a
-      rate; chooses no design), study1_xor_edge.py (_control_id_int, its seed salted away from the
+      seed: study1_protocol_null_rate.py (reproduces the §9 calibration's replicate construction on
+      its own seed slot 21, drawing none of its replicates, to measure a rate; chooses no design;
+      corrected 2026-10-23, chunk 4a, lens 2, C4), study1_xor_edge.py (_control_id_int, its seed salted away from the
       verdict's by EDGE_SALT), and the two sub-path scripts (_run_replicate_level at arm slots 8 and
       11, which event_set_calibration reserves for scripts). Slot 7 (the 2026-07-11 per-level
       follow-up, and the Outcome-8 verdict control since 2026-07-18) and slots 1-6 (the 2026-07-10

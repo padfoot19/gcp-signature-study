@@ -1827,6 +1827,12 @@ coherence does:
 - *Sized by the GCP's netvar statistic* (0.0229σ — the statistic the reported Z₀ is in, and the one ρ_w
   reproduces; netvar is blind to sign and to persistence, so this push raises E[Z_net²] − 1 by exactly
   (N−1)ρ_w = 0.01574 per second): expected MMD² **10.5×** the ρ* point and **6.0×** coherence at ρ_w.
+  *(Corrected 2026-10-23: 10.5× and 6.0× are the population values, which hold for independent
+  signs. The half-up, half-down set the harness below draws is balanced, and the unbiased estimator
+  then gives the odd part −‖a_odd‖²/(n − 1) (amendment 2026-10-01, third entry, C2): at n = 450,
+  **9.0×** and **5.2×**. The harness's 20 replicates average 2.31 × 10⁻³, 0.3 SE from the balanced
+  2.33 × 10⁻³ and 4.5 SE from the population 2.71 × 10⁻³. Its 20 of 20 rejections and the
+  correlation label stand. The `scripts/` round, chunk 4a, lens 2, C5.)*
 
 Through the real entry points (`run_test_a_on_features`, B = 200; `run_test_b_on_features`; 450/1,500
 windows; 20 replicates each):
@@ -2928,6 +2934,10 @@ Routing at c = 0.5 (both / Test A only / Phase 5 only / neither): 4 / 56 / 42 / 
   it would give, and the median MMD² is zero at both c values. At most about one point of §9's power
   at small ρ could be the marginal: 0.060 against 0.05, not significant. The recorded §9 curves read
   power 0.96 at ρ_w, so the marginal does not bear on them.
+  *(Corrected 2026-10-23: 0.96 is route (c)'s figure at c = 0.5 (2026-07-10), measured before the
+  2026-08-19 origin restart. The recorded §9 curves (`results/study1_sec9_2026-08-24/`) read Test A's power
+  at ρ_w as 1.00 at c = 0.5 and 0.98 at c = 1, which strengthens the sentence. The `scripts/`
+  round, chunk 4a, lens 2, C8.)*
 - **The splice matters only to the Phase-4 scan.** There it cancels in the recall comparison
   (`docs/phase4_diagnostics.md` 2026-09-28).
 
@@ -3649,6 +3659,14 @@ The number a sceptic computes first had never been measured, though. With thirte
 | event-linked positive, registered Phase 4 | 0.018 | 0.047 |
 | any positive, Outcome 5 included, adopted | 0.026 | 0.054 |
 
+*(Corrected 2026-10-23: the Phase-4 rows read M2's and M4's records on the calendar before
+amendment 2026-10-10 (second entry) re-registered it, later that day. On the re-registered
+calendar the same fields give 62 of 9,900 on the adopted route (`docs/phase4_diagnostics.md`
+2026-10-21), and the arm on its fresh streams 82, so the adopted-route rows would read 0.015–0.017
+strict and 0.044–0.046 lenient, inside the recorded interval; the registered route and Q were not
+re-read. The amendment now lists this entry as unmeasured, by the owner's decision. The `scripts/`
+round, chunk 4a, lens 2, C2.)*
+
 **Production routing, paired with Phase-4 replicate r.** `assemble_base_outcome` on the non-rejections, strict reading:
 
 | outcome | replicates |
@@ -3661,6 +3679,13 @@ The number a sceptic computes first had never been measured, though. With thirte
 | Phase-3 rejection | 11 |
 
 The event-linked total is 30 / 1,920 = 0.0156 (Wilson 95% 0.011–0.022), matching the combination.
+*(Corrected 2026-10-23: the split between Outcomes 2 and 11 is conditional on the run's default.
+Test C ran only where A was marginal and on replicates 0–479, and an unrun C was read as a clean
+null. That default is not inert, as the script said: beside a clean-null A it decides 2 against 11.
+1,091 of the 1,450 replicates at Outcome 2 had no C; at the run C's marginal-or-clean rate (23 of
+480) about 52 of them would read 11. One of the 4 suggestive rejections (r = 667) is also C's
+default. No positive count moves, and neither do 0.016 and 0.045. The `scripts/` round, chunk 4a,
+lens 2, C3.)*
 
 ### The reading
 
