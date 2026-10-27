@@ -486,6 +486,62 @@ C1's "Runs at").
   and linear. Lens 8's three shapes go with it: read-outs written in place or naming no input,
   stamps keyed on per-invocation files, and closed forms labelled brute force.
 
+**Chunk 4b OPENED 2026-10-27 at `6256987`: Study 2's other tier-B scripts, 19 files, 3,796
+lines.** The last chunk of the `scripts/` round. Roster, per the triage: claims, invariants and
+linear, one at a time. Three groups, by the decision each is the basis of:
+
+| file | lines | what it is the basis of |
+|---|---|---|
+| `study2_breadth_declustering_effect.py` | 314 | K3, event breadth per GlobalEventID (amendment 2026-10-18; `study2_clustering_diagnostics` 2026-10-18; registry `s2-08d-globaleventid-clustering`) |
+| `study2_breadth_winner_audit.py` | 173 | the same entry's audit of which clusters win |
+| `study2_gkg_anniversary_filter_effect.py` | 216 | K1, families 2 and 5 under the anniversary filter (amendment 2026-10-17; `study2_families_diagnostics` 2026-10-17) |
+| `study2_kill_year_toll_exclusion_effect.py` | 267 | K8, KILL claims numbered 1900–2030 dropped (amendment 2026-10-18, second entry; `study2_families_diagnostics` 2026-10-18) |
+| `study2_kill_year_toll_exclusion_check.py` | 86 | K8's closing check of the build |
+| `study2_kill_year_toll_residual_tail.py` | 100 | K8's residual tail |
+| `study2_kill_p95_population_effect.py` | 456 | I1 and F1, the 95th-percentile arm over distinct numbers and its quantile type (amendment 2026-10-20; `study2_families_diagnostics` 2026-10-20) |
+| `study2_kill_p95_numbers_check.py` | 100 | I1's closing check of the build |
+| `study2_translation_a_dcor_accuracy.py` | 73 | the dCor sibling's accuracy (`study2_translation_a_diagnostics` 2026-10-08; registry `s2-r9d-complement-dcor-sibling`) |
+| `study2_translation_a_epoch_confound.py` | 104 | the epoch stratification (2026-10-08) |
+| `study2_translation_a_residual_variance.py` | 258 | the event-scale decision's first step (2026-10-08, second entry) |
+| `study2_translation_a_salience_scales.py` | 72 | the event-scale decision (2026-10-09, second entry; amendment 2026-10-09, third entry) |
+| `study2_translation_a_exact_power.py` | 105 | the complement's power table (the same entries) |
+| `study2_translation_a_shift_null.py` | 377 | the complement's week-shift null (2026-10-09) |
+| `study2_translation_a_shift_power.py` | 223 | the complement's power table (2026-10-09) |
+| `study2_translation_a_serial_fixture.py` | 119 | the complement's re-run serial-dependence fixture (2026-10-15) |
+| `study2_ranking_noise_diagnostic.py` | 309 | the detection-only location amendment (2026-09-21), through `study2_sweep_diagnostics` 2026-09-15 |
+| `study2_sweep_block_power.py` | 160 | the sweep's block power (`study2_sweep_diagnostics` 2026-10-09) |
+| `study2_sweep_serial_dependence.py` | 284 | the sweep's serial-dependence reading (2026-10-09) |
+
+> **Stake profile.** Study 2's binding text is `proposal_study2.tex`, and these scripts measured the
+> bases of six of its amendments: the clustering round's K1, K3, K8, and I1 with F1; the
+> complement's event scale; and the location rule's retirement to detection only. Nothing here
+> computes a value in force, so no defect can be `verdict · actual`. A wrong recorded figure is
+> `record · actual`, and `number · actual` where it steered an amendment; a defect of that kind
+> reopens the amendment, so it goes to the owner as a re-measurement, not an edit. `l2.parquet`'s
+> family 2 and 5 columns are owed a rebuild under K1 and K8, so the scripts that check that build
+> (`kill_year_toll_exclusion_check`, `kill_p95_numbers_check`) will run again.
+
+**Preconditions, computed at `6256987` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 2 | claims | always | fires: 19 docstrings, twelve dated records and six amendments that cite them |
+| 3 | invariants | always | fires: `kill_p95_population_effect` resumes by day file name (`days_dir / f"{d}.pkl"`, line 309), the shape chunk 3's lens 8 handed on (L1), and reads its own pickles back; five scripts glob an L1 day's `*.parquet`; fourteen write their output with no existence check, the shape chunk 4a's lens 8 found (L2) |
+| 8 | linear | always, last | fires |
+| — | off the roster (tier B) | commitments, seams, reuse, conformance, vacuity | not run, by the triage. Seen while computing these: five scripts import private names (`_contemporaneous_articles`, `_slice_date_dirs`, `_slow_baseline`, `_standardised_ranks`), none carries a References section, and 22 asserts, raises and exits are their only checks |
+| — | mutation harness | tests that execute the surface | **does not fire**: no test imports these scripts (`test_enrichment.py` names two in docstrings) |
+
+`git -C` (chunk 3's L2): no occurrence. "Brute force" or "leave-one-out" labels (chunk 4a's L4):
+none. **The full-span runs are not repeated here:** five of these scripts' recorded runs read the
+L1 on `/mnt/d` across the whole span (one at every tenth day) and two read windows of it, and
+full-span L1 scans hang the laptop (2026-10-18, twice), so a lens re-derives from the dated
+records, from a bounded window of days, or from the code. **Ledgers that
+have adjudicated this surface:** the twelve dated records above (with `study2_translation_a_diagnostics` 2026-10-10, the
+seams lens's re-run, which reads three of them), the amendments that cite them, and the clustering
+and `study2/anomaly/` rounds' write-ups (`docs/study2_clustering_review_2026-10-17.md`,
+`docs/study2_anomaly_review_2026-10-08.md`), whose lenses wrote most of these scripts as
+measurements; no lens read them as a surface.
+
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
 `docs/study2_clustering_review_2026-10-17.md`. The GlobalEventID deduplication: the frozen dedup key (Stage A); cluster assignment

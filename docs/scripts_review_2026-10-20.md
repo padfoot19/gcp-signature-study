@@ -1481,3 +1481,18 @@ entry as unmeasured).
 - **Built during the chunk:** the first tests of four tier-B scripts (the two complete-null
   measurements, `level_locus_parity`, `splice_visibility`), and input stamps on both null-rate
   measurements' records. Four of lens 8's eight were this chunk's own fixes one step out.
+
+## 6. Chunk 4b: Study 2's other tier-B scripts
+
+The clustering round's eight measurement and check scripts (K1, K3, K8, I1 and F1), the
+complement's eight (`translation_a_*`), and the sweep's three (`ranking_noise_diagnostic`,
+`sweep_block_power`, `sweep_serial_dependence`): 19 files, 3,796 lines, each the measured basis of
+an amendment to `proposal_study2.tex`. The last chunk of the round. Tier B's roster: claims,
+invariants and linear. Finding numbers restart; elsewhere they are cited as "chunk 4b's C1". OPEN
+block: `docs/review_process.md`, "Chunk 4b OPENED".
+
+| lens | commit | findings | E1 | fixed | declined |
+|---|---|---|---|---|---|
+| 2 claims | | | | | |
+| 3 invariants | | | | | |
+| 8 linear | | | | | |
