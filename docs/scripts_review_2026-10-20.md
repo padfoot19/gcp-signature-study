@@ -1493,7 +1493,7 @@ block: `docs/review_process.md`, "Chunk 4b OPENED".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 2 claims | this commit | 8 (C1–C8); about 200 recorded figures re-derived, every one matching | 0 | 8 | 0 |
+| 2 claims | `628b8ce` | 8 (C1–C8); about 200 recorded figures re-derived, every one matching | 0 | 8 | 0 |
 | 3 invariants | | | | | |
 | 8 linear | | | | | |
 
@@ -1523,10 +1523,12 @@ dated note listing its figures without a committed producer, and which re-derive
   three L1 partitions (its recomputed z equals the stored one), and the breadth producer on the
   record's first window (73 of 192 bins changed, as recorded; no cluster mixes QuadClasses, though
   root `--` carries more than one).
-- **Re-derived:** the serial-dependence conjunction by re-running the 60 replicates locally (the
-  harness reads only `l2.parquet`, 75 s a replicate), recorded when done. The families and breadth
-  figures need the full L1 and run on Atlas (`scripts/hpc/calibration/study2_tier_b_rederive.pbs`,
-  pushed and submitted at the owner's instruction).
+- **Re-derived:** the serial-dependence conjunction, by re-running the 60 replicates locally (the
+  harness reads only `l2.parquet`, 75 s a replicate): every cell of the 2026-10-09 table reproduces,
+  and the conjunction reads 0.100 and 0.000–0.083 exactly as amendment 2026-10-09 (second entry)
+  quotes. The families and breadth figures need the full L1 and run on Atlas
+  (`scripts/hpc/calibration/study2_tier_b_rederive.pbs`, pushed and submitted at the owner's
+  instruction as jobs `1029381` and `1029382`); their values go into their records when they land.
 
 **C2, decided by the owner on 2026-10-27: reworded to what was measured.** The amendment now reads
 "moved 75.23 % of bins, with a median |Δ| of 0.037 over all bins" and "54.14 % of all bins", with a
