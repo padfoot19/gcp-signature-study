@@ -518,8 +518,9 @@ linear, one at a time. Three groups, by the decision each is the basis of:
 > computes a value in force, so no defect can be `verdict · actual`. A wrong recorded figure is
 > `record · actual`, and `number · actual` where it steered an amendment; a defect of that kind
 > reopens the amendment, so it goes to the owner as a re-measurement, not an edit. `l2.parquet`'s
-> family 2 and 5 columns are owed a rebuild under K1 and K8, so the scripts that check that build
-> (`kill_year_toll_exclusion_check`, `kill_p95_numbers_check`) will run again.
+> family 2 and 5 columns are owed a rebuild under K1 and K8, so the script that checks that build
+> (`kill_p95_numbers_check`) will run again. *(Corrected 2026-10-27, lens 2, C3: this also named
+> `kill_year_toll_exclusion_check`, which is valid only in its build window and cannot pass at HEAD.)*
 
 **Preconditions, computed at `6256987` before spending anything:**
 

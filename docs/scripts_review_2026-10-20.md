@@ -1493,6 +1493,74 @@ block: `docs/review_process.md`, "Chunk 4b OPENED".
 
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
-| 2 claims | | | | | |
+| 2 claims | this commit | 8 (C1–C8); about 200 recorded figures re-derived, every one matching | 0 | 8 | 0 |
 | 3 invariants | | | | | |
 | 8 linear | | | | | |
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| C1 | Three records' figures, quoted as the bases of amendments 2026-10-17, 2026-10-18 and 2026-10-09 (second entry), came from analyses never committed: the anniversary filter's volume proxy, |Δz| columns and whole defect section (52.7 %, "about 28 %"), the breadth top-k table (76.5 %) and QuadClass check, and the serial-dependence conjunction (0.100). The scripts named as their producers do not compute them | the measurement-record discipline | E5 · record · actual |
+| C2 | Amendment 2026-10-20's "type 1 would have moved 75.23 % of bins by a median 0.037": the median is over all bins, a quarter of which do not move, so the moved bins' median is not measured (it lies in (0.037, 1]); "54.14 % of them" is likewise a share of all bins (54.57 % of the moved) | the code's statistic | E5 · record · actual (binding text) |
+| C3 | `kill_year_toll_exclusion_check` was named as the check of the owed `l2.parquet` rebuild; it is valid only in its build window [`3580e2b`, `d906dfe`) (0 of 20 sampled files match at HEAD), its reference series was not kept, and it exits 0 whatever its verdict | the build | E5 · record · latent |
+| C4 | The 2026-10-08 entries' K5 command no longer runs their model at HEAD: since `6673179` its fourth argument is a week count and it builds the 2026-10-10 model, and nothing in those entries said so | the records | E5 · record · actual |
+| C5 | `salience_scales`' lag pairs "lie in the same diurnal cell"; a 1-day lag crosses weekday and weekend on 2 days in 7, a 30-day lag on 4 (same-cell autocorrelations are slightly higher) | the code | E5 · record · actual |
+| C6 | `sweep_block_power` said a θ = 0 run reproduces the serial-dependence harness's `none` arm; its signatures are drawn per cell, not per arm | the seeds | E5 · none · actual |
+| C7 | `residual_tail` said it recomputes baselines over "the same 90-day window `trailing_robust_z` uses"; its window is one bin longer ([b − W, b) against (b − W, b)), invisible at the record's two figures | production's window | E5 · none · actual |
+| C8 | The dCor record and registry gave "300 random cases with n from 1 to 200 … the parametrised test": the test is 40 of them, n 15–256; the other 260 were ad hoc | the test | E5 · none · actual |
+
+**C1, decided by the owner on 2026-10-27: build the producers and re-derive.** Each record carries a
+dated note listing its figures without a committed producer, and which re-derive on bounded data.
+- **Built:** `gkg_anniversary_filter_effect` gains a `read-out` step computing every figure of the
+  2026-10-17 entry from the scan's series, `l2.parquet` and a defined sample of 60 evenly spaced
+  slices (the record's sample was never defined, so its 784 of 19,601 is replaced by a new count);
+  the scan still runs with `src/` at `5ae70cd`, and HEAD's script imports nothing that commit lacks.
+  `breadth_declustering_effect` gains the top-k table (`round(k % × n)` bins, ties by pooled order,
+  the record's sizes 81 to 4,049 at 8,098) and the per-window QuadClass check.
+  `sweep_serial_dependence`'s `report` gains the primary-and-block conjunction.
+- **Tested:** the read-out's baseline against production's `trailing_robust_z`, including bins
+  exactly a window apart, and its year range at both ends; the top-k sizes and tie rule. Four
+  call-site mutants each fail them. A smoke run reads the read-out end to end on a 90-file copy of
+  three L1 partitions (its recomputed z equals the stored one), and the breadth producer on the
+  record's first window (73 of 192 bins changed, as recorded; no cluster mixes QuadClasses, though
+  root `--` carries more than one).
+- **Re-derived:** the serial-dependence conjunction by re-running the 60 replicates locally (the
+  harness reads only `l2.parquet`, 75 s a replicate), recorded when done. The families and breadth
+  figures need the full L1 and run on Atlas (`scripts/hpc/calibration/study2_tier_b_rederive.pbs`,
+  pushed and submitted at the owner's instruction).
+
+**C2, decided by the owner on 2026-10-27: reworded to what was measured.** The amendment now reads
+"moved 75.23 % of bins, with a median |Δ| of 0.037 over all bins" and "54.14 % of all bins", with a
+dated correction note; the record's sentence and table row say the same. The F1 decision (type 7,
+disclosed) does not rest on either figure. Reading copy refreshed.
+
+**The rest are record and docstring corrections**, each a dated note:
+- **C3:** the check's docstring gets a "Run at" block naming its build window, why it cannot pass at
+  HEAD and that the rebuild's check is `kill_p95_numbers_check`; the record's reproduce block says
+  the same, and the OPEN block now names only that script. Its exit status on a mismatch is lens 3's.
+- **C4:** both 2026-10-08 passages name the commits the K5 rows ran at (`5badfa3`, `928450c`) and
+  point to the 2026-10-10 model.
+- **C5–C7** correct the three docstrings; **C8** the record and the registry.
+
+**Lens 2's re-derivations** (its table, kept in the round's scratch): the 2026-09-15 split table that
+is amendment 2026-09-21's basis (all 12 cells), the salience-scales table that is amendment
+2026-10-09 (third entry)'s (six families), the `sec:future` power table (24 entries), the
+2026-10-10 and 2026-10-15 replicates, the 2026-10-08 accuracy, timing and residual-variance figures,
+five breadth windows and 12 of 18 audit rows, the QuadClass check on three days, the anniversary
+filter's unfiltered side, and the families entries' arithmetic. None moves. **Cut as full-span or
+Atlas only:** the filtered side of 2026-10-17 (now owed to the Atlas run), 2026-10-18's three
+readings and residual tail (its `series.npz` was lost; an Atlas re-run at `5ae70cd`), every
+2026-10-20 figure, the 44-window pooled breadth figures (now owed to the Atlas run), the
+complement's 64- and 88-replicate calibrations and exact run, the d = 1364 cells, and the sweep's
+2026-09-15 scale ladder.
+
+**Cut by lens 2, recorded:** "2020-11-13 has 17" (2017-08-13 also has 153; an example, not a claim of
+uniqueness); "lower by up to 7/40" (true; the exact reading is higher in a few cells by up to 2/40);
+the registry's "1.8–3.7 h" (1.35 s gives 3.75 h; rounding); the Atlas hang facts (Atlas-only).
+
+**Handed on.** Invariants: `kill_year_toll_exclusion_check` exits 0 on a mismatch; the anniversary and
+exclusion-effect controls are recorded, not enforced; `shift_null`'s epoch boundary at n // 3 falls
+mid-week; `serial_dependence`'s episodes never start in week 51; `winner_audit` picks duplicate bins
+when fewer changed than `N_BINS`; `ranking_noise --part split` and `stream-control` append to
+`--out`. Linear: `_sampled_mad` shares C7's bound; `summarise_scale`'s docstring says τ = 0.25 and it
+prints three τ; `shift_null`'s "2 SD across the span" is 2 units on a series of SD √2; the new
+producers and driver.

@@ -1395,7 +1395,9 @@ commitments:
     note: >
       DECIDED 2026-10-08 by the owner (amendments.md 2026-10-08, tenth entry), on the commitments lens of the study2/gdelt/anomaly/ round (finding K7): the O(n^2) estimator was skipped above 4,000 scored bins and every real family has
       about 341,000, so it ran for none of 20 series (measured on the L2). The merge-based
-      estimator matches the O(n^2) one to 1.7e-14 over 300 random cases with ties, and to a
+      estimator matches the O(n^2) one to 1.7e-14 over 300 random cases with ties (40 of them the
+      committed parametrised test, n 15-256, at 5.7e-15; the other 260 ad hoc; corrected 2026-10-27,
+      scripts/ round chunk 4b lens 2 C8), and to a
       relative 1.3e-11 or better at n = 20,000 against a chunked reference; a null draw at
       n = 341,700 costs 0.65-1.35 s, so B = 10,000 is 1.8-3.7 h per axis (diagnostics
       2026-10-08, scripts/study2_translation_a_dcor_accuracy.py). Unwired as s2-r9a.
