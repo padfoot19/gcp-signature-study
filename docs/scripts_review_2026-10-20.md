@@ -1528,7 +1528,23 @@ dated note listing its figures without a committed producer, and which re-derive
   and the conjunction reads 0.100 and 0.000–0.083 exactly as amendment 2026-10-09 (second entry)
   quotes. The families and breadth figures need the full L1 and run on Atlas
   (`scripts/hpc/calibration/study2_tier_b_rederive.pbs`, pushed and submitted at the owner's
-  instruction as jobs `1029381` and `1029382`); their values go into their records when they land.
+  instruction as jobs `1029381` and `1029382`). Both finished on 2026-10-28, exit 0, and each record
+  carries the re-derived values in a dated note:
+  - **Families** (4 h 08 min): the scan's control is exact again (0.0 on all three columns), and
+    every amendment basis holds: 2026-10-17's "at most 0.003" (0.0029) and 52.7 %, and 2026-10-18
+    (second entry)'s 52.1 % and 100,722. Five record-only figures are corrected:
+    - three read one step high: 0.047, 7.7 % and 3.2 % are the re-derived 0.0465, 7.65 % and
+      3.15 % rounded twice;
+    - the baseline of bin 55292 is 8,602 bins, not 8,603 (production's window; the z recomputes
+      exactly);
+    - the undefined sample is replaced by the defined one: 687 of 16,116 claims, 553 with no object
+      type.
+  - **Breadth** (4 h 59 min): every figure reproduces, including the top-k table and 0
+    mixed-QuadClass clusters over all 44 windows, except the four-field count. That count is 1,589,
+    not 1,591, so 44.0 % rather than 44.1 %. **That figure is quoted in amendment 2026-10-18.** The
+    owner decided on 2026-10-29 to correct it with a dated note, and the reading copy was
+    refreshed. The record's premise that "no root maps to more than one" QuadClass fails for root
+    `--` in 4 windows. The operative claim (no cluster mixes) holds.
 
 **C2, decided by the owner on 2026-10-27: reworded to what was measured.** The amendment now reads
 "moved 75.23 % of bins, with a median |Δ| of 0.037 over all bins" and "54.14 % of all bins", with a

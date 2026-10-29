@@ -8635,7 +8635,7 @@ K2's detection level is the value every reading function already used as its def
   - The movement is mostly the key's over-merge:
     - clusters of 20 or more GlobalEventIDs hold a median 0.72 % of GlobalEventIDs, yet win 58.0 % of the changed bins;
     - CAMEO roots 01–05 win 74.7 %;
-    - `USA`, a blank second actor and roots 01/02/04 alone win 44.1 %.
+    - `USA`, a blank second actor and roots 01/02/04 alone win 44.0 %. *(Corrected 2026-10-29 by the owner's decision, the `scripts/` round, chunk 4b, lens 2, C1: this read 44.1 %, from the record's 1,591 bins. The full-span re-run of 2026-10-28 reproduces the record's other figures exactly and gives 1,589 (1,010 + 450 + 129). The original run's output was not kept, so whether the run or the sum was off is not known. The decision does not rest on the figure.)*
   - A hand-audit of 18 changed bins by article URL found 11 that move by pooling distinct stories and 5 by merging codings of one story; 2 were unclear. In those 5 the gain is small. GDELT also splits one story across CAMEO roots, which the key keeps apart.
 - *Decision:* breadth's reach stays per GlobalEventID, and the text says so where the rule is stated.
   - The declustering rule binds counts of events and event-centric measures: the deduplicated event count, and the event-centric arcs, which stay exploratory.
