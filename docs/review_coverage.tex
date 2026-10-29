@@ -37,7 +37,8 @@ were decided on 2026-09-26 and the record lagged) and the pre-registration fully
 paragraph below; line counts are as before), and again the same day after Study~2's
 \texttt{anomaly/} round closed (its node, its paragraph and the next surface); \textbf{regenerated
 2026-10-20}, after Study~2's \texttt{clustering/} round closed (its node, its paragraph and the next
-surface). \textbf{A snapshot, not a
+surface); \textbf{regenerated 2026-10-29}, after the \texttt{scripts/} round closed (its node, its
+paragraph and the next surface). \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -87,17 +88,13 @@ revision called \texttt{sweep/} unreviewed because
       [\D{audit/}{1,910 --- the gates themselves; 6 rounds, 45 findings, \textbf{2 E1}}]
     ]
     [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
-      [\Pt{scripts/}{23,326}
+      [\Pt{scripts/}{the 2026-10-21 triage: 172 files, 27,628}
         [\D{*.py of 2026-08-25}{18 files, 4,604 --- 23 findings}]
-        [\T{*.py added since}{25 files, 8,946}]
-        [\D{mutation/}{2,733 --- 2026-09-24, 32 findings; 75.3\,\%$\to$71.5\,\%}]
-        [\Pt{hpc/}{51 files, 6,222}
-          [\D{drivers + transfer/}{11 files, 2,157}]
-          [\D{mutation/}{10 files, 533}]
-          [\T{the rest}{30 files, 3,532}]
-        ]
-        [\T{diagnostics/}{140}]
-        [\T{prepare\_review\_branch.py}{588 --- excluded}]
+        [\D{mutation/ + hpc/mutation/}{3,266 --- 2026-09-24, 32 findings; 75.3\,\%$\to$71.5\,\%}]
+        [\D{hpc/ drivers + transfer/}{11 files, 2,157 --- 2026-09-24}]
+        [\D{tiers A--B}{62 files, 16,187 --- 2026-10-29, 5 chunks, 203 findings, \textbf{6 E1}}]
+        [\C{tier R}{10 files, 2,744 --- the scripts gate only}]
+        [\T{tier C}{100 files, 8,697 --- notes only, by plan}]
       ]
     ]
   ]
@@ -119,7 +116,14 @@ wholly unread --- three of its files are named in the \texttt{streaming/} and \t
 an audit gate checks \texttt{run\_acquisition.sh} --- but it had no round of its own until
 2026-09-24, when its campaign drivers and transfer scripts were reviewed (seven lenses, 48 findings);
 its \texttt{mutation/} scripts went with \texttt{scripts/mutation/}. The other 30 files have not had
-a round: \texttt{calibration/} gets a guard gate next, and \texttt{bench/} was triaged and skipped.}
+a round: \texttt{calibration/} gets a guard gate next, and \texttt{bench/} was triaged and skipped.
+\textbf{Redrawn 2026-10-29.} The round opened on 2026-10-20 sorted every file it had not read
+(\texttt{docs/scripts\_triage\_2026-10-21.md}: 172 files, 69 at the top level, 102 under
+\texttt{hpc/}) by what would be wrong today if the file were wrong. It reviewed tiers A to B: the
+values in force, the closing checks, the drivers of runs to come, and the evidence behind decisions
+in force. Tier R, thin runners whose logic is in \texttt{src/}, is under the scripts gate only. Tier
+C, historical, dormant or record files, has notes only, by the owner's plan; it is red because no
+lens read it.}
 
 \vspace{12pt}
 {\large\bfseries What the last round produced --- \texttt{network/}, eight lenses + mutation, 2026-09-08}\\[4pt]
@@ -347,6 +351,18 @@ Python shim refuses whatever it does not stub. Several defects would have made a
 success over no new data: July's staging roots adopted (a re-fetch fetches nothing and reads
 DONE), a pull whose ledger skips every partition, and a deployed copy of each operator script
 that no repair reached. Write-up: \texttt{docs/hpc\_drivers\_review\_2026-09-24.md}.\\[6pt]
+\textbf{\texttt{scripts/} tiers A to B are done --- 2026-10-29.} Five chunks: Study~1's \S6.8.5
+control and adopted \S6.6 design, the Phase-4 library, the rest of tier A with 14 drivers, and tier
+B in two halves (Study~1's evidence scripts with Study~2's chance claims, then Study~2's other 19).
+Full roster on tier A, claims, invariants and linear on tier B, one lens at a time. \textbf{203
+findings, 6 E1}, each decided by the owner, all in chunks 1 and 2 (amendments 2026-10-21 to
+2026-10-23). No value in force, verdict, stream or cut moved. The \S6.8.5 Type-I re-run passed.
+Three records had quoted amendment bases with no committed producer: the producers were built, two
+Atlas jobs re-derived them at full span, and every basis held but one 0.1 pp figure, which the
+owner corrected. What it got wrong: the scripts gate was red on CI for eight days unread, a driver
+was committed without its gate, and in the last three chunks the linear lens found 4 or 5 of every
+8 findings were an earlier lens's fix one step out. Write-up:
+\texttt{docs/scripts\_review\_2026-10-20.md}.\\[6pt]
 \textbf{Study~2's \texttt{clustering/} is done --- 2026-10-20.} The GlobalEventID deduplication:
 the frozen dedup key, cluster assignment with its unwired count and an exploratory per-cluster KILL
 maximum, the claim-level KILL kernels family~5 reads, and the exploratory event arcs. Opened at 1,605
@@ -391,10 +407,9 @@ amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned line
 rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
 the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
 \texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
-\textbf{Next (2026-10-20):} the rest of
-\texttt{scripts/} this tree used to show as done (the 25 drivers added since 2026-08-25, the rest
-of \texttt{hpc/}, \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}) and the rest of
-\texttt{controls/}.\\[6pt]
+\textbf{Next (2026-10-29): the rest of \texttt{controls/}}, the surface that gates Phases~3--5 and
+has only been carried as a dependency. Its preconditions are computed before anything is spent.
+\emph{(The 2026-10-20 entry named the rest of \texttt{scripts/} first; that is discharged above.)}\\[6pt]
 \textbf{The pre-registration is fully reconciled --- 2026-10-08.} The 34 sections this note
 listed (the \S6.1--\S6.8 specifications, \S2, \S12, the lock-in clause and the singles) were
 reconciled against the code one by one, from \S7.6 on 2026-10-06 to \S1.3 and \S2 on 2026-10-08.
