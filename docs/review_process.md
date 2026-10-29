@@ -188,6 +188,67 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks, preconditions
+computed before spending.** The surface that gates Phases 3–5, carried until now as a dependency:
+the injection generators and the pseudo-archive emitter, the calibration criteria, the GCP-scale
+anchor, the §6.8.5 control's fields, archives and runs, and the genuineness control. The
+`controls/runners/` round (closed 2026-10-06) read and mutated the hunks of `phase4_control_run.py`
+and `phase4_scan_run.py` that the runners compose with; no round has read any of these ten modules as
+a surface. The 2026-08 test-provenance audit read their tests, and its mutation campaign closed 355
+of the package's 497 survivors (`docs/test_provenance_audit.md` §10).
+
+**Surface: 10,372 lines (4,960 src, 5,412 tests), in three chunks by dependency, leaves first**, so
+each later chunk's seams lens reads producers already settled. Chunk 1's modules import only
+`gcpsig.config` and two `acquisition` names; `phase4_scan_run` imports `anchor` and `synthetic`; chunk
+3's `phase4_control_run` imports all three of chunk 2's modules.
+
+| chunk | files | lines |
+|---|---|---|
+| 1 | `synthetic.py` (1,123), `calibration_utils.py` (422), `anchor.py` (119); `test_synthetic.py` (1,136), `test_calibration_utils.py` (381), `test_anchor.py` (117), `test_anchor_quarantine.py` (217) | 3,515 |
+| 2 | `phase4_fields.py` (548), `phase4_knn_archives.py` (475), `phase4_scan_run.py` (868); their tests (329, 384, 959) and `test_phase4_port_provenance.py` (152) | 3,715 |
+| 3 | `phase4_control_run.py` (710), `genuineness.py` (205), `genuineness_control.py` (343), `__init__.py` (147); their tests (1,271, 170, 296) | 3,142 |
+
+Chunk 2 is about 200 lines over the budget. Its linear lens takes two passes if one pass cannot
+cover it.
+
+**Chunk 1 OPENED 2026-10-29 at `9757d6f`: the generators, the calibration criteria and the anchor,
+3,515 lines.**
+
+> **Stake profile.** `synthetic.py` holds the null generator, the injection generators (i)–(v) and
+> the pseudo-archive emitter. The runners that recorded §6.8's and §9's verdicts import it
+> (`power_sweep`, `uniformity`, `xor_ablation`, `era_uniformity`, `level_locus_verification`,
+> `aggregator`), as do `phase4_scan_run` and `anomaly/scan.py`. `calibration_utils.py` holds the
+> criteria those verdicts were read on: the K–S uniformity test, the monotone rule and its 0.05
+> allowance, the replicate floors of the resolution rule, the median-SE rule and the power curve.
+> Several of the verdicts are recorded PASSes, among them §6.8.5's composition (2026-10-16, re-run
+> 2026-10-21). So a defect here can be `verdict · actual` or `number · actual`. No surface since
+> `controls/runners/` could carry that stake. `anchor.py` gives ρ_w and the bracket grid, which size
+> the injections, and is quarantined from inference (§7.8-D3, `test_anchor_quarantine.py`); a defect
+> there moves the basis of a registered magnitude.
+
+**Preconditions, computed at `9757d6f` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **FIRES**. Nine registry entries name the three modules. Four are implemented (`s1-injection-generators`, `s1-anchor-quarantine`, `s1-gcp-scale-anchor-bracket`, `s2-03-signature-object`), two unwired (`s1-trial-sum-support-bound`, `s1-null-control-ks-criterion`) and three absent (`s1-pseudorandom-archive-substrate`, `s1-synthetic-injection-monotone-each-generator`, `s1-phase5-joint-rbf-es-floor`). `pre_registration.md` §7.8-D3 names `controls.anchor`. Amendments name `controls.synthetic` (2026-06-24, 2026-08-21), `controls.calibration_utils` (2026-07-08, 2026-09-25 eighth entry) and `controls.anchor` (2026-10-22, second entry), and cite `monotone_within` (2026-09-25), `median_relative_se` (2026-09-30), `SharedCoinInterEggGenerator` (2026-09-28, fifth entry) and `replicates_for_cut` (2026-10-23). Positive control: the same scan finds `runners._verdict` in the registry |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires |
+| 4 | seams | always | fires: `synthetic` is imported by 16 `src/` modules, 10 scripts and 23 test files; `calibration_utils` by 9, 1 and 4; `anchor` by 7, 7 and 6. The chunk itself imports `config.RNG_SEED`, `acquisition._gcp_format` and `acquisition.clean.PARQUET_SCHEMA` |
+| 5 | reuse | a definition also made elsewhere | **FIRES**: `_TRIAL_THEORETICAL_STD` is also defined in `paths/transforms.py`, and a `power_curve` in `study2/gdelt/sweep/split_calibration.py`. Computed with an AST scan of every top-level name in the three modules over `src/` and `scripts/` |
+| 6 | conformance | a cited paper absent from §12.1, or uncited method code | **FIRES on both clauses**: `anchor.py` cites Bancel & Nelson 2008 Eqs. 4.1–4.3 and Bancel 2015, and §12.1 holds Eq. 4.10 only; `synthetic.py`'s generators (Gaussian AR(1), log-normal shared volatility, sign-balanced and shared-coin inter-egg coupling) cite only `recipe.html`'s σ² = 50. `calibration_utils`' K–S, McGill–Tukey–Larsen and Hyndman–Fan rows are in §12.1 (2026-09-27, 2026-09-30) |
+| — | mutation harness | tests that execute the surface | **FIRES**: four test files, with 280 asserts and raises among them; last campaign is the 2026-08 audit's, package-wide |
+| 7 | vacuity | checks on the surface | fires, after the harness |
+| 8 | linear | always, last | fires |
+
+**Ledgers that have adjudicated this surface:** `docs/phase6_diagnostics.md` (the generators' and
+criteria's design notes and measurements), `docs/phase4_diagnostics.md` (the emitter and the
+inter-egg generators at GCP scale), `docs/references/bancel_anchor_provenance.md`,
+`docs/test_provenance_audit.md` §10 and §12.1, the amendments above, and
+`docs/controls_runners_review_2026-09-24.md`, whose lenses built the resolution rule and the
+median-SE rule here. `optimization_ledger.md` has no row. Seen while computing, outside the
+surface: `calibration_utils.autocorrelation_block_length`, which this document's §2 uses as its
+worked boundary example, was retired at `c71ffff`; §2 is corrected when the round closes.
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";
