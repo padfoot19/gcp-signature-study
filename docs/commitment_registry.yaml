@@ -8176,6 +8176,15 @@ commitments:
       own step (gates.yml, -m "blinding or quarantine") and in the full suite. Accident guards, not
       a sandbox, as §3.2 states. The Phase-4 runner builds the score field from the scan's scores
       and only then forms the event arms.
+      WIDENED 2026-10-30 (the controls/ round, chunk 1, lens 5, R1): the registry walk stops at
+      enrichment.py so that the package's re-exports pass, and so passed scan → enrichment →
+      registry too; a scan-stack module importing the unblinder, directly or through
+      `from gcpsig.anomaly import`, was flagged by no test, and a module in a subpackage was not
+      walked (a non-recursive glob). A fourth guard bars every module but enrichment.py and the
+      package's __init__ from reaching enrichment.py by any chain, as Study 2's boundary has since
+      2026-08-12; the roots are recursive; a scratch-package test drives each route, a two-hop
+      chain among them. None reaches it at HEAD. Relative imports, which neither walk resolves,
+      are refused by ruff's TID252 under src/ and scripts/ (lens 5, R2).
 
   - id: s1-main-set-after-registration
     study: 1

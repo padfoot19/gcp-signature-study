@@ -84,7 +84,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.supervised.test_a import run_test_a_on_features
 from gcpsig.supervised.test_b import run_test_b_on_features
@@ -99,8 +99,9 @@ T_WINDOW = 900
 TAU = 3
 DEPTH = 5
 C_LOCKED = 0.5
-#: Mean per-event Z of the GCP formal result (Bancel 2015; `docs/pre_registration.md` §6.8.7).
-Z0 = 0.334
+#: Mean per-event Z of the GCP formal result (Bancel 2015; `docs/pre_registration.md` §6.8.7): the
+#: anchor's, re-typed as 0.334 until 2026-10-30 (the ``controls/`` round, chunk 1, lens 5, R4).
+Z0 = GCP_ANCHOR_Z0
 #: 80%-power crossing of the §6.8.7 set-level curve, provisional pre-lock (2026-08-24 re-run).
 RHO_STAR = 4.11e-4
 #: Seed shared by the xor and profiles subcommands.

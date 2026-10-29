@@ -737,6 +737,29 @@ def test_a_harness_is_informative_only_significantly_above_alpha() -> None:
         _harness_informative([0.123456], 0.05, 900)
 
 
+@pytest.mark.parametrize(
+    ("powers", "n"),
+    [([0.45 - 1e-9], 400), ([(63 - 5e-7) / 900], 900), ([0.5, 0.45 - 1e-9], 400), ([0.45], 400)],
+)
+def test_the_harness_rule_reads_counts_as_the_monotone_rule_does(
+    powers: list[float], n: int
+) -> None:
+    """One curve's powers are counts to both rules or to neither (the ``controls/`` round, lens 5, R3).
+
+    The harness rule read counts at 1e-6, the tolerance ``lattice_counts`` replaced on 2026-09-25,
+    so ``0.45 − 1e-9`` at n = 400 was the count 180 here and off-lattice to ``monotone_within``.
+    Oracle: ``lattice_counts``, the shared reader.
+    """
+    from gcpsig.controls.calibration_utils import lattice_counts
+    from gcpsig.controls.runners.power_sweep import _harness_informative
+
+    if lattice_counts(powers, n) is None:
+        with pytest.raises(ValueError):
+            _harness_informative(powers, 0.05, n)
+    else:
+        assert _harness_informative(powers, 0.05, n)
+
+
 _O8_RHOS = (0.05, 0.1, 0.2)
 _O8_EFFECTS: dict[str, dict[str, float]] = {
     "inter_egg_correlation": {"spectral_radius": 1.0, "offdiagonal_mean": 0.1},

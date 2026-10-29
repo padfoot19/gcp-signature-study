@@ -300,6 +300,12 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   script. The roots are now found by walking the project, not named, so a directory added later is
   walked; D3 already covered them, and the 34 do not move. S2: `bracket_grid` could drop an anchor
   that both consumers look up at 1e-12 (unreachable; every call is at (30, 900)).
+- **Lens 5 (reuse) COMMITTED 2026-10-30:** 4 findings and 1 past the cap, no E1, no owner decision.
+  R1: §3.2's blinding walk passed any chain through `enrichment.py`, so a scan-stack module importing
+  it was flagged by nothing, and its roots skipped subpackages; a guard now bars the scan stack from
+  the unblinder, as Study 2's has since 2026-08-12. R2: ruff's TID252 enforces the absolute-import
+  premise both walks rest on. R3: the dead-harness rule reads counts through `lattice_counts`. R4:
+  the §7.6 parity script's Z₀ is the anchor's (narrowed: its own helpers kept).
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

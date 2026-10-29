@@ -246,6 +246,7 @@ select = [
     "D",      # pydocstyle (docstrings required)
     "NPY",    # numpy-specific lints
     "RUF",    # ruff-specific lints
+    "TID252", # relative imports: the §3.2 and §7.8-D3 import walks resolve absolute names only
 ]
 ignore = [
     "D100",   # missing module docstring (allowed for __init__.py)
@@ -257,11 +258,17 @@ ignore = [
     "RUF003", # ambiguous unicode in comments — same rationale
 ]
 
+# Refused under src/ and scripts/ (tests/ exempt below), so the two structural walks cannot miss
+# one: tests/anomaly/test_blinding_boundary.py and tests/controls/test_anchor_quarantine.py read
+# absolute imports only (the controls/ round, chunk 1, lens 5, R2, 2026-10-30).
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"             # matches the docstring convention in CLAUDE.md
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]               # tests do not require full docstrings
+"tests/**" = ["D", "TID252"]     # tests do not require full docstrings; nor do the walks read them
 "src/gcpsig/__init__.py" = ["F401", "D"]  # re-exports allowed
 # MMD subpackage uses uppercase X, Y, K math notation throughout to match
 # the convention in Gretton et al. (2012), Chevyrev & Oberhauser (2022)

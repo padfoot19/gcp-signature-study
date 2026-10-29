@@ -178,3 +178,37 @@ that declared the dedup branch unreachable from a search; the coincidence can be
 **What I got wrong while fixing.** My first S1 fix put the new root list inline in the live test,
 where reverting it to `src/gcpsig/` failed nothing, since no notebook reaches the anchor today. The
 list moved into `_quarantined_roots`, which the scratch-tree test checks.
+
+### Lens 5 — reuse (at `9e36655`)
+
+**Four findings and one past the cap: 2 E4, 2 E3, no E1, no owner decision.** The lens traced 30
+candidate duplications, and four cleared its cost bar. The round's two preconditions did not:
+`_TRIAL_THEORETICAL_STD` is `math.sqrt` of the one `_gcp_format` variance in both modules, and the
+two `power_curve`s share a name, not an estimator. The type-7 quartiles the gate reads
+(`statistics.quantiles`, inclusive) and the producers' (`np.percentile`) are bit-identical at odd
+n and differ by ULPs at even n, and no tied construction puts a median outside its IQR (0 of
+3,996), so lens 3's refusal is safe. I re-ran all four: R1's three scratch offenders through the
+Study 1 walk, R2's relative-import count per tree, R3's two readers on 0.45 − 1e-9 at n = 400,
+and R4's literal beside the anchor.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | §3.2's registry walk stops at `enrichment.py` so that the package's re-exports pass, and so passed every chain through it: a scan-stack module importing the unblinder, directly or by `from gcpsig.anomaly import …`, would read event labels with all four blinding tests green. Its roots were a non-recursive glob, so a subpackage was walked by nothing. Study 2's copy has barred the first route since 2026-08-12, and the quarantine had just closed the second | `E4 · record · latent` + `verdict · latent` [M] | a fourth guard bars every module but `enrichment.py` and the package's `__init__.py` from reaching `enrichment.py` by any chain; the roots are recursive; a scratch-package test drives each route through both walks, a two-hop chain and a subpackage among them. None reaches it at HEAD. 6 mutants killed, the one-hop walk the lens handed to a vacuity pass among them. Registry note widened |
+| R2 | both Study 1 walks drop relative imports, on the premise "`src/gcpsig` uses absolute imports exclusively", which nothing enforced; Study 2's walk resolves them | `E4 · none · latent` [M] | the premise is enforced: ruff's TID252, `ban-relative-imports = "all"`, under `src/` and `scripts/` (`tests/` exempt, where 30 files use them). Both trees pass; a probe in each is flagged. Both docstrings now cite the rule |
+| R3 | `power_sweep._harness_informative` read counts at `abs_tol=1e-6`, the tolerance `lattice_counts` had replaced three days before it landed, in a file importing `lattice_counts`; one §6.8(v) curve's powers were counts to it and off-lattice to the monotone rule | `E3 · none · unreachable` [M] | it reads its counts through `lattice_counts`. Every producer's powers are exact k/n. 2 mutants killed |
+| R4 | `scripts/study1_level_locus_parity.py`, the basis of §7.6's rebuild, re-typed `Z0 = 0.334` beside its import of the anchor; its two GCP-scale pushes are the runner's port, which reads `GCP_ANCHOR_Z0`. An amendment of Z₀ would have moved the runner's pushes and ρ_w and not the script's (+11 % at Z₀ = 0.30) | `E3 · record · latent` [M] | `Z0` is the anchor's (equal to the old literal bit for bit, so the dated record does not move); a test re-imports the script under a patched Z₀. **Narrowed:** the lens proposed importing the runner's two helpers too; that would size the pushes off the runner's geometry while the rest of the script reads its own `T_WINDOW`, so the script keeps them |
+
+**Past the cap, left:** `ks_uniformity_test`'s default α = 0.05 is a third copy of §6.8.1's,
+beside `uniformity.DEFAULT_KS_ALPHA`; the era check uses the default, and nothing reads the stored
+`.passed` (`none · latent`; `calibration_utils` cannot import `uniformity` without a cycle).
+
+**Handed on.** To this chunk's linear lens: `test_anchor_quarantine.py` says it "mirrors" the §3.2
+test, and D3 calls the two "of the same kind"; they now share R1's rules but not their roots, which
+differ by design. `docs/phase4_diagnostics.md:955` calls chains through `enrichment` intentional
+without excluding the scan stack (a dated record; R1's guard is what now excludes it). To chunk 3's
+invariants lens: `genuineness_control.py:120` z-scores inline as `(x − 100)/√50` rather than through
+`transforms.z_score`; the values are equal, the NaN handling is not (`z_score` imputes 0).
+
+**What earlier lenses got wrong, found here.** R1 is the quarantine's pattern in the file the
+quarantine says it mirrors: four widenings of one walk the same day, and none reached its sibling.
+R3 is a fix of 2026-09-25 that reached one of two readers of the same counts.

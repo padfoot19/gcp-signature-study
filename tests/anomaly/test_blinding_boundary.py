@@ -5,10 +5,10 @@ Per ``docs/pre_registration.md`` §3.2 — "Modules under
 registry. A pytest test enforces this at every CI run." This file is
 that test.
 
-Two assertions:
+The assertions:
 
 1. ``test_label_free_modules_do_not_reach_registry`` — for every
-   ``.py`` under ``src/gcpsig/anomaly/`` *except* the named
+   ``.py`` under ``src/gcpsig/anomaly/``, subpackages included, *except* the named
    unblinding module ``enrichment.py``, walk the transitive
    ``gcpsig.*`` import graph and assert
    ``gcpsig.acquisition.registry`` is unreachable. The transitive
@@ -31,6 +31,21 @@ Two assertions:
    Added 2026-10-08 (the §3.2 reconciliation); until then nothing
    pinned it, because the import walk above stops at the module
    boundary.
+
+4. ``test_the_scan_stack_does_not_reach_the_unblinder`` — no module but
+   ``enrichment.py`` and the package's ``__init__.py`` reaches ``enrichment.py``
+   by any chain. The walk in 1 stops at ``enrichment.py``, so that the package's
+   re-exports pass; a scan module importing it, directly or through
+   ``from gcpsig.anomaly import …``, reached the registry through it unflagged.
+
+5. ``test_the_walks_catch_each_route_on_a_scratch_package`` — both walks, on a
+   scratch package with an offender for each route, so neither can go quiet.
+
+*(4 and 5 were added, and 1's roots made recursive, 2026-10-30: the
+``controls/`` round, chunk 1, lens 5, R1. Study 2's boundary has carried 4's
+rule and a power test since 2026-08-12, and the quarantine walk, which shares
+this file's resolver, was widened four times the same day; neither change had
+reached this file.)*
 
 Pattern: ``tests/supervised/test_test_c.py::TestMmdIndependence``.
 
@@ -94,10 +109,9 @@ def _gcpsig_imports_of(path: Path) -> set[str]:
     (recording both ``gcpsig.x`` and the candidate submodule
     ``gcpsig.x.y``), and ``from gcpsig.x.y import Z`` (recording
     ``gcpsig.x.y`` and the candidate submodule ``gcpsig.x.y.Z``).
-    Relative imports (``from . import foo``) are ignored — no module
-    in ``src/gcpsig/anomaly/`` currently uses them, and they would
-    need to be resolved against the source file's package path if
-    introduced later.
+    Relative imports (``from . import foo``) are ignored: ruff's TID252
+    refuses one anywhere under ``src/`` and ``scripts/`` (``pyproject.toml``;
+    since 2026-10-30, lens 5, R2, before which the premise was this sentence).
     """
     tree = ast.parse(path.read_text())
     found: set[str] = set()
@@ -135,7 +149,8 @@ def _reaches_registry(start: Path) -> tuple[bool, list[str]]:
     walk does not expand into ``enrichment.py``'s own imports, so a
     `gcpsig.anomaly.__init__ → enrichment → registry` chain is
     permitted; a hypothetical `gcpsig.anomaly.scan → registry`
-    chain would still be flagged.
+    chain would still be flagged. So is `scan → enrichment`, by
+    :func:`_reaches_unblinder`, which this walk cannot see.
     """
     enrichment_file = _ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py"
     visited: set[Path] = {start}
@@ -159,12 +174,62 @@ def _reaches_registry(start: Path) -> tuple[bool, list[str]]:
     return False, []
 
 
+def _anomaly_modules() -> list[Path]:
+    """Every ``.py`` under ``src/gcpsig/anomaly/``, subpackages included.
+
+    *(A non-recursive glob until 2026-10-30, lens 5, R1: a module in a subpackage was walked by
+    nothing.)*
+    """
+    return sorted(_ANOMALY_DIR.rglob("*.py"))
+
+
+def _label_free_modules() -> list[Path]:
+    """The modules that may not reach the registry: all but the unblinder."""
+    return [p for p in _anomaly_modules() if p != _ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py"]
+
+
+def _scan_stack() -> list[Path]:
+    """The modules that may not reach the unblinder: all but it and the package's ``__init__``."""
+    exempt = {_ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py", _ANOMALY_DIR / "__init__.py"}
+    return [p for p in _anomaly_modules() if p not in exempt]
+
+
+def _reaches_unblinder(start: Path) -> tuple[bool, list[str]]:
+    """BFS the transitive ``gcpsig.*`` import graph from ``start`` to ``enrichment.py`` itself.
+
+    :func:`_reaches_registry` stops at the unblinder and so passes any chain through it; this walk
+    has no stop node and ends there. Returns ``(reached, trail)`` as that walk does.
+    """
+    target = _ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py"
+    visited: set[Path] = {start}
+    queue: deque[tuple[Path, list[str]]] = deque([(start, [start.name])])
+    while queue:
+        path, trail = queue.popleft()
+        for name in _gcpsig_imports_of(path):
+            resolved = _module_to_path(name)
+            if resolved == target:
+                return True, [*trail, name]
+            if resolved is None or resolved in visited:
+                continue
+            visited.add(resolved)
+            queue.append((resolved, [*trail, name]))
+    return False, []
+
+
+@pytest.fixture
+def scratch_src(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A scratch ``src/`` that the walks resolve against in place of the repository's."""
+    monkeypatch.setattr(f"{__name__}._SRC_DIR", tmp_path)
+    monkeypatch.setattr(f"{__name__}._ANOMALY_DIR", tmp_path / "gcpsig" / "anomaly")
+    return tmp_path
+
+
 @pytest.mark.blinding
 class TestBlindingBoundary:
     """Structural enforcement of pre-reg §3.2 — see module docstring."""
 
     def test_label_free_modules_do_not_reach_registry(self) -> None:
-        candidates = sorted(p for p in _ANOMALY_DIR.glob("*.py") if p.stem != _UNBLINDING_MODULE)
+        candidates = _label_free_modules()
         assert candidates, (
             f"sanity: expected at least one .py under {_ANOMALY_DIR}; "
             f"found none — has the anomaly package been deleted?"
@@ -178,11 +243,76 @@ class TestBlindingBoundary:
                 f"blinding boundary required by docs/pre_registration.md §3.2."
             )
 
+    def test_the_scan_stack_does_not_reach_the_unblinder(self) -> None:
+        """§3.2's one exception is the enrichment step, not every module that imports it.
+
+        The registry walk stops at ``enrichment.py`` so that the package's re-exports pass, and so
+        passed ``scan → enrichment → registry`` too: a scan-stack module could read event labels
+        with every test here green (lens 5, R1). Study 2's boundary has had this rule since
+        2026-08-12.
+        """
+        scan_stack = _scan_stack()
+        assert scan_stack, f"sanity: no scan-stack modules under {_ANOMALY_DIR}"
+        for path in scan_stack:
+            reached, trail = _reaches_unblinder(path)
+            assert not reached, (
+                f"{path.relative_to(_ANOMALY_DIR)} reaches the unblinder through "
+                f"{' -> '.join(trail)}, and the unblinder reads the event registry. Only "
+                f"{_UNBLINDING_MODULE}.py and the package's __init__.py may (§3.2)."
+            )
+
+    def test_the_walks_catch_each_route_on_a_scratch_package(self, scratch_src: Path) -> None:
+        """Both walks, on a scratch package with an offender for each route (lens 5, R1).
+
+        ``sub/reader.py`` sits in a subpackage and reaches the registry in two hops, through a
+        module outside ``anomaly/``. ``via_enrichment.py`` and ``via_package.py`` reach the
+        unblinder, directly and through the package's re-export; the registry walk passes them by
+        design, and the unblinder walk catches them. ``scan.py`` imports nothing of the package.
+        """
+        files = {
+            "gcpsig/__init__.py": "",
+            "gcpsig/acquisition/__init__.py": "",
+            "gcpsig/acquisition/registry.py": "class EventRegistry: ...\n",
+            "gcpsig/supervised/__init__.py": "",
+            "gcpsig/supervised/helper.py": "from gcpsig.acquisition.registry import EventRegistry\n",
+            "gcpsig/anomaly/__init__.py": "from gcpsig.anomaly.enrichment import arms\n",
+            "gcpsig/anomaly/enrichment.py": "from gcpsig.acquisition.registry import EventRegistry\n",
+            "gcpsig/anomaly/scan.py": "import numpy as np\n",
+            "gcpsig/anomaly/via_enrichment.py": "from gcpsig.anomaly.enrichment import arms\n",
+            "gcpsig/anomaly/via_package.py": "from gcpsig.anomaly import arms\n",
+            "gcpsig/anomaly/sub/__init__.py": "",
+            "gcpsig/anomaly/sub/reader.py": "from gcpsig.supervised.helper import EventRegistry\n",
+        }
+        for name, text in files.items():
+            (scratch_src / name).parent.mkdir(parents=True, exist_ok=True)
+            (scratch_src / name).write_text(text)
+        anomaly = scratch_src / "gcpsig" / "anomaly"
+        registry = {
+            p.relative_to(anomaly).as_posix(): _reaches_registry(p)[0]
+            for p in _label_free_modules()
+        }
+        assert registry == {
+            "__init__.py": False,
+            "scan.py": False,
+            "sub/__init__.py": False,
+            "sub/reader.py": True,
+            "via_enrichment.py": False,
+            "via_package.py": False,
+        }
+        unblinder = {
+            p.relative_to(anomaly).as_posix(): _reaches_unblinder(p)[0] for p in _scan_stack()
+        }
+        assert unblinder == {
+            "scan.py": False,
+            "sub/__init__.py": False,
+            "sub/reader.py": False,
+            "via_enrichment.py": True,
+            "via_package.py": True,
+        }
+
     def test_enrichment_is_the_only_unblinder(self) -> None:
         importers = [
-            path
-            for path in sorted(_ANOMALY_DIR.glob("*.py"))
-            if _REGISTRY_MODULE in _gcpsig_imports_of(path)
+            path for path in _anomaly_modules() if _REGISTRY_MODULE in _gcpsig_imports_of(path)
         ]
         # Active enforcement from chunk 5a forward: exactly one
         # importer exists, and it is enrichment.py. (Before chunk 5a

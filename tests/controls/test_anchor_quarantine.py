@@ -78,10 +78,10 @@ and load no anchor; were that to change, it would move no anchor *name*
 into the importer's namespace — the guarded property is value flow via
 named imports. *(This said the runner re-exports "load" the anchor module
 until 2026-10-30, three months after they were made lazy: lens 2, C4.)*
-``src/gcpsig`` uses absolute imports exclusively, so relative imports
-are not resolved here; if one is ever introduced, extend
-``_gcpsig_imports_of`` to resolve it against the source file's
-package path.
+Relative imports are not resolved here: ruff's TID252 refuses one under
+``src/`` and ``scripts/`` (``pyproject.toml``). *(Until 2026-10-30, lens 5,
+R2, the premise was this sentence, "``src/gcpsig`` uses absolute imports
+exclusively", which nothing enforced; Study 2's boundary resolves them.)*
 """
 
 from __future__ import annotations

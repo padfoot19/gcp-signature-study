@@ -1626,13 +1626,13 @@ def _harness_informative(powers: Sequence[float], alpha: float, n: int | None) -
     if not powers or n is None or n < 1:
         return False
     level = HARNESS_SIGNIFICANCE / len(powers)
-    for power in powers:
-        count = round(power * n)
-        if not math.isclose(count, power * n, abs_tol=1e-6):
-            raise ValueError(f"power {power!r} is not a count over n = {n}")
-        if stats.binomtest(count, n, alpha, alternative="greater").pvalue < level:
-            return True
-    return False
+    # Read at 1e-6 until 2026-10-30, the tolerance ``lattice_counts`` had replaced three days
+    # before this rule landed, so one curve's powers were counts here and off-lattice to the
+    # monotone rule (the ``controls/`` round, chunk 1, lens 5, R3).
+    counts = lattice_counts(list(powers), n)
+    if counts is None:
+        raise ValueError(f"powers {list(powers)!r} are not counts over n = {n}")
+    return any(stats.binomtest(k, n, alpha, alternative="greater").pvalue < level for k in counts)
 
 
 def _at_grid_floor(ys: list[float], target: float, *, strict: bool = False) -> bool:
