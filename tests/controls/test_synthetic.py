@@ -931,6 +931,40 @@ class TestPseudoArchiveEmitter:
                 generator=_WrongShapeGenerator(),
             )
 
+    @pytest.mark.parametrize("bad", [201.0, -1.0, math.nan])
+    @pytest.mark.parametrize("through_overlay", [False, True])
+    def test_a_trial_sum_out_of_support_is_refused(
+        self, tmp_path: Path, bad: float, through_overlay: bool
+    ) -> None:
+        """§4.2 nulls and counts these; the record writes ``out_of_support: []``, so it refuses.
+
+        Both producers of a day's sums are checked: the base generator and an overlay planted on
+        one second. ``0`` and ``200`` stay in support (``test_out_of_bound_flag_uses_clean_
+        thresholds``), and so do the overlay tests' non-whole plants (``TestSecondOverlay``). The
+        ``controls/`` round, chunk 1, lens 1, K7.
+        """
+
+        class _OneBadSecond:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                sums = np.full((n_seconds, n_eggs), 100.0, dtype=np.float32)
+                sums[7, 0] = bad
+                return sums
+
+        mask = np.zeros(SECONDS_PER_DAY, dtype=bool)
+        mask[7] = True
+        day = date(2001, 6, 1)
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2))
+        with pytest.raises(ValueError):
+            emitter.emit(
+                start_date=day,
+                end_date=day,
+                generator=BinomialNullGenerator() if through_overlay else _OneBadSecond(),
+                overlays=(SecondOverlay(generator=_OneBadSecond(), seconds={day: mask}),)
+                if through_overlay
+                else (),
+            )
+        assert not list(tmp_path.glob("*.parquet*"))
+
     def test_per_day_seeds_differ_within_one_emit(self, tmp_path: Path) -> None:
         """Two consecutive days should not be byte-identical."""
         emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))

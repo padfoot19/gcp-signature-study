@@ -276,6 +276,14 @@ median-SE rule here. `optimization_ledger.md` has no row. Seen while computing, 
 surface: `calibration_utils.autocorrelation_block_length`, which this document's §2 uses as its
 worked boundary example, was retired at `c71ffff`; §2 is corrected when the round closes.
 
+**Progress.** Write-up: `docs/controls_review_2026-10-29.md`.
+- **Lens 1 (commitments) COMMITTED 2026-10-30:** 8 findings, 1 E1 (K1), both owner decisions the
+  recommended option (amendment 2026-10-30). K1: the anchor quarantine walks the two main-set
+  modules inside `controls/` and every script, and only 29 listed calibration scripts may reach the
+  anchor. K2: §6.8.6 carries amendment 2026-07-29's correction. K3–K8: two rules registered (census
+  69 → 71 implemented), the generators' and criteria's docstrings, two registry sentences, and the
+  emitter's refusal of a trial sum outside 0–200. No recorded verdict or number moved.
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";

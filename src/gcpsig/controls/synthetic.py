@@ -116,21 +116,26 @@ def _validate_shape(n_seconds: int, n_eggs: int) -> None:
 class BinomialNullGenerator:
     """GCP null: independent Binomial(200, 0.5) trial sums.
 
-    This is the substrate of the **pseudorandom control** (§6.8.1) and
-    the **shuffled-event control** (§6.8.2). Every per-second per-egg
-    sample is an independent draw from ``Binomial(200, 0.5)``: mean
-    100, variance 50, no temporal or cross-egg correlation.
+    Every per-second per-egg sample is an independent draw from
+    ``Binomial(200, 0.5)``: mean 100, variance 50, no temporal or cross-egg
+    correlation. It is §9.1's Type-I null, the seeded synthetic null at the
+    selection's geometry with ρ = 0. For §6.8.1 and §6.8.2 it is a stand-in
+    that does not certify lock-in: §6.8.1 names the GCP's algorithmic
+    pseudorandom dataset over the tuning-set range, and §6.8.2 the tuning
+    archive under permuted dates (amendment 2026-09-25, fourth entry).
 
     Notes
     -----
     The GCP archive's true null is a hardware-RNG draw, not an algorithmic
     one. ``BinomialNullGenerator`` stands in for the hardware null with
     the *same first two moments and the same independence structure*; it
-    is the strict mathematical null the pre-registration is calibrated
-    against. The published GCP "pseudorandom" dataset, when it becomes
-    available again, can be substituted by writing a separate
-    ``PublishedPseudorandomGenerator`` and pointing the controls at it
-    instead.
+    has none of the archive's roster churn, outages or diurnal structure.
+    The pseudorandom dataset has never been located, and what a replicate
+    would be on its one finite span is the owner's open question
+    (registry ``s1-null-control-real-substrate-replicates``). *(This said
+    it was "the substrate" of both controls, and that the dataset could be
+    substituted by writing another generator, until 2026-10-30: the
+    ``controls/`` round, chunk 1, lens 1, K3.)*
     """
 
     def generate(
@@ -151,9 +156,13 @@ class BinomialNullGenerator:
 class MeanShiftGenerator:
     """Binomial null with a per-trial mean shift of ``delta_sigma`` σ-units.
 
-    Substrate of the **synthetic-injection power curve** (§6.8.3 and §9.1
-    / §9.2 calibration). A shift expressed in σ-units of the trial-sum
-    distribution is converted to a Bernoulli rate offset before sampling.
+    Generator (i) of §6.8 item 3, the network mean shift, kept as a
+    reference: the field model XOR-cancels, and §9.1 selects c against
+    generator (ii), "*not* the mean-shift injection". *(This called it the
+    substrate of the §6.8.3 and §9.1 / §9.2 power curves until 2026-10-30:
+    the ``controls/`` round, chunk 1, lens 1, K3.)* A shift expressed in
+    σ-units of the trial-sum distribution is converted to a Bernoulli rate
+    offset before sampling.
 
     Parameters
     ----------
@@ -179,8 +188,8 @@ class MeanShiftGenerator:
 
         Δp = (δ·√50) / 200
 
-    i.e. ``p → 0.5 + δ·√50/200``. Substituting ``δ = 0.1`` (the
-    proposal's reported per-event effect size, §9.1) gives
+    i.e. ``p → 0.5 + δ·√50/200``. Substituting ``δ = 0.1`` (an
+    illustration; §6.8.7 retired it as a selection magnitude) gives
     ``Δp ≈ 0.0035`` — a 0.35-percentage-point shift in the underlying
     Bernoulli rate. The variance of the shifted trial sum is
     ``200·p(1−p) ≈ 50·(1 − 4·Δp²)``; for ``δ = 0.1`` this is
@@ -817,9 +826,13 @@ class PseudoArchiveEmitter:
     computed from the synthetic ``trial_sum`` using the same thresholds
     as ``clean.py`` (``≥ 145`` or ``≤ 55``), so a tail draw from
     ``BinomialNullGenerator`` that happens to land at 146 will be
-    flagged exactly as a real one would. NaN values are not introduced;
-    if a generator's output contains a NaN it is treated as a programmer
-    error and surfaces via the schema cast.
+    flagged exactly as a real one would. A trial sum that is NaN or
+    outside 0–200 raises ``ValueError``: §4.2 nulls and counts the second,
+    the sidecar's ``null_trials`` is 0, and this record does neither. A
+    non-whole sum inside the range is written. *(This said a NaN
+    "surfaces via the schema cast" until 2026-10-30; ``trial_sum`` is a
+    float column, so it was written: the ``controls/`` round, chunk 1,
+    lens 1, K7.)*
 
     ``offline``, when given, is a ``(SECONDS_PER_DAY, n_eggs)`` mask of the seconds of each day at
     which each egg does not report; its rows are omitted every day, as a real outage omits them,
@@ -983,6 +996,18 @@ class PseudoArchiveEmitter:
                     trial_sums = np.where(marked[:, None], planted, trial_sums).astype(
                         np.float32, copy=False
                     )
+                # §4.2 nulls and counts a trial sum outside 0-200, and this record writes
+                # `out_of_support: []` and `null_trials: 0`, so it refuses one, or a NaN, rather
+                # than recording counts it never took. Five of this module's generators draw
+                # unclipped Gaussian sums; a non-whole sum inside the range is not §4.2's and is
+                # written, as the overlay tests' plants are (the `controls/` round, chunk 1,
+                # lens 1, K7).
+                in_support = (trial_sums >= 0) & (trial_sums <= TRIAL_SIZE)
+                if not in_support.all():
+                    raise ValueError(
+                        f"{day}: {int((~in_support).sum())} trial sums are NaN or outside "
+                        f"0-{TRIAL_SIZE}; the pseudo-archive records none (§4.2)"
+                    )
                 table, oob_count = _build_synthetic_day_table(
                     day=day,
                     egg_ids=self.egg_ids,
@@ -1016,8 +1041,9 @@ class PseudoArchiveEmitter:
             "total_egg_seconds": total_egg_seconds,
             "null_trials": 0,
             "out_of_bound_trials": out_of_bound_trials,
-            # The generator draws Binomial(200, ½), so nothing leaves 0-200, and it writes no
-            # leap second (§4.2 / §4.1 as amended 2026-10-08, sixth entry).
+            # Every trial sum was checked to be in 0-200 above, and the emitter writes no
+            # leap second (§4.2 / §4.1 as amended 2026-10-08, sixth entry). *(This said "the
+            # generator draws Binomial(200, ½)" until 2026-10-30, untrue of five generators: K7.)*
             "out_of_support": [],
             "leap_seconds_dropped": 0,
             "rotten_egg_seconds": 0,

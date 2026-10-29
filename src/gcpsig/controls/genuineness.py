@@ -34,9 +34,12 @@ cannot be nudged to manufacture or suppress a trigger. :data:`ROBUSTNESS_SHARES`
 
 Not built here
 --------------
-The gate's own two-sided positive control — a *uniform* generator-(ii) injection must
-survive, a *subset-concentrated* one must trigger — is marked "build deferred" in the spec
-and is not attempted. It is the gate's validation, not the gate.
+The gate's own two-sided positive control is :mod:`.genuineness_control`: a *uniform*
+generator-(ii) injection must survive, and a single-egg mean shift on one carrier egg must
+trigger, with that egg the trigger (§6.8.6, amendment 2026-07-29). It is the gate's
+validation, not the gate. *(This said the spec marked it "build deferred" and that it was not
+attempted until 2026-10-30; it was built 2026-07-29, and §6.8.6 carries the correction since
+2026-10-30. The ``controls/`` round, chunk 1, lens 1, K2.)*
 
 References
 ----------

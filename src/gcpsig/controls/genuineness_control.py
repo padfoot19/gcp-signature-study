@@ -1,12 +1,18 @@
 """§6.8.6's own two-sided positive control: does the genuineness gate discriminate.
 
 The gate (:mod:`.genuineness`) decides whether a rejection is *genuinely distributed* or
-*carried by a ≤ 10 % sliver*. The spec attaches its own validation and marks it deferred:
+*carried by a ≤ 10 % sliver*. The spec attaches its own validation:
 
-    "On tuning-set null data: a **uniform** generator-(ii) injection (all eggs / all
-    windows, §9.2 magnitude) must **survive** the gate … and a **subset-concentrated**
-    generator-(ii) injection (the same effect in one egg / one year / a leverage-decile)
-    must **trigger** it. This is the gate's own two-sided positive control."
+    "On tuning-set null data: a *uniform* generator-(ii) injection (all eggs / all windows,
+    §9.2 magnitude) must **survive** the gate … and a **single-egg marginal anomaly** (a
+    generator-(i)-type mean shift on one carrier egg, all windows) must **trigger** it, with
+    the triggering subset required to be *that egg* rather than merely some admissible
+    subset. This is the gate's own two-sided positive control."
+
+*(This quoted §6.8.6 before amendment 2026-07-29, with a "subset-concentrated generator-(ii)"
+arm and the build "deferred", until 2026-10-30, when §6.8.6 took the amendment's text: the
+``controls/`` round, chunk 1, lens 1, K2. Below, "the spec" in the 2026-07-29 measurement means
+the paragraph as it then read.)*
 
 Two-sided is the point. A gate that never triggers passes the survive half trivially; a
 gate that always triggers passes the trigger half trivially. Only the pair shows it

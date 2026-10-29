@@ -10,12 +10,14 @@ module may consume them directly. This file enforces the structural
 half of that claim, mirroring the §3.2 blinding boundary
 (``tests/anomaly/test_blinding_boundary.py``).
 
-Three assertions:
+The assertions:
 
 1. ``test_inference_path_modules_do_not_reach_anchor`` — for every
-   ``.py`` under ``src/gcpsig/`` *outside* ``src/gcpsig/controls/``,
-   walk the transitive ``gcpsig.*`` import graph and assert
-   ``gcpsig.controls.anchor`` is unreachable. The transitive walk is
+   ``.py`` under ``src/gcpsig/`` *outside* ``src/gcpsig/controls/``, and
+   for the two modules inside it that run on the main set
+   (:data:`_MAIN_SET_MODULES_IN_CONTROLS`), walk the transitive
+   ``gcpsig.*`` import graph and assert ``gcpsig.controls.anchor`` is
+   unreachable. The transitive walk is
    the load-bearing part: it catches indirect leaks via, e.g., a
    shared utility (``gcpsig.controls.runners._verdict`` is imported
    by inference-path modules today) that itself starts consuming the
@@ -29,6 +31,21 @@ Three assertions:
 3. ``test_anchor_module_actually_exists`` — the sentinel resolves to
    a real source file, so a rename/move cannot leave the tests above
    silently guarding nothing.
+
+4. ``test_only_listed_calibration_scripts_reach_anchor`` — every
+   ``.py`` under ``scripts/`` is walked the same way, and only the
+   calibration and measurement scripts in :data:`_CALIBRATION_SCRIPTS`
+   may reach the anchor. A script not on the list is quarantined, so a
+   real-data driver is by default; the list is exact, each entry
+   existing and reaching the anchor.
+
+*(Assertions 1's named roots and 4 were added 2026-10-30, amendment
+2026-10-30, the ``controls/`` round, chunk 1, lens 1, K1. Until then the
+walk's roots were the modules outside ``controls/``, so the Phase-4
+main-set runner and §6.8.6's gate were exempt, and ``scripts/``, where the
+real-data drivers will live, was never walked.)* The walk follows
+``gcpsig`` imports only: a script that imports another script by path is
+not followed.
 
 **Scope of this guard** (same as the blinding boundary): it inspects
 the **static** ``import`` graph (AST), so it catches an ordinary
@@ -62,8 +79,54 @@ _SRC_DIR = _PROJECT_ROOT / "src"
 _GCPSIG_DIR = _SRC_DIR / "gcpsig"
 _CONTROLS_DIR = _GCPSIG_DIR / "controls"
 
+_SCRIPTS_DIR = _PROJECT_ROOT / "scripts"
+
 _ANCHOR_MODULE = "gcpsig.controls.anchor"
 _GCPSIG_PREFIX = "gcpsig."
+
+#: The modules inside ``controls/`` that run on the main set, quarantined as every module outside
+#: the subtree is (§7.8-D3 as amended 2026-10-30).
+_MAIN_SET_MODULES_IN_CONTROLS = (
+    _CONTROLS_DIR / "runners" / "phase4_anomaly_scan.py",  # Phase 4's main-set run
+    _CONTROLS_DIR / "genuineness.py",  # §6.8.6's gate, read on the main-set rejection
+)
+
+#: The calibration and measurement scripts allowed to reach the anchor (§7.8-D3 as amended
+#: 2026-10-30), by path under ``scripts/``. Adding one is a reviewed edit here; a script that stops
+#: reaching the anchor comes off.
+_CALIBRATION_SCRIPTS = frozenset(
+    {
+        "study1_era_uniformity_validation.py",
+        "study1_event_set_calibration.py",
+        "study1_generator_battery.py",
+        "study1_lag_structure_verification.py",
+        "study1_level_locus_parity.py",
+        "study1_level_locus_persistence_verification.py",
+        "study1_level_locus_verification.py",
+        "study1_level_share_directional.py",
+        "study1_phase4_build_conformance.py",
+        "study1_phase4_combined_design.py",
+        "study1_phase4_control_run.py",
+        "study1_phase4_control_sizing.py",
+        "study1_phase4_maxt.py",
+        "study1_phase4_recall_magnitude.py",
+        "study1_phase4_scan_run.py",
+        "study1_phase4_stream_reuse.py",
+        "study1_phase4_weekday_profiles.py",
+        "study1_phase4_weekday_visibility.py",
+        "study1_phase4_weekly_alignment.py",
+        "study1_phase5_instrument_comparison.py",
+        "study1_protocol_null_rate.py",
+        "study1_splice_visibility.py",
+        "study1_subpath_origin_defect.py",
+        "study1_subpath_signature_exploration.py",
+        "study1_test_d_band_reading.py",
+        "study1_xor_ablation_subpath_reverification.py",
+        "study1_xor_edge.py",
+        "study1_xor_verdict.py",
+        "study2_sweep_chance_claims.py",  # through event_set_calibration; reads no anchor value
+    }
+)
 
 
 def _module_to_path(module: str) -> Path | None:
@@ -150,9 +213,10 @@ class TestAnchorQuarantine:
     """Structural enforcement of pre-reg §7.8-D3 — see module docstring."""
 
     def test_inference_path_modules_do_not_reach_anchor(self) -> None:
+        assert all(p.is_file() for p in _MAIN_SET_MODULES_IN_CONTROLS)
         candidates = sorted(
             p for p in _GCPSIG_DIR.rglob("*.py") if not p.is_relative_to(_CONTROLS_DIR)
-        )
+        ) + list(_MAIN_SET_MODULES_IN_CONTROLS)
         assert candidates, (
             f"sanity: expected at least one .py under {_GCPSIG_DIR} outside "
             f"{_CONTROLS_DIR}; found none — has the package layout changed?"
@@ -166,6 +230,21 @@ class TestAnchorQuarantine:
                 f"analysis solely through configs/registered.yaml — see "
                 f"docs/pre_registration.md §7.8-D3."
             )
+
+    def test_only_listed_calibration_scripts_reach_anchor(self) -> None:
+        scripts = sorted(_SCRIPTS_DIR.rglob("*.py"))
+        assert scripts
+        reaching = set()
+        for path in scripts:
+            reached, trail = _reaches_anchor(path)
+            name = path.relative_to(_SCRIPTS_DIR).as_posix()
+            if reached:
+                reaching.add(name)
+            assert not reached or name in _CALIBRATION_SCRIPTS, (
+                f"scripts/{name} reaches {_ANCHOR_MODULE} via {' -> '.join(trail)} and is not a "
+                f"listed calibration script; §7.8-D3 quarantines it as real-data code."
+            )
+        assert reaching == _CALIBRATION_SCRIPTS, sorted(_CALIBRATION_SCRIPTS - reaching)
 
     def test_anchor_is_used_inside_controls(self) -> None:
         importers = [

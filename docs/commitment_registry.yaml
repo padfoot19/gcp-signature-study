@@ -2335,9 +2335,11 @@ commitments:
       ES floor's VALUE is (§9.2, provisional 2.59e-4 since the 2026-08-24 re-run; this said 8.28e-5), so it is a parameter. The load-bearing
       test pins that a ~33% tertile can NEVER trigger however far the effect attenuates — a
       distributed effect is EXPECTED to collapse without a third of the evidence, so a gate
-      letting tertiles trigger would fire on exactly the effects it certifies. NOT built:
-      the gate's own two-sided positive control (uniform injection must survive,
-      subset-concentrated must trigger), which the spec itself marks "build deferred".
+      letting tertiles trigger would fire on exactly the effects it certifies. The gate's own
+      two-sided positive control is built and unwired, s1-genuineness-gate-validation. *(This
+      said "NOT built: … which the spec itself marks 'build deferred'" until 2026-10-30: it was
+      built 2026-07-29 with the amendment that corrected its concentrated arm, which reached
+      §6.8.6 only on 2026-10-30. The controls/ round, chunk 1, lens 1, K2.)*
       Unwired: nothing composes it, because no Phase-3 pipeline has been run.
       Previously recorded as: This is the gate separating "genuine effect" (Outcome 6) from
       "apparent signal traced to instrumental confounds" (Outcome 7) — i.e. the check that a
@@ -2345,6 +2347,33 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+
+  - id: s1-genuineness-gate-validation
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.6 ("Gate-validation (synthetic positive control; built, not
+      wired)"), AS AMENDED by docs/amendments.md 2026-07-29 ("§6.8.6 control corrected: the
+      concentrated arm cannot be generator (ii)"), carried into the section by amendment 2026-10-30
+    statement: >
+      On synthetic null data, a uniform generator-(ii) injection (all eggs, all windows) must
+      survive the §6.8.6 gate, and a single-egg marginal anomaly (a generator-(i)-type mean shift on
+      one carrier egg, all windows) must trigger it, with the triggering subset that egg. With fewer
+      than 10 active eggs the egg axis is reported as non-triggering by construction.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.genuineness_control.two_sided_control
+      - gcpsig.controls.genuineness_control.build_injected_archive
+      - gcpsig.controls.genuineness_control.TwoSidedControlResult
+    exercised_by:
+      - tests/controls/test_genuineness_control.py
+    wired_into: []
+    note: >
+      FILED 2026-10-30, the controls/ round, chunk 1, lens 1, K2. Built 2026-07-29 with the
+      amendment that corrected its concentrated arm. s1-genuineness-gate recorded it as "NOT built",
+      and §6.8.6 read "build deferred" with the pre-amendment generator-(ii) concentrated arm until
+      2026-10-30. No production caller: two_sided_control is called only by its tests. Handed to the
+      round's chunk 3: TwoSidedControlResult.discriminates does not require the trigger to be the
+      carrier egg; only the test asserts it.
   - id: s1-override-parse-repair-only
     study: 1
     source: "docs/pre_registration.md §5.2 (Event windows), final clause"
@@ -2789,6 +2818,11 @@ commitments:
 
       What runs instead is `controls.synthetic.BinomialNullGenerator` — i.i.d.
       Binomial(200, 1/2). Its own docstring discloses the substitution; nothing binding does.
+      *(Superseded 2026-09-25: §6.8.1 now says a synthetic stand-in does not certify lock-in
+      while the dataset cannot be acquired (amendment 2026-09-25, fourth entry), and the lock-in
+      gate refuses the stand-in (`aggregator._audit_synthetic_stand_in`). The docstring
+      called the generator "the substrate" of §6.8.1 and §6.8.2 until 2026-10-30: the
+      controls/ round, chunk 1, lens 1, K3.)*
       The difference is of substance, not convenience: §6.8 says "over the tuning-set date
       range", so the pre-registered substrate carries the archive's real roster churn, outage
       pattern and diurnal structure, and the stand-in has no missingness at all. A K-S
@@ -3861,12 +3895,16 @@ commitments:
   - id: s1-anchor-quarantine
     study: 1
     source: >
-      docs/pre_registration.md §7.8 item D3 ("no module outside the controls/ calibration subtree
-      imports them, directly or transitively — enforced by a structural CI test")
+      docs/pre_registration.md §7.8 item D3 ("no module outside the calibration code imports them,
+      directly or transitively"), AS AMENDED by docs/amendments.md 2026-10-30 (the calibration code
+      named: the controls/ subtree but its two main-set modules, and the listed scripts)
     statement: >
       The GCP-literature anchors (Z0, xi0, rho_w, the bracket grid) reach the real-data analysis
-      only through the calibration outputs frozen at lock-in: no module outside
-      src/gcpsig/controls/ imports gcpsig.controls.anchor, directly or transitively.
+      only through the calibration outputs frozen at lock-in: no module outside the calibration
+      code imports gcpsig.controls.anchor, directly or transitively. The calibration code is
+      src/gcpsig/controls/ except controls/runners/phase4_anomaly_scan.py and
+      controls/genuineness.py, which run on the main set, and the calibration and measurement
+      scripts the test lists; every other module under src/gcpsig/ and scripts/ is quarantined.
     status: implemented
     symbols:
       - gcpsig.controls.anchor.GCP_ANCHOR_Z0
@@ -3883,6 +3921,11 @@ commitments:
       module does import the anchor) and a sentinel that the anchor module exists. It inspects the
       static import graph, as the §3.2 blinding boundary does, and stops an accidental leak, not
       a determined bypass.
+      WIDENED 2026-10-30 (the controls/ round, chunk 1, lens 1, K1; amendment 2026-10-30, the
+      owner's decision): the roots had been the modules outside controls/, so the Phase-4 main-set
+      runner and §6.8.6's gate were exempt (a simulated anchor import in the runner passed), and
+      scripts/ was never walked (29 calibration scripts reach the anchor). Both are now roots; a
+      script reaches the anchor only if the test lists it, and the list is exact.
 
   - id: s1-go-scope-reporting
     study: 1
@@ -4746,7 +4789,8 @@ commitments:
       Phase 5's joint-RBF test is zoned by §7.1 on its permutation p TOGETHER WITH an
       effect-size floor — the joint-RBF MMD^2 at which Phase 5 reaches 80% power against the
       §9.2 anchor injection evaluated set-level at rho*_P5 (provisional pre-lock value
-      2.82e-3) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
+      2.239e-3, at rho*_P5 = 2.714e-4, drawn at c = 1; this read 2.82e-3 until 2026-10-30, the
+      controls/ round, chunk 1, lens 1, K6) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
       {A, B, C, D} combination.
     status: absent
     symbols: []
@@ -7419,12 +7463,85 @@ commitments:
       Reading decided by the lead 2026-09-24 (docs/preregistration_design_notes.md): for (iii)
       and (iv), verdict-level power through the full Phase 3-5 battery at the §6.8.7 set
       geometry, as the (v) set-scale control does; the runner, the grids and the runs are owed.
-      The rule itself is registered and single-sourced (reuse lens R1, 2026-09-25):
+      The rule itself is registered in the protocol and single-sourced (reuse lens R1, 2026-09-25):
       gcpsig.controls.calibration_utils.MONOTONE_TOLERANCE and monotone_within, read by every
-      monotone check that exists.
+      monotone check that exists. Its own entry is s1-power-monotone-rule (filed 2026-10-30, the
+      controls/ round, chunk 1, lens 1, K4).
       Since 2026-09-27 (amendment, third entry) (iii) and (iv) are built at set level as
       s1-generator-iii-iv-set-level-battery, with their runs owed. (i) is still runnable only as a
       verdict the aggregator refuses, so this entry stays absent.
+
+  - id: s1-replicate-resolution-rule
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8, "Replicate counts" paragraph, AS ADDED by docs/amendments.md
+      2026-09-25 (eighth entry) and AS AMENDED 2026-09-28 (fourth entry: count floors of 200 and 15
+      beside the median rule), 2026-09-30 (the quartile method, Hyndman-Fan type 7) and 2026-10-23
+      (§6.8.4's magnitude-selection floor; bars read on a maximum disclosed); Appendix A rows
+      "Monte Carlo replicate resolution", "Derived replicate floors" and "Median resolution rule's
+      quartiles"
+    statement: >
+      Every Monte Carlo quantity a §6.8 or §9 gate reads is estimated from enough replicates to
+      resolve its decision: a rate compared with a registered cut p0 needs a binomial SE at the cut of
+      at most a tenth of min(p0, 1 - p0), n >= 100 max(p0, 1 - p0) / min(p0, 1 - p0); a power curve's
+      0.05 monotone allowance must cover two SEs of a step at p = 1/2, n >= 800; a median needs a
+      relative SE <= 5%, sqrt(pi/2) (IQR / 1.349) / sqrt(n) / median from its own type-7 quartiles,
+      beside count floors of 200 (§9.2 threshold) and 15 (§7.2 Test-C floor). Each producer's default
+      count is its derived floor, and the lock-in gate refuses a verdict below its floor.
+    status: implemented
+    symbols:
+      - gcpsig.controls.calibration_utils.replicates_for_cut
+      - gcpsig.controls.calibration_utils.replicates_for_step_allowance
+      - gcpsig.controls.calibration_utils.median_relative_se
+      - gcpsig.controls.calibration_utils.MEDIAN_RELATIVE_SE
+      - gcpsig.controls.calibration_utils.RESOLUTION_FRACTION
+      - gcpsig.controls.runners.event_set_calibration.SELECTION_REPLICATE_FLOOR
+      - gcpsig.controls.runners.event_set_calibration.CURVE_REPLICATE_FLOOR
+      - gcpsig.controls.runners.event_set_calibration.THRESHOLD_REPLICATE_FLOOR
+      - gcpsig.controls.runners.event_set_calibration.TESTC_FLOOR_REPLICATE_FLOOR
+      - gcpsig.controls.runners.aggregator._replicate_floor_failures
+    exercised_by:
+      - tests/controls/test_calibration_utils.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/controls/runners/xor_ablation.py
+      - src/gcpsig/controls/runners/phase4_enrichment_control.py
+      - scripts/study1_event_set_calibration.py
+    note: >
+      FILED 2026-10-30, the rest of controls/ chunk 1, commitments lens. §6.8's reconciliation
+      (2026-10-07) mapped "replicate counts: the rules, every floor, refusal" to s1-lock-in-gate, whose
+      symbols are the gate alone and whose status is implemented_unwired. The producer half is wired:
+      every driver's default count is derived from replicates_for_cut / replicates_for_step_allowance
+      (scripts/study1_event_set_calibration.py, study1_xor_verdict.py, study1_phase4_control_run.py).
+      The refusal half is the gate's, unwired with it (s1-lock-in-gate).
+
+  - id: s1-power-monotone-rule
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 3 ("power monotone in each generator's magnitude — no step
+      down between adjacent magnitudes larger than 0.05"), AS AMENDED by docs/amendments.md
+      2026-09-25 (the owner registering 0.05 on review finding R1); read by §6.8 item 3's Phase-5 arm,
+      (iii)/(iv) and (v)(a) "by the same rule"; Appendix A row "Power-curve monotone tolerance"
+    statement: >
+      A power curve is monotone when no step down between adjacent magnitudes exceeds 0.05; a step of
+      exactly 0.05 is monotone; one rule and one constant decide every §6.8 monotone check.
+    status: implemented
+    symbols:
+      - gcpsig.controls.calibration_utils.MONOTONE_TOLERANCE
+      - gcpsig.controls.calibration_utils.monotone_within
+      - gcpsig.controls.calibration_utils.lattice_counts
+    exercised_by:
+      - tests/controls/test_calibration_utils.py
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - src/gcpsig/controls/runners/power_sweep.py
+    note: >
+      FILED 2026-10-30, the rest of controls/ chunk 1, commitments lens. The rule was registered in the
+      protocol and Appendix A on 2026-09-25 and had no entry: s1-synthetic-injection-monotone-each-generator
+      (absent, for generator (i)) named these symbols in prose only, and
+      s1-synthetic-injection-power-gate's statement omits the monotone half of the gate it registers.
 
   - id: s1-injection-generators
     study: 1
@@ -7459,7 +7576,10 @@ commitments:
       which pins omega's unit (read as the SD of log sigma, the same test expects 0.276 against
       0.131 at omega = 0.6); (v) the sign-balanced off-diagonal, the aggregate deflation and the
       spectral identity with (ii). (ii)-(v) draw Gaussian trial sums at Binomial(200, 1/2)'s mean
-      and variance; §6.8 names no marginal. That (i) is measured as a power curve is a separate,
+      and variance; §6.8 item 3 names no marginal. Item 5(b) does: its generator-(ii) plants are in
+      integer form (amendment 2026-09-28, fifth entry), SharedCoinInterEggGenerator, registered
+      under s1-phase4-enrichment-control. *(This said "§6.8 names no marginal" until 2026-10-30:
+      the controls/ round, chunk 1, lens 1, K8.)* That (i) is measured as a power curve is a separate,
       absent commitment (s1-synthetic-injection-monotone-each-generator).
 
   - id: s1-generator-iii-iv-set-level-battery
@@ -8320,6 +8440,7 @@ commitments:
       - gcpsig.controls.runners.phase4_enrichment_control.scan_recall
       - gcpsig.controls.runners.phase4_enrichment_control.diurnality_from_field
       - gcpsig.controls.runners.phase4_enrichment_control.write_phase4_enrichment_control_verdict
+      - gcpsig.controls.synthetic.SharedCoinInterEggGenerator
     exercised_by:
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/test_phase4_control_run.py

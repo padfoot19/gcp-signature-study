@@ -157,8 +157,10 @@ class TestPowerCurve:
 
         The existing case uses a "huge dip" and a generous tolerance, so the rule
         holds under any perturbation of the comparison. §6.8.3's acceptance rule turns
-        on this exact bound, and the default 0.05 is calibrated as two standard errors
-        at n = 400 — which only means anything if the bound is where it says it is.
+        on this exact bound, and the default 0.05 covers two standard errors of a step
+        at n ≥ 800 — which only means anything if the bound is where it says it is.
+        *(This said "two standard errors at n = 400" until 2026-10-30: the controls/
+        round, chunk 1, lens 1, K5.)*
         """
         at_bound = PowerCurveResult(
             deltas=(0.0, 0.1), powers=(0.50, 0.45), n_simulations=400, alpha=0.05

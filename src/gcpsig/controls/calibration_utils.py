@@ -1,14 +1,15 @@
 """Calibration utilities for Phase 6 controls.
 
-Three small primitives consumed by the four control runners (still to
-land — Path A defers them to after Phase 3 Test A / Test B exist):
+Primitives the control runners and the lock-in gate read:
 
 * ``ks_uniformity_test`` — checks whether a vector of permutation
   p-values is consistent with the uniform distribution on ``[0, 1]``,
   used by the pseudorandom and shuffled-event controls (§6.8.1, §6.8.2).
 * ``power_curve`` — runs a user-supplied test function across a grid of
-  injection magnitudes, used by the synthetic-injection control
-  (§6.8.3) and by §9.1 / §9.2 calibration.
+  injection magnitudes. No production path calls it: §6.8.3's and §6.8.7's
+  curves are ``event_set_calibration.run_bracket_curve``'s. *(This said it was
+  used by §6.8.3 and §9.1 / §9.2, and that the runners were still to land,
+  until 2026-10-30: the ``controls/`` round, chunk 1, lens 1, K5.)*
 * ``monotone_within`` and ``MONOTONE_TOLERANCE`` — the §6.8.3 "power monotone in each generator's
   magnitude" rule, the one copy every power curve in ``controls/`` is judged by.
 * ``replicates_for_cut``, ``replicates_for_step_allowance`` and ``median_relative_se`` — the
@@ -339,8 +340,10 @@ class PowerCurveResult:
 
         Strict monotonicity is unrealistic for finite simulations; the relaxed criterion
         ``power[i+1] >= power[i] - tolerance`` is §6.8.3's rule as registered by amendment
-        2026-09-25. The 0.05 was chosen as two standard errors at ``n_simulations = 400`` for power
-        around 0.5; the protocol registers the number, not that derivation.
+        2026-09-25. The 0.05 covers two standard errors of a step between two independent rates
+        at p = ½ when n ≥ 800 (§6.8's replicate counts, amendment 2026-09-25, eighth entry).
+        *(This said "two standard errors at n_simulations = 400", which is one SE of a step,
+        until 2026-10-30: the ``controls/`` round, chunk 1, lens 1, K5.)*
         """
         return monotone_within(self.powers, tolerance=tolerance, n=self.n_simulations)
 
@@ -392,8 +395,11 @@ def power_curve(
     ---------------
     Two parallel calls with the same ``(deltas, n_simulations, seed)``
     produce identical results. Each ``(delta, simulation_index)`` pair
-    receives a unique child SeedSequence spawn, so adding a ``delta``
-    to the grid does not perturb the seeds of pre-existing entries.
+    receives a child SeedSequence spawned by its position in the grid, so
+    a ``delta`` appended to the grid leaves the earlier entries' seeds as
+    they were, and one inserted before them moves theirs. *(This said
+    adding any delta left them unperturbed until 2026-10-30: the
+    ``controls/`` round, chunk 1, lens 1, K5.)*
     """
     deltas_t = tuple(float(d) for d in deltas)
     if not deltas_t:

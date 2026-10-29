@@ -9058,3 +9058,26 @@ Read as a record of where the sizes came from, the sentence was false for five o
 - `docs/phase6_diagnostics.md` 2026-10-01 (second entry) — **unaffected**. The verdict ran at the registered magnitudes, selected on the 2,400 basis.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-23.
+
+## 2026-10-30 — §7.8-D3's anchor quarantine names the calibration code; §6.8.6's gate-validation carries the 2026-07-29 correction
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 1, lens 1 (commitments), findings K1 and K2, 2026-10-29.
+- **Decided:** by the owner on 2026-10-30 (both).
+
+**Sections affected:**
+- `pre_registration.md` §7.8 item D3 (its code-level sentence: K1) and §6.8.6 (the gate-validation paragraph: K2).
+- `proposal_v2.tex` is not affected: its Phase-6 genuineness-gate item names the gate's subsets and rule, and neither the gate's validation nor where the anchors may be imported.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **K1: the quarantine's boundary was a directory that holds real-data code.** D3 said no module outside "the `controls/` calibration subtree" imports the anchors, and `tests/controls/test_anchor_quarantine.py` walked from every `src/gcpsig/` module outside `controls/`. Two modules inside it run on the main set: `controls/runners/phase4_anomaly_scan.py`, Phase 4's main-set run, and `controls/genuineness.py`, §6.8.6's gate. Neither was a root, and nothing outside `controls/` imports either, so nothing walked them. A simulated anchor import in the runner passed the test. `scripts/` was never walked: 29 calibration and measurement scripts reach the anchor, and the owed real-data driver (registry `s1-phase4-run-driver`) will be a script. Nothing leaks today; the property D3 commits to was not what the test enforced.
+2. **K2: the 2026-07-29 correction never reached §6.8.6.** That entry corrected the gate-validation paragraph's concentrated arm to a single-egg mean shift, with the trigger required to be that egg, and added a note that the egg axis cannot trigger with fewer than 10 active eggs. Its commit changed `amendments.md` and the registry only. §6.8.6 kept the generator-(ii) arm the entry measured as unable to produce a rejection, and "the build is a follow-up chunk", though the control (`gcpsig.controls.genuineness_control`) was built the same day.
+
+**Decisions** (the owner, 2026-10-30):
+1. **K1:** the test widens and D3 names the boundary. The two main-set modules are roots of the walk, as every module outside `controls/` is. `scripts/` is walked too, and a script may reach the anchor only if the test lists it as a calibration or measurement script; the list is exact (each entry exists and reaches the anchor), so a real-data driver is quarantined by default. D3's code-level sentence now says this, with a dated note of what it read. Registry `s1-anchor-quarantine` is widened to match.
+2. **K2:** §6.8.6 takes the 2026-07-29 entry's own wording for both arms and its network-size note, and "build deferred" becomes "built, not wired", with a dated note. The control gains its own registry entry (`s1-genuineness-gate-validation`, `implemented_unwired`), and `s1-genuineness-gate`'s "NOT built" is corrected. Whether the control's verdict requires the trigger to be the carrier egg, as the corrected text says, is handed to the round's chunk 3: today only its test asserts it.
+
+**Measurements affected:** none. K1 changes which modules a structural test walks and no number; K2 carries text an earlier entry decided, and the control's construction is unchanged.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
