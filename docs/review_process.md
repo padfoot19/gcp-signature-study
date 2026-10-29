@@ -211,6 +211,33 @@ each later chunk's seams lens reads producers already settled. Chunk 1's modules
 Chunk 2 is about 200 lines over the budget. Its linear lens takes two passes if one pass cannot
 cover it.
 
+**The roster, reduced by the owner's decision of 2026-10-29: 18 lens passes and one mutation
+campaign, against 24 and three.** Chunk 1 keeps all eight lenses: the recorded §6.8 and §9 verdicts
+were produced with it, and its conformance lens has citations no audit has checked.
+1. **One mutation campaign for the surface, not one per chunk.** §2's roster already says "once per
+   surface"; `controls/runners/` ran six because it closed chunk by chunk. The campaign runs after
+   lenses 1–6 of all three chunks have landed their fixes; each chunk's vacuity and linear lenses
+   follow it. Cost: chunk 1 stays open until then.
+2. **Chunks 2 and 3's Phase-4 modules take commitments, claims, invariants, vacuity and linear;
+   seams, reuse and conformance are off.** Those three were done from both sides. `controls/runners/`
+   chunk 6 read these modules through all eight lenses where the runners compose with them, and
+   `cr6` mutated those hunks. The `scripts/` round traced them from the scripts' side (chunk 1, lens
+   4), removed the kNN duplication (chunk 2, lens 5, R1 and R2, pinned by
+   `test_phase4_port_provenance.py`) and checked the kNN scorer and Box–Pierce against their
+   sources (chunk 2, lens 6). Commitments stays: §6.8.5 was amended through October, and these
+   modules produce its control, which passed and runs again at lock-in. Before chunk 2 opens, the
+   functions neither round read are listed; if the list is large, the three lenses come back.
+3. **`genuineness.py`, `genuineness_control.py` and `__init__.py` take commitments, claims,
+   invariants and linear**, which is the `scripts/` tier B roster plus commitments. The pair is §6.8.6's gate and its control
+   (registry `s1-genuineness-gate`, `implemented_unwired`). Neither has a caller outside the
+   tests, so no recorded result depends on them; commitments stays because §6.8.6 is registered.
+   `__init__.py` is the lazy re-exports, which `tests/audit/test_lazy_export_rosters.py` already
+   checks. In chunk 3 these files ride in four of `phase4_control_run`'s five lenses, all but
+   vacuity.
+
+Kept everywhere: commitments, the lens that finds E1s, and the linear lens last. Five of the
+eight findings in the last `scripts/` chunk's linear lens were defects in earlier lenses' fixes.
+
 **Chunk 1 OPENED 2026-10-29 at `9757d6f`: the generators, the calibration criteria and the anchor,
 3,515 lines.**
 
@@ -236,8 +263,8 @@ cover it.
 | 4 | seams | always | fires: `synthetic` is imported by 16 `src/` modules, 10 scripts and 23 test files; `calibration_utils` by 9, 1 and 4; `anchor` by 7, 7 and 6. The chunk itself imports `config.RNG_SEED`, `acquisition._gcp_format` and `acquisition.clean.PARQUET_SCHEMA` |
 | 5 | reuse | a definition also made elsewhere | **FIRES**: `_TRIAL_THEORETICAL_STD` is also defined in `paths/transforms.py`, and a `power_curve` in `study2/gdelt/sweep/split_calibration.py`. Computed with an AST scan of every top-level name in the three modules over `src/` and `scripts/` |
 | 6 | conformance | a cited paper absent from §12.1, or uncited method code | **FIRES on both clauses**: `anchor.py` cites Bancel & Nelson 2008 Eqs. 4.1–4.3 and Bancel 2015, and §12.1 holds Eq. 4.10 only; `synthetic.py`'s generators (Gaussian AR(1), log-normal shared volatility, sign-balanced and shared-coin inter-egg coupling) cite only `recipe.html`'s σ² = 50. `calibration_utils`' K–S, McGill–Tukey–Larsen and Hyndman–Fan rows are in §12.1 (2026-09-27, 2026-09-30) |
-| — | mutation harness | tests that execute the surface | **FIRES**: four test files, with 280 asserts and raises among them; last campaign is the 2026-08 audit's, package-wide |
-| 7 | vacuity | checks on the surface | fires, after the harness |
+| — | mutation harness | tests that execute the surface | **FIRES**: four test files, with 280 asserts and raises among them; last campaign is the 2026-08 audit's, package-wide. Runs once for the whole surface, after lenses 1–6 of all three chunks (cut 1) |
+| 7 | vacuity | checks on the surface | fires, after the surface's campaign |
 | 8 | linear | always, last | fires |
 
 **Ledgers that have adjudicated this surface:** `docs/phase6_diagnostics.md` (the generators' and
