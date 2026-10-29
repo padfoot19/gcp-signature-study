@@ -227,7 +227,9 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
 #: strips an ``assert`` and ``src2/`` passes a bare prefix (lens 4, S4); and ``OUTDIR`` is created
 #: before the first log line (S5). Each driver pins ``src/`` to its run's commit, so the rules reach
 #: a run only once its driver is re-pinned: the location packs queued on 2026-09-24 run ``89e3eec``'s
-#: copies, without the first, under that day's clean-tree read (S3).
+#: copies, without the first, under that day's clean-tree read (S3). ``study2_tier_b_rederive.pbs``
+#: joined on 2026-10-29: it is two records' reproduce path (chunk 4b, lens 2, C1), and it was
+#: written with its guards in a helper function this gate could not read (lens 3, X1).
 _RUNS_AGAIN = frozenset(
     {
         "location_calibration_structure.pbs",
@@ -237,6 +239,7 @@ _RUNS_AGAIN = frozenset(
         "study1_phase4_recall_run.pbs",
         "study1_phase4_scan_run.pbs",
         "study1_xor_verdict.pbs",
+        "study2_tier_b_rederive.pbs",
     }
 )
 

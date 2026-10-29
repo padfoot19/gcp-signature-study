@@ -1494,7 +1494,7 @@ block: `docs/review_process.md`, "Chunk 4b OPENED".
 | lens | commit | findings | E1 | fixed | declined |
 |---|---|---|---|---|---|
 | 2 claims | `628b8ce` | 8 (C1–C8); about 200 recorded figures re-derived, every one matching | 0 | 8 | 0 |
-| 3 invariants | | | | | |
+| 3 invariants | `3927309`, the driver in the next commit, X2 in `505e2d9` | 8 (I1–I8), plus X1–X2 found while fixing | 0 | 10 | 0 |
 | 8 linear | | | | | |
 
 | # | Defect | Authority | Class |
@@ -1582,3 +1582,74 @@ when fewer changed than `N_BINS`; `ranking_noise --part split` and `stream-contr
 `--out`. Linear: `_sampled_mad` shares C7's bound; `summarise_scale`'s docstring says τ = 0.25 and it
 prints three τ; `shift_null`'s "2 SD across the span" is 2 units on a series of SD √2; the new
 producers and driver.
+
+### Lens 3, invariants
+
+Reviewed at `d5f85f0`; a first launch was lost to a session restart and relaunched there. Every
+finding was re-run before it was fixed. **No recorded run was exposed** to any guard below:
+- both Atlas output sets pass the new checks;
+- the population effect's `all_match` is True;
+- the closing check scored 37,967 of 37,967 bins;
+- every recorded combine has a clean denominator (k / 60, k / 88, at most 40);
+- the audited windows had 73, 135 and 31 changed bins;
+- every breadth window had 17 bins or more.
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| I1 | `kill_p95_numbers_check`, the owed rebuild's closing check, passed with exit 0 on a root with no gkg files (0 bins compared, 0 unequal), and could not see a bin the build stops emitting (it compared emitted bins only); it also overwrote its output | the check's purpose | E4 · record · latent |
+| I2 | The anniversary scan's "must reproduce" control is written and never enforced, and it passes vacuously on no data; the driver ran the read-out after it regardless (a 90-file L1: control off by 964, read-out written, exit 0). Breadth mode checked nothing about the events and mentions it reads, so a `/hpctmp` purge would read as a GDELT outage. The exclusion and population effects' controls are likewise unenforced | the driver's own WHAT block | E4 · record · latent |
+| I3 | `kill_p95_population_effect` resumes by day-file name: a `LIMIT` smoke run's partial last day is skipped by the full run, and an L1 replaced at the same path re-reports the old days (summary byte-identical) | chunk 3's L1 shape | E3 · number · latent |
+| I4 | Five read-outs take any record set: a replicate given twice counts twice (`serial_dependence`, `block_power`, `residual_variance`, the split summary), `block_power` pools thetas under the first record's, `shift_null`'s merge lets the later file overwrite a reading, and `ranking_noise`'s split and stream-control runs append to an existing `--out` | chunk 4a's I1 shape | E3 · number · latent |
+| I5 | Breadth's "winning cluster" is not unique: ties go to the smallest representative, a rule the record's winner figures carry and do not state. On the first window 4 of 73 changed bins tie; one (19 against 21) straddles the ≥ 20 share; none touches the root, blank-Actor2 or four-field figures | the record | E3 · record · actual |
+| I6 | `breadth_winner_audit` listed one bin six times when one bin had changed and six were asked for | the audit's tally | E3 · record · latent |
+| I7 | Breadth read a window with fewer than three bins (no mentions) as a within-window Spearman of 1.0, absorbed by the pooled median and minimum | the statistic | E3 · none · latent |
+| I8 | `serial_dependence`'s one-week episodes never start in week 51 (`choice(WEEKS - 1)`, the two-day rule): 181 against 179 episode-weeks over replicates 0–59 | the generator | E3 · none · actual |
+| X1 | Found while fixing I2: the driver `study2_tier_b_rederive.pbs` (`879593e`) failed three of the calibration gate's tests (pin, diff guard, import root, all written as a helper function the gate cannot read), and CI was red on its push | `test_calibration_guards.py` | E4 · none · actual |
+| X2 | Found while reading CI for X1: `test_every_script_imports` has failed on CI on every push since the gate's first (2026-10-21, four runs), because `study2_translation_a_power.py` reads `/mnt/d/…/l2.parquet` at import; locally the file exists. `works_at_import` allows any module-level assignment | the scripts gate | E4 · none · actual |
+
+**Fixed in code**, because these scripts run again:
+- **I1:** the check now refuses before writing anything: on an existing output, or on a sample in
+  which production scores no bin, which covers an empty root. Both refusals exit 2, "nothing
+  checked". It also counts `bins_unscored`, the reference bins that fall in a sampled file but were
+  not emitted, and stamps the root and the reference's md5.
+- **I2:** the read-out recomputes the control and refuses unless all three columns match exactly,
+  with finite bins and the same finite pattern. The control computation is factored out, and on
+  job 1029381's series it equals the scan's summary exactly. The read-out then reproduces every
+  figure of `read_out.json` except the sample, which is read from a different L1 here. The driver
+  checks breadth's per-window totals against the record's: 44 windows, 8,098 bins, 3,608 changed,
+  44,060,747 events, 32,198,837 clusters and 39,631,857 mentions.
+- **I4:** each read-out refuses a duplicate replicate. `block_power` also refuses mixed thetas,
+  `shift_null` an overlapping reading, and `ranking_noise`'s two runs an existing `--out`.
+- **I6** and **I7:** the audit refuses fewer changed bins than asked for (the evenly spaced picks are
+  distinct whenever enough bins changed: checked for every n ≤ L < 400). Breadth gives NaN below
+  three bins and pools with `nanmedian` and `nanmin`; window 1 re-run locally gives a row identical
+  to Atlas's.
+- **X1:** the driver now uses the house pattern, is re-pinned to `3927309` and is in the gate's
+  `_RUNS_AGAIN`. Its cells were exercised in a scratch clone:
+  - a 90-file L1 stops at the read-out (exit 1, no `read_out.json`);
+  - each of these exits 3: an untracked file, a modified script, a wrong L2, the scan clone at
+    `3580e2b` or with an untracked file, an existing output, a clone before the pin, and a bad mode;
+  - the totals check passes Atlas's summary and refuses one window 1,000 mentions short;
+  - a window with no events crashes the breadth script, loudly (exit 1).
+- **X2:** the table is read under the main guard. At R = 2 on a copy of the L2, the old and new
+  files give byte-identical JSON (`505e2d9`).
+
+**Notes, for record scripts whose runs reproduce:** I2's siblings and I3 get "Before any re-run"
+blocks. I5 gets the tie rule and its one-window bound, in the docstring and the record. I8's
+docstring says weeks 0–50, because changing the draw would redraw every recorded episodes cell.
+
+**Tests:** five new script tests, each through the CLI.
+- **I1:** a synthetic gkg L1, with production on the intact files as the reference.
+- **I2:** series and l2 built to agree, or to differ in one bin or one finite pattern.
+- **I4:** hand-built records.
+- **I6 and I7:** a hand-built events and mentions L1 in which three key-identical events form one
+  cluster that overtakes the raw winner in one bin.
+
+21 call-site mutants each fail them. One I1 mutant survived because an empty-root refusal was
+redundant with the no-bin refusal, so it was removed. No mutant of the read-out refusal survives,
+though its no-finite case also crashes without it.
+
+**How X1 and X2 got through, and what changes.** I committed and pushed the driver without running
+`test_calibration_guards.py`. I also did not read CI after any of the round's pushes since
+2026-10-21, so X2 stayed red for eight days. From now on, a push ends with `gh run list` read, and
+a commit adding a `.pbs` runs the calibration gate.
