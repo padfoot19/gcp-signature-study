@@ -4682,7 +4682,10 @@ class TestTheLinearRound:
 
 #: The median rule's exact 5% edge, found by stepping one quartile an ulp at a time: at these
 #: inputs ``median_relative_se`` returns exactly 0.05, and one ulp further it returns more.
-_EDGE_200 = (1.0, 0.0, 0.7610917482059234)  # median, q1, q3 at n = 200 (the threshold)
+#: ``_EDGE_200``'s quartiles bracket its median: the rule refuses a median outside its own IQR, which
+#: type-7 quartiles cannot produce. It was (1.0, 0.0, 0.7610917482059234), median above q3, until
+#: 2026-10-30 (the ``controls/`` round, chunk 1, lens 3, past its cap).
+_EDGE_200 = (1.0, 0.5, 1.2610917482059234)  # median, q1, q3 at n = 200 (the threshold)
 _EDGE_400 = (1.0, 0.0, 1.0763462725230655)  # at n = 400 (the Phase-5 floor)
 _EDGE_AUCS = [0.5499999999999999, 0.5499999999999999, 0.6, 0.6222035029807026, 0.6222035029807026]
 

@@ -38,6 +38,25 @@ class TestRhoWindowEquivalent:
         with pytest.raises(ValueError):
             rho_window_equivalent(30, 0.0)
 
+    @pytest.mark.parametrize(
+        ("n_eggs", "t_w", "z0"),
+        [
+            (30, math.inf, 0.334),
+            (30, math.nan, 0.334),
+            (math.inf, 900.0, 0.334),
+            (2.5, 900.0, 0.334),
+            (True, 900.0, 0.334),
+            (30, 900.0, -0.334),
+            (30, 900.0, math.nan),
+        ],
+    )
+    def test_rejects_non_finite_fractional_or_negative_inputs(
+        self, n_eggs: float, t_w: float, z0: float
+    ) -> None:
+        """ρ_w came back 0.0 (the null) at an infinite duration or count, NaN at a NaN (lens 3, I5)."""
+        with pytest.raises(ValueError):
+            rho_window_equivalent(n_eggs, t_w, z0=z0)  # type: ignore[arg-type]
+
     def test_retired_anchor_is_far_above_bracket(self) -> None:
         # The documented ~123× / ~1,573× excess (§6.8.7).
         assert RETIRED_REALISTIC_RHO / rho_window_equivalent(30, 900) == pytest.approx(
@@ -75,6 +94,11 @@ class TestBracketGrid:
     def test_rejects_tiny_grid(self) -> None:
         with pytest.raises(ValueError):
             bracket_grid(n_eggs=30, T_w_seconds=900.0, n_log_points=1)
+
+    def test_a_nan_duration_is_refused_not_gridded(self) -> None:
+        """It returned eleven points, nine of them NaN, the count §6.8.7 registers (lens 3, I5)."""
+        with pytest.raises(ValueError):
+            bracket_grid(n_eggs=30, T_w_seconds=math.nan)
 
     def test_two_log_points_is_the_smallest_legal_grid(self) -> None:
         """Only the rejected side of ``n_log_points >= 2`` was covered.

@@ -524,8 +524,8 @@ class VarianceInflationGenerator:
     variance_scale: float
 
     def __post_init__(self) -> None:
-        """Reject a non-positive ``variance_scale``."""
-        if not self.variance_scale > 0.0:
+        """Reject a non-positive or infinite ``variance_scale`` (∞ was accepted until 2026-10-30)."""
+        if not (math.isfinite(self.variance_scale) and self.variance_scale > 0.0):
             raise ValueError(f"variance_scale must be positive; got {self.variance_scale}")
 
     def generate(
@@ -592,8 +592,8 @@ class SharedVolatilityGenerator:
     sigma_log_sd: float
 
     def __post_init__(self) -> None:
-        """Reject a negative ``sigma_log_sd``."""
-        if not self.sigma_log_sd >= 0.0:
+        """Reject a negative or infinite ``sigma_log_sd`` (∞ was accepted until 2026-10-30)."""
+        if not (math.isfinite(self.sigma_log_sd) and self.sigma_log_sd >= 0.0):
             raise ValueError(f"sigma_log_sd must be non-negative; got {self.sigma_log_sd}")
 
     def generate(
@@ -856,9 +856,22 @@ class PseudoArchiveEmitter:
     offline: npt.NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
-        """Validate ``egg_ids`` is non-empty, strictly positive, unique, ascending."""
+        """Validate ``egg_ids`` (integers, non-empty, positive, unique, ascending) and ``offline``.
+
+        An integer ``offline`` mask or a fractional egg id passed every check here until 2026-10-30
+        and wrote a corrupt archive: ``~`` of an int8 mask is −1/−2, read as row *indices*, and
+        ``egg_id`` is an int32 column (the ``controls/`` round, chunk 1, lens 3, I2).
+        """
         if not self.egg_ids:
             raise ValueError("egg_ids must contain at least one egg")
+        if (
+            not all(
+                isinstance(e, (int, np.integer)) and not isinstance(e, (bool, np.bool_))
+                for e in self.egg_ids
+            )
+            or max(self.egg_ids) > np.iinfo(np.int32).max
+        ):
+            raise ValueError(f"egg_ids must be int32 integers; got {self.egg_ids}")
         if any(e <= 0 for e in self.egg_ids):
             raise ValueError(f"egg_ids must be positive; got {self.egg_ids}")
         if len(set(self.egg_ids)) != len(self.egg_ids):
@@ -866,6 +879,8 @@ class PseudoArchiveEmitter:
         if list(self.egg_ids) != sorted(self.egg_ids):
             raise ValueError(f"egg_ids must be ascending; got {self.egg_ids}")
         if self.offline is not None:
+            if self.offline.dtype != np.bool_:
+                raise ValueError(f"offline must be a bool mask; got {self.offline.dtype}")
             if self.offline.shape != (SECONDS_PER_DAY, len(self.egg_ids)):
                 raise ValueError(
                     f"offline must have shape ({SECONDS_PER_DAY}, {len(self.egg_ids)}); "
@@ -1002,6 +1017,13 @@ class PseudoArchiveEmitter:
                         n_eggs=len(self.egg_ids),
                         seed=_overlay_seed(day_seed_seq, index),
                     )
+                    # The base generator's shape check, for the plant too: a plant of shape
+                    # (n, 1) broadcast to every egg, a perfectly correlated injection (lens 3, I3).
+                    if planted.shape != (SECONDS_PER_DAY, len(self.egg_ids)):
+                        raise ValueError(
+                            f"overlay {index} produced shape {planted.shape}; "
+                            f"expected ({SECONDS_PER_DAY}, {len(self.egg_ids)})"
+                        )
                     trial_sums = np.where(marked[:, None], planted, trial_sums).astype(
                         np.float32, copy=False
                     )
@@ -1011,7 +1033,11 @@ class PseudoArchiveEmitter:
                 # unclipped Gaussian sums; a non-whole sum inside the range is not §4.2's and is
                 # written, as the overlay tests' plants are (the `controls/` round, chunk 1,
                 # lens 1, K7).
+                # Read over the cells the record writes: an offline cell is omitted, so its draw
+                # is never recorded (lens 3, I6; this read the whole array until 2026-10-30).
                 in_support = (trial_sums >= 0) & (trial_sums <= TRIAL_SIZE)
+                if self.offline is not None:
+                    in_support |= self.offline
                 if not in_support.all():
                     raise ValueError(
                         f"{day}: {int((~in_support).sum())} trial sums are NaN or outside "

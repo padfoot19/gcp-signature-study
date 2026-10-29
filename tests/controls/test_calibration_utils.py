@@ -48,6 +48,22 @@ class TestKSUniformityTest:
         assert loose.passed  # lower bar → almost always passes
         assert not strict.passed  # alpha=1 → can never exceed
 
+    @pytest.mark.parametrize("alpha", [0.0, -0.01, math.nan, 1.5])
+    def test_an_alpha_outside_zero_one_is_refused_through_the_composed_rule(
+        self, alpha: float
+    ) -> None:
+        """At α ≤ 0 every vector passed, and the composed §6.8.1/§6.8.2 rule passed with it.
+
+        ``uniformity.null_stream_rule`` is the one composer of that rule, which the era check also
+        calls; the uniformity runner refused α outside (0, 1) and the era check did not (the
+        ``controls/`` round, chunk 1, lens 3, I4).
+        """
+        from gcpsig.controls.runners.uniformity import null_stream_rule
+
+        broken = np.full(200, 0.5)
+        with pytest.raises(ValueError):
+            null_stream_rule(broken, alpha=alpha)
+
     def test_empty_input_rejected(self) -> None:
         with pytest.raises(ValueError, match="empty"):
             ks_uniformity_test([])
@@ -365,6 +381,11 @@ class TestResolutionRule:
         # one, and the gate reads this rule (the controls/ round, chunk 1, lens 2, C3).
         for quartile in (0.0, -1.0):
             assert math.isfinite(median_relative_se(1.0, quartile, 2.0, 10))
+        # A median outside its own quartiles was read, and a non-finite n from a caller typed
+        # wrongly, n = ∞ as a perfect 0.0 (lens 3, past its cap).
+        assert median_relative_se(10.0, 0.5, 1.5, 200) == math.inf
+        for n in (math.inf, math.nan):
+            assert median_relative_se(1.0, 0.5, 1.5, n) == math.inf, n  # type: ignore[arg-type]
 
     def test_the_median_rule_estimates_the_medians_true_spread(self) -> None:
         """An independent oracle: the Monte Carlo spread of the sample median (review, chunk 4, F2).

@@ -33,7 +33,7 @@ The assertions:
    silently guarding nothing.
 
 4. ``test_only_listed_calibration_scripts_reach_anchor`` — every
-   ``.py`` under ``scripts/`` is walked the same way, and only the
+   ``.py``, ``.pbs`` and ``.sh`` under ``scripts/`` is walked the same way, and only the
    calibration and measurement scripts in :data:`_CALIBRATION_SCRIPTS`
    may reach the anchor. A script not on the list is quarantined, so a
    real-data driver is by default; the list is exact, each entry
@@ -49,7 +49,12 @@ name after putting its own directory on ``sys.path``: an unlisted script
 importing a listed one reaches the anchor through it. *(Until 2026-10-30,
 lens 2, C1, it followed ``gcpsig`` imports only, and
 ``study1_phase4_combined_power.py`` reached the anchor unflagged through
-``study1_phase4_combined_design.py``.)*
+``study1_phase4_combined_design.py``.)* Job files (``.pbs``, ``.sh``) are walked by
+their inline Python, and every import form a script uses to reach another
+is resolved: a plain name against any directory under ``scripts/``, and
+``from scripts import x`` *(lens 3, I1, the same day: four calibration
+jobs reached the anchor that way, unread)*. A job that runs a script as a
+program imports nothing and is not followed.
 
 **Scope of this guard** (same as the blinding boundary): it inspects
 the **static** ``import`` graph (AST), so it catches an ordinary
@@ -74,6 +79,7 @@ package path.
 from __future__ import annotations
 
 import ast
+import re
 from collections import deque
 from functools import cache
 from pathlib import Path
@@ -132,6 +138,11 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_xor_edge.py",
         "study1_xor_verdict.py",
         "study2_sweep_chance_claims.py",  # through event_set_calibration; reads no anchor value
+        # Job files, by their inline Python (lens 3, I1):
+        "hpc/calibration/study1_lag_structure_verification.pbs",
+        "hpc/calibration/study1_level_locus_persistence_verification.pbs",
+        "hpc/calibration/study1_level_locus_verification.pbs",
+        "hpc/calibration/study1_phase4_maxt_m2.pbs",  # imports study1_phase4_combined_design
     }
 )
 
@@ -156,7 +167,43 @@ def _module_to_path(module: str) -> Path | None:
     return None
 
 
+#: Job files under ``scripts/`` whose inline Python (``python -c "…"``, heredocs) is walked too:
+#: Atlas runs are launched as PBS jobs (§7.8-D3 as amended 2026-10-30; lens 3, I1).
+_JOB_SUFFIXES = (".pbs", ".sh")
+_FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+(\([^)]*\)|[\w ,]+)")
+_PLAIN_IMPORT = re.compile(r"(?<![\w.])import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)")
+
+
 @cache
+def _imported_names(path: Path) -> frozenset[str]:
+    """Every dotted name ``path`` imports, a ``from`` import adding ``module.name`` too.
+
+    A ``.py`` file is parsed; a job file is read with two patterns, since its inline Python is not
+    a module an AST can parse (``python -c "…== $N…"``). The patterns over-approximate: a name in
+    a comment is followed too.
+    """
+    text = path.read_text(encoding="utf-8", errors="replace")
+    found: set[str] = set()
+    if path.suffix in _JOB_SUFFIXES:
+        for module, names in _FROM_IMPORT.findall(text):
+            found.add(module)
+            for alias in names.strip("()").split(","):
+                if alias.split():
+                    found.add(f"{module}.{alias.split()[0]}")
+        for group in _PLAIN_IMPORT.findall(text):
+            found.update(name.strip() for name in group.split(","))
+        return frozenset(found)
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            found.add(node.module)
+            # ``from foo import bar`` may pull in submodule ``foo.bar``. Both candidates are
+            # added, and resolution filters out the ones that are names rather than files.
+            found.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return frozenset(found)
+
+
 def _gcpsig_imports_of(path: Path) -> frozenset[str]:
     """Return every ``gcpsig.*`` dotted name imported by ``path``.
 
@@ -164,59 +211,51 @@ def _gcpsig_imports_of(path: Path) -> frozenset[str]:
     (recording both ``gcpsig.x`` and the candidate submodule
     ``gcpsig.x.y``), and ``from gcpsig.x.y import Z`` (recording
     ``gcpsig.x.y`` and the candidate submodule ``gcpsig.x.y.Z``).
-    Cached because the quarantine walk re-visits shared modules from
-    hundreds of BFS roots.
+    Cached (through :func:`_imported_names`) because the quarantine walk
+    re-visits shared modules from hundreds of BFS roots.
     """
-    tree = ast.parse(path.read_text())
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name.startswith(_GCPSIG_PREFIX) or alias.name == "gcpsig":
-                    found.add(alias.name)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module is None:
-                continue
-            if not (node.module.startswith(_GCPSIG_PREFIX) or node.module == "gcpsig"):
-                continue
-            found.add(node.module)
-            # ``from foo import bar`` may pull in submodule ``foo.bar``.
-            # We add both candidates and let ``_module_to_path`` filter
-            # out the ones that resolve to names rather than files.
-            for alias in node.names:
-                found.add(f"{node.module}.{alias.name}")
-    return frozenset(found)
+    return frozenset(
+        name
+        for name in _imported_names(path)
+        if name == "gcpsig" or name.startswith(_GCPSIG_PREFIX)
+    )
+
+
+@cache
+def _scripts_by_stem() -> dict[str, tuple[Path, ...]]:
+    """Every ``.py`` under ``scripts/``, by module name."""
+    stems: dict[str, list[Path]] = {}
+    for path in sorted(_SCRIPTS_DIR.rglob("*.py")):
+        stems.setdefault(path.stem, []).append(path)
+    return {stem: tuple(paths) for stem, paths in stems.items()}
 
 
 @cache
 def _scripts_imported_by(path: Path) -> frozenset[Path]:
-    """The scripts a file under ``scripts/`` imports: a plain name that is a sibling ``.py``.
+    """The scripts a file under ``scripts/`` imports.
 
-    A script imports another after putting its own directory on ``sys.path``
-    (``import study1_phase4_combined_design as cd``), so a top-level name with a sibling file of
-    that name is followed, as is a ``scripts.<…>`` dotted name. Over-approximate by design: a
-    name that is also a library's is followed too.
+    A script imports another by module name after putting a directory under ``scripts/`` on
+    ``sys.path`` (``import study1_phase4_combined_design as cd``), so a plain name is followed to
+    its sibling file of that name, or, if it has none, to every file of that name anywhere under
+    ``scripts/``, whichever directory the script put on the path; a ``scripts.<…>`` name,
+    including ``from scripts import x``, to its file. Over-approximate by design: a name that is
+    also a library's is followed too. *(Until 2026-10-30, lens 3, I1, only the sibling and
+    ``import scripts.<…>`` were followed.)*
     """
     if not path.is_relative_to(_SCRIPTS_DIR):
         return frozenset()
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            names.add(node.module)
     found: set[Path] = set()
-    for name in names:
+    for name in _imported_names(path):
         if "." not in name:
-            candidate = path.parent / f"{name}.py"
-        elif name.startswith("scripts."):
-            candidate = (
-                _PROJECT_ROOT.joinpath(*name.split(".")[:-1]) / f"{name.rsplit('.', 1)[1]}.py"
+            sibling = path.parent / f"{name}.py"
+            candidates: tuple[Path, ...] = (
+                (sibling,) if sibling.is_file() else _scripts_by_stem().get(name, ())
             )
+        elif name.startswith("scripts."):
+            candidates = (_PROJECT_ROOT.joinpath(*name.split(".")).with_suffix(".py"),)
         else:
             continue
-        if candidate.is_file() and candidate != path:
-            found.add(candidate)
+        found.update(c for c in candidates if c.is_file() and c != path)
     return frozenset(found)
 
 
@@ -277,7 +316,11 @@ class TestAnchorQuarantine:
             )
 
     def test_only_listed_calibration_scripts_reach_anchor(self) -> None:
-        scripts = sorted(_SCRIPTS_DIR.rglob("*.py"))
+        scripts = sorted(
+            p
+            for p in _SCRIPTS_DIR.rglob("*")
+            if p.is_file() and (p.suffix == ".py" or p.suffix in _JOB_SUFFIXES)
+        )
         assert scripts
         reaching = set()
         for path in scripts:
@@ -290,6 +333,42 @@ class TestAnchorQuarantine:
                 f"listed calibration script; §7.8-D3 quarantines it as real-data code."
             )
         assert reaching == _CALIBRATION_SCRIPTS, sorted(_CALIBRATION_SCRIPTS - reaching)
+
+    def test_the_walk_resolves_every_import_form_a_script_uses(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each way a file under ``scripts/`` reaches another, on a scratch tree (lens 3, I1).
+
+        ``cal.py`` imports the anchor. A sibling, ``from scripts import cal``, a plain name from
+        a subdirectory whose script put ``scripts/`` on ``sys.path``, a PBS job's ``python -c``,
+        a shell heredoc and a parenthesised ``from scripts import (…)`` in one each reach it
+        through the walk's own functions; a job importing only the standard library does not.
+        """
+        scripts = tmp_path / "scripts"
+        (scripts / "hpc").mkdir(parents=True)
+        files = {
+            "cal.py": "from gcpsig.controls.anchor import bracket_grid\n",
+            "sibling.py": "import cal\n",
+            "from_package.py": "from scripts import cal\n",
+            "hpc/subdir.py": "import sys\nsys.path.insert(0, 'scripts')\nimport cal\n",
+            "hpc/job.pbs": '"$PY" -c "import gcpsig; from gcpsig.controls.anchor import GCP_ANCHOR_Z0"\n',
+            "hpc/heredoc.sh": "python - <<EOF\nimport sys\nimport cal\nEOF\n",
+            "hpc/parenthesised.sh": "python - <<EOF\nfrom scripts import (\n    cal,\n)\nEOF\n",
+            "hpc/clean.pbs": '# no import here\n"$PY" -c "import json, sys"\n',
+        }
+        for name, text in files.items():
+            (scripts / name).write_text(text)
+        monkeypatch.setattr(f"{__name__}._SCRIPTS_DIR", scripts)
+        monkeypatch.setattr(f"{__name__}._PROJECT_ROOT", tmp_path)
+        caches = (_imported_names, _scripts_by_stem, _scripts_imported_by)
+        for cached in caches:
+            cached.cache_clear()
+        try:
+            reached = {name: _reaches_anchor(scripts / name)[0] for name in files}
+        finally:
+            for cached in caches:
+                cached.cache_clear()
+        assert reached == {name: name != "hpc/clean.pbs" for name in files}
 
     def test_anchor_is_used_inside_controls(self) -> None:
         importers = [

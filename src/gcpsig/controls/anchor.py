@@ -63,12 +63,12 @@ def rho_window_equivalent(
     Parameters
     ----------
     n_eggs
-        Active-egg count N of the analyzed window. Must be ≥ 2.
+        Active-egg count N of the analyzed window. An integer ≥ 2.
     T_w_seconds
-        Analyzed window duration in seconds. Must be > 0.
+        Analyzed window duration in seconds. Finite and > 0.
     z0
-        Per-event z-score being re-expressed. Defaults to the measured
-        GCP value Z₀ = 0.334.
+        Per-event z-score being re-expressed. Finite and > 0. Defaults to
+        the measured GCP value Z₀ = 0.334.
 
     Returns
     -------
@@ -77,10 +77,15 @@ def rho_window_equivalent(
         geometry: ``rho_window_equivalent(30, 900) ≈ 5.43×10⁻⁴`` and
         ``rho_window_equivalent(65, 900) ≈ 2.46×10⁻⁴``.
     """
-    if n_eggs < 2:
-        raise ValueError(f"n_eggs must be ≥ 2; got {n_eggs}")
-    if T_w_seconds <= 0.0:
-        raise ValueError(f"T_w_seconds must be > 0; got {T_w_seconds}")
+    # NaN passed both comparisons, so ρ_w came back NaN, or 0.0 (the null) at an infinite
+    # duration or egg count, and a fractional N or a negative Z₀ was read; refused since
+    # 2026-10-30 (the ``controls/`` round, chunk 1, lens 3, I5).
+    if isinstance(n_eggs, bool) or not isinstance(n_eggs, (int, np.integer)) or n_eggs < 2:
+        raise ValueError(f"n_eggs must be an integer ≥ 2; got {n_eggs!r}")
+    if not (math.isfinite(T_w_seconds) and T_w_seconds > 0.0):
+        raise ValueError(f"T_w_seconds must be finite and > 0; got {T_w_seconds}")
+    if not (math.isfinite(z0) and z0 > 0.0):
+        raise ValueError(f"z0 must be finite and > 0; got {z0}")
     return float(z0 / ((n_eggs - 1) * math.sqrt(T_w_seconds / 2.0)))
 
 

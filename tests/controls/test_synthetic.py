@@ -617,12 +617,22 @@ class TestVarianceInflationGenerator:
         with pytest.raises(ValueError, match="n_eggs"):
             VarianceInflationGenerator(variance_scale=2.0).generate(10, 0)
 
+    def test_an_infinite_scale_is_refused(self) -> None:
+        """It was accepted and drew ±inf (the ``controls/`` round, chunk 1, lens 3, I7)."""
+        with pytest.raises(ValueError):
+            VarianceInflationGenerator(variance_scale=math.inf)
+
 
 class TestSharedVolatilityGenerator:
     def test_shape_and_dtype(self) -> None:
         x = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(500, 4, seed=1)
         assert x.shape == (500, 4)
         assert x.dtype == np.float32
+
+    def test_an_infinite_omega_is_refused(self) -> None:
+        """It was accepted and drew NaN (the ``controls/`` round, chunk 1, lens 3, I7)."""
+        with pytest.raises(ValueError):
+            SharedVolatilityGenerator(sigma_log_sd=math.inf)
 
     def test_zero_linear_correlation_positive_squared_correlation(self) -> None:
         omega = 0.6
@@ -993,6 +1003,71 @@ class TestPseudoArchiveEmitter:
         day1 = df.iloc[:SECONDS_PER_DAY]["trial_sum"].to_numpy()
         day2 = df.iloc[SECONDS_PER_DAY:]["trial_sum"].to_numpy()
         assert not np.array_equal(day1, day2)
+
+    @pytest.mark.parametrize(
+        ("egg_ids", "offline_dtype"),
+        [((1, 2, 3), np.int8), ((1, 2, 3), np.float64), ((1.0, 2.0, 3.0), None), ((True, 2), None)],
+    )
+    def test_a_mask_or_egg_id_of_the_wrong_type_is_refused(
+        self, tmp_path: Path, egg_ids: tuple[object, ...], offline_dtype: type | None
+    ) -> None:
+        """An int8 mask's ``~`` is −1/−2, read as row indices, and an egg id is an int32 column.
+
+        Both wrote a corrupt archive silently (the ``controls/`` round, chunk 1, lens 3, I2): the
+        int8 mask wrote every row at 23:59:59.
+        """
+        offline: np.ndarray | None = (
+            None
+            if offline_dtype is None
+            else np.zeros((SECONDS_PER_DAY, len(egg_ids)), dtype=offline_dtype)
+        )
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=egg_ids, offline=offline)  # type: ignore[arg-type]
+
+    def test_a_plant_of_the_wrong_shape_is_refused(self, tmp_path: Path) -> None:
+        """A plant of shape ``(n, 1)`` broadcast to every egg, ρ = 1 (lens 3, I3)."""
+
+        class _OneColumn:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                return np.full((n_seconds, 1), 100.0, dtype=np.float32)
+
+        day = date(2001, 6, 1)
+        mask = np.zeros(SECONDS_PER_DAY, dtype=bool)
+        mask[:900] = True
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3)).emit(
+                start_date=day,
+                end_date=day,
+                generator=BinomialNullGenerator(),
+                overlays=(SecondOverlay(generator=_OneColumn(), seconds={day: mask}),),
+            )
+        assert not list(tmp_path.glob("*.parquet*"))
+
+    @pytest.mark.parametrize("offline_at_the_cell", [True, False])
+    def test_the_support_check_reads_only_the_cells_written(
+        self, tmp_path: Path, offline_at_the_cell: bool
+    ) -> None:
+        """A draw outside 0–200 in an offline cell is never recorded, so it is not refused (I6)."""
+
+        class _OneBadCell:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                sums = np.full((n_seconds, n_eggs), 100.0, dtype=np.float32)
+                sums[4_000, 1] = 250.0
+                return sums
+
+        offline = np.zeros((SECONDS_PER_DAY, 3), dtype=bool)
+        offline[3_600:7_200, 1] = offline_at_the_cell
+        offline[3_600:7_200, 2] = not offline_at_the_cell
+        day = date(2001, 6, 1)
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3), offline=offline)
+        if offline_at_the_cell:
+            emitter.emit(start_date=day, end_date=day, generator=_OneBadCell())
+            assert (
+                pq.read_table(tmp_path / "2001.parquet").column("trial_sum").to_numpy().max() == 100
+            )
+        else:
+            with pytest.raises(ValueError):
+                emitter.emit(start_date=day, end_date=day, generator=_OneBadCell())
 
 
 class TestDiurnalComposition:

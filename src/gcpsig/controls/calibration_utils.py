@@ -114,7 +114,9 @@ def ks_uniformity_test(
     ------
     ValueError
         If ``p_values`` is empty, contains non-finite entries, or has
-        any value outside ``[0, 1]``.
+        any value outside ``[0, 1]``; or if ``alpha`` is not in ``(0, 1]``.
+        At ``alpha ≤ 0`` every vector passed (refused since 2026-10-30: the
+        ``controls/`` round, chunk 1, lens 3, I4); at ``alpha = 1`` none does.
 
     Notes
     -----
@@ -125,6 +127,8 @@ def ks_uniformity_test(
     ``p_value > 0.05`` and that rejection "means the permutation-test
     calibration is broken" until 2026-10-30: lens 2, past its cap.)*
     """
+    if not 0.0 < alpha <= 1.0:
+        raise ValueError(f"alpha must lie in (0, 1]; got {alpha}")
     arr = validate_p_values(p_values)
     result = stats.kstest(arr, "uniform")
     statistic = float(result.statistic)
@@ -280,8 +284,8 @@ def median_relative_se(median: float, q1: float, q3: float, n: int) -> float:
 
     ``σ̂ = IQR / 1.349``, the normal approximation, which is what a record holding only the median
     and quartiles supports. Returns ``inf`` for a non-positive or non-finite median, a non-finite
-    quartile, ``q3 < q1``, or ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE`
-    fails closed. A non-positive quartile is read: an unbiased MMD² can be negative, so a median's
+    quartile, a median outside ``[q1, q3]`` (so also ``q3 < q1``), or a non-finite ``n`` or
+    ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE` fails closed. A non-positive quartile is read: an unbiased MMD² can be negative, so a median's
     lower quartile can sit at or below 0. *(This said a non-positive quartile returned ``inf``
     until 2026-10-30: the ``controls/`` round, chunk 1, lens 2, C3.)*
 
@@ -297,8 +301,12 @@ def median_relative_se(median: float, q1: float, q3: float, n: int) -> float:
     - Hyndman, R. J. & Fan, Y. (1996). Sample quantiles in statistical packages. *The American
       Statistician* 50, 361–365 (type 7).
     """
-    values = (median, q1, q3)
-    if n < 1 or not all(math.isfinite(v) for v in values) or median <= 0 or q3 < q1:
+    values = (median, q1, q3, n)
+    if not all(math.isfinite(v) for v in values) or n < 1 or median <= 0:
+        return math.inf
+    # Type-7 quartiles bracket their median, so a record whose median sits outside its own IQR
+    # is inconsistent; it was read, and n = ∞ read as 0.0, until 2026-10-30 (lens 3, past its cap).
+    if not q1 <= median <= q3:
         return math.inf
     sigma = (q3 - q1) / 1.349
     return math.sqrt(math.pi / 2) * sigma / math.sqrt(n) / median
