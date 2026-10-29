@@ -1,4 +1,4 @@
-# Review of `scripts/`, the drivers added since 2026-08-25, 2026-10-20 →
+# Review of `scripts/`, the drivers added since 2026-08-25, 2026-10-20 → 2026-10-29
 
 **Surface.** The 68 scripts added since the 2026-08-25 round, the rest of `hpc/` and `diagnostics/`,
 and `prepare_review_branch.py`: about 23,500 lines that had never had a round. They are sorted by
@@ -1495,7 +1495,8 @@ block: `docs/review_process.md`, "Chunk 4b OPENED".
 |---|---|---|---|---|---|
 | 2 claims | `628b8ce` | 8 (C1–C8); about 200 recorded figures re-derived, every one matching | 0 | 8 | 0 |
 | 3 invariants | `3927309`, the driver in the next commit, X2 in `505e2d9` | 8 (I1–I8), plus X1–X2 found while fixing | 0 | 10 | 0 |
-| 8 linear | | | | | |
+| 8 linear | `e6f7d81`, the driver in the next commit | 8 (L1–L8), about 5,700 lines read; 5 are earlier lenses' fixes one step out | 0 | 8 | 0 |
+| **chunk 4b** | | **26** | **0** | **26** | **0** |
 
 | # | Defect | Authority | Class |
 |---|---|---|---|
@@ -1653,3 +1654,91 @@ though its no-finite case also crashes without it.
 `test_calibration_guards.py`. I also did not read CI after any of the round's pushes since
 2026-10-21, so X2 stayed red for eight days. From now on, a push ends with `gh run list` read, and
 a commit adding a `.pbs` runs the calibration gate.
+
+### Lens 8, linear
+
+Reviewed at `a1a11ef`, about 5,700 lines: the 19 scripts, the driver, the chunk's six new test files
+and the records' new notes. Five of its eight findings are earlier lenses' fixes one step out, the
+same share as chunk 3's (5 of 8) and chunk 4a's (4 of 8). No recorded run was exposed, and no figure
+or amendment basis moves.
+
+| # | Defect | Authority | Class |
+|---|---|---|---|
+| L1 | I2's refusal compared only the series' own bins. The trailing detrend reads only earlier bins, so a scan of any prefix of the L1 (a `LIMIT` run, a copy missing its tail) matched `l2.parquet` exactly: the driver finished with exit 0 on two days of the span and wrote `read_out.json` | the read-out's own docstring and the driver's WHAT block | E4 · record · latent |
+| L2 | `summarise_scale`, the scale ladder's read-out and I4's sibling, counted a replicate given twice and printed no replicate count; its docstring named one τ of three | I4's rule | E3 · record · latent |
+| L3 | The breadth top-k table's "not by the sweep's rule" was wrong: the pooled bins ascend, so position order is the sweep's ascending bin index, and the sweep's own selection gives the same five shares | `salience_order` | E5 · none · actual |
+| L4 | The re-derivation named neither its environment nor its inputs, and neither record said where its outputs were kept, which is how the 1,589 against 1,591 question became unanswerable | the measurement-record discipline | E5 · record · actual |
+| L5 | The driver's MEMORY line still gave the laptop's "under 8 GB" beside a COST line updated from Atlas; the families job used the full 48 GB asked | the job summaries | E5 · none · actual |
+| L6 | `report`'s conjunction column was labelled "the decision's conjunction"; it is the whole-window conjunction amendment 2026-10-09 (second entry) quotes, and the decided claim is the four half-window detections | the amendment's own rule | E5 · none · actual (binding text) |
+| L7 | `shift_null`'s `trend` is "2 SD across the span"; it rises 2 units on a series of SD √2, about 1.4 SD | the generator | E5 · none · actual |
+| L8 | The 2026-10-17 record's "the other frequent value is 2,000,000" left out 20,000, at 2.8 % of bins more frequent than a year it lists | the read-out | E5 · none · actual |
+
+**Fixed:**
+- **L1:** `_control` counts the bins finite in `l2.parquet` that have no finite z in the series,
+  and the read-out refuses on any. Job 1029381's series has none in all three columns and reads
+  out unchanged. Lens 8's 20,000-file and two-day prefixes are refused, the second through the
+  re-pinned driver.
+- **L2:** `summarise_scale` refuses a replicate given twice and prints each cell's count. The
+  recorded both-detect counts are odd, so none was an exact doubling.
+- **L4:** `read_out.json` and the breadth summary name their inputs: the series and `l2.parquet`
+  with md5s, the L1 root, and the commit. The driver logs python, numpy, scipy and pyarrow. Both
+  records give the Atlas location and md5s of the 2026-10-28 outputs, and the environment read
+  from the run's venv.
+- **L3, L5, L7 and L8:** text, in the docstrings and records.
+- **L6, decided by the owner on 2026-10-29: a dated clarifying note.** Amendment 2026-10-09 (second
+  entry) now says that its 0.100 is the whole-window conjunction. The adopted claim cannot exceed
+  the primary's both-halves rate (0.017 in the inflated cell, 0–0.017 elsewhere); its own rate was
+  not measured. The code comment says the same. Reading copy refreshed.
+
+Tests: a series that is a strict prefix of the L2's bins is refused, the read-out names its inputs,
+and the scale summary refuses duplicates and prints its counts. Five call-site mutants each fail
+them.
+
+**Cut by lens 8, recorded:**
+- `_sampled_mad` shares C7's one-bin-longer window, invisible at the record's 0.006 / 0.009 / 1.00.
+- `shift_null`'s mid-week epoch boundary: production's week shifts handle the partial week.
+- The I5 note's "each an actor-order mirror": bin 8123's four clusters are two mirrored pairs of
+  one UK–Syria story. True in substance; wording only.
+- The fourteen outputs written without an existence check: they are scratch, the records hold the
+  figures, and the two live writers are guarded.
+
+## 7. The round closes, 2026-10-29
+
+**203 findings, 6 E1, each decided by the owner with the recommended option.** By chunk:
+
+| chunk | surface | findings | E1 |
+|---|---|---|---|
+| 1 | Study 1's §6.8.5 control and adopted §6.6 design, 11 files | 48 | 1 |
+| 2 | the Phase-4 library, 5 files | 57 | 5 |
+| 3 | the rest of tier A, and 14 drivers | 49 | 0 |
+| 4a | Study 1's tier-B scripts and Study 2's chance claims, 9 files | 23 | 0 |
+| 4b | Study 2's other tier-B scripts, 19 files | 26 | 0 |
+
+Lens review covered tiers A, A-lib, A-drv and B of `docs/scripts_triage_2026-10-21.md`, 62 files
+and 16,187 lines. Tier R (10 files) is under the scripts gate only, and tier C (100 files, 8,697
+lines) got notes only, by the owner's plan. No value in force, verdict, stream or cut moved.
+- **Re-measured:** the §6.8.5 Type-I re-run passed (`7e68357`).
+- **Re-derived:** chunk 4b's re-derivation reproduced the bases of amendments 2026-10-09 (second
+  entry), 2026-10-17 and 2026-10-18 (both entries). The exception is one 0.1 pp figure, corrected
+  by the owner.
+
+**What the round got wrong**, beyond what each chunk recorded:
+- **CI went unread for eight days.** The scripts gate's import check failed on CI on every push
+  from 2026-10-21 (X2): a script read `/mnt/d` at import, which passes only on the laptop. Nobody
+  read the four red runs.
+- **A driver was committed without its gate** (X1), and the gate would have refused it.
+- **A verification command once included a move of the canonical `l2.parquet` on the read-only data
+  drive.** The harness refused the whole command, nothing ran, and the file was verified intact by
+  md5. Agent and orchestrator commands that touch `/mnt/d` are reads only.
+- **Fixes one step out kept recurring:** a lens 8 found that 4 or 5 of every 8 findings were an
+  earlier lens's fix that solved the case in front of it, in each of the last three chunks. The
+  linear lens's question, "does this fix hold for its siblings", is where that is caught. It
+  belongs in the fixing step, not after it.
+- **Figures were quoted as amendment bases with no committed producer** (chunk 4b's C1). Building
+  the producers and re-deriving at full span cost two Atlas jobs. Every basis held, but until the
+  re-run nothing had shown that it would.
+
+**Changed for later rounds:**
+- A push ends with its CI run read.
+- A commit touching a `.pbs` runs `test_calibration_guards.py`.
+- A figure that steers a decision is computed by committed code before it is quoted.

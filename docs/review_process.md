@@ -188,8 +188,10 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**OPEN: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, preconditions
-computed before spending (2026-10-20).** The 2026-08-25 round read the 18 top-level scripts that
+**CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
+chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
+the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";
+the chunk entries below are as each closed.)* The 2026-08-25 round read the 18 top-level scripts that
 then existed. Since then 68 more have been added (19,216 lines). With the rest of `hpc/`,
 `diagnostics/` and `prepare_review_branch.py`, about 23,500 lines of `scripts/` have never had a
 round. None of the 68 has a test, and none is in CI's `mypy src tests`.
@@ -542,6 +544,27 @@ seams lens's re-run, which reads three of them), the amendments that cite them, 
 and `study2/anomaly/` rounds' write-ups (`docs/study2_clustering_review_2026-10-17.md`,
 `docs/study2_anomaly_review_2026-10-08.md`), whose lenses wrote most of these scripts as
 measurements; no lens read them as a surface.
+
+- **Chunk 4b CLOSED 2026-10-29:** 26 findings, 0 E1, all fixed: claims 8, invariants 8 and two the
+  orchestrator found while fixing (X1, X2), and linear 8. Five of the linear lens's eight were
+  earlier lenses' fixes one step out. Four owner decisions, each the recommended option:
+  - C1: build producers for three records' uncommitted figures and re-derive them. Two Atlas jobs
+    and a local re-run reproduced every amendment basis but one 0.1 pp figure;
+  - amendment 2026-10-18's 44.1 % became 44.0 %, with a dated note;
+  - C2: amendment 2026-10-20's median and shares reworded to what was measured;
+  - L6: a clarifying note in amendment 2026-10-09 (second entry): its 0.100 is the whole-window
+    conjunction.
+
+  No value, verdict, stream, cut or decision moved, and no recorded run was exposed to a guard
+  gap. Built during the chunk: the producers and their full-span driver; refusals for every
+  degenerate input the lenses found in the rebuild's check, the read-out and five read-outs; the
+  read-out's named inputs; the first tests of nine of these scripts. X2 had kept CI red since
+  2026-10-21 unread. Write-up §6.
+- **The round closed with chunk 4b.** Lens review covered tiers A to B of the triage: 62 files,
+  16,187 lines. Tier R is under the scripts gate, and tier C has notes only. Write-up §7, with what
+  the round got wrong.
+- **Next surface: the rest of `controls/`**, as the coverage map named on 2026-10-20, computed
+  with its preconditions before spending.
 
 **CLOSED 2026-10-20: `study2/gdelt/clustering/` — opened at `72b545e`, one chunk, preconditions
 computed before spending (2026-10-17).** 63 findings, 6 E1, each decided by the owner. Write-up:
