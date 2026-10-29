@@ -99,8 +99,9 @@ def bracket_grid(
 
     Per ``docs/pre_registration.md`` §6.8.7/§9.2: a log-spaced grid
     spanning ``[ξ₀/3, 3·ρ_w(n_eggs, T_w)]`` with **both bracket anchors
-    included as named grid points** (ξ₀ and ρ_w are inserted exactly and
-    deduplicated against the log points at relative tolerance 1e-9).
+    included as named grid points** (ξ₀ and ρ_w are inserted exactly; a log
+    point within relative tolerance 1e-9 of a kept point is dropped, so an
+    anchor is never the one displaced).
 
     Returns
     -------
@@ -113,12 +114,18 @@ def bracket_grid(
     rho_w = rho_window_equivalent(n_eggs, T_w_seconds)
     lo = GCP_ANCHOR_XI0 / 3.0
     hi = 3.0 * rho_w
-    points = list(np.geomspace(lo, hi, num=n_log_points))
-    points.extend([GCP_ANCHOR_XI0, rho_w])
-    points.sort()
+    anchors = {GCP_ANCHOR_XI0, rho_w}
+    points = sorted({*(float(p) for p in np.geomspace(lo, hi, num=n_log_points)), *anchors})
     deduped: list[float] = []
     for p in points:
         if deduped and abs(p - deduped[-1]) <= 1e-9 * max(abs(p), abs(deduped[-1])):
-            continue
-        deduped.append(float(p))
+            # The earlier of two near-equal points was kept, so a log point just below an anchor
+            # displaced it, and the consumers' 1e-12 lookups of ρ_w found no point; an anchor
+            # displaces the log point since 2026-10-30 (the ``controls/`` round, chunk 1, lens 4, S2).
+            if p not in anchors:
+                continue
+            if deduped[-1] not in anchors:
+                deduped[-1] = p
+                continue
+        deduped.append(p)
     return tuple(deduped)

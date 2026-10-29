@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from itertools import pairwise
 
+import numpy as np
 import pytest
 
 from gcpsig.controls.anchor import (
@@ -130,6 +131,10 @@ class TestBracketGrid:
         dead branch, this asserts the invariant the branch is there to protect — the
         grid comes back strictly increasing — which stays true whether or not a future
         geometry makes the filter fire.
+
+        *(The coincidence can be built, 2026-10-30, the ``controls/`` round, chunk 1,
+        lens 4, S2: the filter fires, and kept the log point over the anchor, at the
+        geometries of the test below.)*
         """
         for n_eggs in (10, 30, 65, 100):
             for t_w in (60.0, 300.0, 900.0, 3600.0):
@@ -139,3 +144,28 @@ class TestBracketGrid:
                         f"grid not strictly increasing at N={n_eggs}, T_w={t_w}, n={n_log}"
                     )
                     assert len(grid) == n_log + 2, "a collision here would need the dedup pass"
+
+    @pytest.mark.parametrize(
+        "c",
+        [1.0 / (1.0 - 1e-10), 1.0 - 1e-10],
+        ids=["log-point-below-rho_w", "log-point-below-xi0"],
+    )
+    def test_an_anchor_a_log_point_collides_with_stays_exact(self, c: float) -> None:
+        """Both anchors stay exact grid points where a log point lands within 1e-9 of each (S2).
+
+        The grid is symmetric in log space. With ``hi / lo = (3c)⁴`` the log ratio ``r`` has
+        ``r² = 3c``, so log point 2 is ``ξ₀·c`` and log point 6 is ``ρ_w / c``, and ρ_w is
+        ``9·ξ₀·c⁴``. A log point sorting just below its anchor was kept and the anchor dropped:
+        ρ_w at ``c > 1``, ξ₀ at ``c < 1``. The curve's ``power_at(ρ_w)`` and the gate's ρ_w
+        lookup, both at 1e-12, then found no point (the ``controls/`` round, chunk 1, lens 4).
+        """
+        t_w = 2.0 * (GCP_ANCHOR_Z0 / (29 * 9.0 * GCP_ANCHOR_XI0 * c**4)) ** 2
+        rho_w = rho_window_equivalent(30, t_w)
+        log_points = np.geomspace(GCP_ANCHOR_XI0 / 3.0, 3.0 * rho_w, num=9)
+        for anchor in (GCP_ANCHOR_XI0, rho_w):  # the geometry collides at both anchors
+            assert np.min(np.abs(log_points - anchor)) <= 1e-9 * anchor
+            assert anchor not in log_points
+        grid = bracket_grid(n_eggs=30, T_w_seconds=t_w)
+        assert GCP_ANCHOR_XI0 in grid
+        assert rho_w in grid
+        assert len(grid) == 9  # nine log points, two displaced by the two anchors

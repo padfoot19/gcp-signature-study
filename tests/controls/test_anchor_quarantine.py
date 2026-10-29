@@ -12,11 +12,13 @@ half of that claim, mirroring the §3.2 blinding boundary
 
 The assertions:
 
-1. ``test_inference_path_modules_do_not_reach_anchor`` — for every
-   ``.py`` under ``src/gcpsig/`` *outside* ``src/gcpsig/controls/``, and
-   for the two modules inside it that run on the main set
-   (:data:`_MAIN_SET_MODULES_IN_CONTROLS`), walk the transitive
-   ``gcpsig.*`` import graph and assert ``gcpsig.controls.anchor`` is
+1. ``test_inference_path_modules_do_not_reach_anchor`` — for every code
+   file in the project outside the calibration code, the tests and
+   ``scripts/`` (assertion 4's): every ``.py`` under ``src/gcpsig/``
+   *outside* ``src/gcpsig/controls/``, the two modules inside it that run
+   on the main set (:data:`_MAIN_SET_MODULES_IN_CONTROLS`), ``notebooks/``,
+   and any directory added later (:func:`_quarantined_roots`), walk the transitive
+   import graph and assert ``gcpsig.controls.anchor`` is
    unreachable. The transitive walk is
    the load-bearing part: it catches indirect leaks via, e.g., a
    shared utility (``gcpsig.controls.runners._verdict`` is imported
@@ -33,7 +35,7 @@ The assertions:
    silently guarding nothing.
 
 4. ``test_only_listed_calibration_scripts_reach_anchor`` — every
-   ``.py``, ``.pbs`` and ``.sh`` under ``scripts/`` is walked the same way, and only the
+   code file under ``scripts/`` (``.py``, job file or notebook) is walked the same way, and only the
    calibration and measurement scripts in :data:`_CALIBRATION_SCRIPTS`
    may reach the anchor. A script not on the list is quarantined, so a
    real-data driver is by default; the list is exact, each entry
@@ -54,7 +56,13 @@ their inline Python, and every import form a script uses to reach another
 is resolved: a plain name against any directory under ``scripts/``, and
 ``from scripts import x`` *(lens 3, I1, the same day: four calibration
 jobs reached the anchor that way, unread)*. A job that runs a script as a
-program imports nothing and is not followed.
+program imports nothing and is not followed. The roots are found by walking
+the project, not named: a file anywhere outside the tests, the data and
+results trees and hidden directories is one, and a script import is
+followed from every root. *(Until 2026-10-30, lens 4, S1, the roots were
+``src/gcpsig/`` and ``scripts/``, and a script import was followed only
+from a file under ``scripts/``, so the 20 notebooks under ``notebooks/``,
+eight of which import a script by name, were never walked.)*
 
 **Scope of this guard** (same as the blinding boundary): it inspects
 the **static** ``import`` graph (AST), so it catches an ordinary
@@ -79,8 +87,10 @@ package path.
 from __future__ import annotations
 
 import ast
+import os
 import re
 from collections import deque
+from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 
@@ -92,6 +102,10 @@ _GCPSIG_DIR = _SRC_DIR / "gcpsig"
 _CONTROLS_DIR = _GCPSIG_DIR / "controls"
 
 _SCRIPTS_DIR = _PROJECT_ROOT / "scripts"
+
+#: The top-level directories the walk does not root at: the tests, and the data and results trees,
+#: which hold no code (CLAUDE.md). Hidden directories (``.venv``, ``.git``, caches) are pruned too.
+_NOT_WALKED = frozenset({"tests", "data", "results"})
 
 _ANCHOR_MODULE = "gcpsig.controls.anchor"
 _GCPSIG_PREFIX = "gcpsig."
@@ -167,9 +181,13 @@ def _module_to_path(module: str) -> Path | None:
     return None
 
 
-#: Job files under ``scripts/`` whose inline Python (``python -c "…"``, heredocs) is walked too:
+#: Job files whose inline Python (``python -c "…"``, heredocs) is walked too:
 #: Atlas runs are launched as PBS jobs (§7.8-D3 as amended 2026-10-30; lens 3, I1).
 _JOB_SUFFIXES = (".pbs", ".sh")
+#: Files read by pattern rather than parsed: job files, and Jupyter notebooks, whose code cells are
+#: strings in JSON (lens 4, S1).
+_TEXT_SUFFIXES = (*_JOB_SUFFIXES, ".ipynb")
+_CODE_SUFFIXES = (".py", *_TEXT_SUFFIXES)
 _FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+(\([^)]*\)|[\w ,]+)")
 _PLAIN_IMPORT = re.compile(r"(?<![\w.])import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)")
 
@@ -178,13 +196,13 @@ _PLAIN_IMPORT = re.compile(r"(?<![\w.])import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-
 def _imported_names(path: Path) -> frozenset[str]:
     """Every dotted name ``path`` imports, a ``from`` import adding ``module.name`` too.
 
-    A ``.py`` file is parsed; a job file is read with two patterns, since its inline Python is not
-    a module an AST can parse (``python -c "…== $N…"``). The patterns over-approximate: a name in
-    a comment is followed too.
+    A ``.py`` file is parsed; a job file or a notebook is read with two patterns, since its Python
+    is not a module an AST can parse (``python -c "…== $N…"``, or a JSON string). The patterns
+    over-approximate: a name in a comment is followed too.
     """
     text = path.read_text(encoding="utf-8", errors="replace")
     found: set[str] = set()
-    if path.suffix in _JOB_SUFFIXES:
+    if path.suffix in _TEXT_SUFFIXES:
         for module, names in _FROM_IMPORT.findall(text):
             found.add(module)
             for alias in names.strip("()").split(","):
@@ -230,20 +248,48 @@ def _scripts_by_stem() -> dict[str, tuple[Path, ...]]:
     return {stem: tuple(paths) for stem, paths in stems.items()}
 
 
+def _code_files() -> list[Path]:
+    """Every ``.py``, job file and notebook in the project, outside :data:`_NOT_WALKED` and hidden
+    directories: the walk's roots, found rather than named, so a directory added later is walked.
+    """
+    found: list[Path] = []
+    for directory, subdirectories, names in os.walk(_PROJECT_ROOT):
+        here = Path(directory)
+        subdirectories[:] = [
+            d
+            for d in subdirectories
+            if not d.startswith(".")
+            and d != "__pycache__"
+            and not (here == _PROJECT_ROOT and d in _NOT_WALKED)
+        ]
+        found.extend(here / name for name in names if Path(name).suffix in _CODE_SUFFIXES)
+    return sorted(found)
+
+
+def _quarantined_roots() -> list[Path]:
+    """The roots that may not reach the anchor at all: every code file but the calibration code
+    and ``scripts/`` (whose listed scripts may), and the two main-set modules inside ``controls/``.
+    """
+    return [
+        p
+        for p in _code_files()
+        if not p.is_relative_to(_CONTROLS_DIR) and not p.is_relative_to(_SCRIPTS_DIR)
+    ] + list(_MAIN_SET_MODULES_IN_CONTROLS)
+
+
 @cache
-def _scripts_imported_by(path: Path) -> frozenset[Path]:
-    """The scripts a file under ``scripts/`` imports.
+def _local_imports_of(path: Path) -> frozenset[Path]:
+    """The scripts, and other repository files, that ``path`` imports by module name.
 
     A script imports another by module name after putting a directory under ``scripts/`` on
-    ``sys.path`` (``import study1_phase4_combined_design as cd``), so a plain name is followed to
-    its sibling file of that name, or, if it has none, to every file of that name anywhere under
-    ``scripts/``, whichever directory the script put on the path; a ``scripts.<…>`` name,
-    including ``from scripts import x``, to its file. Over-approximate by design: a name that is
-    also a library's is followed too. *(Until 2026-10-30, lens 3, I1, only the sibling and
-    ``import scripts.<…>`` were followed.)*
+    ``sys.path`` (``import study1_phase4_combined_design as cd``), and a notebook does the same,
+    so a plain name is followed to its sibling file of that name, or, if it has none, to every
+    file of that name anywhere under ``scripts/``, whichever directory the importer put on the
+    path; a ``scripts.<…>`` name, including ``from scripts import x``, to its file. Over-approximate
+    by design: a name that is also a library's is followed too. *(Until 2026-10-30, lens 3, I1,
+    only the sibling and ``import scripts.<…>`` were followed, and until lens 4, S1, the same day,
+    only from a file under ``scripts/``.)*
     """
-    if not path.is_relative_to(_SCRIPTS_DIR):
-        return frozenset()
     found: set[Path] = set()
     for name in _imported_names(path):
         if "." not in name:
@@ -260,7 +306,7 @@ def _scripts_imported_by(path: Path) -> frozenset[Path]:
 
 
 def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
-    """BFS the transitive import graph from ``start``: ``gcpsig.*`` names, and scripts' scripts.
+    """BFS the transitive import graph from ``start``: ``gcpsig.*`` names, and imported scripts.
 
     Returns ``(reached, trail)``: whether ``_ANCHOR_MODULE`` is
     reachable from ``start``'s import closure, and a witnessing trail
@@ -285,11 +331,24 @@ def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
                 continue
             visited.add(target)
             queue.append((target, [*trail, name]))
-        for script in _scripts_imported_by(path):
+        for script in _local_imports_of(path):
             if script not in visited:
                 visited.add(script)
                 queue.append((script, [*trail, script.name]))
     return False, []
+
+
+@pytest.fixture
+def scratch_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A scratch project root that the walk's functions read in place of the repository."""
+    monkeypatch.setattr(f"{__name__}._PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(f"{__name__}._SCRIPTS_DIR", tmp_path / "scripts")
+    caches = (_imported_names, _scripts_by_stem, _local_imports_of)
+    for cached in caches:
+        cached.cache_clear()
+    yield tmp_path
+    for cached in caches:
+        cached.cache_clear()
 
 
 @pytest.mark.quarantine
@@ -298,10 +357,8 @@ class TestAnchorQuarantine:
 
     def test_inference_path_modules_do_not_reach_anchor(self) -> None:
         assert all(p.is_file() for p in _MAIN_SET_MODULES_IN_CONTROLS)
-        candidates = sorted(
-            p for p in _GCPSIG_DIR.rglob("*.py") if not p.is_relative_to(_CONTROLS_DIR)
-        ) + list(_MAIN_SET_MODULES_IN_CONTROLS)
-        assert candidates, (
+        candidates = _quarantined_roots()
+        assert any(p.is_relative_to(_GCPSIG_DIR) for p in candidates), (
             f"sanity: expected at least one .py under {_GCPSIG_DIR} outside "
             f"{_CONTROLS_DIR}; found none — has the package layout changed?"
         )
@@ -316,11 +373,7 @@ class TestAnchorQuarantine:
             )
 
     def test_only_listed_calibration_scripts_reach_anchor(self) -> None:
-        scripts = sorted(
-            p
-            for p in _SCRIPTS_DIR.rglob("*")
-            if p.is_file() and (p.suffix == ".py" or p.suffix in _JOB_SUFFIXES)
-        )
+        scripts = [p for p in _code_files() if p.is_relative_to(_SCRIPTS_DIR)]
         assert scripts
         reaching = set()
         for path in scripts:
@@ -334,9 +387,7 @@ class TestAnchorQuarantine:
             )
         assert reaching == _CALIBRATION_SCRIPTS, sorted(_CALIBRATION_SCRIPTS - reaching)
 
-    def test_the_walk_resolves_every_import_form_a_script_uses(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_the_walk_resolves_every_import_form_a_script_uses(self, scratch_root: Path) -> None:
         """Each way a file under ``scripts/`` reaches another, on a scratch tree (lens 3, I1).
 
         ``cal.py`` imports the anchor. A sibling, ``from scripts import cal``, a plain name from
@@ -344,7 +395,7 @@ class TestAnchorQuarantine:
         a shell heredoc and a parenthesised ``from scripts import (…)`` in one each reach it
         through the walk's own functions; a job importing only the standard library does not.
         """
-        scripts = tmp_path / "scripts"
+        scripts = scratch_root / "scripts"
         (scripts / "hpc").mkdir(parents=True)
         files = {
             "cal.py": "from gcpsig.controls.anchor import bracket_grid\n",
@@ -358,17 +409,37 @@ class TestAnchorQuarantine:
         }
         for name, text in files.items():
             (scripts / name).write_text(text)
-        monkeypatch.setattr(f"{__name__}._SCRIPTS_DIR", scripts)
-        monkeypatch.setattr(f"{__name__}._PROJECT_ROOT", tmp_path)
-        caches = (_imported_names, _scripts_by_stem, _scripts_imported_by)
-        for cached in caches:
-            cached.cache_clear()
-        try:
-            reached = {name: _reaches_anchor(scripts / name)[0] for name in files}
-        finally:
-            for cached in caches:
-                cached.cache_clear()
+        reached = {name: _reaches_anchor(scripts / name)[0] for name in files}
         assert reached == {name: name != "hpc/clean.pbs" for name in files}
+
+    def test_the_roots_are_every_code_file_outside_the_tests_and_data(
+        self, scratch_root: Path
+    ) -> None:
+        """The roots are found, and a script import is followed from any of them (lens 4, S1).
+
+        A notebook that puts ``scripts/`` on ``sys.path`` and imports a calibration script, the
+        same in a Jupyter notebook's JSON, and a file in a directory nobody named each reach the
+        anchor through ``cal.py``. Files under the top-level ``tests/``, ``data/`` and
+        ``results/`` and under a hidden directory are not roots; a nested ``data/`` is walked.
+        """
+        cell = '{"cells": [{"source": ["import sys\\n", "sys.path.insert(0, \'scripts\')\\n", "import cal\\n"]}]}'
+        roots = {
+            "scripts/cal.py": "from gcpsig.controls.anchor import bracket_grid\n",
+            "notebooks/nb.py": "import sys\nsys.path.insert(0, 'scripts')\nimport cal\n",
+            "notebooks/nb.ipynb": cell,
+            "analysis/new.py": "from scripts import cal\n",
+            "notebooks/data/helper.py": "import cal\n",  # pruned at the top level only
+        }
+        not_roots = ("tests/t.py", "data/d.py", "results/r.py", ".venv/v.py", "scripts/.wip/w.py")
+        for name in (*roots, *not_roots):
+            (scratch_root / name).parent.mkdir(parents=True, exist_ok=True)
+            (scratch_root / name).write_text(roots.get(name, "import cal\n"))
+        assert _code_files() == sorted(scratch_root / name for name in roots)
+        assert all(_reaches_anchor(scratch_root / name)[0] for name in roots)
+        quarantined = set(_quarantined_roots())
+        assert {scratch_root / name for name in roots if not name.startswith("scripts/")} | set(
+            _MAIN_SET_MODULES_IN_CONTROLS
+        ) == quarantined
 
     def test_anchor_is_used_inside_controls(self) -> None:
         importers = [

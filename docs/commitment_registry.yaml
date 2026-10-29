@@ -3904,7 +3904,8 @@ commitments:
       code imports gcpsig.controls.anchor, directly or transitively. The calibration code is
       src/gcpsig/controls/ except controls/runners/phase4_anomaly_scan.py and
       controls/genuineness.py, which run on the main set, and the calibration and measurement
-      scripts the test lists; every other module under src/gcpsig/ and scripts/ is quarantined.
+      scripts the test lists; every other code file in the repository outside tests/ is
+      quarantined: src/gcpsig/, scripts/, notebooks/ and any directory added later.
     status: implemented
     symbols:
       - gcpsig.controls.anchor.GCP_ANCHOR_Z0
@@ -3928,6 +3929,12 @@ commitments:
       lens 2's C1, and four PBS jobs by their inline Python, lens 3's I1, the owner deciding a job
       file counts; the walk reads .pbs and .sh files and every import form). Both are now roots; a
       script reaches the anchor only if the test lists it, and the list is exact.
+      WIDENED again 2026-10-30 (lens 4, S1): the roots were still named directories, src/gcpsig/
+      and scripts/, and a script import was followed only from a script, so the 20 notebooks under
+      notebooks/ (eight import a script by name) were never walked. The roots are now found by
+      walking the project, every .py, job file and .ipynb outside tests/, data/, results/ and
+      hidden directories, and a script import is followed from any of them. No notebook reaches
+      the anchor; the 34-script list is unchanged.
 
   - id: s1-go-scope-reporting
     study: 1

@@ -133,3 +133,48 @@ the quarantine, each lens found the edge type the one before had not followed.
 
 **What I got wrong while fixing.** I first moved `MeanShiftGenerator`'s check onto the summed rate,
 as the lens proposed; the existing test failed, and it was right (above). I also first refused α = 1.
+
+### Lens 4 — seams (at `846bec0`)
+
+**Two findings and two past the cap: 1 E4, 1 E3, no E1, no owner decision.** D3 quarantines every
+module outside the calibration code, so S1's fix brings the test up to the rule as written, and the
+34-script count does not move. The lens was asked first whether lens 1's and lens 3's refusals
+reject anything a producer passes or a recorded verdict holds. It enumerated the call sites (all
+25 of ρ_w's and the grid's pass an integer N, a `Final[int]`, an argparse `type=int` or
+`int(config_echo["n_eggs"])`). It ran the new checks against the producers' own constructions and
+re-ran the consuming tests: none does. The recorded 2026-08-24 threshold, 2.5866e-4, lies inside
+its quartiles [1.755e-4, 3.566e-4], and a randomized 200,000-draw probe of the two quartile methods
+behind the recorded medians (`np.percentile`, `statistics.quantiles` inclusive) found no median
+outside its IQR. I re-ran both findings: the lens's notebook probe against the test's own
+functions (S1), and the colliding geometry and 200,000 random ones (S2).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | the quarantine's roots were still named directories, `src/gcpsig/` and `scripts/`, and a script import was followed only from a file under `scripts/`; the 20 notebooks under `notebooks/`, eight of which put `scripts/` on `sys.path` and import a script by name, were never walked, and a notebook importing a listed calibration script passed. The registry statement had narrowed D3 to the two directories | `E4 · record · latent` [M] | the roots are found by walking the project: every `.py`, job file and `.ipynb` outside the top-level `tests/`, `data/`, `results/` and hidden directories, so a directory added later is walked, and a script import is followed from any root. 405 roots, the tracked count (208 + 177 + 20). No notebook reaches the anchor. A scratch-tree test pins the roots and each new edge; 11 mutants killed |
+| S2 | `bracket_grid` kept the earlier of two points within 1e-9, so a log point just below an anchor displaced it. At N = 30, T_w = 1804.77 s, ρ_w is gone, and both consumers look it up at 1e-12 (`BracketCurveResult.power_at`, the gate's `_power_at_rho_w`): a curve over the producer's own grid has no point at ρ_w | `E3 · none · unreachable` [M] | an anchor displaces the log point. Every production call is at (30, 900), and 200,000 random geometries never collide; the grid's log-space symmetry builds one collision per anchor, which the test uses. 3 mutants killed. The test that called the dedup branch dead after a 600-geometry search has a dated note |
+
+**Past the cap, left:** `synthetic` re-exports `TRIAL_THEORETICAL_MEAN` and `_VARIANCE` only
+implicitly, and two scripts import them from it (`none · latent`; the scripts gate's import check
+would catch a removal). The static walk sees a lazy re-export only through its `__init__`'s
+`TYPE_CHECKING` mirror, which nothing pins: `gcpsig.audit`'s lacks two module edges, harmless for
+D3, since both targets are roots and the `controls` mirrors are complete (`none · latent`).
+
+**Handed on.** To chunk 3 (`__init__.py`): the lazy roster re-exports four of the eight generators
+and none of `SharedCoinInterEggGenerator`, `SecondOverlay` or the resolution rules, under
+"Substrate (generators + primitives) lives here today", and the `TYPE_CHECKING` mirror above.
+Outside the surface, for a Study-2 or acquisition round: `LEAP_SECOND_DATES` is scoped to Study 1's
+span and lacks 2016-12-31, which lies inside Study 2's (2015-02-19 → 2026-04-03), whose provider
+reads `clean_archive` output; a `23:59:60` row on an unlisted date raises in `parse.py`, and a
+repeated epoch fails the monotonicity check. Unreachable while the archive host is down. And to the
+closed `controls/runners/`: the Phase-5 floor's median rule is handed the replicate count as n,
+while the median is over the non-None joint MMD² values; equal today, since every replicate of a
+with-Phase-5 run sets `p5_joint_mmd`.
+
+**What earlier lenses got wrong, found here.** S1 is K1 a fourth step out. K1, C1 and I1 each added
+the next place or edge the walk had not followed, and the roots stayed a list of places; this fix
+walks the project instead, so a directory nobody named is walked. S2 overturns a test docstring
+that declared the dedup branch unreachable from a search; the coincidence can be built.
+
+**What I got wrong while fixing.** My first S1 fix put the new root list inline in the live test,
+where reverting it to `src/gcpsig/` failed nothing, since no notebook reaches the anchor today. The
+list moved into `_quarantined_roots`, which the scratch-tree test checks.

@@ -294,6 +294,12 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   every import form (34 listed). I2–I7: the emitter's mask and egg-id types and plant shape, α ≤ 0
   in the K–S test, ρ_w at non-finite inputs, K7's check on the cells written, the generators at ∞.
   One sub-part declined (`MeanShiftGenerator`'s bound is exact).
+- **Lens 4 (seams) COMMITTED 2026-10-30:** 2 findings and 2 past the cap, no E1, no owner decision;
+  none of lenses 1–3's refusals rejects a producer's input or a recorded verdict. S1 was K1 a fourth
+  step out: the 20 notebooks were never walked, and a script import was followed only from a
+  script. The roots are now found by walking the project, not named, so a directory added later is
+  walked; D3 already covered them, and the 34 do not move. S2: `bracket_grid` could drop an anchor
+  that both consumers look up at 1e-12 (unreachable; every call is at (30, 900)).
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
