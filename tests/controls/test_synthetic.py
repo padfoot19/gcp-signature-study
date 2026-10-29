@@ -123,7 +123,8 @@ class TestMeanShiftGenerator:
         delta = 0.1
         x = MeanShiftGenerator(delta_sigma=delta).generate(500_000, 1, seed=2).astype(np.float64)
         expected_p = 0.5 + delta * math.sqrt(50.0) / 200.0
-        # Empirical p = mean / 200; SE ≈ sqrt(p(1-p)/(200·n)) ≈ 1.58e-4; 6σ ≈ 9.5e-4.
+        # Empirical p = mean / 200; SE ≈ sqrt(p(1-p)/(200·n)) = 5.0e-5 at n = 500,000, so the
+        # 1e-3 tolerance is 20σ (this gave the n = 50,000 SE, 1.58e-4, until 2026-10-30: lens 2).
         assert abs(x.mean() / 200.0 - expected_p) < 1e-3
 
     def test_negative_shift_supported(self) -> None:
@@ -385,13 +386,26 @@ class TestSharedCoinInterEggGenerator:
         exp = np.concatenate([expected[keep], [expected[~keep].sum()]])
         assert chisquare(obs, exp * obs.sum() / exp.sum()).pvalue > 1e-3
 
-    def test_a_gaussian_marginal_fails_the_same_check(self) -> None:
-        """The check above has power: generator (ii)'s Gaussian draws, rounded, still fail it."""
+    def test_a_broken_shared_coin_at_the_right_mean_fails_the_same_check(self) -> None:
+        """The check above has power against a wrong marginal with the null's mean and support.
+
+        The broken draw shares coins in pairs, each pair counted twice: integer counts in 0–200
+        with mean 100, and variance 50 + (number of pairs)/2, about 52.5 at a pair rate of 0.05
+        (5 % too wide); p ≈ 3e-44 at this n. What the check cannot do is tell a rounded Gaussian
+        N(100, 50) from Binomial(200, ½) at this n (p ≈ 0.4, over 20 seeds never below 0.05):
+        integer support is pinned by ``test_shape_dtype_and_integer_counts_in_range``. *(This
+        test used generator (ii)'s Gaussian draws, floored, and said that "rounded" they fail
+        the check; they failed only by the floor's half-unit mean shift, until 2026-10-30: the
+        ``controls/`` round, chunk 1, lens 2, C2.)*
+        """
         from scipy.stats import binom, chisquare
 
         n = 200_000
-        x = InterEggCorrelationGenerator(rho=0.3).generate(n, 3, seed=11)[:, 0]
-        counts = np.bincount(np.clip(np.floor(x), 0, 200).astype(np.int64), minlength=201)
+        rng = np.random.default_rng(11)
+        pairs = rng.binomial(100, 0.05, size=n)
+        x = 2 * rng.binomial(pairs, 0.5) + rng.binomial(200 - 2 * pairs, 0.5)
+        assert abs(x.mean() - 100) < 0.05 and x.min() >= 0 and x.max() <= 200
+        counts = np.bincount(x.astype(np.int64), minlength=201)
         expected = binom.pmf(np.arange(201), 200, 0.5) * n
         keep = expected >= 5
         obs = np.concatenate([counts[keep], [counts[~keep].sum()]]).astype(float)
@@ -721,7 +735,7 @@ class TestSharedVolatilityGenerator:
         A sweep over ``omega`` at a fixed seed wants **common random numbers**: two arms
         that differ only in ``omega`` must differ only by the volatility effect, not by a
         re-randomisation. ``omega = 0`` and ``omega = 1e-12`` are mathematically
-        indistinguishable — ``sigma`` is 1 to ~24 decimals — so their realised arrays must
+        indistinguishable — ``sigma`` is 1 to ~12 decimals — so their realised arrays must
         agree to float noise.
 
         This was **not** true, and the test above is why it was easy to miss. Guarding the

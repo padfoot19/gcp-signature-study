@@ -1,8 +1,12 @@
 """Synthetic per-second trial-sum generators for Phase 6 controls.
 
-Implements §6.8 of ``docs/pre_registration.md``: the four data
-substrates the Phase 6 controls (pseudorandom, shuffled-event,
-synthetic-injection, XOR-ablation) consume. The generators are
+Implements §6.8 of ``docs/pre_registration.md``: the null and the
+injection generators (i)–(v) the Phase 6 controls draw from, generator
+(ii)'s integer form for §6.8.5's scan-recall plant, and the pseudo-archive
+emitter with its overlays and offline mask that §6.8.5's arms read; §6.8.6's
+control draws three of the generators. *(This listed "the four data
+substrates" of four controls until 2026-10-30: the ``controls/`` round,
+chunk 1, lens 2, C7.)* The generators are
 parameter-bound objects; the actual sampling is a side-effect-free
 ``generate(n_seconds, n_eggs, *, seed)`` call.
 
@@ -171,7 +175,8 @@ class MeanShiftGenerator:
         deviations (σ = √50). Must satisfy
         ``0 ≤ 0.5 + delta_sigma·√50/200 ≤ 1`` so the resulting Bernoulli
         rate is a valid probability — this allows ``|delta_sigma|`` up
-        to roughly 7.07.
+        to 100/√50 ≈ 14.14. *(This said "roughly 7.07", which is √50,
+        until 2026-10-30: lens 2, C6.)*
 
     Notes
     -----
@@ -658,11 +663,12 @@ class SignBalancedInterEggGenerator:
     so ``Σ lᵢ = 0``. The common factor therefore **cancels in the network sum**
     — the scalar aggregate is null (Test A blind) — while the pairwise
     covariance keeps a rank-1 structure (some pairs ``+ρ``, others ``−ρ``) whose
-    spectral radius ``λ_max ≈ 1 + ρ(N−1)`` Phase 5's spectral summaries detect.
+    spectral radius ``λ_max = 1 + ρ(N−1)`` at even N (``1 + ρ(N−2)`` at odd N, the
+    zero-loading egg carrying none) Phase 5's spectral summaries detect.
 
     This is the discriminating content of Outcome 8 ("structured correlation
     invisible to the aggregate", `docs/pre_registration.md` §7.4): generators
-    (ii) and (v) have *identical* eigenvalue spectra; they differ only in the
+    (ii) and (v) have *identical* eigenvalue spectra at even N; they differ only in the
     off-diagonal mean (``+ρ`` for (ii), ``≈0`` for (v)) and in whether the
     dominant eigenvector aligns with the aggregation direction (so Test A — not
     Phase 5 — distinguishes Outcome 1 from Outcome 8; see §7.7).
@@ -691,7 +697,7 @@ class SignBalancedInterEggGenerator:
     including a zero-loading egg (scale 1) — so all marginals match
     Binomial(200, 0.5)'s first two moments. Then ``Corr(zᵢ, zⱼ) = lᵢ lⱼ =
     sᵢ sⱼ ρ`` (``+ρ`` same-sign, ``−ρ`` opposite-sign), the off-diagonal mean is
-    ``−ρ/(N−1) ≈ 0``, and the network aggregate
+    ``−ρ/(N−1) ≈ 0`` (``−ρ/N`` at odd N), and the network aggregate
     ``Σᵢ zᵢ = (Σᵢ lᵢ)·g + Σᵢ √(1 − lᵢ²)·εᵢ`` has **no factor term** (``Σ lᵢ =
     0``): its variance is ``≈ (1 − ρ)·`` the null, slightly *deficient*. The
     Gaussian / no-clip / ``float32`` conventions match the other moment-targeted
@@ -835,8 +841,10 @@ class PseudoArchiveEmitter:
     lens 1, K7.)*
 
     ``offline``, when given, is a ``(SECONDS_PER_DAY, n_eggs)`` mask of the seconds of each day at
-    which each egg does not report; its rows are omitted every day, as a real outage omits them,
-    so the window builder sees that egg inactive there. It makes the network's composition vary by
+    which each egg does not report. Its rows are omitted every day, so the window builder sees that
+    egg inactive there; a real outage is instead a NaN row in the cleaned archive, counted in
+    ``null_trials`` *(this said the rows are omitted "as a real outage omits them" until
+    2026-10-30: lens 2, C8)*. It makes the network's composition vary by
     time of day, which §6.8.5 (c) measures on a synthetic null (amendment 2026-09-26). Because that
     field is an array, the class compares and hashes by identity (``eq=False``), as
     ``anomaly/variance_norm.py`` documents: a generated ``__eq__`` would raise on the array's
@@ -881,7 +889,8 @@ class PseudoArchiveEmitter:
         ----------
         start_date, end_date
             Inclusive UTC date range (one row per second per egg over
-            ``SECONDS_PER_DAY * n_days`` seconds).
+            ``SECONDS_PER_DAY * n_days`` seconds, but for the ``offline``
+            cells, which are omitted).
         generator
             Any ``TrialSumGenerator``. Called once per day with a
             distinct child seed derived from ``seed`` via

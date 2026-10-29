@@ -338,8 +338,9 @@ class TestResolutionRule:
         with pytest.raises(ValueError):
             replicates_for_step_allowance(0.0)
         # A negative allowance is refused by the tolerance's own check, whose drop survived the
-        # chunk-4 campaign (cr4b); only -0.05 witnesses it, since ``Fraction`` refuses nan and inf
-        # before the check runs (chunk 6, round 8, LB8).
+        # chunk-4 campaign (cr4b); only -0.05 witnesses it: the check runs first and refuses nan
+        # and inf too, but without it ``Fraction`` would refuse them as well (chunk 6, round 8,
+        # LB8; the order corrected 2026-10-30, lens 2).
         for bad in (-0.05, float("nan"), float("inf")):
             with pytest.raises(ValueError):
                 replicates_for_step_allowance(bad)
@@ -360,6 +361,10 @@ class TestResolutionRule:
             (float("nan"), 1.0, 2.0, 10),
         ):
             assert median_relative_se(*bad) == math.inf, bad
+        # A lower quartile at or below 0 is read, not refused: an unbiased MMD² median can have
+        # one, and the gate reads this rule (the controls/ round, chunk 1, lens 2, C3).
+        for quartile in (0.0, -1.0):
+            assert math.isfinite(median_relative_se(1.0, quartile, 2.0, 10))
 
     def test_the_median_rule_estimates_the_medians_true_spread(self) -> None:
         """An independent oracle: the Monte Carlo spread of the sample median (review, chunk 4, F2).

@@ -43,9 +43,13 @@ The assertions:
 2026-10-30, the ``controls/`` round, chunk 1, lens 1, K1. Until then the
 walk's roots were the modules outside ``controls/``, so the Phase-4
 main-set runner and §6.8.6's gate were exempt, and ``scripts/``, where the
-real-data drivers will live, was never walked.)* The walk follows
-``gcpsig`` imports only: a script that imports another script by path is
-not followed.
+real-data drivers will live, was never walked.)* From a script the walk
+also follows its imports of other scripts, which a script makes by module
+name after putting its own directory on ``sys.path``: an unlisted script
+importing a listed one reaches the anchor through it. *(Until 2026-10-30,
+lens 2, C1, it followed ``gcpsig`` imports only, and
+``study1_phase4_combined_power.py`` reached the anchor unflagged through
+``study1_phase4_combined_design.py``.)*
 
 **Scope of this guard** (same as the blinding boundary): it inspects
 the **static** ``import`` graph (AST), so it catches an ordinary
@@ -56,9 +60,11 @@ It does **not** stop a determined bypass — a dynamic
 ``configs/``" convention and review must cover. Ancestor-package
 ``__init__`` side effects are likewise out of scope: importing any
 ``gcpsig.controls.*`` submodule at runtime executes
-``gcpsig/controls/__init__.py`` (whose runner re-exports *load* the
-anchor module), but that moves no anchor *name* into the importer's
-namespace — the guarded property is value flow via named imports.
+``gcpsig/controls/__init__.py``, whose re-exports resolve lazily (PEP 562)
+and load no anchor; were that to change, it would move no anchor *name*
+into the importer's namespace — the guarded property is value flow via
+named imports. *(This said the runner re-exports "load" the anchor module
+until 2026-10-30, three months after they were made lazy: lens 2, C4.)*
 ``src/gcpsig`` uses absolute imports exclusively, so relative imports
 are not resolved here; if one is ever introduced, extend
 ``_gcpsig_imports_of`` to resolve it against the source file's
@@ -106,6 +112,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_level_share_directional.py",
         "study1_phase4_build_conformance.py",
         "study1_phase4_combined_design.py",
+        "study1_phase4_combined_power.py",  # through study1_phase4_combined_design (lens 2, C1)
         "study1_phase4_control_run.py",
         "study1_phase4_control_sizing.py",
         "study1_phase4_maxt.py",
@@ -181,17 +188,51 @@ def _gcpsig_imports_of(path: Path) -> frozenset[str]:
     return frozenset(found)
 
 
+@cache
+def _scripts_imported_by(path: Path) -> frozenset[Path]:
+    """The scripts a file under ``scripts/`` imports: a plain name that is a sibling ``.py``.
+
+    A script imports another after putting its own directory on ``sys.path``
+    (``import study1_phase4_combined_design as cd``), so a top-level name with a sibling file of
+    that name is followed, as is a ``scripts.<…>`` dotted name. Over-approximate by design: a
+    name that is also a library's is followed too.
+    """
+    if not path.is_relative_to(_SCRIPTS_DIR):
+        return frozenset()
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.add(node.module)
+    found: set[Path] = set()
+    for name in names:
+        if "." not in name:
+            candidate = path.parent / f"{name}.py"
+        elif name.startswith("scripts."):
+            candidate = (
+                _PROJECT_ROOT.joinpath(*name.split(".")[:-1]) / f"{name.rsplit('.', 1)[1]}.py"
+            )
+        else:
+            continue
+        if candidate.is_file() and candidate != path:
+            found.add(candidate)
+    return frozenset(found)
+
+
 def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
-    """BFS the transitive ``gcpsig.*`` import graph from ``start``.
+    """BFS the transitive import graph from ``start``: ``gcpsig.*`` names, and scripts' scripts.
 
     Returns ``(reached, trail)``: whether ``_ANCHOR_MODULE`` is
     reachable from ``start``'s import closure, and a witnessing trail
     of module names if so. Visited files are deduplicated so the walk
     terminates on cycles. Unlike the blinding boundary there is no
-    stop node: nothing outside ``controls/`` may reach the anchors,
-    so the walk expands even into ``controls/`` modules it is led to
-    (e.g. the ``_verdict`` payload utility) and flags them if *their*
-    closure touches the anchor module.
+    stop node: nothing but the calibration code may reach the anchors
+    (§7.8-D3 as amended 2026-10-30), so the walk expands even into
+    ``controls/`` modules it is led to (e.g. the ``_verdict`` payload
+    utility) and flags them if *their* closure touches the anchor module.
+    *(This said "nothing outside ``controls/``", the rule before
+    2026-10-30, until lens 2's C1 the same day.)*
     """
     visited: set[Path] = {start}
     queue: deque[tuple[Path, list[str]]] = deque([(start, [start.name])])
@@ -205,6 +246,10 @@ def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
                 continue
             visited.add(target)
             queue.append((target, [*trail, name]))
+        for script in _scripts_imported_by(path):
+            if script not in visited:
+                visited.add(script)
+                queue.append((script, [*trail, script.name]))
     return False, []
 
 

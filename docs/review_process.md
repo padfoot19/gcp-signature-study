@@ -279,10 +279,15 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
 **Progress.** Write-up: `docs/controls_review_2026-10-29.md`.
 - **Lens 1 (commitments) COMMITTED 2026-10-30:** 8 findings, 1 E1 (K1), both owner decisions the
   recommended option (amendment 2026-10-30). K1: the anchor quarantine walks the two main-set
-  modules inside `controls/` and every script, and only 29 listed calibration scripts may reach the
+  modules inside `controls/` and every script, and only 30 listed calibration scripts may reach the
   anchor. K2: §6.8.6 carries amendment 2026-07-29's correction. K3–K8: two rules registered (census
   69 → 71 implemented), the generators' and criteria's docstrings, two registry sentences, and the
   emitter's refusal of a trial sum outside 0–200. No recorded verdict or number moved.
+- **Lens 2 (claims) COMMITTED 2026-10-30:** 8 findings and 6 past the cap, no E1, all fixed; one
+  owner decision (a dated note on amendment 2026-10-30's count). C1 was lens 1's K1 one step out: an
+  unlisted script reached the anchor by importing a listed one, so the walk now follows
+  script-to-script imports (30 listed). C2: the exact-binomial check's power control failed only by
+  a floor's mean shift; it is now a broken draw at the null's mean. The rest are text.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

@@ -3924,7 +3924,8 @@ commitments:
       WIDENED 2026-10-30 (the controls/ round, chunk 1, lens 1, K1; amendment 2026-10-30, the
       owner's decision): the roots had been the modules outside controls/, so the Phase-4 main-set
       runner and §6.8.6's gate were exempt (a simulated anchor import in the runner passed), and
-      scripts/ was never walked (29 calibration scripts reach the anchor). Both are now roots; a
+      scripts/ was never walked (30 calibration scripts reach the anchor, one of them by importing
+      another; the walk follows script-to-script imports since lens 2's C1). Both are now roots; a
       script reaches the anchor only if the test lists it, and the list is exact.
 
   - id: s1-go-scope-reporting

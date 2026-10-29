@@ -118,9 +118,12 @@ def ks_uniformity_test(
 
     Notes
     -----
-    Uses ``scipy.stats.kstest`` with the ``"uniform"`` reference. The
-    pre-registration's acceptance rule is ``p_value > 0.05``; rejection
-    here means the permutation-test calibration is broken.
+    Uses ``scipy.stats.kstest`` with the ``"uniform"`` reference. §6.8.1
+    and §6.8.2 accept on ``p_value > 0.05`` together with the binomial
+    Type-I conjunct (amendment 2026-09-26, seventh entry), and a calibrated
+    test rejects here 5 % of the time. *(This said the acceptance rule was
+    ``p_value > 0.05`` and that rejection "means the permutation-test
+    calibration is broken" until 2026-10-30: lens 2, past its cap.)*
     """
     arr = validate_p_values(p_values)
     result = stats.kstest(arr, "uniform")
@@ -262,7 +265,8 @@ def replicates_for_step_allowance(tolerance: float) -> int:
     A step is the difference of two independent estimates; at p = 1/2, where it is widest, its
     SE is ``√(1/(2n))``, so ``2√(1/(2n)) ≤ tolerance`` gives ``n ≥ 2 / tolerance²`` — 800 for the
     registered 0.05 (amendment 2026-09-25, eighth entry). The allowance was first sized as two SEs
-    of a single rate at n = 400, which covers one SE of a step.
+    of a single rate at n = 400, which covers √2 ≈ 1.41 SEs of a step. *(This said "one SE of a
+    step" until 2026-10-30: lens 2, C5.)*
     """
     require_monotone_tolerance(tolerance)
     if tolerance == 0:
@@ -275,8 +279,11 @@ def median_relative_se(median: float, q1: float, q3: float, n: int) -> float:
     """Approximate relative SE of a sample median from its quartiles: ``√(π/2)·σ̂/√n / median``.
 
     ``σ̂ = IQR / 1.349``, the normal approximation, which is what a record holding only the median
-    and quartiles supports. Returns ``inf`` for a non-positive or non-finite median or quartile,
-    or ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE` fails closed.
+    and quartiles supports. Returns ``inf`` for a non-positive or non-finite median, a non-finite
+    quartile, ``q3 < q1``, or ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE`
+    fails closed. A non-positive quartile is read: an unbiased MMD² can be negative, so a median's
+    lower quartile can sit at or below 0. *(This said a non-positive quartile returned ``inf``
+    until 2026-10-30: the ``controls/`` round, chunk 1, lens 2, C3.)*
 
     The quartiles are numpy's default method, Hyndman–Fan type 7, registered with the rule
     (amendment 2026-09-30). The form is asymptotic, 1/(2f(m)√n) with the normal density: unbiased
@@ -342,7 +349,7 @@ class PowerCurveResult:
         ``power[i+1] >= power[i] - tolerance`` is §6.8.3's rule as registered by amendment
         2026-09-25. The 0.05 covers two standard errors of a step between two independent rates
         at p = ½ when n ≥ 800 (§6.8's replicate counts, amendment 2026-09-25, eighth entry).
-        *(This said "two standard errors at n_simulations = 400", which is one SE of a step,
+        *(This said "two standard errors at n_simulations = 400", which is √2 SEs of a step,
         until 2026-10-30: the ``controls/`` round, chunk 1, lens 1, K5.)*
         """
         return monotone_within(self.powers, tolerance=tolerance, n=self.n_simulations)

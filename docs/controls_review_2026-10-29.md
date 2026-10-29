@@ -23,7 +23,7 @@ number.
 
 | # | finding | class | disposition |
 |---|---|---|---|
-| K1 | §7.8-D3's quarantine used `controls/` as its boundary, and two modules inside it run on the main set (`runners/phase4_anomaly_scan.py`, `genuineness.py`). Neither was a root of the walk, so an anchor import in the runner passed the test. `scripts/`, where the real-data driver will live, was never walked; 29 scripts reach the anchor | `E1 · record · actual` + `verdict · latent` [M] | **owner: widen the test, D3 names the boundary.** Both modules are roots; `scripts/` is walked and a script may reach the anchor only if listed (29, an exact list). D3's sentence and `s1-anchor-quarantine` say so |
+| K1 | §7.8-D3's quarantine used `controls/` as its boundary, and two modules inside it run on the main set (`runners/phase4_anomaly_scan.py`, `genuineness.py`). Neither was a root of the walk, so an anchor import in the runner passed the test. `scripts/`, where the real-data driver will live, was never walked; 29 scripts reach the anchor (30: lens 2, C1) | `E1 · record · actual` + `verdict · latent` [M] | **owner: widen the test, D3 names the boundary.** Both modules are roots; `scripts/` is walked and a script may reach the anchor only if listed (29, an exact list; 30 since C1). D3's sentence and `s1-anchor-quarantine` say so |
 | K2 | amendment 2026-07-29 corrected §6.8.6's gate-validation (a single-egg mean shift must trigger, with that egg the trigger; the egg axis is inoperative for N < 10), and its commit never touched §6.8.6, which still read "build deferred" with the old generator-(ii) arm | `E5 · record · actual` [M] | **owner: carried into §6.8.6** with a dated note. New entry `s1-genuineness-gate-validation` (`implemented_unwired`); `s1-genuineness-gate`'s "NOT built" corrected; both docstrings that quoted the old paragraph corrected |
 | K3 | `BinomialNullGenerator` called itself the substrate of §6.8.1 and §6.8.2, and offered a substitution recipe with no hook; `MeanShiftGenerator` called itself the substrate of §6.8.3 and §9.1, which selects "*not* the mean-shift injection"; the registry note "nothing binding does" was stale since 2026-09-25 | `E5 · record · actual` [M] | docstrings state the registered roles; the registry note is annotated |
 | K4 | the replicate-resolution rule and the 0.05 monotone rule had no registry entry; §6.8's map pointed them at `s1-lock-in-gate`, which records the wired producer half as unwired | `E4 · record · actual` [M] | new entries `s1-replicate-resolution-rule` and `s1-power-monotone-rule`, both `implemented`; census 69 → 71 implemented |
@@ -64,3 +64,36 @@ quotations should be read is for the round's gate step.
   also serves (v), §6.8.5's emitter and the integer form.
 - Outside the surface: `tests/audit/test_appendix_a.py`'s docstring says 72 rows, and Appendix A
   has 105; `check_section_scope` cannot see row growth inside a reconciled section.
+
+### Lens 2 — claims (at `0f6b480`)
+
+**Eight findings and six past the cap: 1 E2, 1 E4, 12 E5; no E1. One owner decision** (a dated
+note in amendment 2026-10-30). I re-ran each before adopting it: the runtime import of the unlisted
+script (C1), the chi-square floored and rounded on the same draws (C2), the median rule at a
+non-positive quartile (C3), the anchor's absence after importing `gcpsig.controls` (C4), the step
+SE at n = 400 (C5), `MeanShiftGenerator` at 7.08, 14.14 and 14.15 (C6), the module's importers (C7),
+`clean._build_day_table`'s full grid (C8), and generator (v)'s spectrum at N = 4, 5, 30 and 31. No
+finding reaches a recorded verdict or number. Two are lens 1's own sentences (C1, C5).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | lens 1's K1: "a script not on the list is quarantined" was false. `study1_phase4_combined_power.py` imports the listed `study1_phase4_combined_design.py` by module name after putting `scripts/` on `sys.path`, and loads the anchor at runtime; the walk followed `gcpsig` imports only. `_reaches_anchor`'s docstring still gave the old rule | `E2 · record · actual` + `verdict · latent` [M] | the walk follows a script's imports of other scripts; the script is listed (30); the docstring states the amended rule. **Owner:** amendment 2026-10-30's "29" gets a dated note. 3 mutants killed |
+| C2 | "generator (ii)'s Gaussian draws, rounded, still fail" the exact-binomial check: rounded, they pass (p = 0.42); the test floored them, and the floor's half-unit mean shift is what failed | `E4 · record · actual` [M] | the power control is a broken shared-coin draw at the null's mean and support (variance 5 % wide, p ≈ 3e-44); the docstring says a rounded Gaussian passes at this n. Its mutant, the draw made binomial, fails the test |
+| C3 | `median_relative_se` "returns `inf` for a non-positive … quartile": it reads one, rightly (an unbiased MMD² median's lower quartile can be ≤ 0) | `E5 · record · actual` [M] | docstring corrected, with a pin; the code tightened to the old text fails it |
+| C4 | the quarantine test said importing a `controls` submodule loads the anchor through the package's re-exports: lazy since `e404ddb` (2026-08-04), it loads none | `E5 · record · actual` [M] | docstring corrected |
+| C5 | lens 1's K5 note: two single-rate SEs at n = 400 are "one SE of a step"; they are √2 ≈ 1.41 | `E5 · record · actual` [M] | both sentences corrected |
+| C6 | `MeanShiftGenerator` "allows `|delta_sigma|` up to roughly 7.07": 100/√50 ≈ 14.14, as its own refusal says | `E5 · record · actual` [M] | corrected |
+| C7 | `synthetic.py` named "four data substrates" of four controls; it also serves §6.8.5's plant, emitter, overlays and offline mask, and §6.8.6's control (lens 1's hand-off) | `E5 · record · actual` [M] | module docstring corrected |
+| C8 | the emitter's `offline` rows "are omitted … as a real outage omits them": the cleaned archive keeps an outage as NaN rows, counted in `null_trials` | `E5 · record · latent` [M] | corrected; the Phase-4 path reads neither `coverage` nor `roster_egg_ids` |
+
+**Past the cap, verified and fixed:** generator (v)'s "identical" spectrum and −ρ/(N−1) hold at
+even N only (at N = 5, λ_max 1.90 against 2.20, mean −0.060 against −0.075); a test's SE comment gave
+the n = 50,000 value at n = 500,000 (5.0e-5, so its tolerance is 20σ); "1 to ~24 decimals" is about
+12; a comment had the refusal order of `replicates_for_step_allowance` backwards; `ks_uniformity_test`
+gave §6.8.1's acceptance rule without the Type-I conjunct (amendment 2026-09-26, seventh entry); and
+the emitter's "one row per second per egg" omits `offline`. Four test names that claim more than they
+assert are left to the vacuity lens.
+
+**What lens 1 got wrong, found here.** C1 is K1's fix one step out: it widened the roots and left
+the edge type the owed real-data driver is likeliest to use, an import of a calibration script. The
+amendment written that morning carried its count. C5 is my own sentence in K5's note.
