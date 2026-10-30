@@ -3,16 +3,20 @@
 The gate (:mod:`.genuineness`) decides whether a rejection is *genuinely distributed* or
 *carried by a ≤ 10 % sliver*. The spec attaches its own validation:
 
-    "On tuning-set null data: a *uniform* generator-(ii) injection (all eggs / all windows,
-    §9.2 magnitude) must **survive** the gate … and a **single-egg marginal anomaly** (a
-    generator-(i)-type mean shift on one carrier egg, all windows) must **trigger** it, with
-    the triggering subset required to be *that egg* rather than merely some admissible
-    subset. This is the gate's own two-sided positive control."
+    "a *uniform* generator-(ii) injection (all eggs / all windows) at **2ρ_w** must **survive**
+    the gate (no admissible removal drops ES below the floor) in at least 190 of 200 replicates,
+    and a **single-egg marginal anomaly** (a generator-(i)-type mean shift of 0.1 SD on one
+    carrier egg, all windows) must **trigger** it in at least 190 of 200, with the triggering
+    subset required to be *that egg* rather than merely some admissible subset, and no other egg
+    below the floor. This is the gate's own two-sided positive control."
 
-*(This quoted §6.8.6 before amendment 2026-07-29, with a "subset-concentrated generator-(ii)"
-arm and the build "deferred", until 2026-10-30, when §6.8.6 took the amendment's text: the
-``controls/`` round, chunk 1, lens 1, K2. Below, "the spec" in the 2026-07-29 measurement means
-the paragraph as it then read.)*
+This module is that control's construction and its verdict rule, on a small synthetic geometry
+with a self-scaling floor. The registered read at §9.2's geometry is not built yet (registry
+``s1-genuineness-gate-validation-verdict``). *(This quoted §6.8.6 before amendment 2026-07-29, with
+a "subset-concentrated generator-(ii)" arm and the build "deferred", until 2026-10-30, when §6.8.6
+took the amendment's text: the ``controls/`` round, chunk 1, lens 1, K2; and it took the seventh
+entry's the same day. Below, "the spec" in the 2026-07-29 measurement means the paragraph as it
+then read.)*
 
 Two-sided is the point. A gate that never triggers passes the survive half trivially; a
 gate that always triggers passes the trigger half trivially. Only the pair shows it
@@ -52,8 +56,9 @@ event windows; the control tests the gate, not the matching.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.8.6 (the gate and this control, marked build-deferred),
-  §6.8 item 3 (the generator roster).
+- ``docs/pre_registration.md`` §6.8.6 (the gate and this control), §6.8 item 3 (the generator
+  roster); ``docs/phase6_diagnostics.md`` 2026-10-30 (the design measured at §9.2's geometry, which
+  this small control does not reach).
 """
 
 from __future__ import annotations
@@ -66,18 +71,22 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.genuineness import (
-    Axis,
+    N_INTEGRITY_METRICS,
+    N_TERTILES,
     GateVerdict,
     GenuinenessReport,
+    SubsetFamily,
     SubsetResult,
     genuineness_gate,
+    integrity_subsets,
+    leverage_decile,
 )
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     InterEggCorrelationGenerator,
     MeanShiftGenerator,
 )
-from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.features import phi_weight, subpath_expected_signature
 from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Sub-path length τ_s for the §5.1 feature (the route-(c) headline).
@@ -85,6 +94,9 @@ CONTROL_TAU: Final[int] = 3
 
 #: Signature depth — the locked headline L = 5.
 CONTROL_DEPTH: Final[int] = 5
+
+#: The φ-scaling c, provisional until §9 locks it (§6.8.6: "locked c").
+PROVISIONAL_C: Final[float] = 0.5
 
 #: The egg that carries the anomaly in the concentrated arm.
 CARRIER_EGG: Final[int] = 0
@@ -107,6 +119,9 @@ class InjectedArchive:
     years: npt.NDArray[np.int64]
     #: The single egg carrying the anomaly when concentrated, else ``None``.
     carrier_egg: int | None
+    #: ``(n_windows, 3)`` §6.9.4 metrics, independent of the injection, as they are of a uniform
+    #: effect.
+    integrity: npt.NDArray[np.float64]
 
 
 def _network_z(
@@ -140,7 +155,7 @@ def effect_size(
     *,
     keep_windows: npt.NDArray[np.bool_] | None = None,
     keep_eggs: npt.NDArray[np.int64] | None = None,
-    c_phi: float = 1.0,
+    c_phi: float = PROVISIONAL_C,
     seed: int = RNG_SEED,
 ) -> float:
     """Test-A MMD² over a window/egg subset — the gate's ES, re-measured after a leave-out.
@@ -159,12 +174,11 @@ def effect_size(
         kernel="linear",
         B=CONTROL_PERMUTATIONS,
         seed=seed,
-        # §7.8 genuineness gate: a CONTROL comparing MMD² across
-        # leave-one-egg-out / leave-one-window-out refits. It reads an
-        # effect-size ratio, never a p-value, so the permutation floor does
-        # not apply — and CONTROL_PERMUTATIONS is small by design because the
-        # gate re-runs it once per egg and per window.
-        exploratory_reason="§7.8 genuineness control — effect-size gate, no p-value",
+        # §6.8.6 genuineness gate: a CONTROL comparing MMD² across leave-one-egg-out and
+        # leave-out-a-window-subset refits. It reads an effect size, never a p-value, so the
+        # permutation floor does not apply — and CONTROL_PERMUTATIONS is small by design because
+        # the gate re-runs it once per egg and per year.
+        exploratory_reason="§6.8.6 genuineness control — effect-size gate, no p-value",
     )
     return float(result.mmd_squared)
 
@@ -173,20 +187,20 @@ def build_injected_archive(
     *,
     concentrated: bool,
     rho: float = 0.30,
-    concentrated_delta_sigma: float = 0.9,
+    concentrated_delta_sigma: float = 6.0,
     n_windows: int = 24,
     n_seconds: int = 60,
     n_eggs: int = 12,
     n_years: int = 4,
     seed: int = RNG_SEED,
 ) -> InjectedArchive:
-    """Build the uniform or subset-concentrated generator-(ii) injection.
+    """Build the uniform generator-(ii) injection or the single-egg mean shift.
 
     ``concentrated=False`` — the **uniform** arm: every egg, every event window carries the
     equicorrelation ρ. The effect is distributed, so no ≤ 10 % removal should reach it.
 
-    ``concentrated=True`` — the **subset** arm: only a **correlated egg pair** carries the
-    effect, in every window; the remaining eggs are independent null.
+    ``concentrated=True`` — the **carrier** arm: one egg carries a mean shift in every window;
+    the remaining eggs are independent null.
 
     Why a single-egg marginal anomaly, and NOT generator (ii)
     ---------------------------------------------------------
@@ -215,12 +229,13 @@ def build_injected_archive(
     +1.10e1; removing the carrier collapses it to −0.55; removing an uninvolved egg leaves
     +1.21e1. That is the discrimination the gate needs.
 
-    **This deviates from the spec's wording and the deviation is disclosed, not hidden.**
-    §6.8.6's control specification needs an amendment: as written it names a construction
-    that cannot produce a rejection on the path the gate operates on.
+    §6.8.6 was amended accordingly (amendment 2026-07-29, carried into the section 2026-10-30).
 
     ``concentrated_delta_sigma`` sizes the carrier anomaly so the full-set ES sits above the
-    floor and the leave-out falls below it.
+    floor and the leave-out falls below it: at this module's default geometry the rule
+    :attr:`TwoSidedControlResult.discriminates` reads held on 10 of 10 seeds at 6, and 0 of 10 at
+    3. It was 0.9, where the full-set ES never reached the floor (the ``controls/`` round, chunk 3,
+    lens 1, K4).
     """
     if n_eggs < 3:
         raise ValueError("need at least 3 eggs so a correlated pair is a proper subset")
@@ -257,60 +272,74 @@ def build_injected_archive(
         baselines=np.stack(baselines),
         years=years,
         carrier_egg=carried_by,
+        integrity=rng.random((n_windows, N_INTEGRITY_METRICS)),
     )
 
 
-def run_gate_on_archive(archive: InjectedArchive, *, es_floor: float) -> GenuinenessReport:
+def egg_name(egg: int) -> str:
+    """Return the name the egg axis gives an egg."""
+    return f"egg-{egg}"
+
+
+def run_gate_on_archive(
+    archive: InjectedArchive, *, es_floor: float, c_phi: float = PROVISIONAL_C
+) -> GenuinenessReport:
     """Assemble the four §6.8.6 axes over an injected archive and run the gate."""
     n_windows, _, n_eggs = archive.events.shape
-    es_full = effect_size(archive)
     all_eggs = np.arange(n_eggs, dtype=np.int64)
+    es_full = effect_size(archive, c_phi=c_phi)
     subsets: list[SubsetResult] = []
 
-    # Axis 2 — leave-one-egg-out. Each egg's share is 1/n_eggs of the network, and every
-    # window still contributes, so the event-window share removed is 0.
+    def without(ids: npt.NDArray[np.int64]) -> tuple[float, float]:
+        keep = np.ones(n_windows, dtype=bool)
+        keep[ids] = False
+        return float((~keep).mean()), effect_size(archive, keep_windows=keep, c_phi=c_phi)
+
+    def add(family: SubsetFamily, name: str, ids: npt.NDArray[np.int64]) -> None:
+        share, es_without = without(ids)
+        subsets.append(SubsetResult(family, name, share, es_without))
+
+    # Axis 2 — leave-one-egg-out. A single egg holds 1/N of the evidence, so N < 10 leaves the
+    # axis non-triggering by construction.
     for egg in range(n_eggs):
         subsets.append(
             SubsetResult(
-                axis=Axis.EGG_IDENTITY,
-                name=f"egg-{egg}",
+                family=SubsetFamily.SINGLE_EGG,
+                name=egg_name(egg),
                 event_window_share=1.0 / n_eggs,
-                es_without=effect_size(archive, keep_eggs=all_eggs[all_eggs != egg]),
+                es_without=effect_size(archive, keep_eggs=all_eggs[all_eggs != egg], c_phi=c_phi),
             )
         )
 
-    # Axis 3 — leave-one-calendar-year-out.
-    for year in np.unique(archive.years):
-        keep = archive.years != year
-        subsets.append(
-            SubsetResult(
-                axis=Axis.TEMPORAL,
-                name=f"year-{int(year)}",
-                event_window_share=float((~keep).mean()),
-                es_without=effect_size(archive, keep_windows=keep),
-            )
-        )
+    # Axis 3 — leave-one-calendar-year-out, and the global leverage decile, reported only.
+    years = [f"year-{int(y)}" for y in np.unique(archive.years)]
+    for year, name in zip(np.unique(archive.years), years, strict=True):
+        add(SubsetFamily.CALENDAR_YEAR, name, np.flatnonzero(archive.years == year))
+    add(
+        SubsetFamily.LEVERAGE_DECILE,
+        "leverage-decile",
+        leverage_decile(
+            phi_weight(_features(archive.events, eggs=all_eggs), c=c_phi, depth=CONTROL_DEPTH),
+            phi_weight(_features(archive.baselines, eggs=all_eggs), c=c_phi, depth=CONTROL_DEPTH),
+        ),
+    )
 
-    # Axes 1 and 4 — network-composition and instrumental tertiles. Diagnostic context only
-    # (~33 % share, so they cannot trigger); included because §6.8.6 requires all four axes
-    # to run and the gate refuses a report missing one.
-    third = max(1, n_windows // 3)
-    for axis, label in (
-        (Axis.NETWORK_COMPOSITION, "count-tertile-1"),
-        (Axis.INSTRUMENTAL, "integrity-tertile-1"),
-    ):
-        keep = np.ones(n_windows, dtype=bool)
-        keep[:third] = False
-        subsets.append(
-            SubsetResult(
-                axis=axis,
-                name=label,
-                event_window_share=float((~keep).mean()),
-                es_without=effect_size(archive, keep_windows=keep),
-            )
-        )
+    # Axes 1 and 4 — tertiles, diagnostic context only (~33 % share, so they cannot trigger). A
+    # synthetic network has one active-egg count, so its count tertiles are the windows' order.
+    for i, ids in enumerate(np.array_split(np.arange(n_windows, dtype=np.int64), N_TERTILES), 1):
+        add(SubsetFamily.COUNT_TERTILE, f"count-tertile-{i}", ids)
+    tertiles, sliver = integrity_subsets(archive.integrity)
+    for i, ids in enumerate(tertiles, 1):
+        add(SubsetFamily.INTEGRITY_TERTILE, f"integrity-tertile-{i}", ids)
+    add(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", sliver)
 
-    return genuineness_gate(tuple(subsets), es_full=es_full, es_floor=es_floor)
+    return genuineness_gate(
+        tuple(subsets),
+        es_full=es_full,
+        es_floor=es_floor,
+        eggs=[egg_name(e) for e in range(n_eggs)],
+        years=years,
+    )
 
 
 @dataclass(frozen=True)
@@ -322,15 +351,32 @@ class TwoSidedControlResult:
 
     @property
     def discriminates(self) -> bool:
-        """Both halves must hold — either alone is passable by a degenerate gate."""
-        return (
-            self.uniform.verdict is GateVerdict.SURVIVED
-            and self.concentrated.verdict is GateVerdict.TRIGGERED
+        """§6.8.6's two halves, the second naming its egg.
+
+        The uniform arm survives, and the carrier arm triggers on the egg axis, naming the carrier
+        with no other egg below the floor: "the triggering subset required to be *that egg* rather
+        than merely some admissible subset". This read the two verdicts alone, which an archive
+        with no anomaly passed (the ``controls/`` round, chunk 3, lens 1, K4).
+        """
+        report, trigger = self.concentrated, self.concentrated.triggering_subset
+        if self.uniform.verdict is not GateVerdict.SURVIVED or trigger is None:
+            return False
+        others = [
+            s
+            for s in report.subsets
+            if s.family is SubsetFamily.SINGLE_EGG and s.name != egg_name(CARRIER_EGG)
+        ]
+        return trigger.name == egg_name(CARRIER_EGG) and all(
+            s.es_without >= report.es_floor for s in others
         )
 
 
 def two_sided_control(
-    *, es_floor_fraction: float = 0.5, seed: int = RNG_SEED, **archive_kwargs: object
+    *,
+    es_floor_fraction: float = 0.5,
+    seed: int = RNG_SEED,
+    c_phi: float = PROVISIONAL_C,
+    **archive_kwargs: object,
 ) -> TwoSidedControlResult:
     """Run both arms and report whether the gate discriminates.
 
@@ -341,9 +387,9 @@ def two_sided_control(
     validates *discrimination*, not calibration against the real floor.
     """
     uniform_archive = build_injected_archive(concentrated=False, seed=seed, **archive_kwargs)  # type: ignore[arg-type]
-    floor = effect_size(uniform_archive) * es_floor_fraction
+    floor = effect_size(uniform_archive, c_phi=c_phi) * es_floor_fraction
     concentrated_archive = build_injected_archive(concentrated=True, seed=seed, **archive_kwargs)  # type: ignore[arg-type]
     return TwoSidedControlResult(
-        uniform=run_gate_on_archive(uniform_archive, es_floor=floor),
-        concentrated=run_gate_on_archive(concentrated_archive, es_floor=floor),
+        uniform=run_gate_on_archive(uniform_archive, es_floor=floor, c_phi=c_phi),
+        concentrated=run_gate_on_archive(concentrated_archive, es_floor=floor, c_phi=c_phi),
     )

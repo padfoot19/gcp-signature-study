@@ -3706,3 +3706,59 @@ lens 2, C3.)*
 ### For the lock-in reminders
 
 Test B's max-statistic domination trigger (§10; registry `s1-test-b-fwer-fallback`) does not fire under the complete null at this geometry. The §9 lock run still measures it on the tuning set.
+
+## 2026-10-30 — §6.8.6's instrumental sliver chosen on integrity: a uniform effect survives it, a sliver-carried one does not, and near the floor the gate is noisy whatever chooses the sliver
+
+**Why.** The `controls/` round, chunk 3, lens 1, K1. §6.8.6's instrumental trigger was the top *leverage* decile of the flagged tertile, and a uniform effect must survive the gate. Leverage on the Test-A statistic selects windows on the statistic. A first 20 replicates per ρ found a perfectly uniform effect falling below the floor on that subset, so the owner replaced it with the windows the §6.9.4 metrics rank worst, on condition that the design was measured first (amendment 2026-10-30, seventh entry). This is that measurement.
+
+**Run.** `scripts/study1_genuineness_sliver.py`, locally on 9 workers, at `1df23aa`'s simulator: `windows` 200 replicates, 128 min, and `eggs` 20 replicates, 46 min. Seed tags `[20261030, 51, r]` and `[20261030, 52, r]`, fixed in the script before any replicate; none is a control stream. §9.2's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, c = 0.5, the floor 2.5866×10⁻⁴. `_effect` equals `unbiased_mmd_squared_from_grams` to 1e-16, and the leave-one-out closed form equals direct removal. An earlier harness's four regenerated replicates matched its stored file on all 36 values.
+
+- A replicate's arms share its baselines, which correlates arms within a replicate and not within an arm.
+- An integrity sliver is independent of a uniform effect, so on a uniform arm a random draw of 15 windows is its law.
+- A sliver arm places the effect in 15 windows and nowhere else, at the ρ given within them. `half` removes 8 of those 15 and 7 others, a metric that catches half of them.
+- Years are 15 equal random groups. Baselines are not re-matched for a leave-out: on synthetic null windows the reduced set's baselines have the same law.
+
+**Result: a uniform effect.** Each cell is the count below the floor among the replicates that cleared it.
+
+| arm (n = 200) | ES_full median | cleared | integrity sliver | worst year | leverage, 15 | leverage, 45 | global decile |
+|---|---|---|---|---|---|---|---|
+| ρ\* | 2.32×10⁻⁴ | 92 | 8 of 92 | 38 of 92 | 78 of 92 | 92 of 92 | 92 of 92 |
+| ρ_w | 4.06×10⁻⁴ | 163 | 5 of 163 | 28 of 163 | 83 of 163 | 153 of 163 | 162 of 163 |
+| 1.5ρ_w | 1.04×10⁻³ | 200 | 0 of 200 | 0 of 200 | 0 of 200 | 37 of 200 | 126 of 200 |
+| 2ρ_w | 1.75×10⁻³ | 200 | 0 of 200 | 0 of 200 | 0 of 200 | 0 of 200 | 3 of 200 |
+
+- **The sliver's median ES ratio is 0.998–1.008 on every arm,** against 0.51 and 0.17 for leverage's 15 and 45 windows at ρ_w. Selection on the outcome was the whole of the collapse.
+- **As a whole gate, on the sliver and the years:** at ρ_w 135 survive, 28 trigger and 37 are below the floor (`not_applicable`); at ρ\* 54, 38 and 108; at 1.5ρ_w and 2ρ_w, 200 survive. The eggs are not in these counts.
+- **The null arm:** 121 of 200 have a negative ES_full, and 1 of 200 clears the floor.
+
+**Result: an effect carried by the sliver.**
+
+| arm (n = 200) | ES_full median | cleared | sliver removed: below the floor | half caught: below the floor |
+|---|---|---|---|---|
+| ρ = 30ρ_w in 15 windows | 4.96×10⁻⁴ | 187 | 186 of 187 | 162 of 187 |
+| 60ρ_w | 2.47×10⁻³ | 200 | 198 of 200 | 17 of 200 |
+| 120ρ_w | 1.47×10⁻² | 200 | 199 of 200 | 0 of 200 |
+| ρ = 0.2 | 0.44 | 200 | 199 of 200 | 0 of 200 |
+| ρ = 0.6 | 22.9 | 200 | 200 of 200 | 0 of 200 |
+
+- **The trigger has power.** ES_full is positive on every arm at M = 450. The negative MMD² amendment 2026-07-29 measured for a window-concentrated effect was at 24 windows, and does not hold at this geometry.
+- **The few misses are the null's own rate:** with the sliver gone what remains is null, which clears the floor about 1 time in 200.
+
+**Result: the egg axis** (n = 20; the uniform arm leaves out all 30 eggs, a carrier arm the carrier and 5 others).
+
+| arm | ES_full median | cleared | carrier removed: below the floor | an other egg below the floor |
+|---|---|---|---|---|
+| uniform at 2ρ_w | 1.94×10⁻³ | 20 | — | 0 of 20 |
+| carrier, δ = 0.02 SD | 1.15×10⁻⁴ | 6 | 6 of 6 | 0 of 6 |
+| δ = 0.05 | 7.47×10⁻⁴ | 20 | 20 of 20 | 1 of 20 |
+| δ = 0.1 | 3.63×10⁻³ | 20 | 20 of 20 | 0 of 20 |
+| δ = 0.2 | 1.41×10⁻² | 20 | 20 of 20 | 0 of 20 |
+| δ = 0.5 | 8.84×10⁻² | 20 | 20 of 20 | 0 of 20 |
+
+So δ = 0.1 clears the floor 14-fold, and it is the smallest of these at which the two halves of §6.8.6's sentence both held on every replicate. On the uniform arm a leave-out's ES is 0.93 of the full, the (28/29)² of a network one egg smaller, and the worst egg in 20 replicates 0.78.
+
+**What this does not establish.**
+- **Real integrity metrics.** The metric here is either independent of the effect or tags its windows exactly. A real metric sits between, and `half` shows how quickly the trigger fades: at 60ρ_w, catching 8 of the 15 windows leaves enough effect above the floor that it fires 17 times in 200.
+- **A concentrated effect in years.** Sliver arms are the only window-concentrated effect here.
+- **The real N and M.** This is §6.8.7's geometry. Re-matched baselines are not run.
+- **The egg rows at scale.** They are 20 replicates; the gate-validation reads 200.

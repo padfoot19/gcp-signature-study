@@ -782,7 +782,8 @@ coverage:
       - {id: attribution-rule,         source: "7.7", alphabet: 5, pinned: false}
       # --- phase gates that emit a verdict of their own.
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
-      - {id: genuineness-gate,         source: "6.8.6", alphabet: 2, pinned: false}
+      # triggered, survived, not_applicable (amendment 2026-10-30, seventh entry).
+      - {id: genuineness-gate,         source: "6.8.6", alphabet: 3, pinned: false}
       - {id: phase1-integrity,         source: "11", alphabet: 2, pinned: false}
       # --- §6.8 controls that DEMOTE: each is a key in aggregator._OUTCOMES_DEPENDING_ON, and
       # a wrong one demotes named §7.4 outcomes, which is a reported verdict moving.
@@ -2316,9 +2317,10 @@ commitments:
       ("§6.8.6 Phase-6 genuineness gate specified"), with a §7.7 routing paragraph
     statement: >
       four pre-named stratification axes with a leave-out criterion — Outcome 7 is triggered
-      if some admissible subset (event-window share <= 10%: any single egg, single calendar
-      year, or the top leverage-decile of windows) drops the Test-A effect size below the
-      §9.2 threshold.
+      if the Test-A effect size is at or above the §9.2 threshold and some admissible subset
+      (event-window share <= 10%: any single egg, single calendar year, or the worst-integrity
+      tenth of the flagged instrumental tertile) drops it below. Below the threshold, or with
+      no admissible subset, the verdict is not_applicable.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.genuineness.genuineness_gate
@@ -2341,6 +2343,10 @@ commitments:
       built 2026-07-29 with the amendment that corrected its concentrated arm, which reached
       §6.8.6 only on 2026-10-30. The controls/ round, chunk 1, lens 1, K2.)*
       Unwired: nothing composes it, because no Phase-3 pipeline has been run.
+      AMENDED 2026-10-30 (seventh entry; the controls/ round, chunk 3, lens 1, K1, K2): the
+      statement dropped "within a flagged instrumental tertile", which let the global leverage
+      decile read as a trigger. It now cannot trigger, and the sliver is chosen on integrity.
+      The verdict's third state is outcome.py's GenuinenessGate.NOT_APPLICABLE.
       Previously recorded as: This is the gate separating "genuine effect" (Outcome 6) from
       "apparent signal traced to instrumental confounds" (Outcome 7) — i.e. the check that a
       headline rejection is not carried by one egg, one year, or a leverage decile. Specified
@@ -2351,14 +2357,15 @@ commitments:
   - id: s1-genuineness-gate-validation
     study: 1
     source: >
-      docs/pre_registration.md §6.8.6 ("Gate-validation (synthetic positive control; built, not
-      wired)"), AS AMENDED by docs/amendments.md 2026-07-29 ("§6.8.6 control corrected: the
-      concentrated arm cannot be generator (ii)"), carried into the section by amendment 2026-10-30
+      docs/pre_registration.md §6.8.6 ("Gate-validation (synthetic positive control; a recorded
+      verdict)"), AS AMENDED by docs/amendments.md 2026-07-29 ("§6.8.6 control corrected: the
+      concentrated arm cannot be generator (ii)"), carried into the section by amendment 2026-10-30,
+      and 2026-10-30, seventh entry
     statement: >
       On synthetic null data, a uniform generator-(ii) injection (all eggs, all windows) must
       survive the §6.8.6 gate, and a single-egg marginal anomaly (a generator-(i)-type mean shift on
-      one carrier egg, all windows) must trigger it, with the triggering subset that egg. With fewer
-      than 10 active eggs the egg axis is reported as non-triggering by construction.
+      one carrier egg, all windows) must trigger it, with the triggering subset that egg and no
+      other egg below the floor.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.genuineness_control.two_sided_control
@@ -2373,7 +2380,85 @@ commitments:
       and §6.8.6 read "build deferred" with the pre-amendment generator-(ii) concentrated arm until
       2026-10-30. No production caller: two_sided_control is called only by its tests. Handed to the
       round's chunk 3: TwoSidedControlResult.discriminates does not require the trigger to be the
-      carrier egg; only the test asserts it.
+      carrier egg; only the test asserts it. FIXED 2026-10-30 (chunk 3, lens 1, K4): it requires the
+      uniform arm to survive, the trigger to be the carrier, and no other egg below the floor; an
+      archive with no anomaly passed before. This is the discrimination check on a small synthetic
+      geometry. The registered read, 200 replicates at §9.2's geometry, is
+      s1-genuineness-gate-validation-verdict.
+  - id: s1-genuineness-gate-validation-verdict
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.6 ("It writes a verdict the lock-in gate requires"), §10 (the
+      map's §6.8.6 row); docs/amendments.md 2026-10-30, seventh entry
+    statement: >
+      At §9.2's geometry and the locked c, a uniform generator-(ii) injection at 2 rho_w survives the
+      gate in at least 190 of 200 replicates, and a 0.1-SD mean shift on one carrier egg triggers it
+      on that egg, no other below the floor, in at least 190 of 200. A verdict records it on fresh
+      streams; the lock-in gate requires the verdict; a failure of either half or a missing verdict
+      demotes Outcomes 6 and 7.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K6, the owner's decision. Measured
+      on the design, not run as the control: docs/phase6_diagnostics.md 2026-10-30 (2 rho_w, 200 of
+      200 on the sliver and years, 20 of 20 on the eggs; delta = 0.1, 20 of 20). Owed: the runner,
+      its streams, the aggregator's read and PBS job. About 40 core-hours.
+  - id: s1-genuineness-gate-subset-roster
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.6 ("Four pre-named stratification axes (all four run; subsets
+      fixed here)", "All axes and subsets are pre-named so the gate is invocable neither at will nor
+      withholdable"), §7.7, §7.4 Outcome 7; docs/amendments.md 2026-07-08, 2026-10-30 seventh entry
+    statement: >
+      The gate runs on the registered subsets, not on a list its caller chooses: the three
+      active-egg-count tertiles; each single egg contributing to any event window; each calendar
+      year, and the leverage decile, reported only; the three §6.9.4 integrity tertiles on the mean
+      of a window's three ranks, and the worst tenth of the worst tertile. A roster missing one is
+      refused.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.genuineness.SubsetFamily
+      - gcpsig.controls.genuineness.TRIGGERING_FAMILIES
+      - gcpsig.controls.genuineness.integrity_subsets
+      - gcpsig.controls.genuineness.leverage_decile
+    exercised_by:
+      - tests/controls/test_genuineness.py
+      - tests/controls/test_genuineness_control.py
+    wired_into: []
+    note: >
+      FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K5. genuineness_gate took its
+      subsets from the caller and required one per axis, of any share, so a tertile satisfied the
+      instrumental axis and an omitted egg read as survived. Owed for a real run: the per-window
+      §6.9.4 metrics, and each ES_without_s re-run with Test-D-style re-matched baselines, which the
+      control does not do on synthetic windows (their baselines have the same law).
+  - id: s1-genuineness-gate-inoperative-axis-report
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.6 ("where N < 10, the gate's egg axis is reported as
+      non-triggering by construction rather than as having survived", "Reporting. Per axis"), §4.3
+      item 2; docs/amendments.md 2026-07-29, 2026-10-30 seventh entry
+    statement: >
+      Where no subset of an axis is admissible (the egg axis at N < 10 active eggs), the report names
+      that axis non-triggering by construction rather than survived. The report carries, per axis,
+      R_s for every pre-named subset, the admissible-subset flags, the minimum ES_without_s and
+      whether it clears the §9.2 floor. A gate with no admissible subset on any axis has no verdict.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.genuineness.AxisReport
+      - gcpsig.controls.genuineness.AxisStatus
+      - gcpsig.controls.genuineness.SubsetRow
+    exercised_by:
+      - tests/controls/test_genuineness.py
+      - tests/controls/test_genuineness_control.py
+    wired_into: []
+    note: >
+      FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K3. GenuinenessReport had one verdict
+      over all axes and no per-axis field, and four inadmissible subsets read survived, which a test
+      pinned at N = 8. This sentence stood in s1-genuineness-gate-validation's statement at
+      implemented_unwired, overstating it. The active-egg count at the analysed epochs reaches the
+      gate as each egg's measured share.
   - id: s1-override-parse-repair-only
     study: 1
     source: "docs/pre_registration.md §5.2 (Event windows), final clause"
@@ -3930,7 +4015,8 @@ commitments:
       scripts/ was never walked (34 calibration scripts reach the anchor: one by importing another,
       lens 2's C1, and four PBS jobs by their inline Python, lens 3's I1, the owner deciding a job
       file counts; the walk reads .pbs and .sh files and every import form). Both are now roots; a
-      script reaches the anchor only if the test lists it, and the list is exact.
+      script reaches the anchor only if the test lists it, and the list is exact. *(35 since
+      amendment 2026-10-30, seventh entry: scripts/study1_genuineness_sliver.py.)*
       WIDENED again 2026-10-30 (lens 4, S1): the roots were still named directories, src/gcpsig/
       and scripts/, and a script import was followed only from a script, so the 20 notebooks under
       notebooks/ (eight import a script by name) were never walked. The roots are now found by

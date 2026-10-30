@@ -12,11 +12,23 @@ import numpy as np
 import pytest
 
 from gcpsig.controls import genuineness_control
-from gcpsig.controls.genuineness import Axis, GateVerdict
+from gcpsig.controls.genuineness import (
+    Axis,
+    AxisStatus,
+    GateVerdict,
+    GenuinenessReport,
+    SubsetFamily,
+    SubsetResult,
+    genuineness_gate,
+)
 from gcpsig.controls.genuineness_control import (
     CARRIER_EGG,
+    PROVISIONAL_C,
+    TwoSidedControlResult,
     build_injected_archive,
     effect_size,
+    egg_name,
+    run_gate_on_archive,
     two_sided_control,
 )
 
@@ -59,7 +71,8 @@ def test_a_correlated_pair_is_invisible_to_the_aggregate() -> None:
         pair = np.asarray(corr.generate(30, 2, seed=int(rng.integers(1 << 30))), dtype=float)
         rest = np.asarray(null.generate(30, 6, seed=int(rng.integers(1 << 30))), dtype=float)
         ev.append(np.hstack([pair, rest]))
-    archive = InjectedArchive(np.stack(ev), np.stack(bl), np.zeros(12, dtype=np.int64), None)
+    years = np.zeros(12, dtype=np.int64)
+    archive = InjectedArchive(np.stack(ev), np.stack(bl), years, None, np.zeros((12, 3)))
     uniform = build_injected_archive(concentrated=False, n_windows=12, n_seconds=30, n_eggs=8)
     assert abs(effect_size(archive)) < 0.05 * effect_size(uniform)
 
@@ -73,7 +86,11 @@ def test_the_egg_axis_needs_at_least_ten_eggs_to_be_admissible() -> None:
     is. Found while sizing this control's fixture, which failed for exactly this reason.
     """
     result = two_sided_control(n_windows=16, n_seconds=45, n_eggs=8)
-    assert result.concentrated.verdict is GateVerdict.SURVIVED
+    assert result.concentrated.verdict is not GateVerdict.TRIGGERED
+    egg_axis = next(a for a in result.concentrated.axes if a.axis is Axis.EGG_IDENTITY)
+    assert egg_axis.status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION, (
+        "§6.8.6: reported as non-triggering by construction rather than as having survived"
+    )
     assert not result.discriminates, "N=8 puts one egg above the cap"
     # The 15% robustness read reveals what the 10% cap suppresses.
     assert result.concentrated.robustness[0.15] is GateVerdict.TRIGGERED
@@ -92,6 +109,95 @@ def test_the_gate_discriminates_two_sided() -> None:
     assert result.discriminates
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_an_archive_with_no_anomaly_does_not_discriminate(seed: int) -> None:
+    """Oracle: §6.8.6's trigger half needs an anomaly. With no shift on the carrier this passed:
+    every egg's leave-out sat below a floor the full effect never reached (the ``controls/``
+    round, chunk 3, lens 1, K4: 14 of 30 seeds)."""
+    result = two_sided_control(
+        n_windows=16, n_seconds=45, n_eggs=12, concentrated_delta_sigma=0.0, seed=seed
+    )
+    assert result.concentrated.verdict is GateVerdict.NOT_APPLICABLE
+    assert not result.discriminates
+
+
+def _report(*eggs: tuple[str, float], sliver: float = 1.0, year: float = 1.0) -> GenuinenessReport:
+    """A gate read over ``eggs``' effects, every other subset at ``year`` or ``sliver``."""
+    roster = [
+        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"c{i}", 0.33, 1.0) for i in range(3)),
+        *(SubsetResult(SubsetFamily.SINGLE_EGG, name, 0.05, es) for name, es in eggs),
+        SubsetResult(SubsetFamily.CALENDAR_YEAR, "year-0", 0.05, year),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "decile", 0.1, 1.0),
+        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"i{i}", 0.33, 1.0) for i in range(3)),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "sliver", 0.03, sliver),
+    ]
+    return genuineness_gate(
+        tuple(roster),
+        es_full=1.0,
+        es_floor=0.5,
+        eggs=[name for name, _ in eggs],
+        years=["year-0"],
+    )
+
+
+class TestDiscriminates:
+    """Oracle: §6.8.6's sentence, conjunct by conjunct, on hand-built gate reads."""
+
+    SURVIVES = _report((egg_name(0), 1.0), (egg_name(1), 1.0))
+
+    def test_the_two_halves_hold(self) -> None:
+        carrier = _report((egg_name(0), 0.1), (egg_name(1), 1.0))
+        assert TwoSidedControlResult(self.SURVIVES, carrier).discriminates
+
+    def test_the_uniform_arm_must_survive(self) -> None:
+        carrier = _report((egg_name(0), 0.1), (egg_name(1), 1.0))
+        assert not TwoSidedControlResult(carrier, carrier).discriminates
+
+    def test_the_carrier_arm_must_trigger(self) -> None:
+        assert not TwoSidedControlResult(self.SURVIVES, self.SURVIVES).discriminates
+
+    def test_another_egg_is_not_the_carrier(self) -> None:
+        wrong = _report((egg_name(0), 1.0), (egg_name(1), 0.1))
+        assert wrong.verdict is GateVerdict.TRIGGERED
+        assert not TwoSidedControlResult(self.SURVIVES, wrong).discriminates
+
+    def test_a_trigger_off_the_egg_axis_is_not_the_carrier(self) -> None:
+        """The sliver falling lowest: "*that egg* rather than merely some admissible subset"."""
+        wrong = _report((egg_name(0), 0.4), (egg_name(1), 1.0), sliver=0.1)
+        assert wrong.triggering_subset is not None
+        assert wrong.triggering_subset.family is SubsetFamily.INTEGRITY_SLIVER
+        assert not TwoSidedControlResult(self.SURVIVES, wrong).discriminates
+
+    def test_a_second_egg_below_the_floor_fails_it(self) -> None:
+        """The carrier is the lowest, yet the effect is not one egg's."""
+        two = _report((egg_name(0), 0.1), (egg_name(1), 0.4))
+        assert two.triggering_subset is not None
+        assert two.triggering_subset.name == egg_name(CARRIER_EGG)
+        assert not TwoSidedControlResult(self.SURVIVES, two).discriminates
+
+
+def test_the_gate_reads_the_c_it_is_given() -> None:
+    """Oracle: ``effect_size`` at that c. §6.8.6 reads the locked c, and the control ran at 1.0
+    with no way to pass another (the ``controls/`` round, chunk 3, lens 1, K4)."""
+    archive = build_injected_archive(concentrated=False, n_windows=12, n_seconds=30, n_eggs=6)
+    assert PROVISIONAL_C == 0.5
+    default = run_gate_on_archive(archive, es_floor=1e-9)
+    assert default.es_full == effect_size(archive, c_phi=PROVISIONAL_C)
+    other = run_gate_on_archive(archive, es_floor=1e-9, c_phi=1.0)
+    assert other.es_full == effect_size(archive, c_phi=1.0)
+    assert other.es_full != default.es_full
+
+
+def test_the_sliver_is_the_worst_integrity_tenth_of_the_flagged_tertile() -> None:
+    """Oracle: §6.8.6, a tenth of a third of the windows, read through the assembled gate."""
+    archive = build_injected_archive(concentrated=False, n_windows=30, n_seconds=30, n_eggs=6)
+    report = run_gate_on_archive(archive, es_floor=1e-9)
+    sliver = next(s for s in report.subsets if s.family is SubsetFamily.INTEGRITY_SLIVER)
+    assert sliver.event_window_share == pytest.approx(1 / 30)
+    assert sliver.is_admissible()
+
+
 def test_the_tertile_axes_hold_a_third_of_the_windows_and_cannot_trigger() -> None:
     """Axes 1 and 4 are diagnostic-only, and the ``// 3`` is what makes them so.
 
@@ -108,17 +214,20 @@ def test_the_tertile_axes_hold_a_third_of_the_windows_and_cannot_trigger() -> No
     three of the caps §6.8.6 reports.
     """
     from gcpsig.controls.genuineness import ADMISSIBLE_SHARE, ROBUSTNESS_SHARES
-    from gcpsig.controls.genuineness_control import run_gate_on_archive
 
     n_windows = 12
     archive = build_injected_archive(
         concentrated=False, n_windows=n_windows, n_seconds=30, n_eggs=6
     )
-    report = run_gate_on_archive(archive, es_floor=0.5 * effect_size(archive))
+    report = run_gate_on_archive(archive, es_floor=1e-9)
 
-    tertiles = [s for s in report.subsets if s.name.endswith("-tertile-1")]
+    tertiles = [
+        s
+        for s in report.subsets
+        if s.family in (SubsetFamily.COUNT_TERTILE, SubsetFamily.INTEGRITY_TERTILE)
+    ]
     assert {s.axis for s in tertiles} == {Axis.NETWORK_COMPOSITION, Axis.INSTRUMENTAL}
-    assert len(tertiles) == 2
+    assert len(tertiles) == 6
     for subset in tertiles:
         assert subset.event_window_share == pytest.approx((n_windows // 3) / n_windows)
         assert subset.event_window_share == pytest.approx(1.0 / 3.0, abs=0.02)
@@ -178,7 +287,7 @@ class TestLeaveOneOutExcludes:
         n_years = len(np.unique(archive.years))
         assert n_years > 1, "the fixture must span more than one year"
         report = two_sided_control(n_windows=12, n_seconds=30, n_eggs=6)
-        temporal = [s for s in report.uniform.subsets if s.axis is Axis.TEMPORAL]
+        temporal = [s for s in report.uniform.subsets if s.family is SubsetFamily.CALENDAR_YEAR]
         assert temporal, "the temporal axis must produce subsets"
         # Each year holds a minority of windows, so the *excluded* share is < 1/2.
         for s in temporal:
@@ -235,62 +344,18 @@ class TestControlConstantsAndGuard:
     # project-wide policy in tests/audit/test_frozen_artifacts.py.
 
 
-def test_tertile_axes_remove_about_a_third_and_never_nothing() -> None:
-    """Axes 1 and 4 must stay tertiles — the reason they are "diagnostic context only".
-
-    ``run_gate_on_archive`` justifies including the network-composition and
-    instrumental axes with a comment that fixes their size: "~33 % share, so they
-    cannot trigger". That share is ``max(1, n_windows // 3) / n_windows`` and
-    nothing asserted it. A floor of two instead of one makes the two axes remove
-    **half** a four-window archive — no longer a tertile, and no longer safely
-    below the removal share the gate treats as material, which is precisely the
-    property the comment is claiming. ``n_windows = 4`` is the discriminating
-    size: from six windows up, ``n_windows // 3`` already exceeds the floor and
-    the two versions coincide.
-
-    The ``max`` floor's other direction is left alive deliberately: dropping it to
-    ``max(0, ...)`` only changes the answer for ``n_windows <= 2``, and such an
-    archive cannot reach this function at all — the leave-one-year-out axis above
-    it hands a single window to the unbiased MMD² first and raises. Measured, not
-    assumed: ``build_injected_archive(n_windows=2, n_years=2)`` fails with
-    "unbiased MMD² requires n >= 2 and m >= 2".
-
-    Fixture sizing is deliberate and was itself a defect once. A first version of
-    this test used 20 s × 5-egg windows, where the injected effect size is so
-    noisy that its sign depends on the draw; ``genuineness_gate`` refuses a
-    non-positive ``es_full``, so the test passed on the current stream and failed
-    on any mutation that merely *reshuffled* it — reporting a kill that was about
-    the RNG, not about the code. 240 s × 16 eggs puts ``es_full`` at a measured
-    minimum of 4.3e3 over 200 consecutive seeds (200/200 positive), and the
-    precondition is now asserted explicitly so a future drift fails as itself
-    rather than as a spurious kill somewhere else.
-    """
-    for n_windows, n_years in ((4, 2), (12, 4)):
-        archive = build_injected_archive(
-            concentrated=False,
-            n_windows=n_windows,
-            n_seconds=240,
-            n_eggs=16,
-            n_years=n_years,
-            seed=20_260_819,
-        )
-        assert effect_size(archive) > 0.0, (
-            f"fixture precondition broken at n_windows={n_windows}: the gate requires a "
-            f"positive full-set effect size, so a non-positive one means this test is "
-            f"measuring the draw rather than the tertile arithmetic"
-        )
-        report = genuineness_control.run_gate_on_archive(archive, es_floor=0.0)
-        shares = {
-            subset.event_window_share
-            for subset in report.subsets
-            if subset.axis in (Axis.NETWORK_COMPOSITION, Axis.INSTRUMENTAL)
-        }
-        assert len(shares) == 1, f"the two tertile axes must remove the same slice: {shares}"
-        (share,) = shares
-        assert share > 0.0, (
-            f"n_windows={n_windows}: a tertile axis that removes nothing is not a subset"
-        )
-        assert share <= 1.0 / 3.0 + 1e-12, (
-            f"n_windows={n_windows}: tertile share {share} exceeds a third, so the axis "
-            f"is no longer the 'diagnostic context only' slice its comment claims"
-        )
+def test_the_tertiles_partition_the_windows() -> None:
+    """Oracle: three thirds of 12 windows. Each family removes a different slice: the two axes
+    were one index slice under two labels (the ``controls/`` round, chunk 3, lens 1, K5)."""
+    archive = build_injected_archive(concentrated=False, n_windows=12, n_seconds=240, n_eggs=16)
+    report = run_gate_on_archive(archive, es_floor=1e-9)
+    for family in (SubsetFamily.COUNT_TERTILE, SubsetFamily.INTEGRITY_TERTILE):
+        shares = [s.event_window_share for s in report.subsets if s.family is family]
+        assert shares == pytest.approx([1.0 / 3.0] * 3)
+    effects = {
+        family: [s.es_without for s in report.subsets if s.family is family]
+        for family in (SubsetFamily.COUNT_TERTILE, SubsetFamily.INTEGRITY_TERTILE)
+    }
+    assert effects[SubsetFamily.COUNT_TERTILE] != effects[SubsetFamily.INTEGRITY_TERTILE], (
+        "the integrity tertiles read the metrics, not the windows' order"
+    )

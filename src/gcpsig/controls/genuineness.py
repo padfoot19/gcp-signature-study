@@ -13,7 +13,7 @@ Why the structure can be built now
 ----------------------------------
 The spec is explicit that the gate's *structure* — the four axes, the pre-named subsets,
 R_s, the ≤ 10 % admissibility, the trigger/survive logic — **is fixed and is not
-anchor-gated**; only the ES floor's *value* is (§9.2, provisional pre-lock 8.28 × 10⁻⁵).
+anchor-gated**; only the ES floor's *value* is (§9.2, provisional pre-lock 2.59 × 10⁻⁴).
 So everything here is buildable without the archive, and the floor arrives as a parameter.
 
 The admissibility clause is the whole design
@@ -21,12 +21,29 @@ The admissibility clause is the whole design
 Only subsets holding ≤ 10 % of the event windows can **trigger**. That is not a detail: a
 distributed effect is *expected* to attenuate when a third of the evidence is removed, so
 letting a ~33 % tertile trigger would fire the gate on genuine effects. Tertiles are
-therefore computed and reported as **diagnostic context** and cannot trigger, while the
-leverage-decile is ≤ 10 % by construction and a single egg or year triggers only if its
-**measured** share is ≤ 10 %, verified at run time rather than assumed.
+therefore computed and reported as **diagnostic context** and cannot trigger. Three families
+can: a single egg, a single calendar year, each only if its **measured** share is ≤ 10 %, verified
+at run time rather than assumed, and the integrity sliver inside the flagged tertile.
+
+The sliver is chosen on integrity, never on the outcome
+-------------------------------------------------------
+§6.8.6 named the top *leverage* decile of the flagged tertile. Leverage on the Test-A statistic
+selects windows on the statistic itself: a GCP-scale effect is a third of a window's SD, so the
+windows that look strongest are mostly noise, and removing them collapses even a uniform effect.
+The owner replaced it on 2026-10-30 (amendment 2026-10-30, seventh entry; the ``controls/`` round,
+chunk 3, lens 1, K1): :func:`integrity_subsets` ranks windows on the §6.9.4 metrics, which do not
+read the statistic, and so tests what Outcome 7 claims. The global leverage decile is reported and
+cannot trigger (:func:`leverage_decile`).
+
+Below its floor the gate has no verdict
+---------------------------------------
+A trigger needs an effect at or above the floor to fall below it. Below the floor every near-full
+leave-out is already under it, which would read a distributed sub-floor effect as carried by a
+sliver, so the gate reports what it measured and returns ``NOT_APPLICABLE``, as it does when no
+subset on any axis could trigger (K2, K3).
 
 The 10 % line is a **disclosed threshold choice**, not an anchor-gated one — the spec says
-so, and says why it is defensible anyway: it is the leverage-**decile** boundary, the
+so, and says why it is defensible anyway: it is the **decile** boundary, the
 smallest pre-named window fraction still holding enough windows to estimate ES_without_s
 stably, and its arbitrariness is mitigated by pre-naming, since fixed before unblinding it
 cannot be nudged to manufacture or suppress a trigger. :data:`ROBUSTNESS_SHARES` carries the
@@ -49,9 +66,14 @@ References
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+from scipy.stats import rankdata
 
 #: Maximum event-window share a subset may hold and still be able to TRIGGER the gate.
 #: A disclosed threshold choice (§6.8.6), pre-named so it cannot be nudged at analysis time.
@@ -59,6 +81,12 @@ ADMISSIBLE_SHARE: Final[float] = 0.10
 
 #: The additional boundaries the spec requires be reported as a robustness read.
 ROBUSTNESS_SHARES: Final[tuple[float, ...]] = (0.05, 0.15)
+
+#: Tertiles on the network-composition and instrumental axes; the §6.9.4 metrics a window's
+#: integrity reads; and the sliver's share of the flagged tertile (§6.8.6).
+N_TERTILES: Final[int] = 3
+N_INTEGRITY_METRICS: Final[int] = 3
+SLIVER_SHARE_OF_TERTILE: Final[float] = 0.10
 
 
 class Axis(str, Enum):
@@ -70,11 +98,48 @@ class Axis(str, Enum):
     INSTRUMENTAL = "instrumental"
 
 
+class SubsetFamily(str, Enum):
+    """§6.8.6's pre-named subsets. A family fixes its axis and whether it can trigger."""
+
+    COUNT_TERTILE = "count_tertile"
+    SINGLE_EGG = "single_egg"
+    CALENDAR_YEAR = "calendar_year"
+    LEVERAGE_DECILE = "leverage_decile"
+    INTEGRITY_TERTILE = "integrity_tertile"
+    INTEGRITY_SLIVER = "integrity_sliver"
+
+
+_AXIS_OF: Final[Mapping[SubsetFamily, Axis]] = {
+    SubsetFamily.COUNT_TERTILE: Axis.NETWORK_COMPOSITION,
+    SubsetFamily.SINGLE_EGG: Axis.EGG_IDENTITY,
+    SubsetFamily.CALENDAR_YEAR: Axis.TEMPORAL,
+    SubsetFamily.LEVERAGE_DECILE: Axis.TEMPORAL,
+    SubsetFamily.INTEGRITY_TERTILE: Axis.INSTRUMENTAL,
+    SubsetFamily.INTEGRITY_SLIVER: Axis.INSTRUMENTAL,
+}
+
+#: The families that can trigger, each at or under the share cap. A tertile cannot, and the
+#: global leverage decile cannot: it is chosen on the statistic (module docstring).
+TRIGGERING_FAMILIES: Final[frozenset[SubsetFamily]] = frozenset(
+    {SubsetFamily.SINGLE_EGG, SubsetFamily.CALENDAR_YEAR, SubsetFamily.INTEGRITY_SLIVER}
+)
+
+
 class GateVerdict(str, Enum):
-    """The gate's decision on the O6/O7 boundary."""
+    """The gate's decision on the O6/O7 boundary; the values are ``GenuinenessGate``'s."""
 
     TRIGGERED = "triggered"  # → Outcome 7: carried by a ≤10% sliver
     SURVIVED = "survived"  # → Outcome-6-eligible: genuine at the gate
+    NOT_APPLICABLE = "not_applicable"  # ES_full below the floor, or no subset could trigger
+
+
+class AxisStatus(str, Enum):
+    """One axis's reading. Non-triggering by construction is not having survived (§4.3)."""
+
+    TRIGGERED = "triggered"
+    SURVIVED = "survived"
+    NON_TRIGGERING_BY_CONSTRUCTION = "non_triggering_by_construction"
+    NOT_APPLICABLE = "not_applicable"
 
 
 @dataclass(frozen=True)
@@ -86,13 +151,18 @@ class SubsetResult:
     set, preserving the like-for-like contrast) — not from reweighting a cached statistic.
     """
 
-    axis: Axis
+    family: SubsetFamily
     name: str
     #: Share of event windows this subset holds. Measured, not assumed — the ≤10 % clause is
     #: verified at run time for single eggs and years.
     event_window_share: float
     #: Test-A headline effect size (MMD²_{≤5}, L=5, T=900 s, linear, locked c) without it.
     es_without: float
+
+    @property
+    def axis(self) -> Axis:
+        """The axis this subset's family belongs to."""
+        return _AXIS_OF[self.family]
 
     def attenuation(self, es_full: float) -> float:
         """``R_s = ES_without_s / ES_full`` — the §6.8.6 attenuation statistic."""
@@ -101,22 +171,43 @@ class SubsetResult:
         return self.es_without / es_full
 
     def is_admissible(self, *, share_cap: float = ADMISSIBLE_SHARE) -> bool:
-        """Whether this subset is small enough to be *allowed* to trigger the gate."""
-        return self.event_window_share <= share_cap
+        """Whether this subset is *allowed* to trigger the gate: its family, and its share."""
+        return self.family in TRIGGERING_FAMILIES and self.event_window_share <= share_cap
+
+
+@dataclass(frozen=True)
+class SubsetRow:
+    """One subset as §6.8.6's report reads it: R_s, undefined at ES_full ≤ 0, and its flag."""
+
+    subset: SubsetResult
+    attenuation: float | None
+    admissible: bool
+
+
+@dataclass(frozen=True)
+class AxisReport:
+    """§6.8.6's report for one axis: every subset, the minimum, and whether it clears the floor."""
+
+    axis: Axis
+    status: AxisStatus
+    rows: tuple[SubsetRow, ...]
+    min_es_without: float
+    clears_floor: bool
 
 
 @dataclass(frozen=True)
 class GenuinenessReport:
-    """The §6.8.6 reporting bundle: every subset, the admissible minimum, and the verdict."""
+    """The §6.8.6 reporting bundle: each axis, every subset, the admissible minimum, the verdict."""
 
     verdict: GateVerdict
     es_full: float
     es_floor: float
     share_cap: float
-    #: Every pre-named subset with its R_s and admissibility flag — the diagnostic context
-    #: the spec requires, including the ~33 % tertiles that cannot trigger.
+    #: Every pre-named subset, including the ~33 % tertiles that cannot trigger, in order given.
     subsets: tuple[SubsetResult, ...]
-    #: The admissible subset with the smallest ES_without_s, if any admissible subset ran.
+    #: Each axis's rows, with its R_s and admissibility flags: the context the spec requires.
+    axes: tuple[AxisReport, ...]
+    #: The admissible subset with the smallest ES_without_s, if any subset is admissible.
     weakest_admissible: SubsetResult | None
     #: Named only when the gate triggered.
     triggering_subset: SubsetResult | None
@@ -129,15 +220,131 @@ class GenuinenessReport:
         return frozenset(s.axis for s in self.subsets)
 
 
+def integrity_subsets(
+    metrics: npt.NDArray[np.float64],
+) -> tuple[tuple[npt.NDArray[np.int64], ...], npt.NDArray[np.int64]]:
+    """Return the instrumental axis's three tertiles, worst first, and the sliver.
+
+    ``metrics`` is ``(windows, 3)``, each column one §6.9.4 metric with larger worse. A window's
+    composite is the mean of its three ranks, ties taking their average rank, so no metric is
+    weighted and no weight is tuned. The sliver is the worst tenth of the worst tertile: 15 of
+    450 windows, the worst 3.3 % of the evidence. Windows tied on the composite keep their order,
+    so the split is fixed by the metrics alone. None of this reads the statistic.
+
+    Raises
+    ------
+    ValueError
+        If ``metrics`` is not ``(windows, 3)`` with at least three windows, or is not finite.
+    """
+    if metrics.ndim != 2 or metrics.shape[1] != N_INTEGRITY_METRICS:
+        raise ValueError(f"metrics must be (windows, {N_INTEGRITY_METRICS}); got {metrics.shape}")
+    if metrics.shape[0] < N_TERTILES:
+        raise ValueError(f"tertiles need {N_TERTILES} windows; got {metrics.shape[0]}")
+    if not np.isfinite(metrics).all():
+        raise ValueError("integrity metrics must be finite")
+    composite = np.asarray(rankdata(metrics, axis=0), dtype=np.float64).mean(axis=1)
+    worst_first = np.argsort(-composite, kind="stable").astype(np.int64)
+    tertiles = tuple(np.array_split(worst_first, N_TERTILES))
+    n_sliver = max(1, round(tertiles[0].size * SLIVER_SHARE_OF_TERTILE))
+    return tertiles, tertiles[0][:n_sliver]
+
+
+def leverage_decile(
+    events: npt.NDArray[np.float64], baselines: npt.NDArray[np.float64]
+) -> npt.NDArray[np.int64]:
+    """Return the decile of event windows whose removal lowers MMD²_{≤5} most.
+
+    A window's leverage is the exact change in the unbiased linear-kernel statistic when it is
+    removed (§6.8.6's definition; amendment 2026-10-30, seventh entry). The decile is reported and
+    cannot trigger. Features are the φ-scaled ones the statistic reads.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than 3 event windows or 2 baselines.
+    """
+    m, n = events.shape[0], baselines.shape[0]
+    if m < 3 or n < 2:
+        raise ValueError(f"leverage needs 3 event windows and 2 baselines; got {m}, {n}")
+    event_sum, baseline_sum = events.sum(axis=0), baselines.sum(axis=0)
+    squares = (events * events).sum(axis=1)
+    total_squares = float(squares.sum())
+    pairs_without = event_sum @ event_sum - 2.0 * (events @ event_sum) + squares
+    within = (pairs_without - (total_squares - squares)) / ((m - 1) * (m - 2))
+    across = 2.0 * (event_sum - events) @ baseline_sum / ((m - 1) * n)
+    full = (event_sum @ event_sum - total_squares) / (m * (m - 1))
+    full_across = 2.0 * (event_sum @ baseline_sum) / (m * n)
+    leverage = (full - full_across) - (within - across)
+    n_decile = max(1, round(m / 10))
+    return np.argsort(-leverage, kind="stable")[:n_decile].astype(np.int64)
+
+
+def _roster_failures(
+    subsets: tuple[SubsetResult, ...], eggs: Collection[str], years: Collection[str]
+) -> list[str]:
+    """Return how ``subsets`` departs from §6.8.6's pre-named roster."""
+    by_family = {family: [s.name for s in subsets if s.family is family] for family in SubsetFamily}
+    failures = [
+        f"{family.value}: {len(by_family[family])} subsets, not {expected}"
+        for family, expected in (
+            (SubsetFamily.COUNT_TERTILE, N_TERTILES),
+            (SubsetFamily.INTEGRITY_TERTILE, N_TERTILES),
+            (SubsetFamily.LEVERAGE_DECILE, 1),
+            (SubsetFamily.INTEGRITY_SLIVER, 1),
+        )
+        if len(by_family[family]) != expected
+    ]
+    for family, expected_names in (
+        (SubsetFamily.SINGLE_EGG, eggs),
+        (SubsetFamily.CALENDAR_YEAR, years),
+    ):
+        names = by_family[family]
+        if len(names) != len(set(names)) or set(names) != set(expected_names):
+            failures.append(f"{family.value}: {sorted(names)}, not {sorted(expected_names)}")
+    return failures
+
+
 def _verdict_at(
-    subsets: tuple[SubsetResult, ...], *, es_floor: float, share_cap: float
+    subsets: tuple[SubsetResult, ...], *, es_full: float, es_floor: float, share_cap: float
 ) -> tuple[GateVerdict, SubsetResult | None]:
-    """Trigger if any admissible subset falls below the floor; else survive."""
+    """Trigger if an effect above the floor falls below it on removing an admissible subset."""
     admissible = [s for s in subsets if s.is_admissible(share_cap=share_cap)]
+    if es_full < es_floor or not admissible:
+        return GateVerdict.NOT_APPLICABLE, None
     below = [s for s in admissible if s.es_without < es_floor]
     if not below:
         return GateVerdict.SURVIVED, None
     return GateVerdict.TRIGGERED, min(below, key=lambda s: s.es_without)
+
+
+def _axis_report(
+    axis: Axis, subsets: tuple[SubsetResult, ...], *, es_full: float, es_floor: float
+) -> AxisReport:
+    on_axis = tuple(s for s in subsets if s.axis is axis)
+    admissible = [s for s in on_axis if s.is_admissible()]
+    lowest = min(s.es_without for s in on_axis)
+    if not admissible:
+        status = AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+    elif es_full < es_floor:
+        status = AxisStatus.NOT_APPLICABLE
+    elif any(s.es_without < es_floor for s in admissible):
+        status = AxisStatus.TRIGGERED
+    else:
+        status = AxisStatus.SURVIVED
+    return AxisReport(
+        axis=axis,
+        status=status,
+        rows=tuple(
+            SubsetRow(
+                subset=s,
+                attenuation=s.attenuation(es_full) if es_full > 0.0 else None,
+                admissible=s.is_admissible(),
+            )
+            for s in on_axis
+        ),
+        min_es_without=lowest,
+        clears_floor=lowest >= es_floor,
+    )
 
 
 def genuineness_gate(
@@ -145,53 +352,64 @@ def genuineness_gate(
     *,
     es_full: float,
     es_floor: float,
+    eggs: Collection[str],
+    years: Collection[str],
     share_cap: float = ADMISSIBLE_SHARE,
-    require_all_axes: bool = True,
 ) -> GenuinenessReport:
     """Run the §6.8.6 gate over the pre-named leave-out subsets.
+
+    The gate runs regardless of the primary test's outcome and reports what it measures. Its
+    verdict is read under §7.7's antecedent, a network-path rejection surviving Test D.
 
     Parameters
     ----------
     subsets
         Every pre-named subset across the four axes, each carrying its measured event-window
-        share and the effect size re-measured without it.
+        share and the effect size re-measured without it. A roster short of a pre-named subset
+        is refused: the gate is invocable neither at will nor withholdable, and an egg left off
+        the list read as survived (the ``controls/`` round, chunk 3, lens 1, K5).
     es_full
-        The Test-A headline effect size on the full evidence.
+        The Test-A headline effect size on the full evidence. It may be negative: unbiased
+        MMD² is, on about half of null archives.
     es_floor
         The §9.2 clean-rejection threshold. Anchor-gated: its *value* is locked at §9-time
         (provisional pre-lock 2.587e-4, re-measured 2026-08-24 under the origin-restart
         construction; was 8.28e-5), which is why it is a parameter rather than a constant
         here — the gate's structure is fixed, the floor's value is not yet.
+    eggs
+        The names of the eggs contributing to any event window, as ``subsets`` names them.
+    years
+        The names of the calendar years holding an event window, as ``subsets`` names them.
     share_cap
         The admissibility boundary (default :data:`ADMISSIBLE_SHARE`).
-    require_all_axes
-        Enforce that all four axes are represented. The spec says "all four run"; a gate
-        evaluated on three axes could survive only because the axis that would have
-        triggered it was never computed.
 
     Raises
     ------
     ValueError
-        If ``es_full`` is non-positive, or (under ``require_all_axes``) an axis is missing.
+        If ``subsets`` is not the pre-named roster, an effect size or the floor is not finite,
+        the floor is not positive, or a share lies outside [0, 1].
 
     Notes
     -----
-    The floor is the natural attenuation reference because Outcomes 1/6 presuppose clearing
-    it — so "drops below the floor" is exactly "the rejection would not have been called
-    without this subset".
+    The floor is the natural attenuation reference for an effect that clears it: "drops below
+    the floor" is then "the rejection would not have been called without this subset". Below it
+    the verdict is ``NOT_APPLICABLE`` (module docstring). So is a gate with no admissible subset
+    on any axis, which could not have triggered: that is not having survived.
     """
-    if es_full <= 0.0:
-        raise ValueError("es_full must be positive")
-    if require_all_axes:
-        missing = set(Axis) - {s.axis for s in subsets}
-        if missing:
-            raise ValueError(
-                f"§6.8.6 requires all four axes to run; missing {sorted(a.value for a in missing)}. "
-                "A gate evaluated on a subset of axes can survive only because the axis that "
-                "would have triggered it was never computed."
-            )
+    if not (np.isfinite(es_full) and np.isfinite(es_floor) and es_floor > 0.0):
+        raise ValueError(f"es_full and a positive es_floor must be finite: {es_full}, {es_floor}")
+    bad = [
+        s.name
+        for s in subsets
+        if not (np.isfinite(s.es_without) and 0.0 <= s.event_window_share <= 1.0)
+    ]
+    if bad:
+        raise ValueError(f"subsets with a non-finite effect or a share outside [0, 1]: {bad}")
+    failures = _roster_failures(subsets, eggs, years)
+    if failures:
+        raise ValueError(f"not §6.8.6's pre-named roster: {failures}")
 
-    verdict, trigger = _verdict_at(subsets, es_floor=es_floor, share_cap=share_cap)
+    verdict, trigger = _verdict_at(subsets, es_full=es_full, es_floor=es_floor, share_cap=share_cap)
     admissible = [s for s in subsets if s.is_admissible(share_cap=share_cap)]
     return GenuinenessReport(
         verdict=verdict,
@@ -199,10 +417,11 @@ def genuineness_gate(
         es_floor=es_floor,
         share_cap=share_cap,
         subsets=tuple(subsets),
+        axes=tuple(_axis_report(a, subsets, es_full=es_full, es_floor=es_floor) for a in Axis),
         weakest_admissible=min(admissible, key=lambda s: s.es_without) if admissible else None,
         triggering_subset=trigger,
         robustness={
-            share: _verdict_at(subsets, es_floor=es_floor, share_cap=share)[0]
+            share: _verdict_at(subsets, es_full=es_full, es_floor=es_floor, share_cap=share)[0]
             for share in ROBUSTNESS_SHARES
         },
     )

@@ -9,17 +9,28 @@ would fire on exactly the effects it exists to certify.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.controls.genuineness import (
     ADMISSIBLE_SHARE,
     ROBUSTNESS_SHARES,
     Axis,
+    AxisStatus,
     GateVerdict,
+    GenuinenessReport,
+    SubsetFamily,
     SubsetResult,
     genuineness_gate,
+    integrity_subsets,
+    leverage_decile,
 )
+from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+from gcpsig.supervised.outcome import GenuinenessGate
 
 # Provisional pre-lock §9.2 value, re-measured 2026-08-24 under the origin-restart
 # construction (was 8.28e-5). FULL is scaled with it so the FULL/FLOOR ratio these
@@ -27,32 +38,71 @@ from gcpsig.controls.genuineness import (
 FLOOR = 2.587e-4
 FULL = 9.37e-4
 
+EGGS = ("egg-1", "egg-2")
+YEARS = ("year-2003", "year-2004")
 
-def _subset(axis: Axis, name: str, share: float, es: float) -> SubsetResult:
-    return SubsetResult(axis=axis, name=name, event_window_share=share, es_without=es)
+
+def _subset(family: SubsetFamily, name: str, share: float, es: float) -> SubsetResult:
+    return SubsetResult(family=family, name=name, event_window_share=share, es_without=es)
 
 
-def _all_axes(**over: SubsetResult) -> tuple[SubsetResult, ...]:
-    """One healthy subset per axis, overridable by axis name."""
+def _roster(**over: SubsetResult) -> tuple[SubsetResult, ...]:
+    """§6.8.6's pre-named roster, every subset healthy, overridable by key."""
     base = {
-        "net": _subset(Axis.NETWORK_COMPOSITION, "count-tertile-1", 0.33, FULL * 0.7),
-        "egg": _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, FULL * 0.95),
-        "time": _subset(Axis.TEMPORAL, "year-2004", 0.08, FULL * 0.92),
-        "instr": _subset(Axis.INSTRUMENTAL, "flagged-tertile-leverage-decile", 0.10, FULL * 0.9),
+        **{
+            f"count{i}": _subset(SubsetFamily.COUNT_TERTILE, f"count-{i}", 0.33, FULL * 0.7)
+            for i in range(3)
+        },
+        "egg1": _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.04, FULL * 0.95),
+        "egg2": _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FULL * 0.96),
+        "year1": _subset(SubsetFamily.CALENDAR_YEAR, "year-2003", 0.08, FULL * 0.92),
+        "year2": _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, FULL * 0.93),
+        "decile": _subset(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.10, FULL * 0.5),
+        **{
+            f"integrity{i}": _subset(
+                SubsetFamily.INTEGRITY_TERTILE, f"integrity-{i}", 0.33, FULL * 0.7
+            )
+            for i in range(3)
+        },
+        "sliver": _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.033, FULL * 0.9),
     }
     base.update(over)
     return tuple(base.values())
 
 
+_ROSTER_KEYS = (
+    *(f"count{i}" for i in range(3)),
+    "egg1",
+    "egg2",
+    "year1",
+    "year2",
+    "decile",
+    *(f"integrity{i}" for i in range(3)),
+    "sliver",
+)
+
+
+def _roster_by_key() -> dict[str, SubsetResult]:
+    return dict(zip(_ROSTER_KEYS, _roster(), strict=True))
+
+
+def _gate(
+    subsets: tuple[SubsetResult, ...], *, es_full: float = FULL, **kwargs: Any
+) -> GenuinenessReport:
+    return genuineness_gate(
+        subsets, es_full=es_full, es_floor=FLOOR, eggs=EGGS, years=YEARS, **kwargs
+    )
+
+
 def test_attenuation_statistic_is_the_ratio() -> None:
-    s = _subset(Axis.EGG_IDENTITY, "egg-1", 0.05, 1.5e-4)
+    s = _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.05, 1.5e-4)
     assert s.attenuation(3.0e-4) == pytest.approx(0.5)
     with pytest.raises(ValueError, match="es_full must be positive"):
         s.attenuation(0.0)
 
 
 def test_a_distributed_effect_survives() -> None:
-    report = genuineness_gate(_all_axes(), es_full=FULL, es_floor=FLOOR)
+    report = _gate(_roster())
     assert report.verdict is GateVerdict.SURVIVED
     assert report.triggering_subset is None
     assert report.axes_run == frozenset(Axis)
@@ -60,11 +110,18 @@ def test_a_distributed_effect_survives() -> None:
 
 def test_a_single_small_egg_carrying_the_effect_triggers() -> None:
     """Remove one egg holding 4 % of windows, effect drops below its own floor -> O7."""
-    collapse = _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, FLOOR * 0.5)
-    report = genuineness_gate(_all_axes(egg=collapse), es_full=FULL, es_floor=FLOOR)
+    collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
+    report = _gate(_roster(egg2=collapse))
     assert report.verdict is GateVerdict.TRIGGERED
-    assert report.triggering_subset is not None
-    assert report.triggering_subset.name == "egg-042"
+    assert report.triggering_subset is collapse
+
+
+def test_the_integrity_sliver_can_trigger() -> None:
+    """Oracle: §6.8.6's trigger list. It is the only instrumental subset that can."""
+    collapse = _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.033, FLOOR * 0.5)
+    report = _gate(_roster(sliver=collapse))
+    assert report.verdict is GateVerdict.TRIGGERED
+    assert report.triggering_subset is collapse
 
 
 def test_a_tertile_can_never_trigger_however_far_it_attenuates() -> None:
@@ -73,8 +130,8 @@ def test_a_tertile_can_never_trigger_however_far_it_attenuates() -> None:
     A gate that let ~33 % tertiles trigger would fire on precisely the genuine, distributed
     effects it exists to certify. Tertiles are diagnostic context only.
     """
-    dead = _subset(Axis.NETWORK_COMPOSITION, "count-tertile-1", 0.33, 0.0)
-    report = genuineness_gate(_all_axes(net=dead), es_full=FULL, es_floor=FLOOR)
+    dead = _subset(SubsetFamily.COUNT_TERTILE, "count-0", 0.33, 0.0)
+    report = _gate(_roster(count0=dead))
     assert report.verdict is GateVerdict.SURVIVED
     assert not dead.is_admissible()
     # ...but it must still be REPORTED, with its R_s available as context.
@@ -82,53 +139,241 @@ def test_a_tertile_can_never_trigger_however_far_it_attenuates() -> None:
     assert dead.attenuation(FULL) == pytest.approx(0.0)
 
 
+def test_the_leverage_decile_can_never_trigger() -> None:
+    """Oracle: amendment 2026-10-30, seventh entry. Chosen on the statistic, it collapses a uniform
+    effect at GCP scale (``docs/phase6_diagnostics.md`` 2026-10-30), so it is reported only, at a
+    share a subset of another family could trigger at."""
+    dead = _subset(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.10, 0.0)
+    report = _gate(_roster(decile=dead))
+    assert report.verdict is GateVerdict.SURVIVED
+    assert not dead.is_admissible()
+    assert dead in report.subsets
+
+
 def test_admissibility_is_measured_at_the_boundary_not_assumed() -> None:
     """A single egg triggers only if its MEASURED share is <= 10 % — verified at run time."""
-    at_cap = _subset(Axis.EGG_IDENTITY, "egg-big", ADMISSIBLE_SHARE, FLOOR * 0.1)
-    over_cap = _subset(Axis.EGG_IDENTITY, "egg-big", ADMISSIBLE_SHARE + 0.001, FLOOR * 0.1)
-    assert genuineness_gate(_all_axes(egg=at_cap), es_full=FULL, es_floor=FLOOR).verdict is (
-        GateVerdict.TRIGGERED
-    )
-    assert genuineness_gate(_all_axes(egg=over_cap), es_full=FULL, es_floor=FLOOR).verdict is (
-        GateVerdict.SURVIVED
-    )
+    at_cap = _subset(SubsetFamily.SINGLE_EGG, "egg-2", ADMISSIBLE_SHARE, FLOOR * 0.1)
+    over_cap = _subset(SubsetFamily.SINGLE_EGG, "egg-2", ADMISSIBLE_SHARE + 0.001, FLOOR * 0.1)
+    assert _gate(_roster(egg2=at_cap)).verdict is GateVerdict.TRIGGERED
+    assert _gate(_roster(egg2=over_cap)).verdict is GateVerdict.SURVIVED
 
 
 def test_the_floor_is_the_trigger_line_not_the_attenuation_ratio() -> None:
     """ "Drops below the floor" is the rule — a large R_s drop that stays above it survives."""
-    big_drop_above_floor = _subset(Axis.TEMPORAL, "year-2004", 0.08, FLOOR * 1.01)
-    report = genuineness_gate(_all_axes(time=big_drop_above_floor), es_full=FULL, es_floor=FLOOR)
+    big_drop = _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, FLOOR * 1.01)
+    report = _gate(_roster(year2=big_drop))
     assert report.verdict is GateVerdict.SURVIVED
-    assert big_drop_above_floor.attenuation(FULL) < 0.3, "a severe attenuation..."
+    assert big_drop.attenuation(FULL) < 0.3, "a severe attenuation..."
 
 
 def test_robustness_reads_at_five_and_fifteen_percent() -> None:
     """The spec requires the trigger also be reported at the 5 % and 15 % boundaries."""
-    twelve = _subset(Axis.EGG_IDENTITY, "egg-12pct", 0.12, FLOOR * 0.5)
-    report = genuineness_gate(_all_axes(egg=twelve), es_full=FULL, es_floor=FLOOR)
+    twelve = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.12, FLOOR * 0.5)
+    report = _gate(_roster(egg2=twelve))
     assert set(report.robustness) == set(ROBUSTNESS_SHARES)
     assert report.verdict is GateVerdict.SURVIVED, "12% > 10% cap"
     assert report.robustness[0.05] is GateVerdict.SURVIVED
     assert report.robustness[0.15] is GateVerdict.TRIGGERED, "the 15% read reveals it"
 
 
-def test_all_four_axes_are_required() -> None:
-    """A gate evaluated on three axes could survive only because the fourth never ran."""
-    partial = tuple(s for s in _all_axes() if s.axis is not Axis.INSTRUMENTAL)
-    with pytest.raises(ValueError, match="all four axes"):
-        genuineness_gate(partial, es_full=FULL, es_floor=FLOOR)
-    genuineness_gate(partial, es_full=FULL, es_floor=FLOOR, require_all_axes=False)
+@pytest.mark.parametrize(
+    "drop",
+    ["count0", "egg2", "year1", "decile", "integrity1", "sliver"],
+)
+def test_a_roster_short_of_a_pre_named_subset_is_refused(drop: str) -> None:
+    """Oracle: §6.8.6, "all four run; subsets fixed here". A roster without the egg that would
+    trigger read as survived, and one tertile satisfied an axis whose trigger is the sliver
+    (the ``controls/`` round, chunk 3, lens 1, K5)."""
+    full = dict(zip(_ROSTER_KEYS, _roster(), strict=True))
+    del full[drop]
+    with pytest.raises(ValueError):
+        _gate(tuple(full.values()))
+
+
+def test_a_repeated_or_unnamed_egg_is_refused() -> None:
+    """Oracle: ``eggs`` and ``years``, read from the event set by the caller."""
+    twin = _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.04, FULL)
+    stray = _subset(SubsetFamily.CALENDAR_YEAR, "year-1999", 0.08, FULL)
+    with pytest.raises(ValueError):
+        _gate(_roster(twin=twin))  # every egg named, one twice
+    with pytest.raises(ValueError):
+        _gate(_roster(year2=stray))
+
+
+@pytest.mark.parametrize(
+    ("over", "es_full"),
+    [
+        pytest.param({"egg2": ("es_without", math.nan)}, FULL, id="NaN effect"),
+        pytest.param({"egg2": ("es_without", math.inf)}, FULL, id="infinite effect"),
+        pytest.param({"egg2": ("event_window_share", math.nan)}, FULL, id="NaN share"),
+        pytest.param({"egg2": ("event_window_share", -0.01)}, FULL, id="negative share"),
+        pytest.param({"egg2": ("event_window_share", 1.01)}, FULL, id="share above 1"),
+        pytest.param({}, math.nan, id="NaN full effect"),
+    ],
+)
+def test_a_measurement_that_cannot_be_read_is_refused(
+    over: dict[str, tuple[str, float]], es_full: float
+) -> None:
+    """Oracle: nothing compares false into a pass. Each read ``survived``: a NaN is never below
+    the floor, and a NaN share is never over the cap."""
+    roster = _roster_by_key()
+    for key, (field, value) in over.items():
+        changes: dict[str, Any] = {field: value}
+        roster[key] = replace(roster[key], **changes)
+    with pytest.raises(ValueError):
+        _gate(tuple(roster.values()), es_full=es_full)
+
+
+def test_a_floor_that_is_not_positive_is_refused() -> None:
+    with pytest.raises(ValueError):
+        genuineness_gate(_roster(), es_full=FULL, es_floor=0.0, eggs=EGGS, years=YEARS)
+    with pytest.raises(ValueError):
+        genuineness_gate(_roster(), es_full=FULL, es_floor=math.nan, eggs=EGGS, years=YEARS)
 
 
 def test_weakest_admissible_is_reported_even_when_surviving() -> None:
-    report = genuineness_gate(_all_axes(), es_full=FULL, es_floor=FLOOR)
+    report = _gate(_roster())
     assert report.weakest_admissible is not None
     assert report.weakest_admissible.axis is Axis.INSTRUMENTAL  # 0.9 x FULL, the lowest
 
 
-def test_non_positive_full_effect_is_rejected() -> None:
-    with pytest.raises(ValueError, match="es_full must be positive"):
-        genuineness_gate(_all_axes(), es_full=0.0, es_floor=FLOOR)
+@pytest.mark.parametrize("es_full", [FLOOR * 0.9, 0.0, -FLOOR])
+def test_below_the_floor_the_gate_reports_and_does_not_trigger(es_full: float) -> None:
+    """Oracle: amendment 2026-10-30, seventh entry (the ``controls/`` round, chunk 3, lens 1, K2).
+
+    Every leave-out of a sub-floor effect is already below the floor, so this triggered with
+    nothing dropped and routed to Outcome 7; and ES_full ≤ 0, about half of nulls, raised, though
+    the gate runs regardless of the primary test's outcome.
+    """
+    collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
+    report = _gate(_roster(egg2=collapse), es_full=es_full)
+    assert report.verdict is GateVerdict.NOT_APPLICABLE
+    assert report.triggering_subset is None
+    assert set(report.robustness.values()) == {GateVerdict.NOT_APPLICABLE}
+    assert report.weakest_admissible is collapse
+    egg_axis = next(a for a in report.axes if a.axis is Axis.EGG_IDENTITY)
+    assert egg_axis.status is AxisStatus.NOT_APPLICABLE
+    assert egg_axis.min_es_without == FLOOR * 0.5
+    assert not egg_axis.clears_floor
+    attenuations = {row.attenuation is None for row in egg_axis.rows}
+    assert attenuations == {es_full <= 0.0}
+
+
+def test_an_effect_exactly_at_the_floor_can_trigger() -> None:
+    """Oracle: "A trigger requires ES_full ≥ floor": the boundary is inclusive."""
+    collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
+    assert _gate(_roster(egg2=collapse), es_full=FLOOR).verdict is GateVerdict.TRIGGERED
+    below = math.nextafter(FLOOR, 0.0)
+    assert _gate(_roster(egg2=collapse), es_full=below).verdict is GateVerdict.NOT_APPLICABLE
+
+
+def test_an_axis_no_subset_of_which_can_trigger_is_not_reported_as_survived() -> None:
+    """Oracle: §6.8.6 and §4.3 item 2, "non-triggering by construction, not as having survived"
+    (the ``controls/`` round, chunk 3, lens 1, K3). Two eggs at N < 10 each hold over 10 %."""
+    wide = {
+        "egg1": _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.125, FULL),
+        "egg2": _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.125, FULL),
+    }
+    report = _gate(_roster(**wide))
+    by_axis = {a.axis: a for a in report.axes}
+    assert by_axis[Axis.EGG_IDENTITY].status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+    assert by_axis[Axis.NETWORK_COMPOSITION].status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+    assert by_axis[Axis.TEMPORAL].status is AxisStatus.SURVIVED
+    assert report.verdict is GateVerdict.SURVIVED, "the year and sliver axes could still trigger"
+
+
+def test_a_gate_with_nothing_that_could_trigger_has_no_verdict() -> None:
+    """Oracle: as above. Every subset over the cap read ``survived``, Outcome-6-eligible."""
+    over = {
+        "egg1": _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.2, 0.0),
+        "egg2": _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.2, 0.0),
+        "year1": _subset(SubsetFamily.CALENDAR_YEAR, "year-2003", 0.5, 0.0),
+        "year2": _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.5, 0.0),
+        "sliver": _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.2, 0.0),
+    }
+    report = _gate(_roster(**over))
+    assert report.verdict is GateVerdict.NOT_APPLICABLE
+    assert report.weakest_admissible is None
+
+
+def test_each_axis_reports_every_subset_its_minimum_and_the_floor() -> None:
+    """Oracle: §6.8.6's Reporting paragraph, per axis."""
+    report = _gate(_roster())
+    temporal = next(a for a in report.axes if a.axis is Axis.TEMPORAL)
+    assert {row.subset.name for row in temporal.rows} == {
+        "year-2003",
+        "year-2004",
+        "leverage-decile",
+    }
+    assert temporal.min_es_without == FULL * 0.5
+    assert temporal.clears_floor
+    flags = {row.subset.name: row.admissible for row in temporal.rows}
+    assert flags == {"year-2003": True, "year-2004": True, "leverage-decile": False}
+    row = next(r for r in temporal.rows if r.subset.name == "year-2003")
+    assert row.attenuation == pytest.approx(0.92)
+    assert [a.axis for a in report.axes] == list(Axis)
+
+
+def test_the_verdicts_are_the_outcome_map_s() -> None:
+    """Oracle: ``supervised.outcome.GenuinenessGate``, which §7.7's map reads. A not-applicable
+    gate must not become a trigger on its way there."""
+    assert {v.value for v in GateVerdict} == {v.value for v in GenuinenessGate}
+
+
+class TestIntegritySubsets:
+    def test_the_tertiles_partition_the_windows_worst_first(self) -> None:
+        """Oracle: a composite in window order, each metric the same ranking."""
+        metrics = np.tile(np.arange(450.0)[:, None], (1, 3))
+        tertiles, sliver = integrity_subsets(metrics)
+        assert [t.size for t in tertiles] == [150, 150, 150]
+        assert tertiles[0].tolist() == list(range(449, 299, -1))
+        assert sorted(np.concatenate(tertiles).tolist()) == list(range(450))
+        assert sliver.tolist() == list(range(449, 434, -1)), "the worst tenth of the worst third"
+
+    def test_the_composite_is_the_mean_of_the_ranks(self) -> None:
+        """Oracle: worked by hand. Window 0 ranks 4, 1, 1 (mean 2), window 1 ranks 1, 4, 4 (3),
+        window 2 ranks 2, 2, 3 (7/3), window 3 ranks 3, 3, 2 (8/3): a mean of raw values would
+        put window 0 first, on its one large metric."""
+        metrics = np.array([[100.0, 0.0, 0.0], [0.0, 3.0, 3.0], [1.0, 1.0, 2.0], [2.0, 2.0, 1.0]])
+        tertiles, sliver = integrity_subsets(metrics)
+        assert np.concatenate(tertiles).tolist() == [1, 3, 2, 0]
+        assert sliver.tolist() == [1]
+
+    def test_tied_metrics_keep_the_window_order(self) -> None:
+        """Oracle: most windows lose no trials, so ties are the common case on the real archive.
+        Ties take their average rank and stay in window order, so the split reads no draw."""
+        _, sliver = integrity_subsets(np.zeros((30, 3)))
+        assert sliver.tolist() == [0]
+
+    @pytest.mark.parametrize("shape", [(30, 2), (30,), (2, 3)])
+    def test_a_wrong_shape_is_refused(self, shape: tuple[int, ...]) -> None:
+        with pytest.raises(ValueError):
+            integrity_subsets(np.zeros(shape))
+
+    def test_a_non_finite_metric_is_refused(self) -> None:
+        metrics = np.zeros((30, 3))
+        metrics[4, 1] = math.nan
+        with pytest.raises(ValueError):
+            integrity_subsets(metrics)
+
+
+class TestLeverageDecile:
+    def test_it_is_the_exact_change_on_removing_a_window(self) -> None:
+        """Oracle: ``unbiased_mmd_squared_from_grams`` on the set with each window removed."""
+        rng = np.random.default_rng(0)
+        x, y = rng.normal(0.2, 1.0, (40, 5)), rng.normal(0.0, 1.0, (200, 5))
+
+        def es(events: npt.NDArray[np.float64]) -> float:
+            return float(unbiased_mmd_squared_from_grams(events @ events.T, y @ y.T, events @ y.T))
+
+        change = np.array([es(x) - es(np.delete(x, i, axis=0)) for i in range(40)])
+        assert leverage_decile(x, y).tolist() == np.argsort(-change)[:4].tolist()
+
+    def test_too_few_windows_are_refused(self) -> None:
+        with pytest.raises(ValueError):
+            leverage_decile(np.zeros((2, 5)), np.zeros((10, 5)))
+        with pytest.raises(ValueError):
+            leverage_decile(np.zeros((10, 5)), np.zeros((1, 5)))
 
 
 def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
@@ -157,14 +402,13 @@ def test_a_subset_landing_exactly_on_the_floor_survives() -> None:
     the rejection. Both readings are exercised — the whole-report verdict and the
     named triggering subset, which is chosen by the same comparison.
     """
-    on_floor = _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, FLOOR)
-    report = genuineness_gate(_all_axes(egg=on_floor), es_full=FULL, es_floor=FLOOR)
+    on_floor = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR)
+    report = _gate(_roster(egg2=on_floor))
     assert report.verdict is GateVerdict.SURVIVED
     assert report.triggering_subset is None
     # ...and it is still the weakest admissible subset, so it was seen, not skipped.
     assert report.weakest_admissible is on_floor
     # One ulp below the floor is below the floor.
-    just_below = _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, math.nextafter(FLOOR, 0.0))
+    just_below = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, math.nextafter(FLOOR, 0.0))
     assert just_below.es_without < FLOOR, "fixture must actually sit below the line"
-    triggered = genuineness_gate(_all_axes(egg=just_below), es_full=FULL, es_floor=FLOOR)
-    assert triggered.verdict is GateVerdict.TRIGGERED
+    assert _gate(_roster(egg2=just_below)).verdict is GateVerdict.TRIGGERED

@@ -110,7 +110,9 @@ class GenuinenessGate(str, Enum):
 
     TRIGGERED = "triggered"
     SURVIVED = "survived"
-    #: No network-path rejection surviving Test D, so the gate does not apply.
+    #: No network-path rejection surviving Test D, so the gate does not apply; or the gate read
+    #: ES_full below its floor, or nothing that could trigger (§6.8.6, amendment 2026-10-30,
+    #: seventh entry).
     NOT_APPLICABLE = "not_applicable"
 
 

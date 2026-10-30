@@ -9197,3 +9197,40 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 - `docs/phase4_diagnostics.md` 2026-10-30 — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (seventh entry) — §6.8.6's instrumental sliver is chosen on integrity, not leverage; a below-floor rule; the gate-validation gets a pass rule and a §10 row
+
+**Status of analysis at time of amendment:** none on the real archive. The gate is unwired, and no recorded result depends on it.
+- **Found by:** the review round over the rest of `controls/`, chunk 3, lens 1 (commitments), findings K1, K2, K3, K5, K6 and K8, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30 (K1, K2, K5, K6, K8).
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (axes 3 and 4, the decision rule, admissibility, rationale, gate-validation, reporting), §7.4 Outcome 7, §7.7 (the gate paragraph), §10 (the map), and Appendix A (the trigger cap row; four new rows).
+- **Cascade into `proposal_v2.tex` §5.1** (Phase 6's genuineness-gate item) **and §7.2** (Outcome 7 in "Named Outcomes"), which named the leverage-decile: both now name the worst-integrity tenth of the flagged tertile, from at or above the floor to below it, rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **K1: the leverage subset fired on a uniform effect.** §6.8.6's instrumental trigger chose windows by leverage on the Test-A statistic. A GCP-scale effect is a third of a window's SD, so the windows that look strongest are mostly noise, and removing them collapses a perfectly uniform effect. Separately, the validation's "§9.2 magnitude" put the uniform arm at the floor's own median, so half of replicates failed before anything was removed. Five sentences (§6.8.6's decision rule, Outcome 7, `proposal_v2.tex` twice, amendment 2026-07-08) list the decile *inside* the flagged tertile as the trigger; §6.8.6's admissibility and rationale sentences and the registry's statement let the global decile trigger too.
+2. **K2: no rule below the floor.** ES_full ≤ 0 raised, on about half of nulls, though §6.8.6 runs "regardless". Between 0 and the floor every leave-out was already below it, so the gate triggered with nothing dropped and routed a distributed sub-floor effect to Outcome 7. §7.2's Suggestive-confirmation cell is such a case, so "Outcomes 1/6 presuppose clearing it" was false of it.
+3. **K3: the report §6.8.6 requires did not exist.** One verdict over all axes and no per-axis field, so a gate that could not trigger read as survived, which §4.3 item 2 forbids. The registry counted it as built.
+4. **K5: the roster was the caller's.** One subset per axis of any share satisfied the check, and an egg left off the list read as survived. Neither the flagged tertile's composite of three metrics nor the decile's base was defined.
+5. **K6: a failed validation had no consequence.** §10's map had no row, so lock-in could pass with it never run.
+6. **K8: code-only specifics.** The structure response's design and (b)'s grids and read rule could not be recovered from the protocol.
+
+**Decisions** (the owner, 2026-10-30):
+1. **K1:** the sliver is the worst tenth of the flagged tertile on the §6.9.4 metrics. The global temporal leverage decile is reported and cannot trigger. The validation's uniform arm moves to 2ρ_w.
+2. **K2:** a trigger needs ES_full ≥ the floor. Below it, or with no admissible subset, the gate reports and its verdict is `not_applicable`. A §7.2 rejection below the floor keeps its route and is reported as a mixed pattern.
+3. **K5:** the composite is the mean of a window's three ranks, and the sliver a tenth of the tertile: 15 of 450 windows, 3.3% of the evidence.
+4. **K6:** a §10 row, a verdict and a gate read; a failure demotes Outcomes 6 and 7. The validation reads 200 replicates, each half holding in at least 190, the carrier a 0.1-SD shift.
+5. **K8:** two Appendix A rows, as built.
+
+K3 follows from K2 and needed no decision of its own. The code carries all of it except the validation's runner, its verdict, the §10 row's read and the real-data builders of the integrity metrics, which are registered `absent`.
+
+**Disclosed, not resolved.** Near the floor the gate is noisy whatever chooses the sliver: a uniform effect triggers on a calendar year in 28 of 163 replicates clearing the floor at ρ_w and 38 of 92 at ρ\*, and in 0 of 200 at 1.5ρ_w and above. A sliver-carried effect triggers only if the metrics flag most of its windows. §6.8.6 states both. Moving the floor was not proposed and is not licensed by this measurement.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-30 — **basis**.
+
+**A dated note on this day's first entry:** the anchor quarantine's exact list is now 35. `scripts/study1_genuineness_sliver.py`, this entry's measurement, reaches the anchor by reading ρ_w and the set-level simulator.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

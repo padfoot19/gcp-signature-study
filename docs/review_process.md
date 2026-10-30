@@ -414,6 +414,16 @@ chunk's briefs.
 | 7 | vacuity | test lines, `phase4_control_run` only (item 3) | fires: 1,452 |
 | 8 | linear | last | fires: one pass, 3,390 lines |
 
+**Chunk 3 progress.**
+- **Lens 1 (commitments) COMMITTED 2026-10-30:** 8 findings, E1s in K1, K2, K5 and K6, five owner
+  decisions (amendment 2026-10-30, seventh entry). §6.8.6 had been marked reconciled and was not.
+  K1: the instrumental sliver is chosen on integrity, not leverage, which fired on a uniform effect
+  (measured, 200 replicates, `docs/phase6_diagnostics.md` 2026-10-30). K2: a trigger needs ES_full
+  at or above the floor, and below it the gate reports `not_applicable`. K3, K5: per-axis reports
+  and a roster the caller cannot thin out. K4: the control's verdict reads §6.8.6's sentence. K6: a
+  §10 row and a gate read; its runner is owed. K7: a record must be a task on the table. K8: two
+  Appendix A rows. The gate's near-floor noise is disclosed, not resolved.
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";
