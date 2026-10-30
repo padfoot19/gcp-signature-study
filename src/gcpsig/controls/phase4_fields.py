@@ -1,8 +1,10 @@
 r"""Score-level fields for the §6.8.5(a) Phase-4 enrichment control (amendment 2026-09-26).
 
 §6.8.5(a) resolves the §6.6 aggregate's Type-I at score level, on the scan's exact geometry, because
-a full-archive replicate through the real scan costs 24–58 core-hours and the arm needs 9,900
-(``docs/phase4_diagnostics.md`` 2026-09-26). This module builds the fields those replicates read:
+a full-archive replicate through the real scan costs about 560 core-hours and the arm needs 9,900
+(``docs/phase4_diagnostics.md`` 2026-09-26, third entry). *(This said 24–58, the extrapolation that
+entry's cluster measurement superseded the same day, until 2026-10-30: the ``controls/`` round, chunk
+2, lens 1, K5.)* This module builds the fields those replicates read:
 
 - :class:`ControlGrid` — the 300-s window grid of an archive span, whole days from a UTC midnight.
 - :func:`null_substrate_scores` — (a-i)'s stationary field. Each window's score is the normalised sum
@@ -30,7 +32,10 @@ Nothing here reads an event label, and nothing is random except through the gene
 References
 ----------
 - ``docs/pre_registration.md`` §6.8 item 5 (a), as amended 2026-09-26; §6.6.
-- ``docs/amendments.md`` 2026-09-26.
+- ``docs/amendments.md`` 2026-09-26 (the split into (a-i) and (a-ii)); 2026-10-02 (the main set's
+  grid); 2026-10-21, third entry (the seven models at 1× the GCP-scale excess); 2026-10-22, second
+  entry (the unit fixed at 0.334, and the composite's bursts); 2026-10-30, fourth entry (the single
+  structures' shapes registered).
 - ``docs/phase4_diagnostics.md`` 2026-09-20 (the kNN archives and their structure models),
   2026-09-25 (second entry: the gapped grid), 2026-09-26 (why a score-level arm carries the
   resolution).
@@ -60,8 +65,9 @@ BLOCKS_PER_WINDOW: Final[int] = WINDOW_SECONDS // STRIDE_SECONDS
 #: does not resize the (a-ii) structures (§6.8 item 5; amendment 2026-10-22, second entry).
 STRUCTURE_Z0: Final[float] = 0.334
 #: The GCP-scale excess in per-second network variance: a 900-s window whose variance is raised by
-#: A_W reads STRUCTURE_Z0 on its energy statistic. The adoption measurement's structure amplitudes
-#: are multiples of it.
+#: A_W reads STRUCTURE_Z0 on the linear standardisation (χ² − T)/√(2T) of its energy statistic, and
+#: 0.332 on the GCP's event Z, the χ²'s normal score (§6.8 item 5, amendment 2026-10-30, fourth
+#: entry). The adoption measurement's structure amplitudes are multiples of it.
 A_W: Final[float] = STRUCTURE_Z0 * math.sqrt(2.0 / WINDOW_SECONDS)
 #: The GCP-scale per-second mean shift: a 900-s window's mean reads STRUCTURE_Z0.
 MU_Z: Final[float] = STRUCTURE_Z0 / math.sqrt(WINDOW_SECONDS)
@@ -437,7 +443,8 @@ def realise_structure(
     """Draw one replicate of ``model`` on ``grid``.
 
     Ported from the adoption measurement's archive builder. The per-second network variance is the
-    product of the era, weekly, seasonal, New-Year, diurnal and burst multipliers, each
+    product of the era, weekly, December- and March-peaked seasonal, New-Year, diurnal and burst
+    multipliers, each
     ``1 + amplitude · A_W · shape``; the per-second mean is the era's mean shift; and the per-second
     lag-1 correlation is the era's. The era draws one independent standard normal per calendar year
     of the span for each of the three; bursts are then drawn if the model has them.

@@ -13,7 +13,9 @@ therefore runs in steps a cluster array can share:
 3. :func:`scan_chunk` — the production scan over one date range with that one fit.
    :func:`scan_chunks` lays out the ranges. A scan over ``[s, e + 600 s)`` scores exactly the
    windows starting in ``[s, e)``, so the chunks concatenate to the whole scan, byte for byte
-   (tested); :func:`scan_chunks_parallel` runs several over a fork pool.
+   (tested); :func:`scan_and_save_chunks` runs them over a fork pool and saves each as it
+   finishes. *(This named ``scan_chunks_parallel``, which no production path called, until
+   2026-10-30: the ``controls/`` round, chunk 2, lens 1, K6.)*
 4. :func:`replicate_field` — the chunks' scores, checked complete and concatenated in order, as
    the §6.6 field. Normal scores come from one ranking of every scored window, so the field is
    formed only once every chunk is in; :func:`save_chunk` and :func:`load_chunk` keep the chunks,
@@ -67,6 +69,7 @@ from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
 from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE, code_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_REPLICATES,
+    SCAN_ARCHIVE_STREAM,
     DiurnalityResult,
     ScanFidelity,
     ScanRecall,
@@ -98,10 +101,10 @@ RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
 #: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
 #: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
 RECALL_PLANT_MULTIPLE: Final[float] = 10.0
-#: Seed stream of the replicates' archives, apart from the control's (30-34, 101, 110-116), the
-#: design measurements' (1, 10-16; amendment 2026-10-21), the kNN archives' (40-46) and the
-#: response archives' (60-62).
-_ARCHIVE_STREAM: Final[int] = 70
+#: The replicates' archives draw seed stream ``SCAN_ARCHIVE_STREAM`` (70), apart from the
+#: control's (30-34, 101, 110-116), the design measurements' (1, 10-16; amendment 2026-10-21), the
+#: kNN archives' (40-46) and the response archives' (60-62). It is the control module's, which the
+#: §6.8.5 verdict echoes for the lock-in gate (§11; the ``controls/`` round, chunk 2, lens 1, K2).
 #: The records the scan driver writes beside a replicate's chunks: the archive's emission (copied
 #: from the archive root when the replicate is fitted), the scorer's fit, and one per scan block
 #: run. Each carries ``provenance.git_head``, which :func:`scan_part_commit` reads.
@@ -123,7 +126,9 @@ SCAN_PART_REPLICATES: Final[dict[str, tuple[int, ...]]] = {
 
 def replicate_seed(replicate: int, *, seed: int = RNG_SEED) -> int:
     """Return the archive seed of real-scan replicate ``replicate``."""
-    state = np.random.SeedSequence([seed, _ARCHIVE_STREAM, replicate]).generate_state(1, np.uint64)
+    state = np.random.SeedSequence([seed, SCAN_ARCHIVE_STREAM, replicate]).generate_state(
+        1, np.uint64
+    )
     return int(state[0])
 
 
@@ -291,22 +296,6 @@ _CONTEXT: dict[str, Any] = {}
 
 def _scan_one(chunk: ScanChunk) -> ScanResult:
     return scan_chunk(_CONTEXT["archive"], _CONTEXT["fit"], _CONTEXT["grid"], chunk)
-
-
-def scan_chunks_parallel(
-    archive_dir: Path,
-    fit: HoldoutFit,
-    grid: ControlGrid,
-    chunks: Sequence[ScanChunk],
-    *,
-    workers: int,
-) -> list[ScanResult]:
-    """Scan several chunks over a fork pool; results in the order given."""
-    _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid)
-    if workers <= 1:
-        return [_scan_one(c) for c in chunks]
-    with mp.get_context("fork").Pool(min(workers, len(chunks))) as pool:
-        return pool.map(_scan_one, chunks, chunksize=1)
 
 
 def write_exclusive(path: Path, data: bytes) -> None:
@@ -643,9 +632,19 @@ def scan_commits(
 
 
 def check_scan_emissions(
-    scan_dir: Path, parts: Sequence[str], grid: ControlGrid, events: Sequence[EventWindow]
+    scan_dir: Path,
+    parts: Sequence[str],
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    seed: int = RNG_SEED,
 ) -> None:
     """Check each composed scan part's archives were emitted for this composition.
+
+    Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so an
+    archive drawn on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
+    refused. The driver has recorded it since the record was introduced (2026-09-26); nothing read
+    it until 2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
 
     (a-iv)'s replicates must carry no plant. The recall replicate's plant must be the one
     :func:`recall_overlays` gives on ``events``, the calendar being composed: the emission record's
@@ -664,8 +663,8 @@ def check_scan_emissions(
     Raises
     ------
     ValueError
-        If a part is not a scan part, an emission record is missing or not an object, or a
-        replicate's plant is not the one this composition expects.
+        If a part is not a scan part, an emission record is missing or not an object, its seed is
+        not its replicate's, or a replicate's plant is not the one this composition expects.
     """
     unknown = sorted(set(parts) - set(SCAN_PART_REPLICATES))
     if unknown:
@@ -675,7 +674,13 @@ def check_scan_emissions(
             path = replicate_dir(scan_dir, r) / EMIT_RECORD
             if not path.exists():
                 raise ValueError(f"replicate {r}: no emission record in {path.parent}")
-            plant = read_record(path).get("plant")
+            emitted = read_record(path)
+            if emitted.get("seed") != replicate_seed(r, seed=seed):
+                raise ValueError(
+                    f"replicate {r} was emitted with seed {emitted.get('seed')!r}, not stream "
+                    f"{SCAN_ARCHIVE_STREAM}'s {replicate_seed(r, seed=seed)}"
+                )
+            plant = emitted.get("plant")
             if r != RECALL_REPLICATE:
                 if plant is not None:
                     raise ValueError(f"(a-iv) replicate {r} was emitted with a plant")

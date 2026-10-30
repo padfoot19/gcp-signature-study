@@ -59,7 +59,6 @@ from gcpsig.controls.phase4_scan_run import (
     scan_blocks,
     scan_chunk,
     scan_chunks,
-    scan_chunks_parallel,
     scan_commits,
     scan_part_commit,
     window_seconds_mask,
@@ -112,7 +111,7 @@ def chunked(scanned: tuple[Path, HoldoutFit, pd.DataFrame]) -> dict[int, pd.Data
     """The same scan in chunks of two days and one, on one worker."""
     archive, fit, _ = scanned
     chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
-    results = scan_chunks_parallel(archive, fit, SCAN_GRID, chunks, workers=1)
+    results = [scan_chunk(archive, fit, SCAN_GRID, c) for c in chunks]
     return {c.index: r.scores for c, r in zip(chunks, results, strict=True)}
 
 
@@ -139,7 +138,7 @@ class TestChunkedScan:
         assert [c.index for c in chunks] == [0, 1]
         frames = {}
         for chunk, result in zip(
-            chunks, scan_chunks_parallel(archive, fit, SCAN_GRID, chunks, workers=2), strict=True
+            chunks, [scan_chunk(archive, fit, SCAN_GRID, c) for c in chunks], strict=True
         ):
             save_chunk(result, tmp_path / f"chunk_{chunk.index}.parquet")
             frames[chunk.index] = load_chunk(tmp_path / f"chunk_{chunk.index}.parquet")
@@ -848,7 +847,8 @@ class TestScanEmissions:
     def _emit(self, scan_dir: Path, plant: dict[str, Any] | None, replicate: int) -> None:
         rep = replicate_dir(scan_dir, replicate)
         rep.mkdir(parents=True, exist_ok=True)
-        _write(rep / EMIT_RECORD, {"plant": plant, "provenance": {"git_head": _RECALL_SHA}})
+        record = {"seed": replicate_seed(replicate), "plant": plant}
+        _write(rep / EMIT_RECORD, {**record, "provenance": {"git_head": _RECALL_SHA}})
 
     def _plant(self, events: Any) -> dict[str, Any]:
         return recall_plant_record(recall_overlays(self.grid, events), events)
@@ -856,6 +856,22 @@ class TestScanEmissions:
     def test_the_composing_calendars_plant_passes(self, tmp_path: Path) -> None:
         self._emit(tmp_path, self._plant(self.events), RECALL_REPLICATE)
         check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    @pytest.mark.parametrize("seed", [None, 1])
+    def test_an_emission_off_its_replicate_s_seed_is_refused(
+        self, tmp_path: Path, seed: int | None
+    ) -> None:
+        """Oracle: ``replicate_seed`` on stream 70, which the verdict echoes (the ``controls/``
+        round, chunk 2, lens 1, K2): a record stating none, or another seed, is refused."""
+        for r in FIDELITY_REPLICATE_IDS:
+            self._emit(tmp_path, None, r)
+        check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
+        path = replicate_dir(tmp_path, 1) / EMIT_RECORD
+        record = json.loads(path.read_text())
+        record["seed"] = seed
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
 
     def test_a_plant_on_another_calendar_is_refused(self, tmp_path: Path) -> None:
         """Oracle: the plant computed on the calendar less its last event."""

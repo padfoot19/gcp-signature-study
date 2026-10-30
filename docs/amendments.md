@@ -9128,3 +9128,28 @@ Read as a record of where the sizes came from, the sentence was false for five o
 **Measurements affected:** none. It changes what an owed measurement covers, and no construction or recorded number.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (fourth entry) — §6.8.5 (a-ii)'s single structures' shapes registered as built; the GCP-scale unit names the statistic it puts at 0.334
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 2, lens 1 (commitments), findings K1 and K4, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30 (both).
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 ((a-ii)'s unit sentence: K4; its shapes: K1) and Appendix A's "§6.8.5 structured-model sizes" row (K1).
+- `proposal_v2.tex` is not affected: it names the Phase-4 enrichment control and none of its structure models' units or shapes.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **K1: the single structures' shapes were in no binding text.** §6.8 item 5 and Appendix A registered each (a-ii) single structure's size, 1× the GCP-scale excess, and the composite's bursts in full (2026-10-21, third entry; 2026-10-22, second entry), but not what each structure is. The weekly structure's weekend +1 and weekday −0.4, the diurnal cosine's peak at 00:00 UTC, the seasonal peaks at days 355 and 80 over a 365.25-day year, the New-Year feature's 29 December – 4 January, and the era's one draw per calendar year were defined only in `controls/phase4_fields.py`. The record had said so (`docs/phase4_diagnostics.md` 2026-10-07: "nothing in the protocol fixes the shape"), and §6.6 reads "a tenth of the modelled weekend shape's size". The port's shapes equal the adoption measurement's (`study1_phase4_targeted_power.build_structure`, `study1_phase4_seasonal_fixes.extra_multiplier`), but its provenance test pinned only the unit, the bursts and the map seed: each of six probed shape changes passed it. The era arm sits nearest its line (98 of 9,900 against a fail-at of 133, 2026-10-21, second entry), and its timescale, the calendar year, was unregistered.
+
+2. **K4: the unit's sentence named no statistic.** A_W = 0.334·√(2/900) "puts z = 0.334 in one 900-s window" exactly under the linear standardisation (χ² − T)/√(2T), where the code's comment states it. Under the GCP's event Z, the normal score of that χ², it gives 0.332, which is 0.5% lower, by quadrature at N = 30 and N = 65. This is the same distinction as this day's second entry, F2, in §6.8.7: A_W = (N − 1)·ρ_w(N, 900 s) exactly at both N.
+
+**Decisions** (the owner, 2026-10-30):
+1. **K1:** the shapes are registered as built in §6.8 item 5 and Appendix A's row, with a dated note. `tests/controls/test_phase4_port_provenance.py` now pins them against the adoption measurement's source by `ast`. A test through `structure_covariates`, the runner's entry point, takes the registered formulas as its oracle. No value, stream or verdict moves.
+2. **K4:** the sentence names the linear standardisation and gives the event-Z figure, with a dated note; a test pins both.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-07 — **unaffected**. Its remark that nothing in the protocol fixes the weekly shape is answered; its numbers were measured on the shapes now registered.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

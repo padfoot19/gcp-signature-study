@@ -257,3 +257,47 @@ Opened 2026-10-30 at `d664ca4`; the opening, the list of the six definitions nei
 read, and the preconditions are in `docs/review_process.md`. Roster: commitments, claims and
 invariants, then, after the surface's mutation campaign, vacuity and linear; the six unread
 definitions get the seams, reuse and conformance questions in lenses 1–3's briefs.
+
+### Lens 1 — commitments (at `d9648fe`)
+
+**Six findings: 1 E1, 1 E2, 1 E4, 3 E5. Three owner decisions** (K1, K2, K4; amendment
+2026-10-30, fourth entry, for the two binding-text ones). None moves a recorded number or verdict
+value. The lens walked §6.8 item 5, §6.6, §5.1, §6.8.7, §11 and Appendix A's Phase-4 rows from the
+protocol side, with every amendment that names these modules. I re-ran each: the binding text's
+silence on the shapes and the lens's six shape changes against the provenance test (K1), the
+records' stream keys and the gate's row through `run_task` (K2), the registry's symbols (K3), A_W
+against 29·ρ_w(30) and 64·ρ_w(65) (K4), the three stale texts (K5), and the function's callers (K6).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | (a-ii)'s six single structures had their size registered, 1× A_W, but not their shape: weekly (weekend +1, weekday −0.4), diurnal (a cosine peaking at 00:00 UTC), seasonal (peaks at days 355 and 80 over 365.25 days), New Year (29 Dec – 4 Jan), era (one standard normal per calendar year). Each lived only in `phase4_fields`; the 2026-10-07 record said "nothing in the protocol fixes the shape"; all six probed shape changes passed the provenance test. The era arm sits nearest its line (98 of 9,900 against 133) | `E1 · record · actual` [M] | **owner: registered as built.** §6.8 item 5 and Appendix A's sizes row state each shape. The provenance test pins them against the adoption measurement's builders by AST, and `TestStructureShapes`, already through `structure_covariates`, now cites them as its oracle and checks a whole week. 8 shape mutants killed, one (a phase shift inside the diurnal window mean) by the value oracle only |
+| K2 | §11 says a control's verdict echoes the fresh streams it draws and the gate audits them; only §6.8.5's Type-I arms were. The kNN archives (40–46), response archives (60–62), placements (30–33), recall plant (34) and real-scan archives (70) were fixed and disjoint but neither echoed nor audited, and only Type-I records stated a stream; the registry called the rule implemented | `E2 · record · actual` + `verdict · latent` [M] | **owner: echo and audit all.** Every record states its stream; `compose` refuses one off its table, and one stating none unless computed at the 2026-10-07 run's stage-1 commit `95acd4d`, whose tables are the registered ones (read from the commit; every stream id is unchanged since introduced). `check_scan_emissions` refuses an emission whose seed is not its replicate's on stream 70. The verdict echoes every composed part's streams and the gate audits them for the parts recorded. 9 mutants killed. **The recorded 2026-10-21 verdict now fails the gate until re-composed from its 84 records**; that Atlas step is owed, with the owner's OK |
+| K3 | no registry entry named a symbol of `phase4_fields` or `phase4_knn_archives`, or listed the surface's tests: the score-level fields, the seven models at 1× and the structure response's re-fit lived only as prose in `s1-phase4-enrichment-control`'s note | `E4 · record · actual` [M] | `s1-phase4-score-level-fields` and `s1-phase4-structure-response` registered, `implemented` (census 71 → 73), the first carrying the shapes K1 registered. The structure response, the lens found, is OLS per covariate on 1, x and x², separable, equal to `numpy.polyfit` to 3.3e-16 |
+| K4 | §6.8 item 5's A_W "puts z = 0.334 in one 900-s window": exact for the linear standardisation (χ² − T)/√(2T), 0.332 (−0.5%) for the GCP's event Z, the normal score; F2's distinction in its second location (A_W = 29·ρ_w(30, 900) = 64·ρ_w(65, 900) bit for bit) | `E5 · record · actual` [M] | **owner: dated note, as F2.** The sentence names the statistic and the event-Z figure; `A_W`'s comment says the same; a test pins both |
+| K5 | `phase4_fields` gave a real-scan replicate's cost as 24–58 core-hours, the extrapolation superseded by the ~560 measured; its References missed three amendments; a test's oracle cited 2026-09-26 for the 1×, which is 2026-10-21 (third entry) | `E5 · record · actual` [M] | text corrected; `realise_structure`'s docstring also names the March seasonality it omitted (past the cap) |
+| K6 | `scan_chunks_parallel` had no production caller, and the module's step 3 presented it as the path | `E5 · none · unreachable` [M] | deleted; the tests build the chunks from `scan_chunk`, and step 3 names `scan_and_save_chunks`. **Dependents checked:** `git grep` found the two test uses and the docstring only; `git log -S` shows no script ever called it |
+
+**The six definitions neither earlier round read** (the chunk's opening), answered here: the
+structure-response quartet is OLS as above, consumed as registered by chunk 3's
+`phase4_control_run` (re-fit to 1e-12 of its largest coefficient, key-set equality, statistics
+filed under the wrong kind refused); `designed_structure` is a second producer of the same
+`RealisedStructure`, not a duplicate; `scan_chunks_parallel` is K6; `_resolved` fails closed.
+
+**Past the cap, left:** (c) reads replicate 0 of the three, disclosed in the registry; the
+quadratic response is applied to burst windows at covariate 10, past its fitted ±2, with (a-iii)
+on `all_1` as the guard, which passed; bursts' durations are ⌊Exp⌋ + 1 s, a mean 0.5 s over 6 h.
+
+**Handed on.** To chunk 3: K2's fix lands in `phase4_control_run`'s `run_task` and `compose`;
+`RESPONSE_ARCHIVES` = 4 and the design levels are code-only (an owner option, not a defect). To
+lens 3 (invariants): `_resolved` resolves relative paths against the composer's working directory.
+To the vacuity lens: the shapes had been pinned by transcribed literals only (K1). To the lock-in
+reminders: the 2026-10-21 verdict's re-composition (K2).
+
+**What I got wrong while fixing.** My first K1 provenance pin checked the port's diurnal cosine for
+a phase offset only where its argument names `start`; a shift inside the window-mean sum passed it.
+The value oracle in `test_phase4_fields.py` kills it, so the pin stays as written, with that noted.
+The cited-figures gate refused the new amendment's first draft: K4's `√(2/900)` sat in K1's
+paragraph, which cites a diagnostics entry, and read as a tally of it. A blank line between the two
+findings gives each its own citation scope. K2's seed check first failed four scan-run tests
+whose emission fixture wrote no seed, unlike the driver it stands in for; the fixture now writes it,
+and a test reads the check directly.

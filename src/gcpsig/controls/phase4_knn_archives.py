@@ -99,8 +99,15 @@ RESPONSE_KINDS: Final[tuple[str, ...]] = ("variance", "mean", "lag")
 
 #: Random streams, disjoint from the control's.
 _KNN_STREAM_BASE: Final[int] = 40
-_RESPONSE_STREAMS: Final[dict[str, int]] = {"variance": 60, "mean": 61, "lag": 62}
 _MODEL_INDEX: Final[dict[str, int]] = {m.label: i for i, m in enumerate(STRUCTURED_MODELS)}
+#: (a-iii)'s kNN archives' streams, by model, and the designed response archives', by covariate:
+#: every record states the one it drew, and the §6.8.5 verdict echoes them for the lock-in gate to
+#: audit (§11, amendment 2026-10-21). Unchanged since each was introduced on 2026-09-26, so a record
+#: written before records stated them drew these (the ``controls/`` round, chunk 2, lens 1, K2).
+KNN_STREAMS: Final[dict[str, int]] = {
+    label: _KNN_STREAM_BASE + index for label, index in _MODEL_INDEX.items()
+}
+RESPONSE_STREAMS: Final[dict[str, int]] = {"variance": 60, "mean": 61, "lag": 62}
 
 
 def monomial_exponents() -> list[tuple[int, ...]]:
@@ -329,7 +336,7 @@ def knn_archive_field(
     """
     if model not in _MODEL_INDEX:
         raise ValueError(f"unknown structured model {model!r}")
-    rng = np.random.default_rng([seed, _KNN_STREAM_BASE + _MODEL_INDEX[model], replicate])
+    rng = np.random.default_rng([seed, KNN_STREAMS[model], replicate])
     realised = realise_structure(grid, STRUCTURED_MODELS[_MODEL_INDEX[model]], rng)
     keep = production_keep_mask(grid.n_windows, rng)
     scores = archive_scores(simulate_block_z(realised, rng), keep)
@@ -427,7 +434,7 @@ def response_statistics(
     score-level fields are built on — over the scored windows.
     """
     realised = designed_structure(grid, kind)
-    rng = np.random.default_rng([seed, _RESPONSE_STREAMS[kind], replicate])
+    rng = np.random.default_rng([seed, RESPONSE_STREAMS[kind], replicate])
     keep = production_keep_mask(grid.n_windows, rng)
     scores = archive_scores(simulate_block_z(realised, rng), keep)
     field_ = build_aggregate_score_field(

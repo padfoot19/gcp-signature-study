@@ -29,7 +29,6 @@ from gcpsig.anomaly.score import KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_knn_archives as archives_module
-from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_fields import (
     A_W,
     BURST_EXCESS,
@@ -374,11 +373,9 @@ class TestStreams:
         families = {
             "control": set(control._STREAMS.values()),
             "design measurements": set(control.DESIGN_MEASUREMENT_STREAMS.values()),
-            "kNN archives": {
-                archives_module._KNN_STREAM_BASE + i for i in archives_module._MODEL_INDEX.values()
-            },
-            "response archives": set(archives_module._RESPONSE_STREAMS.values()),
-            "scan archives": {scan_run._ARCHIVE_STREAM},
+            "kNN archives": {*archives_module.KNN_STREAMS.values()},
+            "response archives": set(archives_module.RESPONSE_STREAMS.values()),
+            "scan archives": {control.SCAN_ARCHIVE_STREAM},
         }
         for (a, x), (b, y) in itertools.combinations(families.items(), 2):
             assert x.isdisjoint(y), (a, b, sorted(x & y))

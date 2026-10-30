@@ -5115,6 +5115,14 @@ commitments:
     symbols:
       - gcpsig.controls.runners.phase4_enrichment_control.TYPE_I_STREAMS
       - gcpsig.controls.runners.phase4_enrichment_control.DESIGN_MEASUREMENT_STREAMS
+      - gcpsig.controls.runners.phase4_enrichment_control.POSITIVE_STREAMS
+      - gcpsig.controls.runners.phase4_enrichment_control.RECALL_PLANT_STREAM
+      - gcpsig.controls.runners.phase4_enrichment_control.SCAN_ARCHIVE_STREAM
+      - gcpsig.controls.runners.phase4_enrichment_control.part_streams
+      - gcpsig.controls.phase4_knn_archives.KNN_STREAMS
+      - gcpsig.controls.phase4_knn_archives.RESPONSE_STREAMS
+      - gcpsig.controls.phase4_control_run.record_stream
+      - gcpsig.controls.phase4_control_run.RECORDS_BEFORE_STATED_STREAMS
     exercised_by:
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/test_phase4_control_run.py
@@ -5151,6 +5159,18 @@ commitments:
       reused beside the fitted response by the owner's decision: it is an exact fit, its
       coefficients moving by at most 5.8e-14 relative under three other seeds (amendment
       2026-10-21, second entry; the scripts/ round, chunk 2, lens 1, K9).
+      WIDENED 2026-10-30 (the controls/ round, chunk 2, lens 1, K2, the owner's decision: echo and
+      audit all): implemented for the Type-I arms only, while §11 requires every stream a control
+      draws to be echoed and audited. The kNN archives (40-46), the response archives (60-62), the
+      placements (30-33), the recall plant (34) and the real-scan archives (70) were fixed in code
+      and disjoint, but neither echoed nor audited, and only Type-I records stated a stream. Every
+      task record now states its stream (record_stream); compose refuses one off its registered
+      table, and a record stating none unless computed at RECORDS_BEFORE_STATED_STREAMS (the
+      2026-10-07 run's stage-1 commit 95acd4d, whose tables are the registered ones, read from the
+      commit); check_scan_emissions refuses an emission whose seed is not its replicate's on stream
+      70; the verdict echoes every composed part's streams (part_streams) and the gate audits them
+      for the parts recorded. The recorded 2026-10-21 verdict predates the echo and fails the gate
+      until re-composed from its 84 records (no re-run); that step is owed, with the owner's OK.
 
   - id: s1-reproduction-release
     study: 1
@@ -7980,6 +8000,111 @@ commitments:
       power_at_xi0 and power_at_rho_w off the final curve; both anchors are exact grid points
       (bracket_grid inserts them). The interval is tested against the Wilson formula at fixed
       (k, n, z), including k = 0 and k = n, where Wald's would collapse.
+
+  - id: s1-phase4-score-level-fields
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 5 (a-i) and (a-ii), split by docs/amendments.md
+      2026-09-26; the main set's grid 2026-10-02; the seven models at 1x the GCP-scale excess
+      2026-10-21 (third entry); the unit fixed at 0.334 and the composite's bursts 2026-10-22
+      (second entry); the single structures' shapes 2026-10-30 (fourth entry); Appendix A's
+      "§6.8.5 structured-model sizes" row
+    statement: >
+      (a-i)'s field gives each window of the main set's 300-s grid the normalised sum of its three
+      iid 300-s blocks, scored except at the two end positions whose windows overrun the span and
+      at a uniform 10% holdout drawn as the scan draws it. (a-ii) adds one of seven models through
+      the fitted structure response (s1-phase4-structure-response): era drift, December- and
+      March-peaked seasonality, the New-Year feature, weekly and diurnal structure, each at 1x the
+      GCP-scale excess A_W = 0.334 sqrt(2/900) per second (0.334/sqrt(900) and 0.334/sqrt(899) for
+      the era's mean shift and lag-1 correlation), fixed at 0.334 and not following §6.8.7's Z0;
+      and all of them together with bursts, Poisson starts at one per 30 days uniform over the
+      span, exponential durations of mean 6 h clipped to it, and the variance x (1 + 10 A_W)
+      inside, once where two overlap. The shapes, each 1 + A_W s on the per-second variance:
+      weekly s = 1 on Saturday and Sunday and -0.4 otherwise; diurnal cos(2 pi t / 86,400), peaking
+      at 00:00 UTC; seasonal cos(2 pi (d - 355) / 365.25) and cos(2 pi (d - 80) / 365.25); New
+      Year s = 1 on 29 December - 4 January; era one standard normal per calendar year for each of
+      the variance, mean and lag.
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_fields.null_substrate_scores
+      - gcpsig.controls.phase4_fields.production_keep_mask
+      - gcpsig.controls.phase4_fields.STRUCTURED_MODELS
+      - gcpsig.controls.phase4_fields.STRUCTURE_Z0
+      - gcpsig.controls.phase4_fields.A_W
+      - gcpsig.controls.phase4_fields.MU_Z
+      - gcpsig.controls.phase4_fields.RHO_T
+      - gcpsig.controls.phase4_fields.BURST_RATE_PER_DAY
+      - gcpsig.controls.phase4_fields.BURST_MEAN_SECONDS
+      - gcpsig.controls.phase4_fields.BURST_EXCESS
+      - gcpsig.controls.phase4_fields.WEEKEND_VALUE
+      - gcpsig.controls.phase4_fields.WEEKDAY_VALUE
+      - gcpsig.controls.phase4_fields.DECEMBER_PEAK_DOY
+      - gcpsig.controls.phase4_fields.MARCH_PEAK_DOY
+      - gcpsig.controls.phase4_fields.NEW_YEAR_HALF_WIDTH_DAYS
+      - gcpsig.controls.phase4_fields.SEASONAL_YEAR_DAYS
+      - gcpsig.controls.phase4_fields.realise_structure
+      - gcpsig.controls.phase4_fields.structure_covariates
+    exercised_by:
+      - tests/controls/test_phase4_fields.py
+      - tests/controls/test_phase4_port_provenance.py
+      - tests/controls/runners/test_phase4_enrichment_control.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_enrichment_control.py
+      - src/gcpsig/controls/phase4_knn_archives.py
+      - src/gcpsig/controls/phase4_control_run.py
+    note: >
+      FILED 2026-10-30 by the controls/ round, chunk 2, lens 1 (commitments). Until then these
+      commitments, two of them owner decisions on E1 findings (amendments 2026-10-21 third entry
+      and 2026-10-22 second entry), were registered only as prose in s1-phase4-enrichment-control's
+      note, and no entry named a symbol of phase4_fields or listed its tests. The unit and burst
+      constants are pinned to the design measurement's source by test_phase4_port_provenance.py.
+      The single structures' shapes were stated in no binding text and pinned only by
+      transcription in test_phase4_fields.py (this round's finding K1); the owner had them
+      registered as built (amendment 2026-10-30, fourth entry), and test_phase4_port_provenance.py
+      now pins them against the adoption measurement's builders by ast.
+  - id: s1-phase4-structure-response
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 5 (a-ii) ("Each structure enters the score field through
+      the kNN score's response to it, regressed on kNN archives ... that the cross-check does not
+      read"), split by docs/amendments.md 2026-09-26; its re-fit at composition and the response
+      part, 2026-10-02 (sixth entry); the comparison to 1e-12, 2026-10-02 (seventh entry)
+    statement: >
+      The structured arms and the ToD-matched placement read one structure response, fitted from
+      stage 1's designed kNN archives, which draw streams the (a-iii) cross-check does not;
+      composition re-fits it from those archives' statistics and refuses a stage-2 record, or a
+      supplied response, any coefficient of which lies beyond 1e-12 of the re-fit's largest
+      coefficient; and the verdict names the statistics' computing commit as its response part.
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_knn_archives.designed_structure
+      - gcpsig.controls.phase4_knn_archives.response_statistics
+      - gcpsig.controls.phase4_knn_archives.fit_structure_response
+      - gcpsig.controls.phase4_knn_archives.RESPONSE_LEVELS
+      - gcpsig.controls.phase4_fields.StructureResponse
+      - gcpsig.controls.phase4_fields.structured_scores
+      - gcpsig.controls.phase4_control_run.fit_response
+      - gcpsig.controls.phase4_control_run.RESPONSE_REFIT_RTOL
+      - gcpsig.controls.phase4_control_run.RESPONSE_ARCHIVES
+    exercised_by:
+      - tests/controls/test_phase4_knn_archives.py
+      - tests/controls/test_phase4_fields.py
+      - tests/controls/test_phase4_control_run.py
+    wired_into:
+      - src/gcpsig/controls/phase4_control_run.py
+      - scripts/study1_phase4_control_run.py
+    note: >
+      FILED 2026-10-30 by the controls/ round, chunk 2, lens 1 (commitments): the re-fit rule and
+      the response part were registered only as prose in s1-phase4-enrichment-control's note. The
+      estimator, as built: per covariate (variance, mean, lag), ordinary least squares of the
+      designed archives' normal scores before de-seasonalisation on 1, x and x^2, pooled over
+      RESPONSE_ARCHIVES = 4 archives per kind, each cycling its covariate through RESPONSE_LEVELS
+      (-2 to 2 GCP-scale units) day by day with the other two at zero; separable, no cross terms,
+      the intercept dropped because the field is re-ranked. §6.8 item 5 states only "regressed on
+      kNN archives" and amendment 2026-10-02 (sixth entry) "a second-order structure response"; the
+      design levels, the archive count and separability are code-only. Measured: the fit equals
+      numpy.polyfit on the same archives' (x, g) pairs to 3.3e-16. Recorded fit:
+      docs/phase4_diagnostics.md 2026-10-06.
 
   - id: s1-burst-shape-power-disclosure
     study: 1

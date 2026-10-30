@@ -22,6 +22,7 @@ import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import (
+    RECORDS_BEFORE_STATED_STREAMS,
     RunPlan,
     Task,
     attest_commits_from_logs,
@@ -30,6 +31,7 @@ from gcpsig.controls.phase4_control_run import (
     load_calendar,
     plan_record,
     production_plan,
+    record_stream,
     run_provenance,
     run_task,
     start_state,
@@ -39,7 +41,9 @@ from gcpsig.controls.phase4_control_run import (
 )
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import (
+    KNN_STREAMS,
     RESPONSE_LEVELS,
+    RESPONSE_STREAMS,
     ResponseStatistics,
     fit_structure_response,
     knn_archive_p,
@@ -52,10 +56,12 @@ from gcpsig.controls.phase4_scan_run import (
     recall_overlays,
     recall_plant_record,
     replicate_dir,
+    replicate_seed,
     scan_chunks,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
+    POSITIVE_STREAMS,
     TYPE_I_STREAMS,
     ScanRecall,
     events_digest,
@@ -140,8 +146,13 @@ class TestRunTask:
             record = run_task(task, SMALL, EVENTS, workers=workers)
             np.testing.assert_array_equal(record["values"], expected)
 
-    def test_a_type_i_record_states_its_arm_s_registered_stream(self) -> None:
-        """The record names the stream the block drew, which ``compose`` reads (2026-10-21)."""
+    def test_every_record_states_its_registered_stream(self) -> None:
+        """The record names the stream its replicates drew, which ``compose`` reads.
+
+        Oracle: each part's registered table. A Type-I record has stated it since 2026-10-21; the
+        other kinds since 2026-10-30 (§11; the ``controls/`` round, chunk 2, lens 1, K2), when a
+        positive record stated none.
+        """
         for task in (
             Task(1, "type_i", "null_substrate", 0, 1),
             Task(2, "type_i", "weekly_1", 0, 1),
@@ -149,7 +160,11 @@ class TestRunTask:
             record = run_task(task, SMALL, EVENTS, response=RESPONSE)
             assert record["stream"] == TYPE_I_STREAMS[task.label]
         positive = run_task(Task(1, "positive", "aligned_run", 0, 1), SMALL, EVENTS)
-        assert "stream" not in positive
+        assert positive["stream"] == POSITIVE_STREAMS["aligned_run"] == 30
+        knn = run_task(Task(1, "knn", "era_1", 0, 1), SMALL, EVENTS)
+        assert knn["stream"] == KNN_STREAMS["era_1"] == 40
+        response = run_task(Task(1, "response", "designed", 0, 1), SMALL, EVENTS)
+        assert response["stream"] == RESPONSE_STREAMS == {"variance": 60, "mean": 61, "lag": 62}
 
     def test_a_knn_task_is_its_archives(self) -> None:
         grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
@@ -248,8 +263,7 @@ def _record(
         "events_sha256": events_digest(events),
         "provenance": {"git_head": git_head},
     }
-    if kind == "type_i":
-        record["stream"] = TYPE_I_STREAMS[label]
+    record["stream"] = record_stream(kind, label)
     return record
 
 
@@ -269,7 +283,8 @@ def _scan_record(
         if replicate == RECALL_REPLICATE
         else None
     )
-    (rep / EMIT_RECORD).write_text(json.dumps({"plant": plant, "provenance": provenance}))
+    emitted = {"seed": replicate_seed(replicate), "plant": plant, "provenance": provenance}
+    (rep / EMIT_RECORD).write_text(json.dumps(emitted))
     (rep / FIT_RECORD).write_text(json.dumps({"provenance": provenance}))
     chunks = [c.index for c in scan_chunks(GRID)]
     name = block_record_name(15, "20261015T134758")
@@ -295,6 +310,21 @@ def _minimal(out: Path, events: tuple[EventWindow, ...] = EVENTS) -> None:
     _write(out, _positive("aligned_run", (0.0, 0.5), 0.001, events))
     _write(out, _positive("aligned_central", (0.0, 4.0), 0.001, events))
     _write(out, _positive("independent_run", (0.0, 0.5), 0.6, events))
+
+
+def _with_knn(out: Path, label: str = "weekly_1") -> RunPlan:
+    """``_minimal``'s records under a plan of 1,000 kNN archives, and that cross-check's two blocks."""
+    plan = replace(SMALL, n_knn=1_000, knn_per_task=500)
+    _minimal(out)
+    for path in out.glob("*.json"):
+        record = json.loads(path.read_text())
+        record["plan"] = plan_record(plan)
+        path.write_text(json.dumps(record))
+    for first in (0, 500):
+        block = _record("knn", label, first, [0.5] * 500)
+        block["plan"] = plan_record(plan)
+        _write(out, block)
+    return plan
 
 
 class TestComputingCommits:
@@ -574,6 +604,115 @@ class TestCompose:
         echo = compose(tmp_path, SMALL, EVENTS).config_echo
         # Built from the composed arms' own streams (lens 3, I3): only the null arm is recorded here.
         assert echo["type_i_streams"] == {"null_substrate": TYPE_I_STREAMS["null_substrate"]}
+
+    @pytest.mark.parametrize(
+        ("stem", "stream"),
+        [
+            # Stating none, at a commit after records stated their streams.
+            ("positive_aligned_run_00000", None),
+            # Another placement's, and a design measurement's.
+            ("positive_aligned_run_00000", POSITIVE_STREAMS["aligned_central"]),
+            ("positive_aligned_run_00000", DESIGN_MEASUREMENT_STREAMS["null_substrate"]),
+            # Another model's kNN archives', and none.
+            ("knn_weekly_1_00000", KNN_STREAMS["era_1"]),
+            ("knn_weekly_1_00000", None),
+        ],
+    )
+    def test_a_record_off_its_registered_stream_is_refused(
+        self, tmp_path: Path, stem: str, stream: int | None
+    ) -> None:
+        """Oracle: §11 and each part's registered table (the ``controls/`` round, chunk 2, K2).
+
+        Every other field of the record is as composes.
+        """
+        plan = _with_knn(tmp_path)
+        compose(tmp_path, plan, EVENTS)
+        path = tmp_path / f"{stem}.json"
+        record = json.loads(path.read_text())
+        if stream is None:
+            del record["stream"]
+        else:
+            record["stream"] = stream
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, plan, EVENTS)
+
+    def test_a_response_record_off_its_registered_streams_is_refused(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(fitted)))
+        compose(tmp_path, SMALL, EVENTS, response=fitted)
+        path = tmp_path / "response_designed_00000.json"
+        record = json.loads(path.read_text())
+        record["stream"] = {**RESPONSE_STREAMS, "lag": 40}
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, response=fitted)
+
+    def test_a_record_stating_no_stream_is_read_only_from_the_recorded_run(
+        self, tmp_path: Path
+    ) -> None:
+        """The 2026-10-07 run's stage-1 records state none, and its commit drew the registered
+        streams; a record at any other commit must state its own, and a Type-I record always."""
+        _minimal(tmp_path)
+        (pre_change,) = RECORDS_BEFORE_STATED_STREAMS
+        for path in tmp_path.glob("positive_*.json"):
+            record = json.loads(path.read_text())
+            del record["stream"]
+            record["provenance"] = {"git_head": pre_change}
+            path.write_text(json.dumps(record))
+        echo = compose(tmp_path, SMALL, EVENTS).config_echo
+        assert echo["positive_streams"] == POSITIVE_STREAMS
+        for path in tmp_path.glob("type_i_*.json"):
+            record = json.loads(path.read_text())
+            del record["stream"]
+            record["provenance"] = {"git_head": pre_change}
+            path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_the_verdict_echoes_every_composed_part_s_streams(self, tmp_path: Path) -> None:
+        """Oracle: the registered tables, for the parts composed and only those (K2)."""
+        _minimal(tmp_path)
+        echo = compose(tmp_path, SMALL, EVENTS).config_echo
+        assert echo["positive_streams"] == {
+            "aligned_run": 30,
+            "aligned_central": 31,
+            "independent_run": 32,
+            "tod_matched": 33,
+        }
+        absent = {"knn_streams", "response_streams", "recall_plant_stream", "scan_archive_stream"}
+        assert not absent & set(echo)
+        with_knn = tmp_path / "knn"
+        plan = _with_knn(with_knn)
+        recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+        scan = tmp_path / "scan"
+        _scan_record(scan, RECALL_REPLICATE, "dc5278c")
+        echo = compose(with_knn, plan, EVENTS, recall=recall, scan_dir=scan).config_echo
+        assert echo["knn_streams"] == {"weekly_1": 44}  # the fifth model, 40 + 4
+        assert (echo["recall_plant_stream"], echo["scan_archive_stream"]) == (34, 70)
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(fitted)))
+        echo = compose(tmp_path, SMALL, EVENTS, response=fitted).config_echo
+        assert echo["response_streams"] == {"variance": 60, "mean": 61, "lag": 62}
+
+    def test_a_scan_replicate_emitted_on_another_stream_is_refused(self, tmp_path: Path) -> None:
+        """Its emission record's seed is not its replicate's on stream 70 (K2): here, stream 1's,
+        the null arm's design-measurement stream."""
+        _minimal(tmp_path)
+        recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+        scan = tmp_path / "scan"
+        _scan_record(scan, RECALL_REPLICATE, "dc5278c")
+        compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
+        path = replicate_dir(scan, RECALL_REPLICATE) / EMIT_RECORD
+        record = json.loads(path.read_text())
+        state = np.random.SeedSequence([SMALL.seed, 1, RECALL_REPLICATE]).generate_state(
+            1, np.uint64
+        )
+        record["seed"] = int(state[0])
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
 
     def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)

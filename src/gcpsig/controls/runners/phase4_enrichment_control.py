@@ -102,6 +102,7 @@ from gcpsig.controls.phase4_fields import (
     structure_covariates,
     structured_scores,
 )
+from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
 F64 = npt.NDArray[np.float64]
@@ -223,6 +224,15 @@ PLACEMENTS: Final[tuple[str, ...]] = (
 TYPE_I_STREAMS: Final[dict[str, int]] = {
     label: _STREAMS[label] for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS))
 }
+#: The other parts' streams, which the verdict echoes and the lock-in gate audits as it does the
+#: Type-I arms' (§11, amendment 2026-10-21): (b)'s placements, the recall plant's positions, and the
+#: real-scan replicates' archives, beside the kNN and response archives'
+#: (:data:`~gcpsig.controls.phase4_knn_archives.KNN_STREAMS`, ``RESPONSE_STREAMS``). Until
+#: 2026-10-30 only the Type-I arms' were echoed (the ``controls/`` round, chunk 2, lens 1, K2). Each
+#: is unchanged since it was introduced, on 2026-09-26 and the recall plant's on 2026-09-28.
+POSITIVE_STREAMS: Final[dict[str, int]] = {p: _STREAMS[p] for p in PLACEMENTS}
+RECALL_PLANT_STREAM: Final[int] = _STREAMS["recall"]
+SCAN_ARCHIVE_STREAM: Final[int] = 70
 _MODELS_BY_LABEL: Final[dict[str, StructureModel]] = {m.label: m for m in STRUCTURED_MODELS}
 
 
@@ -1106,6 +1116,29 @@ def present_parts(
     return parts
 
 
+def part_streams(parts: Sequence[str], knn_labels: Sequence[Any]) -> dict[str, Any]:
+    """Return the streams a verdict composing ``parts`` echoes, beyond its Type-I arms'.
+
+    The kNN archives' are by the models checked (``knn_labels``), as the Type-I arms' are by the
+    arms recorded; a label with no registered stream echoes ``None``, which the gate refuses. (c)'s
+    diurnality reads the fidelity replicates, so it adds nothing of its own.
+    """
+    out: dict[str, Any] = {}
+    if "response" in parts:
+        out["response_streams"] = dict(RESPONSE_STREAMS)
+    if "knn" in parts:
+        out["knn_streams"] = {
+            label: KNN_STREAMS.get(label) for label in knn_labels if isinstance(label, str)
+        }
+    if "positive" in parts:
+        out["positive_streams"] = dict(POSITIVE_STREAMS)
+    if "recall" in parts:
+        out["recall_plant_stream"] = RECALL_PLANT_STREAM
+    if "fidelity" in parts or "recall" in parts:
+        out["scan_archive_stream"] = SCAN_ARCHIVE_STREAM
+    return out
+
+
 def commit_failures(part_commits: Any, parts: Sequence[str]) -> list[str]:
     """Return why ``part_commits`` does not name one computing commit for each of ``parts``.
 
@@ -1236,6 +1269,7 @@ def compose_phase4_enrichment_control(
         "type_i_family_size": TYPE_I_FAMILY_SIZE,
         "type_i_arms": TYPE_I_ARMS,
         "type_i_streams": {a.label: a.stream for a in arms},
+        **part_streams(parts, [k.label for k in knn]),
         "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
         "fidelity_band": FIDELITY_BAND,
         "positive_n_reps": int(positive.n_reps),

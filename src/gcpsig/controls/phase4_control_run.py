@@ -45,7 +45,9 @@ from gcpsig.anomaly.enrichment import EventWindow, aggregate_event_arms
 from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import (
+    KNN_STREAMS,
     RESPONSE_KINDS,
+    RESPONSE_STREAMS,
     ResponseStatistics,
     fit_structure_response,
     knn_archive_p,
@@ -63,6 +65,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     KNN_CROSSCHECK_REPLICATES,
     PHASE4_CALENDAR_SHA256,
     POSITIVE_REPLICATES,
+    POSITIVE_STREAMS,
     RUN_MAGNITUDES,
     TYPE_I_REPLICATES,
     TYPE_I_STREAMS,
@@ -222,8 +225,9 @@ def run_task(
 ) -> dict[str, Any]:
     """Run one task and return its record: the task, and its values in job order.
 
-    A Type-I record also states the stream its arm drew (:data:`TYPE_I_STREAMS`), which
-    :func:`compose` reads against the registered one (amendment 2026-10-21).
+    Every record states the stream its replicates drew (:func:`record_stream`), which
+    :func:`compose` reads against the registered one (§11, amendment 2026-10-21). *(Only a Type-I
+    record did until 2026-10-30: the ``controls/`` round, chunk 2, lens 1, K2.)*
 
     ``fields_dir`` keeps every kNN archive's field there as its ranks
     (:func:`~gcpsig.controls.phase4_knn_archives.knn_archive_p`); other kinds ignore it.
@@ -249,9 +253,61 @@ def run_task(
         "events_sha256": events_digest(events),
         "response": None if response is None else asdict(response),
     }
-    if task.kind == "type_i":
-        record["stream"] = TYPE_I_STREAMS[task.label]
+    record["stream"] = record_stream(task.kind, task.label)
     return record
+
+
+def record_stream(kind: str, label: str) -> Any:
+    """Return the registered stream of a task's replicates: an id, or the response's by covariate.
+
+    Raises
+    ------
+    ValueError
+        For a kind or label with no registered stream.
+    """
+    if kind == "response":
+        return dict(RESPONSE_STREAMS)
+    table = {"type_i": TYPE_I_STREAMS, "knn": KNN_STREAMS, "positive": POSITIVE_STREAMS}.get(kind)
+    if table is None or label not in table:
+        raise ValueError(f"no registered stream for a {kind} task on {label!r}")
+    return table[label]
+
+
+#: The one computing commit whose stage-1 records state no stream: the 2026-10-07 production
+#: run's (a-iii) kNN, (b) placement and response records, which every later verdict re-read
+#: (``docs/phase4_diagnostics.md`` 2026-10-07, 2026-10-16, 2026-10-21 second entry). Its stream
+#: tables are the registered ones, read from the commit (the ``controls/`` round, chunk 2, lens 1,
+#: K2), so its records drew them. A record from any other commit must state its stream.
+RECORDS_BEFORE_STATED_STREAMS: Final[frozenset[str]] = frozenset(
+    {"95acd4dffab4e3fe7a3c6b8b50ae366809b80d17"}
+)
+
+
+def _record_commit(record: Mapping[str, Any], attested: Mapping[str, str]) -> str | None:
+    """Return the computing commit a record names, or its log attests, as :func:`_part_commit` does."""
+    head = (record.get("provenance") or {}).get("git_head")
+    if head and head != GIT_COMMIT_UNAVAILABLE:
+        return str(head)
+    return attested.get(Task(**record["task"]).name)
+
+
+def _check_streams(records: list[dict[str, Any]], attested: Mapping[str, str]) -> None:
+    """Refuse a record whose stated stream is not its registered one, or that states none.
+
+    A Type-I record must always state it (amendment 2026-10-21). Any other must too, unless it was
+    computed at a commit of :data:`RECORDS_BEFORE_STATED_STREAMS`.
+    """
+    for r in records:
+        task = Task(**r["task"])
+        registered = record_stream(task.kind, task.label)
+        if "stream" not in r and task.kind != "type_i":
+            if _record_commit(r, attested) in RECORDS_BEFORE_STATED_STREAMS:
+                continue
+        if r.get("stream") != registered:
+            raise ValueError(
+                f"{task.name} drew stream {r.get('stream')!r}; the registered stream of a "
+                f"{task.kind} task on {task.label} is {registered!r}"
+            )
 
 
 def start_state(driver: Path, *, code_root: Path | None = None) -> str:
@@ -525,13 +581,19 @@ def compose(
 
     Every Type-I record must state its arm's registered stream (:data:`TYPE_I_STREAMS`), which the
     arm then carries into the verdict's echo, and the gate audits the echo: the arms of 2026-10-16
-    drew the streams the adopted design was chosen on, and state none (amendment 2026-10-21).
+    drew the streams the adopted design was chosen on, and state none (amendment 2026-10-21). Every
+    other record must state its registered stream too, but for the pre-2026-10-30 records of
+    :data:`RECORDS_BEFORE_STATED_STREAMS`; the verdict echoes every composed part's streams
+    (:func:`~gcpsig.controls.runners.phase4_enrichment_control.part_streams`), and the real-scan
+    parts' emission records must carry their replicates' seeds (the ``controls/`` round, chunk 2,
+    lens 1, K2).
 
     Raises
     ------
     ValueError
         If a part is recorded incompletely, a record was run under another plan, event calendar
-        or response, a Type-I record states no stream or another than its arm's registered one, or
+        or response, a record states another stream than its registered one, or none where it
+        must, or
         no arm or placement is recorded at all; if stage 2 is recorded without
         stage 1's response statistics, or ``response`` is not their fit; if a record names no
         commit and none is attested, or a part mixes commits; if a real-scan part is composed
@@ -555,15 +617,11 @@ def compose(
     def of_kind(kind: str) -> list[dict[str, Any]]:
         return [r for r in records if r["task"]["kind"] == kind]
 
+    attested = attested or {}
+    _check_streams(records, attested)
     arms = []
     for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS)):
         found = of("type_i", label)
-        for r in found:
-            if r.get("stream") != TYPE_I_STREAMS[label]:
-                raise ValueError(
-                    f"{Task(**r['task']).name} drew stream {r.get('stream')!r}; "
-                    f"the registered stream of {label} is {TYPE_I_STREAMS[label]}"
-                )
         if found:
             values = _contiguous(found, plan.n_type_i, label)
             arms.append(type_i_arm(label, values, stream=TYPE_I_STREAMS[label]))
@@ -585,7 +643,6 @@ def compose(
         curves[placement] = curve
     if not arms or not curves:
         raise ValueError("no type-I arm or no positive placement is recorded")
-    attested = attested or {}
     scan_parts = [
         part
         for part, given in (
@@ -600,7 +657,7 @@ def compose(
         commits: dict[str, str] = {}
     else:
         commits = scan_commits(scan_dir, scan_parts, typed_scan_commits, grid=plan.grid)
-        check_scan_emissions(scan_dir, scan_parts, plan.grid, events)
+        check_scan_emissions(scan_dir, scan_parts, plan.grid, events, seed=plan.seed)
     part_commits = {
         "type_i": _part_commit(of_kind("type_i"), "the type-I arms", attested),
         "positive": _part_commit(of_kind("positive"), "the positive placements", attested),

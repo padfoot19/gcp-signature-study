@@ -145,7 +145,12 @@ def _variance(model: StructureModel, grid: ControlGrid, seed: int = 0) -> np.nda
 
 
 class TestStructureShapes:
-    """Each single structure against its calendar definition, on windows inside one day."""
+    """Each single structure against its calendar definition, on windows inside one day.
+
+    Oracle: the shapes §6.8 item 5 registers (amendment 2026-10-30, fourth entry), through the
+    runner's entry point. Their provenance, the adoption measurement's source, is pinned in
+    ``test_phase4_port_provenance.py``.
+    """
 
     GRID = _grid(date(2003, 12, 20), 400)
 
@@ -177,9 +182,13 @@ class TestStructureShapes:
             assert self._at(cov, day) == pytest.approx(0.0, abs=1e-12), day
 
     def test_weekly(self) -> None:
+        """Saturday and Sunday at 1, the five other days at −0.4, over one whole week."""
         cov = _variance(StructureModel("w", weekly=1.0), self.GRID)
-        assert self._at(cov, date(2004, 3, 6)) == pytest.approx(1.0)  # a Saturday
-        assert self._at(cov, date(2004, 3, 8)) == pytest.approx(-0.4)  # a Monday
+        week = [date(2004, 3, 6) + timedelta(days=i) for i in range(7)]  # Saturday to Friday
+        assert [d.strftime("%a") for d in week[:2]] == ["Sat", "Sun"]
+        for day in week:
+            expected = 1.0 if day.weekday() >= 5 else -0.4
+            assert self._at(cov, day) == pytest.approx(expected), day
 
     def test_diurnal_is_the_window_mean_of_the_per_second_cosine(self) -> None:
         """Oracle: the per-second cosine averaged over the window's 900 seconds."""
@@ -284,7 +293,7 @@ class TestComposite:
         assert float(np.abs(together - oracle)[~inside].max()) < 10 * A_W
 
     def test_the_registered_seven(self) -> None:
-        """Oracle: docs/amendments.md 2026-09-26 — six single structures at 1x and all of them."""
+        """Oracle: docs/amendments.md 2026-10-21, third entry — six single structures at 1x, and all of them."""
         by_label = {m.label: m for m in STRUCTURED_MODELS}
         assert len(STRUCTURED_MODELS) == 7 == len(by_label)
         amps = ("era", "diurnal", "weekly", "seasonal", "seasonal_march", "newyear")
@@ -327,3 +336,28 @@ class TestStructuredScores:
         )
         with pytest.raises(ValueError):
             structured_scores(np.zeros(5), cov, zero)
+
+
+class TestTheUnit:
+    def test_a_w_puts_the_linear_standardisation_at_0334_and_the_event_z_near_it(self) -> None:
+        """§6.8 item 5 names the statistic (amendment 2026-10-30, fourth entry; K4).
+
+        A window whose per-second network variance is 1 + A_W has χ² = (1 + A_W)·χ²₉₀₀ in
+        expectation. Oracle 1: the linear standardisation (χ² − T)/√(2T), which reads exactly
+        0.334. Oracle 2: the GCP's event Z, the normal score of the χ²'s tail (Bancel & Nelson
+        2008 p. 10), E[Φ⁻¹(F₉₀₀(s·x))] by quadrature, 0.332, within 1% but not equal.
+        """
+        from scipy import integrate, stats
+
+        t = 900
+        assert A_W * t / math.sqrt(2 * t) == pytest.approx(0.334, rel=1e-14)
+        s = 1.0 + A_W
+        lo, hi = stats.chi2.ppf([1e-12, 1.0 - 1e-12], t)
+        event_z, _ = integrate.quad(
+            lambda x: stats.norm.ppf(stats.chi2.cdf(s * x, t)) * stats.chi2.pdf(x, t),
+            lo,
+            hi,
+            limit=400,
+        )
+        assert event_z == pytest.approx(0.334, rel=0.01)
+        assert event_z < 0.334 * (1 - 1e-3)

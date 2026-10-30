@@ -148,6 +148,7 @@ from gcpsig.controls.calibration_utils import (
     replicates_for_cut,
 )
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
+from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -188,12 +189,16 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     KNN_CROSSCHECK_FAIL_AT,
     KNN_CROSSCHECK_REPLICATES,
     POSITIVE_REPLICATES,
+    POSITIVE_STREAMS,
+    RECALL_PLANT_STREAM,
+    SCAN_ARCHIVE_STREAM,
     TYPE_I_ARM_SIZE,
     TYPE_I_ARMS,
     TYPE_I_FAMILY_SIZE,
     TYPE_I_STREAMS,
     binomial_fail_at,
     commit_failures,
+    part_streams,
     present_parts,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -605,13 +610,20 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # 2026-10-21: the arms of the 2026-10-16 verdict drew the streams the adopted §6.6 design was
     # chosen on, and a seed audit alone could not tell (``scripts/`` round, lens 1, K1). The value
     # here is the full table; the audit reads it for the arms the verdict records, and each arm's
-    # own stream (:func:`_phase4_stream_expectation`; lens 4, S2).
+    # own stream (:func:`_phase4_stream_expectation`; lens 4, S2). The other parts' streams joined
+    # it on 2026-10-30, read for the parts the verdict records: §11 requires them echoed and audited,
+    # and only the Type-I arms' were (the ``controls/`` round, chunk 2, lens 1, K2).
     PHASE4_ENRICHMENT_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
         "type_i_family_size": float(TYPE_I_FAMILY_SIZE),
         "type_i_arms": int(TYPE_I_ARMS),
         "type_i_streams": dict(TYPE_I_STREAMS),
+        "knn_streams": dict(KNN_STREAMS),
+        "response_streams": dict(RESPONSE_STREAMS),
+        "positive_streams": dict(POSITIVE_STREAMS),
+        "recall_plant_stream": int(RECALL_PLANT_STREAM),
+        "scan_archive_stream": int(SCAN_ARCHIVE_STREAM),
         "knn_crosscheck_fail_at": int(KNN_CROSSCHECK_FAIL_AT),
         "fidelity_band": float(FIDELITY_BAND),
     },
@@ -1111,6 +1123,18 @@ def _audit_config_echoes(
     return (not failures), failures
 
 
+#: The §6.8.5 row's stream tables besides the Type-I arms', read for the parts a verdict records.
+_PHASE4_PART_STREAM_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "knn_streams",
+        "response_streams",
+        "positive_streams",
+        "recall_plant_stream",
+        "scan_archive_stream",
+    }
+)
+
+
 def _phase4_stream_expectation(
     result: Mapping[str, Any], expected: Mapping[str, Any]
 ) -> tuple[dict[str, Any], list[str]]:
@@ -1121,8 +1145,26 @@ def _phase4_stream_expectation(
     which refuses. Each arm's own ``stream`` must be its registered one too, since the echo is a copy
     the gate would otherwise read alone: arms on the design streams under an echo of the registered
     ones passed (the ``scripts/`` round, lens 4, S2).
+
+    The other parts' streams are expected for the parts the verdict records
+    (:func:`~gcpsig.controls.runners.phase4_enrichment_control.part_streams`), the kNN archives' by
+    the models it checked; a part not composed is absent from the echo as from the verdict.
     """
     type_i = result.get("type_i")
+    raw_positive = result.get("positive")
+    positive: Mapping[str, Any] = raw_positive if isinstance(raw_positive, Mapping) else {}
+    knn = type_i.get("knn_crosscheck") if isinstance(type_i, Mapping) else None
+    knn = knn if isinstance(knn, list) else []
+    parts = present_parts(
+        arms=(type_i.get("arms") if isinstance(type_i, Mapping) else None) or [],
+        knn=knn,
+        tod_matched_rate=positive.get("tod_matched_rate"),
+        fidelity=type_i.get("fidelity") if isinstance(type_i, Mapping) else None,
+        recall=positive.get("recall"),
+        diurnality=result.get("diurnality"),
+    )
+    expected = {k: v for k, v in expected.items() if k not in _PHASE4_PART_STREAM_KEYS}
+    expected.update(part_streams(parts, [k.get("label") for k in knn if isinstance(k, Mapping)]))
     arms = type_i.get("arms") if isinstance(type_i, Mapping) else None
     if not isinstance(arms, list):
         return dict(expected), []

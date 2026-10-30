@@ -358,6 +358,15 @@ against `phase4_fields.realise_structure`.
 | 7 | vacuity | test lines | fires: 1,824 |
 | 8 | linear | last | fires; two passes (source 1,891, tests 1,824), the chunk being over the budget |
 
+**Chunk 2 progress.**
+- **Lens 1 (commitments) COMMITTED 2026-10-30:** 6 findings, 1 E1, three owner decisions (amendment
+  2026-10-30, fourth entry). K1: (a-ii)'s single structures' shapes were in no binding text; they
+  are registered as built and pinned to the adoption measurement's source. K2: §11's stream echo
+  and audit covered the Type-I arms only; every part's streams are now stated, checked at
+  composition and audited, and the recorded 2026-10-21 verdict must be re-composed before the gate
+  admits it. K3: two registry entries. K4: the unit names its statistic. K5, K6: text, and an
+  unused function removed.
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";

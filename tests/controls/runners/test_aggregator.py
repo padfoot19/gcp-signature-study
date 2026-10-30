@@ -1036,6 +1036,27 @@ _P4C_STREAMS: dict[str, int] = {
     "all_1": 116,
 }
 
+_P4C_PART_STREAMS: dict[str, Any] = {
+    "knn_streams": {
+        "era_1": 40,
+        "seasonal_december_1": 41,
+        "seasonal_march_1": 42,
+        "newyear_1": 43,
+        "weekly_1": 44,
+        "diurnal_1": 45,
+        "all_1": 46,
+    },
+    "response_streams": {"variance": 60, "mean": 61, "lag": 62},
+    "positive_streams": {
+        "aligned_run": 30,
+        "aligned_central": 31,
+        "independent_run": 32,
+        "tod_matched": 33,
+    },
+    "recall_plant_stream": 34,
+    "scan_archive_stream": 70,
+}
+
 
 def _phase4_enrichment_result(
     *,
@@ -1111,6 +1132,10 @@ def _phase4_enrichment_result(
             "type_i_arms": 8,
             # The arms' streams, typed from amendment 2026-10-21.
             "type_i_streams": dict(_P4C_STREAMS),
+            # The other parts' streams, typed from the registry (s1-control-fresh-streams, the
+            # ``controls/`` round, chunk 2, lens 1, K2): kNN 40 + the model's index, response 60-62,
+            # placements 30-33, the recall plant 34, the scan archives 70.
+            **_P4C_PART_STREAMS,
             "knn_crosscheck_fail_at": 22,
             "fidelity_band": 38.94,
             "positive_n_reps": 800,
@@ -2530,6 +2555,53 @@ class TestPhase4ControlRecords:
         verdict = self._gate(verdict_dir, config_path, result)
         assert any(".stream" in f for f in verdict.config_audit_failures)
         assert self._refused(verdict)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("knn_streams", None),  # a verdict composed before the parts' streams were echoed
+            ("knn_streams", {**_P4C_PART_STREAMS["knn_streams"], "weekly_1": 14}),  # design's
+            ("response_streams", {"variance": 60, "mean": 61, "lag": 40}),
+            ("positive_streams", None),
+            ("positive_streams", {**_P4C_PART_STREAMS["positive_streams"], "aligned_run": 1}),
+            ("recall_plant_stream", 30),
+            ("scan_archive_stream", None),
+            ("scan_archive_stream", 1),
+        ],
+    )
+    def test_a_verdict_whose_other_parts_drew_other_streams_is_refused(
+        self, verdict_dir: Path, config_path: Path, key: str, value: Any
+    ) -> None:
+        """Oracle: §11, its verdict "echoes them, and the lock-in gate audits them", for every part
+        (the ``controls/`` round, chunk 2, lens 1, K2: only the Type-I arms' were read)."""
+        result = _phase4_enrichment_result()
+        assert self._refused(self._gate(verdict_dir, config_path, result)) == []
+        if value is None:
+            del result["config_echo"][key]
+        else:
+            result["config_echo"][key] = value
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert any(
+            PHASE4_ENRICHMENT_CONTROL_ID in f and key in f for f in verdict.config_audit_failures
+        )
+        assert self._refused(verdict)
+
+    def test_a_part_not_composed_expects_no_streams(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A verdict without the scan parts or the kNN checks echoes none of their streams, as the
+        producer composes it, and the gate expects none: the part reads "not recorded"."""
+        result = _phase4_enrichment_result()
+        result["type_i"]["knn_crosscheck"] = []
+        result["type_i"]["fidelity"] = None
+        result["positive"]["recall"] = None
+        result["diurnality"] = None
+        for part in ("knn", "fidelity", "recall", "diurnality"):
+            del result["part_commits"][part]
+        for key in ("knn_streams", "recall_plant_stream", "scan_archive_stream"):
+            del result["config_echo"][key]
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert not any("_stream" in f for f in verdict.config_audit_failures)
 
     @pytest.mark.parametrize(("n", "refused"), [(799, True), (800, False), (3, True)])
     def test_b_needs_the_power_curve_floor(
@@ -4011,6 +4083,12 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "type_i_family_size",
         "type_i_arms",
         "type_i_streams",
+        # The other parts' streams (§11; the ``controls/`` round, chunk 2, lens 1, K2).
+        "knn_streams",
+        "response_streams",
+        "positive_streams",
+        "recall_plant_stream",
+        "scan_archive_stream",
         "knn_crosscheck_fail_at",
         "fidelity_band",
     },
