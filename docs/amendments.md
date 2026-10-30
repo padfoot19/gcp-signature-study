@@ -9109,3 +9109,22 @@ Read as a record of where the sizes came from, the sentence was false for five o
 **Measurements affected:** none. All three change how §6.8.7 describes its sources, and no construction, value or recorded number; the burst measurement F1 owes is new, and is not yet a dated entry.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (third entry) — §6.8.7's burst measurement adds the fluctuation Test 3 implies, on the 11-point grid
+
+**Status of analysis at time of amendment:** none on the real archive; the measurement is designed, not built or run.
+- **Found by:** the design of the measurement the second entry owes (`docs/preregistration_design_notes.md` 2026-10-30), 2026-10-30.
+- **Decided:** by the owner on 2026-10-30.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7 (the model-dependence disclosure's sentence on the measurement).
+- `proposal_v2.tex` is not affected: it names no measurement of the injection's time structure.
+- `proposal_study2.tex` is not affected.
+
+**What the design found.** The second entry owed power "on a burst-shaped injection at the same per-window Z₀". Checking what Test 3 can fix, no burst carrying the mean reproduces its lag-1 figure. With the whole Z₀ in one 900-s window, the most concentrated delivery, a single 2-s burst at ρ = 0.244, gives 1.24×10⁻⁶ over a 48,050-s registered period, 1/17 of Bancel's 2.1×10⁻⁵. With ξ₀ as the period's mean it takes about 2 burst-seconds at ρ ≈ 0.99. A zero-mean fluctuation of the correlation does reproduce it: a stationary AR(1) with lag-1 correlation 0.414 and SD 7.12×10⁻³ costs 0.05 to 0.25 in event-Z variance at 30 to 65 eggs, against the 0.198 that Bancel's Table 1 shows. It holds the per-window Z₀ in expectation, not exactly; each window's mean varies with SD 3.7×10⁻⁴ about it.
+
+**Decision** (the owner, 2026-10-30): the measurement includes that fluctuation beside three bursts carrying the mean (600, 60 and 3 s) and the uniform control, on the registered 11-point grid rather than three magnitudes, at seed 2026103001, with the design note's reporting rule. §6.8.7's sentence says so, with a dated note of what it read. The measurement still gates nothing.
+
+**Measurements affected:** none. It changes what an owed measurement covers, and no construction or recorded number.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

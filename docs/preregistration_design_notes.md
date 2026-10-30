@@ -1410,7 +1410,9 @@ engine on the same fields.
 
 ## 2026-10-30 — §6.8.7's burst-shape power measurement: the design, fixed before any code or replicate
 
-**Status: proposed, for the owner's sign-off.** Nothing is built or run. It discharges
+**Status: adopted by the owner, 2026-10-30, the same day** (arm F included, the full 11-point grid,
+the seed and the reporting rule approved; amendment 2026-10-30, third entry). Nothing is built or
+run. It discharges
 `s1-burst-shape-power-disclosure` (absent), owed before lock-in, gating nothing (amendment
 2026-10-30, second entry, the owner's decision on the `controls/` round's conformance finding F1).
 The owner chose to run it after the `controls/` review closes, with the generator built before the
@@ -1484,15 +1486,16 @@ timing is the only difference from it. Each 900-s window draws its own placement
 
 ### Points, geometry and statistics
 
-- **Three magnitudes:** ξ₀ = 4.26×10⁻⁵ (the field reading's mean), the provisional ρ\* =
-  4.11×10⁻⁴ (where the uniform curve crosses 80%, so a change in either direction shows), and
-  ρ_w(30, 900 s) = 5.43×10⁻⁴. They are not the registered grid, and need not be: the result is a
-  diagnostic, and the lock-in gate does not read it.
+- **The registered 11-point grid**, `bracket_grid(n_eggs=30, T_w_seconds=900)`: nine log-spaced
+  points over [ξ₀/3, 3ρ_w], 1.42×10⁻⁵ to 1.63×10⁻³, and both anchors, so each arm is a whole
+  curve on the uniform curve's own points. *(Proposed as three magnitudes, ξ₀, the provisional
+  ρ\* = 4.11×10⁻⁴ and ρ_w; the owner chose the grid, at about 3.7 times the cost.)* The lock-in
+  gate does not read the result.
 - **The geometry is the uniform curve's:** N = 30, T = 900 s, M = 450 events with 10 matched
   baselines each, τ_s = 3, L = 5, c = 0.5, B = 10,000, the Phase-5 arm on the same draws, through
   `event_set_calibration.run_bracket_curve` with the new injection kinds.
 - **Replicates:** 800 per point, the curve floor (`CURVE_REPLICATE_FLOOR`); SE ≤ 0.018 at any
-  power. Five arms × three points = 12,000 replicates.
+  power. Five arms × 11 points = 44,000 replicates.
 - **Seed: 2026103001**, fixed now, before any code, and recorded with the result (the
   dated-measurement rule, amendment 2026-10-08). Arms share each replicate's seed.
 - **Generator checks, before any power run**, each with its closed form: a burst arm's every
@@ -1512,9 +1515,10 @@ and no arm moves ρ\*, c, the threshold or any gate. A gate would need its own a
 ### Cost
 
 95 to 313 core-seconds per replicate (the two recorded figures, `docs/phase6_diagnostics.md`
-2026-08-22 and 2026-09-28; the cause of the difference is not isolated), so 317 to 1,043
-core-hours, budgeted at the upper figure: about 11 h at 96 cores, packed one replicate block a
-task on Atlas's parallel queue. A pilot of 5 replicates per point times it first.
+2026-08-22 and 2026-09-28; the cause of the difference is not isolated), so 1,161 to 3,826
+core-hours, budgeted at the upper figure: about 40 h at 96 cores, packed one replicate block a
+task on Atlas's parallel queue. A pilot of 5 replicates per point times it first. *(317 to 1,043
+at the three proposed magnitudes.)*
 
 ### What it will not establish
 
@@ -1535,10 +1539,10 @@ task on Atlas's parallel queue. A pilot of 5 replicates per point times it first
   It is listed in the anchor quarantine (it reads ρ_w).
 - Tests for each generator check above, and for U's bit-identity.
 
-### Open for the owner
+### Decided (the owner, 2026-10-30)
 
-1. **Include F?** Recommended, since it is the only shape that reproduces Test 3's figure. It adds
-   the dated note to §6.8.7 above.
-2. **The points**: ξ₀, the provisional ρ\* and ρ_w, or the full 11-point grid at about 3.7 times
-   the cost.
-3. **Sign-off on the seed and the reporting rule** before any code is written.
+1. **F is included.** §6.8.7's disclosure names it beside the bursts (amendment 2026-10-30, third
+   entry).
+2. **The full 11-point grid**, not the three proposed magnitudes.
+3. **The seed, 2026103001, and the reporting rule** above are approved as written. Each arm being
+   a whole curve, its 80% crossing could also be read; the approved rule does not read it.

@@ -7984,16 +7984,17 @@ commitments:
   - id: s1-burst-shape-power-disclosure
     study: 1
     source: >
-      docs/pre_registration.md §6.8.7 (the model-dependence disclosure: power against a burst-shaped
-      injection "is measured before lock-in, on a burst-shaped injection at the same per-window Z₀,
-      and recorded as a dated diagnostic; it gates nothing") and §7.8 item D3(b), as amended by
-      docs/amendments.md 2026-10-30 (second entry)
+      docs/pre_registration.md §6.8.7 (the model-dependence disclosure: power against bursts "is
+      measured before lock-in on the 11-point grid, on burst-shaped injections at the same
+      per-window Z₀ and on the zero-mean fluctuation that reproduces Test 3's lag-1 figure") and
+      §7.8 item D3(b), as amended by docs/amendments.md 2026-10-30 (second and third entries)
     statement: >
-      Before lock-in, set-level power against an injection at the same per-window Z0 whose
-      correlation comes in bursts, shaped to Bancel 2015's Test 3 (its lag-1 autocorrelation of
-      the pair correlations and its minutes-long persistence), is measured and recorded as a dated
-      docs/*_diagnostics.md entry with its seed and CIs. It gates nothing; it states what the
-      disclosure's "uniform in time" condition costs, in either direction.
+      Before lock-in, set-level Test-A and Phase-5 power on the registered 11-point grid is measured
+      against injections at the same per-window Z0 whose correlation comes in bursts (600, 60 and
+      3 s) and against the zero-mean fluctuation that reproduces Bancel 2015's Test 3 lag-1 figure,
+      beside a uniform control equal to generator (ii), at seed 2026103001, and recorded as a dated
+      docs/*_diagnostics.md entry with CIs. It gates nothing; it states what the disclosure's
+      "uniform in time" condition costs, in either direction.
     status: absent
     symbols: []
     exercised_by: []
@@ -8002,12 +8003,12 @@ commitments:
       FILED 2026-10-30 by the controls/ round, chunk 1, conformance lens (F1), the owner's decision:
       disclose and measure, not gate. Every generator draws its seconds independently, so Test 3's
       statistic is rho^2 for each (pinned for generator (ii)'s two forms in
-      tests/controls/test_synthetic.py), against which Bancel's 2.1e-5 is about 11,600 xi0^2. No
-      burst generator exists; its shape is chosen and recorded before the run. A gate would need
-      its own amendment. Design proposed 2026-10-30, for sign-off:
-      docs/preregistration_design_notes.md 2026-10-30 (five arms, three magnitudes, seed
-      2026103001; it finds that no concentration of the mean reproduces Test 3's lag-1 figure
-      and a zero-mean fluctuation does).
+      tests/controls/test_synthetic.py), against which Bancel's 2.1e-5 is about 11,600 xi0^2. A gate
+      would need its own amendment. Design adopted by the owner the same day (third entry):
+      docs/preregistration_design_notes.md 2026-10-30, five arms on the 11-point grid, 44,000
+      replicates, 1,161-3,826 core-hours. It finds that no concentration of the mean reproduces
+      Test 3's lag-1 figure and a zero-mean fluctuation does. To be built before the controls/
+      round's mutation campaign and run after the round closes.
 
   - id: s1-lock-in-exploratory-join
     study: 1
