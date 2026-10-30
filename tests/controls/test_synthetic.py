@@ -438,6 +438,26 @@ def _z_units(x: np.ndarray) -> np.ndarray:
     return (x.astype(np.float64) - TRIAL_THEORETICAL_MEAN) / math.sqrt(TRIAL_THEORETICAL_VARIANCE)
 
 
+@pytest.mark.parametrize("generator", [InterEggCorrelationGenerator, SharedCoinInterEggGenerator])
+def test_generator_ii_carries_no_persistence_of_the_correlation_statistic(
+    generator: type[InterEggCorrelationGenerator] | type[SharedCoinInterEggGenerator],
+) -> None:
+    """Generator (ii)'s seconds are independent, so Bancel's Test 3 statistic is ρ² (F1).
+
+    Bancel 2015's Test 3 is the lag-1 autocorrelation of the pair correlations, ξ_ij(t)ξ_ij(t+1)
+    (pp. 12–13), and on the event data it is about 11,600 ξ₀². §6.8.7 now discloses that every
+    power figure is measured on injections uniform in time; this pins that premise, for both
+    forms of (ii). Oracle: with independent seconds E[ξ_t ξ_{t+1}] = ρ². Its SE counts the
+    overlap of adjacent products: Var = (1 + 2ρ²)² − ρ⁴, Cov = ρ² + ρ⁴. A factor persistent at
+    lag-1 correlation φ gives ρ²(1 + 2φ²), 22 SEs away at φ = 0.5.
+    """
+    rho, n = 0.3, 400_000
+    z = _z_units(generator(rho=rho).generate(n, 2, seed=RNG_SEED))
+    xi = z[:, 0] * z[:, 1]
+    se = math.sqrt(((1 + 2 * rho**2) ** 2 - rho**4 + 2 * (rho**2 + rho**4)) / (n - 1))
+    assert abs(np.mean(xi[:-1] * xi[1:]) - rho**2) < 4 * se
+
+
 class TestBalancedSignVector:
     """``Σ sᵢ = 0`` exactly — the property generator (v) exists to have.
 

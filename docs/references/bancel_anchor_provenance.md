@@ -269,9 +269,15 @@ M_F :  Z  = ξ₀ · N^(1/2)
 
 ### 4.6 Empirical parameter values and the signal-to-noise test (draft p. 11)
 
+> "The reduced event set contains 381 events. The effect sizes for the formal and the reduced
+> event sets over this period are 0.342 and 0.330, respectively […]"
+
 > "The selection and field models require empirical values of the event and correlation
 > effect sizes. The values of these parameters are **Z₀ = 0.33 and ξ₀ = 4.26 x 10⁻⁵**,
 > respectively."
+
+*(The first extract added 2026-10-30, the `controls/` round's conformance lens, F3: the values on
+p. 11 are the reduced 381-event set's, which this section did not say.)*
 
 > "Test 1: Signal-to-noise. The field model prediction for event Z-scores is Z = ξ₀ N^½,
 > whereas the selection model predicts Z = Z₀."
@@ -279,6 +285,32 @@ M_F :  Z  = ξ₀ · N^(1/2)
 > "The data split gives 286 events with durations ≤ 12 hours and 95 with >12 hours."
 
 > "[…] for each event, values of ξ are determined by Z₀ N^-½ […]"
+
+### 4.7 Test 3: the autocorrelation of the correlations (draft pp. 12–14, Figure 2)
+
+*(Added 2026-10-30, the `controls/` round's conformance lens, F1. Nothing in the repository had
+quoted it.)*
+
+> "Test 3: Autocorrelation. Next is a test of the autocorrelation of the correlations for the RNG
+> pairs, ξij(t)ξij(t+L), where L is a lag time in seconds. Under the selection model,
+> autocorrelations will be within null expectation. A positive autocorrelation is not strictly
+> required by the field model, but it is consistent and plausible […] Nevertheless, the
+> probabilistic field model allows for local fluctuations in the RNG output even if the field
+> average is constant and these fluctuations can reduce the autocorrelation." (p. 12)
+
+> "The autocorrelation calculated over the entire database at a lag time of 1 second yields an
+> insignificant value of ξDbaseAutocorr = 1.8x10-7 with a corresponding Z-score of
+> ZAutocorr = 0.14." (p. 12)
+
+> "Test 3: Autocorrelation The autocorrelation of correlations at lag 1 second is
+> ξAuto = 2.1 x 10-5. This yields a fairly high Z-score of Z=3.02. However, an analysis performed
+> in early 2006 in another context identified the preferred lag of one second which was used for
+> this test. Consequently, the test should only be considered for data after that date. The
+> autocorrelation at lag 1 for the subsequent data yields a Z=2.22 and this is the score retained
+> here." (p. 13)
+
+> "It indicates that the effect is persistent out to times of roughly 10 minutes." (p. 14) Figure 2's
+> caption: "A positive, persistent autocorrelation is maintained for ~ 8 to 10 minutes." (p. 14)
 
 ---
 
@@ -320,7 +352,11 @@ Checked 2026-07-09, extract by extract, against the chain the anchor amendment r
    0.34 × √356 = 6.41 ≈ 6.38.
 7. **Z₀ = 0.334 and ξ₀ = 0.000043 = 4.26×10⁻⁵ as the two empirical anchor values.**
    Supported verbatim, twice each (§4.5, §4.6; formal result 0.334 on 439 events, §4.1;
-   0.334 × √439 = 7.00 ≈ the quoted "7 standard deviations").
+   0.334 × √439 = 7.00 ≈ the quoted "7 standard deviations"). *(2026-10-30, F3: verbatim, but
+   from three event sets. 0.334 is the formal result on 439 events (pp. 1, 8); 4.26×10⁻⁵ is the
+   reduced 381-event set's (p. 11), paired there with Z₀ = 0.33; p. 8's 0.000043 is "for the
+   event data"; Table 1's 0.000042 is the 356 standard-analysis events', whose mean event Z is
+   0.34. The registered values stay; `docs/amendments.md` 2026-10-30, second entry.)*
 8. **The selection-vs-field relations.** Supported verbatim: M_S: Z₀ = ξ·N^½ (constant
    per-event Z; implied per-second correlation ξ = Z₀·N^−½ shrinking with duration and
    network size) vs M_F: Z = ξ₀·N^½ (constant correlation; Z growing with √N), with
@@ -332,7 +368,8 @@ Checked 2026-07-09, extract by extract, against the chain the anchor amendment r
    2.1×10¹⁰ / 356 = 5.90×10⁷, so the field model's mean per-event Z is
    ξ₀·√(5.90×10⁷) = 0.000043 × 7681 ≈ 0.330 ≈ Z₀ = 0.334. The two anchors are mutually
    consistent by the paper's own Table 1, independent of assumptions about k or T̄
-   separately. (Equivalently, at k ≈ 50 online RNGs this corresponds to a mean analyzed
+   separately. *(2026-10-30, F3: 0.330 is p. 8's 0.000043; the registered 4.26×10⁻⁵ gives
+   0.327.)* (Equivalently, at k ≈ 50 online RNGs this corresponds to a mean analyzed
    duration T̄ = 5.90×10⁷/(k(k−1)/2) ≈ 13.4 h — consistent with the Figure-1 distribution,
    whose mean is pulled up by the 81 events at 24 h; the paper does not print k̄, so this
    form of the check is k-conditional.)
@@ -344,6 +381,16 @@ Checked 2026-07-09, extract by extract, against the chain the anchor amendment r
 11. **Set-level, not per-event, power is the operative notion at GCP scale.** Supported:
     "analytical tests require sets of 50 events or more to achieve a reasonable
     statistical power" (2008, §3.4).
+12. **The field reading's time structure** *(added 2026-10-30, F1)*. §6.8.7 had read M_F as a
+    correlation "sustained and uniform" over the registered period. Not supported as stated:
+    the first-order models' effect sizes are constant (§4.5), but the field model "allows for
+    local fluctuations" about a constant average, and Test 3 measures them (§4.7): 2.1×10⁻⁵ at
+    lag 1 s, Z = 2.22 on the data Bancel retains, persisting about 10 minutes. For a
+    correlation uniform in time with independent seconds the statistic is ρ², 1.8×10⁻⁹ at ξ₀,
+    so the source's value is about 11,600× it; the database-wide value, 1.8×10⁻⁷ (Z = 0.14),
+    shows no residual structure in the network. The anchor values are unaffected; the shape of
+    the injections the power is measured on is not, and §6.8.7 now discloses it
+    (`docs/amendments.md` 2026-10-30, second entry).
 
 **Verdict:** the anchor-correction chain is fully supported by the in-hand sources. No
 substantive discrepancy found. Two citation-level corrections are recorded in items 2

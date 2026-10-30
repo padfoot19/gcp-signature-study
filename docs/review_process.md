@@ -306,6 +306,14 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   the unblinder, as Study 2's has since 2026-08-12. R2: ruff's TID252 enforces the absolute-import
   premise both walks rest on. R3: the dead-harness rule reads counts through `lattice_counts`. R4:
   the §7.6 parity script's Z₀ is the anchor's (narrowed: its own helpers kept).
+- **Lens 6 (conformance) COMMITTED 2026-10-30:** 3 findings, no E1, all three decided by the owner
+  (amendment 2026-10-30, second entry); every check of the code against its method conformant. F1:
+  §6.8.7 read Bancel's field model as uniform in time, and his Test 3 measures minutes-long bursts
+  at about 11,600 ξ₀²; disclosed, and power against bursts is measured before lock-in, gating
+  nothing (`s1-burst-shape-power-disclosure`). F2: "exact" named the wrong relation; a test now
+  pins ρ_w's expected event Z to Z₀. F3: the anchor values pair three event sets; named, values
+  kept. Twelve §12.1 rows added. **Chunk 1's lenses 1–6 are done**; its vacuity and linear lenses
+  follow the surface's one mutation campaign.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

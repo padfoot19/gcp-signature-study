@@ -7,6 +7,7 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
+from scipy import integrate, stats
 
 from gcpsig.controls.anchor import (
     GCP_ANCHOR_XI0,
@@ -27,6 +28,29 @@ class TestRhoWindowEquivalent:
 
     def test_late_era_value_n65(self) -> None:
         assert rho_window_equivalent(65, 900) == pytest.approx(2.46e-4, rel=1e-2)
+
+    @pytest.mark.parametrize("n_eggs", [30, 65])
+    def test_rho_w_reproduces_z0_under_the_gcp_event_z(self, n_eggs: int) -> None:
+        """At ρ_w the GCP's own event Z has expectation Z₀, to 1% (the ``controls/`` round, F2).
+
+        Oracle: the event Z as Bancel & Nelson (2008) p. 10 define it, the normal score of the
+        network-variance χ² over T seconds ("derived from the signed, one-tailed probability
+        values of the chi-squared variance statistics"). Under an equicorrelation ρ the network
+        z has variance s = 1 + (N − 1)ρ, so the χ² is s·χ²_T and E[Z] = ∫ Φ⁻¹(F_T(s·x)) f_T(x) dx.
+        The tests above re-type the formula; this checks the claim it encodes. The (N − 1) form
+        gives −0.54% at both N, Bancel 2015's √(N(N − 1)) form −2.2% and −1.3%, the N form
+        −3.8% and −2.1%.
+        """
+        t_w = 900.0
+        s = 1.0 + (n_eggs - 1) * rho_window_equivalent(n_eggs, t_w)
+        lo, hi = stats.chi2.ppf([1e-12, 1.0 - 1e-12], t_w)
+        expected_z, _ = integrate.quad(
+            lambda x: stats.norm.ppf(stats.chi2.cdf(s * x, t_w)) * stats.chi2.pdf(x, t_w),
+            lo,
+            hi,
+            limit=400,
+        )
+        assert expected_z == pytest.approx(GCP_ANCHOR_Z0, rel=0.01)
 
     def test_scales_inversely_with_sqrt_t_w(self) -> None:
         assert rho_window_equivalent(30, 3600) == pytest.approx(

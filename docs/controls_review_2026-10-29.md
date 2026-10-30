@@ -212,3 +212,41 @@ invariants lens: `genuineness_control.py:120` z-scores inline as `(x − 100)/�
 **What earlier lenses got wrong, found here.** R1 is the quarantine's pattern in the file the
 quarantine says it mirrors: four widenings of one walk the same day, and none reached its sibling.
 R3 is a fix of 2026-09-25 that reached one of two readers of the same counts.
+
+### Lens 6 — conformance (at `71d17b8`)
+
+**Three findings: 3 E5, no E1, all three decided by the owner** (amendment 2026-10-30, second
+entry). Every check of the code against its method came out conformant; each finding is the
+binding text describing its own cited source wrongly. The lens worked from the two in-hand PDFs,
+whose SHA-256 hashes match `bancel_anchor_provenance.md` §1. I re-extracted them, found every
+quoted passage verbatim on the page given, and re-ran its numbers: Test 3's ratio and Z, the
+event-Z quadrature for three forms of ρ_w at N = 30 and 65, the cross-check at both ξ₀ values, and
+its generator and replicate-rule scripts, figure for figure.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | §6.8.7 read Bancel's field model as a correlation "sustained and uniform" over the registered period. Bancel says it "allows for local fluctuations" about a constant average (p. 12), and his Test 3 measures them: the lag-1 autocorrelation of the pair correlations is 2.1×10⁻⁵ (Z = 3.02; 2.22 on the post-2006 data he retains, the lag chosen post hoc), persisting about 10 minutes (pp. 13–14), about 11,600 ξ₀². Every generator draws its seconds independently, so for each the statistic is ρ², and every power figure is measured on injections uniform in time. Nothing in the repository mentioned Test 3 | `E5 · record · actual` + `verdict · latent` [V] source, [M] generators | **owner: disclose, measure before lock-in, no gate.** §6.8.7 gives Bancel's description and Test 3's figures with his caveat; the disclosure says power against bursts is unmeasured in either direction; D3(b) names the condition. Registered `s1-burst-shape-power-disclosure` (absent); added to the lock-in reminders. Provenance §4.7 quotes Test 3 and §5 item 12 verifies it. A test pins that generator (ii)'s two forms carry no persistence (each killed by a factor held two seconds) |
+| F2 | §6.8.7 called Bancel's Z = ξ·√(T·N(N−1)/2) "exact" and the code's (N−1) form a convention within 2% of it. Bancel's is exact for his pair-product statistic; Z₀ is the GCP's event Z, the normal score of the network-variance χ², under which the code's ρ_w gives E[Z] = 0.3322 (−0.5%) at N = 30 and 65 and Bancel's form −2.2% and −1.3%. The ρ_w test transcribed the formula | `E5 · record · actual` [M]; the pin gap `E4 · none · latent` | **owner: reworded, dated note.** The sentence names each relation's statistic and the measured differences; `anchor.py` says the same. A quadrature test pins E[Z] at ρ_w to Z₀ within 1% at both N, and Bancel's, the N and the √T forms each fail it |
+| F3 | §6.8.7, the 2026-07-10 entry and the provenance record paired "ξ₀ = 0.000043 = 4.26×10⁻⁵ alongside Z₀ = 0.334" as one set's values. Z₀ = 0.334 is the formal result on 439 events; 4.26×10⁻⁵ is the reduced 381-event set's, paired on p. 11 with Z₀ = 0.33; Table 1's 0.000042 is the 356 standard-analysis events'. The k-free cross-check's 0.330 holds for p. 8's 0.000043; 4.26×10⁻⁵ gives 0.327 | `E5 · record · actual` [V] | **owner: name the sets, keep the values.** Each value names its set and page in §6.8.7, the provenance record (§4.6, §5 items 7 and 9) and `anchor.py`; the 2026-07-10 cross-check carries a dated note. No value or verdict moves: ρ_w would change +1.8% to −1.2% and stay above ρ\* = 4.11×10⁻⁴ |
+
+Twelve rows went into `docs/test_provenance_audit.md` §12.1: ρ_w under the event Z, the
+anchor values against the sources, the field reading against Test 3 (marked not conformant as
+described), `bracket_grid`, generators (i)–(v) with both forms of (ii), the replicate counts and
+step allowance, and the monotone rule. Each names the alternative reading it was separated from.
+
+**Past the cap, left:** a power curve flat at ½ over 11 points fails the monotone rule 20% of the
+time, against 0.021 per step; no recorded curve is flat mid-range (`E3 · none · unreachable`).
+`PowerCurveResult.power_at`'s absolute 1e-9 would merge ρ = 0 and 1e-9, with no production caller.
+Not checkable from what is in hand: `TemporalCorrelationGenerator`'s "Pitt–Walker thinning"
+attribution, and the equation images (text extraction only).
+
+**Handed on.** To whoever next reads §7.6 or §7.8-A1/A5: Test 3 is fourth-order, and §7.6's
+"1-second timescale their blocking analysis localises it to" rests on Bancel & Nelson's Fig. 5,
+which is second-order. To `event_set_calibration`'s next round: generator (v)'s Gaussian marginal
+against Test A is unmeasured, as the 2026-09-28 diagnostic says itself. To chunk 2: the A_W unit,
+0.334·√(2/900) = (N−1)ρ_w, checked here for arithmetic only.
+
+**What earlier work got wrong, found here.** All three are in text written on 2026-07-10 with the
+anchor amendment and verified then against the same sources (provenance §5, "no substantive
+discrepancy"). That check read the extracts it had chosen to quote; Test 3 and the 381-event
+sentence were on pages it did not extract.

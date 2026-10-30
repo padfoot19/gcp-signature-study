@@ -5,15 +5,24 @@ the two anchor quantities that define "GCP scale" for every synthetic
 injection, and the log-spaced injection grid that spans them.
 
 * ``GCP_ANCHOR_XI0`` — ξ₀, the *measured* time-averaged inter-RNG pair
-  correlation over registered event periods (Bancel 2015, Table 1:
-  ξ̄ = 4.2×10⁻⁵ ± 0.7×10⁻⁵ over 2.1×10¹⁰ pair-products; text values
-  ξ₀ = 0.000043 = 4.26×10⁻⁵). The field-model (M_F) anchor.
+  correlation over registered event periods, on Bancel 2015's reduced set
+  of 381 events (p. 11; p. 8 gives 0.000043 "for the event data", and
+  Table 1's ξ̄ = 4.2×10⁻⁵ ± 0.7×10⁻⁵ over 2.1×10¹⁰ pair-products is the
+  356 standard-analysis events'). The field-model (M_F) anchor: an average,
+  about which Bancel's Test 3 measures minutes-long fluctuations (pp. 12–14).
 * ``rho_window_equivalent(N, T_w)`` — ρ_w, the window-equivalent
   equicorrelation that reproduces the mean per-event Z entirely within
-  one analyzed §5.3 window: ρ_w = Z₀ / ((N−1)·√(T_w/2)), Z₀ = 0.334.
-  The selection/onset-concentrated (M_S) anchor. Convention: the (N−1)
-  form of Bancel & Nelson (2008) Eq. 4.10; Bancel 2015's exact relation
-  Z = ξ·√(T·N(N−1)/2) differs by < 2% for N ≥ 30.
+  one analyzed §5.3 window: ρ_w = Z₀ / ((N−1)·√(T_w/2)), Z₀ = 0.334, the
+  formal result on 439 events. The selection/onset-concentrated (M_S)
+  anchor. Convention: the (N−1) form of Bancel & Nelson (2008) Eq. 4.10,
+  which under the GCP's event Z (the normal score of the network-variance
+  χ²) reproduces Z₀ to 0.5% at N = 30 and 65, T_w = 900 s; Bancel 2015's
+  first-order relation Z = ξ·√(T·N(N−1)/2), exact for his pair-product
+  statistic, gives a ρ 1.7% lower at N = 30.
+
+*(Until 2026-10-30 this called Bancel's relation "exact" and paired
+"ξ₀ = 0.000043 = 4.26×10⁻⁵" with Z₀ as one event set's values:
+``docs/amendments.md`` 2026-10-30, second entry, findings F2 and F3.)*
 
 The retired anchor ρ = 0.067 = (1/3)/(N−1) at N = 6 (the pre-amendment
 ``DEFAULT_REALISTIC_RHO``) read the per-*event* Z₀ ≈ 1/3 σ as a
@@ -43,8 +52,8 @@ import numpy as np
 GCP_ANCHOR_Z0: Final[float] = 0.334
 
 #: ξ₀ — the measured time-averaged inter-RNG pair correlation over
-#: registered event periods (Bancel 2015, Table 1 + text). The lower
-#: (field-model) edge of the §6.8.7 bracket.
+#: registered event periods (Bancel 2015 p. 11, the reduced 381-event set).
+#: The lower (field-model) edge of the §6.8.7 bracket.
 GCP_ANCHOR_XI0: Final[float] = 4.26e-5
 
 #: Retired pre-amendment anchor, kept as a named constant so diagnostics

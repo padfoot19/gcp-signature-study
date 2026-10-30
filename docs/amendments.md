@@ -725,7 +725,10 @@ text values Z₀ = 0.334 and ξ₀ = 0.000043 = 4.26×10⁻⁵. The retired 0.06
 and the 900-s window-equivalent ρ_w by ≈ 123× (N = 30) to 272× (N = 65) — and contradicted the
 project's own Study-2 §15 figure ("~10⁻⁴–10⁻³ correlation units") for the same physical quantity.
 Internal cross-check (k-free, from Table 1 alone): ξ₀·√(2.1×10¹⁰/356) = 0.330 ≈ Z₀ — the two
-anchors are mutually consistent by the paper's own numbers.
+anchors are mutually consistent by the paper's own numbers. *(2026-10-30, the entry of that date's
+second: 0.330 is p. 8's ξ₀ = 0.000043; 4.26×10⁻⁵ is p. 11's value on the reduced set of 381 events
+and gives 0.327, and Z₀ = 0.334 is the formal result on 439 events. The values pair three event
+sets; none changes.)*
 
 **The corrected anchor (new §6.8.7).** Two quantities, bracketing the model dependence:
 
@@ -9079,5 +9082,30 @@ Read as a record of where the sizes came from, the sentence was false for five o
 2. **K2:** §6.8.6 takes the 2026-07-29 entry's own wording for both arms and its network-size note, and "build deferred" becomes "built, not wired", with a dated note. The control gains its own registry entry (`s1-genuineness-gate-validation`, `implemented_unwired`), and `s1-genuineness-gate`'s "NOT built" is corrected. Whether the control's verdict requires the trigger to be the carrier egg, as the corrected text says, is handed to the round's chunk 3: today only its test asserts it.
 
 **Measurements affected:** none. K1 changes which modules a structural test walks and no number; K2 carries text an earlier entry decided, and the control's construction is unchanged.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (second entry) — §6.8.7 describes its sources as they read: Bancel's Test 3, the "exact" relation, and each anchor's event set
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 1, lens 6 (conformance), findings F1, F2 and F3, 2026-10-30, each re-run against the hash-pinned sources in hand (`docs/references/bancel_anchor_provenance.md` §1).
+- **Decided:** by the owner on 2026-10-30 (all three).
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7 (the two anchor bullets and the model-dependence disclosure: F1, F2, F3) and §7.8 item D3(b) (F1).
+- `proposal_v2.tex` is not affected: its bracket sentence (§5.1, the Phase-6 synthetic-injection item) gives ξ₀ and Z₀ and their definitions, and makes none of the three claims: no event set, no "exact" relation, no uniform reading.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **F1: the field reading was described as uniform, and the source measures it bursting.** §6.8.7 said that under Bancel's M_F the correlation "is sustained and uniform over the hours-long registered period". Bancel 2015 states the first-order models' effect sizes as constant (p. 8), and of the field model that it "allows for local fluctuations in the RNG output even if the field average is constant" (p. 12). His Test 3, the autocorrelation of the pair correlations ξ_ij(t)ξ_ij(t+L), gives 2.1×10⁻⁵ at lag 1 s (Z = 3.02; Z = 2.22 on the post-2006 data, the score he retains because the lag was chosen in 2006), with "a positive, persistent autocorrelation … for ~ 8 to 10 minutes" (pp. 13–14). Every generator this protocol calibrates on draws its seconds independently, so for each the statistic is ρ²: 1.8×10⁻⁹ at ξ₀ and 2.9×10⁻⁷ at ρ_w(30, 900 s), against which the source's value is about 11,600× and 71×. If the effect is real it is concentrated in bursts, and every power figure here is measured on injections uniform in time. Nothing in the repository mentioned Test 3.
+2. **F2: the "exact" relation was the other one.** §6.8.7 called Bancel 2015's Z = ξ·√(T·N(N−1)/2) "exact" and the (N−1) form of Eq. 4.10 a convention within 2% of it. Bancel's relation is exact for his pair-product statistic; Z₀ = 0.334 is the GCP's event Z, the normal score of the network-variance χ² (Bancel & Nelson 2008 p. 10). Under that statistic, at the code's ρ_w the expected event Z is 0.3322, 0.5% below Z₀, at N = 30 and at N = 65 (T = 900 s, quadrature); at Bancel's ρ it is 0.3266 (−2.2%) and 0.3296 (−1.3%). The code was right, and the sentence named the wrong form exact.
+3. **F3: the anchor values pair three event sets.** §6.8.7, the 2026-07-10 entry and the provenance record read "ξ₀ = 0.000043 = 4.26×10⁻⁵ alongside Z₀ = 0.334". Z₀ = 0.334 is the formal result on 439 events (pp. 1, 8); 4.26×10⁻⁵ is the value on the reduced set of 381 events, which p. 11 pairs with Z₀ = 0.33; Table 1's ξ̄ = 0.000042 is on the 356 standard-analysis events, whose mean event Z is 0.34. The k-free cross-check, ξ₀·√(2.1×10¹⁰/356) = 0.330, holds for p. 8's 0.000043; 4.26×10⁻⁵ gives 0.327. No registered value moves: at the alternatives ρ_w changes by +1.8% to −1.2%, and stays above ρ\* = 4.11×10⁻⁴.
+
+**Decisions** (the owner, 2026-10-30):
+1. **F1: disclosed now, measured before lock-in, not gated.** §6.8.7's ξ₀ bullet gives Bancel's own description of the field model and Test 3's figures with his caveat; the model-dependence disclosure says every power figure is measured on injections uniform in time and that power against bursts is unmeasured in either direction; D3(b) names the condition. Before lock-in, power against a burst-shaped injection at the same per-window Z₀ is measured and recorded as a dated diagnostic; whatever it shows, it gates nothing, and a gate would need its own amendment. Registered as `s1-burst-shape-power-disclosure` (absent). The owner chose this over a registered §9.2 burst arm read by the lock-in gate, since Test 3 is one statistic at Z = 2.22 with a lag chosen after looking, and a gate would tie lock-in to an effect shape fitted to it.
+2. **F2:** §6.8.7's convention sentence names the statistic each relation is exact for and gives the measured differences, with a dated note; `anchor.py` says the same, and a test pins ρ_w's expected event Z against Z₀ at N = 30 and N = 65, where the transcription test only re-typed the formula.
+3. **F3:** each value names its event set and page in §6.8.7, the provenance record and `anchor.py`, and the 2026-07-10 entry's cross-check carries a dated note of the figure it holds for. The values stay.
+
+**Measurements affected:** none. All three change how §6.8.7 describes its sources, and no construction, value or recorded number; the burst measurement F1 owes is new, and is not yet a dated entry.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
