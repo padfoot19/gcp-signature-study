@@ -606,7 +606,8 @@ def scan_commits(
     """Return each composed scan part's commit, read from its records (:func:`scan_part_commit`).
 
     A commit typed for a part (``typed``, the driver's ``--fidelity-commit`` and
-    ``--recall-commit``) is a cross-check: it must be a prefix of the recorded one.
+    ``--recall-commit``) is a cross-check: it must be a prefix of the recorded one, of at least 7
+    characters.
 
     Raises
     ------

@@ -367,8 +367,11 @@ class TestStreams:
         """Oracle: the five stream tables, read from their modules (the ``scripts/`` round, chunk 2,
         lens 8: "disjoint from the control's" was true and unpinned).
 
-        Every family draws replicate ``r`` of stream ``s`` from ``[seed, s, r]`` on the same seed,
-        so two families sharing a stream number start that replicate from the same generator state.
+        Every family seeds replicate ``r`` of stream ``s`` from a key starting ``[seed, s]`` on the
+        same seed: ``[seed, s, r]`` for most, ``SeedSequence([seed, 70, r])`` for the scan archives,
+        and ``[seed, s, round(m·1e6), r]`` for (b)'s placement blocks. Two families sharing a stream
+        number could start a replicate from the same generator state. *(This said every family
+        draws from ``[seed, s, r]`` until the ``controls/`` round, chunk 2, lens 2.)*
         """
         families = {
             "control": set(control._STREAMS.values()),

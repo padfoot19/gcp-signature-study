@@ -129,19 +129,22 @@ class TestChunkedScan:
     def test_chunks_concatenate_to_the_whole_scan_through_disk(
         self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
     ) -> None:
-        """Oracle: the whole scan. Each chunk is saved and read back, as the array does."""
+        """Oracle: the whole scan. Both chunks go through the fork pool production's 12-core
+        blocks take, each saved by its worker and read back, as the array does.
+
+        The ``controls/`` round, chunk 2, lens 2, C3: lens 1's K6 moved this test off the deleted
+        ``scan_chunks_parallel`` onto a serial chunk scan, and no test then reached the pool: every
+        other ``workers=2`` call here has one chunk left, which takes the serial branch.
+        """
         archive, fit, whole = scanned
         boundary = SCAN_GRID.start + timedelta(days=SCAN_CHUNK_DAYS)
         edges = {boundary - timedelta(seconds=300), boundary}
         assert edges <= set(whole["window_start"]), "the boundary windows must be scored"
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         assert [c.index for c in chunks] == [0, 1]
-        frames = {}
-        for chunk, result in zip(
-            chunks, [scan_chunk(archive, fit, SCAN_GRID, c) for c in chunks], strict=True
-        ):
-            save_chunk(result, tmp_path / f"chunk_{chunk.index}.parquet")
-            frames[chunk.index] = load_chunk(tmp_path / f"chunk_{chunk.index}.parquet")
+        skipped = scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=2)
+        assert set(skipped) == {0, 1}
+        frames = {c.index: load_chunk(chunk_path(tmp_path, 0, c)) for c in chunks}
         pd.testing.assert_frame_equal(
             pd.concat([frames[0], frames[1]], ignore_index=True), whole, check_exact=True
         )
@@ -156,7 +159,7 @@ class TestChunkedScan:
     def test_one_worker_gives_the_same_chunks(
         self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], chunked: dict[int, pd.DataFrame]
     ) -> None:
-        """The fork pool above and a single process both reproduce the whole scan."""
+        """Oracle: the whole scan. The serial chunk scan the tests below read reproduces it."""
         pd.testing.assert_frame_equal(
             pd.concat([chunked[0], chunked[1]], ignore_index=True), scanned[2], check_exact=True
         )
@@ -230,8 +233,10 @@ class TestChunkedScan:
         """Lens 4, S3: the record a chunk writes as it finishes, which composition reads."""
         archive, fit, _ = scanned
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
-        scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=1)
+        # Read before the scan, as the call resolves it: a commit landing during the minutes-long
+        # scan failed this once (the controls/ round, chunk 2, lens 2).
         head = code_commit()
+        scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=1)
         for c in chunks:
             doc = json.loads(chunk_record_path(tmp_path, 0, c).read_text())
             assert doc["chunk"] == c.index

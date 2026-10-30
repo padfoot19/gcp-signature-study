@@ -366,6 +366,12 @@ against `phase4_fields.realise_structure`.
   composition and audited, and the recorded 2026-10-21 verdict must be re-composed before the gate
   admits it; the owner folded that into the lock-in re-run. K3: two registry entries. K4: the unit names its statistic. K5, K6: text, and an
   unused function removed.
+- **Lens 2 (claims) COMMITTED 2026-10-30:** 7 findings, no E1, one owner decision (amendment
+  2026-10-30, fifth entry). C1: §6.8 item 5 gave (a-i)'s field the scan's own overlap correlation;
+  it carries the shared seconds' 2/3 and 1/3, and the real scan reads 0.593 and 0.265; §6.6's SD
+  is the modelled one. C3: K6's deletion had taken the only test that reached a fork pool, so the
+  production scan's pool was untested; the test now runs it. C2, C6: two more of lens 1's fixes one
+  step out. C4, C5, C7: text.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

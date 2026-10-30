@@ -5166,8 +5166,8 @@ commitments:
       and disjoint, but neither echoed nor audited, and only Type-I records stated a stream. Every
       task record now states its stream (record_stream); compose refuses one off its registered
       table, and a record stating none unless computed at RECORDS_BEFORE_STATED_STREAMS (the
-      2026-10-07 run's stage-1 commit 95acd4d, whose tables are the registered ones, read from the
-      commit); check_scan_emissions refuses an emission whose seed is not its replicate's on stream
+      2026-10-16 re-run's stage-1 commit 95acd4d, whose tables are the registered ones, read from
+      the commit; this named the 2026-10-07 run until lens 2, C2); check_scan_emissions refuses an emission whose seed is not its replicate's on stream
       70; the verdict echoes every composed part's streams (part_streams) and the gate audits them
       for the parts recorded. The recorded 2026-10-21 verdict predates the echo and fails the gate
       until re-composed from its 84 records (no re-run); the owner folded that re-composition into

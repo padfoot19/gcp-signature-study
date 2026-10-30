@@ -8,9 +8,12 @@ entry's cluster measurement superseded the same day, until 2026-10-30: the ``con
 
 - :class:`ControlGrid` — the 300-s window grid of an archive span, whole days from a UTC midnight.
 - :func:`null_substrate_scores` — (a-i)'s stationary field. Each window's score is the normalised sum
-  of its three 300-s blocks, so neighbouring windows correlate at 2/3 and 1/3, as the scan's
-  windows share seconds, and at nothing beyond. It is the gapped-grid construction of
-  ``scripts/study1_phase4_gapped_grid.py``.
+  of its three 300-s blocks, so neighbouring windows correlate at 2/3 and 1/3, the fractions of
+  seconds the scan's windows share, and at nothing beyond. The real scan's kNN score answers the
+  shared blocks less than linearly and reads 0.593 and 0.265, which (a-iv) reports
+  (``docs/phase4_diagnostics.md`` 2026-10-07; amendment 2026-10-30, fifth entry: this said "as the
+  scan's windows share seconds", which §6.8 item 5 read as the scan's own correlation). It is the
+  gapped-grid construction of ``scripts/study1_phase4_gapped_grid.py``.
 - :func:`production_keep_mask` — which windows the scan scores: every window that fits in the span,
   less a uniform 10% holdout drawn as :func:`gcpsig.anomaly.scan.fit_holdout_scorer` draws it. The
   last two grid positions do not fit and are never scored.
@@ -80,7 +83,8 @@ BURST_RATE_PER_DAY: Final[float] = 1.0 / 30.0
 BURST_MEAN_SECONDS: Final[float] = 6.0 * 3600.0
 BURST_EXCESS: Final[float] = 10.0 * A_W
 
-#: Day of year of the seasonal peaks: 21 December (the adoption's), and 21 March (quadrature).
+#: Day of year of the seasonal peaks: 355 (the adoption's; 21 December, 20 December in a leap year)
+#: and 80 (21 March, 20 March in a leap year), about a quarter-year later (89°).
 DECEMBER_PEAK_DOY: Final[int] = 355
 MARCH_PEAK_DOY: Final[int] = 80
 #: Days within this many of 1 January carry the New-Year feature: 29 December – 4 January.
@@ -101,7 +105,10 @@ class ControlGrid:
     start
         UTC-aware midnight the span begins at.
     n_days
-        Whole days in the span; at least 2, as the §6.6 shift null needs.
+        Whole days in the span; at least 2, the grid's own arithmetic. §6.6's whole-week shift null
+        needs at least 8 for one shift (amendment 2026-10-10); a shorter grid reads p = 1. *(This
+        said 2 was what the shift null needs, true of the whole-day null it replaced, until the
+        ``controls/`` round, chunk 2, lens 2, C5.)*
 
     Raises
     ------
@@ -254,9 +261,9 @@ class StructureModel:
     weekly
         Weekends raised by the amplitude, weekdays lowered by 0.4 of it, on the variance.
     seasonal
-        An annual cosine on the variance peaking on 21 December.
+        An annual cosine on the variance peaking on day 355 (21 December; 20 in a leap year).
     seasonal_march
-        An annual cosine on the variance peaking on 21 March.
+        An annual cosine on the variance peaking on day 80 (21 March; 20 in a leap year).
     newyear
         The variance raised by the amplitude on 29 December – 4 January.
     bursts
@@ -324,9 +331,13 @@ class StructureCovariates:
 class StructureResponse:
     """The kNN score's normal-score shift as a second-order function of each covariate.
 
-    Second order because a label-free kNN score is close to sign-blind: a window whose variance is
-    lowered sits as far from the corpus bulk as one whose variance is raised, so both score higher
-    and a linear term alone would read near zero. The shift of a window with covariates (v, μ, ρ) is
+    Second order because a label-free kNN score is close to sign-blind for a mean or lag shift: a
+    window whose mean is lowered sits as far from the corpus bulk as one whose mean is raised, so
+    both score higher and a linear term alone would read near zero (linear terms 0.0009 and 0.0007
+    against squares 0.008 and 0.005). A variance change it answers mostly linearly (0.164 against
+    0.002), a lowered variance scoring lower (``docs/phase4_diagnostics.md`` 2026-10-06). *(This
+    gave the variance as its sign-blind example until the ``controls/`` round, chunk 2, lens 2,
+    C4.)* The shift of a window with covariates (v, μ, ρ) is
     ``variance·v + variance_sq·v² + mean·μ + mean_sq·μ² + lag·ρ + lag_sq·ρ²``. Regressed on designed
     kNN archives (:mod:`gcpsig.controls.phase4_knn_archives`), never assumed; the kNN cross-check
     reads what a separable second-order response misses. Every coefficient is required.

@@ -13,8 +13,8 @@ The `scripts/` round, chunk 2, lens 5 (R1, R2): the existing tests express their
 the module's own units, so ``A_W`` doubled, ``MU_Z`` and ``RHO_T`` swapped or each burst constant
 changed passed all of them, and so did ``_MAP_SEED`` re-seeded from ``RNG_SEED``. §6.8 item 5 fixes
 the unit at 0.334 rather than at §6.8.7's Z₀ (amendment 2026-10-22, second entry), so
-``phase4_fields`` carries its own literal; the last test checks it does not read the anchor, which
-equals the literal today and so would pass every other test here.
+``phase4_fields`` carries its own literal; ``test_the_unit_does_not_follow_the_anchor`` checks it
+does not read the anchor, which equals the literal today and so would pass every other test here.
 
 The single structures' shapes are pinned the same way, against the literals the adoption
 measurement's builders write inline (``targeted_power.build_structure``,

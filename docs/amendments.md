@@ -9153,3 +9153,25 @@ Read as a record of where the sizes came from, the sentence was false for five o
 - `docs/phase4_diagnostics.md` 2026-10-07 — **unaffected**. Its remark that nothing in the protocol fixes the weekly shape is answered; its numbers were measured on the shapes now registered.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (fifth entry) — §6.8.5 (a-i)'s field carries the scan's shared seconds, not the scan's own correlation; §6.6's per-event SD is the modelled one
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 2, lens 2 (claims), finding C1, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 ((a-i)'s substrate sentence) and §6.6 (the per-event statistic's standardisation).
+- `proposal_v2.tex` is not affected: it names neither (a-i)'s substrate nor the Phase-4 enrichment's per-event standardisation.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §6.8 item 5 said (a-i)'s null substrate is "a stationary score field with the scan's overlap correlation", and §6.6 standardised each event's sum "by its null standard deviation". Both read the overlap as the shared-seconds fractions, lag-1 2/3 and lag-2 1/3 at the 300-s stride, which is what (a-i)'s field carries and what §6.6's SD counts. The real scan's kNN score answers the shared blocks less than linearly. On the three fidelity replicates it reads lag-1 0.593 and lag-2 0.265, identically in each (`docs/phase4_diagnostics.md` 2026-10-07). That measurement post-dates both sentences, which were written 2026-09-26 and 2026-10-10, and was carried into neither. Re-read on 2026-10-30 with (a-iv)'s own lag reader: (a-i)'s field on the main-set grid gives 0.6655–0.6668 and 0.3318–0.3341 over three draws, and the 2026-10-21 verdict's real-scan replicates give 0.5921–0.5933 and 0.2641–0.2653.
+
+No verdict moves. The week-shift null is exact under any stationary correlation, so (a)'s Type-I does not depend on which overlap the field carries. (a-iv) reads the real scan itself and already reports its lag-1 and lag-2 against 2/3 and 1/3. The SD only weights events: against the scan's correlation, an event's modelled SD is 3.6% (a 3-window run) to 5.1% (long runs) too large (2026-10-07).
+
+**Decision** (the owner, 2026-10-30): reword, with a dated note in each place. §6.8 item 5 names the overlap as the scan's shared seconds and gives the real scan's 0.593 and 0.265, which (a-iv) reports. §6.6 calls the SD the modelled one and states the 3.6–5.1% overstatement and that it changes only the weighting. `controls/phase4_fields.py`'s docstring says the same. No construction, value, stream or verdict moves.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-07 — **basis**. Its lag-1 and lag-2 figures and its 3.6–5.1% SD overstatement are what the reworded sentences now cite.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

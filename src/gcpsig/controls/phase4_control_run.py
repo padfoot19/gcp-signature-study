@@ -273,11 +273,12 @@ def record_stream(kind: str, label: str) -> Any:
     return table[label]
 
 
-#: The one computing commit whose stage-1 records state no stream: the 2026-10-07 production
-#: run's (a-iii) kNN, (b) placement and response records, which every later verdict re-read
-#: (``docs/phase4_diagnostics.md`` 2026-10-07, 2026-10-16, 2026-10-21 second entry). Its stream
-#: tables are the registered ones, read from the commit (the ``controls/`` round, chunk 2, lens 1,
-#: K2), so its records drew them. A record from any other commit must state its stream.
+#: The one computing commit whose stage-1 records state no stream: the 2026-10-16 re-run's (array
+#: 1019435[], submitted 2026-10-10), whose (a-iii) kNN, (b) placement and response records the
+#: 2026-10-21 verdict re-read (``docs/phase4_diagnostics.md`` 2026-10-16, 2026-10-21 second entry).
+#: Its stream tables are the registered ones, read from the commit (the ``controls/`` round, chunk
+#: 2, lens 1, K2), so its records drew them. A record from any other commit must state its stream.
+#: *(This named the 2026-10-07 production run, whose stage 1 ran at ``64b64ad``, until lens 2, C2.)*
 RECORDS_BEFORE_STATED_STREAMS: Final[frozenset[str]] = frozenset(
     {"95acd4dffab4e3fe7a3c6b8b50ae366809b80d17"}
 )

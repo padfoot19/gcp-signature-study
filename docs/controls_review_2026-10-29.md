@@ -271,7 +271,7 @@ against 29·ρ_w(30) and 64·ρ_w(65) (K4), the three stale texts (K5), and the 
 | # | finding | class | disposition |
 |---|---|---|---|
 | K1 | (a-ii)'s six single structures had their size registered, 1× A_W, but not their shape: weekly (weekend +1, weekday −0.4), diurnal (a cosine peaking at 00:00 UTC), seasonal (peaks at days 355 and 80 over 365.25 days), New Year (29 Dec – 4 Jan), era (one standard normal per calendar year). Each lived only in `phase4_fields`; the 2026-10-07 record said "nothing in the protocol fixes the shape"; all six probed shape changes passed the provenance test. The era arm sits nearest its line (98 of 9,900 against 133) | `E1 · record · actual` [M] | **owner: registered as built.** §6.8 item 5 and Appendix A's sizes row state each shape. The provenance test pins them against the adoption measurement's builders by AST, and `TestStructureShapes`, already through `structure_covariates`, now cites them as its oracle and checks a whole week. 8 shape mutants killed, one (a phase shift inside the diurnal window mean) by the value oracle only |
-| K2 | §11 says a control's verdict echoes the fresh streams it draws and the gate audits them; only §6.8.5's Type-I arms were. The kNN archives (40–46), response archives (60–62), placements (30–33), recall plant (34) and real-scan archives (70) were fixed and disjoint but neither echoed nor audited, and only Type-I records stated a stream; the registry called the rule implemented | `E2 · record · actual` + `verdict · latent` [M] | **owner: echo and audit all.** Every record states its stream; `compose` refuses one off its table, and one stating none unless computed at the 2026-10-07 run's stage-1 commit `95acd4d`, whose tables are the registered ones (read from the commit; every stream id is unchanged since introduced). `check_scan_emissions` refuses an emission whose seed is not its replicate's on stream 70. The verdict echoes every composed part's streams and the gate audits them for the parts recorded. 9 mutants killed. **The recorded 2026-10-21 verdict now fails the gate until re-composed from its 84 records**; the owner folded the re-composition into the lock-in re-run (2026-10-30) |
+| K2 | §11 says a control's verdict echoes the fresh streams it draws and the gate audits them; only §6.8.5's Type-I arms were. The kNN archives (40–46), response archives (60–62), placements (30–33), recall plant (34) and real-scan archives (70) were fixed and disjoint but neither echoed nor audited, and only Type-I records stated a stream; the registry called the rule implemented | `E2 · record · actual` + `verdict · latent` [M] | **owner: echo and audit all.** Every record states its stream; `compose` refuses one off its table, and one stating none unless computed at the 2026-10-16 re-run's stage-1 commit `95acd4d` (this named the 2026-10-07 run until lens 2, C2), whose tables are the registered ones (read from the commit; every stream id is unchanged since introduced). `check_scan_emissions` refuses an emission whose seed is not its replicate's on stream 70. The verdict echoes every composed part's streams and the gate audits them for the parts recorded. 9 mutants killed. **The recorded 2026-10-21 verdict now fails the gate until re-composed from its 84 records**; the owner folded the re-composition into the lock-in re-run (2026-10-30) |
 | K3 | no registry entry named a symbol of `phase4_fields` or `phase4_knn_archives`, or listed the surface's tests: the score-level fields, the seven models at 1× and the structure response's re-fit lived only as prose in `s1-phase4-enrichment-control`'s note | `E4 · record · actual` [M] | `s1-phase4-score-level-fields` and `s1-phase4-structure-response` registered, `implemented` (census 71 → 73), the first carrying the shapes K1 registered. The structure response, the lens found, is OLS per covariate on 1, x and x², separable, equal to `numpy.polyfit` to 3.3e-16 |
 | K4 | §6.8 item 5's A_W "puts z = 0.334 in one 900-s window": exact for the linear standardisation (χ² − T)/√(2T), 0.332 (−0.5%) for the GCP's event Z, the normal score; F2's distinction in its second location (A_W = 29·ρ_w(30, 900) = 64·ρ_w(65, 900) bit for bit) | `E5 · record · actual` [M] | **owner: dated note, as F2.** The sentence names the statistic and the event-Z figure; `A_W`'s comment says the same; a test pins both |
 | K5 | `phase4_fields` gave a real-scan replicate's cost as 24–58 core-hours, the extrapolation superseded by the ~560 measured; its References missed three amendments; a test's oracle cited 2026-09-26 for the 1×, which is 2026-10-21 (third entry) | `E5 · record · actual` [M] | text corrected; `realise_structure`'s docstring also names the March seasonality it omitted (past the cap) |
@@ -301,3 +301,48 @@ paragraph, which cites a diagnostics entry, and read as a tally of it. A blank l
 findings gives each its own citation scope. K2's seed check first failed four scan-run tests
 whose emission fixture wrote no seed, unlike the driver it stands in for; the fixture now writes it,
 and a test reads the check directly.
+
+### Lens 2 — claims (at `8f534b0`)
+
+**Seven findings: 6 E5 and 1 E4 (with an E5), no E1. One owner decision** (C1; amendment
+2026-10-30, fifth entry, binding text). None moves a recorded number or verdict. The lens checked
+about 95 claims by running code or by enumeration. I re-ran each finding:
+- C1: (a-i)'s field on the main-set grid through (a-iv)'s own lag reader, beside the 2026-10-21 verdict's real-scan lags;
+- C2: `95acd4d`'s date, and the 2026-10-21 records' commits and stream keys;
+- C3: the scan-run tests with the fork pool made to raise, and the probe's positive control;
+- C4: the recorded response coefficients;
+- C5: the week count at 2, 7 and 8 days;
+- C6: the provenance file's test list;
+- C7: the day-of-year arithmetic.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | §6.8 item 5 gave (a-i)'s field "the scan's overlap correlation". It carries the shared-seconds fractions 2/3 and 1/3. The real scan's kNN score reads 0.593 and 0.265, a measurement (2026-10-07) newer than the sentence and never carried back into it. §6.6 called the modelled SD "its null standard deviation", 3.6–5.1% above the scan's | `E5 · record · actual` [M] | **owner: reword, dated note.** §6.8 item 5 names the shared seconds and gives the real scan's figures, which (a-iv) reports. §6.6 says "modelled" and states what the overstatement does (it weights events). The docstring says the same. No verdict moves: the week-shift null is exact under any stationary correlation |
+| C2 | lens 1's K2 attributed the exempt commit `95acd4d` to "the 2026-10-07 production run", "which every later verdict re-read". It was committed 2026-10-10 and is the 2026-10-16 re-run's stage-1 commit; the 2026-10-07 run's stage 1 ran at `64b64ad` | `E5 · record · actual` [M] | corrected in the code comment, the registry note and K2's row. The sha and its stream tables were right |
+| C3 | lens 1's K6 moved the one test that ran a 2-worker fork pool onto a serial chunk scan. After that, no test reached the pool that production's 12-core blocks take: every other `workers=2` call has one chunk left, so it takes the serial branch. With the pool made to raise, all 72 scan-run tests passed. A docstring still said "the fork pool above" | `E4 · none · latent` + `E5 · record · actual` [M] | the test drives `scan_and_save_chunks` over both chunks at `workers=2` and reads both back against the whole scan, byte for byte. That is the production path, which the deleted function was not. With the pool made to raise, it now fails. 2 mutants killed (the pool scanning one chunk of two; the context set on the serial branch only) |
+| C4 | `StructureResponse` justified the second order by a lowered variance scoring as high as a raised one. The recorded fit answers variance linearly (0.164 against 0.002), a lowered variance scoring lower | `E5 · record · actual` [M] | the docstring gives the mean and lag shifts, the sign-blind ones, with their coefficients |
+| C5 | `ControlGrid` gave n_days ≥ 2 as "as the §6.6 shift null needs". Under the whole-week null (amendment 2026-10-10), 2–7 days give no shift and p = 1 | `E5 · record · actual` [M] | text only: 2 is the grid's own floor, and one shift needs 8 days. The guard stays. **Dependents checked:** six plumbing tests build 2–6-day grids; production builds 5,479 days |
+| C6 | "the last test checks it does not read the anchor": K1 appended four tests after it | `E5 · record · actual` [M] | the test is named |
+| C7 | the seasonal peaks were dated "21 December" and "21 March (quadrature)". Days 355 and 80 fall a day earlier in a leap year (4 of the main set's 15 years) and are 89° apart | `E5 · record · actual` [M] | the text gives the day numbers §6.8 item 5 registers, with both dates |
+
+**Past the cap.** Fixed:
+- `test_each_chunk_records_its_commit_and_archive` read the commit after a minutes-long scan. It failed once during this lens, when `5a96524` landed mid-test, and now reads the commit before the scan, as the call does.
+- `TestStreams` said every family seeds from `[seed, s, r]`; it now gives the scan archives' and (b)'s key shapes.
+- `scan_commits` now states the 7-character minimum its check enforces.
+
+Left:
+- `part_streams` echoes no stream 70 for diurnality without fidelity. Unreachable: the driver always passes both. Handed to chunk 3.
+- `RECALL_PLANT_MULTIPLE`'s "≈+0.02" is the 2026-09-27 ladder's share, not the replicate's.
+- `knn_archive_field`'s "production gaps" are the holdout and the two end positions.
+
+**Handed on.**
+- To lens 3 (invariants): `production_keep_mask` draws a fresh holdout per replicate, while the scan's holdout is one fixed draw shared by the real run and every real-scan replicate. Whether (a)'s Type-I should be read at the production realisation is a design question, which goes to the owner if lens 3 finds it matters.
+- To the vacuity lens: `TestStreams` checks a closed list of five families, complete today by the lens's enumeration.
+- Outside the surface: `scripts/study1_phase4_gapped_grid.py`'s holdout is drawn over all n positions, not the n − 2 that fit. It is a dated script whose test was superseded on 2026-10-10.
+
+**What lens 1 got wrong, found here.** Three of the seven are lens 1's own fixes, each one step out.
+- C2 named the right sha and the wrong run.
+- C3: K6 deleted a function with no production caller, which was right, and with it the only test that reached a fork pool.
+- C6: K1 appended tests after the one a docstring called "the last".
+
+None of the three changed a value. All three are the kind a fix's own diff does not show: K6's `Dependents checked` looked for callers of the function, not for what its tests were also covering.
