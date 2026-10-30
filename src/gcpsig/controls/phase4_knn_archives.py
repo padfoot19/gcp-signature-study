@@ -96,6 +96,9 @@ _WINDOW_CHUNK: Final[int] = 65_536
 #: Levels a designed archive cycles its covariate through, day by day, in GCP-scale units.
 RESPONSE_LEVELS: Final[tuple[float, ...]] = (-2.0, -1.0, 0.0, 1.0, 2.0)
 RESPONSE_KINDS: Final[tuple[str, ...]] = ("variance", "mean", "lag")
+#: Above this a design's Gram matrix leaves too few digits to identify a quadratic. The registered
+#: design reads about 20; a covariate taking two values reads 1e16 or more.
+MAX_GRAM_CONDITION: Final[float] = 1e12
 
 #: Random streams, disjoint from the control's.
 _KNN_STREAM_BASE: Final[int] = 40
@@ -450,15 +453,30 @@ def response_statistics(
     )
 
 
+def _check_statistics(stats: ResponseStatistics) -> None:
+    """Refuse statistics no scan could have written."""
+    if len(stats.moments) != 5 or len(stats.cross) != 3:
+        raise ValueError(f"{stats.kind}: expected 5 moments and 3 cross terms; got {stats!r}")
+    if not all(math.isfinite(v) for v in (*stats.moments, *stats.cross)):
+        raise ValueError(f"{stats.kind}: non-finite statistics: {stats!r}")
+    if stats.moments[0] < 3:
+        raise ValueError(f"{stats.kind}: three coefficients need three windows; got {stats!r}")
+
+
 def fit_structure_response(
     statistics: Mapping[str, Sequence[ResponseStatistics]],
 ) -> StructureResponse:
     """Pool each kind's designed archives and fit g = a + b·x + c·x² by least squares.
 
+    The composer's re-fit reads the same statistics through this function, so it checks that a
+    response agrees with its record and cannot see a wrong record; these refusals are the only
+    check of the record itself (the ``controls/`` round, chunk 2, lens 3, I4).
+
     Raises
     ------
     ValueError
-        If a kind has no archives, or a statistic is filed under the wrong kind.
+        If a kind has no archives, a statistic is filed under the wrong kind or is malformed, or
+        a kind's design cannot identify a quadratic.
     """
     coefficients: dict[str, tuple[float, float]] = {}
     for kind in RESPONSE_KINDS:
@@ -467,9 +485,13 @@ def fit_structure_response(
             raise ValueError(f"no designed archives for the {kind!r} response")
         if any(r.kind != kind for r in rows):
             raise ValueError(f"a statistic filed under {kind!r} is for another kind")
+        for row in rows:
+            _check_statistics(row)
         m = np.sum([r.moments for r in rows], axis=0)
         c = np.sum([r.cross for r in rows], axis=0)
         gram = np.array([[m[i + j] for j in range(3)] for i in range(3)])
+        if not np.linalg.cond(gram) < MAX_GRAM_CONDITION:
+            raise ValueError(f"the {kind!r} design cannot identify a quadratic: {m!r}")
         _, b, q = np.linalg.solve(gram, c)
         coefficients[kind] = (float(b), float(q))
     return StructureResponse(

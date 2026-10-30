@@ -183,7 +183,7 @@ def _fit_one(job: tuple[Path, Path, int, str]) -> str:
             "n_holdout": len(fit.holdout_window_starts),
             "n_holdout_signatures_fit": fit.n_holdout_signatures_fit,
             "cache_key": fit.cache_key,
-            "archive": str(_archive(root, replicate)),
+            "archive": str(_archive(root, replicate).resolve()),
             "provenance": run_provenance(
                 started=started, wall_s=time.perf_counter() - t0, workers=1, git_head=commit
             ),

@@ -372,6 +372,14 @@ against `phase4_fields.realise_structure`.
   is the modelled one. C3: K6's deletion had taken the only test that reached a fork pool, so the
   production scan's pool was untested; the test now runs it. C2, C6: two more of lens 1's fixes one
   step out. C4, C5, C7: text.
+- **Lens 3 (invariants) COMMITTED 2026-10-30:** 8 findings, 1 E1 (I3, owner: keep, dated note;
+  amendment 2026-10-30, sixth entry). I3: (a) draws a fresh holdout per replicate and the real test
+  is read at the scan's one draw; 2,000 paired replicates cannot tell them apart. I1: a chunk record
+  could outlive its scores, and a rescan's scores then composed as the old commit's. I2: a relative
+  recorded archive resolved at the composer, so two archives could compose as one; recorded scans
+  name none, so the refusal touches no record. I4–I8: unreachable guards, the structure-response
+  fit's the one that matters, since the composer's re-fit cannot see a wrong record. **Chunk 2's
+  lenses 1–3 are done**; its vacuity and linear lenses follow the surface's one mutation campaign.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

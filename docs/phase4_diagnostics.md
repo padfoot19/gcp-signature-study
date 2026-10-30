@@ -4713,3 +4713,50 @@ condition, days removed at random.
   standardisation, Σ n_l·r̂_l² with Parzen's pair-normalised r̂_l.
 
 **What this does not establish.** Synthetic independent days only, as 2026-10-21 (third entry).
+
+## 2026-10-30 — §6.8.5 (a)'s holdout: fields read at the scan's one draw and at a fresh draw cannot be told apart at 2,000 replicates
+
+**Why.** The `controls/` round, chunk 2, lens 3, I3. `production_keep_mask` draws a fresh 10% holdout for each (a) replicate. The real scan's holdout H* is one draw from `SeedSequence(RNG_SEED)`, shared by the real run and every real-scan replicate. So (a) measures the size averaged over holdouts, and the real test is read at one. This asks whether that realisation shows up, for the owner's decision (amendment 2026-10-30, sixth entry).
+
+**Run.** 2,000 (a-i) fields at `c67f8a6`, locally, 4,077 s on 6 workers, on the main-set grid and the registered calendar (file sha256 `8eda165f…`, 411 headline events). The seed tags are this measurement's own, fixed before any replicate, and none is a control stream: fields `[20261030, 31, r]`, fresh holdouts `[20261030, 32, r]`, and the variance comparison's fresh holdout `[20261030, 33]`. Each field is read at both masks:
+
+```python
+grid = production_plan().grid
+headline = aggregate_event_arms(load_main_set_calendar(calendar)).headline
+h_star = production_keep_mask(grid.n_windows, default_rng(SeedSequence(RNG_SEED)))
+for r in range(2000):
+    scores = null_substrate_scores(grid.n_windows, default_rng([20261030, 31, r]))
+    fresh = production_keep_mask(grid.n_windows, default_rng([20261030, 32, r]))
+    for keep in (h_star, fresh):
+        field = build_aggregate_score_field(
+            score_frame(grid, scores, keep), start_date=grid.start, end_date=grid.end
+        )
+        result = aggregate_enrichment(field, headline)
+```
+
+`production_keep_mask` under `SeedSequence(RNG_SEED)` is the scan's holdout: on a two-day emitted archive it equals `fit_replicate`'s, 57 of 57. A control arm's replicate-0 mask shares 3 of those 57. The script was a review probe and is not kept: as a script it would reach the anchor through `phase4_scan_run` and join the quarantine's exact list. The block above is the construction. I regenerated 59 replicates spread over the 2,000, and all 708 stored values matched exactly.
+
+**Result.**
+
+| reading (expected of 2,000) | at H* | fresh draw |
+|---|---|---|
+| headline p < 0.01 (20) | 14 of 2,000 | 16 of 2,000 |
+| headline p < 0.05 (100) | 94 | 98 |
+| headline p < 0.20 (400) | 417 | 421 |
+| K–S against uniform, p | 0.178 | 0.308 |
+| `full` p < 0.01 (20) | 19 | 16 |
+| `central` p < 0.01 (20) | 18 | 14 |
+| one-sided 95% upper bound on the size | 0.0109 | 0.0121 |
+
+- **The pairing.** The two readings correlate at 0.918, and the two-sample K–S between them reads p = 0.96. (a)'s line is 133 in 9,900, or 0.0134, above both bounds.
+- **The exact variance on (a-i)'s model field** (lags 2/3, 1/3). `central` is 1.00000 at every position. `full` at the calendar is 1.00687 under H*, inside the 782 shifts' 1.00618–1.00821 (rank 20 of 782), and 1.00771 at one fresh draw (rank 630 of 782). Through a normal tail at 0.01 the whole range reads 0.00996–0.01002, and the calendar at H* reads 0.00998.
+- **By simulation at H*.** T's variance at the calendar sits inside the shifts' spread: rank 654 of 782 for `full`, 121 of 782 for `central`.
+- **Events the holdout takes.** At H*, 37 of the 411 headline events have their `central` window in the holdout and leave T_central at the calendar, so M = 374. No event leaves T_full; the smallest has 3 windows. Over the 2,000 fresh draws M ranges from 347 to 388, median 370. This is §6.6's registered drop rule, fixed by the seed before any label is read.
+
+**Noticed.** On (a-i)'s fields, T_full's variance over the shifts is about 0.975, where the model gives 1.0075. Four hundred replicates read 1.0033 on the raw field, 0.9766 on normal scores and 0.9754 de-seasonalised, so the fall comes at the ranking step. Normal scores sum to zero, which removes the field's mean. Weighting events as T does gives a predicted factor of 1 − (Σ√w_e)²/(M·n) = 0.970 (w_e an event's windows, n = 1,420,155 scored), against 0.972–0.973 measured from the raw field and 0.967 from the exact model. The fall is uniform across the shifts, so the null is unaffected.
+
+**What this does not establish.**
+- **The size at H* exactly.** The bound is statistical, at 2,000 replicates and one holdout.
+- **The structured arms.** (a-ii) and the kNN cross-check were not read at H*. They keep the fresh-draw reading.
+- **Anything beyond the variance channel analytically.** The exact computation is the variance on the model field. The rest rests on the simulation.
+- **The real scan's field.** This is (a-i)'s Gaussian field, with lags 2/3 and 1/3, not the real scan's 0.593 and 0.265.

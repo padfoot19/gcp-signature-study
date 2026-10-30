@@ -181,11 +181,16 @@ class TestChunkedScan:
     ) -> None:
         """A scan on a span a day shorter keeps the chunk indices and was accepted (review, S6).
 
-        Here the last chunk (the grid's last day) holds no scored window.
+        Here the last chunk (the grid's last day) holds no scored window, and then the first day
+        holds none, which passed until the ``controls/`` round, chunk 2, lens 3, I5.
         """
         first, second = chunked[0], chunked[1]
         with pytest.raises(ValueError):
             replicate_field({0: first, 1: second.iloc[:0]}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        late = first[first["window_start"] >= SCAN_GRID.start + timedelta(days=1)]
+        assert 0 < len(late) < len(first)
+        with pytest.raises(ValueError):
+            replicate_field({0: late, 1: second}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
     def test_a_replicate_s_field_is_read_back_from_its_chunk_files(
         self,
@@ -226,6 +231,126 @@ class TestChunkedScan:
             whole, start_date=SCAN_GRID.start, end_date=SCAN_GRID.end
         )
         np.testing.assert_array_equal(field_.normal_scores, expected.normal_scores)
+
+    def _composable(self, scan_dir: Path, commit: str) -> None:
+        rep = replicate_dir(scan_dir, 0)
+        _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": commit}})
+        _write(rep / FIT_RECORD, {"archive": "/abs/a", "provenance": {"git_head": commit}})
+
+    def test_a_record_whose_scores_are_gone_is_replaced_by_the_rescan(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: the commit that computed each chunk (the ``controls/`` round, chunk 2, lens 3,
+        I1). The rescan's scores landed, its record was refused, and the next run read the chunk
+        as done, composing the new scores as the old commit's."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        archive, scan_dir = Path("/abs/a"), tmp_path / "s"
+        scanned: list[int] = []
+        monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
+        run = {"grid": SCAN_GRID, "chunks": chunks, "scan_dir": scan_dir, "replicate": 0}
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="aaaaaaa")  # type: ignore[arg-type]
+        self._composable(scan_dir, "aaaaaaa")
+        assert scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == "aaaaaaa"
+        chunk_path(scan_dir, 0, chunks[0]).unlink()
+        scanned.clear()
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [0]
+        doc = json.loads(chunk_record_path(scan_dir, 0, chunks[0]).read_text())
+        assert doc["provenance"]["git_head"] == "bbbbbbb"
+        with pytest.raises(ValueError):  # one part, two commits
+            scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
+    def test_a_record_landing_during_a_scan_leaves_no_scores_beside_it(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: which job's work each file is (the ``controls/`` round, chunk 2, lens 3, I1).
+
+        Job 2 takes job 1's scores for a kill's leftovers and removes them; job 1's record lands
+        during job 2's scan. Job 2's scores do not stay under job 1's record, and the next run
+        replaces both.
+        """
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        archive, scan_dir = Path("/abs/a"), tmp_path / "s"
+        replicate_dir(scan_dir, 0).mkdir(parents=True)
+        record = chunk_record_path(scan_dir, 0, chunks[0])
+
+        def beaten_by_job_1(chunk: ScanChunk) -> ScanResult:
+            doc = {"chunk": chunk.index, "provenance": {"git_head": "aaaaaaa", "archive": "/abs/a"}}
+            record.write_text(json.dumps(doc))
+            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+
+        run = {"grid": SCAN_GRID, "chunks": chunks, "scan_dir": scan_dir, "replicate": 0}
+        monkeypatch.setattr(scan_run, "_scan_one", beaten_by_job_1)
+        with pytest.raises(FileExistsError):
+            scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert not chunk_path(scan_dir, 0, chunks[0]).exists()
+        assert json.loads(record.read_text())["provenance"]["git_head"] == "aaaaaaa"
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        self._composable(scan_dir, "bbbbbbb")
+        assert scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == "bbbbbbb"
+
+    def test_a_chunk_records_its_archive_as_a_real_path(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: the directory the job stood in (the ``controls/`` round, chunk 2, lens 3, I2)."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        monkeypatch.chdir(tmp_path)
+        scan_and_save_chunks(Path("arch"), None, SCAN_GRID, chunks, tmp_path / "s", 0, workers=1)  # type: ignore[arg-type]
+        doc = json.loads(chunk_record_path(tmp_path / "s", 0, chunks[0]).read_text())
+        assert doc["provenance"]["archive"] == str((tmp_path / "arch").resolve())
+
+    @pytest.mark.parametrize("relative_in", ["fit", "chunks", "both"])
+    def test_a_relative_recorded_archive_is_refused(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        relative_in: str,
+    ) -> None:
+        """Oracle: a relative path names no one place (the ``controls/`` round, chunk 2, lens 3,
+        I2). Every case here resolves to the one archive, so only the refusal stops it: one
+        spelling written at two directories composed as one archive, and a relative path beside
+        an absolute one composed only where the composer stood at the job's directory.
+        """
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        head = "aaaaaaa"
+        real = str((tmp_path / "arch").resolve())
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        scan_and_save_chunks(
+            Path(real),
+            None,  # type: ignore[arg-type]
+            SCAN_GRID,
+            chunks,
+            tmp_path,
+            0,
+            workers=1,
+            git_head=head,
+        )
+        self._composable(tmp_path, head)
+        rep = replicate_dir(tmp_path, 0)
+        _write(rep / FIT_RECORD, {"archive": real, "provenance": {"git_head": head}})
+        assert scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == head
+        if relative_in != "chunks":
+            _write(rep / FIT_RECORD, {"archive": "arch", "provenance": {"git_head": head}})
+        if relative_in != "fit":
+            path = chunk_record_path(tmp_path, 0, chunks[1])
+            doc = json.loads(path.read_text())
+            doc["provenance"]["archive"] = "arch"
+            path.write_text(json.dumps(doc))
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
     def test_each_chunk_records_its_commit_and_archive(
         self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
@@ -549,6 +674,16 @@ class TestPlantedScores:
         got = planted_scores(field_, [9, 10, 11, 12])
         np.testing.assert_array_equal(got, field_.normal_scores[[9, 12]])
         assert got.size == 2 and np.isfinite(got).all()
+
+    @pytest.mark.parametrize("position", [-1, 576])
+    def test_a_position_off_the_grid_is_refused(self, position: int) -> None:
+        """Oracle: ``window_seconds_mask``'s refusal. A negative position read the span's end
+        (the ``controls/`` round, chunk 2, lens 3, I7)."""
+        starts = GRID.start + pd.to_timedelta(np.arange(0, 576) * 300, unit="s")
+        scores = pd.DataFrame({"window_start": starts, "score": np.arange(576, dtype=float)})
+        field_ = build_aggregate_score_field(scores, start_date=GRID.start, end_date=GRID.end)
+        with pytest.raises(ValueError):
+            planted_scores(field_, [position])
 
 
 class TestFidelityRead:

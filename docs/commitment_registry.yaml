@@ -8013,7 +8013,8 @@ commitments:
     statement: >
       (a-i)'s field gives each window of the main set's 300-s grid the normalised sum of its three
       iid 300-s blocks, scored except at the two end positions whose windows overrun the span and
-      at a uniform 10% holdout drawn as the scan draws it. (a-ii) adds one of seven models through
+      at a uniform 10% holdout drawn as the scan draws it, each replicate drawing its own (amendment
+      2026-10-30, sixth entry). (a-ii) adds one of seven models through
       the fitted structure response (s1-phase4-structure-response): era drift, December- and
       March-peaked seasonality, the New-Year feature, weekly and diurnal structure, each at 1x the
       GCP-scale excess A_W = 0.334 sqrt(2/900) per second (0.334/sqrt(900) and 0.334/sqrt(899) for

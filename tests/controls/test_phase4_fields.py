@@ -11,10 +11,12 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
 
+from gcpsig.anomaly.enrichment import build_aggregate_score_field
 from gcpsig.anomaly.scan import build_window_starts
 from gcpsig.controls.phase4_fields import (
     A_W,
@@ -117,6 +119,20 @@ class TestControlGrid:
         with pytest.raises(ValueError):
             ControlGrid(start, 4)
 
+    def test_a_zone_reading_utc_at_the_start_keeps_its_days_in_utc(self) -> None:
+        """Oracle: §6.8 item 5, "Days are UTC dates". Europe/London reads UTC on 1 January and
+        moved ``end`` an hour short of the windows in July (the ``controls/`` round, chunk 2, lens
+        3, I8)."""
+        grid = ControlGrid(datetime(2000, 1, 1, tzinfo=ZoneInfo("Europe/London")), 200)
+        assert grid.end == datetime(2000, 7, 19, tzinfo=UTC)
+        assert grid.end.utcoffset() == timedelta(0)
+        scores = np.zeros(grid.n_windows)
+        keep = np.ones(grid.n_windows, dtype=bool)
+        field_ = build_aggregate_score_field(
+            score_frame(grid, scores, keep), start_date=grid.start, end_date=grid.end
+        )
+        assert field_.n_days == 200
+
     def test_rejects_a_single_day(self) -> None:
         with pytest.raises(ValueError):
             ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 1)
@@ -210,6 +226,12 @@ class TestStructureShapes:
     def test_negative_amplitude_raises(self) -> None:
         with pytest.raises(ValueError):
             _variance(StructureModel("bad", seasonal=-1.0), self.GRID)
+
+    @pytest.mark.parametrize("amplitude", [math.nan, math.inf])
+    def test_a_non_finite_amplitude_raises(self, amplitude: float) -> None:
+        """The ``controls/`` round, chunk 2, lens 3, I6: both passed ``a < 0``."""
+        with pytest.raises(ValueError):
+            _variance(StructureModel("bad", era=amplitude), self.GRID)
 
 
 class TestEra:

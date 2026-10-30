@@ -1120,8 +1120,10 @@ def part_streams(parts: Sequence[str], knn_labels: Sequence[Any]) -> dict[str, A
     """Return the streams a verdict composing ``parts`` echoes, beyond its Type-I arms'.
 
     The kNN archives' are by the models checked (``knn_labels``), as the Type-I arms' are by the
-    arms recorded; a label with no registered stream echoes ``None``, which the gate refuses. (c)'s
-    diurnality reads the fidelity replicates, so it adds nothing of its own.
+    arms recorded; a label with no registered stream echoes ``None``. The gate's stream audit
+    re-derives the same ``None``, so it passes, and (a)'s own re-derivation demotes the verdict
+    (the ``controls/`` round, chunk 2, lens 3). (c)'s diurnality reads the fidelity replicates, so
+    it adds nothing of its own.
     """
     out: dict[str, Any] = {}
     if "response" in parts:

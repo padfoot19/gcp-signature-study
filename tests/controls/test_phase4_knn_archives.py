@@ -361,6 +361,48 @@ class TestFitStructureResponse:
         with pytest.raises(ValueError):
             fit_structure_response({**ok, "mean": [_stats("lag", 0, 0.1, 0.0, 0)]})
 
+    @pytest.mark.parametrize(
+        ("moments", "cross"),
+        [
+            pytest.param((math.nan, 1.0, 1.0, 1.0, 1.0), None, id="NaN moment"),
+            pytest.param(None, (0.0, math.nan, 0.0), id="NaN cross"),
+            pytest.param((math.inf, 1.0, 1.0, 1.0, 1.0), None, id="infinite moment"),
+            pytest.param((-1000.0, 0.0, 2000.0, 0.0, 8000.0), None, id="negative count"),
+            pytest.param((2.0, 0.0, 2.0, 0.0, 2.0), None, id="two windows"),
+            pytest.param((5000.0, 0.0, 10000.0), None, id="three moments"),
+            pytest.param((5000.0, 0.0, 10000.0, 0.0, 34000.0, 0.0), None, id="six moments"),
+            pytest.param(None, (0.0, 0.0), id="two cross terms"),
+        ],
+    )
+    def test_a_malformed_statistic_is_refused(
+        self, moments: tuple[float, ...] | None, cross: tuple[float, ...] | None
+    ) -> None:
+        """Oracle: what :func:`response_statistics` can write (the ``controls/`` round, chunk 2,
+        lens 3, I4): each of these returned a coefficient, or an ``IndexError``."""
+        ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
+        good = ok["lag"][0]
+        bad = ResponseStatistics(
+            kind="lag",
+            moments=good.moments if moments is None else moments,
+            cross=good.cross if cross is None else cross,
+        )
+        with pytest.raises(ValueError):
+            fit_structure_response({**ok, "lag": [bad]})
+
+    def test_a_design_that_cannot_identify_a_quadratic_is_refused(self) -> None:
+        """Oracle: three coefficients need three distinct covariate values; rounding made this
+        Gram matrix invertible and the fit returned a slope and a curvature (lens 3, I4)."""
+        ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
+        x = np.random.default_rng(0).choice([0.3, 1.7], 5_000)
+        g = 0.1 * x
+        two_valued = ResponseStatistics(
+            kind="lag",
+            moments=tuple(float(np.sum(x**j)) for j in range(5)),
+            cross=tuple(float(np.sum(x**j * g)) for j in range(3)),
+        )
+        with pytest.raises(ValueError):
+            fit_structure_response({**ok, "lag": [two_valued]})
+
 
 class TestStreams:
     def test_the_archives_streams_are_disjoint_from_every_other_family(self) -> None:

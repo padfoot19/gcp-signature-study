@@ -9175,3 +9175,25 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 - `docs/phase4_diagnostics.md` 2026-10-07 — **basis**. Its lag-1 and lag-2 figures and its 3.6–5.1% SD overstatement are what the reworded sentences now cite.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (sixth entry) — §6.8.5 (a)'s holdout: each replicate draws its own, and the real test is read at the scan's one draw
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 2, lens 3 (invariants), finding I3, handed on by lens 2, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 ((a-i)'s substrate sentence).
+- `proposal_v2.tex` is not affected: it does not describe the Phase-4 control's holdout.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §6.8 item 5 says (a-i)'s field carries "a uniform 10% holdout drawn as the scan draws it". The rule is the scan's, but the realisation is not. `production_keep_mask` draws a fresh holdout for each replicate from that replicate's stream. The scan draws one, from `SeedSequence(RNG_SEED)`, shared by the real run and every real-scan replicate. The sentence reads either way. So (a) measures the size averaged over holdouts, and the real test is read at one realisation, H*.
+
+**The measurement** (`docs/phase4_diagnostics.md` 2026-10-30). 2,000 (a-i) fields on the main-set grid and the registered calendar were each read at H* and at a fresh holdout. The headline rejects at 0.01 in 14 of 2,000 at H* and 16 of 2,000 fresh, against 20 expected. The paired two-sample K–S reads p = 0.96. The exact variance of T at the calendar under H*, on (a-i)'s model field, is 1.00687, inside the shifts' 1.00618–1.00821. The one-sided 95% upper bound on the size at H* is 0.0109, below (a)'s line of 133 in 9,900, or 0.0134.
+
+**Decision** (the owner, 2026-10-30): keep it as built. §6.8 item 5 says each replicate draws its own holdout and that the real test is read at one, with a dated note. The size at H* is bounded by this measurement statistically, at 2,000 replicates and one holdout, and not exactly. No construction, value, stream or verdict moves.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-30 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

@@ -346,3 +346,36 @@ Left:
 - C6: K1 appended tests after the one a docstring called "the last".
 
 None of the three changed a value. All three are the kind a fix's own diff does not show: K6's `Dependents checked` looked for callers of the function, not for what its tests were also covering.
+
+### Lens 3 — invariants (at `c67f8a6`)
+
+**Eight findings: 1 E1, 7 E3. One owner decision** (I3; amendment 2026-10-30, sixth entry, binding text). None moves a recorded number or verdict. The lens ran about 170 degenerate cells, one 2,000-replicate measurement and one exact variance computation. I re-ran each finding:
+- I1: the four probes, including the race and the pool;
+- I2: the three probes, and I read the recorded scans on Atlas;
+- I3: I re-derived H*, regenerated 59 of the 2,000 replicates exactly, recomputed every table, and ran the holdout-equality check on an emitted archive;
+- I4–I8: the probes, and I4's design against the real record.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I3 | §6.8 item 5's "drawn as the scan draws it" reads two ways: (a) draws a fresh holdout per replicate, and the real run and its replicates share one, H*. So (a) reads the size over holdouts and the real test is read at one. Measured on 2,000 paired fields: 14 and 16 of 2,000 at p < 0.01 against 20 expected, paired K–S p = 0.96, and T's variance at the calendar inside the shifts' spread | `E1 · none · latent` [M] | **owner: keep, dated note.** §6.8 item 5 says each replicate draws its own; `phase4_diagnostics` 2026-10-30 holds the measurement and its limits. Nothing computed changes |
+| I1 | the resume rule handled scores with no record, not a record with no scores. A rescan's scores landed, its record was refused, and they stayed beside the old commit: the next run read the chunk as done, and `compose` named commit A for commit B's scores. Reachable by deleting a chunk's scores, or by the race `write_exclusive` was hardened for. In a pool the same error also lost the block's other chunks | `E3 · record · latent` [M] | a record with no scores is removed and the chunk rescanned; a refused record removes the scores just written. A rescan under a new commit is now refused as two commits in one part. 2 mutants killed. Recorded scans are untouched: they have block records only |
+| I2 | `_resolved` placed a relative recorded archive at the composer's working directory, so a fit and chunks recorded at two directories composed as one archive, and a relative path beside an absolute one composed or not depending on where the composer stood | `E3 · record · latent` [M] | the job records the real path, in `scan_and_save_chunks` and in the driver's fit record, and `_resolved` refuses a relative one. **Dependents checked:** every test archive is absolute. On Atlas the recorded scans carry no `fit.json` or chunk record, so no recorded file names an archive and the refusal can reject none. 3 mutants killed; see below |
+| I4 | `fit_structure_response` fit whatever it was given: NaN gave NaN coefficients, ∞ or a negative count gave a finite wrong fit, and a two-valued covariate gave a slope and a curvature. The composer's re-fit reads the same statistics, so it agrees with any record | `E3 · none · unreachable` [M] | lengths, finiteness, a count of at least 3 and an identifiable design (condition number below 1e12) are checked. The real record passes (condition 19.55 on all three kinds) and reproduces the recorded response to 0.0. Tested through `fit_response`. 5 mutants killed |
+| I5 | `replicate_field` checked the span's last day and not its first: S6's case one end over | `E3 · none · unreachable` [M] | both ends. 2 mutants killed |
+| I6 | `realise_structure` refused a negative amplitude and accepted NaN and ∞ | `E3 · none · unreachable` [M] | finite and non-negative. 2 mutants killed |
+| I7 | `planted_scores` wrapped a negative position to the span's end, and raised `IndexError` past it | `E3 · none · unreachable` [M] | `ValueError`, as its sibling. 2 mutants killed |
+| I8 | `ControlGrid`'s UTC check read the offset at one instant, so a zone reading UTC on 1 January moved `end` an hour in July | `E3 · none · unreachable` [M] | the start is held as UTC. 1 mutant killed |
+
+**Also fixed**, from the lens's cut list: `part_streams`' docstring said the gate refuses an unregistered label's `None`; the stream audit passes it, and (a) demotes it. `check_scan_emissions`' docstring said it refuses an archive drawn on another stream; it reads the seed the driver states, so it refuses a record, not a draw.
+
+**Past the cap, left:** `production_keep_mask` at n = 3 or fraction 0.999; `whitener` at a null direction; `knn_archive_p`'s kept fields overwrite through `os.replace`, with no reader; four refusal types on hand-built shapes; `ControlGrid(start, 2.5)`.
+
+**Noticed, not a defect.** T_full's variance on (a-i)'s fields is about 0.975 against the model's 1.0075. Normal scores sum to zero, which removes the field's mean; weighted as T weights events, that predicts 0.970 of the model, and 0.967–0.973 is measured. The lens named the mechanism and did not measure it. The fall is uniform across the shifts, so the null is unaffected (`docs/phase4_diagnostics.md` 2026-10-30).
+
+**Handed on.**
+- To the vacuity lens: both K2 checks compare recomputations. A record's stream is a table lookup at write time, and the emission's seed is what the driver says it passed. Each detects code on another table, not a draw that ignored its seed.
+- To the linear lens: read I1's fix against the `scripts/` round's S3 and L3 together.
+- To chunk 3: `compose` accepts a positive record off the plan's task table, and the gate audits `positive_n_reps` but not `first`; the `AttributeError` and `KeyError` refusal types sit in its code; lens 2's `part_streams` case for diurnality without fidelity stands.
+- To a `scripts/` follow-up: `_emit_one` records `replicate_seed(replicate)`, not a seed the emitter reports.
+
+**What I got wrong while fixing.** My first test for I2 passed for the wrong reason, and mutation caught it. It recorded one relative path beside `/abs/a`, which a mismatch refuses with or without the new guard, so removing the guard survived. It never tested the failure I2 is about, where the paths resolve to one place. Each case now resolves to the one archive, so only the refusal can stop it, and the mutant fails all three. The lens also wrote one scratch file into the repo root through a relative path and moved it straight away; I confirmed nothing tracked changed and nothing new is under `results/`.

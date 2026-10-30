@@ -132,6 +132,9 @@ class ControlGrid:
             raise ValueError(f"start must be a UTC midnight; got {self.start.isoformat()}")
         if self.n_days < 2:
             raise ValueError(f"n_days must be at least 2; got {self.n_days}")
+        # A zone reading UTC at ``start`` is held as UTC: its own clock moved ``end`` by an hour in
+        # summer, where the windows do not move (the ``controls/`` round, chunk 2, lens 3, I8).
+        object.__setattr__(self, "start", self.start.astimezone(timezone.utc))
 
     @property
     def end(self) -> datetime:
@@ -186,7 +189,9 @@ def production_keep_mask(
     Mirrors :func:`gcpsig.anomaly.scan.fit_holdout_scorer`: the windows that fit are the grid less
     its last ``BLOCKS_PER_WINDOW - 1`` positions, and the holdout is the first
     ``max(1, round(n_fit · fraction))`` of a uniform permutation of them. Holdout windows are fit-only
-    and never scored (amendment 2026-09-25, seventh entry).
+    and never scored (amendment 2026-09-25, seventh entry). Given
+    ``SeedSequence(RNG_SEED)`` it is the scan's own draw; a control replicate draws its own from the
+    same distribution (amendment 2026-10-30, sixth entry; ``docs/phase4_diagnostics.md`` 2026-10-30).
     """
     n_fit = n_windows - (BLOCKS_PER_WINDOW - 1)
     if n_fit < 1:
@@ -478,8 +483,8 @@ def realise_structure(
         model.seasonal_march,
         model.newyear,
     )
-    if any(a < 0 for a in amps):
-        raise ValueError(f"amplitudes must be non-negative; got {model!r}")
+    if not all(math.isfinite(a) and a >= 0 for a in amps):
+        raise ValueError(f"amplitudes must be finite and non-negative; got {model!r}")
     year, weekday, doy, length = _day_info(grid)
     years = np.unique(year)
     index = np.searchsorted(years, year)

@@ -907,6 +907,19 @@ class TestFitResponse:
             (0.1, 0.02, -0.03, 0.01, 0.2, -0.04), abs=1e-10
         )
 
+    @pytest.mark.parametrize("count", [math.inf, -1000.0])
+    def test_a_record_no_scan_could_write_is_an_error(self, tmp_path: Path, count: float) -> None:
+        """Oracle: what ``run_task`` writes (the ``controls/`` round, chunk 2, lens 3, I4). Each
+        of these fitted and composed: the composer's re-fit reads the same statistics, so it
+        agrees with any record."""
+        kinds = ("variance", "mean", "lag")
+        jobs = [["response", "designed", k, 0] for k in kinds]
+        values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+        fit_of = {**values[2], "moments": [count, *values[2]["moments"][1:]]}
+        _write(tmp_path, _record("response", "designed", 0, [*values[:2], fit_of], jobs))
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, SMALL)
+
     def test_a_missing_record_is_an_error(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             fit_response(tmp_path, SMALL)
@@ -1350,6 +1363,35 @@ class TestTheDriversStampTheStartCommit:
         else:
             script._fit_one(job)
             assert json.loads(record.read_text())["provenance"]["git_head"] == "a" * 40
+
+    def test_a_scorer_fit_records_its_archive_as_a_real_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Oracle: the directory the job stood in (the ``controls/`` round, chunk 2, lens 3, I2).
+        A relative ``--archive-root`` was recorded as typed, and meant another archive at the scan
+        job's directory."""
+        from types import SimpleNamespace
+
+        script = _load_script("study1_phase4_scan_run")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(script, "unmoved", self._unmoved(False))
+        monkeypatch.setattr(script, "_grid", lambda: None)
+        monkeypatch.setattr(script, "_copy_emission", lambda *_: None)
+        monkeypatch.setattr(
+            script,
+            "fit_replicate",
+            lambda *_: SimpleNamespace(
+                holdout_window_starts=[], n_holdout_signatures_fit=0, cache_key="k"
+            ),
+        )
+        monkeypatch.setattr(script, "save_fit", lambda *_: None)
+        root, scan_dir = Path("archives"), tmp_path / "scan"
+        emitted = script.replicate_dir(root, 0) / script.EMIT_RECORD
+        emitted.parent.mkdir(parents=True)
+        emitted.write_text("{}")
+        script._fit_one((root, scan_dir, 0, "a" * 40))
+        record = json.loads((script.replicate_dir(scan_dir, 0) / script.FIT_RECORD).read_text())
+        assert record["archive"] == str(script._archive(tmp_path.resolve() / root, 0))
 
     @pytest.mark.parametrize("moved", [False, True])
     def test_a_scan_block(

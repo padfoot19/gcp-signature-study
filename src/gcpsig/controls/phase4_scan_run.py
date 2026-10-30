@@ -340,7 +340,13 @@ def _scan_and_save(job: tuple[ScanChunk, Path, Path, dict[str, str]]) -> tuple[i
         "n_skipped_windows": result.n_skipped_windows,
         "provenance": provenance,
     }
-    write_exclusive(record, json.dumps(doc, indent=1).encode("utf-8"))
+    try:
+        write_exclusive(record, json.dumps(doc, indent=1).encode("utf-8"))
+    except FileExistsError:
+        # Another job's record landed during this scan. It does not name these scores, so they
+        # do not stay beside it (the ``controls/`` round, chunk 2, lens 3, I1).
+        path.unlink()
+        raise
     return chunk.index, result.n_skipped_windows
 
 
@@ -359,10 +365,13 @@ def scan_and_save_chunks(
 
     A job killed part-way keeps the chunks it finished, and a rerun scans only the rest. A chunk is
     done when its scores and its record are both written (:func:`recorded_chunks`); scores with no
-    record, which a kill between the two leaves, are removed and the chunk is scanned again. Each
-    chunk's record names ``archive_dir`` and ``git_head``, the commit the calling task started at,
-    or failing one the commit current at this call (:func:`scan_part_commit`). The scan driver
-    passes its start commit: resolved here, a commit landing after the task started labelled
+    record, which a kill between the two leaves, are removed and the chunk is scanned again. So is a
+    record with no scores: the rescan's scores used to land and its record be refused, which left
+    them beside the old commit, composed as that commit's and read as done (the ``controls/`` round,
+    chunk 2, lens 3, I1). Each chunk's record names ``archive_dir``, resolved here because a relative
+    path means something only at this job (I2), and ``git_head``, the commit the calling task
+    started at, or failing one the commit current at this call (:func:`scan_part_commit`). The scan
+    driver passes its start commit: resolved here, a commit landing after the task started labelled
     chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3).
     """
     rep = replicate_dir(scan_dir, replicate)
@@ -373,10 +382,11 @@ def scan_and_save_chunks(
         if c.index in done and chunk_path(scan_dir, replicate, c).exists():
             continue
         chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
+        chunk_record_path(scan_dir, replicate, c).unlink(missing_ok=True)  # a record with no scores
         todo.append(c)
     provenance = {
         "git_head": git_head if git_head is not None else code_commit(),
-        "archive": str(archive_dir),
+        "archive": str(Path(archive_dir).resolve()),
     }
     jobs = [
         (
@@ -406,9 +416,10 @@ def replicate_field(
     ------
     ValueError
         If a chunk is missing or unplanned — a field from part of the span would rank its windows
-        among the wrong set — or the last day holds no scored window (chunks scanned on a shorter
-        span have the same indices: one day shorter was accepted; review, chunk 6, S6); or,
-        through the field's own checks, if a window repeats.
+        among the wrong set — or the first or last day holds no scored window (chunks scanned on a
+        shorter span have the same indices: one day shorter was accepted; review, chunk 6, S6, and
+        at the start the ``controls/`` round, chunk 2, lens 3, I5); or, through the field's own
+        checks, if a window repeats.
     """
     planned = {c.index for c in scan_chunks(grid, chunk_days=chunk_days)}
     if set(frames) != planned:
@@ -416,10 +427,11 @@ def replicate_field(
         raise ValueError(f"chunks missing {missing[:5]} or unplanned {extra[:5]}")
     scores = pd.concat([frames[i] for i in sorted(frames)], ignore_index=True)
     field = build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
-    if not field.present.reshape(field.n_days, -1)[-1].any():
+    by_day = field.present.reshape(field.n_days, -1)
+    if not (by_day[0].any() and by_day[-1].any()):
         raise ValueError(
-            f"no scored window on the grid's last day ({grid.end.date()}): the chunks were "
-            "scanned on a shorter span"
+            f"no scored window on the first or last day of {grid.start.date()} to "
+            f"{grid.end.date()}: the chunks were scanned on a shorter span"
         )
     return field
 
@@ -473,6 +485,19 @@ def read_record(path: Path) -> dict[str, Any]:
 
 
 def _resolved(path: str) -> str:
+    """Return a recorded archive's real path.
+
+    A relative path says where the archive was only at the job that wrote it. Resolved here it
+    named the composer's working directory, so a fit and chunks recorded at two directories
+    composed as one archive (the ``controls/`` round, chunk 2, lens 3, I2).
+
+    Raises
+    ------
+    ValueError
+        If ``path`` is not absolute.
+    """
+    if not Path(path).is_absolute():
+        raise ValueError(f"a recorded archive must be an absolute path; got {path!r}")
     return str(Path(path).resolve())
 
 
@@ -540,8 +565,8 @@ def scan_part_commit(
     ValueError
         If a replicate has no emission or fit record; a planned chunk has no record and no single
         block claim, or a block record claims a chunk not planned or does not say what it scanned;
-        the fit and a chunk name different archives; a record names no commit; or the records
-        name more than one.
+        the fit and a chunk name different archives, or one by a relative path; a record names
+        no commit; or the records name more than one.
     """
     planned = [c.index for c in scan_chunks(grid, chunk_days=chunk_days)]
     commits: set[str] = set()
@@ -642,10 +667,12 @@ def check_scan_emissions(
 ) -> None:
     """Check each composed scan part's archives were emitted for this composition.
 
-    Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so an
-    archive drawn on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
-    refused. The driver has recorded it since the record was introduced (2026-09-26); nothing read
-    it until 2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
+    Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so a record
+    written on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
+    refused. The seed is the one the driver states it passed, not one read back from the archive,
+    so this detects code on another stream table and not a draw that ignored its seed (lens 3). The
+    driver has recorded it since the record was introduced (2026-09-26); nothing read it until
+    2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
 
     (a-iv)'s replicates must carry no plant. The recall replicate's plant must be the one
     :func:`recall_overlays` gives on ``events``, the calendar being composed: the emission record's
@@ -767,8 +794,18 @@ def load_fit(path: Path) -> HoldoutFit:
 def planted_scores(
     field_: AggregateScoreField, positions: Sequence[int] | npt.NDArray[np.int64]
 ) -> npt.NDArray[np.float64]:
-    """Return the normal scores of the planted windows the scan scored (holdout windows are not)."""
+    """Return the normal scores of the planted windows the scan scored (holdout windows are not).
+
+    Raises
+    ------
+    ValueError
+        If a position is off the grid; a negative one wrapped to the span's end (the ``controls/``
+        round, chunk 2, lens 3, I7).
+    """
     pos = np.asarray(positions, dtype=np.int64)
+    n_grid = field_.present.size
+    if pos.size and (pos.min() < 0 or pos.max() >= n_grid):
+        raise ValueError(f"positions must lie in [0, {n_grid}); got {pos.min()}..{pos.max()}")
     scored = pos[field_.present[pos]]
     return np.asarray(field_.normal_scores[scored], dtype=np.float64)
 
