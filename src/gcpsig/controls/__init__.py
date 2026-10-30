@@ -1,8 +1,8 @@
 """Phase 6 controls: synthetic-data generators, calibration utilities, runners.
 
 Substrate (generators + primitives) lives here today. End-to-end runners
-that compose them into a single calibration step (e.g. §9.3 block-length
-selection) live under :mod:`gcpsig.controls.runners` — the §6.8 controls
+that compose them into a single calibration step
+live under :mod:`gcpsig.controls.runners` — the §6.8 controls
 (pseudorandom, shuffled-event, the §6.8.7 event-set calibration, XOR-ablation, the §6.8.5
 Phase-4 enrichment control) and the set-level §6.8(v) Outcome-8 control
 (:func:`gcpsig.controls.runners.event_set_calibration.run_outcome8_verdict_discrimination`,

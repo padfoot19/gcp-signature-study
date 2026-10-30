@@ -253,7 +253,7 @@ def _record(
             "kind": kind,
             "label": label,
             "first": first,
-            "count": len(values),
+            "count": len(values) if jobs is None else len({job[3] for job in jobs}),
         },
         "jobs": jobs
         if jobs is not None
@@ -305,8 +305,7 @@ def _positive(
 
 def _minimal(out: Path, events: tuple[EventWindow, ...] = EVENTS) -> None:
     out.mkdir(exist_ok=True)
-    _write(out, _record("type_i", "null_substrate", 0, [0.5, 0.4], events=events))
-    _write(out, _record("type_i", "null_substrate", 2, [0.3, 0.9], events=events))
+    _write(out, _record("type_i", "null_substrate", 0, [0.5, 0.4, 0.3, 0.9], events=events))
     _write(out, _positive("aligned_run", (0.0, 0.5), 0.001, events))
     _write(out, _positive("aligned_central", (0.0, 4.0), 0.001, events))
     _write(out, _positive("independent_run", (0.0, 0.5), 0.6, events))
@@ -339,18 +338,13 @@ class TestComputingCommits:
     def test_a_null_git_head_is_refused_unless_attested(self, tmp_path: Path) -> None:
         """Atlas's git 1.8.3 left stage 1's git_head null; only the job's log names the commit."""
         _minimal(tmp_path)
-        for first, values in ((0, [0.5, 0.4]), (2, [0.3, 0.9])):
-            _write(tmp_path, _record("type_i", "null_substrate", first, values, git_head=None))
+        _write(
+            tmp_path, _record("type_i", "null_substrate", 0, [0.5, 0.4, 0.3, 0.9], git_head=None)
+        )
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
         result = compose(
-            tmp_path,
-            SMALL,
-            EVENTS,
-            attested={
-                "type_i_null_substrate_00000": "64b64ad",
-                "type_i_null_substrate_00002": "64b64ad",
-            },
+            tmp_path, SMALL, EVENTS, attested={"type_i_null_substrate_00000": "64b64ad"}
         )
         assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
 
@@ -366,11 +360,12 @@ class TestComputingCommits:
         """The current writer records ``"unknown"`` where git cannot run; it names no commit, so
         the log's attestation applies (review, chunk 6, round 8, L3)."""
         _minimal(tmp_path)
-        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head="unknown"))
+        record = _record("type_i", "null_substrate", 0, [0.5, 0.4, 0.3, 0.9], git_head="unknown")
+        _write(tmp_path, record)
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
         result = compose(
-            tmp_path, SMALL, EVENTS, attested={"type_i_null_substrate_00002": "64b64ad"}
+            tmp_path, SMALL, EVENTS, attested={"type_i_null_substrate_00000": "64b64ad"}
         )
         assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
 
@@ -469,12 +464,12 @@ class TestCompose:
         assert result.type_i.passed is None and result.synthetic_stand_in is True
         assert result.positive.power_aligned_run == {0.0: 1.0, 0.5: 1.0}
 
-    def test_a_missing_replicate_is_an_error_not_a_smaller_arm(self, tmp_path: Path) -> None:
-        _minimal(tmp_path)
-        compose(tmp_path, SMALL, EVENTS)
-        (tmp_path / "type_i_null_substrate_00002.json").unlink()
+    def test_a_missing_block_is_an_error_not_a_smaller_part(self, tmp_path: Path) -> None:
+        plan = _with_knn(tmp_path)
+        compose(tmp_path, plan, EVENTS)
+        (tmp_path / "knn_weekly_1_00500.json").unlink()
         with pytest.raises(ValueError):
-            compose(tmp_path, SMALL, EVENTS)
+            compose(tmp_path, plan, EVENTS)
 
     def test_overlapping_blocks_are_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
@@ -486,7 +481,7 @@ class TestCompose:
     def test_a_record_under_another_task_s_name_is_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
         compose(tmp_path, SMALL, EVENTS)
-        moved = tmp_path / "type_i_null_substrate_00002.json"
+        moved = tmp_path / "type_i_null_substrate_00000.json"
         moved.rename(tmp_path / "type_i_null_substrate_00009.json")
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
@@ -523,11 +518,72 @@ class TestCompose:
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
-    def test_a_gap_is_an_error_even_when_the_count_adds_up(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("name", "edit"),
+        [
+            pytest.param(
+                "positive_aligned_run_00000",
+                {"first": 800},
+                id="positive at other replicate ids",
+            ),
+            pytest.param("positive_aligned_run_00000", {"count": 1}, id="positive one short"),
+            pytest.param("response_designed_00000", {"first": 7}, id="response at other ids"),
+            pytest.param("type_i_null_substrate_00000", {"first": 3}, id="a block past a gap"),
+            pytest.param("type_i_null_substrate_00000", {"stage": 2}, id="another stage"),
+        ],
+    )
+    def test_a_record_off_the_task_table_is_refused(
+        self, tmp_path: Path, name: str, edit: dict[str, int]
+    ) -> None:
+        """Oracle: ``tasks``, the table every job runs from (the ``controls/`` round, chunk 3, lens
+        1, K7). Each of these composed, with its own replicate ids and sizes."""
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        path = tmp_path / f"{name}.json"
+        record = json.loads(path.read_text())
+        record["task"].update(edit)
+        path.unlink()
+        _write(tmp_path, record)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_stage_2_arm_labelled_stage_1_is_refused(self, tmp_path: Path) -> None:
+        """Oracle: ``tasks``. Its jobs are the arm's own, but stage 2 is what composition reads a
+        record's response at, so the label slipped another response past the check, which
+        composed (the ``controls/`` round, chunk 3, lens 1, K7)."""
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(fitted)))
+        compose(tmp_path, SMALL, EVENTS, response=fitted)
+        relabelled = _record("type_i", "era_1", 0, [0.5, 0.4, 0.3, 0.2])
+        relabelled["task"]["stage"] = 1
+        relabelled["response"] = asdict(replace(fitted, lag=9.0))
+        _write(tmp_path, relabelled)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, response=fitted)
+
+    @pytest.mark.parametrize(
+        "jobs",
+        [
+            pytest.param(
+                [["positive", "aligned_run", m, r] for m in (0.0, 9.0) for r in range(2)],
+                id="magnitudes off the plan",
+            ),
+            pytest.param(
+                [["positive", "aligned_run", m, r] for r in range(2) for m in (0.0, 0.5)],
+                id="another job order",
+            ),
+        ],
+    )
+    def test_a_record_of_other_jobs_is_refused(self, tmp_path: Path, jobs: list[list[Any]]) -> None:
+        """Oracle: ``_jobs``. The grid and order a task runs, which ``values`` are read in."""
         _minimal(tmp_path)
         compose(tmp_path, SMALL, EVENTS)
-        (tmp_path / "type_i_null_substrate_00002.json").unlink()
-        _write(tmp_path, _record("type_i", "null_substrate", 3, [0.3, 0.9]))
+        path = tmp_path / "positive_aligned_run_00000.json"
+        record = json.loads(path.read_text())
+        record["jobs"] = jobs
+        path.write_text(json.dumps(record))
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
@@ -558,7 +614,6 @@ class TestCompose:
         """Oracle: the arm composed from the record equals the arm built from the block directly."""
         _minimal(tmp_path)
         (tmp_path / "type_i_null_substrate_00000.json").unlink()
-        (tmp_path / "type_i_null_substrate_00002.json").unlink()
         record = run_task(Task(1, "type_i", "null_substrate", 0, 4), SMALL, EVENTS)
         record["provenance"] = {"git_head": "64b64ad"}
         write_record(record, tmp_path)
@@ -652,7 +707,7 @@ class TestCompose:
     def test_a_record_stating_no_stream_is_read_only_from_the_recorded_run(
         self, tmp_path: Path
     ) -> None:
-        """The 2026-10-07 run's stage-1 records state none, and its commit drew the registered
+        """The 2026-10-16 re-run's records state none, and its commit drew the registered
         streams; a record at any other commit must state its own, and a Type-I record always."""
         _minimal(tmp_path)
         (pre_change,) = RECORDS_BEFORE_STATED_STREAMS

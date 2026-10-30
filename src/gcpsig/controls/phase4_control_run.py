@@ -273,9 +273,9 @@ def record_stream(kind: str, label: str) -> Any:
     return table[label]
 
 
-#: The one computing commit whose stage-1 records state no stream: the 2026-10-16 re-run's (array
-#: 1019435[], submitted 2026-10-10), whose (a-iii) kNN, (b) placement and response records the
-#: 2026-10-21 verdict re-read (``docs/phase4_diagnostics.md`` 2026-10-16, 2026-10-21 second entry).
+#: The one computing commit whose records state no stream: the 2026-10-16 re-run's (stage 1's array
+#: 1019435[], submitted 2026-10-10, and stage 2's ToD-matched placement), whose (a-iii) kNN, (b)
+#: placement and response records the 2026-10-21 verdict re-read (``docs/phase4_diagnostics.md`` 2026-10-16, 2026-10-21 second entry).
 #: Its stream tables are the registered ones, read from the commit (the ``controls/`` round, chunk
 #: 2, lens 1, K2), so its records drew them. A record from any other commit must state its stream.
 #: *(This named the 2026-10-07 production run, whose stage 1 ran at ``64b64ad``, until lens 2, C2.)*
@@ -396,10 +396,13 @@ def _records(
     """Return every task record in ``out_dir``, checked against its name, plan and events.
 
     A record is recognised by content, not file name; its events are checked when ``events`` is
-    given.
+    given. Its task must be on the plan's table and its jobs that task's: a record off the table
+    composed, with its own replicate ids, sizes and magnitudes (the ``controls/`` round, chunk 3,
+    lens 1, K7).
     """
     expect_plan = plan_record(plan)
     expect_events = None if events is None else events_digest(events)
+    table = {t.name: t for t in (*tasks(plan, 1), *tasks(plan, 2))}
     out = []
     for path in sorted(out_dir.glob("*.json")):
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -407,12 +410,17 @@ def _records(
             continue
         if doc["task"].get("kind") not in KINDS:
             continue
-        if Task(**doc["task"]).name != path.stem:
-            raise ValueError(f"{path.name} holds the record of {Task(**doc['task']).name}")
+        task = Task(**doc["task"])
+        if task.name != path.stem:
+            raise ValueError(f"{path.name} holds the record of {task.name}")
         if doc.get("plan") != expect_plan:
             raise ValueError(f"{path.name} was run under another plan")
         if expect_events is not None and doc.get("events_sha256") != expect_events:
             raise ValueError(f"{path.name} was run on another event calendar")
+        if table.get(task.name) != task:
+            raise ValueError(f"{path.name} is not a task on this plan's table")
+        if doc.get("jobs") != [list(job) for job in _jobs(task, plan)]:
+            raise ValueError(f"{path.name} did not run its task's jobs")
         out.append(doc)
     return out
 
@@ -593,11 +601,10 @@ def compose(
     ------
     ValueError
         If a part is recorded incompletely, a record was run under another plan, event calendar
-        or response, a record states another stream than its registered one, or none where it
-        must, or
-        no arm or placement is recorded at all; if stage 2 is recorded without
-        stage 1's response statistics, or ``response`` is not their fit; if a record names no
-        commit and none is attested, or a part mixes commits; if a real-scan part is composed
+        or response, is not a task on the plan's table, states another stream than its registered
+        one, or none where it must, or no arm or placement is recorded at all; if stage 2 is
+        recorded without stage 1's response statistics, or ``response`` is not their fit; if a
+        record names no commit and none is attested, or a part mixes commits; if a real-scan part is composed
         without ``scan_dir``, its records name no single commit or leave a chunk unclaimed, its
         archives were not emitted for this calendar (the recall plant), or a typed commit disagrees
         with them or is given without ``scan_dir``.

@@ -1013,6 +1013,16 @@ class TestScanEmissions:
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
 
+    def test_a_plant_at_other_seconds_is_refused(self, tmp_path: Path) -> None:
+        """Oracle: ``recall_overlays`` on the composition's seed. The counts are equal on any
+        stream, so the seconds' digest is what shows stream 34 drew them (the ``controls/`` round,
+        chunk 3, lens 1)."""
+        other = recall_plant_record(recall_overlays(self.grid, self.events, seed=1), self.events)
+        assert other["seconds_planted"] == self._plant(self.events)["seconds_planted"]
+        self._emit(tmp_path, other, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
     def test_a_plant_on_another_calendar_is_refused(self, tmp_path: Path) -> None:
         """Oracle: the plant computed on the calendar less its last event."""
         self._emit(tmp_path, self._plant(self.events[:-1]), RECALL_REPLICATE)
@@ -1058,7 +1068,7 @@ class TestScanEmissions:
         self._emit(tmp_path / "digest", plant, RECALL_REPLICATE)
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path / "digest", ["recall"], self.grid, self.events)
-        del plant["events_sha256"]
+        del plant["events_sha256"], plant["seconds_sha256"]
         self._emit(tmp_path / "legacy", plant, RECALL_REPLICATE)
         check_scan_emissions(tmp_path / "legacy", ["recall"], self.grid, self.events)
 

@@ -35,6 +35,7 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -719,6 +720,9 @@ def check_scan_emissions(
             digest = plant.get("events_sha256")
             if digest is not None and digest != expected["events_sha256"]:
                 raise ValueError(f"the recall replicate was planted on calendar {digest}")
+            drawn = plant.get("seconds_sha256")  # absent from a record before 2026-10-30
+            if drawn is not None and drawn != expected["seconds_sha256"]:
+                raise ValueError(f"the recall replicate planted other seconds: {drawn}")
             mismatched = [
                 k for k in ("generator", "seconds_planted") if plant.get(k) != expected[k]
             ]
@@ -863,7 +867,9 @@ def recall_plant_record(
     of the calendar the plants were placed on (:func:`check_scan_emissions`). The generator and its
     strength are read from the overlays themselves. They were typed constants, so the check compared
     a constant with itself, and an archive planted by a superseded generator would compose (the
-    ``scripts/`` round, lens 5, R3).
+    ``scripts/`` round, lens 5, R3). ``seconds_sha256`` digests the planted seconds, so that the
+    record shows what stream 34 drew: the counts are equal on any stream, and the verdict's echo of
+    it was a constant nothing could contradict (the ``controls/`` round, chunk 3, lens 1).
 
     Raises
     ------
@@ -876,11 +882,17 @@ def recall_plant_record(
         raise ValueError(f"the overlays carry generators {sorted(kinds)} at strengths {rhos}")
     rho = rhos.pop()
     rho_w = rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
+    seconds = hashlib.sha256()
+    for overlay in overlays:
+        for day in sorted(overlay.seconds):
+            seconds.update(day.isoformat().encode())
+            seconds.update(np.packbits(overlay.seconds[day]).tobytes())
     return {
         "generator": kinds.pop(),
         "rho_over_rho_w": None if rho is None else float(rho) / rho_w,
         "rho": None if rho is None else float(rho),
         "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
+        "seconds_sha256": seconds.hexdigest(),
         "events_sha256": events_digest(events),
     }
 

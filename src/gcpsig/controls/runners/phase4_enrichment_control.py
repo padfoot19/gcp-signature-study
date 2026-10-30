@@ -175,7 +175,9 @@ TARGET_POWER: Final[float] = 0.80
 #: grid's steps shift T by about 1.2, 2.4, 4.8 and 9.6: its rise is resolved between 0.01 and 0.04,
 #: and 0.08 sits at saturation. An effect in the central window alone is diluted by the whole run's
 #: standard deviation — T moves by about 1.6·g for the same events, g the planted window's
-#: normal-score shift, which saturates near +4 — so its grid runs to saturation. (This read 58δ and
+#: normal-score shift, which saturates near +4 — so its grid runs to saturation. Under the adopted
+#: min-p its curve saturates sooner, at the first step above null (``docs/phase4_diagnostics.md``
+#: 2026-10-16). (This read 58δ and
 #: 2.4·g, for "409 events of ~24 windows", which the calendar does not have; review, chunk 6, C6.
 #: Then 410 events, mean 177, 124δ and 1.7·g, the calendar before its 2026-10-10 re-registration;
 #: the central figure is 1.64·g on both: the scripts/ round, lens 8, L7.) Whether it reaches
