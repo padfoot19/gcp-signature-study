@@ -1407,3 +1407,138 @@ engine on the same fields.
   (measured locally), so about 400 core-hours.
 - **M4b** is dominated by regenerating M3's archives: about 900 core-hours.
 - **Total:** about 1,300 core-hours, roughly a day on Atlas.
+
+## 2026-10-30 — §6.8.7's burst-shape power measurement: the design, fixed before any code or replicate
+
+**Status: proposed, for the owner's sign-off.** Nothing is built or run. It discharges
+`s1-burst-shape-power-disclosure` (absent), owed before lock-in, gating nothing (amendment
+2026-10-30, second entry, the owner's decision on the `controls/` round's conformance finding F1).
+The owner chose to run it after the `controls/` review closes, with the generator built before the
+surface's mutation campaign so the campaign and chunk 1's last two lenses cover it.
+
+**The question.** Every power figure in the protocol is measured on injections uniform in time
+within the window. At the same per-window mean correlation, and so the same expected per-window
+event Z, does delivering it unevenly in time change set-level Test A or Phase 5 power, and which
+way? It is descriptive: the answer fills in §6.8.7's disclosure and moves no registered value. The
+selected c, ρ\*, the §9.2 threshold and every gate stay as measured on generator (ii).
+
+### What Test 3 can and cannot fix
+
+Bancel 2015's Test 3 (pp. 12–14; `bancel_anchor_provenance.md` §4.7) gives two figures: the lag-1
+autocorrelation of the pair correlations, E[ξ_ij(t)ξ_ij(t+1)] = 2.1×10⁻⁵ (Z = 3.02; Z = 2.22 on the
+post-2006 data he retains), and a positive integrated autocorrelation out to about 8–10 minutes
+(Fig. 2). For a one-factor injection with independent seconds the statistic is the mean of
+ρ(t)ρ(t+1). Two more figures constrain any shape: Z₀ itself, and the spread of event Z in Table 1
+(SE 0.058 over 356 events, so SD 1.094, an excess variance of 0.198 over the null's 1). Measured
+2026-10-30 (closed forms, checked numerically; the mean registered period is 48,050 s, provenance
+§5 item 9):
+
+1. **Concentrating the mean cannot reach Test 3.** Under the selection reading, with the whole Z₀
+   in one 900-s window, the most concentrated delivery possible, a single 2-s burst at ρ = 0.244,
+   gives a lag-1 statistic over the registered period of 1.24×10⁻⁶, 1/17 of Test 3's. Under the
+   field reading, with ξ₀ as the period's mean, matching it takes about 2 burst-seconds per period
+   at ρ ≈ 0.99; any burst of 3 s or longer cannot fit.
+2. **A zero-mean fluctuation can.** ρ(t) = ρ̄ + η(t), with η a stationary AR(1) of lag-1
+   correlation φ and variance σ², gives the statistic ρ̄² + φσ². Matching 2.1×10⁻⁵ costs event-Z
+   variance (k − 1)²σ²(1 + φ)/(2(1 − φ)), least at φ = √2 − 1 = 0.414 (σ = 7.12×10⁻³): 0.051, 0.147
+   and 0.251 at k = 30, 50 and 65 active eggs, against Table 1's 0.198. It leaves Z₀ unchanged in
+   expectation.
+3. **The persistence cannot be at the lag-1 amplitude.** The same fluctuation with a 10-minute
+   memory (φ = 1 − 1/600) would cost 10.6, 30.3 and 51.7 in event-Z variance, an event-Z SD of 3
+   to 7 against the observed 1.09. If Fig. 2's tail is real it is a much smaller component, and its
+   amplitude is not readable from the text extraction (the figure is an image), so it is not
+   matched here.
+
+So Test 3 does not fix one shape. The design measures a small named family: three bursts carrying
+the mean, which answer the disclosure's question as it is worded, and the one fluctuation that
+reproduces Test 3's lag-1 figure within the event-Z spread.
+
+### The arms
+
+Every arm is a Gaussian equicorrelation injection, as the uniform curve's generator (ii) is, so
+timing is the only difference from it. Each 900-s window draws its own placement from its own seed.
+
+| arm | ρ(t) within a window | per-window mean | amplitude at ρ_w | lag-1 statistic in the window, at ρ_w |
+|---|---|---|---|---|
+| **U**, uniform (the control) | ρ throughout | ρ exactly | 5.43×10⁻⁴ | 2.95×10⁻⁷ |
+| **L**, one 600-s burst | ρ/f in one contiguous run of 600 s, f = 2/3; 0 elsewhere | ρ exactly | 8.14×10⁻⁴ | 4.41×10⁻⁷ |
+| **M**, one 60-s burst | the same, 60 s, f = 1/15 | ρ exactly | 8.14×10⁻³ | 4.35×10⁻⁶ |
+| **S**, one 3-s burst | the same, 3 s, f = 1/300 | ρ exactly | 0.163 | 5.90×10⁻⁵ |
+| **F**, Test 3's fluctuation | ρ + η(t), η AR(1), φ = 0.414, σ = 7.12×10⁻³, stationary from the window's first second | ρ in expectation; SD 3.69×10⁻⁴ about it | — | ρ² + 2.1×10⁻⁵ |
+
+- **L** is Test 3's persistence figure, **S** the most concentrated burst a window can carry
+  without crossing into single seconds, and **M** between them. A burst's start is uniform over the
+  window's whole-second positions that fit it.
+- **U is generator (ii) bit for bit**, and that is tested. The burst generator makes generator
+  (ii)'s two draws in its order (the common factor, then the idiosyncratic terms) and its
+  placement draw after them, so U at a seed is `InterEggCorrelationGenerator` at that seed. L, M and
+  S share U's draws at each seed, and their differences from U are paired.
+- **F needs a second construction**, since η is negative half the time and a one-factor loading
+  needs ρ(t) ≥ 0: z = √(1 − ρ(t))·(e − ē·1) + √(1 + (N − 1)ρ(t))·ē·1, with e independent
+  standard normals and ē their mean, exact for any ρ(t) in [−1/(N − 1), 1]. At N = 30 the lower
+  bound sits 4.9σ below the mean; ρ(t) is clipped there and every clipped second counted (an
+  expected 0.2 per replicate across its 450 injected windows). F is compared with U unpaired.
+- **F is not a burst.** §6.8.7 says "a burst-shaped injection". F is the shape Test 3 supports
+  (item 2 above). Including it would add "or Test 3's fluctuation" to that sentence by a dated
+  note. That is open for the owner (below).
+
+### Points, geometry and statistics
+
+- **Three magnitudes:** ξ₀ = 4.26×10⁻⁵ (the field reading's mean), the provisional ρ\* =
+  4.11×10⁻⁴ (where the uniform curve crosses 80%, so a change in either direction shows), and
+  ρ_w(30, 900 s) = 5.43×10⁻⁴. They are not the registered grid, and need not be: the result is a
+  diagnostic, and the lock-in gate does not read it.
+- **The geometry is the uniform curve's:** N = 30, T = 900 s, M = 450 events with 10 matched
+  baselines each, τ_s = 3, L = 5, c = 0.5, B = 10,000, the Phase-5 arm on the same draws, through
+  `event_set_calibration.run_bracket_curve` with the new injection kinds.
+- **Replicates:** 800 per point, the curve floor (`CURVE_REPLICATE_FLOOR`); SE ≤ 0.018 at any
+  power. Five arms × three points = 12,000 replicates.
+- **Seed: 2026103001**, fixed now, before any code, and recorded with the result (the
+  dated-measurement rule, amendment 2026-10-08). Arms share each replicate's seed.
+- **Generator checks, before any power run**, each with its closed form: a burst arm's every
+  window holds mean ρ exactly; each arm's lag-1 statistic matches the table, measured over at
+  least 10⁶ s; F's marginal variance is 1, its pairwise correlation ρ̄, its lag-1 φ; U equals
+  generator (ii) bit for bit.
+
+### What is reported, fixed now
+
+For each arm and point: Test-A power and Phase-5 joint power, each with a 95% Wilson interval; for
+L, M and S, the paired difference from U with its matched-pairs SE
+(`power_sweep._paired_var_num`); for F, the unpaired difference and the clipped-second count. Each
+power is read against the registered target 0.80, as the uniform curve's is. §6.8.7's disclosure
+then states the measured powers, in whichever direction they fall. No threshold is set on them,
+and no arm moves ρ\*, c, the threshold or any gate. A gate would need its own amendment.
+
+### Cost
+
+95 to 313 core-seconds per replicate (the two recorded figures, `docs/phase6_diagnostics.md`
+2026-08-22 and 2026-09-28; the cause of the difference is not isolated), so 317 to 1,043
+core-hours, budgeted at the upper figure: about 11 h at 96 cores, packed one replicate block a
+task on Atlas's parallel queue. A pilot of 5 replicates per point times it first.
+
+### What it will not establish
+
+- Whether Test 3 is real. One statistic at Z = 2.22, with its lag chosen after looking.
+- Any shape outside the five, such as several bursts per window, a window that misses its event's
+  burst, or Fig. 2's long tail.
+- Power under the RBF kernel, Test B, or Phase 4's label-free scan; only Test A and the Phase-5
+  joint are read.
+- Anything at another N or T_w.
+
+### The code it needs (reviewed before the mutation campaign)
+
+- `synthetic.BurstInterEggCorrelationGenerator(rho, burst_seconds)`: arms U, L, M, S.
+- `synthetic.FluctuatingInterEggCorrelationGenerator(rho, sigma, phi)`: arm F, with the clip
+  count.
+- Four injection kinds in `power_sweep.Injection`, through `_generate_window_trial_sums`.
+- A driver, `scripts/study1_burst_power.py`, and a packed PBS job under `scripts/hpc/calibration/`.
+  It is listed in the anchor quarantine (it reads ρ_w).
+- Tests for each generator check above, and for U's bit-identity.
+
+### Open for the owner
+
+1. **Include F?** Recommended, since it is the only shape that reproduces Test 3's figure. It adds
+   the dated note to §6.8.7 above.
+2. **The points**: ξ₀, the provisional ρ\* and ρ_w, or the full 11-point grid at about 3.7 times
+   the cost.
+3. **Sign-off on the seed and the reporting rule** before any code is written.

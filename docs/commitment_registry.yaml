@@ -8004,7 +8004,10 @@ commitments:
       statistic is rho^2 for each (pinned for generator (ii)'s two forms in
       tests/controls/test_synthetic.py), against which Bancel's 2.1e-5 is about 11,600 xi0^2. No
       burst generator exists; its shape is chosen and recorded before the run. A gate would need
-      its own amendment.
+      its own amendment. Design proposed 2026-10-30, for sign-off:
+      docs/preregistration_design_notes.md 2026-10-30 (five arms, three magnitudes, seed
+      2026103001; it finds that no concentration of the mean reproduces Test 3's lag-1 figure
+      and a zero-mean fluctuation does).
 
   - id: s1-lock-in-exploratory-join
     study: 1
