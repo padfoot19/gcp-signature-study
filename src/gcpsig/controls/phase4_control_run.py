@@ -396,13 +396,14 @@ def _records(
     """Return every task record in ``out_dir``, checked against its name, plan and events.
 
     A record is recognised by content, not file name; its events are checked when ``events`` is
-    given. Its task must be on the plan's table and its jobs that task's: a record off the table
-    composed, with its own replicate ids, sizes and magnitudes (the ``controls/`` round, chunk 3,
-    lens 1, K7).
+    given. Its task must be on the plan's table, its jobs that task's and its values one each: a
+    record off the table composed, with its own replicate ids, sizes and magnitudes (the
+    ``controls/`` round, chunk 3, lens 1, K7), and a malformed one reached the caller as whatever
+    its first use raised (lens 3, I8).
     """
     expect_plan = plan_record(plan)
     expect_events = None if events is None else events_digest(events)
-    table = {t.name: t for t in (*tasks(plan, 1), *tasks(plan, 2))}
+    table = [asdict(t) for t in (*tasks(plan, 1), *tasks(plan, 2))]
     out = []
     for path in sorted(out_dir.glob("*.json")):
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -410,17 +411,28 @@ def _records(
             continue
         if doc["task"].get("kind") not in KINDS:
             continue
+        if doc.get("plan") != expect_plan:
+            raise ValueError(f"{path.name} was run under another plan")
+        if doc["task"] not in table:
+            raise ValueError(f"{path.name} is not a task on this plan's table")
         task = Task(**doc["task"])
         if task.name != path.stem:
             raise ValueError(f"{path.name} holds the record of {task.name}")
-        if doc.get("plan") != expect_plan:
-            raise ValueError(f"{path.name} was run under another plan")
         if expect_events is not None and doc.get("events_sha256") != expect_events:
             raise ValueError(f"{path.name} was run on another event calendar")
-        if table.get(task.name) != task:
-            raise ValueError(f"{path.name} is not a task on this plan's table")
         if doc.get("jobs") != [list(job) for job in _jobs(task, plan)]:
             raise ValueError(f"{path.name} did not run its task's jobs")
+        values, provenance = doc.get("values"), doc.get("provenance")
+        if not (isinstance(values, list) and len(values) == len(doc["jobs"])):
+            raise ValueError(f"{path.name} does not hold one value a job")
+        if not (
+            provenance is None
+            or (
+                isinstance(provenance, dict)
+                and isinstance(provenance.get("git_head"), (str, type(None)))
+            )
+        ):
+            raise ValueError(f"{path.name}'s provenance is not readable: {provenance!r}")
         out.append(doc)
     return out
 
@@ -647,6 +659,8 @@ def compose(
             raise ValueError(f"positive {placement}: {len(found)} records, expected one")
         curve: dict[float, list[float]] = {}
         for (_, _, magnitude, _), p in zip(found[0]["jobs"], found[0]["values"], strict=True):
+            if not 0.0 <= float(p) <= 1.0:
+                raise ValueError(f"positive {placement}: {p!r} is not a p-value")
             curve.setdefault(float(magnitude), []).append(float(p))
         curves[placement] = curve
     if not arms or not curves:

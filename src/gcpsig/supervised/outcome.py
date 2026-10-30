@@ -54,8 +54,9 @@ What it deliberately does not do
   exactly as a survival, so Outcome 6 came back reading "gate survived" for a gate that had not
   run its rule, on 320 of the 7,200 cells: half of each of Outcomes 1, 4, 6 and 12, so Outcome 1's
   and Outcome 4's 64 above are 32 each now. ``docs/amendments.md`` 2026-10-30 (eighth entry) sends
-  them to §7.5 and gives Outcome 1 the gate conjunct the other three carried.
-  :attr:`BaseOutcomeResult.base_pattern` names the pattern for the report.
+  them to §7.5 and gives Outcome 1 the gate conjunct the other three carried, with every other
+  rejection whose locus was read (ninth entry), 576 cells in all.
+  :attr:`BaseOutcomeResult.base_pattern` names the pattern for the report, where it has one.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
   Phase-5, §6.8.6 and §11 readings from their own runners.
@@ -115,6 +116,8 @@ class Phase5Resolution(str, Enum):
 class GenuinenessGate(str, Enum):
     """The §6.8.6 gate, which §7.7 runs before anything else."""
 
+    #: Read only on a network-path rejection surviving Test D, §7.7's antecedent. The gate runs
+    #: regardless, so this value can exist on a null, which it does not route to Outcome 7.
     TRIGGERED = "triggered"
     SURVIVED = "survived"
     #: No network-path rejection surviving Test D, so the gate does not apply; or the gate read
@@ -146,18 +149,32 @@ class OutcomeInputs:
     phase1_integrity_reproduced: bool
 
     def __post_init__(self) -> None:
-        """Refuse a boolean input that is not a ``bool``.
+        """Refuse an input that is not of its type.
 
         These arrive from verdict JSON, where the types are not checked: the Phase-4 run reports
         Outcome 5's input as ``None`` when it cannot read it, and ``None`` read as falsy turned an
-        unread criterion into Outcome 2 (review, controls/runners chunk 6, S5).
+        unread criterion into Outcome 2 (review, controls/runners chunk 6, S5). The enums are read
+        with ``is``, so a string, ``None`` or ``genuineness.GateVerdict`` matched no branch and a
+        gate that triggered read as Outcome 1 (the ``controls/`` round, chunk 3, lens 3, I1).
 
         Raises
         ------
         TypeError
-            If ``phase4_enrichment``, ``phase4_event_independent_anomalies`` or
-            ``phase1_integrity_reproduced`` is not a ``bool``.
+            If an enum input is not that enum, ``locus`` not a :class:`LevelLocus` or ``None``, or
+            ``phase4_enrichment``, ``phase4_event_independent_anomalies`` or
+            ``phase1_integrity_reproduced`` not a ``bool``.
         """
+        for name, kind in (
+            ("verdict", Verdict),
+            ("test_a_zone", Zone),
+            ("phase5", Phase5Resolution),
+            ("genuineness_gate", GenuinenessGate),
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, kind):
+                raise TypeError(f"{name} must be a {kind.__name__}; got {value!r}")
+        if self.locus is not None and not isinstance(self.locus, LevelLocus):
+            raise TypeError(f"locus must be a LevelLocus or None; got {self.locus!r}")
         for name in (
             "phase4_enrichment",
             "phase4_event_independent_anomalies",
@@ -199,9 +216,10 @@ class BaseOutcomeResult:
     #: no named outcome anticipates. §7.5 makes the label part of the report, and the routing gave
     #: only its reason until the §7.5 reconciliation (2026-10-07).
     section_7_5_label: Section75Label | None = None
-    #: The named outcome whose other conditions this pattern meets, set exactly when
-    #: :data:`SECTION_7_5_GATE_NOT_APPLICABLE` is the §7.5 reason: §7.7 reports such a result "with
-    #: its base pattern and the gate's readings beside it".
+    #: The named outcome whose other conditions this pattern meets, set only with
+    #: :data:`SECTION_7_5_GATE_NOT_APPLICABLE`: §7.7 reports such a result "with its base pattern
+    #: and the gate's readings beside it". ``None`` where the pattern has none, unlocalised or with
+    #: no Phase-5 verdict.
     base_pattern: BaseOutcome | None = None
 
 
@@ -247,7 +265,7 @@ SECTION_7_5_GATE_NOT_APPLICABLE: Final[str] = (
     "§6.8.6's genuineness gate has no verdict on this rejection: ES_full is below the §9.2 floor, "
     "or nothing could trigger. Outcomes 1, 4, 6 and 12 each need the gate to survive and Outcome 7 "
     "needs it to trigger, so per §7.7 no named outcome follows. It is reported under §7.5, with "
-    "its base pattern, ES_full, the floor and the gate's readings stated."
+    "its base pattern where it has one, ES_full, the floor and the gate's readings stated."
 )
 #: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
 UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
@@ -426,29 +444,26 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
 def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
     """Return the §7.4 base outcome for ``inputs``, or an explicit refusal.
 
-    Order of reading, per §7.7: the §6.8.6 genuineness gate first, then the §7.2 verdict, with
-    §7.6 localising a rejection and Phase 5 splitting 1 / 6 / 8.
+    Order of reading, per §7.7: the §7.2 verdict names a rejection surviving Test D, the §6.8.6
+    genuineness gate is read on it first, then §7.6 localises it and Phase 5 splits 1 / 6 / 8. The
+    gate runs regardless and reads no verdict, so on anything else its reading routes nothing: "a
+    null is not routed to Outcome 7" (§6.8.6). It was read before the verdict until the
+    ``controls/`` round, chunk 3, lens 3, I2, which sent 1,632 of the 2,400 Outcome-7 cells to
+    their own routes or a refusal.
 
     Parameters
     ----------
     inputs
         One reading from each source §7.4/§7.7 names. The caller is responsible for their
-        mutual consistency (this function checks one pair it can — see
-        :data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH`).
+        mutual consistency (this function checks the verdict against Test A's zone — see
+        :data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH` — and reads the gate under §7.7's
+        antecedent).
 
     Returns
     -------
     BaseOutcomeResult
         With ``outcome`` set, or with ``undetermined`` explaining which clauses disagree.
     """
-    if inputs.genuineness_gate is GenuinenessGate.TRIGGERED:
-        return BaseOutcomeResult(
-            outcome=BaseOutcome.INSTRUMENTAL_CONFOUNDS,
-            undetermined=None,
-            battery_overlay_applies=False,
-            basis="§7.7 — the §6.8.6 genuineness gate runs first and, when it triggers, gives "
-            "Outcome 7; the §6.9 attribution rules do not apply",
-        )
     if inputs.verdict is Verdict.FRAGILE_SIGNAL:
         return BaseOutcomeResult(
             outcome=BaseOutcome.FRAGILE_SIGNAL,
@@ -465,8 +480,17 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
                 battery_overlay_applies=False,
                 basis="§7.4 Outcome 8; §7.2",
             )
+        if inputs.genuineness_gate is GenuinenessGate.TRIGGERED:
+            return BaseOutcomeResult(
+                outcome=BaseOutcome.INSTRUMENTAL_CONFOUNDS,
+                undetermined=None,
+                battery_overlay_applies=False,
+                basis="§7.7 — the §6.8.6 genuineness gate runs first on a rejection surviving "
+                "Test D and, when it triggers, gives Outcome 7; the §6.9 attribution rules do not "
+                "apply",
+            )
         result = _rejection_outcome(inputs)
-        if inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE and result.outcome is not None:
+        if inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE and inputs.locus is not None:
             return BaseOutcomeResult(
                 outcome=None,
                 undetermined=None,
@@ -475,7 +499,7 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
                 f"base pattern: {result.basis}",
                 section_7_5=SECTION_7_5_GATE_NOT_APPLICABLE,
                 section_7_5_label="mixed patterns",
-                phase4_corroborated=result.phase4_corroborated,
+                phase4_corroborated=inputs.phase4_enrichment,
                 base_pattern=result.outcome,
             )
         return result

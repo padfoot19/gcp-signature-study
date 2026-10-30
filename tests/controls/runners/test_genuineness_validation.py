@@ -6,9 +6,12 @@ takes a second. The geometry's constants are pinned against Appendix A's row.
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -25,6 +28,8 @@ from gcpsig.controls.runners.genuineness_validation import (
     validation_replicate,
     write_genuineness_validation_verdict,
 )
+
+_DRIVER = Path(__file__).parents[3] / "scripts" / "study1_genuineness_validation.py"
 
 #: Small enough to run, with effects far above the floor: 2 replicates of 24 windows of 12 eggs.
 TINY = ValidationPlan(
@@ -116,6 +121,66 @@ class TestAReplicate:
     def test_an_arm_off_the_table_is_refused(self) -> None:
         with pytest.raises(KeyError):
             validation_replicate(TINY, "other", 0)
+
+
+class TestThePlanRefuses:
+    """Oracle: §6.8.6 reads a positive floor and a locked c. A bad one ran for the whole 45
+    core-hours on the pool, where the failure surfaces after every job (lens 3)."""
+
+    @pytest.mark.parametrize("floor", [0.0, -1.0, math.nan, math.inf])
+    def test_a_floor_no_gate_could_read(self, floor: float) -> None:
+        with pytest.raises(ValueError):
+            replace(TINY, es_floor=floor)
+
+    @pytest.mark.parametrize("c", [0.0, -0.5, 7.0, math.nan])
+    def test_a_c_off_the_locked_grid(self, c: float) -> None:
+        with pytest.raises(ValueError):
+            replace(TINY, c_phi=c)
+
+    def test_no_replicates(self) -> None:
+        with pytest.raises(ValueError):
+            replace(TINY, n_replicates=0, pass_count=0)
+
+
+class TestTheDriverReadsTheEventSet:
+    """Oracle: its one documented exit, ``refused:``. A malformed verdict raised ``KeyError`` or
+    ``AttributeError`` past it (lens 3, I8)."""
+
+    @staticmethod
+    def _floor_and_c(path: Path) -> tuple[float, float]:
+        spec = importlib.util.spec_from_file_location("_driver", _DRIVER)
+        assert spec is not None and spec.loader is not None
+        driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(driver)
+        result: tuple[float, float] = driver._floor_and_c(path)
+        return result
+
+    def test_it_reads_the_threshold(self, tmp_path: Path) -> None:
+        path = tmp_path / "event_set.json"
+        threshold = {"median_mmd": 2.5e-4, "c_phi": 0.5}
+        path.write_text(json.dumps({"result": {"threshold": threshold}}))
+        assert self._floor_and_c(path) == (2.5e-4, 0.5)
+
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            {},
+            [],
+            {"result": None},
+            {"result": []},
+            {"result": {}},
+            {"result": {"threshold": None}},
+            {"result": {"threshold": {}}},
+            {"result": {"threshold": {"median_mmd": None, "c_phi": 0.5}}},
+            {"result": {"threshold": {"median_mmd": "x", "c_phi": 0.5}}},
+        ],
+    )
+    def test_anything_else_exits_refused(self, tmp_path: Path, doc: Any) -> None:
+        path = tmp_path / "event_set.json"
+        path.write_text(json.dumps(doc))
+        with pytest.raises(SystemExit) as refused:
+            self._floor_and_c(path)
+        assert str(refused.value).startswith("refused")
 
 
 class TestTheRun:

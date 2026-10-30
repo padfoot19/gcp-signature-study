@@ -59,10 +59,15 @@ def _start_state() -> tuple[str, bool | None]:
 
 def _floor_and_c(path: Path) -> tuple[float, float]:
     """Return §9.2's threshold and its c from the event-set verdict, or exit if it holds none."""
-    threshold = json.loads(path.read_text(encoding="utf-8"))["result"].get("threshold")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    result = doc.get("result") if isinstance(doc, dict) else None
+    threshold = result.get("threshold") if isinstance(result, dict) else None
     if not isinstance(threshold, dict):
         sys.exit(f"refused: {path} records no §9.2 threshold")
-    return float(threshold["median_mmd"]), float(threshold["c_phi"])
+    try:
+        return float(threshold["median_mmd"]), float(threshold["c_phi"])
+    except (KeyError, TypeError, ValueError):
+        sys.exit(f"refused: {path}'s §9.2 threshold names no floor or c: {threshold!r}")
 
 
 def main() -> int:

@@ -2396,7 +2396,7 @@ commitments:
       gate in at least 190 of 200 replicates, and a 0.1-SD mean shift on one carrier egg triggers it
       on that egg, no other below the floor, in at least 190 of 200. A verdict records it on fresh
       streams; the lock-in gate requires the verdict; a failure of either half or a missing verdict
-      demotes Outcomes 6 and 7.
+      demotes Outcomes 1, 4, 6, 7 and 12.
     status: implemented
     symbols:
       - gcpsig.controls.runners.genuineness_validation.run_genuineness_validation
@@ -2411,8 +2411,8 @@ commitments:
       - src/gcpsig/controls/runners/aggregator.py
     note: >
       FILED AND BUILT 2026-10-30 by the controls/ round, chunk 3, lens 1, K6, the owner's decision.
-      NOT YET RUN, and so a lock-in today demotes Outcome 6, and Outcome 7 once it is implementable
-      (the reachability pass skips an outcome that is not yet): it needs the event-set verdict's
+      NOT YET RUN, and so a lock-in today demotes Outcomes 1, 4, 6 and 12, and Outcome 7 once it is
+      implementable (the reachability pass skips an outcome that is not yet): it needs the event-set verdict's
       floor and c, so it runs after §9, up to about 45 core-hours. Measured on the design, not run as the
       control: docs/phase6_diagnostics.md 2026-10-30 (2 rho_w, 200 of 200 on the sliver and years,
       20 of 20 on the 5 of 29 other eggs read; delta = 0.1, 20 of 20). The gate re-derives the
@@ -2427,8 +2427,8 @@ commitments:
       The gate runs on the registered subsets, not on a list its caller chooses: the three
       active-egg-count tertiles; each single egg contributing to any event window; each calendar
       year, and the leverage decile, reported only; the three §6.9.4 integrity tertiles on the mean
-      of a window's three ranks, and the worst tenth of the worst tertile. A roster missing one is
-      refused.
+      of a window's three ranks, and the worst tenth of the worst tertile, excluding windows tied
+      with its least-atypical. A roster missing one is refused.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.genuineness.SubsetFamily
@@ -2452,12 +2452,14 @@ commitments:
     source: >
       docs/pre_registration.md §6.8.6 ("where N < 10, the gate's egg axis is reported as
       non-triggering by construction rather than as having survived", "Reporting. Per axis"), §4.3
-      item 2; docs/amendments.md 2026-07-29, 2026-10-30 seventh entry
+      item 2; docs/amendments.md 2026-07-29, 2026-10-30 seventh and ninth entries
     statement: >
-      Where no subset of an axis is admissible (the egg axis at N < 10 active eggs), the report names
-      that axis non-triggering by construction rather than survived. The report carries, per axis,
-      R_s for every pre-named subset, the admissible-subset flags, the minimum ES_without_s and
-      whether it clears the §9.2 floor. A gate with no admissible subset on any axis has no verdict.
+      Where no subset of an axis is admissible (the egg axis at N < 10 active eggs, or an empty
+      integrity sliver), the report names that axis non-triggering by construction rather than
+      survived. The report carries, per axis, R_s for every pre-named subset, the admissible-subset
+      flags, the minimum ES_without_s over its admissible subsets and whether it clears the §9.2
+      floor, with the minimum over all its subsets beside it. A gate with no admissible subset on
+      any axis has no verdict.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.genuineness.AxisReport
@@ -4394,10 +4396,10 @@ commitments:
     note: >
       FILED by the §7.5 reconciliation (2026-10-07); no entry's source cited §7.5. The outcome
       assembly routes two patterns there. A correlation-localised rejection with no Phase-5 verdict,
-      128 of its 7,200 enumerated cells, meets Outcomes 1, 4 and 6 but for the Phase-5 verdict that
-      tells them apart, so it is a mixed pattern. A rejection §6.8.6's gate has no verdict on, 320
-      cells (amendment 2026-10-30, eighth entry), meets one of Outcomes 1, 4, 6 and 12 but for the
-      gate, which base_pattern names. Never fitted to the nearest named outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
+      64 of its 7,200 enumerated cells, meets Outcomes 1, 4 and 6 but for the Phase-5 verdict that
+      tells them apart, so it is a mixed pattern. A rejection §6.8.6's gate has no verdict on, 576
+      cells (amendment 2026-10-30, eighth entry), mostly meets one of Outcomes 1, 4, 6 and 12 but
+      for the gate, which base_pattern names. Never fitted to the nearest named outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
       was added as a typed field (section_7_5_label), set exactly when the routing is, over the
       whole enumerated space. UNWIRED as the assembly is (s1-base-outcome-assembly). The final
       paper's labelling is a write-up obligation, carried with §3.4's exploratory-labelling
@@ -4432,7 +4434,7 @@ commitments:
       applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are
       mostly absent (s1-battery-*), so the result carries `battery_overlay_applies` and stops.
       (b) FOUR input patterns are REFUSED rather than routed, each naming the clauses in tension;
-      the exhaustive test pins their counts (1,264 of 7,200 cells), and 448 more are routed to §7.5
+      the exhaustive test pins their counts (1,320 of 7,200 cells), and 640 more are routed to §7.5
       by the protocol itself (`section_7_5`, a settled routing, not a refusal). A fifth — §7.4
       Outcome 3's "fails Phase 4 enrichment" against §7.7's assembly sentence and the proposal §8
       tree, 512 cells — was DECIDED 2026-09-26 (docs/amendments.md, fourth entry): the arm is

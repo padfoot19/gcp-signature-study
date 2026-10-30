@@ -241,8 +241,8 @@ def test_weakest_admissible_is_reported_even_when_surviving() -> None:
 def test_below_the_floor_the_gate_reports_and_does_not_trigger(es_full: float) -> None:
     """Oracle: amendment 2026-10-30, seventh entry (the ``controls/`` round, chunk 3, lens 1, K2).
 
-    Every leave-out of a sub-floor effect is already below the floor, so this triggered with
-    nothing dropped and routed to Outcome 7; and ES_full ≤ 0, about half of nulls, raised, though
+    A sub-floor effect's worst leave-out is already below the floor, so this triggered with
+    nothing dropped and routed to Outcome 7; and ES_full ≤ 0, about 60 % of nulls, raised, though
     the gate runs regardless of the primary test's outcome.
     """
     collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
@@ -305,8 +305,9 @@ def test_each_axis_reports_every_subset_its_minimum_and_the_floor() -> None:
         "year-2004",
         "leverage-decile",
     }
-    assert temporal.min_es_without == FULL * 0.5
-    assert temporal.clears_floor
+    assert temporal.min_es_without == FULL * 0.92, "the year: the decile cannot trigger"
+    assert temporal.clears_floor is True
+    assert temporal.min_es_without_all_subsets == FULL * 0.5
     flags = {row.subset.name: row.admissible for row in temporal.rows}
     assert flags == {"year-2003": True, "year-2004": True, "leverage-decile": False}
     row = next(r for r in temporal.rows if r.subset.name == "year-2003")
@@ -339,11 +340,47 @@ class TestIntegritySubsets:
         assert np.concatenate(tertiles).tolist() == [1, 3, 2, 0]
         assert sliver.tolist() == [1]
 
-    def test_tied_metrics_keep_the_window_order(self) -> None:
-        """Oracle: most windows lose no trials, so ties are the common case on the real archive.
-        Ties take their average rank and stay in window order, so the split reads no draw."""
-        _, sliver = integrity_subsets(np.zeros((30, 3)))
-        assert sliver.tolist() == [0]
+    def test_a_clean_archive_has_no_sliver(self) -> None:
+        """Oracle: §6.8.6, amendment 2026-10-30 (ninth entry). Every window ties, so none is
+        atypical. The sliver was the first windows, and could route to Outcome 7."""
+        tertiles, sliver = integrity_subsets(np.zeros((450, 3)))
+        assert sliver.size == 0
+        assert [t.size for t in tertiles] == [150, 150, 150]
+
+    def test_the_tied_mass_does_not_pad_the_sliver(self) -> None:
+        """Oracle: the same rule, on the shape §6.9.4 calls near-zero in most windows. Nine
+        damaged windows beside 441 clean ones are the sliver, and no clean window joins them."""
+        metrics = np.zeros((450, 3))
+        damaged = [200, 201, 300, 301, 400, 401, 410, 420, 430]
+        metrics[damaged, 0] = np.arange(1.0, 10.0)
+        _, sliver = integrity_subsets(metrics)
+        assert sliver.tolist() == damaged[::-1]
+
+    def test_the_sliver_does_not_depend_on_the_window_order(self) -> None:
+        """Oracle: the rule. With the tied mass out, a permutation of the windows permutes the
+        sliver and nothing else; on the padded sliver it chose other windows."""
+        metrics = np.zeros((450, 3))
+        metrics[:9, 1] = np.arange(1.0, 10.0)
+        order = np.random.default_rng(0).permutation(450)
+        _, sliver = integrity_subsets(metrics)
+        _, shuffled = integrity_subsets(metrics[order])
+        assert sorted(order[shuffled].tolist()) == sorted(sliver.tolist())
+
+    def test_with_no_ties_the_sliver_is_the_worst_tenth(self) -> None:
+        """Oracle: the registered 15 of 450. The rule moves nothing where nothing ties, so the
+        recorded measurement stands (``docs/phase6_diagnostics.md`` 2026-10-30)."""
+        metrics = np.random.default_rng(1).random((450, 3))
+        tertiles, sliver = integrity_subsets(metrics)
+        assert sliver.tolist() == tertiles[0][:15].tolist()
+
+    def test_a_tie_among_atypical_windows_keeps_their_order(self) -> None:
+        """Oracle: §6.8.6, "windows tied on the composite keeping their order". Twenty windows
+        tied above the rest are all atypical: the rule's order picks 15 of them."""
+        metrics = np.zeros((450, 3))
+        metrics[:, 0] = np.arange(450.0)
+        metrics[100:120] = 1000.0
+        _, sliver = integrity_subsets(metrics)
+        assert sliver.tolist() == list(range(100, 115))
 
     @pytest.mark.parametrize("shape", [(30, 2), (30,), (2, 3)])
     def test_a_wrong_shape_is_refused(self, shape: tuple[int, ...]) -> None:
@@ -357,7 +394,79 @@ class TestIntegritySubsets:
             integrity_subsets(metrics)
 
 
+class TestAnEmptySliver:
+    """Oracle: §6.8.6, "an axis with no admissible subset is reported as non-triggering by
+    construction" (amendment 2026-10-30, ninth entry)."""
+
+    def _sliver(self, es_without: float) -> SubsetResult:
+        return _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.0, es_without)
+
+    def test_it_is_not_admissible(self) -> None:
+        assert not self._sliver(FULL).is_admissible()
+
+    def test_it_cannot_trigger(self) -> None:
+        report = _gate(_roster(sliver=self._sliver(FLOOR * 0.5)))
+        assert report.verdict is GateVerdict.SURVIVED
+        assert report.triggering_subset is None
+
+    def test_its_axis_is_non_triggering_by_construction_not_survived(self) -> None:
+        report = _gate(_roster(sliver=self._sliver(FULL)))
+        axis = next(a for a in report.axes if a.axis is Axis.INSTRUMENTAL)
+        assert axis.status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+        assert axis.min_es_without is None
+        assert axis.clears_floor is None
+        assert axis.min_es_without_all_subsets is not None
+
+
+class TestTheAxisMinimum:
+    """Oracle: §6.8.6's Reporting paragraph, amendment 2026-10-30 (ninth entry): the minimum reads
+    the admissible subsets, and the minimum over all of them is reported beside it."""
+
+    def _temporal(self, *, decile: float, cap: float = ADMISSIBLE_SHARE) -> tuple[Any, Any]:
+        roster = _roster(
+            decile=_subset(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.10, decile)
+        )
+        report = _gate(roster, share_cap=cap)
+        return report, next(a for a in report.axes if a.axis is Axis.TEMPORAL)
+
+    def test_a_subset_that_cannot_trigger_does_not_set_it(self) -> None:
+        """A decile below the floor made a surviving axis read as not clearing it."""
+        report, axis = self._temporal(decile=FLOOR * 0.1)
+        assert report.verdict is GateVerdict.SURVIVED
+        assert axis.status is AxisStatus.SURVIVED
+        assert axis.clears_floor is True
+        assert axis.min_es_without >= FLOOR
+        assert axis.min_es_without_all_subsets == FLOOR * 0.1
+
+    def test_status_and_floor_check_agree_on_every_axis(self) -> None:
+        collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
+        report = _gate(_roster(egg2=collapse))
+        for axis in report.axes:
+            if axis.status is AxisStatus.SURVIVED:
+                assert axis.clears_floor is True
+            if axis.status is AxisStatus.TRIGGERED:
+                assert axis.clears_floor is False
+
+    def test_the_axes_read_the_verdict_s_cap(self) -> None:
+        """A cap below every share left the verdict `not_applicable` beside axes reading
+        `survived`, with their flags True: the axes read the default."""
+        report = _gate(_roster(), share_cap=0.001)
+        assert report.verdict is GateVerdict.NOT_APPLICABLE
+        for axis in report.axes:
+            assert axis.status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+            assert not any(row.admissible for row in axis.rows)
+
+
 class TestLeverageDecile:
+    @pytest.mark.parametrize("bad", [math.nan, math.inf])
+    @pytest.mark.parametrize("arm", ["events", "baselines"])
+    def test_a_non_finite_feature_is_refused(self, arm: str, bad: float) -> None:
+        """Oracle: the sibling builder refuses it. NaN removal ranks in argsort's last place."""
+        windows = {"events": np.ones((30, 4)), "baselines": np.ones((30, 4))}
+        windows[arm][2, 1] = bad
+        with pytest.raises(ValueError):
+            leverage_decile(windows["events"], windows["baselines"])
+
     def test_it_is_the_exact_change_on_removing_a_window(self) -> None:
         """Oracle: ``unbiased_mmd_squared_from_grams`` on the set with each window removed."""
         rng = np.random.default_rng(0)

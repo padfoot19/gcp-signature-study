@@ -8,6 +8,8 @@ triggers on **the egg that actually carries the anomaly**.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -78,6 +80,35 @@ def test_a_correlated_pair_is_invisible_to_the_aggregate() -> None:
 
 
 @pytest.mark.slow
+def test_a_clean_archive_s_instrumental_axis_cannot_trigger() -> None:
+    """Oracle: §6.8.6, amendment 2026-10-30 (ninth entry), through the path that runs the gate.
+
+    With every metric tied the sliver holds no window, so its row is present and inadmissible and
+    the axis reads as non-triggering by construction. It read as survived on the first windows.
+    """
+    archive = build_injected_archive(concentrated=False, n_eggs=12, seed=3)
+    clean = replace(archive, integrity=np.zeros_like(archive.integrity))
+    report = run_gate_on_archive(clean, es_floor=1.0e-6)
+    instrumental = next(a for a in report.axes if a.axis is Axis.INSTRUMENTAL)
+    assert instrumental.status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
+    sliver = next(s for s in report.subsets if s.family is SubsetFamily.INTEGRITY_SLIVER)
+    assert sliver.event_window_share == 0.0
+    assert sliver.es_without == report.es_full, "nothing was removed"
+
+
+def test_years_cover_every_window_however_they_divide() -> None:
+    """Oracle: arithmetic. 14 windows in 4 years left 2 in no year, so no leave-out read them."""
+    archive = build_injected_archive(concentrated=False, n_windows=14, n_years=4)
+    assert archive.years.size == 14
+    assert np.unique(archive.years).tolist() == [0, 1, 2, 3]
+    assert np.bincount(archive.years).min() >= 3
+
+
+def test_no_years_are_refused() -> None:
+    with pytest.raises(ValueError):
+        build_injected_archive(concentrated=False, n_years=0)
+
+
 def test_the_egg_axis_needs_at_least_ten_eggs_to_be_admissible() -> None:
     """A property of the gate worth knowing: with N < 10 eggs, LOEO can never trigger.
 

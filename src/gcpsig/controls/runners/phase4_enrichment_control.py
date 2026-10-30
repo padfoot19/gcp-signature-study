@@ -1125,7 +1125,7 @@ def part_streams(parts: Sequence[str], knn_labels: Sequence[Any]) -> dict[str, A
     arms recorded; a label with no registered stream echoes ``None``. The gate's stream audit
     re-derives the same ``None``, so it passes, and (a)'s own re-derivation demotes the verdict
     (the ``controls/`` round, chunk 2, lens 3). (c)'s diurnality reads the fidelity replicates, so
-    it adds nothing of its own.
+    it names the same archive stream.
     """
     out: dict[str, Any] = {}
     if "response" in parts:
@@ -1138,7 +1138,7 @@ def part_streams(parts: Sequence[str], knn_labels: Sequence[Any]) -> dict[str, A
         out["positive_streams"] = dict(POSITIVE_STREAMS)
     if "recall" in parts:
         out["recall_plant_stream"] = RECALL_PLANT_STREAM
-    if "fidelity" in parts or "recall" in parts:
+    if {"fidelity", "diurnality", "recall"} & set(parts):
         out["scan_archive_stream"] = SCAN_ARCHIVE_STREAM
     return out
 

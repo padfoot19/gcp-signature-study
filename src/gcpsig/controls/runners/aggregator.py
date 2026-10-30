@@ -873,10 +873,10 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
     PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": _OUTCOMES_MISSING_PHASE4_CONTROL,
     # §6.8.6's gate-validation: a gate that cannot tell a uniform effect from one egg's cannot
-    # separate Outcomes 6 and 7 (§10, added 2026-10-30, seventh entry). A missing verdict had no
-    # consequence, so lock-in passed with the control never run (the controls/ round, chunk 3,
-    # lens 1, K6).
-    GENUINENESS_VALIDATION_CONTROL_ID: frozenset({6, 7}),
+    # separate Outcomes 6 and 7, nor license the survival Outcomes 1, 4 and 12 also need (§10, added
+    # 2026-10-30, seventh entry; ninth entry). A missing verdict had no consequence, so lock-in
+    # passed with the control never run (the controls/ round, chunk 3, lens 1, K6).
+    GENUINENESS_VALIDATION_CONTROL_ID: frozenset({1, 4, 6, 7, 12}),
     # §9.3 (block length) and the enrichment verdict's descriptive-only zone demoted the same set
     # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is an exact
     # shift group (whole days; whole weeks since 2026-10-10), with no block length to calibrate.
@@ -2298,16 +2298,37 @@ def _genuineness_validation_failure(
     """Return why §6.8.6's gate-validation does not clear §10's row, or ``None`` if it does.
 
     The decision is re-derived from the recorded counts under the registered rule; ``passed`` is a
-    report, and one disagreeing with them fails. The floor and c are §9's, so a verdict read at
-    another of either than the event-set verdict's fails: the control validates the gate at the
-    floor it will run at. A missing event-set threshold is that gate's own failure.
+    report, and one disagreeing with them fails. The counts must be the registered run's: 200
+    replicates an arm, the uniform arm's verdicts summing to it and a value recorded for each, read
+    on the stream and not its echo, or 500 of 200 passed (the ``controls/`` round, chunk 3, lens 3,
+    I5). The floor and c are §9's, so a verdict read at another of either than the event-set
+    verdict's fails: the control validates the gate at the floor it will run at. A missing
+    event-set threshold is that gate's own failure.
     """
     if envelope is None:
         return f"{GENUINENESS_VALIDATION_CONTROL_ID} verdict missing"
     result = envelope["result"]
     survived, held = result.get("uniform_survived"), result.get("carrier_held")
-    if not (isinstance(survived, int) and isinstance(held, int)):
-        return f"{GENUINENESS_VALIDATION_CONTROL_ID} counts not recorded: {survived!r}, {held!r}"
+    uniform = (
+        survived,
+        result.get("uniform_triggered"),
+        result.get("uniform_not_applicable"),
+    )
+    if not all(type(c) is int and c >= 0 for c in (*uniform, held)):
+        return f"{GENUINENESS_VALIDATION_CONTROL_ID} counts not recorded: {uniform!r}, {held!r}"
+    streams = (result.get("uniform_es_full"), result.get("carrier_es_full"))
+    lengths = [len(s) if isinstance(s, list) else None for s in streams]
+    if (
+        result.get("n_replicates") != VALIDATION_REPLICATES
+        or sum(uniform) != VALIDATION_REPLICATES
+        or held > VALIDATION_REPLICATES
+        or lengths != [VALIDATION_REPLICATES, VALIDATION_REPLICATES]
+    ):
+        return (
+            f"{GENUINENESS_VALIDATION_CONTROL_ID} is not the registered run: "
+            f"{result.get('n_replicates')!r} replicates, uniform counts {uniform!r}, "
+            f"carrier {held!r}, streams of {lengths!r}, against {VALIDATION_REPLICATES}"
+        )
     derived = survived >= PASS_COUNT and held >= PASS_COUNT
     if result.get("passed") is not derived:
         return (
@@ -2321,7 +2342,8 @@ def _genuineness_validation_failure(
         )
     threshold = event_set["result"].get("threshold") if event_set is not None else None
     if isinstance(threshold, dict):
-        echo = result.get("config_echo") or {}
+        echo = result.get("config_echo")
+        echo = echo if isinstance(echo, Mapping) else {}
         read = (echo.get("es_floor"), echo.get("c_phi"))
         if read != (threshold.get("median_mmd"), threshold.get("c_phi")):
             return (

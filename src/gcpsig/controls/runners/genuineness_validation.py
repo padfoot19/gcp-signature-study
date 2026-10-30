@@ -26,6 +26,7 @@ References
 
 from __future__ import annotations
 
+import math
 import multiprocessing as mp
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -58,6 +59,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
 from gcpsig.paths.features import phi_weight, subpath_expected_signature
+from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 
 F64 = npt.NDArray[np.float64]
 
@@ -109,6 +111,22 @@ class ValidationPlan:
     sub_window_tau: int = SUB_WINDOW_TAU
     n_years: int = N_YEARS
     seed: int = RNG_SEED
+
+    def __post_init__(self) -> None:
+        """Refuse what no replicate could validate, before a run of 45 core-hours writes it.
+
+        Raises
+        ------
+        ValueError
+            If ``es_floor`` is not positive and finite, ``c_phi`` is off the locked grid, or
+            there are no replicates to count.
+        """
+        if not (math.isfinite(self.es_floor) and self.es_floor > 0.0):
+            raise ValueError(f"es_floor must be positive and finite; got {self.es_floor}")
+        if self.c_phi not in LOCKED_PHI_C_GRID:
+            raise ValueError(f"c_phi must be on the locked grid; got {self.c_phi}")
+        if self.n_replicates < 1:
+            raise ValueError(f"n_replicates must be positive; got {self.n_replicates}")
 
 
 @dataclass(frozen=True)

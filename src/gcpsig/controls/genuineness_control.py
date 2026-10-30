@@ -239,11 +239,13 @@ def build_injected_archive(
     """
     if n_eggs < 3:
         raise ValueError("need at least 3 eggs so a correlated pair is a proper subset")
+    if n_years < 1:
+        raise ValueError(f"need a calendar year; got {n_years}")
     rng = np.random.default_rng(seed)
     null = BinomialNullGenerator()
     correlated = InterEggCorrelationGenerator(rho=rho)
     carrier = MeanShiftGenerator(delta_sigma=concentrated_delta_sigma)
-    years = np.repeat(np.arange(n_years, dtype=np.int64), n_windows // n_years)[:n_windows]
+    years = np.arange(n_windows, dtype=np.int64) * n_years // n_windows
     carried_by = CARRIER_EGG if concentrated else None
 
     def _draw() -> int:

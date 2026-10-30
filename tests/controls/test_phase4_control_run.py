@@ -548,6 +548,80 @@ class TestCompose:
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
+    @pytest.mark.parametrize(
+        ("name", "edit"),
+        [
+            ("type_i_null_substrate_00000", {"extra": 1}),
+            ("type_i_null_substrate_00000", {"first": None}),
+            ("type_i_null_substrate_00000", {"count": 4.5}),
+        ],
+        ids=["extra-key", "first-missing", "count-a-float"],
+    )
+    def test_a_malformed_task_is_refused_as_any_record_off_the_table(
+        self, tmp_path: Path, name: str, edit: dict[str, Any]
+    ) -> None:
+        """Oracle: ``compose``'s Raises. These reached the caller as ``TypeError`` (lens 3, I8)."""
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        path = tmp_path / f"{name}.json"
+        record = json.loads(path.read_text())
+        record["task"].update(edit)
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_missing_task_field_is_refused_as_any_record_off_the_table(
+        self, tmp_path: Path
+    ) -> None:
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        path = tmp_path / "type_i_null_substrate_00000.json"
+        record = json.loads(path.read_text())
+        del record["task"]["count"]
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            {"values": [0.5, 0.4, 0.3]},
+            {"values": [0.5, 0.4, 0.3, 0.2, 0.1]},
+            {"values": None},
+            {"provenance": "64b64ad"},
+            {"provenance": {"git_head": ["64b64ad"]}},
+        ],
+        ids=["short-values", "long-values", "no-values", "provenance-text", "head-a-list"],
+    )
+    def test_a_record_that_is_not_one_value_a_job_is_refused(
+        self, tmp_path: Path, edit: dict[str, Any]
+    ) -> None:
+        """Oracle: ``run_task``'s record. A short or long list composed as ``_contiguous`` read
+        the task's count and never the list's (lens 3)."""
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        path = tmp_path / "type_i_null_substrate_00000.json"
+        record = json.loads(path.read_text())
+        record.update(edit)
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    @pytest.mark.parametrize("p", [math.nan, 7.0, -0.1])
+    def test_a_positive_value_that_is_no_p_value_is_refused(self, tmp_path: Path, p: float) -> None:
+        """Oracle: ``type_i_arm`` refuses both; the positive curve took them as read (lens 3)."""
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        path = next(tmp_path.glob("positive_*.json"))
+        record = json.loads(path.read_text())
+        record["values"][0] = p
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
     def test_a_stage_2_arm_labelled_stage_1_is_refused(self, tmp_path: Path) -> None:
         """Oracle: ``tasks``. Its jobs are the arm's own, but stage 2 is what composition reads a
         record's response at, so the label slipped another response past the check, which

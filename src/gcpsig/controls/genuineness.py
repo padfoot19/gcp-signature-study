@@ -172,8 +172,12 @@ class SubsetResult:
         return self.es_without / es_full
 
     def is_admissible(self, *, share_cap: float = ADMISSIBLE_SHARE) -> bool:
-        """Whether this subset is *allowed* to trigger the gate: its family, and its share."""
-        return self.family in TRIGGERING_FAMILIES and self.event_window_share <= share_cap
+        """Whether this subset is *allowed* to trigger the gate: its family, and its share.
+
+        A subset holding no evidence cannot carry an effect: an integrity sliver with no atypical
+        window is empty, which leaves its axis non-triggering by construction.
+        """
+        return self.family in TRIGGERING_FAMILIES and 0.0 < self.event_window_share <= share_cap
 
 
 @dataclass(frozen=True)
@@ -187,13 +191,20 @@ class SubsetRow:
 
 @dataclass(frozen=True)
 class AxisReport:
-    """§6.8.6's report for one axis: every subset, the minimum, and whether it clears the floor."""
+    """§6.8.6's report for one axis: every subset, the minimum, and whether it clears the floor.
+
+    The minimum reads what the decision rule reads, the axis's admissible subsets, so it and
+    :attr:`status` cannot contradict each other. Both are ``None`` on an axis with no admissible
+    subset. The minimum over all its subsets is context, so a global decile that cannot trigger
+    no longer reads as failing to clear the floor (amendment 2026-10-30, ninth entry).
+    """
 
     axis: Axis
     status: AxisStatus
     rows: tuple[SubsetRow, ...]
-    min_es_without: float
-    clears_floor: bool
+    min_es_without: float | None
+    clears_floor: bool | None
+    min_es_without_all_subsets: float
 
 
 @dataclass(frozen=True)
@@ -228,9 +239,12 @@ def integrity_subsets(
 
     ``metrics`` is ``(windows, 3)``, each column one §6.9.4 metric with larger worse. A window's
     composite is the mean of its three ranks, ties taking their average rank, so no metric is
-    weighted and no weight is tuned. The sliver is the worst tenth of the worst tertile: 15 of
-    450 windows, the worst 3.3 % of the evidence. Windows tied on the composite keep their order,
-    so the split is fixed by the metrics alone. None of this reads the statistic.
+    weighted and no weight is tuned. The sliver is the worst tenth of the worst tertile: at most
+    15 of 450 windows, the worst 3.3 % of the evidence. Windows tied on the composite keep their
+    order. A window tied with the worst tertile's least-atypical one is not atypical, so it is not
+    in the sliver, which can then be smaller or empty: on a clean archive every metric ties and the
+    sliver was the first 15 windows (amendment 2026-10-30, ninth entry). None of this reads the
+    statistic.
 
     Raises
     ------
@@ -247,7 +261,8 @@ def integrity_subsets(
     worst_first = np.argsort(-composite, kind="stable").astype(np.int64)
     tertiles = tuple(np.array_split(worst_first, N_TERTILES))
     n_sliver = max(1, round(tertiles[0].size * SLIVER_SHARE_OF_TERTILE))
-    return tertiles, tertiles[0][:n_sliver]
+    atypical = tertiles[0][composite[tertiles[0]] > composite[tertiles[0][-1]]]
+    return tertiles, atypical[:n_sliver]
 
 
 def leverage_decile(
@@ -262,11 +277,13 @@ def leverage_decile(
     Raises
     ------
     ValueError
-        If there are fewer than 3 event windows or 2 baselines.
+        If there are fewer than 3 event windows or 2 baselines, or a feature is not finite.
     """
     m, n = events.shape[0], baselines.shape[0]
     if m < 3 or n < 2:
         raise ValueError(f"leverage needs 3 event windows and 2 baselines; got {m}, {n}")
+    if not (np.isfinite(events).all() and np.isfinite(baselines).all()):
+        raise ValueError("leverage needs finite features")
     event_sum, baseline_sum = events.sum(axis=0), baselines.sum(axis=0)
     squares = (events * events).sum(axis=1)
     total_squares = float(squares.sum())
@@ -319,11 +336,16 @@ def _verdict_at(
 
 
 def _axis_report(
-    axis: Axis, subsets: tuple[SubsetResult, ...], *, es_full: float, es_floor: float
+    axis: Axis,
+    subsets: tuple[SubsetResult, ...],
+    *,
+    es_full: float,
+    es_floor: float,
+    share_cap: float,
 ) -> AxisReport:
     on_axis = tuple(s for s in subsets if s.axis is axis)
-    admissible = [s for s in on_axis if s.is_admissible()]
-    lowest = min(s.es_without for s in on_axis)
+    admissible = [s for s in on_axis if s.is_admissible(share_cap=share_cap)]
+    lowest = min((s.es_without for s in admissible), default=None)
     if not admissible:
         status = AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
     elif es_full < es_floor:
@@ -339,12 +361,13 @@ def _axis_report(
             SubsetRow(
                 subset=s,
                 attenuation=s.attenuation(es_full) if es_full > 0.0 else None,
-                admissible=s.is_admissible(),
+                admissible=s.is_admissible(share_cap=share_cap),
             )
             for s in on_axis
         ),
         min_es_without=lowest,
-        clears_floor=lowest >= es_floor,
+        clears_floor=None if lowest is None else lowest >= es_floor,
+        min_es_without_all_subsets=min(s.es_without for s in on_axis),
     )
 
 
@@ -371,7 +394,7 @@ def genuineness_gate(
         the list read as survived (the ``controls/`` round, chunk 3, lens 1, K5).
     es_full
         The Test-A headline effect size on the full evidence. It may be negative: unbiased
-        MMD² is, on about half of null archives.
+        MMD² is, on about 60 % of null archives (``docs/phase6_diagnostics.md`` 2026-10-30).
     es_floor
         The §9.2 clean-rejection threshold. Anchor-gated: its *value* is locked at §9-time
         (provisional pre-lock 2.587e-4, re-measured 2026-08-24 under the origin-restart
@@ -418,7 +441,10 @@ def genuineness_gate(
         es_floor=es_floor,
         share_cap=share_cap,
         subsets=tuple(subsets),
-        axes=tuple(_axis_report(a, subsets, es_full=es_full, es_floor=es_floor) for a in Axis),
+        axes=tuple(
+            _axis_report(a, subsets, es_full=es_full, es_floor=es_floor, share_cap=share_cap)
+            for a in Axis
+        ),
         weakest_admissible=min(admissible, key=lambda s: s.es_without) if admissible else None,
         triggering_subset=trigger,
         robustness={

@@ -449,3 +449,28 @@ Opened 2026-10-30 at `4e614db`; the opening, the list of the four definitions ne
 - To the linear lens: C1's fix against §7.5's label rule; `_ReplicateSpec.injection`'s comment says injection arms take distinct `arm` slots, while the burst design's pairing needs the driver to pass one slot.
 
 **Checked before adopting.** C3's "A marginal" stands: §7.1 makes an effect below the floor marginal at best, so the cell cannot have a clean Test A. C1 has a reason the lens did not give: the proposal's Outcome 1 already requires a clean rejection, which clears the floor. C8's measurement was re-run. No finding was withdrawn.
+
+### Lens 3 — invariants (at `e74cb8a`)
+
+**Eight findings: 3 E1, 2 E2, 3 E3. Four owner decisions** (I3, I4, I6 and lens 2's two queued sentences; amendment 2026-10-30, ninth entry, binding text). None moves a recorded number or verdict, because the gate is unwired. The lens ran about 320 degenerate inputs and the 7,200-cell outcome space, each probe with a positive control. I re-ran every finding through its script or the aggregator's fixtures before adopting it.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | any non-enum gate, Phase-5, locus, zone or verdict input matched no `is` and read as Outcome 1, including `GateVerdict.TRIGGERED`, whose values equal `GenuinenessGate`'s, and `None`. The guard said these arrive from JSON and checked only the booleans | `E3 · verdict · latent` [M] | `__post_init__` refuses each with `TypeError` |
+| I2 | a trigger gave Outcome 7 whatever the verdict: of 2,400 Outcome-7 cells, 1,440 held no rejection and 192 a rejection the mismatch refusal should have stopped. §6.8.6 says "a null is not routed to Outcome 7" | `E2 · verdict · latent` [M] | the verdict is read first, and a trigger only on a rejection surviving Test D. Outcome 7 holds 768 cells |
+| I3 | §10's row stopped at Outcomes 6 and 7, so 1, 4 and 12 stayed confirmatory with the validation failed or missing | `E1 · verdict · latent` [V] | **owner: the row covers 1, 4, 6, 7, 12** |
+| I4 | tied metrics padded the sliver with ordinary windows: the first 15 on a clean archive. It could reach Outcome 7 | `E1 · verdict · latent` [M] | **owner: a window tied with the flagged tertile's least-atypical is not in the sliver.** An empty sliver is inadmissible, so its axis is non-triggering by construction |
+| I5 | the §6.8.6 row accepted 500 of 200 and a 5-row stream echoing 200 | `E3 · verdict · unreachable` [M] | counts must be the registered run's, read on the stream |
+| I6 | the axis minimum read all subsets, so `survived` sat beside `clears_floor=False`, on both surviving replicates of four at ρ_w; the axes ignored `share_cap` | `E1 · number · latent` [M], `E3 · record · unreachable` [M] | **owner: admissible subsets,** the all-subset minimum beside it. The cap is threaded through |
+| I7 | a below-floor rejection with a NEITHER locus was refused as if the protocol's clauses disagreed, and one with no Phase-5 verdict did not name the gate, on 256 cells. §7.7 settles both | `E2 · record · latent` [M] | both take the gate's route, `base_pattern` `None`. A caller who gave no locus is still refused. **My own fix in lens 2 pinned the opposite** |
+| I8 | malformed records reached `compose`'s caller as `TypeError`, `KeyError` and `AttributeError`, and a non-mapping echo crashed `aggregate_verdicts` | `E3 · record · unreachable` [M] | `_records` checks the task against the table, one value a job and the provenance, raising `ValueError`; the echo and the driver's event-set read refuse |
+
+**Past the cap.** Fixed: `_contiguous` never read the list's length, closed by I8's check; `positive_control` took NaN and 7.0 as p-values; `ValidationPlan` had no range check, and a bad floor or c ran the whole pool before failing; `part_streams` left the archive stream out for diurnality alone; `leverage_decile` accepted NaN and inf; `build_injected_archive` left windows in no year when they did not divide; `n_replicates=0` passed with nothing counted; `__init__` omitted `SubsetFamily` and the two builders. **Declined:** a dead worker hangs `pool.map` until the walltime. Every fork pool in the repository shares it, 8 GB looks ample, and it fails safe, with nothing written.
+
+**Handed on.**
+- To the vacuity lens: the exhaustive cell counts are goldens, and `7: 2400` pinned I2 as `test_per_outcome_cell_counts` had pinned C1. `test_the_verdicts_are_the_outcome_map_s` pins equal values, the shape behind I1.
+- To the linear lens: `_gate_read` and `run_gate_on_archive` are parallel assemblies with different year rules.
+- To whoever wires the gate: map `GateVerdict` to `GenuinenessGate` by value, decide a rule for total-outage windows, which `from_window` refuses, and measure the tie mass.
+- To the owner's next run: `PRECOMMIT_SHA` must be edited in the PBS file, since the script assigns it and `qsub -v` cannot set it.
+
+**What I got wrong while fixing.** Lens 2's fix pinned a refusal §7.7 had settled (I7): I read `undetermined` as "leave it alone" without asking whether the clauses still disagreed once the gate had no verdict. My first enumeration totals were wrong too, 5,280 for 5,240, caught by the test. Lens 3's predicted 1,512 refusals did not count its own I7, which moves 192 of them, so 1,320 is right.

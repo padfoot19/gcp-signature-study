@@ -293,8 +293,8 @@ def _genuineness_validation_result(
         "uniform_not_applicable": 0,
         "carrier_held": held,
         "passed": survived >= 190 and held >= 190,
-        "uniform_es_full": [],
-        "carrier_es_full": [],
+        "uniform_es_full": [1.0e-3] * 200,
+        "carrier_es_full": [3.0e-3] * 200,
         "config_echo": config,
     }
 
@@ -5629,11 +5629,13 @@ class TestTheCampaignsReadersOnMalformedRecords:
 
 class TestGenuinenessValidationRow:
     """§6.8.6's row of §10's map (amendment 2026-10-30, seventh entry; the ``controls/`` round,
-    chunk 3, lens 1, K6): a failed or missing verdict demotes Outcomes 6 and 7, and lock-in could
-    pass with the control never run.
+    chunk 3, lens 1, K6): a failed or missing verdict demotes every outcome reading the gate
+    (ninth entry), and lock-in could pass with the control never run.
 
     Outcome 7 is not yet implementable on other grounds, so Outcome 6 carries the row's read.
     """
+
+    _NAMED_ON_THE_GATE = (1, 4, 6, 12)
 
     @staticmethod
     def _rewrite(verdict_dir: Path, result: dict[str, Any]) -> None:
@@ -5642,10 +5644,22 @@ class TestGenuinenessValidationRow:
             _envelope(GENUINENESS_VALIDATION_CONTROL_ID, result),
         )
 
-    def test_the_row_demotes_outcomes_6_and_7(self) -> None:
-        """Oracle: §10's map."""
+    def test_the_row_demotes_every_outcome_reading_the_gate(self) -> None:
+        """Oracle: §10's map, and §7.4: Outcomes 1, 4, 6 and 12 need the gate to survive and 7
+        needs it to trigger (amendment 2026-10-30, ninth entry; lens 3, I3)."""
         row = aggregator._OUTCOMES_DEPENDING_ON[GENUINENESS_VALIDATION_CONTROL_ID]
-        assert row == frozenset({6, 7})
+        assert row == frozenset({1, 4, 6, 7, 12})
+
+    def test_a_failed_verdict_demotes_all_of_them(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Through the lock-in gate, where a named outcome stayed confirmatory on a gate that had
+        failed its control."""
+        before = aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+        assert set(self._NAMED_ON_THE_GATE) <= set(before), "the fixture must reach them to start"
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=0, held=0))
+        reachable = aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+        assert not set(self._NAMED_ON_THE_GATE) & set(reachable)
 
     def test_a_passing_verdict_keeps_outcome_6(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -5661,7 +5675,7 @@ class TestGenuinenessValidationRow:
         """Oracle: "a missing verdict never scores better than a failed one"."""
         (verdict_dir / "genuineness_validation.json").unlink()
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert 6 not in verdict.reachable_outcomes
+        assert not set(self._NAMED_ON_THE_GATE) & set(verdict.reachable_outcomes)
         blocked = [*_refusals(verdict), *_blockings(verdict)]
         assert not any(GENUINENESS_VALIDATION_CONTROL_ID in reason for reason in blocked), (
             "§10's row demotes; it does not block lock-in"
@@ -5673,6 +5687,49 @@ class TestGenuinenessValidationRow:
     ) -> None:
         """Oracle: the registered rule, 190 of 200 each."""
         self._rewrite(verdict_dir, _genuineness_validation_result(survived=survived, held=held))
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            {"uniform_survived": 500, "uniform_triggered": 0},
+            {"carrier_held": 500},
+            {"n_replicates": 5},
+            {"uniform_not_applicable": 7},
+            {"uniform_survived": 200, "uniform_triggered": 1, "uniform_not_applicable": -1},
+            {"uniform_triggered": None},
+            {"uniform_survived": 200, "uniform_triggered": 0, "uniform_not_applicable": False},
+            {"uniform_es_full": [1.0e-3] * 5},
+            {"carrier_es_full": [3.0e-3] * 5},
+            {"uniform_es_full": None},
+        ],
+        ids=[
+            "survived-500-of-200",
+            "held-500-of-200",
+            "five-replicates",
+            "verdicts-sum-past-200",
+            "negative-count",
+            "count-missing",
+            "count-a-bool",
+            "uniform-stream-of-5",
+            "carrier-stream-of-5",
+            "stream-missing",
+        ],
+    )
+    def test_counts_that_are_not_the_registered_run_demote(
+        self, verdict_dir: Path, config_path: Path, edit: dict[str, Any]
+    ) -> None:
+        """Oracle: the registered 200, read on the stream and not its echo (lens 3, I5). The
+        sibling rule: "a 150-value stream echoing 200 passed"."""
+        self._rewrite(verdict_dir, {**_genuineness_validation_result(), **edit})
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    @pytest.mark.parametrize("echo", [["es_floor"], "es_floor", 7])
+    def test_an_echo_that_is_not_a_mapping_demotes_and_does_not_crash(
+        self, verdict_dir: Path, config_path: Path, echo: Any
+    ) -> None:
+        """Oracle: one bad verdict demotes its row; it took down the whole aggregate (lens 3, I8)."""
+        self._rewrite(verdict_dir, {**_genuineness_validation_result(), "config_echo": echo})
         assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
     def test_exactly_the_rule_passes(self, verdict_dir: Path, config_path: Path) -> None:

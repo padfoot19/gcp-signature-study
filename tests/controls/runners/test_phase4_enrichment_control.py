@@ -49,6 +49,7 @@ from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import aggregate_verdicts
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID,
+    SCAN_ARCHIVE_STREAM,
     TYPE_I_ARM_SIZE,
     TYPE_I_ARMS,
     TYPE_I_FAMILY_SIZE,
@@ -65,6 +66,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     event_positions,
     events_digest,
     knn_crosscheck,
+    part_streams,
     phase4_positive_block,
     phase4_type_i_block,
     positive_control,
@@ -1663,3 +1665,14 @@ class TestTheCampaignsSurvivorsAtHead:
             write_phase4_enrichment_control_verdict(
                 _compose(), path, timestamp=_FIXED, git_commit="deadbeef" * 5
             )
+
+
+class TestPartStreams:
+    @pytest.mark.parametrize("part", ["fidelity", "diurnality", "recall"])
+    def test_each_scan_part_names_the_archive_stream_it_reads(self, part: str) -> None:
+        """Oracle: §6.8.5 (c). Diurnality reads the fidelity replicates, so a composition holding
+        it alone left the stream out of the echo the gate audits (lens 3)."""
+        assert part_streams([part], [])["scan_archive_stream"] == SCAN_ARCHIVE_STREAM
+
+    def test_a_part_with_no_scan_names_no_archive_stream(self) -> None:
+        assert "scan_archive_stream" not in part_streams(["positive"], [])

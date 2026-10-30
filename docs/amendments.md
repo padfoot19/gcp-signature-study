@@ -9211,7 +9211,7 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 
 **The findings.**
 1. **K1: the leverage subset fired on a uniform effect.** §6.8.6's instrumental trigger chose windows by leverage on the Test-A statistic. A GCP-scale effect is a third of a window's SD, so the windows that look strongest are mostly noise, and removing them collapses a perfectly uniform effect. Separately, the validation's "§9.2 magnitude" put the uniform arm at the floor's own median, so half of replicates failed before anything was removed. Five sentences (§6.8.6's decision rule, Outcome 7, `proposal_v2.tex` twice, amendment 2026-07-08) list the decile *inside* the flagged tertile as the trigger; §6.8.6's admissibility and rationale sentences and the registry's statement let the global decile trigger too.
-2. **K2: no rule below the floor.** ES_full ≤ 0 raised, on about half of nulls, though §6.8.6 runs "regardless". Between 0 and the floor the worst year's leave-out was already below it on all 144 sub-floor replicates, so the gate triggered with nothing dropped and routed a distributed sub-floor effect to Outcome 7. §7.2's Suggestive-confirmation cell is such a case, so "Outcomes 1/6 presuppose clearing it" was false of it.
+2. **K2: no rule below the floor.** ES_full ≤ 0 raised, on about 60% of nulls (121 of 200), though §6.8.6 runs "regardless". Between 0 and the floor the worst year's leave-out was already below it on all 144 sub-floor replicates, so the gate triggered with nothing dropped and routed a distributed sub-floor effect to Outcome 7. §7.2's Suggestive-confirmation cell is such a case, so "Outcomes 1/6 presuppose clearing it" was false of it.
 3. **K3: the report §6.8.6 requires did not exist.** One verdict over all axes and no per-axis field, so a gate that could not trigger read as survived, which §4.3 item 2 forbids. The registry counted it as built.
 4. **K5: the roster was the caller's.** One subset per axis of any share satisfied the check, and an egg left off the list read as survived. Neither the flagged tertile's composite of three metrics nor the decile's base was defined.
 5. **K6: a failed validation had no consequence.** §10's map had no row, so lock-in could pass with it never run.
@@ -9265,5 +9265,35 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. It counts §7.2 rejections and did not run the gate, and it names §7.5 among the routes the gate and locus choose between.
 - `docs/phase6_diagnostics.md` 2026-10-30 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (ninth entry) — §10's row covers every outcome reading the gate; a tied window is not atypical; the axis minimum reads what the rule reads
+
+**Status of analysis at time of amendment:** none on the real archive. The gate is unwired, and no recorded result depends on these three rules.
+- **Found by:** the review round over the rest of `controls/`, chunk 3, lens 3 (invariants), findings I3, I4 and I6, and lens 2's two sentences past its cap, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30 (all four).
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (axis 4, the gate-validation, reporting, and two measured sentences), §10 (the map) and Appendix A (the integrity sliver's row).
+- No cascade into `proposal_v2.tex`: §5.1 and §7.2 name the "worst-integrity tenth" without reaching ties or the report, and the proposal has no counterpart to the lock-in map.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **I3: §10's row stopped at Outcomes 6 and 7.** Outcomes 1, 4 and 12 need the gate to survive too, so they stayed confirmatory with the validation failed or missing, which §10's preamble forbids. A failed carrier half means a single-egg effect reads as survived, which is exactly when they depend on it.
+2. **I4: the sliver was padded with ordinary windows.** §6.8.6 kept tied windows in order, and the §6.9.4 metrics tie on clean data. On an all-clean archive the sliver was the first 15 windows. With 9 damaged windows it was those 9 and 6 ordinary ones. Either could reach Outcome 7, whose claim is an effect traced to atypical data.
+3. **I6: the minimum had no stated population.** The code read all an axis's subsets, so an axis read `survived` beside `clears_floor=False` because of the leverage decile, which cannot trigger. Both surviving replicates of four run at ρ_w showed it.
+4. **Two measured sentences.** "About half of nulls" is 121 of 200, 95% CI 0.534–0.673, excluding ½. "A uniform effect survives (200 of 200)" omitted that the count covers the sliver and the years only.
+
+**Decisions** (the owner, 2026-10-30):
+1. **I3:** the row demotes Outcomes 1, 4, 6, 7 and 12. The cost: an unrun validation demotes every rejection outcome, so it must run before lock-in, up to about 45 core-hours after §9.
+2. **I4:** a window tied with the flagged tertile's least-atypical window is not in the sliver. It can be smaller or empty, and empty leaves the axis non-triggering by construction. Which windows are atypical no longer depends on input order, though windows tied above that line keep it.
+3. **I6:** the minimum reads the axis's admissible subsets, and the minimum over all its subsets is reported beside it as context.
+4. **The two sentences:** corrected.
+
+**What does not move.** The tie rule changes nothing where nothing ties, and every recorded arm's metrics are continuous. The real archive's tie mass is unmeasured, because the metric builder is owed (`s1-genuineness-gate-subset-roster`). No cut, grid or number moves.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unaffected**. Its metrics are continuous, so no window ties and every sliver stands; it reported no per-axis minimum.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
