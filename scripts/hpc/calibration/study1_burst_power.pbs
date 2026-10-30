@@ -25,7 +25,10 @@
 #     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-burst/scripts/hpc/calibration/study1_burst_power.pbs,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-burst,OUTDIR=$OUT,REPLICATES=5,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #     $HOME/hpc-packers/<sha>/pack_parallel.pbs
 # THE RUN, sized from the pilot: as above with OUT=/hpctmp/$USER/s1_burst/run and no REPLICATES,
-# `seq 0 2199 | xargs -n 275 > packs.txt` for 8 packs of 12 cores, and -J 0-7.
+# `seq 0 2199 | xargs -n 550 > packs.txt` for 4 packs of 24 cores, -J 0-3, walltime 120 h. The
+# queue runs 4 jobs and 96 cores a user (`qstat -Qf parallel`, 2026-10-30). One replicate of F at
+# the registered geometry took 97 s and 0.8 GB on the workstation, so mem=32gb for 24 cores, for the
+# pilot to confirm.
 # THEN, on the login node:
 #   python scripts/study1_burst_power.py compose --records $OUT/records --out $OUT/burst_power.json
 # ===========================================================================

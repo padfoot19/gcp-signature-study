@@ -383,4 +383,4 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 - The packer is `~/hpc-packers/a48a90e/`, md5-identical to `0316745`'s `pack_parallel.sh` and `campaign_parallel.pbs`.
 - The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_ctlrest/transfer.md5`).
 - The harness self-check passed on the login node: unmutated → survived, wrong value → killed.
-- 16 cores, 64 GB, 120 h, logs under `/hpctmp/$USER/mutation_ctlrest/logs`. 64 GB because `cr5`'s unrun mutants were out of memory at 32 GB.
+- 16 cores, 64 GB, 240 h, logs under `/hpctmp/$USER/mutation_ctlrest/logs`. 64 GB because `cr5`'s unrun mutants were out of memory at 32 GB. Submitted at 120 h and raised with `qalter` while queued: 3.5 times `cr6`'s mutants, and `run_slice.py` does not resume.
