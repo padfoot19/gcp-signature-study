@@ -35,6 +35,7 @@ selection had a directory appended.
 | `cr6` — `controls/runners/` chunk 6 (the two Phase-4 runner modules whole; the lines added to `aggregator.py` and `calibration_utils.py` since `818059d`, and to `phase4_control_run.py` and `phase4_scan_run.py` since `60d1e06`; 579 mutants) | `159eaa4` | as `cr5` | lifted (`=0`) |
 | `s2anomaly` — `study2/gdelt/anomaly/` (572 mutants; run on the workstation, see its README) | `7605da2` | covmap (22 test files), baseline, mutants (6 local shards, `--timeout 1200`) | lifted (`=0`) |
 | `refetch` — the GDELT re-fetch round's surface, lines added since `1ea6539` (229 mutants; run on the workstation, see its README) | `852d5b5` | covmap (126 test files, 4 shards), baseline, mutants (4 local shards, `--timeout 5400`) | lifted (`=0`) |
+| `ctlrest` — the rest of `controls/`, all three chunks' surface whole, and the lines the round added to `aggregator.py`, `power_sweep.py`, `outcome.py` and `phase4_enrichment_control.py` (2,025 mutants) | `0316745` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 64 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
@@ -372,3 +373,14 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 | **total** | **579** |
 
 **Chunk 6's campaign is adjudicated, and chunk 6 closes.** With it every chunk of `controls/runners/` is closed.
+
+**`ctlrest` (`1031066`, submitted 2026-10-30).** The surface's one campaign, as the owner's reduced roster set it: after lenses 1–6 of chunk 1 and 1–3 of chunks 2 and 3, before each chunk's vacuity and linear lenses. Generated at `8a93f37`; the clone is `0316745`, which changes tests only (`git diff 8a93f37 0316745 -- src scripts` is empty). It covers 2,025 mutants: `synthetic.py` 370, `phase4_knn_archives.py` 296, `phase4_fields.py` 288, `phase4_control_run.py` 235, `phase4_scan_run.py` 219, `genuineness.py` 154, `runners/genuineness_validation.py` 134, `calibration_utils.py` 115, `genuineness_control.py` 93, `anchor.py` 53, whole; and from the lines the round added since `9757d6f`, `aggregator.py` 36, `power_sweep.py` 18, `outcome.py` 8, `phase4_enrichment_control.py` 6. A mutant is kept when any line of its span was added.
+
+**Before submission, the selection union was run without `.git`,** on a `git archive` copy at `8a93f37`: `tests/controls`, `tests/supervised`, `tests/audit`, `tests/paths` and the seven other files importing `gcpsig.controls`, 3,886 passed and 9 failed in 21 min on 6 workers. The nine read git, and would have refused the shards as one test refused 15 of 16 of `cr4`'s, so `0316745` fixes them: three scan-run tests stub the commit, and six submit-wrapper tests skip without a clone's git state. All nine re-run clean in the copy.
+
+**Setup on Atlas:**
+- The clone is `~/gcpsig-mut-ctlrest`, from a full bundle (74.6 MB), clean, with no `.venv`. A bundle, not a push: nothing went to GitHub.
+- The packer is `~/hpc-packers/a48a90e/`, md5-identical to `0316745`'s `pack_parallel.sh` and `campaign_parallel.pbs`.
+- The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_ctlrest/transfer.md5`).
+- The harness self-check passed on the login node: unmutated → survived, wrong value → killed.
+- 16 cores, 64 GB, 120 h, logs under `/hpctmp/$USER/mutation_ctlrest/logs`. 64 GB because `cr5`'s unrun mutants were out of memory at 32 GB.

@@ -433,7 +433,11 @@ chunk's briefs.
   decisions (amendment 2026-10-30, ninth entry). A non-enum input read as Outcome 1; a trigger gave
   Outcome 7 whatever the verdict, on 1,632 of 2,400 cells; §10's row now covers every outcome
   reading the gate; a tied window is not atypical. Every lens before the campaign is now done, on
-  all three chunks, so the surface's one mutation campaign is next.
+  all three chunks.
+- **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025
+  mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
+  outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity
+  and linear lenses follow its scoring.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
