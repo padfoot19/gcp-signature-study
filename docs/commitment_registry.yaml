@@ -7993,8 +7993,9 @@ commitments:
       against injections at the same per-window Z0 whose correlation comes in bursts (600, 60 and
       3 s) and against the zero-mean fluctuation that reproduces Bancel 2015's Test 3 lag-1 figure,
       beside a uniform control equal to generator (ii), at seed 2026103001, and recorded as a dated
-      docs/*_diagnostics.md entry with CIs. It gates nothing; it states what the disclosure's
-      "uniform in time" condition costs, in either direction.
+      docs/*_diagnostics.md entry with CIs, with each arm's Test-A and Phase-5 80% crossing by the
+      registered rho* rule beside the uniform control's. It gates nothing; it states what the
+      disclosure's "uniform in time" condition costs, in either direction.
     status: absent
     symbols: []
     exercised_by: []

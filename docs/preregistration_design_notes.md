@@ -1508,8 +1508,20 @@ timing is the only difference from it. Each 900-s window draws its own placement
 For each arm and point: Test-A power and Phase-5 joint power, each with a 95% Wilson interval; for
 L, M and S, the paired difference from U with its matched-pairs SE
 (`power_sweep._paired_var_num`); for F, the unpaired difference and the clipped-second count. Each
-power is read against the registered target 0.80, as the uniform curve's is. §6.8.7's disclosure
-then states the measured powers, in whichever direction they fall. No threshold is set on them,
+power is read against the registered target 0.80, as the uniform curve's is.
+
+Each arm being a whole curve, its 80% crossing is read too, by the registered ρ\* rule: the first
+grid interval whose upper point reaches 0.80, interpolated linearly in log₁₀ ρ
+(`event_set_calibration.interpolate_crossing`, amendment 2026-09-30), as `run_bracket_curve`
+returns it. That gives Test A's crossing and Phase 5's, each with its at-grid-floor flag, "not
+reached" where the curve stays below 0.80, and the curve's monotone flag. Each crossing is set
+beside U's as a ratio. A band beside each comes from the same rule applied to the pointwise 95%
+Wilson bounds: the upper bounds' curve crosses first, the lower bounds' last. It is a pointwise
+band, not a confidence interval for the crossing, and is reported as such. *(Added 2026-10-30, the
+owner's decision the same day; the rule as first approved read powers point by point only.)*
+
+§6.8.7's disclosure then states the measured powers and crossings, in whichever direction they
+fall. No threshold is set on them,
 and no arm moves ρ\*, c, the threshold or any gate. A gate would need its own amendment.
 
 ### Cost
@@ -1544,5 +1556,6 @@ at the three proposed magnitudes.)*
 1. **F is included.** §6.8.7's disclosure names it beside the bursts (amendment 2026-10-30, third
    entry).
 2. **The full 11-point grid**, not the three proposed magnitudes.
-3. **The seed, 2026103001, and the reporting rule** above are approved as written. Each arm being
-   a whole curve, its 80% crossing could also be read; the approved rule does not read it.
+3. **The seed, 2026103001, and the reporting rule** above are approved as written.
+4. **Each arm's 80% crossing is read**, Test A's and Phase 5's, by the registered ρ\* rule, with a
+   pointwise band from the Wilson bounds (added to the reporting rule above, the same day).
