@@ -379,3 +379,7 @@ None of the three changed a value. All three are the kind a fix's own diff does 
 - To a `scripts/` follow-up: `_emit_one` records `replicate_seed(replicate)`, not a seed the emitter reports.
 
 **What I got wrong while fixing.** My first test for I2 passed for the wrong reason, and mutation caught it. It recorded one relative path beside `/abs/a`, which a mismatch refuses with or without the new guard, so removing the guard survived. It never tested the failure I2 is about, where the paths resolve to one place. Each case now resolves to the one archive, so only the refusal can stop it, and the mutant fails all three. The lens also wrote one scratch file into the repo root through a relative path and moved it straight away; I confirmed nothing tracked changed and nothing new is under `results/`.
+
+## 3. Chunk 3: the composer and the genuineness gate (3,390 lines)
+
+Opened 2026-10-30 at `4e614db`; the opening, the list of the four definitions neither earlier round read, and the preconditions are in `docs/review_process.md`. Roster: commitments, claims and invariants, then, after the surface's mutation campaign, vacuity on `phase4_control_run`'s tests and linear on the chunk. The four unread definitions get the seams, reuse and conformance questions in lenses 1–3's briefs.

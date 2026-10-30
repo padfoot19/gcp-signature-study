@@ -381,6 +381,39 @@ against `phase4_fields.realise_structure`.
   fit's the one that matters, since the composer's re-fit cannot see a wrong record. **Chunk 2's
   lenses 1–3 are done**; its vacuity and linear lenses follow the surface's one mutation campaign.
 
+**Chunk 3 OPENED 2026-10-30 at `4e614db`: the composer and the genuineness gate, 3,390 lines**
+(`phase4_control_run.py` 768, `genuineness.py` 208, `genuineness_control.py` 349, `__init__.py` 147;
+their tests 1,452, 170 and 296), 248 over the plan's 3,142 because lens 1's K2 and lens 3's tests
+landed in the composer and its test file.
+
+**The functions neither earlier round read** (the roster's condition, item 2 above, which covers
+this module as well as chunk 2's, and which the chunk 2 opening counted for those three only). A
+definition counted as read if the runners, the aggregator, a Phase-4 script or job, or the
+`controls/runners/`, `scripts/` or `controls/` write-ups name it. That is a coarser test than chunk
+2's, which followed calls. Of 24 definitions, 7 are named nowhere, 94 lines of 580. Three are K2's
+own (`record_stream`, `_record_commit`, `_check_streams`), which chunk 2's lenses 1 and 3 read this
+week. That leaves `_jobs` (9), `_records` (25), `_matches_fit` (10) and `_contiguous` (13), 57 lines.
+**The list is small, so the three lenses stay off**, and their questions go to the four in this
+chunk's briefs.
+
+> **Stake profile.** `compose` writes §6.8.5's verdict, and `phase4_control_run` holds the task
+> table every stage-1 job runs from, so `verdict · actual` is possible for a defect the recorded
+> run passed through. `genuineness.py` and `genuineness_control.py` are §6.8.6's gate and its
+> control (`s1-genuineness-gate`, `s1-genuineness-gate-validation`, both `implemented_unwired`).
+> Neither has a caller outside the tests, so no recorded result depends on them.
+
+**Preconditions, computed at `4e614db`:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **fires**: twelve registry entries name the modules, nine of them `phase4_control_run`, the rest `genuineness` and `genuineness_control`; §6.8.6 appears in 26 amendment lines |
+| 2 | claims | always | fires: §6.8.6 cited 17 times, §6.8.5 5, §5.1 and §9.2 4 and 5 |
+| 3 | invariants | always | fires: `compose`'s record checks, the task table, the gate's 10% subset and its admissible share |
+| 4–6 | seams, reuse, conformance | off (the owner, items 2 and 3 above) | their questions put to the four unread definitions, and the reuse hand-off (`genuineness_control`'s inline z-score) to lens 3 |
+| — | mutation | the surface's one campaign | after lenses 1–3 of this chunk |
+| 7 | vacuity | test lines, `phase4_control_run` only (item 3) | fires: 1,452 |
+| 8 | linear | last | fires: one pass, 3,390 lines |
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";
