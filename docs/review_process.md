@@ -315,6 +315,49 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   kept. Twelve §12.1 rows added. **Chunk 1's lenses 1–6 are done**; its vacuity and linear lenses
   follow the surface's one mutation campaign.
 
+**Chunk 2 OPENED 2026-10-30 at `d664ca4`: the Phase-4 library, 3,715 lines** (`phase4_fields.py`
+548, `phase4_knn_archives.py` 475, `phase4_scan_run.py` 868; their tests 329, 384 and 959;
+`test_phase4_port_provenance.py` 152). None of the three modules has changed since 2026-10-23, so
+the earlier rounds read the code as it stands.
+
+**The functions neither earlier round read** (the roster's condition, item 2 above). A definition
+counted as read if a module on the `controls/runners/` chunk-6 surface or the `scripts/` chunk-1 or
+chunk-2 surface calls it or reaches it through a call, if either round's write-up names it, or if
+`cr6` mutated its lines (rebuilt from `git diff 60d1e06 159eaa4`). Of 81 definitions, 6 meet none
+of these, 100 lines of 1,366:
+- `phase4_knn_archives`: `designed_structure`, `ResponseStatistics`, `response_statistics` and
+  `fit_structure_response` (84 lines). The fitted structure response's one production consumer is
+  chunk 3's `phase4_control_run`, which neither surface held. It is a fitted numerical method that
+  no conformance lens has checked.
+- `phase4_scan_run`: `scan_chunks_parallel`, a fork pool over a module-global context (14 lines),
+  and `_resolved` (2).
+
+A further 33 were read only by reach, through a function a reviewed surface calls. Most are the kNN
+archive simulator's internals, whose scorer the `scripts/` round's chunk 2 lens 6 checked against
+its source, and the scan run's chunk plumbing. **The list is small, so the three lenses stay off.**
+Their questions go to the six in this chunk's briefs instead: conformance for the structure-response
+fit, seams for `scan_chunks_parallel` and for the fit's consumer, reuse for `designed_structure`
+against `phase4_fields.realise_structure`.
+
+> **Stake profile.** These modules produce §6.8.5's control (`s1-phase4-enrichment-control`): its
+> fields, its kNN archives and its real-scan replicates. Its recorded verdict PASSED (2026-10-07,
+> re-run 2026-10-16), and it runs again at lock-in, so `verdict · actual` is possible for a defect
+> the recorded run passed through. `phase4_scan_run` also holds the scan's part commits
+> (`s1-phase4-scan-part-commits`) and the owed real-data driver's construction
+> (`s1-phase4-run-driver`, `s1-phase4-scan-construction`).
+
+**Preconditions, computed at `d664ca4`:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc or registry names the surface | **fires**: five registry entries name the modules (`s1-phase4-enrichment-control` all three; `s1-control-fresh-streams`, `s1-phase4-run-driver`, `s1-phase4-scan-construction`, `s1-phase4-scan-part-commits`); amendments cite them nine times; §6.8.5 was amended through October |
+| 2 | claims | always | fires: §6.8.5 cited 7 times, §6.8 and §6.6 6 each, §5.1 5, §6.8.7 2 |
+| 3 | invariants | always | fires: registered constants (`A_W`, the burst rate and mean, `WINDOWS_PER_DAY`, the fidelity and recall replicate ids) and the chunk and part-commit records |
+| 4–6 | seams, reuse, conformance | off (the owner, item 2 above) | their questions put to the six unread definitions, in lenses 1–3's briefs |
+| — | mutation | the surface's one campaign | after lenses 1–3 of chunks 2 and 3 |
+| 7 | vacuity | test lines | fires: 1,824 |
+| 8 | linear | last | fires; two passes (source 1,891, tests 1,824), the chunk being over the budget |
+
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by
 the owner. Write-up: `docs/scripts_review_2026-10-20.md` (§7 closes the round). *(Opened as "OPEN:";

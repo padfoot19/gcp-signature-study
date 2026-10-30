@@ -250,3 +250,10 @@ against Test A is unmeasured, as the 2026-09-28 diagnostic says itself. To chunk
 anchor amendment and verified then against the same sources (provenance §5, "no substantive
 discrepancy"). That check read the extracts it had chosen to quote; Test 3 and the 381-event
 sentence were on pages it did not extract.
+
+## 2. Chunk 2: the Phase-4 library (3,715 lines)
+
+Opened 2026-10-30 at `d664ca4`; the opening, the list of the six definitions neither earlier round
+read, and the preconditions are in `docs/review_process.md`. Roster: commitments, claims and
+invariants, then, after the surface's mutation campaign, vacuity and linear; the six unread
+definitions get the seams, reuse and conformance questions in lenses 1–3's briefs.
