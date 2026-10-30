@@ -412,6 +412,8 @@ class TestChunkedScan:
         the resubmission scans chunk 1 only, and the replicate composes."""
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         scanned: list[int] = []
+        head = "a" * 40
+        monkeypatch.setattr(scan_run, "code_commit", lambda: head)
 
         def killed_in_chunk_1(chunk: ScanChunk) -> ScanResult:
             if chunk.index == 1:
@@ -426,7 +428,6 @@ class TestChunkedScan:
         monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
         rest = scan_and_save_chunks(archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
         assert scanned == [0, 1] and set(rest) == {1}
-        head = code_commit()
         rep = replicate_dir(tmp_path, 0)
         _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
         _write(rep / FIT_RECORD, {"archive": str(archive), "provenance": {"git_head": head}})
@@ -454,9 +455,10 @@ class TestChunkedScan:
         real = real_root / "rep00" / "archive"
         linked = tmp_path / "link" / "rep00" / "archive"
         fit_archive, chunk_archive = (linked, real) if fit_through_link else (real, linked)
+        head = "a" * 40
+        monkeypatch.setattr(scan_run, "code_commit", lambda: head)
         monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
         scan_and_save_chunks(chunk_archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
-        head = code_commit()
         rep = replicate_dir(tmp_path, 0)
         _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
         _write(rep / FIT_RECORD, {"archive": str(fit_archive), "provenance": {"git_head": head}})

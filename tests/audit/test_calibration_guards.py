@@ -299,6 +299,8 @@ def _submit_dry(
     if job is None:
         job = tmp_path / "lockin.pbs"
         job.write_text("# a stand-in job; DRY_RUN never submits it\n")
+    if not (_ROOT / ".git").exists():
+        pytest.skip("run_calibration.sh reads this clone's git state, which a harness copy lacks")
     head = subprocess.run(
         ["git", "-C", str(_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
