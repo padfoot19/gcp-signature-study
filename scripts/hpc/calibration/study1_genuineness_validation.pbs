@@ -1,0 +1,72 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.6's gate-validation verdict (NUS Atlas, one job)
+#
+# WHY: amendment 2026-10-30, seventh entry adds a row to §10's map: a failure of either arm, or a
+# missing verdict, demotes Outcomes 6 and 7. The lock-in gate reads one verdict.
+# WHAT: scripts/study1_genuineness_validation.py at the registered read, on RNG_SEED and streams 120
+# and 121: 200 replicates; uniform generator (ii) at 2 rho_w survives in >= 190; a 0.1-SD mean shift
+# on one egg triggers on that egg, no other below the floor, in >= 190. It reads the §9.2 floor and
+# the locked c from the event-set verdict, so it runs after §9. The driver refuses a dirty or unknown
+# tree, an existing verdict and a mid-run commit, and stamps the start commit.
+# COST: about 7 core-minutes a replicate (`docs/phase6_diagnostics.md` 2026-10-30), 400 replicates:
+# about 44 core-hours, about 4 h on 12 cores. Walltime is near-free and a kill loses the run.
+# MEMORY: about 250 MB a worker; 8 GB is ample.
+# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
+# code. The job refuses to run if src/ or the driver differs from it.
+#
+# SUBMIT (clone at the pinned commit; EVENT_SET is the §9 event-set verdict)
+#   OUT=/hpctmp/$USER/s1_genuineness && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-genuineness,OUTDIR=$OUT,EVENT_SET=/path/event_set.json,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-genuineness/scripts/hpc/calibration/study1_genuineness_validation.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=8gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1genuineness
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${EVENT_SET:?EVENT_SET not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="3be88d0"
+SCRIPT=scripts/study1_genuineness_validation.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+# Created here, not only in the SUBMIT recipe: without it the first `tee` failed with no FATAL
+# line and no log (the scripts/ round, chunk 3, lens 4, S5).
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/genuineness_validation.log"
+{
+  echo "=== §6.8.6 gate-validation verdict ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" --out "$OUTDIR/verdicts" --event-set "$EVENT_SET" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

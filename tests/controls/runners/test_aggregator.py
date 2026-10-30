@@ -22,6 +22,7 @@ import pytest
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid
 from gcpsig.controls.calibration_utils import replicates_for_cut
+from gcpsig.controls.runners import aggregator
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -46,6 +47,10 @@ from gcpsig.controls.runners.event_set_calibration import (
     GENERATOR_III_CONTROL_ID,
     GENERATOR_IV_CONTROL_ID,
 )
+from gcpsig.controls.runners.genuineness_validation import (
+    CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
+)
+from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -255,6 +260,42 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "ar_rho": 0.07432544468767006,
         "criterion": {},
         "config_echo": config_echo,
+    }
+
+
+def _genuineness_validation_result(
+    *, survived: int = 198, held: int = 196, **config_overrides: Any
+) -> dict[str, Any]:
+    """A passing §6.8.6 gate-validation, read at the event-set fixture's floor and c."""
+    config = {
+        "es_floor": 2.5866e-4,
+        "c_phi": 0.5,
+        "rho": 2.0 * aggregator.RHO_W,
+        "carrier_delta_sigma": 0.1,
+        "n_replicates": 200,
+        "pass_count": 190,
+        "m_events": 450,
+        "n_baseline_per_event": 10,
+        "T_seconds": 900,
+        "n_eggs": 30,
+        "depth": 5,
+        "sub_window_tau": 3,
+        "n_years": 15,
+        "seed": RNG_SEED,
+        "streams": dict(VALIDATION_STREAMS),
+        **config_overrides,
+    }
+    return {
+        "n_replicates": 200,
+        "pass_count": 190,
+        "uniform_survived": survived,
+        "uniform_triggered": 200 - survived,
+        "uniform_not_applicable": 0,
+        "carrier_held": held,
+        "passed": survived >= 190 and held >= 190,
+        "uniform_es_full": [],
+        "carrier_es_full": [],
+        "config_echo": config,
     }
 
 
@@ -1242,6 +1283,10 @@ def verdict_dir(tmp_path: Path) -> Path:
         d / "xor_ablation.json",
         _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result()),
     )
+    _write(
+        d / "genuineness_validation.json",
+        _envelope(GENUINENESS_VALIDATION_CONTROL_ID, _genuineness_validation_result()),
+    )
     # A missing §6.8.5 verdict demotes {1, 4, 5, 13} since the sixth 2026-09-25 amendment
     # (review C1), so a clean run carries a passing one.
     _write(
@@ -1305,7 +1350,7 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 8
+        assert len(verdict.verdict_files_read) == 9
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1318,6 +1363,7 @@ class TestAllPass:
             PHASE4_ENRICHMENT_CONTROL_ID,
             GENERATOR_III_CONTROL_ID,
             GENERATOR_IV_CONTROL_ID,
+            GENUINENESS_VALIDATION_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -4094,6 +4140,21 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     },
     PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
     SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
+    GENUINENESS_VALIDATION_CONTROL_ID: {
+        "seed",
+        "n_replicates",
+        "pass_count",
+        "rho",
+        "carrier_delta_sigma",
+        "m_events",
+        "n_baseline_per_event",
+        "T_seconds",
+        "n_eggs",
+        "depth",
+        "sub_window_tau",
+        "n_years",
+        "streams",
+    },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
         "alpha",
@@ -5126,6 +5187,10 @@ class TestAllCalibrationFail:
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
         )
         _write(
+            verdict_dir / "genuineness_validation.json",
+            _envelope(GENUINENESS_VALIDATION_CONTROL_ID, _genuineness_validation_result(held=0)),
+        )
+        _write(
             verdict_dir / "generator_iii.json",
             _envelope(GENERATOR_III_CONTROL_ID, _generator_result("iii", profile="all_fail")),
         )
@@ -5560,3 +5625,109 @@ class TestTheCampaignsReadersOnMalformedRecords:
         assert agg._d2_powers(curve) is None
         curve["points"][1]["phase5_d2_power"] = 1.0
         assert agg._d2_powers(curve) == [0.5, 1.0]
+
+
+class TestGenuinenessValidationRow:
+    """§6.8.6's row of §10's map (amendment 2026-10-30, seventh entry; the ``controls/`` round,
+    chunk 3, lens 1, K6): a failed or missing verdict demotes Outcomes 6 and 7, and lock-in could
+    pass with the control never run.
+
+    Outcome 7 is not yet implementable on other grounds, so Outcome 6 carries the row's read.
+    """
+
+    @staticmethod
+    def _rewrite(verdict_dir: Path, result: dict[str, Any]) -> None:
+        _write(
+            verdict_dir / "genuineness_validation.json",
+            _envelope(GENUINENESS_VALIDATION_CONTROL_ID, result),
+        )
+
+    def test_the_row_demotes_outcomes_6_and_7(self) -> None:
+        """Oracle: §10's map."""
+        row = aggregator._OUTCOMES_DEPENDING_ON[GENUINENESS_VALIDATION_CONTROL_ID]
+        assert row == frozenset({6, 7})
+
+    def test_a_passing_verdict_keeps_outcome_6(self, verdict_dir: Path, config_path: Path) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert 6 in verdict.reachable_outcomes
+        assert GENUINENESS_VALIDATION_CONTROL_ID not in aggregator._collect_pass_through_failures(
+            verdict.verdicts
+        )
+        assert not any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))
+
+    def test_a_missing_verdict_demotes_as_a_failed_one_does(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Oracle: "a missing verdict never scores better than a failed one"."""
+        (verdict_dir / "genuineness_validation.json").unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert 6 not in verdict.reachable_outcomes
+        blocked = [*_refusals(verdict), *_blockings(verdict)]
+        assert not any(GENUINENESS_VALIDATION_CONTROL_ID in reason for reason in blocked), (
+            "§10's row demotes; it does not block lock-in"
+        )
+
+    @pytest.mark.parametrize(("survived", "held"), [(189, 200), (200, 189), (0, 0)])
+    def test_a_count_below_the_rule_demotes(
+        self, verdict_dir: Path, config_path: Path, survived: int, held: int
+    ) -> None:
+        """Oracle: the registered rule, 190 of 200 each."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=survived, held=held))
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    def test_exactly_the_rule_passes(self, verdict_dir: Path, config_path: Path) -> None:
+        """Oracle: "at least 190": the boundary is inclusive."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=190, held=190))
+        assert 6 in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    def test_a_passed_flag_the_counts_do_not_give_demotes(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Oracle: the module's rule, "a stored flag is a report"."""
+        self._rewrite(
+            verdict_dir, {**_genuineness_validation_result(survived=100, held=200), "passed": True}
+        )
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    def test_a_passed_flag_below_its_counts_demotes(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Oracle: as above, the other way. A verdict that disagrees with itself is not read."""
+        self._rewrite(verdict_dir, {**_genuineness_validation_result(), "passed": False})
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    @pytest.mark.parametrize("counts", [{"uniform_survived": None}, {"carrier_held": "196"}])
+    def test_counts_not_recorded_demote(
+        self, verdict_dir: Path, config_path: Path, counts: dict[str, Any]
+    ) -> None:
+        """Oracle: an unreadable count is not a measured pass."""
+        self._rewrite(verdict_dir, {**_genuineness_validation_result(), **counts})
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    @pytest.mark.parametrize("change", [{"es_floor": 1e-5}, {"c_phi": 1.0}])
+    def test_a_verdict_read_at_another_floor_or_c_demotes(
+        self, verdict_dir: Path, config_path: Path, change: dict[str, Any]
+    ) -> None:
+        """Oracle: the event-set verdict's threshold. A floor chosen low enough passes anything."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(**change))
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"rho": 1.0},
+            {"carrier_delta_sigma": 5.0},
+            {"n_replicates": 100},
+            {"pass_count": 10},
+            {"n_eggs": 12},
+            {"seed": 1},
+            {"streams": {"uniform": 1, "carrier": 2}},
+        ],
+    )
+    def test_a_registered_value_off_the_echo_is_refused(
+        self, verdict_dir: Path, config_path: Path, change: dict[str, Any]
+    ) -> None:
+        """Oracle: Appendix A's row and §11's streams, through the config audit."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(**change))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))

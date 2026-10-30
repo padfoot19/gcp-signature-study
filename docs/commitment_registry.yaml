@@ -2396,15 +2396,25 @@ commitments:
       on that egg, no other below the floor, in at least 190 of 200. A verdict records it on fresh
       streams; the lock-in gate requires the verdict; a failure of either half or a missing verdict
       demotes Outcomes 6 and 7.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.genuineness_validation.run_genuineness_validation
+      - gcpsig.controls.runners.genuineness_validation.ValidationPlan
+      - gcpsig.controls.runners.genuineness_validation.VALIDATION_STREAMS
+      - gcpsig.controls.runners.aggregator._genuineness_validation_failure
+    exercised_by:
+      - tests/controls/runners/test_genuineness_validation.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - scripts/study1_genuineness_validation.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
-      FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K6, the owner's decision. Measured
-      on the design, not run as the control: docs/phase6_diagnostics.md 2026-10-30 (2 rho_w, 200 of
-      200 on the sliver and years, 20 of 20 on the eggs; delta = 0.1, 20 of 20). Owed: the runner,
-      its streams, the aggregator's read and PBS job. About 40 core-hours.
+      FILED AND BUILT 2026-10-30 by the controls/ round, chunk 3, lens 1, K6, the owner's decision.
+      NOT YET RUN, and so a lock-in today demotes Outcomes 6 and 7: it needs the event-set verdict's
+      floor and c, so it runs after §9, about 44 core-hours. Measured on the design, not run as the
+      control: docs/phase6_diagnostics.md 2026-10-30 (2 rho_w, 200 of 200 on the sliver and years,
+      20 of 20 on the eggs; delta = 0.1, 20 of 20). The gate re-derives the decision from the
+      counts, and reads the floor and c against the event-set verdict's.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -4015,8 +4025,9 @@ commitments:
       scripts/ was never walked (34 calibration scripts reach the anchor: one by importing another,
       lens 2's C1, and four PBS jobs by their inline Python, lens 3's I1, the owner deciding a job
       file counts; the walk reads .pbs and .sh files and every import form). Both are now roots; a
-      script reaches the anchor only if the test lists it, and the list is exact. *(35 since
-      amendment 2026-10-30, seventh entry: scripts/study1_genuineness_sliver.py.)*
+      script reaches the anchor only if the test lists it, and the list is exact. *(36 since
+      amendment 2026-10-30, seventh entry: scripts/study1_genuineness_sliver.py and
+      scripts/study1_genuineness_validation.py.)*
       WIDENED again 2026-10-30 (lens 4, S1): the roots were still named directories, src/gcpsig/
       and scripts/, and a script import was followed only from a script, so the 20 notebooks under
       notebooks/ (eight import a script by name) were never walked. The roots are now found by
@@ -5260,6 +5271,8 @@ commitments:
       for the parts recorded. The recorded 2026-10-21 verdict predates the echo and fails the gate
       until re-composed from its 84 records (no re-run); the owner folded that re-composition into
       the lock-in re-run (2026-10-30), so the gate refuses the recorded verdict until then.
+      §6.8.6's gate-validation draws streams 120 and 121, echoed and audited the same way, and
+      tests/controls/test_phase4_knn_archives.py holds them disjoint from the other families.
 
   - id: s1-reproduction-release
     study: 1

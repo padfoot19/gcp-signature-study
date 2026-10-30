@@ -94,8 +94,8 @@ Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
 Outcomes whose analysis infrastructure is not yet built are flagged as
 **not yet implementable** rather than failing the audit: outcomes
-7 / 9 / 10 are unreachable today (7 needs §6.9.1, §7.7 rule 3 and the §6.8.6 genuineness gate's
-validation control; 9 / 10 need the rest of the §6.9 alternative-mechanism battery and §7.7's
+7 / 9 / 10 are unreachable today (7 needs §6.9.1 and §7.7 rule 3, and the §6.8.6 gate-validation's
+verdict; 9 / 10 need the rest of the §6.9 alternative-mechanism battery and §7.7's
 attribution rule). Phase 4 became library-complete in chunks 5b and 6
 (2026-05-15 / 2026-05-16) and Phase 5 on 2026-06-14, at which point
 outcomes 1 / 6 / 8 — which depend on a Phase-5 verdict — left the
@@ -182,6 +182,18 @@ from gcpsig.controls.runners.event_set_calibration import (
     derive_outcome8_window,
     generator_iii_grid,
     interpolate_crossing,
+)
+from gcpsig.controls.runners.genuineness_validation import (
+    CARRIER_DELTA_SIGMA,
+    N_YEARS,
+    PASS_COUNT,
+    SUB_WINDOW_TAU,
+    UNIFORM_RHO_MULTIPLE,
+    VALIDATION_REPLICATES,
+    VALIDATION_STREAMS,
+)
+from gcpsig.controls.runners.genuineness_validation import (
+    CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_BAND,
@@ -392,6 +404,7 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         OUTCOME8_SET_CONTROL_ID,
         GENERATOR_III_CONTROL_ID,
         GENERATOR_IV_CONTROL_ID,
+        GENUINENESS_VALIDATION_CONTROL_ID,
         # §6.9 battery: recognised + provenance-audited if present, but gates
         # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
         # are deliberately absent — they emit no verdict and gate nothing.
@@ -627,6 +640,24 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "knn_crosscheck_fail_at": int(KNN_CROSSCHECK_FAIL_AT),
         "fidelity_band": float(FIDELITY_BAND),
     },
+    # §6.8.6's gate-validation, a row of §10 since amendment 2026-10-30, seventh entry. c and the
+    # floor are §9's, so they are read against the event-set verdict, not fixed here
+    # (:func:`_genuineness_validation_failure`).
+    GENUINENESS_VALIDATION_CONTROL_ID: {
+        "seed": int(RNG_SEED),
+        "n_replicates": int(VALIDATION_REPLICATES),
+        "pass_count": int(PASS_COUNT),
+        "rho": float(UNIFORM_RHO_MULTIPLE * RHO_W),
+        "carrier_delta_sigma": float(CARRIER_DELTA_SIGMA),
+        "m_events": int(DEFAULT_M_EVENTS),
+        "n_baseline_per_event": int(DEFAULT_N_BASELINE_PER_EVENT),
+        "T_seconds": int(HEADLINE_WINDOW_SECONDS),
+        "n_eggs": int(N_CAL),
+        "depth": int(HEADLINE_DEPTH),
+        "sub_window_tau": int(SUB_WINDOW_TAU),
+        "n_years": int(N_YEARS),
+        "streams": dict(VALIDATION_STREAMS),
+    },
     # §6.8.1/§6.8.2 run §6.1's Test A, so they are audited at τ_s*: a whole-window verdict passed
     # this row while calibrating a feature the primary analysis does not use (chunk-3 finding K1,
     # 2026-09-26). No egg count: none is registered for them, a real substrate has no single N,
@@ -689,9 +720,10 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # conjunction needing §6.9.1/2/3 too — so 10 stays here with a refined
     # reason rather than clearing. Each reason records the specific inputs owed:
     7: [
-        "needs §6.9.1 (device-family) consistent + §7.7 rule 3, and the §6.8.6 genuineness "
-        "gate's validation control — none implemented (this named a post-hoc Phase-6 "
-        "window-subset diagnostic, which the 2026-07-08 amendment retired)"
+        "needs §6.9.1 (device-family) consistent + §7.7 rule 3 — not yet implemented; the "
+        "§6.8.6 genuineness gate's validation control is built, and demotes this outcome if it "
+        "fails or is missing (this named a post-hoc Phase-6 window-subset diagnostic, which the "
+        "2026-07-08 amendment retired)"
     ],
     9: [
         "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both "
@@ -840,6 +872,11 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # §6.8.5 verdict leaves (a) unmeasured and demotes the same set (amendment 2026-09-25, sixth
     # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
     PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": _OUTCOMES_MISSING_PHASE4_CONTROL,
+    # §6.8.6's gate-validation: a gate that cannot tell a uniform effect from one egg's cannot
+    # separate Outcomes 6 and 7 (§10, added 2026-10-30, seventh entry). A missing verdict had no
+    # consequence, so lock-in passed with the control never run (the controls/ round, chunk 3,
+    # lens 1, K6).
+    GENUINENESS_VALIDATION_CONTROL_ID: frozenset({6, 7}),
     # §9.3 (block length) and the enrichment verdict's descriptive-only zone demoted the same set
     # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is an exact
     # shift group (whole days; whole weeks since 2026-10-10), with no block length to calibrate.
@@ -2255,6 +2292,45 @@ def _evaluate_outcome_reachability(
     return reachable, unreachable, demoted_by
 
 
+def _genuineness_validation_failure(
+    envelope: Mapping[str, Any] | None, event_set: Mapping[str, Any] | None
+) -> str | None:
+    """Return why §6.8.6's gate-validation does not clear §10's row, or ``None`` if it does.
+
+    The decision is re-derived from the recorded counts under the registered rule; ``passed`` is a
+    report, and one disagreeing with them fails. The floor and c are §9's, so a verdict read at
+    another of either than the event-set verdict's fails: the control validates the gate at the
+    floor it will run at. A missing event-set threshold is that gate's own failure.
+    """
+    if envelope is None:
+        return f"{GENUINENESS_VALIDATION_CONTROL_ID} verdict missing"
+    result = envelope["result"]
+    survived, held = result.get("uniform_survived"), result.get("carrier_held")
+    if not (isinstance(survived, int) and isinstance(held, int)):
+        return f"{GENUINENESS_VALIDATION_CONTROL_ID} counts not recorded: {survived!r}, {held!r}"
+    derived = survived >= PASS_COUNT and held >= PASS_COUNT
+    if result.get("passed") is not derived:
+        return (
+            f"{GENUINENESS_VALIDATION_CONTROL_ID}: passed={result.get('passed')!r}, but its "
+            f"recorded counts give {derived}"
+        )
+    if not derived:
+        return (
+            f"{GENUINENESS_VALIDATION_CONTROL_ID} failed: the uniform arm survived in {survived} "
+            f"and the carrier held in {held}, of {VALIDATION_REPLICATES}; each needs {PASS_COUNT}"
+        )
+    threshold = event_set["result"].get("threshold") if event_set is not None else None
+    if isinstance(threshold, dict):
+        echo = result.get("config_echo") or {}
+        read = (echo.get("es_floor"), echo.get("c_phi"))
+        if read != (threshold.get("median_mmd"), threshold.get("c_phi")):
+            return (
+                f"{GENUINENESS_VALIDATION_CONTROL_ID} was read at floor and c {read!r}, not the "
+                f"§9.2 threshold's {threshold.get('median_mmd')!r}, {threshold.get('c_phi')!r}"
+            )
+    return None
+
+
 def _collect_pass_through_failures(
     verdicts: Mapping[str, dict[str, Any]],
 ) -> dict[str, str]:
@@ -2310,6 +2386,12 @@ def _collect_pass_through_failures(
         failures[GENERATOR_III_CONTROL_ID] = separation
     if monotone is not None:
         failures[GENERATOR_III_CONTROL_ID + ".monotone"] = monotone
+
+    genuineness = _genuineness_validation_failure(
+        verdicts.get(GENUINENESS_VALIDATION_CONTROL_ID), verdicts.get(EVENT_SET_CONTROL_ID)
+    )
+    if genuineness is not None:
+        failures[GENUINENESS_VALIDATION_CONTROL_ID] = genuineness
 
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)
     if xor_envelope is None:

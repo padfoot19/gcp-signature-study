@@ -126,6 +126,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_event_set_calibration.py",
         "study1_generator_battery.py",
         "study1_genuineness_sliver.py",
+        "study1_genuineness_validation.py",
         "study1_lag_structure_verification.py",
         "study1_level_locus_parity.py",
         "study1_level_locus_persistence_verification.py",

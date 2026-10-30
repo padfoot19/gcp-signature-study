@@ -9224,13 +9224,13 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 4. **K6:** a §10 row, a verdict and a gate read; a failure demotes Outcomes 6 and 7. The validation reads 200 replicates, each half holding in at least 190, the carrier a 0.1-SD shift.
 5. **K8:** two Appendix A rows, as built.
 
-K3 follows from K2 and needed no decision of its own. The code carries all of it except the validation's runner, its verdict, the §10 row's read and the real-data builders of the integrity metrics, which are registered `absent`.
+K3 follows from K2 and needed no decision of its own. The code carries all of it except the real-data builders of the integrity metrics, and re-matched baselines for a real leave-out, which `s1-genuineness-gate-subset-roster` records as owed. *(This named the validation's runner, its verdict and the §10 row's read as registered `absent` too. They were built the same day, `s1-genuineness-gate-validation-verdict`, and the verdict is not yet run: it needs §9's floor and c.)*
 
 **Disclosed, not resolved.** Near the floor the gate is noisy whatever chooses the sliver: a uniform effect triggers on a calendar year in 28 of 163 replicates clearing the floor at ρ_w and 38 of 92 at ρ\*, and in 0 of 200 at 1.5ρ_w and above. A sliver-carried effect triggers only if the metrics flag most of its windows. §6.8.6 states both. Moving the floor was not proposed and is not licensed by this measurement.
 
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-10-30 — **basis**.
 
-**A dated note on this day's first entry:** the anchor quarantine's exact list is now 35. `scripts/study1_genuineness_sliver.py`, this entry's measurement, reaches the anchor by reading ρ_w and the set-level simulator.
+**A dated note on this day's first entry:** the anchor quarantine's exact list is now 36. `scripts/study1_genuineness_sliver.py`, this entry's measurement, and `scripts/study1_genuineness_validation.py`, its control's driver, reach the anchor through ρ_w and the set-level simulator.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

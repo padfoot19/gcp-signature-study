@@ -60,6 +60,7 @@ from gcpsig.controls.phase4_knn_archives import (
     window_z,
 )
 from gcpsig.controls.runners import phase4_enrichment_control as control
+from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
 from gcpsig.paths.features import subpath_expected_signature
 
 UTC = timezone.utc
@@ -406,7 +407,7 @@ class TestFitStructureResponse:
 
 class TestStreams:
     def test_the_archives_streams_are_disjoint_from_every_other_family(self) -> None:
-        """Oracle: the five stream tables, read from their modules (the ``scripts/`` round, chunk 2,
+        """Oracle: the six stream tables, read from their modules (the ``scripts/`` round, chunk 2,
         lens 8: "disjoint from the control's" was true and unpinned).
 
         Every family seeds replicate ``r`` of stream ``s`` from a key starting ``[seed, s]`` on the
@@ -421,6 +422,7 @@ class TestStreams:
             "kNN archives": {*archives_module.KNN_STREAMS.values()},
             "response archives": set(archives_module.RESPONSE_STREAMS.values()),
             "scan archives": {control.SCAN_ARCHIVE_STREAM},
+            "genuineness validation": set(VALIDATION_STREAMS.values()),
         }
         for (a, x), (b, y) in itertools.combinations(families.items(), 2):
             assert x.isdisjoint(y), (a, b, sorted(x & y))

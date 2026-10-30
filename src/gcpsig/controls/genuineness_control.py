@@ -11,8 +11,8 @@ The gate (:mod:`.genuineness`) decides whether a rejection is *genuinely distrib
     below the floor. This is the gate's own two-sided positive control."
 
 This module is that control's construction and its verdict rule, on a small synthetic geometry
-with a self-scaling floor. The registered read at §9.2's geometry is not built yet (registry
-``s1-genuineness-gate-validation-verdict``). *(This quoted §6.8.6 before amendment 2026-07-29, with
+with a self-scaling floor. The registered read at §9.2's geometry is
+:mod:`gcpsig.controls.runners.genuineness_validation`. *(This quoted §6.8.6 before amendment 2026-07-29, with
 a "subset-concentrated generator-(ii)" arm and the build "deferred", until 2026-10-30, when §6.8.6
 took the amendment's text: the ``controls/`` round, chunk 1, lens 1, K2; and it took the seventh
 entry's the same day. Below, "the spec" in the 2026-07-29 measurement means the paragraph as it
@@ -342,6 +342,26 @@ def run_gate_on_archive(
     )
 
 
+def carrier_triggered(report: GenuinenessReport) -> bool:
+    """§6.8.6's trigger half: the carrier egg triggers, and no other egg is below the floor.
+
+    "The triggering subset required to be *that egg* rather than merely some admissible subset."
+    This read the verdict alone, which an archive with no anomaly passed (the ``controls/`` round,
+    chunk 3, lens 1, K4).
+    """
+    trigger = report.triggering_subset
+    if trigger is None:
+        return False
+    others = [
+        s
+        for s in report.subsets
+        if s.family is SubsetFamily.SINGLE_EGG and s.name != egg_name(CARRIER_EGG)
+    ]
+    return trigger.name == egg_name(CARRIER_EGG) and all(
+        s.es_without >= report.es_floor for s in others
+    )
+
+
 @dataclass(frozen=True)
 class TwoSidedControlResult:
     """The control's verdict: the gate must survive uniform AND trigger concentrated."""
@@ -351,24 +371,8 @@ class TwoSidedControlResult:
 
     @property
     def discriminates(self) -> bool:
-        """§6.8.6's two halves, the second naming its egg.
-
-        The uniform arm survives, and the carrier arm triggers on the egg axis, naming the carrier
-        with no other egg below the floor: "the triggering subset required to be *that egg* rather
-        than merely some admissible subset". This read the two verdicts alone, which an archive
-        with no anomaly passed (the ``controls/`` round, chunk 3, lens 1, K4).
-        """
-        report, trigger = self.concentrated, self.concentrated.triggering_subset
-        if self.uniform.verdict is not GateVerdict.SURVIVED or trigger is None:
-            return False
-        others = [
-            s
-            for s in report.subsets
-            if s.family is SubsetFamily.SINGLE_EGG and s.name != egg_name(CARRIER_EGG)
-        ]
-        return trigger.name == egg_name(CARRIER_EGG) and all(
-            s.es_without >= report.es_floor for s in others
-        )
+        """§6.8.6's two halves: the uniform arm survives, and :func:`carrier_triggered` holds."""
+        return self.uniform.verdict is GateVerdict.SURVIVED and carrier_triggered(self.concentrated)
 
 
 def two_sided_control(
