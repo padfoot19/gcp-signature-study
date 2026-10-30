@@ -364,7 +364,7 @@ against `phase4_fields.realise_structure`.
   are registered as built and pinned to the adoption measurement's source. K2: §11's stream echo
   and audit covered the Type-I arms only; every part's streams are now stated, checked at
   composition and audited, and the recorded 2026-10-21 verdict must be re-composed before the gate
-  admits it. K3: two registry entries. K4: the unit names its statistic. K5, K6: text, and an
+  admits it; the owner folded that into the lock-in re-run. K3: two registry entries. K4: the unit names its statistic. K5, K6: text, and an
   unused function removed.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five

@@ -5170,7 +5170,8 @@ commitments:
       commit); check_scan_emissions refuses an emission whose seed is not its replicate's on stream
       70; the verdict echoes every composed part's streams (part_streams) and the gate audits them
       for the parts recorded. The recorded 2026-10-21 verdict predates the echo and fails the gate
-      until re-composed from its 84 records (no re-run); that step is owed, with the owner's OK.
+      until re-composed from its 84 records (no re-run); the owner folded that re-composition into
+      the lock-in re-run (2026-10-30), so the gate refuses the recorded verdict until then.
 
   - id: s1-reproduction-release
     study: 1
