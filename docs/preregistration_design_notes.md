@@ -1557,8 +1557,13 @@ at the three proposed magnitudes.)*
 *(Built 2026-10-30: the two generators, the four kinds and their tests. A burst's lag-1 statistic
 is checked on the true ρ(t) path, because at ρ_w its SE from the output is about 5×10⁻⁵ at 10⁶ s, an
 order above the statistic: "measured over at least 10⁶ s" holds for F's path, and the output is tied
-to each path at a stronger ρ. The driver and PBS job remain owed, before the run; the clip count
-needs a pass over the replicates' window seeds, since the curve runner does not report it.)*
+to each path at a stronger ρ. The clip count needs a pass over the replicates' window seeds, since
+the curve runner does not report it.)*
+
+*(Built 2026-10-30, while the surface's mutation campaign ran: the driver and its packed job, not
+yet run. A block is 20 replicates on one core, 2,200 tasks. U reproduces `run_bracket_curve` exactly
+at the same seed and geometry, which a test pins. Its pilot sizes the run, including memory, which
+no record here measures.)*
 
 ### Decided (the owner, 2026-10-30)
 

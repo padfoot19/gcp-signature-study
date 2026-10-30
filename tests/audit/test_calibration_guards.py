@@ -234,6 +234,7 @@ _RUNS_AGAIN = frozenset(
     {
         "location_calibration_structure.pbs",
         "location_calibration_v4_rho65_transfer.pbs",
+        "study1_burst_power.pbs",
         "study1_genuineness_validation.pbs",
         "study1_phase4_control_run.pbs",
         "study1_phase4_control_sizing.pbs",

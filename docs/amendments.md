@@ -9296,4 +9296,6 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-10-30 — **unaffected**. Its metrics are continuous, so no window ties and every sliver stands; it reported no per-axis minimum.
 
+**A dated note on this day's first entry:** the anchor quarantine's exact list is now 37. `scripts/study1_burst_power.py`, the third entry's measurement's driver, reaches the anchor through the bracket grid, as the design note says it would.
+
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

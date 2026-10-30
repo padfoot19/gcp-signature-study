@@ -1,0 +1,80 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.7's burst-shape power measurement (NUS Atlas, one-core tasks packed on the parallel queue)
+#
+# WHY: every power figure in the protocol is on injections uniform in time, and §6.8.7's disclosure
+# owes what that costs (docs/preregistration_design_notes.md 2026-10-30; amendment 2026-10-30,
+# second and third entries). It gates nothing, and the lock-in gate does not read it.
+# WHAT: one task of scripts/study1_burst_power.py's table (`plan` prints it): a block of 20
+# replicates of one arm at one grid point, on one core, one JSON record in $OUTDIR/records. A task
+# already recorded is skipped, so a failed pack is resubmitted as is. Run it packed, through
+# scripts/hpc/pack_parallel.pbs, whose PBS_ARRAY_INDEX this reads; the #PBS lines here are for one
+# task run alone.
+# THE PILOT FIRST (the design's): REPLICATES=5 under its own OUTDIR, 55 tasks, times the run and
+# measures each task's peak memory, recorded in its `provenance`. Nothing else sizes the run: the
+# design's 1,161-3,826 core-hours are two recorded figures whose difference is not isolated.
+# COST: 44,000 replicates at 95-313 core-seconds, budgeted at the upper figure: 2,200 tasks of up
+# to 1.7 h, about 40 h at 96 cores. Walltime is near-free and a kill loses only its open blocks.
+# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
+# code. The job refuses to run if src/ or the driver differs from it. Edit the file: this script
+# assigns it, so `qsub -v` cannot set it.
+#
+# SUBMIT (clone at the pinned commit; the packer copied per pack_parallel.pbs's header)
+#   OUT=/hpctmp/$USER/s1_burst/pilot && mkdir -p "$OUT/logs" && cd "$OUT" && seq 0 54 | xargs > packs.txt
+#   qsub -J 0-0 -l select=1:ncpus=12:mem=24gb -l walltime=12:00:00 -N s1burstpilot \
+#     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-burst/scripts/hpc/calibration/study1_burst_power.pbs,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-burst,OUTDIR=$OUT,REPLICATES=5,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+# THE RUN, sized from the pilot: as above with OUT=/hpctmp/$USER/s1_burst/run and no REPLICATES,
+# `seq 0 2199 | xargs -n 275 > packs.txt` for 8 packs of 12 cores, and -J 0-7.
+# THEN, on the login node:
+#   python scripts/study1_burst_power.py compose --records $OUT/records --out $OUT/burst_power.json
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=24gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -N s1burst
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+REPLICATES="${REPLICATES:-800}"
+PRECOMMIT_SHA="fbc4382"
+SCRIPT=scripts/study1_burst_power.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/burst_$PBS_ARRAY_INDEX.log"
+{
+  echo "=== §6.8.7 burst-shape power, task $PBS_ARRAY_INDEX of $REPLICATES-replicate curves ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" task --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" --replicates "$REPLICATES" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

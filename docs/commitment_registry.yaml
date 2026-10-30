@@ -8239,7 +8239,8 @@ commitments:
     wired_into: []
     note: >
       FILED 2026-10-30 by the controls/ round, chunk 1, conformance lens (F1), the owner's decision:
-      disclose and measure, not gate. Every generator draws its seconds independently, so Test 3's
+      disclose and measure, not gate. ABSENT because it is unmeasured: the driver
+      (scripts/study1_burst_power.py) and its job are built, and the run follows the round's close. Every generator draws its seconds independently, so Test 3's
       statistic is rho^2 for each (pinned for generator (ii)'s two forms in
       tests/controls/test_synthetic.py), against which Bancel's 2.1e-5 is about 11,600 xi0^2. A gate
       would need its own amendment. Design adopted by the owner the same day (third entry):

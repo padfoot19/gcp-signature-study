@@ -122,6 +122,7 @@ _MAIN_SET_MODULES_IN_CONTROLS = (
 #: reaching the anchor comes off.
 _CALIBRATION_SCRIPTS = frozenset(
     {
+        "study1_burst_power.py",
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",
         "study1_generator_battery.py",
