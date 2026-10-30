@@ -382,10 +382,9 @@ def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
     ``test_admissibility_is_measured_at_the_boundary_not_assumed`` builds both of its
     fixtures out of ``ADMISSIBLE_SHARE`` itself, so the constant can be moved anywhere
     and that test still passes — the boundary travels with it. §6.8.6 fixes the number
-    and states its reason: the cap is the leverage-**decile** boundary ("the smallest
-    pre-named window-fraction that still holds enough windows to estimate ES_without_s
-    stably"), which is why it is one tenth and not, say, one eighth. A decile that is
-    not 10 % is not a decile, so the reason and the literal move together.
+    and states its reason: the cap is the **decile** boundary, which is why it is one
+    tenth and not, say, one eighth. A decile that is not 10 % is not a decile, so the
+    reason and the literal move together.
     """
     assert ADMISSIBLE_SHARE == 0.10
     assert ADMISSIBLE_SHARE == pytest.approx(1.0 / 10.0), "the cap is the decile boundary"

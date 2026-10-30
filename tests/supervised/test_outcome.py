@@ -24,6 +24,7 @@ from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
+    SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
     BaseOutcome,
     GenuinenessGate,
@@ -164,6 +165,97 @@ class TestTheOutcomesItAssembles:
             ).outcome
             is BaseOutcome.INSUFFICIENT_RESOLUTION
         )
+
+
+#: §7.2's Suggestive-confirmation cell a below-floor effect can reach: A marginal, class P, D robust.
+_BELOW_THE_FLOOR = {
+    "verdict": Verdict.SUGGESTIVE_CONFIRMATION,
+    "test_a_zone": Zone.MARGINAL,
+}
+
+
+class TestARejectionTheGateHasNoVerdictOn:
+    """§7.7: below the floor, 'reported as a mixed pattern (§7.5)' (amendment 2026-10-30, eighth).
+
+    ``GenuinenessGate.NOT_APPLICABLE`` routed exactly as ``SURVIVED`` until this entry, so Outcome 6
+    came back with a basis reading "gate survived" for a gate with no verdict.
+    """
+
+    @pytest.mark.parametrize(
+        ("overrides", "base"),
+        [
+            ({}, BaseOutcome.STRONG_CONFIRMATION),
+            ({"phase4_enrichment": False}, BaseOutcome.LOCALISED_TO_CORRELATION),
+            ({"phase5": Phase5Resolution.NULL}, BaseOutcome.AGGREGATE_WITHOUT_COORDINATION),
+            ({"locus": LevelLocus.DIRECTIONAL}, BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR),
+        ],
+    )
+    def test_no_named_rejection_outcome_is_reached(
+        self, overrides: dict[str, object], base: BaseOutcome
+    ) -> None:
+        shared = _BELOW_THE_FLOOR | overrides
+        survived = assemble_base_outcome(_inputs(**shared))
+        assert survived.outcome is base, "the gate's verdict alone must decide this"
+        assert survived.base_pattern is None
+
+        result = assemble_base_outcome(
+            _inputs(**shared, genuineness_gate=GenuinenessGate.NOT_APPLICABLE)
+        )
+        assert result.outcome is None
+        assert result.undetermined is None
+        assert result.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE
+        assert result.section_7_5_label == "mixed patterns"
+        assert result.base_pattern is base, "the report names the pattern it could not call"
+        assert result.battery_overlay_applies is False
+
+    @pytest.mark.parametrize("enriched", [True, False])
+    def test_phase_4_corroboration_is_carried_to_the_report(self, enriched: bool) -> None:
+        result = assemble_base_outcome(
+            _inputs(
+                **_BELOW_THE_FLOOR,
+                phase4_enrichment=enriched,
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.phase4_corroborated is enriched
+
+    def test_a_pattern_already_in_section_7_5_keeps_its_own_reason(self) -> None:
+        """No Phase-5 verdict means no base pattern to name, whatever the gate read."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_BELOW_THE_FLOOR,
+                phase5=Phase5Resolution.NOT_RUN,
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
+        assert result.base_pattern is None
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"locus": None}, {"locus": LevelLocus.NEITHER}],
+        ids=["no-locus", "neither-dominant"],
+    )
+    def test_a_refusal_stays_a_refusal(self, overrides: dict[str, object]) -> None:
+        result = assemble_base_outcome(
+            _inputs(
+                **(_BELOW_THE_FLOOR | overrides),
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.undetermined is not None
+        assert result.section_7_5 is None
+        assert result.base_pattern is None
+
+    def test_a_fragile_signal_is_not_a_rejection_the_gate_reads(self) -> None:
+        """§7.7 runs the gate on a rejection surviving Test D, so this cell has no gate verdict."""
+        result = assemble_base_outcome(
+            _inputs(
+                verdict=Verdict.FRAGILE_SIGNAL,
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.outcome is BaseOutcome.FRAGILE_SIGNAL
 
 
 class TestPrecedence:
@@ -374,6 +466,9 @@ class TestExhaustiveEnumeration:
             assert sum(f is not None for f in set_fields) == 1
             # §7.5 reports a routed pattern under one of its two labels, and nothing else has one.
             assert (result.section_7_5 is None) == (result.section_7_5_label is None)
+            assert (result.base_pattern is not None) == (
+                result.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE
+            )
             assert result.basis
             if result.outcome is not None:
                 assert result.battery_overlay_applies == (
@@ -386,20 +481,22 @@ class TestExhaustiveEnumeration:
             for result in map(assemble_base_outcome, self._space())
             if result.outcome is not None
         )
+        # Amendment 2026-10-30 (eighth entry) sent a rejection the gate has no verdict on to §7.5:
+        # half of each of Outcomes 1, 4, 6 and 12, 320 cells.
         assert dict(sorted(counts.items())) == {
-            1: 64,
+            1: 32,
             2: 112,
             3: 960,
-            4: 64,
+            4: 32,
             5: 448,
-            6: 128,
+            6: 64,
             7: 2400,
             8: 128,
             11: 224,
-            12: 384,
+            12: 192,
             13: 896,
         }
-        assert sum(counts.values()) == 5808
+        assert sum(counts.values()) == 5488
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
@@ -415,14 +512,19 @@ class TestExhaustiveEnumeration:
         assert len(refusals) == 4, "four distinct refusal reasons, each a protocol question"
 
     def test_section_7_5_cell_count(self) -> None:
-        """128 cells: a correlation-localised rejection with no Phase-5 verdict, enriched or not.
+        """448 cells: 128 with no Phase-5 verdict, and 320 the gate has no verdict on.
 
-        64 until amendment 2026-09-26 (fourth entry), which routed the unenriched half here too.
+        The first are a correlation-localised rejection, enriched or not: 64 until amendment
+        2026-09-26 (fourth entry), which routed the unenriched half here too. The second came with
+        amendment 2026-10-30 (eighth entry).
         """
         routed = [r for r in map(assemble_base_outcome, self._space()) if r.section_7_5]
-        assert len(routed) == 128
-        assert [r.phase4_corroborated for r in routed].count(False) == 64
-        assert {r.section_7_5 for r in routed} == {SECTION_7_5_NO_PHASE5_VERDICT}
+        no_phase5 = [r for r in routed if r.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT]
+        no_gate = [r for r in routed if r.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE]
+        assert len(no_phase5) == 128
+        assert len(no_gate) == 320
+        assert len(routed) == 448
+        assert [r.phase4_corroborated for r in no_phase5].count(False) == 64
 
     def test_every_outcome_this_layer_assembles_has_a_cell(self) -> None:
         """Pinned because Outcome 4 had none until amendment 2026-09-18 (third entry)."""

@@ -9,9 +9,10 @@
 # on one egg triggers on that egg, no other below the floor, in >= 190. It reads the §9.2 floor and
 # the locked c from the event-set verdict, so it runs after §9. The driver refuses a dirty or unknown
 # tree, an existing verdict and a mid-run commit, and stamps the start commit.
-# COST: about 7 core-minutes a replicate (`docs/phase6_diagnostics.md` 2026-10-30), 400 replicates:
-# about 44 core-hours, about 4 h on 12 cores. Walltime is near-free and a kill loses the run.
-# MEMORY: about 250 MB a worker; 8 GB is ample.
+# COST: 4-7 core-minutes for one arm's replicate (`docs/phase6_diagnostics.md` 2026-10-30), 400 of
+# them: up to about 45 core-hours, about 4 h on 12 cores. Walltime is near-free and a kill loses the
+# run.
+# MEMORY: about 440 MB peak a worker, so 5.3 GB on 12; 8 GB is ample.
 # BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
 # code. The job refuses to run if src/ or the driver differs from it.
 #

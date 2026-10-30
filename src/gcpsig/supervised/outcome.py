@@ -49,6 +49,13 @@ What it deliberately does not do
   :attr:`BaseOutcomeResult.phase4_corroborated` carries the absence of corroboration to the
   report. Phase 4 cannot see a directional shift, so the other reading would have left Outcome 12
   unreachable.
+
+  *A rejection the gate has no verdict on, decided (2026-10-30).* §6.8.6's third verdict routed
+  exactly as a survival, so Outcome 6 came back reading "gate survived" for a gate that had not
+  run its rule, on 320 of the 7,200 cells: half of each of Outcomes 1, 4, 6 and 12, so Outcome 1's
+  and Outcome 4's 64 above are 32 each now. ``docs/amendments.md`` 2026-10-30 (eighth entry) sends
+  them to §7.5 and gives Outcome 1 the gate conjunct the other three carried.
+  :attr:`BaseOutcomeResult.base_pattern` names the pattern for the report.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
   Phase-5, §6.8.6 and §11 readings from their own runners.
@@ -192,6 +199,10 @@ class BaseOutcomeResult:
     #: no named outcome anticipates. §7.5 makes the label part of the report, and the routing gave
     #: only its reason until the §7.5 reconciliation (2026-10-07).
     section_7_5_label: Section75Label | None = None
+    #: The named outcome whose other conditions this pattern meets, set exactly when
+    #: :data:`SECTION_7_5_GATE_NOT_APPLICABLE` is the §7.5 reason: §7.7 reports such a result "with
+    #: its base pattern and the gate's readings beside it".
+    base_pattern: BaseOutcome | None = None
 
 
 #: §7.2 verdicts that are network-path rejections for §7.7's purposes.
@@ -229,6 +240,14 @@ SECTION_7_5_NO_PHASE5_VERDICT: Final[str] = (
     "while satisfying no other named outcome. Per the §7.4 preamble it is reported under §7.5, "
     "with its Phase-3 localisation (the §7.6 correlation locus) and whether Phase 4 corroborated "
     "it stated."
+)
+#: A rejection §6.8.6's gate has no verdict on: Outcomes 1, 4, 6 and 12 need it to survive and
+#: Outcome 7 needs it to trigger (amendment 2026-10-30, eighth entry).
+SECTION_7_5_GATE_NOT_APPLICABLE: Final[str] = (
+    "§6.8.6's genuineness gate has no verdict on this rejection: ES_full is below the §9.2 floor, "
+    "or nothing could trigger. Outcomes 1, 4, 6 and 12 each need the gate to survive and Outcome 7 "
+    "needs it to trigger, so per §7.7 no named outcome follows. It is reported under §7.5, with "
+    "its base pattern, ES_full, the floor and the gate's readings stated."
 )
 #: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
 UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
@@ -446,5 +465,18 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
                 battery_overlay_applies=False,
                 basis="§7.4 Outcome 8; §7.2",
             )
-        return _rejection_outcome(inputs)
+        result = _rejection_outcome(inputs)
+        if inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE and result.outcome is not None:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=None,
+                battery_overlay_applies=False,
+                basis=f"§7.7 — the §6.8.6 gate has no verdict, so no named outcome follows; "
+                f"base pattern: {result.basis}",
+                section_7_5=SECTION_7_5_GATE_NOT_APPLICABLE,
+                section_7_5_label="mixed patterns",
+                phase4_corroborated=result.phase4_corroborated,
+                base_pattern=result.outcome,
+            )
+        return result
     return _non_rejection_outcome(inputs)

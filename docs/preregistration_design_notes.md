@@ -1453,7 +1453,8 @@ post-2006 data he retains), and a positive integrated autocorrelation out to abo
 
 So Test 3 does not fix one shape. The design measures a small named family: three bursts carrying
 the mean, which answer the disclosure's question as it is worded, and the one fluctuation that
-reproduces Test 3's lag-1 figure within the event-Z spread.
+reproduces Test 3's lag-1 figure within the event-Z spread up to 57 active eggs (item 2 gives its
+cost by N: 0.051 at the measurement's N = 30, 0.251 at 65).
 
 ### The arms
 

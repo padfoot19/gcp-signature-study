@@ -3755,7 +3755,9 @@ Test B's max-statistic domination trigger (§10; registry `s1-test-b-fwer-fallba
 | δ = 0.2 | 1.41×10⁻² | 20 | 20 of 20 | 0 of 20 |
 | δ = 0.5 | 8.84×10⁻² | 20 | 20 of 20 | 0 of 20 |
 
-So δ = 0.1 clears the floor 14-fold, and it is the smallest of these at which the two halves of §6.8.6's sentence both held on every replicate. On the uniform arm a leave-out's ES is 0.93 of the full, the (28/29)² of a network one egg smaller, and the worst egg in 20 replicates 0.78.
+So δ = 0.1 clears the floor 14-fold, and it is the smallest of these at which the two halves of §6.8.6's sentence both held on every replicate, over the 5 of 29 other eggs this table reads. One full-roster replicate of the runner (carrier, r = 0) held on all 29. On the uniform arm a leave-out's ES is 0.93 of the full, the (28/29)² of a network one egg smaller, and the worst egg in 20 replicates 0.78.
+
+**The control's cost, measured at `5125b85`.** One `validation_replicate` at the plan's defaults, one core, locally: 401.6 s (carrier, r = 0), 401.5 s (uniform, r = 0), 297.1 s and 256.7 s (uniform, r = 1, run twice). Peak RSS 439.7 MB and 442.7 MB on the two r = 1 runs. Over the run's 400, one arm each per replicate, that is 29–45 core-hours, and 5.3 GB on 12 workers. The 9-worker runs above cost 1.5–2× this per replicate under contention, so a shared node could reach 66–88 core-hours.
 
 **What this does not establish.**
 - **Real integrity metrics.** The metric here is either independent of the effect or tags its windows exactly. A real metric sits between, and `half` shows how quickly the trigger fades: at 60ρ_w, catching 8 of the 15 windows leaves enough effect above the floor that it fires 17 times in 200.

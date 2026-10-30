@@ -26,7 +26,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     write_genuineness_validation_verdict,
 )
 
-#: Small enough to run, with effects far above the floor: 3 replicates of 24 windows of 12 eggs.
+#: Small enough to run, with effects far above the floor: 2 replicates of 24 windows of 12 eggs.
 TINY = ValidationPlan(
     es_floor=1.0,
     c_phi=0.5,

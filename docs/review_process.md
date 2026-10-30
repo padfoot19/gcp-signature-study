@@ -422,8 +422,13 @@ chunk's briefs.
   at or above the floor, and below it the gate reports `not_applicable`. K3, K5: per-axis reports
   and a roster the caller cannot thin out. K4: the control's verdict reads §6.8.6's sentence. K6: a
   §10 row and a gate read, built and not yet run: it needs §9's floor, so a lock-in today demotes
-  Outcomes 6 and 7. K7: a record must be a task on the table. K8: two Appendix A rows. The gate's
+  Outcome 6, and Outcome 7 once it is implementable. K7: a record must be a task on the table. K8: two Appendix A rows. The gate's
   near-floor noise is disclosed, not resolved.
+- **Lens 2 (claims) COMMITTED 2026-10-30:** 8 findings, no E1, two owner decisions (amendment
+  2026-10-30, eighth entry). The gate's third verdict routed as a survival, so Outcome 6 could read
+  "gate survived" for a gate with no verdict; a rejection the gate has no verdict on now reaches no
+  named outcome, and Outcome 1 gains the gate conjunct the other three carried. Five sentences
+  reworded. Every count in the 2026-10-30 tables reproduced from the stored rows.
 
 **CLOSED 2026-10-29: `scripts/`, the drivers added since 2026-08-25 — chunk 1 at `9314535`, five
 chunks, preconditions computed before spending (2026-10-20).** 203 findings, 6 E1, each decided by

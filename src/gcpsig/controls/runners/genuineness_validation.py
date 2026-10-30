@@ -15,8 +15,8 @@ leverage decile and the integrity sliver. Its integrity metrics are drawn indepe
 effect, as a uniform effect's are of them. Years are equal random groups of event windows.
 
 Baselines are not re-matched for a leave-out, as the real gate's are: on synthetic null windows the
-reduced set's baselines have the same law (``docs/phase6_diagnostics.md`` 2026-10-30). A replicate
-costs about 7 core-minutes, so a run about 44 core-hours.
+reduced set's baselines have the same law (``docs/phase6_diagnostics.md`` 2026-10-30). One arm's
+replicate cost 4–7 core-minutes there, so a run takes up to about 45 core-hours.
 
 References
 ----------

@@ -37,15 +37,16 @@ cannot trigger (:func:`leverage_decile`).
 
 Below its floor the gate has no verdict
 ---------------------------------------
-A trigger needs an effect at or above the floor to fall below it. Below the floor every near-full
-leave-out is already under it, which would read a distributed sub-floor effect as carried by a
-sliver, so the gate reports what it measured and returns ``NOT_APPLICABLE``, as it does when no
+A trigger needs an effect at or above the floor to fall below it. Below the floor nearly every
+leave-out is already under it, and the worst year's always was (all 144 sub-floor replicates,
+``docs/phase6_diagnostics.md`` 2026-10-30), which would read a distributed sub-floor effect as
+carried by a subset, so the gate reports what it measured and returns ``NOT_APPLICABLE``, as it does when no
 subset on any axis could trigger (K2, K3).
 
 The 10 % line is a **disclosed threshold choice**, not an anchor-gated one — the spec says
-so, and says why it is defensible anyway: it is the **decile** boundary, the
-smallest pre-named window fraction still holding enough windows to estimate ES_without_s
-stably, and its arbitrariness is mitigated by pre-naming, since fixed before unblinding it
+so, and says why it is defensible anyway: it is the **decile** boundary, a
+round pre-named window fraction small enough that a distributed effect cannot reside in a subset
+of it, and its arbitrariness is mitigated by pre-naming, since fixed before unblinding it
 cannot be nudged to manufacture or suppress a trigger. :data:`ROBUSTNESS_SHARES` carries the
 5 % and 15 % reads the spec also requires.
 

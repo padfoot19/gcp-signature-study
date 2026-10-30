@@ -419,3 +419,33 @@ Opened 2026-10-30 at `4e614db`; the opening, the list of the four definitions ne
 **Built alongside** (`1ab1093`): the burst measurement's two generators and four injection kinds, before the campaign as the owner asked. Their driver and PBS job are still owed.
 
 **The K6 runner, built while lens 2 was held up by API overload,** was the work the round owed before the campaign, so lens 2 reads it too. Reading my own tests before running them turned up an `if` that made one assertion conditional and a call to a helper that did not exist; the review of the mutant list turned up that nothing tested the two arms' streams apart. All three are fixed. A guessed queue name in the PBS job (`parallel24`) was caught against the repo's other jobs before anything was submitted.
+
+### Lens 2 — claims (at `5125b85`)
+
+**Eight findings: 1 E2, 6 E5, 1 E4, no E1. Two owner decisions** (C1 and C2–C6 together; amendment 2026-10-30, eighth entry, binding text). C1 changes a routing on 320 of the assembly's 7,200 cells; nothing else moves a number. The lens read the runner built while it was held up, and every count in the 2026-10-30 tables reproduced from the stored rows, so the measurement stands and the defects are in the words around it. I re-ran each finding through the lens's predicates and the outcome probe, and C8's replicate myself.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | "the code carries all of it" was false: `not_applicable` routed exactly as `survived`, 0 of 600 probed cells differing, so Outcome 6 came back reading "gate survived" for a gate with no verdict. The seventh entry made that a legitimate input and the code did not change. §7.4 gave Outcomes 4, 6 and 12 a gate conjunct and Outcome 1 none | `E2 · verdict · latent` [V] | **owner: all four go to §7.5,** and Outcome 1 gains the conjunct. `SECTION_7_5_GATE_NOT_APPLICABLE` and a typed `base_pattern`; 320 cells move (32, 32, 64, 192). 9 mutants killed, control clean |
+| C2 | the proposal's "if none does, it survives as genuine" held below the floor, the misreading K2 closed | `E5 · record · actual` [M] | **owner: reworded,** PDF rebuilt |
+| C3 | §6.8.6's "clean Phase 5" names no §7.2 cell: Phase 5 is not an input to §7.2. The cell is class P | `E5 · record · actual` [M] | **owner: reworded** |
+| C4 | "no production path runs it" and "nothing composes it" went false with `5125b85` | `E5 · record · actual` [M] | **owner: reworded** in §6.8.6 and the registry |
+| C5 | "the smallest pre-named window-fraction" is false beside a 3.3% sliver, and the only true decile left cannot trigger | `E5 · record · actual` [M] | **owner: reworded.** The value and its test stand |
+| C6 | "every leave-out was already below it": 8 of 144 sub-floor sliver leave-outs clear the floor | `E5 · record · actual` [M] | **owner: reworded** to the worst year's, below it on all 144 |
+| C7 | "within Table 1's spread" holds only up to 57 active eggs | `E4 · record · latent` [M] | docstring and design note state the condition |
+| C8 | the validation's cost and memory were cited to an entry holding neither, and "about 250 MB" is 1.76× low as peak RSS | `E5 · record · actual` [M] | measured and added to the entry; the comment and docstring cite it. "8 GB is ample" holds |
+
+**Past the cap.** Fixed: a lock-in today demotes Outcome 6, and Outcome 7 only once it is implementable, since the reachability pass skips it first (registry, `docs/review_process.md`); the diagnostics' "held on every replicate" read 5 of 29 other eggs, and the registry's "20 of 20" with it; `__init__` omitted §6.8.6's gate-validation; `TINY`'s comment said 3 replicates; `build_injected_archive`'s figures had no seed or geometry and did not reproduce, so the docstring now cites the entry; the roster's owed list omitted the count-tertile builder and the egg's measured share.
+
+**Queued for the owner, with the next binding-text question.** Both are sentences in §6.8.6 outside what C2–C6 asked:
+- "about half of nulls" (`pre_registration.md`, the seventh entry, `genuineness.py`): measured 121 of 200, 95% CI 0.534–0.673, excluding ½.
+- "a uniform effect survives (200 of 200)" omits the entry's "The eggs are not in these counts". Eggs ran at 2ρ_w only, 20 replicates.
+
+**Disclosed, not resolved.** A below-floor effect backed by both Phase 4 and Phase 5 is not called Strong confirmation, though the joint evidence is real. The owner took that cost knowingly: it is in the eighth entry, and every reading is reported beside the label.
+
+**Handed on.**
+- To lens 3 (invariants): `_axis_report` ignores `share_cap`, so at 0.02 the verdict reads `not_applicable` beside axes reading `survived`; `min_es_without` includes non-triggering subsets, so an axis can read SURVIVED with `clears_floor=False`; `assemble_base_outcome` returns Outcome 7 for any `TRIGGERED` input whatever the verdict, so a composer must map a null to `NOT_APPLICABLE` off §7.7's antecedent.
+- To the vacuity lens: `test_per_outcome_cell_counts` pinned C1's defect, a reminder that an exhaustive count is a golden, not a check of the rule.
+- To the linear lens: C1's fix against §7.5's label rule; `_ReplicateSpec.injection`'s comment says injection arms take distinct `arm` slots, while the burst design's pairing needs the driver to pass one slot.
+
+**Checked before adopting.** C3's "A marginal" stands: §7.1 makes an effect below the floor marginal at best, so the cell cannot have a clean Test A. C1 has a reason the lens did not give: the proposal's Outcome 1 already requires a clean rejection, which clears the floor. C8's measurement was re-run. No finding was withdrawn.

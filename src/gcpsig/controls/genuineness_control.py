@@ -225,9 +225,9 @@ def build_injected_archive(
     driven by a **single-egg marginal anomaly** — generator (i)/(iii) territory — which the
     aggregate *is* sensitive to.
 
-    So the concentrated arm injects a mean shift into one carrier egg. Measured: full ES
-    +1.10e1; removing the carrier collapses it to −0.55; removing an uninvolved egg leaves
-    +1.21e1. That is the discrimination the gate needs.
+    So the concentrated arm injects a mean shift into one carrier egg. Removing the carrier
+    collapses the full ES and removing an uninvolved egg leaves it, which is the discrimination
+    the gate needs (at §9.2's geometry, ``docs/phase6_diagnostics.md`` 2026-10-30).
 
     §6.8.6 was amended accordingly (amendment 2026-07-29, carried into the section 2026-10-30).
 

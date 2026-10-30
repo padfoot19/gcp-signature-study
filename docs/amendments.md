@@ -9211,7 +9211,7 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 
 **The findings.**
 1. **K1: the leverage subset fired on a uniform effect.** §6.8.6's instrumental trigger chose windows by leverage on the Test-A statistic. A GCP-scale effect is a third of a window's SD, so the windows that look strongest are mostly noise, and removing them collapses a perfectly uniform effect. Separately, the validation's "§9.2 magnitude" put the uniform arm at the floor's own median, so half of replicates failed before anything was removed. Five sentences (§6.8.6's decision rule, Outcome 7, `proposal_v2.tex` twice, amendment 2026-07-08) list the decile *inside* the flagged tertile as the trigger; §6.8.6's admissibility and rationale sentences and the registry's statement let the global decile trigger too.
-2. **K2: no rule below the floor.** ES_full ≤ 0 raised, on about half of nulls, though §6.8.6 runs "regardless". Between 0 and the floor every leave-out was already below it, so the gate triggered with nothing dropped and routed a distributed sub-floor effect to Outcome 7. §7.2's Suggestive-confirmation cell is such a case, so "Outcomes 1/6 presuppose clearing it" was false of it.
+2. **K2: no rule below the floor.** ES_full ≤ 0 raised, on about half of nulls, though §6.8.6 runs "regardless". Between 0 and the floor the worst year's leave-out was already below it on all 144 sub-floor replicates, so the gate triggered with nothing dropped and routed a distributed sub-floor effect to Outcome 7. §7.2's Suggestive-confirmation cell is such a case, so "Outcomes 1/6 presuppose clearing it" was false of it.
 3. **K3: the report §6.8.6 requires did not exist.** One verdict over all axes and no per-axis field, so a gate that could not trigger read as survived, which §4.3 item 2 forbids. The registry counted it as built.
 4. **K5: the roster was the caller's.** One subset per axis of any share satisfied the check, and an egg left off the list read as survived. Neither the flagged tertile's composite of three metrics nor the decile's base was defined.
 5. **K6: a failed validation had no consequence.** §10's map had no row, so lock-in could pass with it never run.
@@ -9224,7 +9224,7 @@ No verdict moves. The week-shift null is exact under any stationary correlation,
 4. **K6:** a §10 row, a verdict and a gate read; a failure demotes Outcomes 6 and 7. The validation reads 200 replicates, each half holding in at least 190, the carrier a 0.1-SD shift.
 5. **K8:** two Appendix A rows, as built.
 
-K3 follows from K2 and needed no decision of its own. The code carries all of it except the real-data builders of the integrity metrics, and re-matched baselines for a real leave-out, which `s1-genuineness-gate-subset-roster` records as owed. *(This named the validation's runner, its verdict and the §10 row's read as registered `absent` too. They were built the same day, `s1-genuineness-gate-validation-verdict`, and the verdict is not yet run: it needs §9's floor and c.)*
+K3 follows from K2 and needed no decision of its own. The code carries all of it except the real-data builders of the integrity metrics, and re-matched baselines for a real leave-out, which `s1-genuineness-gate-subset-roster` records as owed. *(False of Decision 2 as written: the third verdict routed as a survival until the eighth entry, finding C1.)* *(This named the validation's runner, its verdict and the §10 row's read as registered `absent` too. They were built the same day, `s1-genuineness-gate-validation-verdict`, and the verdict is not yet run: it needs §9's floor and c.)*
 
 **Disclosed, not resolved.** Near the floor the gate is noisy whatever chooses the sliver: a uniform effect triggers on a calendar year in 28 of 163 replicates clearing the floor at ρ_w and 38 of 92 at ρ\*, and in 0 of 200 at 1.5ρ_w and above. A sliver-carried effect triggers only if the metrics flag most of its windows. §6.8.6 states both. Moving the floor was not proposed and is not licensed by this measurement.
 
@@ -9232,5 +9232,38 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 - `docs/phase6_diagnostics.md` 2026-10-30 — **basis**.
 
 **A dated note on this day's first entry:** the anchor quarantine's exact list is now 36. `scripts/study1_genuineness_sliver.py`, this entry's measurement, and `scripts/study1_genuineness_validation.py`, its control's driver, reach the anchor through ρ_w and the set-level simulator.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-10-30 (eighth entry) — a rejection §6.8.6's gate has no verdict on reaches no named outcome; five sentences corrected
+
+**Status of analysis at time of amendment:** none on the real archive. The gate is unwired, and no recorded result reads this routing.
+- **Found by:** the review round over the rest of `controls/`, chunk 3, lens 2 (claims), findings C1–C6, 2026-10-30.
+- **Decided:** by the owner on 2026-10-30 (all six).
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (the not-applicable case, the reason for 10%, the gate-validation's code note), §7.4 Outcome 1 and §7.7 (the gate paragraph).
+- **Cascade into `proposal_v2.tex` §5.1** (Phase 6's genuineness-gate item): "if none does, it survives as genuine" held of an effect below the floor. It now says the gate has no verdict there, rebuilt in the same commit. The proposal's Outcome 1 already requires a clean rejection, which clears the floor, so it needs no change.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **C1: the third verdict routed as a survival.** The seventh entry made `not_applicable` a legitimate reading of a rejection and left `assemble_base_outcome` alone, so it returned Outcome 1, 4, 6 or 12 on those inputs, on 320 of the assembly's 7,200 cells, Outcome 6 with a basis reading "gate survived". §7.4 gave Outcomes 4, 6 and 12 a gate conjunct and Outcome 1 none, and §7.7 said both "the base pattern stands" and "reported as a mixed pattern".
+2. **C2: the proposal's complement stayed universal.** The seventh entry tightened "drops the effect from at or above the floor to below it" and left "if none does, it survives as genuine". Below the floor no removal can do that, so the sentence declared survival, the misreading K2 closed.
+3. **C3: "clean Phase 5" names no §7.2 cell.** Phase 5 is not an input to §7.2. The cell is A marginal, B×C class P, Test D robust.
+4. **C4: two sentences went false with the runner.** §6.8.6's "no production path runs it" and the registry's "nothing composes it".
+5. **C5: "the smallest pre-named window-fraction" is false.** The same section pre-names a 3.3% sliver.
+6. **C6: "every leave-out was already below it" is false as a universal.** 8 of the 144 sub-floor sliver leave-outs clear the floor, since removing noise raises the statistic. The worst year's was below it on all 144, so the argument stands on that (`docs/phase6_diagnostics.md` 2026-10-30).
+
+**Decisions** (the owner, 2026-10-30):
+1. **C1:** a rejection the gate has no verdict on reaches none of Outcomes 1, 4, 6, 7 and 12. It is reported as a mixed pattern with its base pattern named, and Outcome 1 gains the gate conjunct. Outcome 4 is Outcome 1 without enrichment and needs the gate, so keeping Outcome 1 named would have put the strongest claim below a floor the weaker one could not pass. Nothing was taken away: on the rule before the seventh entry all 144 measured sub-floor replicates trigger on their worst year.
+2. **C2–C6:** reworded. "Keeps its §7.2 route" in §6.8.6 and the seventh entry's Decision 2 reads as the §7.2 verdict.
+
+**Disclosed, not resolved.** A below-floor effect backed by both Phase 4 and Phase 5 is not called Strong confirmation, though the joint evidence is real. Every reading is reported beside the label.
+
+**What moves.** 320 cells go from Outcomes 1, 4, 6 and 12 (32, 32, 64 and 192) to §7.5. No cut, grid or number moves.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. It counts §7.2 rejections and did not run the gate, and it names §7.5 among the routes the gate and locus choose between.
+- `docs/phase6_diagnostics.md` 2026-10-30 — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.

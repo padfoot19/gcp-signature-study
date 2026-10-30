@@ -2342,7 +2342,8 @@ commitments:
       said "NOT built: … which the spec itself marks 'build deferred'" until 2026-10-30: it was
       built 2026-07-29 with the amendment that corrected its concentrated arm, which reached
       §6.8.6 only on 2026-10-30. The controls/ round, chunk 1, lens 1, K2.)*
-      Unwired: nothing composes it, because no Phase-3 pipeline has been run.
+      Unwired: no main-set path composes it, because no Phase-3 pipeline has been run; the
+      gate-validation composes it on synthetic windows (s1-genuineness-gate-validation-verdict).
       AMENDED 2026-10-30 (seventh entry; the controls/ round, chunk 3, lens 1, K1, K2): the
       statement dropped "within a flagged instrumental tertile", which let the global leverage
       decile read as a trigger. It now cannot trigger, and the sliver is chosen on integrity.
@@ -2410,11 +2411,12 @@ commitments:
       - src/gcpsig/controls/runners/aggregator.py
     note: >
       FILED AND BUILT 2026-10-30 by the controls/ round, chunk 3, lens 1, K6, the owner's decision.
-      NOT YET RUN, and so a lock-in today demotes Outcomes 6 and 7: it needs the event-set verdict's
-      floor and c, so it runs after §9, about 44 core-hours. Measured on the design, not run as the
+      NOT YET RUN, and so a lock-in today demotes Outcome 6, and Outcome 7 once it is implementable
+      (the reachability pass skips an outcome that is not yet): it needs the event-set verdict's
+      floor and c, so it runs after §9, up to about 45 core-hours. Measured on the design, not run as the
       control: docs/phase6_diagnostics.md 2026-10-30 (2 rho_w, 200 of 200 on the sliver and years,
-      20 of 20 on the eggs; delta = 0.1, 20 of 20). The gate re-derives the decision from the
-      counts, and reads the floor and c against the event-set verdict's.
+      20 of 20 on the 5 of 29 other eggs read; delta = 0.1, 20 of 20). The gate re-derives the
+      decision from the counts, and reads the floor and c against the event-set verdict's.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -2442,7 +2444,9 @@ commitments:
       subsets from the caller and required one per axis, of any share, so a tertile satisfied the
       instrumental axis and an omitted egg read as survived. Owed for a real run: the per-window
       §6.9.4 metrics, and each ES_without_s re-run with Test-D-style re-matched baselines, which the
-      control does not do on synthetic windows (their baselines have the same law).
+      control does not do on synthetic windows (their baselines have the same law). Also owed: a
+      real-data builder of the count tertiles, where only a split of positions exists, and each
+      egg's measured event-window share.
   - id: s1-genuineness-gate-inoperative-axis-report
     study: 1
     source: >
@@ -4382,15 +4386,18 @@ commitments:
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5_label
       - gcpsig.supervised.outcome.SECTION_7_5_NO_PHASE5_VERDICT
+      - gcpsig.supervised.outcome.SECTION_7_5_GATE_NOT_APPLICABLE
+      - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
       - tests/supervised/test_outcome.py
     wired_into: []
     note: >
       FILED by the §7.5 reconciliation (2026-10-07); no entry's source cited §7.5. The outcome
-      assembly routes one pattern there: a correlation-localised rejection with no Phase-5 verdict,
-      128 of its 7,200 enumerated cells. That pattern meets Outcomes 1, 4 and 6 but for the Phase-5
-      verdict that tells them apart, so it is a mixed pattern. Never fitted to the nearest named
-      outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
+      assembly routes two patterns there. A correlation-localised rejection with no Phase-5 verdict,
+      128 of its 7,200 enumerated cells, meets Outcomes 1, 4 and 6 but for the Phase-5 verdict that
+      tells them apart, so it is a mixed pattern. A rejection §6.8.6's gate has no verdict on, 320
+      cells (amendment 2026-10-30, eighth entry), meets one of Outcomes 1, 4, 6 and 12 but for the
+      gate, which base_pattern names. Never fitted to the nearest named outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
       was added as a typed field (section_7_5_label), set exactly when the routing is, over the
       whole enumerated space. UNWIRED as the assembly is (s1-base-outcome-assembly). The final
       paper's labelling is a write-up obligation, carried with §3.4's exploratory-labelling
@@ -4425,7 +4432,7 @@ commitments:
       applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are
       mostly absent (s1-battery-*), so the result carries `battery_overlay_applies` and stops.
       (b) FOUR input patterns are REFUSED rather than routed, each naming the clauses in tension;
-      the exhaustive test pins their counts (1,264 of 7,200 cells), and 128 more are routed to §7.5
+      the exhaustive test pins their counts (1,264 of 7,200 cells), and 448 more are routed to §7.5
       by the protocol itself (`section_7_5`, a settled routing, not a refusal). A fifth — §7.4
       Outcome 3's "fails Phase 4 enrichment" against §7.7's assembly sentence and the proposal §8
       tree, 512 cells — was DECIDED 2026-09-26 (docs/amendments.md, fourth entry): the arm is

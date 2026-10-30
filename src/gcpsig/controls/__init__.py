@@ -4,7 +4,7 @@ Substrate (generators + primitives) lives here today. End-to-end runners
 that compose them into a single calibration step
 live under :mod:`gcpsig.controls.runners` — the §6.8 controls
 (pseudorandom, shuffled-event, the §6.8.7 event-set calibration, XOR-ablation, the §6.8.5
-Phase-4 enrichment control) and the set-level §6.8(v) Outcome-8 control
+Phase-4 enrichment control, the §6.8.6 gate-validation) and the set-level §6.8(v) Outcome-8 control
 (:func:`gcpsig.controls.runners.event_set_calibration.run_outcome8_verdict_discrimination`,
 §6.8(v)(c)'s evidence since amendment 2026-09-25, second entry). The per-window
 :func:`gcpsig.controls.runners.power_sweep.run_outcome8_control` is a construction check; this

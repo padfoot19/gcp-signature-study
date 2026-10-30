@@ -513,8 +513,9 @@ class FluctuatingInterEggCorrelationGenerator:
     ρ(t) = ρ + η(t), with η a stationary AR(1) of lag-1 correlation ``phi`` and SD ``sigma``,
     stationary from the window's first second. The lag-1 statistic of the pair correlations is then
     ρ² + φσ², which reproduces Test 3's 2.1×10⁻⁵ at :data:`FLUCTUATION_SIGMA` and
-    :data:`FLUCTUATION_PHI`, the φ that costs least event-Z variance, within Table 1's spread
-    (``docs/preregistration_design_notes.md`` 2026-10-30). It leaves Z₀ unchanged in expectation.
+    :data:`FLUCTUATION_PHI`, the φ that costs least event-Z variance, within Table 1's spread up
+    to 57 active eggs (``docs/preregistration_design_notes.md`` 2026-10-30). It leaves Z₀ unchanged
+    in expectation.
 
     η is negative half the time, and a one-factor loading needs ρ(t) ≥ 0, so each second reads
 
