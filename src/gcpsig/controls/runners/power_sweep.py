@@ -124,6 +124,8 @@ from gcpsig.controls.calibration_utils import (
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
+    BurstInterEggCorrelationGenerator,
+    FluctuatingInterEggCorrelationGenerator,
     InterEggCorrelationGenerator,
     MeanShiftGenerator,
     SharedVolatilityGenerator,
@@ -152,7 +154,20 @@ Injection = Literal[
     "sign_balanced",  # (v) — the Outcome-8 positive-detection control
     "variance_inflation",  # (iii) — the non-relational arm (Outcome-6 territory)
     "shared_volatility",  # (iv) — zero linear correlation, co-moving variances
+    "burst_600",  # the burst measurement's arm L (§6.8.7's disclosure)
+    "burst_60",  # its arm M
+    "burst_3",  # its arm S
+    "fluctuation",  # its arm F, Test 3's lag-1 figure
 ]
+
+#: The burst measurement's arms L, M and S: each injection's run, in seconds. Arm U is generator
+#: (ii) itself (``docs/preregistration_design_notes.md`` 2026-10-30).
+BURST_SECONDS: Final[dict[str, int]] = {"burst_600": 600, "burst_60": 60, "burst_3": 3}
+#: Arm F: Bancel 2015's Test 3 figure, E[ξ_ij(t)ξ_ij(t+1)] = 2.1×10⁻⁵, as φσ² at the φ that costs
+#: least event-Z variance, φ = √2 − 1 (σ = 7.12×10⁻³; the design note's item 2).
+TEST_3_LAG_1: Final[float] = 2.1e-5
+FLUCTUATION_PHI: Final[float] = math.sqrt(2.0) - 1.0
+FLUCTUATION_SIGMA: Final[float] = math.sqrt(TEST_3_LAG_1 / FLUCTUATION_PHI)
 
 #: Verdict identifier for the joint §9.1 / §9.2 / §6.8.3 runner.
 CONTROL_ID: Final[str] = "§9.1+§9.2+§6.8.3"
@@ -1956,6 +1971,14 @@ def _generate_window_trial_sums(
         per_path_gen = VarianceInflationGenerator(variance_scale=magnitude)
     elif injection == "shared_volatility":
         per_path_gen = SharedVolatilityGenerator(sigma_log_sd=magnitude)
+    elif injection in BURST_SECONDS:
+        per_path_gen = BurstInterEggCorrelationGenerator(
+            rho=magnitude, burst_seconds=BURST_SECONDS[injection]
+        )
+    elif injection == "fluctuation":
+        per_path_gen = FluctuatingInterEggCorrelationGenerator(
+            rho=magnitude, sigma=FLUCTUATION_SIGMA, phi=FLUCTUATION_PHI
+        )
     else:  # pragma: no cover - mean_shift / null are handled above
         raise ValueError(f"unsupported injection for a per-path draw: {injection!r}")
     path_seeds = seed_seq.spawn(n_paths)

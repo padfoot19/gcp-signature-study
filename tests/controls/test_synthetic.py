@@ -11,10 +11,13 @@ import json
 import math
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pyarrow.parquet as pq
 import pytest
+from scipy import stats
 
 from gcpsig.acquisition._gcp_format import (
     OUT_OF_BOUND_HIGH,
@@ -25,8 +28,17 @@ from gcpsig.acquisition._gcp_format import (
 )
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners.power_sweep import (
+    BURST_SECONDS,
+    FLUCTUATION_PHI,
+    FLUCTUATION_SIGMA,
+    TEST_3_LAG_1,
+    _generate_window_trial_sums,
+)
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
+    BurstInterEggCorrelationGenerator,
+    FluctuatingInterEggCorrelationGenerator,
     InterEggCorrelationGenerator,
     MarginalBiasGenerator,
     MeanShiftGenerator,
@@ -1277,3 +1289,246 @@ class TestSecondOverlay:
     def test_a_mask_that_is_not_one_bool_per_second_is_refused(self, mask: np.ndarray) -> None:
         with pytest.raises(ValueError):
             SecondOverlay(InterEggCorrelationGenerator(rho=0.5), {date(2001, 6, 1): mask})
+
+
+#: The design note's table of the burst measurement's arms at ρ_w (2026-10-30), its closed forms.
+_RHO_W = 5.429279653248434e-4
+_T_WINDOW = 900
+_N_EGGS = 30
+
+
+def _lag_1_statistic(path: npt.NDArray[np.float64]) -> float:
+    return float(np.mean(path[:-1] * path[1:]))
+
+
+class TestBurstInterEggCorrelationGenerator:
+    @pytest.mark.parametrize("seed", [0, 1, 20261030])
+    @pytest.mark.parametrize("rho", [_RHO_W, 0.2])
+    def test_arm_u_is_generator_ii_bit_for_bit(self, rho: float, seed: int) -> None:
+        """Oracle: :class:`InterEggCorrelationGenerator` at the seed (the design note's check)."""
+        u = BurstInterEggCorrelationGenerator(rho=rho, burst_seconds=_T_WINDOW)
+        ii = InterEggCorrelationGenerator(rho=rho)
+        np.testing.assert_array_equal(
+            u.generate(_T_WINDOW, _N_EGGS, seed=seed), ii.generate(_T_WINDOW, _N_EGGS, seed=seed)
+        )
+
+    @pytest.mark.parametrize("seed", [0, 1])
+    def test_the_arms_share_generator_ii_s_draws(self, seed: int) -> None:
+        """Oracle: at ρ = 0 only the draws are left, so the arms pair with U draw for draw."""
+        ii = InterEggCorrelationGenerator(rho=0.0).generate(_T_WINDOW, _N_EGGS, seed=seed)
+        for burst in (600, 60, 3):
+            arm = BurstInterEggCorrelationGenerator(rho=0.0, burst_seconds=burst)
+            np.testing.assert_array_equal(arm.generate(_T_WINDOW, _N_EGGS, seed=seed), ii)
+
+    @pytest.mark.parametrize("burst", [600, 60, 3])
+    @pytest.mark.parametrize("seed", [0, 7])
+    def test_every_window_holds_mean_rho_exactly_in_one_run(self, burst: int, seed: int) -> None:
+        """Oracle: the design's table, "per-window mean: ρ exactly", in one contiguous run."""
+        arm = BurstInterEggCorrelationGenerator(rho=_RHO_W, burst_seconds=burst)
+        path = arm.rho_path(_T_WINDOW, _N_EGGS, seed=seed)
+        assert float(path.mean()) == pytest.approx(_RHO_W, rel=1e-12)
+        on = np.flatnonzero(path)
+        assert on.size == burst and on[-1] - on[0] == burst - 1
+        assert set(path[on].tolist()) == {_RHO_W * _T_WINDOW / burst}
+
+    @pytest.mark.parametrize(
+        ("burst", "amplitude", "statistic"),
+        [
+            (900, 5.43e-4, 2.95e-7),
+            (600, 8.14e-4, 4.42e-7),
+            (60, 8.14e-3, 4.35e-6),
+            (3, 0.163, 5.90e-5),
+        ],
+    )
+    def test_each_arm_is_the_table_s(self, burst: int, amplitude: float, statistic: float) -> None:
+        """Oracle: the closed form (ρ/f)²·(b − 1)/(T − 1), and the design note's table at ρ_w.
+
+        Read on the true path: at ρ_w the statistic's SE from the data is about 5×10⁻⁵ at 10⁶ s,
+        so the output is tied to the path by :meth:`test_the_output_carries_the_path`.
+        """
+        arm = BurstInterEggCorrelationGenerator(rho=_RHO_W, burst_seconds=burst)
+        path = arm.rho_path(_T_WINDOW, _N_EGGS, seed=3)
+        height = _RHO_W * _T_WINDOW / burst
+        assert _lag_1_statistic(path) == pytest.approx(
+            height**2 * (burst - 1) / (_T_WINDOW - 1), rel=1e-12
+        )
+        assert float(path.max()) == pytest.approx(amplitude, rel=2e-3)
+        assert _lag_1_statistic(path) == pytest.approx(statistic, rel=2e-3)
+
+    def test_the_output_carries_the_path(self) -> None:
+        """Oracle: the path. Pair products average ρ(t), at a ρ strong enough to resolve, and the
+        marginal stays the null's on and off the burst."""
+        arm = BurstInterEggCorrelationGenerator(rho=0.2, burst_seconds=300)
+        inside, outside, variance = [], [], []
+        for seed in range(40):
+            path = arm.rho_path(_T_WINDOW, _N_EGGS, seed=seed)
+            sums = arm.generate(_T_WINDOW, _N_EGGS, seed=seed).astype(np.float64)
+            z = (sums - 100.0) / np.sqrt(50.0)
+            pairs = ((z.sum(axis=1) ** 2 - (z**2).sum(axis=1)) / (_N_EGGS * (_N_EGGS - 1))).ravel()
+            inside.append(pairs[path > 0.0].mean())
+            outside.append(pairs[path == 0.0].mean())
+            variance.append((z**2).mean())
+        assert float(np.mean(inside)) == pytest.approx(0.6, abs=0.03)
+        assert float(np.mean(outside)) == pytest.approx(0.0, abs=0.01)
+        assert float(np.mean(variance)) == pytest.approx(1.0, abs=0.01)
+
+    def test_the_start_is_uniform_over_the_positions_that_fit(self) -> None:
+        """Oracle: three positions fit, and each is drawn about a third of the time."""
+        arm = BurstInterEggCorrelationGenerator(rho=0.1, burst_seconds=8)
+        starts = [int(np.flatnonzero(arm.rho_path(10, 2, seed=seed))[0]) for seed in range(600)]
+        counts = np.bincount(starts, minlength=3)
+        assert counts.size == 3
+        assert counts.min() > 150
+
+    @pytest.mark.parametrize(
+        ("rho", "burst"), [(-0.1, 3), (1.0, 3), (math.nan, 3), (0.1, 0), (0.1, -3)]
+    )
+    def test_a_bad_parameter_is_refused(self, rho: float, burst: int) -> None:
+        with pytest.raises(ValueError):
+            BurstInterEggCorrelationGenerator(rho=rho, burst_seconds=burst)
+
+    def test_a_burst_that_does_not_fit_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            BurstInterEggCorrelationGenerator(rho=0.1, burst_seconds=11).generate(10, 2)
+
+    def test_a_correlation_the_burst_cannot_carry_is_refused(self) -> None:
+        """Oracle: ρ/f must lie below 1; ρ = 0.01 in 9 s of 900 asks for exactly 1."""
+        with pytest.raises(ValueError):
+            BurstInterEggCorrelationGenerator(rho=0.01, burst_seconds=9).generate(900, 2)
+
+
+class TestFluctuatingInterEggCorrelationGenerator:
+    ARM = FluctuatingInterEggCorrelationGenerator(
+        rho=_RHO_W, sigma=FLUCTUATION_SIGMA, phi=FLUCTUATION_PHI
+    )
+
+    def test_the_arm_reproduces_test_3_at_the_cheapest_phi(self) -> None:
+        """Oracle: the design note's item 2, φσ² = 2.1×10⁻⁵ at φ = √2 − 1, σ = 7.12×10⁻³."""
+        assert FLUCTUATION_PHI == pytest.approx(0.414, abs=5e-4)
+        assert FLUCTUATION_SIGMA == pytest.approx(7.12e-3, abs=5e-6)
+        assert FLUCTUATION_PHI * FLUCTUATION_SIGMA**2 == pytest.approx(TEST_3_LAG_1, rel=1e-12)
+
+    def test_the_path_has_its_moments_over_a_million_seconds(self) -> None:
+        """Oracle: the design note's check. Mean ρ̄, SD σ, lag-1 φ, and the statistic ρ̄² + φσ²."""
+        path = self.ARM.rho_path(1_000_000, _N_EGGS, seed=11)
+        eta = path - _RHO_W
+        assert float(path.mean()) == pytest.approx(_RHO_W, abs=3.5e-5)
+        assert float(eta.std()) == pytest.approx(FLUCTUATION_SIGMA, rel=5e-3)
+        assert float(np.corrcoef(eta[:-1], eta[1:])[0, 1]) == pytest.approx(
+            FLUCTUATION_PHI, abs=5e-3
+        )
+        assert _lag_1_statistic(path) == pytest.approx(_RHO_W**2 + TEST_3_LAG_1, rel=0.03)
+
+    def test_it_is_stationary_from_the_first_second(self) -> None:
+        """Oracle: σ and φ at the first two seconds. A process started at 0 reads 0 at its first
+        second, and one whose filter starts empty loses its first lag."""
+        paths = np.stack([self.ARM.rho_path(2, _N_EGGS, seed=seed) for seed in range(4_000)])
+        assert float(paths[:, 0].std()) == pytest.approx(FLUCTUATION_SIGMA, rel=0.05)
+        assert float(paths[:, 1].std()) == pytest.approx(FLUCTUATION_SIGMA, rel=0.05)
+        lag_1 = float(np.corrcoef(paths[:, 0], paths[:, 1])[0, 1])
+        assert lag_1 == pytest.approx(FLUCTUATION_PHI, abs=0.05)
+
+    def test_the_output_is_the_null_s_marginal_at_the_mean_correlation(self) -> None:
+        """Oracle: the construction's algebra. Unit variance, and pairwise ρ̄, at a strong ρ̄."""
+        arm = FluctuatingInterEggCorrelationGenerator(rho=0.2, sigma=0.05, phi=0.4)
+        sums = arm.generate(200_000, _N_EGGS, seed=5).astype(np.float64)
+        z = (sums - 100.0) / np.sqrt(50.0)
+        assert float(z.mean()) == pytest.approx(0.0, abs=0.01)
+        assert float((z**2).mean()) == pytest.approx(1.0, abs=0.01)
+        pairs = (z.sum(axis=1) ** 2 - (z**2).sum(axis=1)) / (_N_EGGS * (_N_EGGS - 1))
+        assert float(pairs.mean()) == pytest.approx(0.2, abs=0.005)
+
+    def test_a_negative_correlation_is_carried(self) -> None:
+        """Oracle: the reason for the construction: a one-factor loading needs ρ(t) ≥ 0. The
+        seconds whose ρ(t) is negative carry it, and the seconds above zero carry theirs."""
+        arm = FluctuatingInterEggCorrelationGenerator(rho=0.0, sigma=0.02, phi=0.4)
+        path = arm.rho_path(400_000, _N_EGGS, seed=9)
+        sums = arm.generate(400_000, _N_EGGS, seed=9).astype(np.float64)
+        z = (sums - 100.0) / np.sqrt(50.0)
+        pairs = (z.sum(axis=1) ** 2 - (z**2).sum(axis=1)) / (_N_EGGS * (_N_EGGS - 1))
+        low, high = pairs[path < 0.0].mean(), pairs[path > 0.0].mean()
+        assert float(low) == pytest.approx(float(path[path < 0.0].mean()), abs=2e-3)
+        assert float(high) == pytest.approx(float(path[path > 0.0].mean()), abs=2e-3)
+        assert low < 0.0 < high
+
+    def test_the_clip_is_the_construction_s_bound_and_is_counted(self) -> None:
+        """Oracle: −1/(N − 1). At σ far above it the path sits on the bound, and the count is the
+        seconds there."""
+        arm = FluctuatingInterEggCorrelationGenerator(rho=0.0, sigma=0.1, phi=0.0)
+        path = arm.rho_path(10_000, _N_EGGS, seed=2)
+        assert float(path.min()) == -1.0 / (_N_EGGS - 1)
+        n_clipped = arm.clipped_seconds(10_000, _N_EGGS, seed=2)
+        assert n_clipped == int((path == -1.0 / (_N_EGGS - 1)).sum())
+        expected = 10_000 * stats.norm.cdf(-(1.0 / 29.0) / 0.1)
+        assert n_clipped == pytest.approx(expected, rel=0.1)
+        assert np.isfinite(arm.generate(10_000, _N_EGGS, seed=2)).all()
+
+    def test_the_arm_clips_about_a_fifth_of_a_second_a_replicate(self) -> None:
+        """Oracle: the design note: the bound 4.9σ below, an expected 0.2 across 450 windows."""
+        distance = (1.0 / (_N_EGGS - 1) + _RHO_W) / FLUCTUATION_SIGMA
+        assert distance == pytest.approx(4.9, abs=0.05)
+        assert 450 * _T_WINDOW * stats.norm.cdf(-distance) == pytest.approx(0.2, abs=0.05)
+
+    @pytest.mark.parametrize(
+        ("rho", "sigma", "phi"),
+        [
+            (-0.1, 0.01, 0.4),
+            (1.0, 0.01, 0.4),
+            (0.1, 0.0, 0.4),
+            (0.1, -0.01, 0.4),
+            (0.1, math.inf, 0.4),
+            (0.1, 0.01, 1.0),
+            (0.1, 0.01, -1.0),
+            (0.1, 0.01, math.nan),
+        ],
+    )
+    def test_a_bad_parameter_is_refused(self, rho: float, sigma: float, phi: float) -> None:
+        with pytest.raises(ValueError):
+            FluctuatingInterEggCorrelationGenerator(rho=rho, sigma=sigma, phi=phi)
+
+    def test_one_egg_has_no_correlation(self) -> None:
+        with pytest.raises(ValueError):
+            self.ARM.generate(10, 1)
+
+
+class TestTheInjectionKinds:
+    """The arms through the entry point the set-level simulator draws windows from."""
+
+    @pytest.mark.parametrize(
+        ("kind", "burst"), [("burst_600", 600), ("burst_60", 60), ("burst_3", 3)]
+    )
+    def test_a_burst_kind_draws_its_generator_per_window(self, kind: Any, burst: int) -> None:
+        """Oracle: the generator at each window's own seed, the rule every relational kind keeps."""
+        seq = np.random.SeedSequence(4)
+        got = _generate_window_trial_sums(
+            injection=kind,
+            magnitude=_RHO_W,
+            n_paths=3,
+            T_seconds=_T_WINDOW,
+            n_eggs_per_window=_N_EGGS,
+            seed_seq=seq,
+        )
+        arm = BurstInterEggCorrelationGenerator(rho=_RHO_W, burst_seconds=burst)
+        for i, child in enumerate(np.random.SeedSequence(4).spawn(3)):
+            seed = int(child.generate_state(1, dtype=np.uint32)[0])
+            np.testing.assert_array_equal(got[:, i, :], arm.generate(_T_WINDOW, _N_EGGS, seed=seed))
+
+    def test_the_fluctuation_kind_draws_arm_f(self) -> None:
+        """Oracle: the generator at the registered σ and φ, at the window's seed."""
+        got = _generate_window_trial_sums(
+            injection="fluctuation",
+            magnitude=_RHO_W,
+            n_paths=1,
+            T_seconds=_T_WINDOW,
+            n_eggs_per_window=_N_EGGS,
+            seed_seq=np.random.SeedSequence(4),
+        )
+        child = np.random.SeedSequence(4).spawn(1)[0]
+        seed = int(child.generate_state(1, dtype=np.uint32)[0])
+        arm = TestFluctuatingInterEggCorrelationGenerator.ARM
+        np.testing.assert_array_equal(got[:, 0, :], arm.generate(_T_WINDOW, _N_EGGS, seed=seed))
+
+    def test_arm_u_is_the_uniform_curve_s_own_kind(self) -> None:
+        """Oracle: generator (ii) at ρ, so U needs no kind of its own and its curve is the
+        recorded one's construction."""
+        assert set(BURST_SECONDS) == {"burst_600", "burst_60", "burst_3"}

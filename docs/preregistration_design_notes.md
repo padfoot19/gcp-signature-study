@@ -1463,7 +1463,7 @@ timing is the only difference from it. Each 900-s window draws its own placement
 | arm | ρ(t) within a window | per-window mean | amplitude at ρ_w | lag-1 statistic in the window, at ρ_w |
 |---|---|---|---|---|
 | **U**, uniform (the control) | ρ throughout | ρ exactly | 5.43×10⁻⁴ | 2.95×10⁻⁷ |
-| **L**, one 600-s burst | ρ/f in one contiguous run of 600 s, f = 2/3; 0 elsewhere | ρ exactly | 8.14×10⁻⁴ | 4.41×10⁻⁷ |
+| **L**, one 600-s burst | ρ/f in one contiguous run of 600 s, f = 2/3; 0 elsewhere | ρ exactly | 8.14×10⁻⁴ | 4.42×10⁻⁷ |
 | **M**, one 60-s burst | the same, 60 s, f = 1/15 | ρ exactly | 8.14×10⁻³ | 4.35×10⁻⁶ |
 | **S**, one 3-s burst | the same, 3 s, f = 1/300 | ρ exactly | 0.163 | 5.90×10⁻⁵ |
 | **F**, Test 3's fluctuation | ρ + η(t), η AR(1), φ = 0.414, σ = 7.12×10⁻³, stationary from the window's first second | ρ in expectation; SD 3.69×10⁻⁴ about it | — | ρ² + 2.1×10⁻⁵ |
@@ -1480,6 +1480,8 @@ timing is the only difference from it. Each 900-s window draws its own placement
   standard normals and ē their mean, exact for any ρ(t) in [−1/(N − 1), 1]. At N = 30 the lower
   bound sits 4.9σ below the mean; ρ(t) is clipped there and every clipped second counted (an
   expected 0.2 per replicate across its 450 injected windows). F is compared with U unpaired.
+- *L's lag-1 statistic is (ρ/f)²·599/899 = 4.42×10⁻⁷. The table read 4.41×10⁻⁷, a rounding slip the
+  generator's test found on 2026-10-30.*
 - **F is not a burst.** §6.8.7 says "a burst-shaped injection". F is the shape Test 3 supports
   (item 2 above). Including it would add "or Test 3's fluctuation" to that sentence by a dated
   note. That is open for the owner (below).
@@ -1550,6 +1552,12 @@ at the three proposed magnitudes.)*
 - A driver, `scripts/study1_burst_power.py`, and a packed PBS job under `scripts/hpc/calibration/`.
   It is listed in the anchor quarantine (it reads ρ_w).
 - Tests for each generator check above, and for U's bit-identity.
+
+*(Built 2026-10-30: the two generators, the four kinds and their tests. A burst's lag-1 statistic
+is checked on the true ρ(t) path, because at ρ_w its SE from the output is about 5×10⁻⁵ at 10⁶ s, an
+order above the statistic: "measured over at least 10⁶ s" holds for F's path, and the output is tied
+to each path at a stronger ρ. The driver and PBS job remain owed, before the run; the clip count
+needs a pass over the replicates' window seeds, since the curve runner does not report it.)*
 
 ### Decided (the owner, 2026-10-30)
 

@@ -39,6 +39,7 @@ import numpy.typing as npt
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
+from scipy.signal import lfilter
 
 from gcpsig.acquisition._gcp_format import (
     OUT_OF_BOUND_HIGH,
@@ -429,6 +430,168 @@ class InterEggCorrelationGenerator:
         z = math.sqrt(self.rho) * common + math.sqrt(1.0 - self.rho) * idiosyncratic
         sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
         return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class BurstInterEggCorrelationGenerator:
+    """Generator (ii) delivered in one contiguous burst: arms U, L, M and S of the burst measurement.
+
+    Bancel 2015's Test 3 reads minutes-long temporal structure in the pair correlations, which
+    §6.8.7's injections, uniform in time, do not carry (``docs/preregistration_design_notes.md``
+    2026-10-30). Here the window's mean correlation is ``rho`` exactly, delivered as ``rho / f`` in
+    one run of ``burst_seconds`` seconds, ``f = burst_seconds / n_seconds``, and 0 elsewhere. The
+    run starts uniformly over the whole-second positions that fit it.
+
+    The draws are generator (ii)'s, in its order, and the placement comes after them. So with
+    ``burst_seconds == n_seconds`` this is :class:`InterEggCorrelationGenerator` bit for bit, and
+    the shorter arms share its draws at a seed, which pairs their differences from it.
+
+    Parameters
+    ----------
+    rho
+        The window's mean pairwise correlation, in ``[0, 1)``.
+    burst_seconds
+        The run's length in seconds, at least 1.
+    """
+
+    rho: float
+    burst_seconds: int
+
+    def __post_init__(self) -> None:
+        """Reject a mean correlation outside ``[0, 1)`` or a burst shorter than a second."""
+        if not 0.0 <= self.rho < 1.0:
+            raise ValueError(f"rho must lie in [0, 1); got {self.rho}")
+        if self.burst_seconds < 1:
+            raise ValueError(f"burst_seconds must be at least 1; got {self.burst_seconds}")
+
+    def _draws(
+        self, n_seconds: int, n_eggs: int, seed: int
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], float, int]:
+        _validate_shape(n_seconds, n_eggs)
+        if self.burst_seconds > n_seconds:
+            raise ValueError(f"a {self.burst_seconds}-s burst does not fit {n_seconds} s")
+        amplitude = self.rho * n_seconds / self.burst_seconds
+        if amplitude >= 1.0:
+            raise ValueError(f"the burst's correlation {amplitude} must lie below 1")
+        rng = np.random.default_rng(seed)
+        common = rng.standard_normal((n_seconds, 1))
+        idiosyncratic = rng.standard_normal((n_seconds, n_eggs))
+        start = int(rng.integers(0, n_seconds - self.burst_seconds + 1))
+        return common, idiosyncratic, amplitude, start
+
+    def rho_path(
+        self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED
+    ) -> npt.NDArray[np.float64]:
+        """Return the ``(n_seconds,)`` correlation each second of this draw carries."""
+        _, _, amplitude, start = self._draws(n_seconds, n_eggs, seed)
+        path = np.zeros(n_seconds, dtype=np.float64)
+        path[start : start + self.burst_seconds] = amplitude
+        return path
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` trial sums, equicorrelated within the burst."""
+        common, idiosyncratic, amplitude, start = self._draws(n_seconds, n_eggs, seed)
+        shared = np.zeros((n_seconds, 1), dtype=np.float64)
+        own = np.ones((n_seconds, 1), dtype=np.float64)
+        shared[start : start + self.burst_seconds] = math.sqrt(amplitude)
+        own[start : start + self.burst_seconds] = math.sqrt(1.0 - amplitude)
+        z = shared * common + own * idiosyncratic
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class FluctuatingInterEggCorrelationGenerator:
+    """A zero-mean AR(1) fluctuation of the correlation about ``rho``: the burst measurement's arm F.
+
+    ρ(t) = ρ + η(t), with η a stationary AR(1) of lag-1 correlation ``phi`` and SD ``sigma``,
+    stationary from the window's first second. The lag-1 statistic of the pair correlations is then
+    ρ² + φσ², which reproduces Test 3's 2.1×10⁻⁵ at :data:`FLUCTUATION_SIGMA` and
+    :data:`FLUCTUATION_PHI`, the φ that costs least event-Z variance, within Table 1's spread
+    (``docs/preregistration_design_notes.md`` 2026-10-30). It leaves Z₀ unchanged in expectation.
+
+    η is negative half the time, and a one-factor loading needs ρ(t) ≥ 0, so each second reads
+
+        z = √(1 − ρ(t))·(e − ē·1) + √(1 + (N − 1)ρ(t))·ē·1
+
+    with ``e`` independent standard normals and ``ē`` their mean, which is exact for any ρ(t) in
+    [−1/(N − 1), 1]. ρ(t) is clipped to that range; :meth:`clipped_seconds` counts what was.
+
+    Parameters
+    ----------
+    rho
+        The mean pairwise correlation, in ``[0, 1)``.
+    sigma
+        η's SD, positive.
+    phi
+        η's lag-1 correlation, in ``(-1, 1)``.
+    """
+
+    rho: float
+    sigma: float
+    phi: float
+
+    def __post_init__(self) -> None:
+        """Reject a mean, SD or lag-1 correlation outside their ranges."""
+        if not 0.0 <= self.rho < 1.0:
+            raise ValueError(f"rho must lie in [0, 1); got {self.rho}")
+        if not (math.isfinite(self.sigma) and self.sigma > 0.0):
+            raise ValueError(f"sigma must be positive and finite; got {self.sigma}")
+        if not -1.0 < self.phi < 1.0:
+            raise ValueError(f"phi must lie in (-1, 1); got {self.phi}")
+
+    def _unclipped(self, n_seconds: int, rng: np.random.Generator) -> npt.NDArray[np.float64]:
+        innovations = rng.standard_normal(n_seconds)
+        scale = math.sqrt(1.0 - self.phi * self.phi)
+        rest, _ = lfilter(
+            [scale], [1.0, -self.phi], innovations[1:], zi=[self.phi * innovations[0]]
+        )
+        eta = np.concatenate([innovations[:1], rest])
+        return self.rho + self.sigma * eta
+
+    def _bounds(self, n_eggs: int) -> tuple[float, float]:
+        if n_eggs < 2:
+            raise ValueError(f"a correlation needs two eggs; got {n_eggs}")
+        return -1.0 / (n_eggs - 1), 1.0
+
+    def rho_path(
+        self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED
+    ) -> npt.NDArray[np.float64]:
+        """Return the ``(n_seconds,)`` correlation each second of this draw carries, clipped."""
+        _validate_shape(n_seconds, n_eggs)
+        bounds = self._bounds(n_eggs)
+        return np.clip(self._unclipped(n_seconds, np.random.default_rng(seed)), *bounds)
+
+    def clipped_seconds(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> int:
+        """Return how many seconds of this draw were clipped to the valid range."""
+        _validate_shape(n_seconds, n_eggs)
+        lower, upper = self._bounds(n_eggs)
+        path = self._unclipped(n_seconds, np.random.default_rng(seed))
+        return int(((path < lower) | (path > upper)).sum())
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` trial sums whose correlation moves second by second."""
+        _validate_shape(n_seconds, n_eggs)
+        bounds = self._bounds(n_eggs)
+        rng = np.random.default_rng(seed)
+        path = np.clip(self._unclipped(n_seconds, rng), *bounds)[:, None]
+        e = rng.standard_normal((n_seconds, n_eggs))
+        mean = e.mean(axis=1, keepdims=True)
+        z = np.sqrt(1.0 - path) * (e - mean) + np.sqrt(1.0 + (n_eggs - 1) * path) * mean
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return np.asarray(sums, dtype=np.float32)
 
 
 @dataclass(frozen=True)

@@ -8136,7 +8136,10 @@ commitments:
       tests/controls/test_synthetic.py), against which Bancel's 2.1e-5 is about 11,600 xi0^2. A gate
       would need its own amendment. Design adopted by the owner the same day (third entry):
       docs/preregistration_design_notes.md 2026-10-30, five arms on the 11-point grid, 44,000
-      replicates, 1,161-3,826 core-hours. It finds that no concentration of the mean reproduces
+      replicates, 1,161-3,826 core-hours. BUILT 2026-10-30, and still absent until it is measured:
+      synthetic.BurstInterEggCorrelationGenerator, FluctuatingInterEggCorrelationGenerator and
+      power_sweep's four injection kinds, with their tests; the driver and PBS job are owed. It
+      finds that no concentration of the mean reproduces
       Test 3's lag-1 figure and a zero-mean fluctuation does. To be built before the controls/
       round's mutation campaign and run after the round closes.
 
