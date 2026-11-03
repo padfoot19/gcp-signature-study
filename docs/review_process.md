@@ -438,6 +438,8 @@ chunk's briefs.
   mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
   outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity
   and linear lenses follow its scoring.
+- **Campaign SCORED 2026-11-03:** 78.0 % first pass, 1,525 of 1,956 decided, 431 survivors to
+  adjudicate; 64 errors and 3 timeouts, all loud. Breakdown in the campaigns README.
 - **Built while it runs:** the burst measurement's driver and packed job, not yet run. They are
   outside this surface (`scripts/`), so they go to the scripts gate, not the campaign. The run
   follows the round's close, as the owner chose.
