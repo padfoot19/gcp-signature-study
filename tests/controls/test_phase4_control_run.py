@@ -274,7 +274,7 @@ def _record(
 def _scan_record(
     scan_dir: Path, replicate: int, head: str, planted_on: tuple[EventWindow, ...] = EVENTS
 ) -> None:
-    """Write one scan replicate's records as the driver does, each naming ``head``.
+    """Write one scan replicate's records as the recorded scans have them, each naming ``head``.
 
     The emission record carries the recall plant on ``EVENTS`` (``recall_plant_record``), and one
     block record claims every chunk of ``SMALL``'s grid.

@@ -417,6 +417,13 @@ against `phase4_fields.realise_structure`.
   87.8 %. L3 (a dead pool worker blocks until walltime, about $7.56) is declined with the other
   fork pools. Read on Atlas: `link` works on `/hpctmp`, and the recorded scans do carry `fit.json`,
   naming no archive. Pass B, the tests, is next.
+- **Lens 8 pass B, the tests, COMMITTED 2026-11-05, at `eb758b0`:** 2,708 lines, 8 findings, no
+  E1, and no recorded number or verdict moves. L1: no test took the archive simulator past its
+  first chunk, and production runs 392, so every chunk reading day 0 passed all the tests; two tests
+  now do. L2: a flaw in pass A's own fix, whose fixture was not the recorded scans' shape. L3: no
+  test composed the tree today's driver writes. L4–L8: a check the emission record reached first,
+  §6.8 item 5's "once where two overlap" on the simulator, a test I2 had emptied, and text.
+  **Chunk 2's lenses are done.**
 
 **Chunk 3 OPENED 2026-10-30 at `4e614db`: the composer and the genuineness gate, 3,390 lines**
 (`phase4_control_run.py` 768, `genuineness.py` 208, `genuineness_control.py` 349, `__init__.py` 147;

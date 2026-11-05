@@ -196,7 +196,10 @@ class TestTypeIBlocks:
         np.testing.assert_array_equal(whole, parts)
 
     def test_a_replicate_reads_the_stated_field(self) -> None:
-        """Oracle: the null field and production gaps drawn by hand from replicate 3's stream.
+        """Oracle: the null field and production gaps rebuilt from replicate 3's stream, through the
+        same functions, which pins their order and the stream and not their draws;
+        ``test_phase4_fields.py``'s generator test pins those. *(This said "drawn by hand" until the
+        ``controls/`` round, chunk 2, lens 8 pass B, L6.)*
 
         The stream is the one the verdict echoes (``TYPE_I_STREAMS``), so the echo is a statement
         about the draw; the design measurements' stream gives another field (amendment 2026-10-21).

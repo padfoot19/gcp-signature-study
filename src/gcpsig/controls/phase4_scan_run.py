@@ -383,8 +383,8 @@ def scan_and_save_chunks(
     ------
     ValueError
         If a finished block's record claims a chunk whose scores are gone. Moving that record aside
-        allows the rescan; where other chunks have no record of their own, composition then refuses
-        them.
+        allows the rescan, of that chunk and of every other it claimed with no record of its own: on
+        a scan made before chunk records, the whole block's scores are removed and scanned again.
     """
     rep = replicate_dir(scan_dir, replicate)
     rep.mkdir(parents=True, exist_ok=True)
@@ -397,7 +397,8 @@ def scan_and_save_chunks(
         if c.index in claims:
             raise ValueError(
                 f"replicate {replicate}: chunk {c.index}'s scores are gone and "
-                f"{claims[c.index][0][0].name} claims it; move that record aside to rescan"
+                f"{claims[c.index][0][0].name} claims it; moving that record aside rescans it and "
+                "every other chunk it claimed with no record of its own"
             )
         chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
         chunk_record_path(scan_dir, replicate, c).unlink(missing_ok=True)  # a record with no scores

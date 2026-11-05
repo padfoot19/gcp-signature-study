@@ -3,6 +3,8 @@
 Oracles: the whole production scan over the same archive and fit (the chunks must concatenate to it
 exactly, and form the same field); hand-computed second ranges for window positions; and the
 production chunk count on the main set.
+
+A bare "lens N" below names the ``scripts/`` round; this round's name the ``controls/`` round.
 """
 
 from __future__ import annotations
@@ -172,7 +174,8 @@ class TestChunkedScan:
     ) -> None:
         """Oracle: the planned chunks. On a two-chunk span a missing chunk empties an end day and an
         extra with scores repeats a window, so a later check refused every case in the test below
-        with the same type. Here the ends are scored and no window repeats (lens 7, V1)."""
+        with the same type. Here the ends are scored and no window repeats (the ``controls/`` round,
+        chunk 2, lens 7, V1)."""
         first, second = chunked[0], chunked[1]
         cut = SCAN_GRID.start + timedelta(days=1)
         day0 = first[first["window_start"] < cut].reset_index(drop=True)
@@ -219,7 +222,7 @@ class TestChunkedScan:
         chunked: dict[int, pd.DataFrame],
         tmp_path: Path,
     ) -> None:
-        """Oracle: the whole scan's field. A stray file that is not a chunk is ignored."""
+        """Oracle: the whole scan's field. A chunk's record beside its scores is not read as scores."""
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         for chunk in chunks:
             path = chunk_path(tmp_path, 3, chunk)
@@ -308,7 +311,7 @@ class TestChunkedScan:
         block.write_text(json.dumps(doc))
         scanned.clear()
         scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
-        assert scanned == [], "a chunk with its scores and its claim is done"
+        assert scanned == [], "a chunk with its scores and its records is done"
         chunk_path(scan_dir, 0, chunks[1]).unlink()
         with pytest.raises(ValueError):
             scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
@@ -319,14 +322,86 @@ class TestChunkedScan:
         with pytest.raises(ValueError):  # one part, two commits
             scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
+    def test_a_recorded_tree_s_claim_alone_makes_a_chunk_done(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: the recorded scans, whose chunks have scores and a block's claim and no record of
+        their own. A resubmitted block scans nothing, and one chunk's lost scores are refused. Moving
+        the block record aside then rescans the block's good chunks too, as the refusal says
+        (the ``controls/`` round, chunk 2, lens 8 pass B, L2)."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        archive, scan_dir = Path("/abs/a"), tmp_path / "s"
+        rep = replicate_dir(scan_dir, 0)
+        rep.mkdir(parents=True)
+        for chunk in chunks:
+            result = ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+            save_chunk(result, chunk_path(scan_dir, 0, chunk))
+        block = rep / block_record_name(0, "20261002T013358")
+        doc = {"chunks_scanned": [c.index for c in chunks], "provenance": {"git_head": "aaaaaaa"}}
+        block.write_text(json.dumps(doc))
+        assert not list(rep.glob("chunk_*.json"))
+        scanned: list[int] = []
+        monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
+        run = {"grid": SCAN_GRID, "chunks": chunks, "scan_dir": scan_dir, "replicate": 0}
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [] and not list(rep.glob("chunk_*.json"))
+        chunk_path(scan_dir, 0, chunks[1]).unlink()
+        with pytest.raises(ValueError):
+            scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == []
+        block.rename(block.with_suffix(".aside"))
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [0, 1]
+
+    @pytest.mark.parametrize(
+        ("block_head", "why"),
+        [("aaaaaaa", "the driver's own tree"), ("ccccccc", "the chunk's record outranks a claim")],
+    )
+    def test_today_s_driver_tree_composes(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        block_head: str,
+        why: str,
+    ) -> None:
+        """Oracle: what ``scripts/study1_phase4_scan_run.py`` writes today, a record for each chunk
+        and a block record claiming it. Every other fixture had one or the other, so a refusal of
+        the pair would first have shown at the lock-in composition, after the scans (the
+        ``controls/`` round, chunk 2, lens 8 pass B, L3)."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        skipped = scan_and_save_chunks(
+            Path("/abs/a"),
+            None,  # type: ignore[arg-type]
+            SCAN_GRID,
+            chunks,
+            tmp_path,
+            0,
+            workers=1,
+            git_head="aaaaaaa",
+        )
+        self._composable(tmp_path, "aaaaaaa")
+        block = replicate_dir(tmp_path, 0) / block_record_name(0, "20261105T000000")
+        block.write_text(
+            json.dumps({"chunks_scanned": sorted(skipped), "provenance": {"git_head": block_head}})
+        )
+        assert (
+            scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == "aaaaaaa"
+        ), why
+
     def test_a_record_that_cannot_be_written_leaves_no_scores(
         self,
         chunked: dict[int, pd.DataFrame],
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Oracle: a record names the scores beside it (lens 8, L1). Only ``FileExistsError`` removed
-        them, so a full disk left scores that another job's record could later land beside."""
+        """Oracle: a record names the scores beside it (the ``controls/`` round, chunk 2, lens 8,
+        L1). Only ``FileExistsError`` removed them, so a full disk left scores that another job's
+        record could later land beside."""
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         scan_dir = tmp_path / "s"
         monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
@@ -535,21 +610,29 @@ class TestChunkedScan:
         fit_through_link: bool,
     ) -> None:
         """Lens 5, R4: the fit and the chunks named one archive, one of them through a symlinked
-        root. The driver compares resolved paths; the composition compared strings."""
+        root. The driver compares resolved paths; the composition compared strings. The chunk's
+        linked spelling is written by hand: since the ``controls/`` round's chunk 2, lens 3, I2 the
+        job resolves it, which had emptied this case, and a record from before that may not be
+        (lens 8 pass B, L7)."""
         chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         real_root = tmp_path / "hpctmp" / "p4scan"
         (real_root / "rep00").mkdir(parents=True)
         (tmp_path / "link").symlink_to(real_root)
         real = real_root / "rep00" / "archive"
         linked = tmp_path / "link" / "rep00" / "archive"
-        fit_archive, chunk_archive = (linked, real) if fit_through_link else (real, linked)
+        fit_archive = linked if fit_through_link else real
         head = "a" * 40
         monkeypatch.setattr(scan_run, "code_commit", lambda: head)
         monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
-        scan_and_save_chunks(chunk_archive, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
+        scan_and_save_chunks(real, None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
         rep = replicate_dir(tmp_path, 0)
         _write(rep / EMIT_RECORD, {"plant": None, "provenance": {"git_head": head}})
         _write(rep / FIT_RECORD, {"archive": str(fit_archive), "provenance": {"git_head": head}})
+        if not fit_through_link:
+            record = chunk_record_path(tmp_path, 0, chunks[0])
+            doc = json.loads(record.read_text())
+            doc["provenance"]["archive"] = str(linked)
+            _write(record, doc)
         assert scan_part_commit(tmp_path, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS) == head
 
     def test_the_chunk_records_name_the_commit_the_caller_started_at(
@@ -558,7 +641,7 @@ class TestChunkedScan:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Lens 8, L3: the records named the commit current when the scan began, after the task's
+        """Chunk 3, lens 8, L3: the records named the commit current when the scan began, after the task's
         start, so a commit landing between the two labelled chunks the old code computed. The
         resolver is made to name another commit, so a record taking it is told apart."""
         monkeypatch.setattr(scan_run, "code_commit", lambda: "b" * 40)
@@ -636,7 +719,7 @@ class TestChunkedScan:
     def test_a_writer_that_loses_the_race_refuses(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Lens 8, L3: another writer lands between this one's write and its publish, as a
+        """Chunk 1, lens 8, L3: another writer lands between this one's write and its publish, as a
         resubmitted subjob beside a running one does. It checked, then renamed over the winner."""
         import os
 
@@ -926,7 +1009,10 @@ def _scan_records(
     heads: dict[int, list[str | None]],
     claims: dict[int, list[list[int]]] | None = None,
 ) -> None:
-    """Write each replicate's records as the driver does: emission, fit, then one per block.
+    """Write each replicate's records as the recorded scans have them: emission, fit, one per block.
+
+    Today's driver also writes a record per chunk and names the archive, a tree
+    :meth:`TestChunkedScan.test_today_s_driver_tree_composes` builds.
 
     ``heads[r]`` is ``[emission, fit, block 0, ...]``, and block b claims ``claims[r][b]``, by
     default the production layout (five blocks of twelve chunks). The heads are the 2026-10-16
@@ -987,8 +1073,9 @@ class TestScanCommits:
         self, tmp_path: Path, head: str | None
     ) -> None:
         """Lens 7, V4: chunks with records of their own, every record of the part naming the same
-        non-commit, so only the record-head check can refuse it (the block-claim check is not
-        reached)."""
+        non-commit, so only the record-head check can refuse it. The emission's is the one that
+        fires; the test below reaches the chunk's (the ``controls/`` round, chunk 2, lens 8 pass B,
+        L4)."""
         heads = _verdict_heads()
         for r in FIDELITY_REPLICATE_IDS:
             heads[r] = [head, head]  # emission and fit
@@ -1059,8 +1146,25 @@ class TestScanCommits:
         with pytest.raises(ValueError):
             scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
 
-    def test_a_chunks_own_record_is_read_before_the_block_claims(self, tmp_path: Path) -> None:
-        """Lens 4, S3: replicate 0's chunks carry their own records and no block claims them."""
+    def test_a_chunk_record_s_null_commit_is_a_value_error(self, tmp_path: Path) -> None:
+        """Oracle: the stated refusal. With the emission and fit naming a commit, a null head reached
+        ``sorted`` and raised ``TypeError``, as the block claim's sibling below did (the
+        ``controls/`` round, chunk 2, lens 8 pass B, L4)."""
+        heads = _verdict_heads()
+        for r in FIDELITY_REPLICATE_IDS:
+            heads[r] = heads[r][:2]  # emission and fit
+        _scan_records(tmp_path, heads, {r: [] for r in FIDELITY_REPLICATE_IDS})
+        for r in FIDELITY_REPLICATE_IDS:
+            for index in range(60):
+                doc = {"chunk": index, "provenance": {"git_head": None}}
+                _write(replicate_dir(tmp_path, r) / f"chunk_{index:03d}.json", doc)
+        with pytest.raises(ValueError):
+            scan_part_commit(tmp_path, FIDELITY_REPLICATE_IDS, MAIN)
+
+    def test_a_chunk_s_own_record_stands_with_no_block_claim(self, tmp_path: Path) -> None:
+        """Lens 4, S3: replicate 0's chunks carry their own records and no block claims them. *(This
+        was named "is read before the block claims", with no claim to read before, until the
+        ``controls/`` round, chunk 2, lens 8 pass B, L3.)*"""
         heads = _verdict_heads()
         heads[0] = heads[0][:2]  # emission and fit only
         _scan_records(tmp_path, heads, {0: []})
@@ -1116,8 +1220,9 @@ class TestScanEmissions:
     def test_an_emission_off_its_replicate_s_seed_is_refused(
         self, tmp_path: Path, seed: int | None
     ) -> None:
-        """Oracle: ``replicate_seed`` on stream 70, which the verdict echoes (the ``controls/``
-        round, chunk 2, lens 1, K2): a record stating none, or another seed, is refused."""
+        """Oracle: the seed the driver records, ``replicate_seed``'s (the ``controls/`` round, chunk
+        2, lens 1, K2): a record stating none, or another seed, is refused. That it is stream 70's,
+        as the verdict echoes, is :meth:`TestReplicates.test_a_replicate_is_drawn_on_stream_70`'s."""
         for r in FIDELITY_REPLICATE_IDS:
             self._emit(tmp_path, None, r)
         check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
@@ -1156,7 +1261,8 @@ class TestScanEmissions:
     def test_the_plant_is_read_at_the_seed_given(self, tmp_path: Path) -> None:
         """Oracle: ``compose`` passes ``plan.seed``. A plant drawn there passes, and one drawn at
         the default is refused under it; the check read the default whatever it was given, which
-        ``seconds_sha256`` made a refusal of the right record (lens 8, L4)."""
+        ``seconds_sha256`` made a refusal of the right record (the ``controls/`` round, chunk 2,
+        lens 8, L4)."""
         seed = RNG_SEED + 1
 
         def emit(scan_dir: Path, plant: dict[str, Any]) -> None:
@@ -1181,7 +1287,8 @@ class TestScanEmissions:
     ) -> None:
         """The 2026-10-16 recall record predates both digests; its planted-second totals refuse a
         calendar of other lengths. Until 2026-11-05 this kept ``seconds_sha256``, added two weeks
-        after that record, which refused first, so no test read the totals (lens 7, V2)."""
+        after that record, which refused first, so no test read the totals (the ``controls/`` round,
+        chunk 2, lens 7, V2)."""
         plant = self._plant(self.events)
         del plant["events_sha256"], plant["seconds_sha256"]
         self._emit(tmp_path / "same", plant, RECALL_REPLICATE)
@@ -1192,11 +1299,13 @@ class TestScanEmissions:
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path / "other", ["recall"], self.grid, self.events)
 
-    def test_an_event_moved_at_its_length_is_refused_by_the_digest_only(
+    def test_an_event_moved_at_its_length_is_refused_by_the_digests_only(
         self, tmp_path: Path
     ) -> None:
         """Lens 8, L1: event 3 a day later, as #96 was re-dated on 2026-10-08. Oracle: the planted
-        seconds' totals are unchanged, so a record without the digest passes; with it, refused."""
+        seconds' totals are unchanged, so a record with neither digest passes; with both, refused.
+        Each is pinned alone by :meth:`test_the_digest_alone_refuses_another_calendar` and the
+        seconds digest's own tests."""
         day = pd.Timedelta(days=1)
         moved = tuple(
             EventWindow(e.event_id, e.start + day, e.end + day) if e.event_id == 3 else e
@@ -1220,7 +1329,8 @@ class TestScanEmissions:
     ) -> None:
         """Oracle: the stated comparison, of floats. A null raised ``TypeError`` past the check, not
         its ``ValueError``. The integer 10 equals the planted ratio, so only the type refuses it;
-        the integer 1 was refused by its value too (lens 7's cut list)."""
+        the integer 1 was refused by its value too (the ``controls/`` round, chunk 2, lens 7's cut
+        list)."""
         plant = self._plant(self.events)
         plant[key] = value
         self._emit(tmp_path, plant, RECALL_REPLICATE)

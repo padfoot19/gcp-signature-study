@@ -5,6 +5,8 @@ route reproduces the §5.1 feature (``subpath_expected_signature``) on real wind
 kNN on span coordinates reproduces the production scorer (``KNNAnomalyScorer``) on real features.
 The per-second simulation is read exactly through a generator that returns ones, which leaves only
 the structure's multipliers in the series.
+
+A bare "lens N" below names the ``scripts/`` round; this round's name the ``controls/`` round.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from gcpsig.controls.phase4_fields import (
     STRUCTURED_MODELS,
     ControlGrid,
     RealisedStructure,
+    _burst_window_fraction,
     production_keep_mask,
     realise_structure,
     score_frame,
@@ -134,7 +137,8 @@ class TestMonomialBlockSums:
     @pytest.mark.parametrize("n", [1, 2, 299])
     def test_rejects_a_partial_block(self, n: int) -> None:
         """Oracle: whole blocks of 300. numpy's broadcast refuses 299 with the same type anyway;
-        lengths 1 and 2 reach no numpy error and returned an empty array (lens 7, V4)."""
+        lengths 1 and 2 reach no numpy error and returned an empty array (the ``controls/`` round,
+        chunk 2, lens 7, V4)."""
         with pytest.raises(ValueError):
             monomial_block_sums(np.zeros(n))
 
@@ -197,6 +201,46 @@ class TestSimulateSeconds:
         np.testing.assert_allclose(second[:50], raised)
         assert second[50] == 1.0
 
+    def test_blocks_past_the_first_chunk_read_their_own_day(self) -> None:
+        """Oracle: each day's blocks computed directly from its variance. Every grid here was within
+        one chunk and production's main set runs 392, so every chunk reading day 0 passed all the
+        tests, with the variance response falling from 0.144 to -0.010 on a 60-day fit (the
+        ``controls/`` round, chunk 2, lens 8 pass B, L1)."""
+        variance = np.linspace(1.0, 2.0, self.GRID.n_days)
+        got = simulate_block_z(_realised(self.GRID, var_day=variance), _Ones())  # type: ignore[arg-type]
+        span = feature_span()
+        expected = np.vstack(
+            [
+                monomial_block_sums(np.full(SECONDS_PER_DAY, math.sqrt(v))) @ span.projection
+                for v in variance
+            ]
+        )
+        np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-9)
+
+    def test_the_chunk_size_does_not_change_a_lagged_archive(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: the generator's stream is sequential and the lag continues across a chunk, so an
+        archive drawn a day at a time is the same bytes. It failed nothing with the lag restarted at
+        each chunk (the ``controls/`` round, chunk 2, lens 8 pass B, L1)."""
+        realised = _realised(self.GRID, lag_day=np.full(self.GRID.n_days, 0.5 / RHO_T))
+        whole = simulate_block_z(realised, np.random.default_rng(5))
+        monkeypatch.setattr(archives_module, "CHUNK_DAYS", 1)
+        by_day = simulate_block_z(realised, np.random.default_rng(5))
+        np.testing.assert_array_equal(whole, by_day)
+
+    def test_a_second_under_two_bursts_carries_the_excess_once(self) -> None:
+        """Oracle: §6.8 item 5, "once where two overlap", the one point where the port departs from
+        the adoption builder, through the simulator and the score-level fraction (the ``controls/``
+        round, chunk 2, lens 8 pass B, L5)."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 2)
+        starts, ends = np.array([0, 300]), np.array([600, 900])
+        realised = _realised(grid, burst_starts=starts, burst_ends=ends)
+        x, _ = simulate_seconds(realised, _Ones(), 0, 1, None)  # type: ignore[arg-type]
+        np.testing.assert_allclose(x[:900], math.sqrt(1 + BURST_EXCESS))
+        assert x[900] == 1.0
+        assert _burst_window_fraction(grid, starts, ends)[0] == 1.0
+
     def test_the_lag_is_a_unit_variance_ar1(self) -> None:
         rho = 0.5
         realised = _realised(self.GRID, lag_day=np.full(30, rho / RHO_T))
@@ -248,7 +292,7 @@ class TestArchiveScores:
     def test_a_holdout_smaller_than_k_raises_with_nothing_scored(self) -> None:
         """Oracle: k = 50. With anything scored, ``knn_scores``' partition refuses a corpus below k
         with the same type, so only a run scoring nothing shows the guard; without it this
-        returned all NaN (lens 7, V5)."""
+        returned all NaN (the ``controls/`` round, chunk 2, lens 7, V5)."""
         z = np.random.default_rng(0).standard_normal((45, 44))
         with pytest.raises(ValueError):
             archive_scores(z, np.zeros(45, dtype=bool))
@@ -410,10 +454,11 @@ class TestFitStructureResponse:
         self, moments: tuple[float, ...] | None, cross: tuple[float, ...] | None
     ) -> None:
         """Oracle: what :func:`response_statistics` can write (the ``controls/`` round, chunk 2,
-        lens 3, I4). Measured with its checks off: NaN cross, negative count and six moments
-        returned a coefficient, and three moments an ``IndexError``. The other four raise a
-        ``ValueError`` type either way, so they pin the type and not the checks. *(This said all
-        eight until 2026-11-05: lens 7's cut list.)*"""
+        lens 3, I4). Measured with its checks off: NaN cross, negative count, six moments and the
+        last four cases return a coefficient, and three moments an ``IndexError``. NaN moment,
+        infinite moment, two windows and two cross terms raise a ``ValueError`` type either way, so
+        they pin the type and not the checks. *(This said all of them until 2026-11-05: lens 7's cut
+        list, and lens 8 pass B, L8.)*"""
         ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
         good = ok["lag"][0]
         bad = ResponseStatistics(
@@ -426,7 +471,8 @@ class TestFitStructureResponse:
 
     def test_a_design_that_cannot_identify_a_quadratic_is_refused(self) -> None:
         """Oracle: three coefficients need three distinct covariate values; rounding made this
-        Gram matrix invertible and the fit returned a slope and a curvature (lens 3, I4)."""
+        Gram matrix invertible and the fit returned a slope and a curvature (the ``controls/`` round,
+        chunk 2, lens 3, I4)."""
         ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
         x = np.random.default_rng(0).choice([0.3, 1.7], 5_000)
         g = 0.1 * x
@@ -454,7 +500,8 @@ class TestStreams:
         four words, so ``[seed, s, x, 0]`` is the same generator as ``[seed, s, x]``. The list is
         closed: a family not named here is not checked. ``power_sweep``'s
         ``[master_seed, 808, round(m·1e6)]`` is one, a bare literal disjoint from these today
-        (lens 7's cut list). That each archive draws on its stream is pinned apart, by
+        (the ``controls/`` round, chunk 2, lens 7's cut list). That each archive draws on its stream
+        is pinned apart, by
         :meth:`test_a_knn_archive_is_drawn_on_its_stream`.
         """
         families = {
@@ -502,7 +549,7 @@ class TestTheCampaignCells:
     GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 4)
 
     def test_the_designed_levels_are_appendix_a_s(self) -> None:
-        """Oracle: Appendix A's structure-response row (amendment 2026-10-30, eighth's K8)."""
+        """Oracle: Appendix A's structure-response row (amendment 2026-10-30, seventh entry's K8)."""
         assert RESPONSE_LEVELS == (-2.0, -1.0, 0.0, 1.0, 2.0)
 
     @pytest.mark.parametrize("kind", ["variance", "mean", "lag"])
