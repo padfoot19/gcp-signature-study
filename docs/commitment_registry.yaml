@@ -3998,13 +3998,15 @@ commitments:
   - id: s1-anchor-quarantine
     study: 1
     source: >
-      docs/pre_registration.md §7.8 item D3 ("no module outside the calibration code imports them,
-      directly or transitively"), AS AMENDED by docs/amendments.md 2026-10-30 (the calibration code
-      named: the controls/ subtree but its two main-set modules, and the listed scripts)
+      docs/pre_registration.md §7.8 item D3 ("no module outside the calibration code and the tests
+      imports them, directly or transitively"), AS AMENDED by docs/amendments.md 2026-10-30 (the
+      calibration code named: the controls/ subtree but its two main-set modules, and the listed
+      scripts) and 2026-11-05 (the tests named)
     statement: >
       The GCP-literature anchors (Z0, xi0, rho_w, the bracket grid) reach the real-data analysis
       only through the calibration outputs frozen at lock-in: no module outside the calibration
-      code imports gcpsig.controls.anchor, directly or transitively. The calibration code is
+      code and the tests imports gcpsig.controls.anchor, directly or transitively, and a module
+      importing a test helper reaches what the helper imports. The calibration code is
       src/gcpsig/controls/ except controls/runners/phase4_anomaly_scan.py and
       controls/genuineness.py, which run on the main set, and the calibration and measurement
       scripts the test lists; every other code file in the repository outside tests/ is

@@ -9299,3 +9299,22 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 **A dated note on this day's first entry:** the anchor quarantine's exact list is now 37. `scripts/study1_burst_power.py`, the third entry's measurement's driver, reaches the anchor through the bracket grid, as the design note says it would.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-30.
+
+## 2026-11-05 — §7.8-D3's anchor quarantine exempts the tests, which import the anchors by design
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the review round over the rest of `controls/`, chunk 1, lens 8 (line by line), pass B, finding L3b, 2026-11-05.
+- **Decided:** by the owner on 2026-11-05.
+
+**Sections affected:**
+- `pre_registration.md` §7.8 item D3 (its code-level sentence).
+- `proposal_v2.tex` is not affected: it cites the pre-registration's item D3 for the registry's inherited pedigree only, not for where the anchors may be imported.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** D3 said "no module outside the calibration code imports them, directly or transitively", and the 2026-10-30 entry defined the calibration code as the `controls/` subtree but its two main-set modules, plus the scripts the test lists. Nothing exempted the tests. Ten test modules import `gcpsig.controls.anchor`, by design: they test it, and the calibration code that consumes it. `tests/controls/test_anchor_quarantine.py` has never walked `tests/` as a root. Read literally, the sentence was false; read as "no analysis module", it was true, and that reading is what the test enforced.
+
+**Decision** (the owner, 2026-11-05): the sentence names the tests, so it says what the test enforces, with a dated note of what it read. It also says that a module importing a test helper reaches what the helper imports. The same lens found that the walk followed no import of a test helper (finding L2), so a root reaching the anchor that way passed. The test now follows those imports, and `src.gcpsig.…` imports, and reads a job file's `import *` (finding L1). With tests now legal importers, following them is what keeps them off the inference path. No file in the tree reaches the anchor by any of these routes, and the exact list of 37 does not move.
+
+**Measurements affected:** none. The test walks more routes and moves no number.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.

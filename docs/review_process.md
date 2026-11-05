@@ -330,9 +330,9 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   three stale descriptions. L3: `lattice_counts` refuses a non-finite power with one type. No
   adjudication reason was found false. Pass B, the tests, is next.
 - **Lens 8 pass B, the tests, COMMITTED 2026-11-05, at `6283b3b`:** 2,872 lines, 8 findings, no
-  E1 of the lens's own, one question held for the owner (L3b: §7.8-D3's "no module outside the
-  calibration code imports them" has no carve-out for `tests/`, and 10 test modules import the
-  anchor). L1 and L2 are the quarantine walk one step past I1 and S1: a job's `import *` or
+  E1 of the lens's own, one owner decision (L3b, amendment 2026-11-05: §7.8-D3's "no module
+  outside the calibration code imports them" had no carve-out for `tests/`, which 10 test modules
+  import; the sentence now names the tests). L1 and L2 are the quarantine walk one step past I1 and S1: a job's `import *` or
   unspaced `import(` dropped the module, and a root importing a test helper that imports the anchor
   passed. Both are closed, with the real tree unchanged. The rest are test text and one pooled
   assertion. **Chunk 1's eight lenses are done.**
