@@ -25,6 +25,7 @@ from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
+    REJECTION_VERDICTS,
     SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
     UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
@@ -632,6 +633,34 @@ class TestExhaustiveEnumeration:
             if result.outcome is not None
         }
         assert set(BaseOutcome) - reached == set()
+
+    def test_outcome_8_is_exactly_a_null_zone_with_phase_5_rejecting(self) -> None:
+        """Oracle: §7.4 Outcome 8, "the network-path test is in the null zone (§7.1) ... yet Phase 5
+        rejects", and §7.7, "the 1 / 8 split is fixed by the Test A verdict": a cell without a
+        rejection or a Test-D failure is Outcome 8 on those two conjuncts, and no other cell is."""
+        for inputs in self._space():
+            named = (
+                assemble_base_outcome(inputs).outcome
+                is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+            )
+            assert named == (
+                inputs.verdict not in REJECTION_VERDICTS
+                and inputs.verdict is not Verdict.FRAGILE_SIGNAL
+                and inputs.test_a_zone is Zone.CLEAN_NULL
+                and inputs.phase5 is Phase5Resolution.RELATIONAL
+            )
+
+    def test_the_mismatch_refusal_is_exactly_a_rejection_in_the_null_zone(self) -> None:
+        """Oracle: §7.2's verdict against §7.1's zone. A rejection in the null zone disagrees, and a
+        rejection in any other zone is routed."""
+        for inputs in self._space():
+            refused = (
+                assemble_base_outcome(inputs).undetermined
+                == UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH
+            )
+            assert refused == (
+                inputs.verdict in REJECTION_VERDICTS and inputs.test_a_zone is Zone.CLEAN_NULL
+            )
 
     def test_outcome_4_is_exactly_the_trees_partial_leaf(self) -> None:
         """Every Outcome-4 cell is a rejection in the correlation locus, Phase 5 relational,

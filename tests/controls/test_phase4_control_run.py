@@ -26,6 +26,7 @@ from gcpsig.controls.phase4_control_run import (
     RECORDS_BEFORE_STATED_STREAMS,
     RunPlan,
     Task,
+    _jobs,
     attest_commits_from_logs,
     compose,
     fit_response,
@@ -49,6 +50,7 @@ from gcpsig.controls.phase4_knn_archives import (
     ResponseStatistics,
     fit_structure_response,
     knn_archive_p,
+    response_statistics,
 )
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
@@ -66,6 +68,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
     POSITIVE_STREAMS,
     TYPE_I_STREAMS,
+    DiurnalityResult,
     ScanFidelity,
     ScanRecall,
     events_digest,
@@ -99,6 +102,13 @@ RESPONSE = StructureResponse(
 )
 
 
+STRONG = 2.0  # moves weekly_1's p-values at replicates 1 and 2, against zero and against half
+
+
+def _uniform_response(b: float) -> StructureResponse:
+    return StructureResponse(variance=b, variance_sq=b, mean=b, mean_sq=b, lag=b, lag_sq=b)
+
+
 # ---------------------------------------------------------------------------------- the table
 
 
@@ -127,9 +137,8 @@ class TestTaskTable:
     def test_stage_two_is_what_needs_the_response(self) -> None:
         second = tasks(SMALL, 2)
         assert {t.label for t in second} == {m.label for m in STRUCTURED_MODELS} | {"tod_matched"}
-        assert not {t.label for t in tasks(SMALL, 1)} & {m.label for m in STRUCTURED_MODELS} - {
-            t.label for t in tasks(SMALL, 1) if t.kind == "knn"
-        }
+        needs = {("type_i", m.label) for m in STRUCTURED_MODELS} | {("positive", "tod_matched")}
+        assert not {(t.kind, t.label) for t in tasks(SMALL, 1)} & needs
         with pytest.raises(ValueError):
             tasks(SMALL, 3)
 
@@ -170,27 +179,44 @@ class TestRunTask:
         response = run_task(Task(1, "response", "designed", 0, 1), SMALL, EVENTS)
         assert response["stream"] == RESPONSE_STREAMS == {"variance": 60, "mean": 61, "lag": 62}
 
+    def test_a_response_task_is_its_archives_statistics(self) -> None:
+        """Oracle: ``response_statistics`` per kind, called directly, at the task's replicates."""
+        record = run_task(Task(1, "response", "designed", 1, 1), SMALL, EVENTS)
+        assert record["jobs"] == [
+            ["response", "designed", k, 1] for k in ("variance", "mean", "lag")
+        ]
+        assert record["values"] == [
+            asdict(response_statistics(GRID, k, replicate=1)) for k in ("variance", "mean", "lag")
+        ]
+
     def test_a_knn_task_is_its_archives(self) -> None:
         grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
-        plan = RunPlan(grid=grid, n_knn=1, knn_per_task=1)
+        plan = RunPlan(grid=grid, n_knn=5, knn_per_task=2)
         events = [e for e in EVENTS if e.end < pd.Timestamp(grid.end)]
-        record = run_task(Task(1, "knn", "weekly_1", 0, 1), plan, events)
-        assert record["values"] == [knn_archive_p(grid, events, model="weekly_1", replicate=0)]
+        record = run_task(Task(1, "knn", "diurnal_1", 3, 2), plan, events)
+        expected = [knn_archive_p(grid, events, model="diurnal_1", replicate=r) for r in (3, 4)]
+        assert record["values"] == expected
+        # A p-value here is k/3. ``weekly_1`` reads 1.0 on replicates 0-4, so it told no archive
+        # from another; these two differ, and differ from the same replicates of ``era_1``.
+        assert len(set(expected)) == 2
 
     def test_a_knn_task_keeps_every_archive_s_field(self, tmp_path: Path) -> None:
         """One ranks file per archive, under any worker count, and the values unchanged; a task of
         another kind writes nothing there."""
         grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
-        plan = RunPlan(grid=grid, n_knn=2, knn_per_task=2)
+        plan = RunPlan(grid=grid, n_knn=5, knn_per_task=2)
         events = [e for e in EVENTS if e.end < pd.Timestamp(grid.end)]
-        plain = run_task(Task(1, "knn", "weekly_1", 0, 2), plan, events)
+        plain = run_task(Task(1, "knn", "diurnal_1", 3, 2), plan, events)
         kept = run_task(
-            Task(1, "knn", "weekly_1", 0, 2), plan, events, workers=2, fields_dir=tmp_path / "f"
+            Task(1, "knn", "diurnal_1", 3, 2), plan, events, workers=2, fields_dir=tmp_path / "f"
         )
         assert kept["values"] == plain["values"]
+        assert (
+            len(set(plain["values"])) == 2
+        )  # not saturated: see ``test_a_knn_task_is_its_archives``
         assert sorted(f.name for f in (tmp_path / "f").iterdir()) == [
-            "weekly_1_00000.npy",
-            "weekly_1_00001.npy",
+            "diurnal_1_00003.npy",
+            "diurnal_1_00004.npy",
         ]
         run_task(
             Task(1, "type_i", "null_substrate", 0, 1), SMALL, EVENTS, fields_dir=tmp_path / "g"
@@ -211,21 +237,47 @@ class TestRunTask:
         assert record["values"] == expected
 
     def test_stage_two_carries_the_response_into_the_workers(self) -> None:
-        """Oracle: the structured arm's block with the same response, called directly."""
+        """Oracle: the structured arm's block with the same response, called directly. ``RESPONSE``
+        moves neither p-value here (0.6364, 0.2273 at zero too), so it could not show which response
+        a worker read; this one does, against zero and against half of it."""
+        strong = _uniform_response(STRONG)
         expected = phase4_type_i_block(
-            GRID, EVENTS, arm="weekly_1", first=1, count=2, response=RESPONSE
+            GRID, EVENTS, arm="weekly_1", first=1, count=2, response=strong
         )
+        for other in (0.0, STRONG / 2):
+            assert not np.array_equal(
+                expected,
+                phase4_type_i_block(
+                    GRID,
+                    EVENTS,
+                    arm="weekly_1",
+                    first=1,
+                    count=2,
+                    response=_uniform_response(other),
+                ),
+            )
         record = run_task(
-            Task(2, "type_i", "weekly_1", 1, 2), SMALL, EVENTS, response=RESPONSE, workers=2
+            Task(2, "type_i", "weekly_1", 1, 2), SMALL, EVENTS, response=strong, workers=2
         )
         np.testing.assert_array_equal(record["values"], expected)
-        assert StructureResponse(**record["response"]) == RESPONSE
+        assert StructureResponse(**record["response"]) == strong
 
     def test_the_tod_matched_placement_runs_at_the_largest_run_magnitude(self) -> None:
         record = run_task(
             Task(2, "positive", "tod_matched", 0, 1), SMALL, EVENTS, response=RESPONSE
         )
         assert [j[2] for j in record["jobs"]] == [max(SMALL.run_magnitudes)]
+
+    def test_the_tod_matched_placement_carries_the_response(self) -> None:
+        """Oracle: the placement's block with the same response, called directly."""
+        top = max(SMALL.run_magnitudes)
+        strong = _uniform_response(STRONG)
+        kw: dict[str, Any] = {"placement": "tod_matched", "magnitude": top, "first": 0, "count": 2}
+        expected = phase4_positive_block(GRID, EVENTS, diurnal_response=strong, **kw)
+        zero = phase4_positive_block(GRID, EVENTS, diurnal_response=_uniform_response(0.0), **kw)
+        assert not np.array_equal(expected, zero)
+        record = run_task(Task(2, "positive", "tod_matched", 0, 2), SMALL, EVENTS, response=strong)
+        np.testing.assert_array_equal(record["values"], expected)
 
     def test_stage_two_without_the_response_refuses(self) -> None:
         with pytest.raises(ValueError):
@@ -330,6 +382,89 @@ def _with_knn(out: Path, label: str = "weekly_1") -> RunPlan:
     return plan
 
 
+def _whole_run(out: Path, p_tod: float = 0.6) -> tuple[RunPlan, StructureResponse, Path]:
+    """A record for every task on the table of ``SMALL`` at 1,000 kNN archives, as the cross-check
+    reads, and the real-scan parts' records."""
+    plan = replace(SMALL, n_knn=1_000, knn_per_task=500)
+    _minimal(out)
+    fitted = _response_record(out)
+    for task in tasks(plan, 1):
+        if task.kind == "knn":
+            _write(out, _record("knn", task.label, task.first, [0.5] * task.count))
+    for task in tasks(plan, 2):
+        if task.kind == "type_i":
+            record = _record("type_i", task.label, 0, [0.5, 0.4, 0.3, 0.2])
+        else:
+            jobs = [["positive", task.label, max(plan.run_magnitudes), r] for r in range(2)]
+            record = _record("positive", task.label, 0, [p_tod] * 2, jobs)
+        record["response"] = asdict(fitted)
+        _write(out, record)
+    for path in out.glob("*.json"):
+        record = json.loads(path.read_text())
+        record["plan"] = plan_record(plan)
+        path.write_text(json.dumps(record))
+    scan = out / "scan"
+    for r in (*FIDELITY_REPLICATE_IDS, RECALL_REPLICATE):
+        _scan_record(scan, r, "dc5278c")
+    return plan, fitted, scan
+
+
+class TestTheWholeRun:
+    """Every part as the recorded run has it: all eight arms, all seven cross-checks, the ToD-matched
+    placement and the three scan parts. The other fixtures hold a part or two, and each is read."""
+
+    FIDELITY = ScanFidelity(
+        q=(7.0, 6.0, 8.0),
+        pooled_q=21.0,
+        band=38.94,
+        passed=True,
+        lag1=(0.66,) * 3,
+        lag2=(0.33,) * 3,
+        headline_p=(0.4, 0.5, 0.6),
+    )
+    RECALL = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+    DIURNALITY = DiurnalityResult(acf_at_period=0.1, tod_amplitude=0.2)
+
+    def _compose(self, out: Path, plan: RunPlan, scan: Path, response: StructureResponse) -> Any:
+        return compose(
+            out,
+            plan,
+            EVENTS,
+            response=response,
+            fidelity=self.FIDELITY,
+            recall=self.RECALL,
+            diurnality=self.DIURNALITY,
+            scan_dir=scan,
+        )
+
+    def test_it_composes_as_no_stand_in_and_every_part_is_read(self, tmp_path: Path) -> None:
+        plan, fitted, scan = _whole_run(tmp_path)
+        result = self._compose(tmp_path, plan, scan, fitted)
+        labels = {m.label for m in STRUCTURED_MODELS}
+        assert {a.label for a in result.type_i.arms} == {"null_substrate"} | labels
+        assert {k.label for k in result.type_i.knn_crosscheck} == labels
+        assert result.positive.tod_matched_rate == 0.0
+        assert result.diurnality == self.DIURNALITY
+        assert set(result.part_commits) == {
+            "type_i",
+            "response",
+            "knn",
+            "positive",
+            "fidelity",
+            "recall",
+            "diurnality",
+        }
+        assert result.part_commits["diurnality"] == {"commit": "dc5278c", "source": "record"}
+        assert result.synthetic_stand_in is False and result.passed is True
+
+    def test_the_tod_matched_placement_decides(self, tmp_path: Path) -> None:
+        """The mirror: a ToD-matched placement rejecting at the top magnitude fails (b)."""
+        plan, fitted, scan = _whole_run(tmp_path, p_tod=0.001)
+        result = self._compose(tmp_path, plan, scan, fitted)
+        assert result.positive.tod_matched_rate == 1.0
+        assert result.positive.discrimination_passed is False and result.passed is False
+
+
 class TestComputingCommits:
     """Each part names the commit that computed it (amendment 2026-10-02, fourth entry; S3)."""
 
@@ -355,10 +490,16 @@ class TestComputingCommits:
     def test_one_unattested_null_head_beside_a_named_one_is_refused(self, tmp_path: Path) -> None:
         """The part's other record names a commit, so only the null-head refusal can fire (round 7,
         V4: with both heads null the empty commit set tripped the mixing check instead)."""
-        _minimal(tmp_path)
-        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head=None))
+        plan = _with_knn(tmp_path)
+        path = tmp_path / "knn_weekly_1_00500.json"
+        record = json.loads(path.read_text())
+        record["provenance"]["git_head"] = None
+        path.write_text(json.dumps(record))
         with pytest.raises(ValueError):
-            compose(tmp_path, SMALL, EVENTS)
+            compose(tmp_path, plan, EVENTS)
+        attested = {"knn_weekly_1_00500": "64b64ad"}
+        result = compose(tmp_path, plan, EVENTS, attested=attested)
+        assert result.part_commits["knn"] == {"commit": "64b64ad", "source": "log"}
 
     def test_the_unavailable_sentinel_is_read_from_the_log(self, tmp_path: Path) -> None:
         """The current writer records ``"unknown"`` where git cannot run; it names no commit, so
@@ -374,10 +515,14 @@ class TestComputingCommits:
         assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
 
     def test_a_part_mixing_commits_is_refused(self, tmp_path: Path) -> None:
-        _minimal(tmp_path)
-        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head="8a813c4"))
+        plan = _with_knn(tmp_path)
+        assert compose(tmp_path, plan, EVENTS).part_commits["knn"]["commit"] == "64b64ad"
+        path = tmp_path / "knn_weekly_1_00500.json"
+        record = json.loads(path.read_text())
+        record["provenance"]["git_head"] = "8a813c4"
+        path.write_text(json.dumps(record))
         with pytest.raises(ValueError):
-            compose(tmp_path, SMALL, EVENTS)
+            compose(tmp_path, plan, EVENTS)
 
     def test_a_scan_part_without_its_commit_is_refused(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
@@ -523,32 +668,56 @@ class TestCompose:
             compose(tmp_path, SMALL, EVENTS)
 
     @pytest.mark.parametrize(
-        ("name", "edit"),
+        "edits",
         [
             pytest.param(
-                "positive_aligned_run_00000",
-                {"first": 800},
+                {"positive_aligned_run_00000": [{"first": 800}]},
                 id="positive at other replicate ids",
             ),
-            pytest.param("positive_aligned_run_00000", {"count": 1}, id="positive one short"),
-            pytest.param("response_designed_00000", {"first": 7}, id="response at other ids"),
-            pytest.param("type_i_null_substrate_00000", {"first": 3}, id="a block past a gap"),
-            pytest.param("type_i_null_substrate_00000", {"stage": 2}, id="another stage"),
+            pytest.param(
+                {
+                    f"positive_{p}_00000": [{"count": 1}]
+                    for p in ("aligned_run", "aligned_central", "independent_run")
+                },
+                id="every positive one short",
+            ),
+            pytest.param({"response_designed_00000": [{"first": 7}]}, id="response at other ids"),
+            pytest.param(
+                {"type_i_null_substrate_00000": [{"count": 2}, {"first": 2, "count": 2}]},
+                id="the arm in other blocks",
+            ),
         ],
     )
     def test_a_record_off_the_task_table_is_refused(
-        self, tmp_path: Path, name: str, edit: dict[str, int]
+        self, tmp_path: Path, edits: dict[str, list[dict[str, int]]]
     ) -> None:
         """Oracle: ``tasks``, the table every job runs from (the ``controls/`` round, chunk 3, lens
-        1, K7). Each of these composed, with its own replicate ids and sizes."""
+        1, K7). Each record is what such a task writes, its jobs, one value each, and a stage-2
+        record's response, and each composed. *(The records kept the old task's jobs until chunk
+        3's vacuity lens, so the jobs check refused every case and the table's replicate ids and
+        sizes went unread; one placement short beside full ones, and a block past a gap, are also
+        refused by the replicate-count and contiguity checks, so they are replaced. A null arm
+        labelled stage 2 is refused by the part-commit check too: the stage is
+        ``test_a_stage_2_arm_labelled_stage_1_is_refused``'s.)*"""
         _minimal(tmp_path)
         _response_record(tmp_path)
+
+        def rewrite(name: str, written: list[dict[str, int]]) -> None:
+            path = tmp_path / f"{name}.json"
+            old = json.loads(path.read_text())
+            path.unlink()
+            for edit in written:
+                record = json.loads(json.dumps(old))
+                record["task"].update(edit)
+                record["jobs"] = [list(job) for job in _jobs(Task(**record["task"]), SMALL)]
+                record["values"] = [old["values"][0]] * len(record["jobs"])
+                _write(tmp_path, record)
+
+        for name in edits:
+            rewrite(name, [{}])  # the mirror: rewritten as its own task, it composes
         compose(tmp_path, SMALL, EVENTS)
-        path = tmp_path / f"{name}.json"
-        record = json.loads(path.read_text())
-        record["task"].update(edit)
-        path.unlink()
-        _write(tmp_path, record)
+        for name, written in edits.items():
+            rewrite(name, written)
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
@@ -1263,6 +1432,19 @@ class TestTheCodeARecordNames:
         with pytest.raises(RuntimeError):
             start_state(other, code_root=code)
 
+    def test_a_checkout_nested_inside_the_code_s_repository_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """A driver in another checkout that sits, ignored, inside the code's repository (a worktree
+        under ``.claude/``, or here ``.venv/``): git reads it as a clean path of the code's
+        repository, so only the mismatch check refuses. ``test_a_driver_in_another_checkout_is_refused``
+        cannot see that check: a driver outside the repository also reads dirty ``None``."""
+        code, driver = _repo_with_driver(tmp_path / "a")
+        _, nested = _repo_with_driver(tmp_path / "a" / ".venv" / "wt")
+        start_state(driver, code_root=code)  # the mirror: its own driver starts
+        with pytest.raises(RuntimeError):
+            start_state(nested, code_root=code)
+
     def test_a_built_copy_is_refused_and_its_records_name_no_commit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1600,6 +1782,13 @@ class TestTheCampaignCells:
         assert len(knn) == 70 and {t.count for t in knn} == {100}
         assert stage_2[-1] == Task(2, "positive", "tod_matched", 0, plan.n_positive)
         assert plan.n_response == 4, "Appendix A's four designed archives a kind"
+
+    def test_the_exempt_commit_is_the_re_run_s(self) -> None:
+        """Oracle: ``docs/phase4_diagnostics.md`` 2026-10-16, the re-run's clone at ``95acd4d``. The
+        tests above read the constant, so setting it back to ``64b64ad``, the value lens 2's C2
+        corrected, passed them all (the ``controls/`` round, chunk 3, lens 7's cut list)."""
+        (commit,) = RECORDS_BEFORE_STATED_STREAMS
+        assert commit == "95acd4dffab4e3fe7a3c6b8b50ae366809b80d17"
 
     def test_a_kind_with_no_stream_table_is_refused(self) -> None:
         with pytest.raises(ValueError):

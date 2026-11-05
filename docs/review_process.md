@@ -478,6 +478,13 @@ chunk's briefs.
   Outcome 7 whatever the verdict, on 1,632 of 2,400 cells; §10's row now covers every outcome
   reading the gate; a tied window is not atypical. Every lens before the campaign is now done, on
   all three chunks.
+- **Lens 7 (vacuity) COMMITTED 2026-11-05, at `302db20`:** `phase4_control_run`'s tests and the
+  outcome-map hand-offs. 8 findings, all `E4`, no E1, no owner decision, no recorded verdict moved;
+  all fixed, each of 33 perturbations re-run against the old tests and the new. Three are verdict
+  stake: the gate's verdict values could be swapped unseen (a set compared, not a map), three
+  outcome-routing rules were pinned only by cell counts, and `run_task`'s response reached no
+  worker in a way any test could see, on a fixture where the response moved no p-value. The arms',
+  placements' and recall plant's streams are now pinned on the draw, as chunk 2's were.
 - **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025
   mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
   outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity

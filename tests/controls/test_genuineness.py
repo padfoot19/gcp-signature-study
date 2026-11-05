@@ -332,7 +332,9 @@ def test_each_axis_reports_every_subset_its_minimum_and_the_floor() -> None:
 def test_the_verdicts_are_the_outcome_map_s() -> None:
     """Oracle: ``supervised.outcome.GenuinenessGate``, which §7.7's map reads. A not-applicable
     gate must not become a trigger on its way there."""
-    assert {v.value for v in GateVerdict} == {v.value for v in GenuinenessGate}
+    assert {v.name: v.value for v in GateVerdict} == {g.name: g.value for g in GenuinenessGate}
+    assert GenuinenessGate(GateVerdict.NOT_APPLICABLE.value) is GenuinenessGate.NOT_APPLICABLE
+    assert GenuinenessGate(GateVerdict.TRIGGERED.value) is GenuinenessGate.TRIGGERED
 
 
 class TestIntegritySubsets:

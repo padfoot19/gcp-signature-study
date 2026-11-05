@@ -35,6 +35,7 @@ from gcpsig.anomaly.enrichment import (
     daily_means,
     empty_days,
 )
+from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_fields import (
     STRUCTURED_MODELS,
@@ -44,6 +45,8 @@ from gcpsig.controls.phase4_fields import (
     null_substrate_scores,
     production_keep_mask,
     score_frame,
+    structure_covariates,
+    structured_scores,
 )
 from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import aggregate_verdicts
@@ -216,6 +219,110 @@ class TestTypeIBlocks:
             [RNG_SEED, control.DESIGN_MEASUREMENT_STREAMS["null_substrate"], 3]
         )
         assert not np.array_equal(null_substrate_scores(GRID.n_windows, old), scores)
+
+    @staticmethod
+    def _capture(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+        """The block's scores and gaps, as handed to the headline read."""
+        seen: list[Any] = []
+        real = control._headline_p
+
+        def capture(grid: Any, scores: Any, keep: Any, events: Any) -> float:
+            seen.append((scores.copy(), keep.copy()))
+            return real(grid, scores, keep, events)
+
+        monkeypatch.setattr(control, "_headline_p", capture)
+        return seen
+
+    @pytest.mark.parametrize(
+        ("arm", "stream"),
+        [
+            ("null_substrate", 101),
+            ("era_1", 110),
+            ("seasonal_december_1", 111),
+            ("seasonal_march_1", 112),
+            ("newyear_1", 113),
+            ("weekly_1", 114),
+            ("diurnal_1", 115),
+            ("all_1", 116),
+        ],
+    )
+    def test_an_arm_is_drawn_on_its_stream(
+        self, monkeypatch: pytest.MonkeyPatch, arm: str, stream: int
+    ) -> None:
+        """Oracle: amendment 2026-10-21's numbers, as literals, on the draw: a record's stream is a
+        table lookup at write time, so nothing else says the arm drew it."""
+        seen = self._capture(monkeypatch)
+        structured = arm != "null_substrate"
+        phase4_type_i_block(
+            GRID, EVENTS, arm=arm, first=3, count=1, response=RESPONSE if structured else None
+        )
+        rng = np.random.default_rng([RNG_SEED, stream, 3])
+        scores = null_substrate_scores(GRID.n_windows, rng)
+        keep = production_keep_mask(GRID.n_windows, rng)
+        if structured:
+            model = next(m for m in STRUCTURED_MODELS if m.label == arm)
+            scores = structured_scores(scores, structure_covariates(GRID, model, rng), RESPONSE)
+        np.testing.assert_array_equal(seen[0][0], scores)
+        np.testing.assert_array_equal(seen[0][1], keep)
+
+    @pytest.mark.parametrize(
+        ("placement", "stream"),
+        [
+            ("aligned_run", 30),
+            ("aligned_central", 31),
+            ("independent_run", 32),
+            ("tod_matched", 33),
+        ],
+    )
+    def test_a_placement_is_drawn_on_its_stream(
+        self, monkeypatch: pytest.MonkeyPatch, placement: str, stream: int
+    ) -> None:
+        """Oracle: §6.8 item 5's (b) keys, ``[seed, s, round(m·1e6), r]``, the numbers as literals."""
+        from gcpsig.anomaly.enrichment import aggregate_event_arms
+
+        seen = self._capture(monkeypatch)
+        tod = placement == "tod_matched"
+        phase4_positive_block(
+            GRID,
+            EVENTS,
+            placement=placement,
+            magnitude=0.5,
+            first=3,
+            count=1,
+            diurnal_response=RESPONSE if tod else None,
+        )
+        rng = np.random.default_rng([RNG_SEED, stream, 500_000, 3])
+        scores = null_substrate_scores(GRID.n_windows, rng)
+        keep = production_keep_mask(GRID.n_windows, rng)
+        if tod:
+            model = next(m for m in STRUCTURED_MODELS if m.label == "diurnal_1")
+            scores = structured_scores(scores, structure_covariates(GRID, model, rng), RESPONSE)
+        occupied = np.zeros(GRID.n_windows, dtype=bool)
+        occupied[event_positions(GRID, list(EVENTS))] = True
+        headline = aggregate_event_arms(EVENTS).headline
+        scores[control._placement_positions(GRID, headline, placement, occupied, rng)] += 0.5
+        np.testing.assert_array_equal(seen[0][0], scores)
+        np.testing.assert_array_equal(seen[0][1], keep)
+
+    def test_the_recall_plant_is_drawn_on_stream_34(self) -> None:
+        """Oracle: the echo's number, as a literal, on the draw: both placements from one generator
+        at ``[seed, 34, 0]``, the aligned first."""
+        from gcpsig.anomaly.enrichment import aggregate_event_arms
+
+        headline = aggregate_event_arms(EVENTS).headline
+        occupied = np.zeros(GRID.n_windows, dtype=bool)
+        occupied[event_positions(GRID, list(EVENTS))] = True
+        reach = WINDOW_SECONDS // STRIDE_SECONDS - 1
+        buffered = occupied.copy()
+        for k in range(1, reach + 1):
+            buffered[k:] |= occupied[:-k]
+            buffered[:-k] |= occupied[k:]
+        rng = np.random.default_rng([RNG_SEED, 34, 0])
+        aligned = control._placement_positions(GRID, headline, "aligned_run", occupied, rng)
+        independent = control._placement_positions(GRID, headline, "independent_run", buffered, rng)
+        got = control.recall_placements(GRID, EVENTS)
+        np.testing.assert_array_equal(got[0], aligned)
+        np.testing.assert_array_equal(got[1], independent)
 
     def test_a_structured_arm_reads_its_structure(self) -> None:
         """A large response moves the p-values against the zero response on the same stream.
