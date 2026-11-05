@@ -188,7 +188,9 @@ def _module_to_path(module: str) -> Path | None:
 #: Atlas runs are launched as PBS jobs (§7.8-D3 as amended 2026-10-30; lens 3, I1).
 _JOB_SUFFIXES = (".pbs", ".sh")
 #: Files read by pattern rather than parsed: job files, and Jupyter notebooks, whose code cells are
-#: strings in JSON (lens 4, S1).
+#: strings in JSON (lens 4, S1). No ``.ipynb`` is in the tree today (the notebooks are ``.py``), so
+#: the notebook branch is shown working only on the scratch fixture of
+#: ``test_the_roots_are_every_code_file_outside_the_tests_and_data`` (testing_instructions §2.8).
 _TEXT_SUFFIXES = (*_JOB_SUFFIXES, ".ipynb")
 _CODE_SUFFIXES = (".py", *_TEXT_SUFFIXES)
 _FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+(\([^)]*\)|[\w ,]+)")

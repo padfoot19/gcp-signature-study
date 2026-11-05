@@ -136,9 +136,10 @@ class TestMeanShiftGenerator:
         delta = 0.1
         x = MeanShiftGenerator(delta_sigma=delta).generate(500_000, 1, seed=2).astype(np.float64)
         expected_p = 0.5 + delta * math.sqrt(50.0) / 200.0
-        # Empirical p = mean / 200; SE ≈ sqrt(p(1-p)/(200·n)) = 5.0e-5 at n = 500,000, so the
-        # 1e-3 tolerance is 20σ (this gave the n = 50,000 SE, 1.58e-4, until 2026-10-30: lens 2).
-        assert abs(x.mean() / 200.0 - expected_p) < 1e-3
+        # Empirical p = mean / 200; SE ≈ sqrt(p(1-p)/(200·n)) = 5.0e-5 at n = 500,000. The shift is
+        # 3.5e-3, 71 SE, and 1e-3 let a 25 % error in the conversion pass (lens 7, V8); 2.5e-4 is
+        # 5 SE.
+        assert abs(x.mean() / 200.0 - expected_p) < 2.5e-4
 
     def test_negative_shift_supported(self) -> None:
         x = MeanShiftGenerator(delta_sigma=-0.3).generate(200_000, 1, seed=42).astype(np.float64)
@@ -587,8 +588,12 @@ class TestSignBalancedInterEggGenerator:
             )
         ).max()
         predicted = 1.0 + (n - 1) * rho
-        assert abs(lam_v - predicted) < 0.1 * predicted
-        assert abs(lam_v - lam_ii) < 0.1 * predicted  # the spectral identity
+        # The top eigenvalue's SE is about λ·√(2/n), 0.0098 and 0.027 here; the realised gaps are
+        # under 0.006. 10 % of λ was 32 SE, wider than the odd-N spectrum 1 + ρ(N − 2), which sits
+        # ρ lower (lens 7, V7). 5 SE catches it.
+        tol = 5.0 * predicted * math.sqrt(2.0 / 200_000)
+        assert abs(lam_v - predicted) < tol
+        assert abs(lam_v - lam_ii) < tol  # the spectral identity
 
     def test_no_temporal_correlation(self) -> None:
         x = SignBalancedInterEggGenerator(rho=0.5).generate(20_000, 6, seed=3).astype(np.float64)
@@ -610,7 +615,7 @@ class TestSignBalancedInterEggGenerator:
 
     def test_invalid_shape_raises(self) -> None:
         with pytest.raises(ValueError, match="n_seconds"):
-            InterEggCorrelationGenerator(rho=0.3).generate(0, 2)
+            SignBalancedInterEggGenerator(rho=0.3).generate(0, 2)
 
 
 class TestVarianceInflationGenerator:
@@ -961,10 +966,10 @@ class TestPseudoArchiveEmitter:
                 generator=BinomialNullGenerator(),
                 seed=2026,
             )
-        df_a = pq.read_table(out_a / "2001.parquet").to_pandas()
-        df_b = pq.read_table(out_b / "2001.parquet").to_pandas()
-        # Trial-sum content must be identical
-        np.testing.assert_array_equal(df_a["trial_sum"].to_numpy(), df_b["trial_sum"].to_numpy())
+        # Every column and the sidecar, not the trial sums alone (lens 7, V3). Byte identity holds
+        # in one environment (one pyarrow), the determinism CLAUDE.md claims.
+        for name in ("2001.parquet", "2001.metadata.json"):
+            assert (out_a / name).read_bytes() == (out_b / name).read_bytes()
 
     def test_invalid_date_range_rejected(self, tmp_path: Path) -> None:
         emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
@@ -976,16 +981,26 @@ class TestPseudoArchiveEmitter:
             )
 
     def test_generator_shape_mismatch_caught(self, tmp_path: Path) -> None:
-        class _WrongShapeGenerator:
-            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
-                return np.zeros((n_seconds // 2, n_eggs), dtype=np.float32)
+        """A one-column base draw beside an overlay is refused by the emitter's own check.
 
-        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
-        with pytest.raises(ValueError, match="shape"):
-            emitter.emit(
-                start_date=date(2001, 6, 1),
-                end_date=date(2001, 6, 1),
-                generator=_WrongShapeGenerator(),
+        Any other wrong shape also meets the day table's check, which raises the same type, so it
+        could not tell whether this guard ran. Beside an overlay, ``np.where`` broadcasts one
+        column to every egg, a ρ = 1 injection, and nothing downstream refuses it (lens 7, V1).
+        """
+
+        class _OneColumn:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                return np.full((n_seconds, 1), 100.0, dtype=np.float32)
+
+        day = date(2001, 6, 1)
+        mask = np.zeros(SECONDS_PER_DAY, dtype=bool)
+        mask[:900] = True
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2)).emit(
+                start_date=day,
+                end_date=day,
+                generator=_OneColumn(),
+                overlays=(SecondOverlay(BinomialNullGenerator(), {day: mask}),),
             )
 
     @pytest.mark.parametrize("bad", [201.0, -1.0, math.nan])
@@ -1465,8 +1480,12 @@ class TestFluctuatingInterEggCorrelationGenerator:
         assert np.isfinite(arm.generate(10_000, _N_EGGS, seed=2)).all()
 
     def test_the_arm_clips_about_a_fifth_of_a_second_a_replicate(self) -> None:
-        """Oracle: the design note: the bound 4.9σ below, an expected 0.2 across 450 windows."""
-        distance = (1.0 / (_N_EGGS - 1) + _RHO_W) / FLUCTUATION_SIGMA
+        """Oracle: the design note: the bound 4.9σ below, an expected 0.2 across 450 windows.
+
+        The distance is read off the arm's own bound and σ, so a change to either moves it.
+        """
+        lower, _ = self.ARM._bounds(_N_EGGS)
+        distance = (self.ARM.rho - lower) / self.ARM.sigma
         assert distance == pytest.approx(4.9, abs=0.05)
         assert 450 * _T_WINDOW * stats.norm.cdf(-distance) == pytest.approx(0.2, abs=0.05)
 
@@ -1531,8 +1550,25 @@ class TestTheInjectionKinds:
 
     def test_arm_u_is_the_uniform_curve_s_own_kind(self) -> None:
         """Oracle: generator (ii) at ρ, so U needs no kind of its own and its curve is the
-        recorded one's construction."""
+        recorded one's construction. The uniform kind is drawn through the entry point, at each
+        window's seed, against generator (ii) and against arm U, a burst the whole window long."""
         assert set(BURST_SECONDS) == {"burst_600", "burst_60", "burst_3"}
+        got = _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=_RHO_W,
+            n_paths=3,
+            T_seconds=_T_WINDOW,
+            n_eggs_per_window=_N_EGGS,
+            seed_seq=np.random.SeedSequence(4),
+        )
+        arm_u = BurstInterEggCorrelationGenerator(rho=_RHO_W, burst_seconds=_T_WINDOW)
+        for i, child in enumerate(np.random.SeedSequence(4).spawn(3)):
+            seed = int(child.generate_state(1, dtype=np.uint32)[0])
+            expected = InterEggCorrelationGenerator(rho=_RHO_W).generate(
+                _T_WINDOW, _N_EGGS, seed=seed
+            )
+            np.testing.assert_array_equal(got[:, i, :], expected)
+            np.testing.assert_array_equal(arm_u.generate(_T_WINDOW, _N_EGGS, seed=seed), expected)
 
 
 # ---------------------------------------------------------------------------
@@ -1654,11 +1690,16 @@ class TestTheEmitterCampaignCells:
 
     @pytest.mark.parametrize("shape", [(SECONDS_PER_DAY - 1, 2), (SECONDS_PER_DAY, 3)])
     def test_a_day_table_of_the_wrong_shape_is_refused(self, shape: tuple[int, int]) -> None:
-        """Oracle: one day of every egg. Either dimension alone is wrong."""
+        """Oracle: one day of every egg. Either dimension alone is wrong.
+
+        A ``present`` mask of the right shape is given, so without the check its indexing raises
+        ``IndexError``. With ``present=None``, pandas refuses a wrong egg count with the same
+        ``ValueError`` either way (lens 7, V2).
+        """
         with pytest.raises(ValueError):
             _build_synthetic_day_table(
                 day=date(2001, 6, 1),
                 egg_ids=(1, 2),
                 trial_sums=np.full(shape, 100.0, dtype=np.float32),
-                present=None,
+                present=np.ones((SECONDS_PER_DAY, 2), dtype=bool),
             )

@@ -41,7 +41,7 @@ class TestKSUniformityTest:
         assert result.p_value < 1e-3
 
     def test_alpha_threshold_drives_passed(self) -> None:
-        # Pick a borderline distribution and check that the flag flips with alpha
+        # Uniform p-values: the flag flips with alpha alone, at its two extremes
         rng = np.random.default_rng(0)
         p_values = rng.uniform(0.0, 1.0, size=200)
         loose = ks_uniformity_test(p_values, alpha=1e-9)
@@ -170,7 +170,11 @@ class TestPowerCurve:
             result.power_at(1.0 + 2.0 * atol, atol=atol)
 
     def test_monotonicity_is_inclusive_at_the_tolerance(self) -> None:
-        """``nxt < prev - tolerance`` — a dip of exactly ``tolerance`` is forgiven.
+        """A dip of exactly ``tolerance`` is forgiven.
+
+        At n = 400 the at-bound pair sits on the lattice and is decided on counts; the just-past
+        pair is off it and takes the floating-point form, whose own bound
+        ``test_a_step_down_of_exactly_the_tolerance_is_monotone`` pins (lens 7's cut list).
 
         The existing case uses a "huge dip" and a generous tolerance, so the rule
         holds under any perturbation of the comparison. §6.8.3's acceptance rule turns

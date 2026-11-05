@@ -251,6 +251,43 @@ anchor amendment and verified then against the same sources (provenance §5, "no
 discrepancy"). That check read the extracts it had chosen to quote; Test 3 and the 381-event
 sentence were on pages it did not extract.
 
+### Lens 7 — vacuity (at `6c8dfaf`, after the surface's campaign)
+
+**Eight findings, all `E4`, no E1, no owner decision. All fixed.** The lens read all 188 tests of the four files and examined about 368 assertion and `pytest.raises` lines. It ran 48 perturbations in a scratch copy, plus 2 runs that checked its runner. It flagged 19 candidates and retracted 11 of them when their perturbation failed the test. I re-ran each of the eight before adopting it: an unmutated control, then the perturbation, each passing. Each fix then failed under its perturbation, 11 checks, and passes clean. Four of the eight are the four "names that claim more than they assert" that lens 2 left here unnamed: V3, V4, V5 and V6.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| V1 | `test_generator_shape_mismatch_caught`: the half-day draw also meets the day table's check, which raises `ValueError` and says "shape" too. All 233 tests in the file passed with the emitter's check deleted. That deletion has a cost: beside an overlay, `np.where` broadcasts a one-column draw to every egg, a ρ = 1 injection written into a null archive without error | `E4 · none · unreachable` [M] | the test draws one column beside an overlay, so only the emitter's check can refuse it. With the check deleted: `DID NOT RAISE` |
+| V2 | `test_a_day_table_of_the_wrong_shape_is_refused[shape1]`: with `present=None`, pandas refuses a wrong egg count with the same `ValueError`, so the case passed with the guard off | `E4 · none · unreachable` [M] | a `present` mask is given, so without the check the mask's indexing raises `IndexError`. Each half of the guard now fails its own case |
+| V3 | `test_reproducibility_same_seed_byte_identical` compared the trial sums only. Rewriting `egg_id` in one archive passed | `E4 · none · latent` [M] | byte equality of the parquet and its sidecar, measured identical. Rewriting `egg_id` or the sidecar fails it |
+| V4 | `test_the_arm_clips_about_a_fifth_of_a_second_a_replicate` retyped −1/(N − 1) and read only σ from the source. Halving the arm's bound passed | `E4 · record · latent` [M] | the distance is read off the arm's `_bounds` and σ. Halving the bound fails it (2.50σ) |
+| V5 | generator (v)'s `test_invalid_shape_raises` called generator (ii) | `E4 · none · latent` [M] | it calls (v). Dropping (v)'s shape check fails it |
+| V6 | `test_arm_u_is_the_uniform_curve_s_own_kind` read a dict's keys. Pointing the uniform kind at (v), or at a half-window burst, passed | `E4 · none · latent` [M] | the kind is drawn through `_generate_window_trial_sums` at each window's seed, against generator (ii) and against arm U, a burst the whole window long (line 446's "bit for bit"). Both re-pointings fail it |
+| V7 | `test_spectral_identity_with_inter_egg` at 10 % of λ was about 32 SE wide, and the odd-N spectrum, ρ lower, sat inside it at both cases | `E4 · none · latent` [M] | 5 SE, `5·λ·√(2/200,000)`. Shifting λ by ρ fails both |
+| V8 | `test_documented_conversion_for_delta_0_1` at 1e-3 was 28 % of the 3.5e-3 effect, so a 25 % error in the conversion passed | `E4 · none · latent` [M] | 2.5e-4, 5 SE. The 25 % error fails it |
+
+**Past the cap, fixed (text):** a comment called uniform p-values "borderline"; a monotone test's docstring gave the floating-point comparison for a pair that n = 400 decides on counts; and the quarantine walk did not say that no `.ipynb` is in the tree, so its notebook branch is shown working only on a scratch fixture (§2.8).
+
+**Left, record only:**
+- a range check 100σ from its bound;
+- two "no partial file" asserts after refusals that fire before any writer exists (the partial-file rule has its own test);
+- an identity check on a stored field;
+- an unresolvable `gcpsig.*` name skipped by the quarantine walk, by design;
+- a literal-only bound beside the `approx` that carries it;
+- a 2-SD variance margin at ρ = 0.9, which another seed could break, a margin rather than vacuity;
+- "cheapest φ" transcribed, not derived.
+
+**Retracted by the lens, 11:**
+- **The empty-shape refusals.** Two of their stand-in guards had siblings that pinned the call site, and a burst-fit guard that numpy's own `ValueError` duplicates leaves no fixture to separate the two.
+- **φσ² = Test 3's lag-1.** It reduces to an identity, but it pins how σ is derived.
+- **Both anchor-collision preconditions** constrain their fixtures.
+- **ρ_w's Z₀ at 1 %** resolves Bancel 2015's other form.
+- **The shared-volatility centring tolerance** resolves a 1/16 slip.
+- **The plant-shape refusal** reaches its guard.
+- **The two quarantine walks** fail on real files in the tree, not only on fixtures. Among them: a notebook importing a calibration script, a module reaching the anchor through `alternatives/timing_archive.py`, an unlisted `.pbs` with a multi-line `-c` block, a `.sh` heredoc, and a listed entry removed.
+
+**What the campaign could not have found.** V1, V2, V5 and V6 are refusal or dispatch tests whose code a mutant could break, but the harness has no operator that deletes an `if …: raise` guard, and V6's dispatch is a `power_sweep.py` line the campaign did not mutate, since it took only the lines this round added there. V3, V4, V7 and V8 are defects in the tests' own arithmetic and fixtures, which no source mutant reaches.
+
 ## 2. Chunk 2: the Phase-4 library (3,715 lines)
 
 Opened 2026-10-30 at `d664ca4`; the opening, the list of the six definitions neither earlier round
