@@ -33,6 +33,7 @@ from gcpsig.controls.genuineness_control import (
     run_gate_on_archive,
     two_sided_control,
 )
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 
 
 def test_uniform_arm_is_distributed_across_eggs() -> None:
@@ -94,6 +95,39 @@ def test_a_clean_archive_s_instrumental_axis_cannot_trigger() -> None:
     sliver = next(s for s in report.subsets if s.family is SubsetFamily.INTEGRITY_SLIVER)
     assert sliver.event_window_share == 0.0
     assert sliver.es_without == report.es_full, "nothing was removed"
+    eggs = [s for s in report.subsets if s.family is SubsetFamily.SINGLE_EGG]
+    assert {s.event_window_share for s in eggs} == {1.0 / 12}, "§6.8.6: each egg's 1/N"
+
+
+def test_the_feature_is_the_headline_construction() -> None:
+    """Oracle: §5.1 and Appendix A, τ_s* = 3 s at L = 5: the gate's ES is the headline's."""
+    assert genuineness_control.CONTROL_TAU == SUBPATH_TAU_HEADLINE
+    assert genuineness_control.CONTROL_DEPTH == 5
+
+
+def test_one_calendar_year_is_enough() -> None:
+    archive = build_injected_archive(concentrated=False, n_years=1)
+    assert set(archive.years.tolist()) == {0}
+
+
+def test_another_egg_exactly_at_the_floor_does_not_stop_the_carrier_holding() -> None:
+    """Oracle: §6.8.6, "no other egg below the floor": at it is not below it."""
+    eggs = [egg_name(i) for i in range(12)]
+    years = ["year-0", "year-1"]
+    subsets = [
+        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"c{i}", 0.33, 5.0) for i in range(3)),
+        SubsetResult(SubsetFamily.SINGLE_EGG, egg_name(CARRIER_EGG), 1 / 12, 0.5),
+        SubsetResult(SubsetFamily.SINGLE_EGG, eggs[1], 1 / 12, 1.0),
+        *(SubsetResult(SubsetFamily.SINGLE_EGG, e, 1 / 12, 5.0) for e in eggs[2:]),
+        *(SubsetResult(SubsetFamily.CALENDAR_YEAR, y, 0.5, 5.0) for y in years),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "decile", 0.1, 5.0),
+        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"i{i}", 0.33, 5.0) for i in range(3)),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "sliver", 0.033, 5.0),
+    ]
+    report = genuineness_gate(tuple(subsets), es_full=10.0, es_floor=1.0, eggs=eggs, years=years)
+    assert report.triggering_subset is not None
+    assert report.triggering_subset.name == egg_name(CARRIER_EGG)
+    assert genuineness_control.carrier_triggered(report)
 
 
 def test_years_cover_every_window_however_they_divide() -> None:

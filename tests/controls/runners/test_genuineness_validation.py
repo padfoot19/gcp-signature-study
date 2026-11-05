@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.config import RNG_SEED
@@ -28,6 +29,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     validation_replicate,
     write_genuineness_validation_verdict,
 )
+from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 
 _DRIVER = Path(__file__).parents[3] / "scripts" / "study1_genuineness_validation.py"
 
@@ -232,3 +234,74 @@ class TestTheRun:
         assert echo["streams"] == VALIDATION_STREAMS
         assert (echo["es_floor"], echo["c_phi"]) == (TINY.es_floor, TINY.c_phi)
         assert np.isfinite(doc["result"]["uniform_es_full"]).all()
+
+
+class TestTheStatistic:
+    """Oracle: the unbiased linear MMD² from its Gram matrices, which the leave-outs must equal."""
+
+    @staticmethod
+    def _mmd(x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]) -> float:
+        return float(unbiased_mmd_squared_from_grams(x @ x.T, y @ y.T, x @ y.T))
+
+    def test_the_effect_is_the_unbiased_mmd(self) -> None:
+        rng = np.random.default_rng(4)
+        x, y = rng.normal(0.3, 1.0, (9, 5)), rng.normal(0.0, 1.2, (13, 5))
+        got = module._effect(x, y.sum(axis=0), float((y * y).sum()), y.shape[0])
+        assert got == pytest.approx(self._mmd(x, y), rel=1e-12, abs=1e-15)
+
+    def _replicate(self, arm: str) -> tuple[Any, Any, Any]:
+        stream = VALIDATION_STREAMS[arm]
+        events, baselines, _ = np.random.SeedSequence([TINY.seed, stream, 0]).spawn(3)
+        z = module._event_z(TINY, TINY.rho if arm == "uniform" else 0.0, events)
+        if arm == "carrier":
+            z[:, :, CARRIER_EGG] += TINY.carrier_delta_sigma
+        return z, module._baselines(TINY, baselines), validation_replicate(TINY, arm, 0)
+
+    @pytest.mark.parametrize("arm", ["uniform", "carrier"])
+    def test_the_gate_reads_the_whole_set_and_each_leave_out(self, arm: str) -> None:
+        """The full ES, a count tertile's and an egg's, each against its own oracle. A shift of
+        the wrong sign, a count of baselines read off the wrong axis, or a leave-out that removed
+        nothing passed every test here."""
+        z, y, report = self._replicate(arm)
+        eggs = np.arange(TINY.n_eggs, dtype=np.int64)
+        x = module._features(TINY, z, eggs)
+        assert report.es_full == pytest.approx(self._mmd(x, y), rel=1e-9)
+        by_name = {s.name: s for s in report.subsets}
+        third = TINY.m_events // 3
+        tertile = by_name["count-tertile-1"]
+        assert tertile.event_window_share == pytest.approx(1 / 3)
+        assert tertile.es_without == pytest.approx(self._mmd(x[third:], y), rel=1e-9)
+        egg = by_name[egg_name(1)]
+        assert egg.event_window_share == 1.0 / TINY.n_eggs
+        reduced = module._features(TINY, z, eggs[eggs != 1])
+        assert egg.es_without == pytest.approx(self._mmd(reduced, y), rel=1e-9)
+
+    def test_events_and_baselines_are_one_feature(self) -> None:
+        """Oracle: §6.8.6's like-for-like contrast. On the same null draws the event path and the
+        baselines' path give the same features, so only the injection separates them."""
+        z = module._event_z(TINY, 0.0, np.random.SeedSequence(11))
+        events = module._features(TINY, z, np.arange(TINY.n_eggs, dtype=np.int64))
+        baselines = module._baselines(TINY, np.random.SeedSequence(11))  # spawn advances a sequence
+        np.testing.assert_allclose(events, baselines, rtol=1e-10, atol=1e-14)
+
+
+class TestTheCounts:
+    def test_a_uniform_arm_that_triggers_is_counted_so(self) -> None:
+        """A floor just under the full ES, so every leave-out falls below it."""
+        floor = 0.999 * min(validation_replicate(TINY, "uniform", r).es_full for r in range(2))
+        plan = replace(TINY, es_floor=floor)
+        result = run_genuineness_validation(plan)
+        verdicts = [validation_replicate(plan, "uniform", r).verdict for r in range(2)]
+        assert result.uniform_triggered == verdicts.count(GateVerdict.TRIGGERED) > 0
+        assert result.uniform_survived == verdicts.count(GateVerdict.SURVIVED)
+
+    def test_more_than_the_pass_count_passes(self) -> None:
+        plan = replace(TINY, es_floor=_floor(), pass_count=1)
+        result = run_genuineness_validation(plan)
+        assert result.uniform_survived == 2 and result.carrier_held == 2
+        assert result.passed
+
+    def test_each_arm_s_es_is_its_own(self) -> None:
+        result = run_genuineness_validation(TINY)
+        carrier = tuple(validation_replicate(TINY, "carrier", r).es_full for r in range(2))
+        assert result.carrier_es_full == carrier

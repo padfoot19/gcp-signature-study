@@ -262,9 +262,23 @@ def test_below_the_floor_the_gate_reports_and_does_not_trigger(es_full: float) -
 def test_an_effect_exactly_at_the_floor_can_trigger() -> None:
     """Oracle: "A trigger requires ES_full ≥ floor": the boundary is inclusive."""
     collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
-    assert _gate(_roster(egg2=collapse), es_full=FLOOR).verdict is GateVerdict.TRIGGERED
+    at_floor = _gate(_roster(egg2=collapse), es_full=FLOOR)
+    assert at_floor.verdict is GateVerdict.TRIGGERED
+    egg_axis = next(a for a in at_floor.axes if a.axis is Axis.EGG_IDENTITY)
+    assert egg_axis.status is AxisStatus.TRIGGERED, "the axis reads the boundary as the verdict"
     below = math.nextafter(FLOOR, 0.0)
     assert _gate(_roster(egg2=collapse), es_full=below).verdict is GateVerdict.NOT_APPLICABLE
+
+
+def test_a_subset_exactly_at_the_floor_survives_on_its_axis_too() -> None:
+    """Oracle: "ES_without_s < the floor" triggers, so equality survives, and clears it."""
+    at = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR)
+    report = _gate(_roster(egg2=at))
+    egg_axis = next(a for a in report.axes if a.axis is Axis.EGG_IDENTITY)
+    assert report.verdict is GateVerdict.SURVIVED
+    assert egg_axis.status is AxisStatus.SURVIVED
+    assert egg_axis.min_es_without == FLOOR
+    assert egg_axis.clears_floor is True
 
 
 def test_an_axis_no_subset_of_which_can_trigger_is_not_reported_as_survived() -> None:
@@ -394,6 +408,29 @@ class TestIntegritySubsets:
             integrity_subsets(metrics)
 
 
+class TestTheSliverSize:
+    def test_three_windows_are_enough(self) -> None:
+        """Oracle: the bound it states, three windows for three tertiles."""
+        tertiles, _ = integrity_subsets(np.arange(9.0).reshape(3, 3))
+        assert [t.size for t in tertiles] == [1, 1, 1]
+
+    def test_a_tenth_of_the_worst_tertile_not_of_another(self) -> None:
+        """Oracle: §6.8.6, "its worst tenth". 43 windows split 15, 14, 14, so a tenth of the worst
+        rounds to 2 and of the others to 1."""
+        _, sliver = integrity_subsets(np.random.default_rng(3).random((43, 3)))
+        assert sliver.size == 2
+
+    def test_a_window_tied_with_the_tertile_s_last_is_out_though_above_the_next(self) -> None:
+        """Oracle: amendment 2026-10-30, ninth entry: tied with the flagged tertile's
+        least-atypical window, not with the next tertile's. Nine damaged windows, then 150 tied
+        at one level that straddle the tertile's edge, then the rest clean."""
+        metrics = np.zeros((450, 3))
+        metrics[:9, 0] = np.arange(10.0, 19.0)
+        metrics[9:159, 0] = 1.0
+        _, sliver = integrity_subsets(metrics)
+        assert sorted(sliver.tolist()) == list(range(9))
+
+
 class TestAnEmptySliver:
     """Oracle: §6.8.6, "an axis with no admissible subset is reported as non-triggering by
     construction" (amendment 2026-10-30, ninth entry)."""
@@ -483,6 +520,27 @@ class TestLeverageDecile:
             leverage_decile(np.zeros((2, 5)), np.zeros((10, 5)))
         with pytest.raises(ValueError):
             leverage_decile(np.zeros((10, 5)), np.zeros((1, 5)))
+
+    def test_the_smallest_set_it_reads_has_a_decile_of_one(self) -> None:
+        """Oracle: the bounds it states, 3 event windows and 2 baselines; a decile is at least one
+        window, though a tenth of 3 rounds to none."""
+        rng = np.random.default_rng(1)
+        assert leverage_decile(rng.normal(size=(3, 4)), rng.normal(size=(2, 4))).size == 1
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_ranking_is_exact_where_every_term_competes(self, seed: int) -> None:
+        """Oracle: the exact change, as above, on 60 windows, so the decile is 6 and a tenth that
+        rounded otherwise would show. Baselines far from the origin give the cross term weight
+        beside the within term, so a mis-weighted term reorders the windows."""
+        rng = np.random.default_rng(seed)
+        x = rng.normal(0.5, 1.0, (60, 4)) * rng.uniform(0.5, 2.0, (60, 1))
+        y = rng.normal(1.0, 1.0, (80, 4))
+
+        def es(events: npt.NDArray[np.float64]) -> float:
+            return float(unbiased_mmd_squared_from_grams(events @ events.T, y @ y.T, events @ y.T))
+
+        change = np.array([es(x) - es(np.delete(x, i, axis=0)) for i in range(60)])
+        assert leverage_decile(x, y).tolist() == np.argsort(-change)[:6].tolist()
 
 
 def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:

@@ -28,9 +28,13 @@ from gcpsig.controls.phase4_fields import (
     StructureCovariates,
     StructureModel,
     StructureResponse,
+    _burst_window_fraction,
+    _day_info,
     _draw_bursts,
+    diurnal_offline_mask,
     null_substrate_scores,
     production_keep_mask,
+    realise_structure,
     score_frame,
     structure_covariates,
     structured_scores,
@@ -383,3 +387,56 @@ class TestTheUnit:
         )
         assert event_z == pytest.approx(0.334, rel=0.01)
         assert event_z < 0.334 * (1 - 1e-3)
+
+
+class TestTheCampaignCells:
+    """The mutation campaign's survivors (the controls/ round, 2026-11-03)."""
+
+    @pytest.mark.parametrize(
+        ("year", "length"), [(1900, 365), (2000, 366), (2003, 365), (2004, 366), (2100, 365)]
+    )
+    def test_a_year_s_length_is_the_gregorian_rule(self, year: int, length: int) -> None:
+        """Oracle: the calendar. The main set starts in 2000, a 400-year leap year, so the New-Year
+        window's distance from 31 December read its length; no test reached a century year."""
+        grid = ControlGrid(datetime(year, 12, 30, tzinfo=UTC), 2)
+        _, _, doy, lengths = _day_info(grid)
+        assert lengths.tolist() == [length, length]
+        assert doy.tolist() == [length - 1, length]
+
+    def test_one_window_of_null_scores(self) -> None:
+        assert null_substrate_scores(1, np.random.default_rng(0)).shape == (1,)
+
+    def test_one_fitting_window_is_held_out_whole(self) -> None:
+        """Oracle: the stated bound, one window that fits, of which the holdout is one."""
+        assert not production_keep_mask(3, np.random.default_rng(0)).any()
+
+    def test_a_holdout_that_rounds_to_none_holds_out_one(self) -> None:
+        """Oracle: "max(1, round(n_fit · fraction))": four that fit at a tenth hold out one."""
+        keep = production_keep_mask(6, np.random.default_rng(0), holdout_fraction=0.1)
+        assert int((~keep[:4]).sum()) == 1
+
+    def test_three_eggs_make_a_diurnal_network(self) -> None:
+        """Oracle: "at least 3 eggs", one a cluster."""
+        assert diurnal_offline_mask(3).shape == (SECONDS_PER_DAY, 3)
+
+    def test_a_burst_running_to_the_span_s_end(self) -> None:
+        """Oracle: an end clipped to the horizon is a valid end."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 2)
+        horizon = 2 * SECONDS_PER_DAY
+        fraction = _burst_window_fraction(
+            grid, np.array([horizon - 600], dtype=np.int64), np.array([horizon], dtype=np.int64)
+        )
+        assert fraction[-3] == pytest.approx(600 / 900)
+
+    def test_the_era_draws_are_the_model_s(self) -> None:
+        """Oracle: §6.8 item 5's era term, worked from the same draws: one standard normal per
+        calendar year for each of variance, mean and lag-1, scaled by the amplitude."""
+        grid = ControlGrid(datetime(2001, 12, 30, tzinfo=UTC), 4)
+        model = StructureModel(label="era_2", era=2.0)
+        realised = realise_structure(grid, model, np.random.default_rng(7))
+        draws = np.random.default_rng(7)
+        e_v, e_mu, e_rho = (draws.standard_normal(2) for _ in range(3))
+        index = np.array([0, 0, 1, 1])
+        np.testing.assert_allclose(realised.var_day, 1.0 + 2.0 * A_W * e_v[index], rtol=1e-14)
+        np.testing.assert_allclose(realised.mean_day, 2.0 * e_mu[index], rtol=1e-14)
+        np.testing.assert_allclose(realised.lag_day, 2.0 * e_rho[index], rtol=1e-14)

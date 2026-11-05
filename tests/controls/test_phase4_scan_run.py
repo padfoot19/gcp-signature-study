@@ -24,6 +24,7 @@ from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
 from gcpsig.controls import phase4_scan_run as scan_run
+from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
@@ -74,6 +75,7 @@ from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     InterEggCorrelationGenerator,
     PseudoArchiveEmitter,
+    SecondOverlay,
     SharedCoinInterEggGenerator,
 )
 
@@ -640,6 +642,8 @@ class TestReplicates:
         at_3 = frame[frame["timestamp"] == pd.Timestamp("2001-06-01 03:00", tz="UTC")]
         at_12 = frame[frame["timestamp"] == pd.Timestamp("2001-06-01 12:00", tz="UTC")]
         assert (len(at_3), len(at_12)) == (N_EGGS - 10, N_EGGS)
+        assert report.days_processed == GRID.n_days, "the grid's days, its last included"
+        assert frame["timestamp"].max() == pd.Timestamp("2001-06-02 23:59:59", tz="UTC")
 
     def test_two_replicates_differ_and_one_repeats(self, tmp_path: Path) -> None:
         def values(out: Path, replicate: int) -> np.ndarray:
@@ -1075,6 +1079,20 @@ class TestScanEmissions:
         check_scan_emissions(tmp_path / "legacy", ["recall"], self.grid, self.events)
 
     @pytest.mark.parametrize(
+        ("key", "value"), [("rho", None), ("rho", 1), ("rho_over_rho_w", None)]
+    )
+    def test_a_strength_that_is_not_a_float_is_a_mismatch(
+        self, tmp_path: Path, key: str, value: Any
+    ) -> None:
+        """Oracle: the stated comparison, of floats. A null or an integer read as one raised
+        ``TypeError`` past the check, not its ``ValueError``."""
+        plant = self._plant(self.events)
+        plant[key] = value
+        self._emit(tmp_path, plant, RECALL_REPLICATE)
+        with pytest.raises(ValueError):
+            check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    @pytest.mark.parametrize(
         ("key", "value"),
         [("rho_over_rho_w", 5.0), ("rho", 1e-3), ("generator", "BinomialNullGenerator")],
     )
@@ -1125,3 +1143,113 @@ class TestScanEmissions:
             check_scan_emissions(tmp_path, ["fidelity"], self.grid, self.events)
         with pytest.raises(ValueError):  # the recall replicate has no record here
             check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+
+# ------------------------------------------------- the mutation campaign's cells (2026-11-03)
+
+
+class TestTheCampaignCells:
+    @pytest.mark.parametrize(
+        "positions", [[-1, 5], [0, 2 * 288]], ids=["one-below", "one-past-the-end"]
+    )
+    def test_any_position_off_the_grid_is_refused_among_good_ones(
+        self, positions: list[int]
+    ) -> None:
+        """Oracle: the stated range. One bad position beside good ones is enough."""
+        with pytest.raises(ValueError):
+            window_seconds_mask(GRID, positions)
+
+    def test_the_first_position_is_on_the_grid(self) -> None:
+        assert list(window_seconds_mask(GRID, [0])) == [date(2001, 6, 1)]
+
+    @pytest.mark.parametrize("positions", [[-1, 5], [0, 576]], ids=["below", "past"])
+    def test_planted_scores_refuse_one_bad_position_among_good(self, positions: list[int]) -> None:
+        starts = GRID.start + pd.to_timedelta(np.arange(0, 576) * 300, unit="s")
+        scores = pd.DataFrame({"window_start": starts, "score": np.arange(576, dtype=float)})
+        field_ = build_aggregate_score_field(scores, start_date=GRID.start, end_date=GRID.end)
+        with pytest.raises(ValueError):
+            planted_scores(field_, positions)
+        assert planted_scores(field_, [0]).size == 1
+
+    def test_a_block_of_one_chunk(self) -> None:
+        grid = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
+        assert len(scan_blocks(grid, (0,), per_block=1)) == 60
+
+    def test_a_typed_commit_of_six_digits_is_too_short_to_check(self, tmp_path: Path) -> None:
+        """Oracle: the stated seven-digit minimum: a prefix shorter names no commit."""
+        rep = replicate_dir(tmp_path, RECALL_REPLICATE)
+        rep.mkdir(parents=True)
+        provenance = {"git_head": "dc5278c0ffee"}
+        (rep / EMIT_RECORD).write_text(json.dumps({"provenance": provenance}))
+        (rep / FIT_RECORD).write_text(json.dumps({"provenance": provenance}))
+        name = block_record_name(15, "20261015T134758")
+        chunks = [c.index for c in scan_chunks(GRID)]
+        (rep / name).write_text(json.dumps({"chunks_scanned": chunks, "provenance": provenance}))
+        assert scan_commits(tmp_path, ["recall"], {"recall": "dc5278c"}, grid=GRID)
+        with pytest.raises(ValueError):
+            scan_commits(tmp_path, ["recall"], {"recall": "dc5278"}, grid=GRID)
+
+    def test_the_plant_carries_one_strength(self) -> None:
+        """Oracle: the stated refusal. One generator at two strengths is two plants."""
+        mask = {date(2001, 6, 1): np.zeros(SECONDS_PER_DAY, dtype=bool)}
+        overlays = (
+            SecondOverlay(InterEggCorrelationGenerator(rho=0.01), mask),
+            SecondOverlay(InterEggCorrelationGenerator(rho=0.02), mask),
+        )
+        with pytest.raises(ValueError):
+            recall_plant_record(overlays, [])
+
+    def test_the_seconds_digest_reads_each_day_and_each_mask(self) -> None:
+        """Oracle: the record's purpose, that it can contradict a plant: another day or another
+        second gives another digest."""
+        generator = InterEggCorrelationGenerator(rho=0.01)
+        mask = np.zeros(SECONDS_PER_DAY, dtype=bool)
+        mask[10:20] = True
+        moved = np.roll(mask, 1)
+
+        def digest(day: date, m: np.ndarray) -> str:
+            record = recall_plant_record((SecondOverlay(generator, {day: m}),), [])
+            return str(record["seconds_sha256"])
+
+        base = digest(date(2001, 6, 1), mask)
+        assert digest(date(2001, 6, 2), mask) != base
+        assert digest(date(2001, 6, 1), moved) != base
+
+    def test_the_strength_is_recorded_in_units_of_rho_w(self) -> None:
+        generator = InterEggCorrelationGenerator(rho=0.01)
+        mask = {date(2001, 6, 1): np.zeros(SECONDS_PER_DAY, dtype=bool)}
+        record = recall_plant_record((SecondOverlay(generator, mask),), [])
+        assert record["rho_over_rho_w"] == pytest.approx(0.01 / rho_window_equivalent(30, 900.0))
+
+    def test_diurnality_is_the_first_replicate_s_when_all_three_differ(
+        self, tmp_path: Path
+    ) -> None:
+        """Oracle: the stated rule, replicate 0's reading. The fixture above makes replicate 2 equal
+        replicate 0, so it could not tell the first replicate from the last."""
+        grid = ControlGrid(datetime(2001, 6, 1, tzinfo=UTC), 12)
+        starts = grid.window_starts()[: grid.n_windows - 2]
+        for r in FIDELITY_REPLICATE_IDS:
+            values = np.random.default_rng(10 + r).standard_normal(starts.size)
+            frame = pd.DataFrame({"window_start": starts, "score": values})
+            for chunk in scan_chunks(grid, chunk_days=5):
+                in_chunk = (frame["window_start"] >= chunk.start) & (
+                    frame["window_start"] < chunk.end
+                )
+                path = chunk_path(tmp_path, r, chunk)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part = frame[in_chunk].reset_index(drop=True)
+                save_chunk(ScanResult(scores=part, n_skipped_windows=0), path)
+        events = [
+            EventWindow(
+                i,
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=5)),
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=6)),
+            )
+            for i in range(1, 4)
+        ]
+        _, diurnality = fidelity_and_diurnality(tmp_path, grid, events, chunk_days=5)
+        fields = [
+            load_replicate_field(tmp_path, r, grid, chunk_days=5) for r in FIDELITY_REPLICATE_IDS
+        ]
+        assert diurnality == diurnality_from_field(fields[0])
+        assert diurnality != diurnality_from_field(fields[2])

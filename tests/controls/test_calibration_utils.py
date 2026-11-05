@@ -12,6 +12,7 @@ from gcpsig.controls.calibration_utils import (
     PowerCurveResult,
     ks_uniformity_test,
     lattice_counts,
+    median_relative_se,
     monotone_within,
     power_curve,
 )
@@ -407,3 +408,27 @@ class TestResolutionRule:
             median_relative_se(m, a, b, 200) for m, a, b in zip(medians, q1, q3, strict=True)
         ]
         assert float(np.mean(estimates)) / true == pytest.approx(1.0, abs=0.05)
+
+
+class TestBoundaries:
+    """Each rule's edge, read on the side it states."""
+
+    def test_an_alpha_above_one_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            ks_uniformity_test(np.linspace(0.01, 0.99, 50), alpha=1.05)
+        assert ks_uniformity_test(np.linspace(0.01, 0.99, 50), alpha=1.0).alpha == 1.0
+
+    def test_no_replicates_give_no_counts(self) -> None:
+        assert lattice_counts([0.0], 0) is None
+
+    def test_a_step_down_of_exactly_the_tolerance_is_monotone(self) -> None:
+        """Oracle: "no step down exceeds the tolerance". Off the lattice, binary-exact values."""
+        assert monotone_within([0.75, 0.5], tolerance=0.25)
+        assert not monotone_within([0.75, 0.4375], tolerance=0.25)
+
+    def test_one_replicate_has_a_finite_se(self) -> None:
+        """Oracle: the stated bound, n ≥ 1."""
+        assert math.isfinite(median_relative_se(1.0, 0.5, 1.5, 1))
+
+    def test_a_zero_median_has_no_relative_se(self) -> None:
+        assert median_relative_se(0.0, -1.0, 1.0, 50) == math.inf

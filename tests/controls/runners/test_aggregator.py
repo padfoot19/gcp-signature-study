@@ -5732,6 +5732,11 @@ class TestGenuinenessValidationRow:
         self._rewrite(verdict_dir, {**_genuineness_validation_result(), "config_echo": echo})
         assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
+    def test_every_replicate_holding_passes(self, verdict_dir: Path, config_path: Path) -> None:
+        """Oracle: 200 of 200 is the registered run at its best, not past it."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=200, held=200))
+        assert 6 in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
     def test_exactly_the_rule_passes(self, verdict_dir: Path, config_path: Path) -> None:
         """Oracle: "at least 190": the boundary is inclusive."""
         self._rewrite(verdict_dir, _genuineness_validation_result(survived=190, held=190))

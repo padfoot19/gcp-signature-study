@@ -11,6 +11,7 @@ import inspect
 import json
 import math
 import re
+import resource
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,7 @@ from gcpsig.controls.phase4_control_run import (
     compose,
     fit_response,
     load_calendar,
+    load_main_set_calendar,
     plan_record,
     production_plan,
     record_stream,
@@ -50,6 +52,7 @@ from gcpsig.controls.phase4_knn_archives import (
 )
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
+    FIDELITY_REPLICATE_IDS,
     FIT_RECORD,
     RECALL_REPLICATE,
     block_record_name,
@@ -63,6 +66,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
     POSITIVE_STREAMS,
     TYPE_I_STREAMS,
+    ScanFidelity,
     ScanRecall,
     events_digest,
     phase4_positive_block,
@@ -609,7 +613,7 @@ class TestCompose:
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
-    @pytest.mark.parametrize("p", [math.nan, 7.0, -0.1])
+    @pytest.mark.parametrize("p", [math.nan, 7.0, -0.1, 1.05])
     def test_a_positive_value_that_is_no_p_value_is_refused(self, tmp_path: Path, p: float) -> None:
         """Oracle: ``type_i_arm`` refuses both; the positive curve took them as read (lens 3)."""
         _minimal(tmp_path)
@@ -1579,3 +1583,99 @@ def test_a_task_record_is_written_whole_or_not_at_all(
     with pytest.raises(OSError):
         write_record(record, tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+# ------------------------------------------------- the mutation campaign's cells (2026-11-03)
+
+
+class TestTheCampaignCells:
+    def test_the_production_table_is_the_recorded_run_s(self) -> None:
+        """Oracle: the runs' PBS header, 75 stage-1 tasks and 8 stage-2, the ToD-matched placement
+        last. The 2026-10-21 verdict's records are named by this table, and the composer refuses
+        a record off it, so a re-composition reads it as it stood (lock-in reminder 8)."""
+        plan = production_plan()
+        stage_1, stage_2 = tasks(plan, 1), tasks(plan, 2)
+        assert len(stage_1) == 75 and len(stage_2) == 8
+        knn = [t for t in stage_1 if t.kind == "knn"]
+        assert len(knn) == 70 and {t.count for t in knn} == {100}
+        assert stage_2[-1] == Task(2, "positive", "tod_matched", 0, plan.n_positive)
+        assert plan.n_response == 4, "Appendix A's four designed archives a kind"
+
+    def test_a_kind_with_no_stream_table_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            record_stream("bogus", "null_substrate")
+
+    def test_a_null_head_attested_to_the_exempt_commit_needs_no_stated_stream(
+        self, tmp_path: Path
+    ) -> None:
+        """Oracle: the exemption names a commit; Atlas's null ``git_head`` is read through the log
+        that attests it. A null read as the text "None" was no commit, and refused."""
+        plan = _with_knn(tmp_path)
+        exempt = next(iter(RECORDS_BEFORE_STATED_STREAMS))
+        attested = {}
+        for path in tmp_path.glob("knn_*.json"):
+            record = json.loads(path.read_text())
+            record["provenance"]["git_head"] = None
+            del record["stream"]
+            path.write_text(json.dumps(record))
+            attested[path.stem] = exempt
+        result = compose(tmp_path, plan, EVENTS, attested=attested)
+        assert result.part_commits["knn"] == {"commit": exempt, "source": "log"}
+
+    def test_a_record_is_written_into_a_new_directory_and_beside_others(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "new" / "records"
+        write_record(_record("type_i", "null_substrate", 0, [0.5]), out)
+        write_record(_record("type_i", "null_substrate", 1, [0.4]), out)
+        assert sorted(p.name for p in out.iterdir()) == [
+            "type_i_null_substrate_00000.json",
+            "type_i_null_substrate_00001.json",
+        ]
+
+    def test_no_positive_placement_is_no_verdict(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        for path in tmp_path.glob("positive_*.json"):
+            path.unlink()
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_fidelity_without_diurnality_is_a_scan_part(self, tmp_path: Path) -> None:
+        """Oracle: (a-iv) composes on its own records; (c) is optional beside it."""
+        _minimal(tmp_path)
+        scan = tmp_path / "scan"
+        for r in FIDELITY_REPLICATE_IDS:
+            _scan_record(scan, r, "dc5278c")
+        fidelity = ScanFidelity(
+            q=(7.0, 6.0, 8.0),
+            pooled_q=21.0,
+            band=38.94,
+            passed=True,
+            lag1=(0.66,) * 3,
+            lag2=(0.33,) * 3,
+            headline_p=(0.4, 0.5, 0.6),
+        )
+        result = compose(tmp_path, SMALL, EVENTS, fidelity=fidelity, scan_dir=scan)
+        assert result.part_commits["fidelity"] == {"commit": "dc5278c", "source": "record"}
+
+    def test_peak_memory_is_in_gigabytes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Oracle: Linux's ``ru_maxrss`` is in KiB, so 2 GiB is 2 × 1024² of them."""
+
+        class _Usage:
+            def __init__(self, kib: int) -> None:
+                self.ru_maxrss = kib
+
+        def usage(who: int) -> _Usage:
+            return _Usage(2 * 1024**2 if who == resource.RUSAGE_SELF else 3 * 1024**2)
+
+        monkeypatch.setattr(resource, "getrusage", usage)
+        started = datetime(2026, 11, 3, tzinfo=UTC)
+        record = run_provenance(started=started, wall_s=1.0, workers=1, git_head="abc1234")
+        assert record["peak_rss_self_gb"] == 2.0
+        assert record["peak_rss_worker_gb"] == 3.0
+
+    def test_a_calendar_of_other_bytes_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "calendar.json"
+        path.write_text("[]")
+        with pytest.raises(ValueError):
+            load_main_set_calendar(path)

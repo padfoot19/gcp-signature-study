@@ -389,3 +389,65 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 - **Undecided, 69.** 64 errors: 47 a test file that failed to import and 17 a fixture raising at collection, each a module-level constant or a guard the mutant made raise, so the suite failed loudly. 3 timeouts, all `phase4_scan_run.py:402`, the condition that sends a scan to the fork pool. 2 lines no test reaches, `phase4_scan_run.py:732` (a mismatch append) and `synthetic.py:1225` (a writer's `close`).
 - **By module,** worst first: `runners/genuineness_validation.py` 64.9 %, `anchor.py` 66.7 %, `genuineness.py` and `genuineness_control.py` 68.8 %, `phase4_scan_run.py` and `synthetic.py` 75.8 %, `phase4_knn_archives.py` 80.4 %, `phase4_control_run.py` 82.0 %, `calibration_utils.py` 84.0 %, `phase4_fields.py` 85.2 %; the round's lines elsewhere 94–100 %. Constants carry 296 of the 431 survivors.
 - **Kept off purgeable scratch:** the results and the baseline log are copied to `~/mutxfer_ctlrest/` on Atlas. The 431 survivors are adjudicated next, each replayed at HEAD, before the vacuity and linear lenses.
+
+**`ctlrest` adjudicated at HEAD (2026-11-05).** `src/` is unchanged since `0316745` (`git diff 0316745 -- src` is empty), so only the round's new tests can decide a survivor differently. All 436 survivors, timeouts and unreached mutants were replayed against the 11 test files the adjudication changed. Selection used the campaign's coverage map, filtered to those files, plus each module's mirror, which `run_slice.py` always adds. An unmutated control of all 11 files passed first: 1,364 passed, 1 deselected.
+- **Each pytest ran under a 3 GB address-space cap,** as `cr5`'s adjudication did, so a runaway mutant fails fast.
+- **One test is deselected:** `test_phase4_fields.py::TestBursts::test_burst_windows_carry_up_to_the_full_excess`.
+  - Unmutated, it peaks at 6.4 GB RSS, from `_burst_window_fraction`'s per-second arrays at 3,000 days. This 7.8 GB workstation cannot hold it beside a second shard.
+  - It cannot change a verdict. It and its helper are AST-identical to `0316745`'s, it is seeded, and every survivor passed it there.
+  - It is what sent six `phase4_fields.py` mutants to the kernel's OOM killer in a first attempt. I misread those at first as runaway mutants. Four of the six are killed under the cap, and two survive in the `distribution` class.
+- **Three attempts.** WSL restarted twice, and each restart wiped `/tmp` with the attempt's state. The third attempt ran resumably from a durable directory, on 3 shards for 4.5 h, and its verdicts are the record.
+- **The coverage map predates the new tests.** A line it does not list is selected by its module's file entry and scored `no_tests` if it survives. So `synthetic.py:1225` reads `no_tests`, although `test_a_failed_year_leaves_no_partial_file` reaches it: dropping the next line's `unlink` fails that test. The map also misses lines run only inside fork-pool workers. `phase4_knn_archives.py:384`, the field writer, was one; both its mutants are killed by a test writing fields into a new directory.
+- **191 closed by new tests:**
+  - **Counts.** 189 survivors and the unreached `phase4_scan_run.py:732` were killed in the replay. `synthetic.py:1111` (the emitter's `parents=True`) was killed by a test written after it.
+  - **By module:** `genuineness.py`, `runners/genuineness_validation.py` and `phase4_knn_archives.py` 27 each, `phase4_fields.py` and `synthetic.py` 25, `phase4_scan_run.py` 21, `phase4_control_run.py` 20, `calibration_utils.py` 7, `genuineness_control.py` 6, `anchor.py` 5, `aggregator.py` 1.
+  - **The gaps they close:**
+    - the leap rule, never tested on a century year (1900, 2000 and 2100 beside 2003 and 2004);
+    - the kNN archive's `window_z`, `knn_scores`, per-day lag and `archive_scores`, tested only against the module's own consistency, now against hand-written oracles (brute-force distances, numpy's SVD, the recursion written out);
+    - the validation runner's statistic, leave-outs, `n` and shift sign, now against `unbiased_mmd_squared_from_grams` and leave-one-out oracles;
+    - the production task table (75 stage-1 tasks and 8 stage-2, the time-of-day placement last), now pinned;
+    - the planted-seconds digest, now shown to change with a day's date and its seconds;
+    - the sliver's size where tied mass straddles the tertile edge, and the leverage ranking where every term competes;
+    - an emitter second with no egg reporting, and an egg offline all day;
+    - two anchors within 1e-9 of each other, both kept;
+    - boundaries across the surface: thresholds hit exactly, one replicate, one window, one strength.
+  - **One of my own tests passed for the wrong reason.** The kNN lag test ran from day 1 of four, where the mutated slice `[first_day : first_day - n_days]` wraps to `[1:-1]` and lands on the right two days. It now starts on day 2, and day 1 carries its own lag.
+- **242 equivalent or declined, with a reason each** (`ctlrest/adjudication.tsv`):
+  - invariance 90: an index of a one-element block, a pool against its serial loop, a chunk size, a ranking under a shift common to every window;
+  - frozen 37: no code assigns to a frozen record;
+  - default 22: argument defaults every production caller overrides, or build geometries whose recorded claims hold at the neighbouring values;
+  - message 15: text only, and the type is what callers branch on;
+  - arbitrary 14: a tolerance, threshold or stream id with room to spare;
+  - copy 11: `astype`'s copy flag on results nothing mutates;
+  - strict-zip 9: `zip` strictness on equal-length sequences;
+  - floor 8: a continuous quantity exactly at its threshold, measure-zero;
+  - label 6: a subset's display name, which no rule reads;
+  - symmetric 5: a zero-mean Gaussian negated;
+  - distribution 5: a burst moved by a second in spans of days;
+  - prefix 4 and format 4: a generator's stream past the values read, and JSON indentation;
+  - redundant 3: another check raises the same type;
+  - the rest 9: metadata 2, kw-only 2, gc-close 2, and sizing, unused and posix 1 each.
+- **3 hangs.** The three `phase4_scan_run.py:402` timeouts send `workers=1` to the fork pool, and the suite hangs past 1,800 s here and 7,200 s on Atlas. That is detection, kept out of the rate as the campaign kept it.
+
+| `ctlrest` outcome at HEAD | count |
+|---|---|
+| killed by the campaign at `0316745` | 1,525 |
+| detected: a collection or import error | 64 |
+| detected: a hang | 3 |
+| closed by new tests | 191 |
+| equivalent or declined, with a reason each | 242 |
+| **total** | **2,025** |
+
+**87.7 % after the new tests** (1,716 of 1,957 decided), from 78.0 %. Equivalent mutants stay in the denominator, as in `s2clustering`'s 90.6 %. By module, worst first:
+- `genuineness_control.py` 75.3 % (was 68.8);
+- `anchor.py` 80.6 % (66.7);
+- `synthetic.py` 82.6 % (75.8);
+- `phase4_scan_run.py` 85.2 % (75.8);
+- `runners/genuineness_validation.py` 85.5 % (64.9);
+- `genuineness.py` 87.9 % (68.8);
+- `phase4_knn_archives.py` 89.5 % (80.4);
+- `phase4_control_run.py` and `calibration_utils.py` 90.6 %;
+- `phase4_fields.py` 94.5 %;
+- the round's lines elsewhere 94–100 %.
+
+No `src/` defect was found: every gap was in the tests. **The campaign is adjudicated.** Each chunk's vacuity and linear lenses follow.

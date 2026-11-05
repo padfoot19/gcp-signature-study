@@ -476,3 +476,26 @@ Opened 2026-10-30 at `4e614db`; the opening, the list of the four definitions ne
 **What I got wrong while fixing.** Lens 2's fix pinned a refusal §7.7 had settled (I7): I read `undetermined` as "leave it alone" without asking whether the clauses still disagreed once the gate had no verdict. My first enumeration totals were wrong too, 5,280 for 5,240, caught by the test. Lens 3's predicted 1,512 refusals did not count its own I7, which moves 192 of them, so 1,320 is right.
 
 **Built while the campaign runs:** the burst measurement's driver and job (`scripts/study1_burst_power.py`, `scripts/hpc/calibration/study1_burst_power.pbs`), not yet run. Its U arm reproduces `run_bracket_curve` exactly at the same seed and geometry. Six of its first 30 mutants survived, and one of two more, all from my tests, not the driver: fixtures gave Test A and Phase 5 one count, so neither could be told from the other, and two refusals passed for a later reason. All 32 are killed now. Its PBS job is pinned to a commit before the driver and must be re-pinned, by editing the file, after the pilot's commit.
+
+## 4. The surface's one mutation campaign (`ctlrest`)
+
+Run once for all three chunks, as the owner's reduced roster set it (`44022c0`), after every lens before it. The setup, scoring and adjudication are in `scripts/hpc/mutation/campaigns/README.md`, and each mutant left alive has its reason in `ctlrest/adjudication.tsv`.
+
+**Scored 2026-11-03, adjudicated 2026-11-05.** Atlas `1031066` at `0316745`, 2,025 mutants: **78.0 % first pass** (1,525 of 1,956 decided), **87.7 % after the new tests** (1,716 of 1,957). 191 mutants were closed by tests written for them, each killed on replay. 242 are equivalent or declined, each with a reason. 64 errors and 3 hangs were loud. **No `src/` defect was found: every gap was in the tests.** The gaps that mattered:
+- the leap rule was never tested on a century year;
+- the kNN archive's window feature, distances, lag and scores were tested only against the module's own consistency;
+- the validation runner's statistic and leave-outs had no independent oracle;
+- the production task table that names the 2026-10-21 verdict's records was unpinned.
+
+**Handed on.**
+- To chunk 2's linear lens: `_burst_window_fraction` builds per-second arrays, several alive at once: 6.4 GB RSS for `TestBursts`' 3,000-day grid. It scales with the span's seconds. Atlas holds it, so this is not a defect. But the one test that needs it decides nothing a 7.8 GB workstation can replay beside a second shard.
+- To the mutation harness (`scripts/mutation/covmap.py`): the coverage map cannot see lines run only inside fork-pool workers. A survivor there was selected by its module's file entry, not by the tests that reach it.
+
+**What I got wrong while adjudicating.**
+- I read six OOM kills as runaway mutants. They were one unmutated test that peaks at 6.4 GB, run on two shards at once. Four of the six are killed once it is deselected.
+- My kNN lag test passed for the wrong reason: from day 1 of four, the mutated slice wraps onto the right two days.
+- I kept the replay's state in `/tmp`, and two WSL restarts cost two partial replays.
+- When rebuilding, I took the survivor list from Atlas's slimmed result records, which lack the line spans. The first relaunch scored every mutant `harness_error` and was discarded within a minute.
+- A completion waiter took its PID from a `pgrep -f` pattern that matched its own command line.
+
+None of these reached a verdict.

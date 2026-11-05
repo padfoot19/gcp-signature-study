@@ -1,0 +1,246 @@
+mid	operator	change	class	reason
+src/gcpsig/controls/anchor.py:130:34	cmp:LtE->Lt	'abs(p - deduped[-1]) <= 1e-9 * max(abs(p), abs(deduped[-1]))' -> 'abs(p - deduped[-1]) < 1e-09 * max(abs(p), abs(deduped[-1]))'	floor	a pair of grid points exactly 1e-9 apart is measure-zero
+src/gcpsig/controls/anchor.py:130:36	domain:drop-abs	'abs(p - deduped[-1])' -> 'p - deduped[-1]'	invariance	points are sorted ascending, so p minus the last kept point is never negative
+src/gcpsig/controls/anchor.py:130:41	const:float-scale	'1e-9' -> '1.1000000000000001e-09'	arbitrary	the tolerance's scale: no grid pair lies between 1e-9 and 1.1e-9 relative
+src/gcpsig/controls/anchor.py:130:42	domain:stat-max->min	'max(abs(p), abs(deduped[-1]))' -> 'min(abs(p), abs(deduped[-1]))'	arbitrary	the larger or the smaller of two points within 1e-9 of each other scales the tolerance alike
+src/gcpsig/controls/anchor.py:130:43	domain:drop-abs	'abs(p)' -> 'p'	invariance	every grid point is positive
+src/gcpsig/controls/anchor.py:130:44	domain:drop-abs	'abs(deduped[-1])' -> 'deduped[-1]'	invariance	every grid point is positive
+src/gcpsig/controls/anchor.py:130:46	const:int-minus1	'1' -> '0'	invariance	p is at least the last kept point, which is at least the first, so the max is p either way
+src/gcpsig/controls/calibration_utils.py:45:1	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/calibration_utils.py:141:15	cmp:Gt->GtE	'p_value > alpha' -> 'p_value >= alpha'	floor	a KS p-value exactly at alpha is measure-zero
+src/gcpsig/controls/calibration_utils.py:168:23	cmp:LtE->Lt	'abs(k - p * n) <= 1e-9' -> 'abs(k - p * n) < 1e-09'	floor	a rate exactly 1e-9 from its lattice point
+src/gcpsig/controls/calibration_utils.py:168:28	const:float-scale	'1e-9' -> '1.1000000000000001e-09'	arbitrary	the lattice tolerance's scale, eight orders above a k/n rate's rounding
+src/gcpsig/controls/calibration_utils.py:168:29	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/calibration_utils.py:320:102	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/calibration_utils.py:344:96	const:float-scale	'1e-9' -> '1.1000000000000001e-09'	arbitrary	power_at's default match tolerance; grid magnitudes differ by far more
+src/gcpsig/controls/calibration_utils.py:346:97	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/calibration_utils.py:372:103	const:float-scale	'0.05' -> '0.05500000000000001'	default	power_curve's alpha default; every production caller passes alpha
+src/gcpsig/controls/calibration_utils.py:429:108	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/genuineness.py:146:14	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness.py:183:15	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness.py:192:16	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness.py:210:17	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness.py:257:29	const:int-plus1	'0' -> '1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/genuineness.py:257:30	const:int-minus1	'0' -> '-1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/genuineness.py:293:100	arith:Div->Mult	'(event_sum @ event_sum - total_squares) / (m * (m - 1))' -> '(event_sum @ event_sum - total_squares) * (m * (m - 1))'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:293:101	arith:Sub->Add	'event_sum @ event_sum - total_squares' -> 'event_sum @ event_sum + total_squares'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:293:102	arith:Mult->Div	'm * (m - 1)' -> 'm / (m - 1)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:293:103	arith:Sub->Add	'm - 1' -> 'm + 1'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:293:104	const:int-plus1	'1' -> '2'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:293:105	const:int-minus1	'1' -> '0'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:294:106	arith:Div->Mult	'2.0 * (event_sum @ baseline_sum) / (m * n)' -> '2.0 * (event_sum @ baseline_sum) * (m * n)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:294:107	arith:Mult->Div	'2.0 * (event_sum @ baseline_sum)' -> '2.0 / (event_sum @ baseline_sum)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:294:108	const:float-scale	'2.0' -> '2.2'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:294:109	arith:Mult->Div	'm * n' -> 'm / n'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness.py:295:111	arith:Sub->Add	'full - full_across' -> 'full + full_across'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
+src/gcpsig/controls/genuineness_control.py:110:10	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness_control.py:172:29	const:int-plus1	'1' -> '2'	metadata	run_test_a_on_features reads T_seconds as metadata, never in the statistic
+src/gcpsig/controls/genuineness_control.py:172:30	const:int-minus1	'1' -> '0'	metadata	run_test_a_on_features reads T_seconds as metadata, never in the statistic
+src/gcpsig/controls/genuineness_control.py:189:31	const:float-scale	'0.30' -> '0.33'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:190:32	const:float-scale	'6.0' -> '6.6000000000000005'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:191:33	const:int-plus1	'24' -> '25'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:191:34	const:int-minus1	'24' -> '23'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:192:35	const:int-plus1	'60' -> '61'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:192:36	const:int-minus1	'60' -> '59'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:193:37	const:int-plus1	'12' -> '13'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:193:38	const:int-minus1	'12' -> '11'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:194:39	const:int-plus1	'4' -> '5'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:194:40	const:int-minus1	'4' -> '3'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:252:51	const:int-plus1	'1' -> '2'	arbitrary	the range a per-window seed is drawn from
+src/gcpsig/controls/genuineness_control.py:252:53	const:int-plus1	'30' -> '31'	arbitrary	the range a per-window seed is drawn from
+src/gcpsig/controls/genuineness_control.py:252:54	const:int-minus1	'30' -> '29'	arbitrary	the range a per-window seed is drawn from
+src/gcpsig/controls/genuineness_control.py:318:67	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/genuineness_control.py:331:71	const:int-plus1	'1' -> '2'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/genuineness_control.py:331:72	const:int-minus1	'1' -> '0'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/genuineness_control.py:334:74	const:int-plus1	'1' -> '2'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/genuineness_control.py:334:75	const:int-minus1	'1' -> '0'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/genuineness_control.py:367:89	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/genuineness_control.py:382:90	const:float-scale	'0.5' -> '0.55'	default	two_sided_control's floor fraction, a self-scaling default; tests pass it where it matters
+src/gcpsig/controls/phase4_control_run.py:101:19	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_control_run.py:121:20	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_control_run.py:177:57	const:int-plus1	'1' -> '2'	invariance	each replicate draws its own stream, so a block of two from r begins with r's value
+src/gcpsig/controls/phase4_control_run.py:178:60	const:int-minus1	'0' -> '-1'	invariance	a block of one value: index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:188:62	const:int-plus1	'1' -> '2'	invariance	each replicate draws its own stream, so a block of two from r begins with r's value
+src/gcpsig/controls/phase4_control_run.py:191:65	const:int-minus1	'0' -> '-1'	invariance	a block of one value: index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:223:73	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:223:74	const:int-minus1	'1' -> '0'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:243:76	cmp:Gt->GtE	'workers > 1' -> 'workers >= 1'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:243:77	cmp:Gt->Lt	'workers > 1' -> 'workers < 1'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:243:78	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:243:79	const:int-minus1	'1' -> '0'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:245:80	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same values, which the workers=2 tests pin
+src/gcpsig/controls/phase4_control_run.py:497:151	stmt:drop-call	'sources.add("record")' -> 'pass'	invariance	the source reads record unless a log attested, so recording it adds nothing
+src/gcpsig/controls/phase4_control_run.py:524:166	cmp:LtE->Lt	'abs(response[k] - v) <= RESPONSE_REFIT_RTOL * scale' -> 'abs(response[k] - v) < RESPONSE_REFIT_RTOL * scale'	floor	a re-fit exactly at the tolerance is measure-zero
+src/gcpsig/controls/phase4_control_run.py:556:182	const:int-minus1	'0' -> '-1'	invariance	exactly one record is enforced above, so index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:556:184	const:int-minus1	'0' -> '-1'	invariance	exactly one record is enforced above, so index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:556:185	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/phase4_control_run.py:661:207	const:int-minus1	'0' -> '-1'	invariance	exactly one record is enforced above, so index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:661:209	const:int-minus1	'0' -> '-1'	invariance	exactly one record is enforced above, so index -1 is index 0
+src/gcpsig/controls/phase4_control_run.py:661:210	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/phase4_control_run.py:666:213	bool:Or->And	'not arms or not curves' -> 'not arms and (not curves)'	redundant	_part_commit refuses a part with no records with the same ValueError, before anything is composed
+src/gcpsig/controls/phase4_fields.py:99:55	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_fields.py:176:60	arith:Sub->Add	'n_windows + BLOCKS_PER_WINDOW - 1' -> 'n_windows + BLOCKS_PER_WINDOW + 1'	prefix	extra normals are drawn after the ones read, which a generator's stream leaves unchanged
+src/gcpsig/controls/phase4_fields.py:176:63	const:int-minus1	'1' -> '0'	prefix	extra normals are drawn after the ones read, which a generator's stream leaves unchanged
+src/gcpsig/controls/phase4_fields.py:243:98	arith:FloorDiv->Div	'np.arange(SECONDS_PER_DAY) // 3600' -> 'np.arange(SECONDS_PER_DAY) / 3600'	invariance	offsets and offline hours are whole hours, so a fractional hour selects the same seconds
+src/gcpsig/controls/phase4_fields.py:253:111	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_fields.py:316:125	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_fields.py:335:126	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_fields.py:335:127	const:bool-flip	'True' -> 'False'	kw-only	keyword-only construction constrains callers, not values
+src/gcpsig/controls/phase4_fields.py:407:176	const:int-plus1	'0' -> '1'	distribution	a burst's start or length moved by one second in spans of days and means of 21,600 s; the law is unchanged to within a second
+src/gcpsig/controls/phase4_fields.py:407:177	const:int-minus1	'0' -> '-1'	distribution	a burst's start or length moved by one second in spans of days and means of 21,600 s; the law is unchanged to within a second
+src/gcpsig/controls/phase4_fields.py:408:178	arith:Add->Sub	'rng.exponential(BURST_MEAN_SECONDS, size=n).astype(np.int64) + 1' -> 'rng.exponential(BURST_MEAN_SECONDS, size=n).astype(np.int64) - 1'	distribution	a burst's start or length moved by one second in spans of days and means of 21,600 s; the law is unchanged to within a second
+src/gcpsig/controls/phase4_fields.py:408:179	const:int-plus1	'1' -> '2'	distribution	a burst's start or length moved by one second in spans of days and means of 21,600 s; the law is unchanged to within a second
+src/gcpsig/controls/phase4_fields.py:408:180	const:int-minus1	'1' -> '0'	distribution	a burst's start or length moved by one second in spans of days and means of 21,600 s; the law is unchanged to within a second
+src/gcpsig/controls/phase4_fields.py:417:184	const:int-plus1	'1' -> '2'	invariance	a spare cumulative slot past the horizon is never read
+src/gcpsig/controls/phase4_fields.py:428:202	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_knn_archives.py:84:2	arith:FloorDiv->Div	'WINDOW_SECONDS // TAU' -> 'WINDOW_SECONDS / TAU'	invariance	900 / 3 is exactly 300.0, and the division it feeds is the same
+src/gcpsig/controls/phase4_knn_archives.py:91:10	const:int-plus1	'14' -> '15'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:91:11	const:int-minus1	'14' -> '13'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:93:12	const:int-plus1	'128' -> '129'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:93:13	const:int-minus1	'128' -> '127'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:94:14	const:int-plus1	'65_536' -> '65537'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:94:15	const:int-minus1	'65_536' -> '65535'	invariance	a chunk or batch size: the generator's stream is sequential and the scores are pinned under smaller chunks
+src/gcpsig/controls/phase4_knn_archives.py:101:20	const:float-scale	'1e12' -> '1100000000000.0'	arbitrary	the Gram condition ceiling, eleven orders above the recorded 19.55
+src/gcpsig/controls/phase4_knn_archives.py:118:31	const:int-plus1	'1' -> '2'	invariance	exponents of degree above DEPTH are filtered out after
+src/gcpsig/controls/phase4_knn_archives.py:118:34	const:int-plus1	'1' -> '2'	invariance	exponents of degree above DEPTH are filtered out after
+src/gcpsig/controls/phase4_knn_archives.py:122:38	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_knn_archives.py:122:39	const:bool-flip	'False' -> 'True'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_knn_archives.py:156:41	const:int-minus1	'0' -> '-1'	invariance	one span is cached, so index -1 is index 0
+src/gcpsig/controls/phase4_knn_archives.py:159:42	const:float-scale	'1.5' -> '1.6500000000000001'	invariance	the map is a polynomial fitted exactly; any non-degenerate sample gives it, which the fresh-subpath test pins
+src/gcpsig/controls/phase4_knn_archives.py:159:43	const:float-scale	'1.5' -> '1.6500000000000001'	invariance	the map is a polynomial fitted exactly; any non-degenerate sample gives it, which the fresh-subpath test pins
+src/gcpsig/controls/phase4_knn_archives.py:159:44	const:int-plus1	'500' -> '501'	invariance	the map is a polynomial fitted exactly; any non-degenerate sample gives it, which the fresh-subpath test pins
+src/gcpsig/controls/phase4_knn_archives.py:159:45	const:int-minus1	'500' -> '499'	invariance	the map is a polynomial fitted exactly; any non-degenerate sample gives it, which the fresh-subpath test pins
+src/gcpsig/controls/phase4_knn_archives.py:163:55	const:bool-flip	'False' -> 'True'	invariance	only the leading columns of the decomposition are read
+src/gcpsig/controls/phase4_knn_archives.py:164:56	cmp:Gt->GtE	's > s[0] * 1e-9' -> 's >= s[0] * 1e-09'	arbitrary	the rank threshold sits in a spectral gap; rank 44 at any of these
+src/gcpsig/controls/phase4_knn_archives.py:164:59	const:int-plus1	'0' -> '1'	arbitrary	the rank threshold sits in a spectral gap; rank 44 at any of these
+src/gcpsig/controls/phase4_knn_archives.py:164:61	const:float-scale	'1e-9' -> '1.1000000000000001e-09'	arbitrary	the rank threshold sits in a spectral gap; rank 44 at any of these
+src/gcpsig/controls/phase4_knn_archives.py:174:66	const:int-minus1	'0' -> '-1'	invariance	one span is cached, so index -1 is index 0
+src/gcpsig/controls/phase4_knn_archives.py:195:107	const:int-plus1	'1' -> '2'	invariance	numpy reads a negative size in reshape as the inferred one
+src/gcpsig/controls/phase4_knn_archives.py:204:122	cmp:Gt->GtE	'x.size > 1' -> 'x.size >= 1'	invariance	a one-second series filters an empty tail either way
+src/gcpsig/controls/phase4_knn_archives.py:204:125	const:int-minus1	'1' -> '0'	invariance	a one-second series filters an empty tail either way
+src/gcpsig/controls/phase4_knn_archives.py:247:160	cmp:Lt->LtE	'realised.burst_starts < c1' -> 'realised.burst_starts <= c1'	invariance	a burst touching the chunk's edge covers an empty slice of it
+src/gcpsig/controls/phase4_knn_archives.py:247:162	cmp:Gt->GtE	'realised.burst_ends > c0' -> 'realised.burst_ends >= c0'	invariance	a burst touching the chunk's edge covers an empty slice of it
+src/gcpsig/controls/phase4_knn_archives.py:248:164	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/phase4_knn_archives.py:283:196	const:bool-flip	'False' -> 'True'	invariance	only the leading columns of the decomposition are read
+src/gcpsig/controls/phase4_knn_archives.py:419:249	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_knn_archives.py:493:283	cmp:Lt->LtE	'np.linalg.cond(gram) < MAX_GRAM_CONDITION' -> 'np.linalg.cond(gram) <= MAX_GRAM_CONDITION'	floor	a Gram condition exactly at the ceiling
+src/gcpsig/controls/phase4_scan_run.py:97:5	const:int-plus1	'12' -> '13'	sizing	chunks per array task: any size covers each chunk once, which a test pins
+src/gcpsig/controls/phase4_scan_run.py:131:8	const:int-plus1	'1' -> '2'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/phase4_scan_run.py:133:11	const:int-minus1	'0' -> '-1'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/phase4_scan_run.py:153:26	domain:stat-min->max	'pos.min()' -> 'pos.max()'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:153:27	domain:stat-max->min	'pos.max()' -> 'pos.min()'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:215:41	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_scan_run.py:232:45	const:int-minus1	'1' -> '0'	redundant	range refuses a zero step with the same ValueError
+src/gcpsig/controls/phase4_scan_run.py:263:56	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/phase4_scan_run.py:285:60	const:int-minus1	'1' -> '0'	redundant	range refuses a zero step with the same ValueError
+src/gcpsig/controls/phase4_scan_run.py:327:67	const:bool-flip	'True' -> 'False'	invariance	mkstemp made the temporary, so it exists in the finally
+src/gcpsig/controls/phase4_scan_run.py:345:71	const:int-plus1	'1' -> '2'	format	JSON indentation
+src/gcpsig/controls/phase4_scan_run.py:345:72	const:int-minus1	'1' -> '0'	format	JSON indentation
+src/gcpsig/controls/phase4_scan_run.py:402:86	bool:Or->And	'workers <= 1 or len(jobs) <= 1' -> 'workers <= 1 and len(jobs) <= 1'	hang	workers=1 takes the fork pool, and the suite hangs past 1,800 s here and 7,200 s on Atlas: detected, not equivalent
+src/gcpsig/controls/phase4_scan_run.py:402:87	cmp:LtE->Lt	'workers <= 1' -> 'workers < 1'	hang	workers=1 takes the fork pool, and the suite hangs past 1,800 s here and 7,200 s on Atlas: detected, not equivalent
+src/gcpsig/controls/phase4_scan_run.py:402:88	cmp:LtE->GtE	'workers <= 1' -> 'workers >= 1'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:402:89	const:int-plus1	'1' -> '2'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:402:90	const:int-minus1	'1' -> '0'	hang	workers=1 takes the fork pool, and the suite hangs past 1,800 s here and 7,200 s on Atlas: detected, not equivalent
+src/gcpsig/controls/phase4_scan_run.py:402:91	cmp:LtE->Lt	'len(jobs) <= 1' -> 'len(jobs) < 1'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:402:92	cmp:LtE->GtE	'len(jobs) <= 1' -> 'len(jobs) >= 1'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:402:93	const:int-plus1	'1' -> '2'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:402:94	const:int-minus1	'1' -> '0'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:404:95	domain:stat-min->max	'min(workers, len(jobs))' -> 'max(workers, len(jobs))'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:405:96	const:int-plus1	'1' -> '2'	invariance	the fork pool and the serial loop write the same chunks, which test_chunks_concatenate pins
+src/gcpsig/controls/phase4_scan_run.py:428:101	const:int-plus1	'5' -> '6'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:428:102	const:int-minus1	'5' -> '4'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:428:103	const:int-plus1	'5' -> '6'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:428:104	const:int-minus1	'5' -> '4'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:429:105	const:bool-flip	'True' -> 'False'	invariance	the field is built from the frame's columns, not its index
+src/gcpsig/controls/phase4_scan_run.py:431:106	const:int-plus1	'1' -> '2'	invariance	numpy reads a negative size in reshape as the inferred one
+src/gcpsig/controls/phase4_scan_run.py:454:114	const:bool-flip	'False' -> 'True'	invariance	a RangeIndex is stored as metadata and read back the same
+src/gcpsig/controls/phase4_scan_run.py:589:133	const:int-minus1	'0' -> '-1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:613:143	const:int-minus1	'0' -> '-1'	invariance	exactly one claim is enforced above, so index -1 is index 0
+src/gcpsig/controls/phase4_scan_run.py:733:177	const:float-scale	'1e-12' -> '1.1000000000000002e-12'	arbitrary	rel_tol on a ratio of floats recomputed from the same inputs
+src/gcpsig/controls/phase4_scan_run.py:812:193	domain:stat-min->max	'pos.min()' -> 'pos.max()'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/phase4_scan_run.py:812:194	domain:stat-max->min	'pos.max()' -> 'pos.min()'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/runners/genuineness_validation.py:83:18	const:int-minus1	'120' -> '119'	arbitrary	a fresh stream id; disjointness from every family is tested, and no run has drawn these
+src/gcpsig/controls/runners/genuineness_validation.py:83:19	const:int-plus1	'121' -> '122'	arbitrary	a fresh stream id; disjointness from every family is tested, and no run has drawn these
+src/gcpsig/controls/runners/genuineness_validation.py:86:30	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/runners/genuineness_validation.py:86:31	const:bool-flip	'True' -> 'False'	kw-only	keyword-only construction constrains callers, not values
+src/gcpsig/controls/runners/genuineness_validation.py:132:32	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/runners/genuineness_validation.py:172:60	const:int-minus1	'0' -> '-1'	invariance	one path is drawn, so index -1 is index 0
+src/gcpsig/controls/runners/genuineness_validation.py:197:71	const:int-plus1	'64' -> '65'	invariance	chunk_size is a memory knob, pinned byte-identical by test_chunk_size_is_a_memory_knob_not_a_seeding_parameter
+src/gcpsig/controls/runners/genuineness_validation.py:197:72	const:int-minus1	'64' -> '63'	invariance	chunk_size is a memory knob, pinned byte-identical by test_chunk_size_is_a_memory_knob_not_a_seeding_parameter
+src/gcpsig/controls/runners/genuineness_validation.py:198:73	const:bool-flip	'False' -> 'True'	unused	the Phase-5 triples are computed and discarded
+src/gcpsig/controls/runners/genuineness_validation.py:228:87	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/runners/genuineness_validation.py:235:93	const:int-plus1	'1' -> '2'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/runners/genuineness_validation.py:235:94	const:int-minus1	'1' -> '0'	label	a subset's display name, which no rule reads
+src/gcpsig/controls/runners/genuineness_validation.py:272:101	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:272:102	const:int-minus1	'1' -> '0'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:280:103	cmp:Gt->GtE	'workers > 1' -> 'workers >= 1'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:280:104	cmp:Gt->Lt	'workers > 1' -> 'workers < 1'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:280:105	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:280:106	const:int-minus1	'1' -> '0'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/genuineness_validation.py:282:107	const:int-plus1	'1' -> '2'	invariance	the pool and the serial loop give the same rows, which test_workers_do_not_change_the_counts pins
+src/gcpsig/controls/runners/power_sweep.py:1650:290	cmp:Lt->LtE	'stats.binomtest(k, n, alpha, alternative="greater").pvalue < level' -> "stats.binomtest(k, n, alpha, alternative='greater').pvalue <= level"	floor	a binomial p-value exactly at the Bonferroni level
+src/gcpsig/controls/synthetic.py:120:13	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:157:12	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:160:27	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:216:18	arith:Div->Mult	'0.5 * TRIAL_SIZE / _TRIAL_THEORETICAL_STD' -> '0.5 * TRIAL_SIZE * _TRIAL_THEORETICAL_STD'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/synthetic.py:216:19	arith:Mult->Div	'0.5 * TRIAL_SIZE' -> '0.5 / TRIAL_SIZE'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/synthetic.py:216:20	const:float-scale	'0.5' -> '0.55'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/synthetic.py:232:26	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:235:34	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:277:33	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:280:65	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:351:45	cmp:Gt->GtE	'n_seconds > 1' -> 'n_seconds >= 1'	invariance	a one-second series has no innovation, so the loop is empty either way
+src/gcpsig/controls/synthetic.py:351:48	const:int-minus1	'1' -> '0'	invariance	a one-second series has no innovation, so the loop is empty either way
+src/gcpsig/controls/synthetic.py:355:50	arith:Sub->Add	'n_seconds - 1' -> 'n_seconds + 1'	prefix	the innovations read are the first n - 1 rows of any larger draw
+src/gcpsig/controls/synthetic.py:355:52	const:int-minus1	'1' -> '0'	prefix	the innovations read are the first n - 1 rows of any larger draw
+src/gcpsig/controls/synthetic.py:358:55	arith:Add->Sub	'rho * y[t - 1] + innovations[t - 1]' -> 'rho * y[t - 1] - innovations[t - 1]'	symmetric	a zero-mean Gaussian term or path has the same law negated
+src/gcpsig/controls/synthetic.py:359:63	arith:Add->Sub	'TRIAL_THEORETICAL_MEAN + y' -> 'TRIAL_THEORETICAL_MEAN - y'	symmetric	a zero-mean Gaussian term or path has the same law negated
+src/gcpsig/controls/synthetic.py:360:64	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:363:80	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:432:79	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:435:119	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:506:118	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:509:179	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:557:138	arith:Add->Sub	'self.rho + self.sigma * eta' -> 'self.rho - self.sigma * eta'	symmetric	a zero-mean Gaussian term or path has the same law negated
+src/gcpsig/controls/synthetic.py:577:152	cmp:Lt->LtE	'path < lower' -> 'path <= lower'	floor	an unclipped path exactly at a bound is measure-zero
+src/gcpsig/controls/synthetic.py:577:154	cmp:Gt->GtE	'path > upper' -> 'path >= upper'	floor	an unclipped path exactly at a bound is measure-zero
+src/gcpsig/controls/synthetic.py:593:163	arith:Add->Sub	'np.sqrt(1.0 - path) * (e - mean) + np.sqrt(1.0 + (n_eggs - 1) * path) * mean' -> 'np.sqrt(1.0 - path) * (e - mean) - np.sqrt(1.0 + (n_eggs - 1) * path) * mean'	symmetric	a zero-mean Gaussian term or path has the same law negated
+src/gcpsig/controls/synthetic.py:594:177	arith:Add->Sub	'TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z' -> 'TRIAL_THEORETICAL_MEAN - _TRIAL_THEORETICAL_STD * z'	symmetric	a zero-mean Gaussian term or path has the same law negated
+src/gcpsig/controls/synthetic.py:598:186	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:649:196	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:707:195	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:710:213	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:799:212	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:818:236	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:900:235	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:908:237	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:922:238	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:934:242	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:970:244	const:int-plus1	'1' -> '2'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/synthetic.py:970:247	const:int-minus1	'0' -> '-1'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/synthetic.py:973:346	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
+src/gcpsig/controls/synthetic.py:1019:248	const:int-plus1	'1' -> '2'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:249	const:int-minus1	'1' -> '0'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:250	const:int-plus1	'2' -> '3'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:251	const:int-minus1	'2' -> '1'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:252	const:int-plus1	'3' -> '4'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:253	const:int-minus1	'3' -> '2'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:254	const:int-plus1	'4' -> '5'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:255	const:int-minus1	'4' -> '3'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:256	const:int-plus1	'5' -> '6'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1019:257	const:int-minus1	'5' -> '4'	default	the emitter's default egg ids; production passes its own
+src/gcpsig/controls/synthetic.py:1104:278	const:int-minus1	'0' -> '-1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
+src/gcpsig/controls/synthetic.py:1164:299	const:int-plus1	'1' -> '2'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/synthetic.py:1164:302	const:int-minus1	'0' -> '-1'	invariance	SeedSequence.generate_state is prefix-stable, so the first word is the same for any length; index -1 of a one-word state is index 0
+src/gcpsig/controls/synthetic.py:1192:307	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:1225:325	stmt:drop-call	'writer.close()' -> 'pass'	posix	unlinking an open file is legal on POSIX, so the partial is removed either way; reached by test_a_failed_year_leaves_no_partial_file, which the coverage map predates
+src/gcpsig/controls/synthetic.py:1229:328	cmp:IsNot->Is	'writer is not None' -> 'writer is None'	gc-close	the writer closes when collected, before any reader opens the file, under CPython's reference counting
+src/gcpsig/controls/synthetic.py:1230:329	stmt:drop-call	'writer.close()' -> 'pass'	gc-close	the writer closes when collected, before any reader opens the file, under CPython's reference counting
+src/gcpsig/controls/synthetic.py:1264:344	const:int-plus1	'2' -> '3'	format	JSON indentation
+src/gcpsig/controls/synthetic.py:1264:345	const:int-minus1	'2' -> '1'	format	JSON indentation
+src/gcpsig/controls/synthetic.py:1295:353	const:bool-flip	'True' -> 'False'	strict-zip	zip's strictness: the two sequences are equal-length by construction
+src/gcpsig/controls/synthetic.py:1328:359	const:int-plus1	'1' -> '2'	invariance	numpy reads a negative size in reshape as the inferred one
+src/gcpsig/controls/synthetic.py:1328:361	const:bool-flip	'False' -> 'True'	copy	astype's copy flag decides aliasing, not values; no caller mutates the result
+src/gcpsig/controls/synthetic.py:1331:363	const:int-plus1	'1' -> '2'	invariance	numpy reads a negative size in reshape as the inferred one
+src/gcpsig/controls/synthetic.py:1340:369	const:bool-flip	'True' -> 'False'	invariance	the explicit schema stamps UTC on a naive timestamp without shifting it
+src/gcpsig/controls/synthetic.py:1347:370	const:bool-flip	'False' -> 'True'	invariance	an explicit schema writes only its own columns, so no index is stored

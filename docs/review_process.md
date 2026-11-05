@@ -440,6 +440,11 @@ chunk's briefs.
   and linear lenses follow its scoring.
 - **Campaign SCORED 2026-11-03:** 78.0 % first pass, 1,525 of 1,956 decided, 431 survivors to
   adjudicate; 64 errors and 3 timeouts, all loud. Breakdown in the campaigns README.
+- **Campaign ADJUDICATED 2026-11-05:** 87.7 % after the new tests, 1,716 of 1,957 decided. 191
+  closed by tests, 242 equivalent or declined with a reason each (`ctlrest/adjudication.tsv`), and
+  no `src/` defect. The replay ran against the 11 changed test files under a 3 GB cap, with one
+  6.4 GB test deselected that cannot change a verdict. Each chunk's vacuity and linear lenses are
+  next.
 - **Built while it runs:** the burst measurement's driver and packed job, not yet run. They are
   outside this surface (`scripts/`), so they go to the scripts gate, not the campaign. The run
   follows the round's close, as the owner chose.

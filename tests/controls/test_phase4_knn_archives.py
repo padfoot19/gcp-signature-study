@@ -259,6 +259,18 @@ class TestKnnArchiveP:
         with pytest.raises(ValueError):
             knn_archive_p(self.GRID, self.EVENTS, model="nope", replicate=0)
 
+    def test_fields_are_kept_in_a_new_directory_and_beside_each_other(self, tmp_path: Path) -> None:
+        """The run's fields directory is created on the first write and shared by every task."""
+        fields = tmp_path / "new" / "fields"
+        for replicate in (0, 1):
+            knn_archive_p(
+                self.GRID, self.EVENTS, model="weekly_1", replicate=replicate, fields_dir=fields
+            )
+        assert sorted(f.name for f in fields.iterdir()) == [
+            "weekly_1_00000.npy",
+            "weekly_1_00001.npy",
+        ]
+
     def test_a_kept_field_is_the_archive_s_field(self, tmp_path: Path) -> None:
         """Oracle: ``knn_archive_field`` on the same replicate. The kept ranks rebuild it bit for bit,
         keeping it does not change the p, and no temporary file is left behind."""
@@ -426,3 +438,110 @@ class TestStreams:
         }
         for (a, x), (b, y) in itertools.combinations(families.items(), 2):
             assert x.isdisjoint(y), (a, b, sorted(x & y))
+
+
+# ------------------------------------------------- the mutation campaign's cells (2026-11-03)
+
+
+def _ar_reference(x: np.ndarray, rho: float, y_prev: float | None) -> np.ndarray:
+    """A unit-variance AR(1) worked second by second: y₀ = x₀ on a fresh start."""
+    c = math.sqrt(1.0 - rho * rho)
+    y = np.empty_like(x)
+    y[0] = x[0] if y_prev is None else rho * y_prev + c * x[0]
+    for t in range(1, x.size):
+        y[t] = rho * y[t - 1] + c * x[t]
+    return y
+
+
+class TestTheCampaignCells:
+    GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 4)
+
+    def test_the_designed_levels_are_appendix_a_s(self) -> None:
+        """Oracle: Appendix A's structure-response row (amendment 2026-10-30, eighth's K8)."""
+        assert RESPONSE_LEVELS == (-2.0, -1.0, 0.0, 1.0, 2.0)
+
+    @pytest.mark.parametrize("kind", ["variance", "mean", "lag"])
+    def test_a_designed_archive_carries_no_burst(self, kind: str) -> None:
+        realised = designed_structure(self.GRID, kind)
+        assert realised.burst_starts.size == 0 and realised.burst_ends.size == 0
+
+    @pytest.mark.parametrize("n", [1, 2, 5])
+    @pytest.mark.parametrize("y_prev", [None, 0.7])
+    def test_the_ar_filter_is_the_recursion(self, n: int, y_prev: float | None) -> None:
+        x = np.random.default_rng(n).standard_normal(n)
+        np.testing.assert_allclose(
+            archives_module._ar_unit(x, 0.4, y_prev), _ar_reference(x, 0.4, y_prev), rtol=1e-12
+        )
+
+    def test_each_day_carries_its_own_lag_from_any_first_day(self) -> None:
+        """Oracle: the recursion above on the same normals, day 2 and day 3 of the span at their
+        own lags. Constant lags from day 0 could not tell a day's lag from another's, and from
+        day 1 of four a slice ending at ``first_day - n_days`` wraps onto the same two days."""
+        lag_day = np.array([0.0, 0.3, 0.2, 0.5]) / RHO_T
+        realised = _realised(self.GRID, lag_day=lag_day)
+        x, last = simulate_seconds(realised, np.random.default_rng(9), 2, 2, None)
+        raw = np.random.default_rng(9).standard_normal(2 * SECONDS_PER_DAY)
+        first = _ar_reference(raw[:SECONDS_PER_DAY], 0.2, None)
+        second = _ar_reference(raw[SECONDS_PER_DAY:], 0.5, float(first[-1]))
+        np.testing.assert_allclose(x, np.concatenate([first, second]), rtol=1e-10, atol=1e-12)
+        assert last == x[-1]
+
+    def test_a_window_is_its_own_three_blocks(self) -> None:
+        """Oracle: §5.1, a window's feature is the mean over its 300 sub-paths, 100 a block."""
+        z = np.random.default_rng(5).standard_normal((12, 44))
+        idx = np.array([0, 4, 9])
+        expected = (z[idx] + z[idx + 1] + z[idx + 2]) / 300.0
+        np.testing.assert_allclose(window_z(z, idx), expected, rtol=1e-14)
+
+    def test_knn_scores_are_the_k_nearest_by_brute_force(self) -> None:
+        """Oracle: every squared distance sorted, the mean of the k smallest."""
+        rng = np.random.default_rng(6)
+        corpus, queries = rng.standard_normal((300, 5)), rng.standard_normal((40, 5))
+        distances = ((queries[:, None, :] - corpus[None, :, :]) ** 2).sum(axis=2)
+        expected = np.sort(distances, axis=1)[:, :50].mean(axis=1)
+        np.testing.assert_allclose(knn_scores(queries, corpus), expected, rtol=1e-9)
+
+    def test_the_corpus_is_the_holdout_of_every_fitting_window(self) -> None:
+        """Oracle: the scorer written out, with numpy's SVD and brute-force distances. A holdout
+        window in the last fitting position must enter the corpus."""
+        rng = np.random.default_rng(8)
+        z = rng.standard_normal((200, 44))
+        n_fit = 198
+        keep = np.ones(200, dtype=bool)
+        keep[n_fit:] = False  # the last two positions do not fit a window, as the mask leaves them
+        holdout = np.r_[np.arange(0, 120, 2), n_fit - 1]
+        keep[holdout] = False
+        scores = archive_scores(z, keep)
+        corpus_z = (z[holdout] + z[holdout + 1] + z[holdout + 2]) / 300.0
+        mu = corpus_z.mean(axis=0)
+        _, s, vt = np.linalg.svd(corpus_z - mu, full_matrices=False)
+        w = vt.T / s
+        corpus = (corpus_z - mu) @ w
+        kept = np.flatnonzero(keep)
+        queries = ((z[kept] + z[kept + 1] + z[kept + 2]) / 300.0 - mu) @ w
+        distances = ((queries[:, None, :] - corpus[None, :, :]) ** 2).sum(axis=2)
+        expected = np.sort(distances, axis=1)[:, :50].mean(axis=1)
+        np.testing.assert_allclose(scores[kept], expected, rtol=1e-8)
+
+    def test_a_holdout_of_exactly_k_is_enough(self) -> None:
+        z = np.random.default_rng(0).standard_normal((300, 44))
+        keep = np.ones(300, dtype=bool)
+        keep[:50] = False
+        keep[-2:] = False
+        assert np.isfinite(archive_scores(z, keep)[50:-2]).all()
+
+    def test_the_statistics_are_what_the_fit_reads(self) -> None:
+        """Oracle: ``_check_statistics``, the fit's own refusal: five moments, three cross terms."""
+        stats = response_statistics(self.GRID, "variance", replicate=0, seed=RNG_SEED)
+        assert len(stats.moments) == 5 and len(stats.cross) == 3
+        archives_module._check_statistics(stats)
+
+    def test_three_windows_identify_a_quadratic_and_two_do_not(self) -> None:
+        def stats(count: float) -> ResponseStatistics:
+            return ResponseStatistics(
+                kind="mean", moments=(count, 0.0, 2.0, 0.0, 2.0), cross=(0.1, 0.2, 0.3)
+            )
+
+        archives_module._check_statistics(stats(3.0))
+        with pytest.raises(ValueError):
+            archives_module._check_statistics(stats(2.0))

@@ -50,6 +50,7 @@ from gcpsig.controls.synthetic import (
     TemporalCorrelationGenerator,
     VarianceInflationGenerator,
     _balanced_sign_vector,
+    _build_synthetic_day_table,
 )
 
 
@@ -1532,3 +1533,132 @@ class TestTheInjectionKinds:
         """Oracle: generator (ii) at ρ, so U needs no kind of its own and its curve is the
         recorded one's construction."""
         assert set(BURST_SECONDS) == {"burst_600", "burst_60", "burst_3"}
+
+
+# ---------------------------------------------------------------------------
+# The mutation campaign's survivors (the controls/ round, 2026-11-03): each a rule some test
+# should have read
+# ---------------------------------------------------------------------------
+
+_GENERATORS = [
+    BinomialNullGenerator(),
+    MeanShiftGenerator(delta_sigma=0.1),
+    MarginalBiasGenerator(p_offset=0.01),
+    TemporalCorrelationGenerator(rho=0.3),
+    InterEggCorrelationGenerator(rho=0.1),
+    BurstInterEggCorrelationGenerator(rho=0.001, burst_seconds=10),
+    FluctuatingInterEggCorrelationGenerator(rho=0.001, sigma=0.001, phi=0.4),
+    SharedCoinInterEggGenerator(rho=0.1),
+    SignBalancedInterEggGenerator(rho=0.1),
+    VarianceInflationGenerator(variance_scale=1.5),
+    SharedVolatilityGenerator(sigma_log_sd=0.2),
+]
+
+
+class TestEveryGeneratorRefusesAnEmptyShape:
+    """Oracle: ``_validate_shape``'s rule, read by each generator itself. Seven returned an empty
+    array without it, where a draw of nothing is a caller's error."""
+
+    @pytest.mark.parametrize("generator", _GENERATORS, ids=lambda g: type(g).__name__)
+    @pytest.mark.parametrize(("n_seconds", "n_eggs"), [(0, 4), (20, 0)])
+    def test_generate(self, generator: Any, n_seconds: int, n_eggs: int) -> None:
+        with pytest.raises(ValueError):
+            generator.generate(n_seconds, n_eggs, seed=1)
+
+    @pytest.mark.parametrize("method", ["rho_path", "clipped_seconds"])
+    def test_the_fluctuation_s_path_and_clip_count(self, method: str) -> None:
+        generator = FluctuatingInterEggCorrelationGenerator(rho=0.001, sigma=0.001, phi=0.4)
+        with pytest.raises(ValueError):
+            getattr(generator, method)(0, 4, seed=1)
+
+
+class TestTheBoundsTheyState:
+    def test_a_one_second_burst_is_a_burst(self) -> None:
+        """Oracle: "a burst shorter than a second" is refused; one second is not."""
+        out = BurstInterEggCorrelationGenerator(rho=0.0005, burst_seconds=1).generate(10, 4, seed=2)
+        assert out.shape == (10, 4)
+
+    def test_two_eggs_are_enough_for_a_correlation(self) -> None:
+        generator = FluctuatingInterEggCorrelationGenerator(rho=0.01, sigma=0.01, phi=0.4)
+        assert generator.generate(50, 2, seed=3).shape == (50, 2)
+        assert generator.rho_path(50, 2, seed=3).min() >= -1.0
+
+    def test_the_fluctuation_is_clipped_at_one(self) -> None:
+        """Oracle: the valid range's top, a correlation of 1; a path pushed past it reads 1."""
+        generator = FluctuatingInterEggCorrelationGenerator(rho=0.9, sigma=0.5, phi=0.4)
+        path = generator.rho_path(2000, 4, seed=4)
+        assert path.max() == 1.0
+        at_a_bound = (path == 1.0) | (path == -1.0 / 3.0)
+        assert generator.clipped_seconds(2000, 4, seed=4) == int(at_a_bound.sum())
+        assert int((path == 1.0).sum()) > 0
+
+
+class TestTheEmitterCampaignCells:
+    def test_an_egg_id_past_int32_is_refused_among_small_ones(self, tmp_path: Path) -> None:
+        """Oracle: the schema's int32 egg_id. The largest id decides, not the first."""
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2**31))
+        assert PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(2**31 - 1,)).egg_ids == (2**31 - 1,)
+
+    def test_a_second_with_no_egg_is_refused(self, tmp_path: Path) -> None:
+        offline = np.zeros((SECONDS_PER_DAY, 2), dtype=bool)
+        offline[100] = True
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2), offline=offline)
+
+    def test_an_egg_offline_all_day_is_not_a_second_with_no_egg(self, tmp_path: Path) -> None:
+        offline = np.zeros((SECONDS_PER_DAY, 2), dtype=bool)
+        offline[:, 1] = True
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2), offline=offline)
+        assert emitter.offline is offline
+
+    def test_it_writes_into_a_directory_that_exists(self, tmp_path: Path) -> None:
+        """Two spans into one archive directory, as a multi-year emission does."""
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        for year in (2001, 2002):
+            emitter.emit(date(year, 6, 1), date(year, 6, 1), BinomialNullGenerator(), seed=year)
+        assert (tmp_path / "2001.parquet").exists() and (tmp_path / "2002.parquet").exists()
+
+    def test_it_makes_an_archive_directory_whose_parent_is_missing(self, tmp_path: Path) -> None:
+        out = tmp_path / "control" / "archive"
+        PseudoArchiveEmitter(out_dir=out, egg_ids=(1,)).emit(
+            date(2001, 6, 1), date(2001, 6, 1), BinomialNullGenerator(), seed=1
+        )
+        assert (out / "2001.parquet").exists()
+
+    def test_the_metadata_says_no_day_was_short_and_no_leap_second_dropped(
+        self, tmp_path: Path
+    ) -> None:
+        """Oracle: the emitter writes whole days and no leap second (§4.1, §4.2)."""
+        report = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,)).emit(
+            date(2001, 6, 1), date(2001, 6, 2), BinomialNullGenerator(), seed=5
+        )
+        meta = json.loads(report.years[0].metadata_path.read_text())
+        assert meta["days_short"] == 0 and meta["leap_seconds_dropped"] == 0
+
+    def test_a_failed_year_leaves_no_partial_file(self, tmp_path: Path) -> None:
+        """Oracle: the writer's rule, whole or not at all. Day 2 fails after day 1 was written."""
+
+        class _SecondDayOutOfSupport(BinomialNullGenerator):
+            calls = 0
+
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = 0) -> Any:
+                type(self).calls += 1
+                value = 300.0 if type(self).calls == 2 else 100.0
+                return np.full((n_seconds, n_eggs), value, dtype=np.float32)
+
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        with pytest.raises(ValueError):
+            emitter.emit(date(2001, 6, 1), date(2001, 6, 2), _SecondDayOutOfSupport(), seed=6)
+        assert not list(tmp_path.glob("2001.parquet*"))
+
+    @pytest.mark.parametrize("shape", [(SECONDS_PER_DAY - 1, 2), (SECONDS_PER_DAY, 3)])
+    def test_a_day_table_of_the_wrong_shape_is_refused(self, shape: tuple[int, int]) -> None:
+        """Oracle: one day of every egg. Either dimension alone is wrong."""
+        with pytest.raises(ValueError):
+            _build_synthetic_day_table(
+                day=date(2001, 6, 1),
+                egg_ids=(1, 2),
+                trial_sums=np.full(shape, 100.0, dtype=np.float32),
+                present=None,
+            )

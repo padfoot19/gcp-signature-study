@@ -72,6 +72,7 @@ class TestRhoWindowEquivalent:
             (2.5, 900.0, 0.334),
             (True, 900.0, 0.334),
             (30, 900.0, -0.334),
+            (30, 900.0, 0.0),
             (30, 900.0, math.nan),
         ],
     )
@@ -193,3 +194,25 @@ class TestBracketGrid:
         assert GCP_ANCHOR_XI0 in grid
         assert rho_w in grid
         assert len(grid) == 9  # nine log points, two displaced by the two anchors
+        expected = [float(p) for p in log_points]
+        for anchor in (GCP_ANCHOR_XI0, rho_w):
+            expected[int(np.argmin(np.abs(log_points - anchor)))] = anchor
+        assert grid == tuple(expected), "each anchor takes its own log point's place, no other"
+
+    @pytest.mark.parametrize("k", [1.0 + 5e-10, 1.0 - 5e-10], ids=["rho_w-above", "rho_w-below"])
+    def test_two_anchors_within_the_tolerance_are_both_kept(self, k: float) -> None:
+        """Where ρ_w lands within 1e-9 of ξ₀, neither anchor displaces the other.
+
+        Oracle: ρ_w is ``ξ₀·k``, so the middle log point, ``√(ξ₀·ρ_w)``, sits between the two
+        anchors and within 1e-9 of both. It is dropped; the second anchor then meets the first,
+        and the grid keeps both. Reading the kept point before the last (a log point) instead
+        of the last (an anchor) would put the second anchor in the first's place.
+        """
+        t_w = 2.0 * (GCP_ANCHOR_Z0 / (29 * GCP_ANCHOR_XI0 * k)) ** 2
+        rho_w = rho_window_equivalent(30, t_w)
+        assert 0.0 < abs(rho_w - GCP_ANCHOR_XI0) <= 1e-9 * GCP_ANCHOR_XI0
+        log_points = [float(p) for p in np.geomspace(GCP_ANCHOR_XI0 / 3.0, 3.0 * rho_w, num=9)]
+        far = [p for p in log_points if min(abs(p - GCP_ANCHOR_XI0), abs(p - rho_w)) > 1e-9 * p]
+        assert len(far) == 8  # the middle log point is the one near the anchors
+        grid = bracket_grid(n_eggs=30, T_w_seconds=t_w)
+        assert grid == tuple(sorted([*far, GCP_ANCHOR_XI0, rho_w]))
