@@ -23,9 +23,10 @@ import pytest
 from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
+from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.anchor import rho_window_equivalent
-from gcpsig.controls.phase4_fields import ControlGrid
+from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
     FIDELITY_REPLICATE_IDS,
@@ -165,6 +166,24 @@ class TestChunkedScan:
         pd.testing.assert_frame_equal(
             pd.concat([chunked[0], chunked[1]], ignore_index=True), scanned[2], check_exact=True
         )
+
+    def test_only_the_plan_refuses_a_middle_gap_or_an_empty_extra(
+        self, chunked: dict[int, pd.DataFrame]
+    ) -> None:
+        """Oracle: the planned chunks. On a two-chunk span a missing chunk empties an end day and an
+        extra with scores repeats a window, so a later check refused every case in the test below
+        with the same type. Here the ends are scored and no window repeats (lens 7, V1)."""
+        first, second = chunked[0], chunked[1]
+        cut = SCAN_GRID.start + timedelta(days=1)
+        day0 = first[first["window_start"] < cut].reset_index(drop=True)
+        day1 = first[first["window_start"] >= cut].reset_index(drop=True)
+        replicate_field({0: day0, 1: day1, 2: second}, SCAN_GRID, chunk_days=1)
+        with pytest.raises(ValueError):
+            replicate_field({0: day0, 2: second}, SCAN_GRID, chunk_days=1)
+        with pytest.raises(ValueError):
+            replicate_field(
+                {0: first, 1: second, 2: second.iloc[:0]}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS
+            )
 
     def test_a_missing_or_unplanned_chunk_is_refused(
         self, chunked: dict[int, pd.DataFrame]
@@ -634,6 +653,29 @@ class TestReplicates:
         seeds = [replicate_seed(r) for r in range(4)]
         assert len(set(seeds)) == 4 and seeds == [replicate_seed(r) for r in range(4)]
 
+    def test_a_replicate_is_drawn_on_stream_70(self, tmp_path: Path) -> None:
+        """Oracle: stream 70 as a literal, the number the verdict echoes, on the seed and on the
+        draw. The emission check compares ``replicate_seed`` with itself, so it passed with the
+        archives on stream 71, or with the driver recording another replicate's seed than the
+        draw's (the ``controls/`` round, chunk 2, lens 7, V3).
+        """
+
+        def on_70(replicate: int) -> int:
+            state = np.random.SeedSequence([RNG_SEED, 70, replicate]).generate_state(1, np.uint64)
+            return int(state[0])
+
+        assert [replicate_seed(r) for r in range(4)] == [on_70(r) for r in range(4)]
+        got = emit_replicate(tmp_path / "got", GRID, 1)
+        expected = PseudoArchiveEmitter(
+            out_dir=tmp_path / "expected",
+            egg_ids=tuple(range(1, N_EGGS + 1)),
+            offline=diurnal_offline_mask(N_EGGS),
+        ).emit(date(2001, 6, 1), date(2001, 6, 2), BinomialNullGenerator(), seed=on_70(1))
+        np.testing.assert_array_equal(
+            pq.read_table(got.years[0].parquet_path).column("trial_sum").to_numpy(),
+            pq.read_table(expected.years[0].parquet_path).column("trial_sum").to_numpy(),
+        )
+
     def test_a_replicate_is_thirty_eggs_with_the_diurnal_outage(self, tmp_path: Path) -> None:
         """Oracle: the diurnal mask takes ten eggs offline 01:00-05:00 UTC, among other nights."""
         report = emit_replicate(tmp_path, GRID, 0)
@@ -1047,14 +1089,15 @@ class TestScanEmissions:
     def test_a_record_without_the_digest_is_read_on_its_planted_totals(
         self, tmp_path: Path
     ) -> None:
-        """The 2026-10-16 recall record predates the digest; its planted-second totals refuse a
-        calendar of other lengths."""
+        """The 2026-10-16 recall record predates both digests; its planted-second totals refuse a
+        calendar of other lengths. Until 2026-11-05 this kept ``seconds_sha256``, added two weeks
+        after that record, which refused first, so no test read the totals (lens 7, V2)."""
         plant = self._plant(self.events)
-        del plant["events_sha256"]
+        del plant["events_sha256"], plant["seconds_sha256"]
         self._emit(tmp_path / "same", plant, RECALL_REPLICATE)
         check_scan_emissions(tmp_path / "same", ["recall"], self.grid, self.events)
         other = self._plant(self.events[:-1])
-        del other["events_sha256"]
+        del other["events_sha256"], other["seconds_sha256"]
         self._emit(tmp_path / "other", other, RECALL_REPLICATE)
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path / "other", ["recall"], self.grid, self.events)
@@ -1079,13 +1122,15 @@ class TestScanEmissions:
         check_scan_emissions(tmp_path / "legacy", ["recall"], self.grid, self.events)
 
     @pytest.mark.parametrize(
-        ("key", "value"), [("rho", None), ("rho", 1), ("rho_over_rho_w", None)]
+        ("key", "value"),
+        [("rho", None), ("rho", 1), ("rho_over_rho_w", None), ("rho_over_rho_w", 10)],
     )
     def test_a_strength_that_is_not_a_float_is_a_mismatch(
         self, tmp_path: Path, key: str, value: Any
     ) -> None:
-        """Oracle: the stated comparison, of floats. A null or an integer read as one raised
-        ``TypeError`` past the check, not its ``ValueError``."""
+        """Oracle: the stated comparison, of floats. A null raised ``TypeError`` past the check, not
+        its ``ValueError``. The integer 10 equals the planted ratio, so only the type refuses it;
+        the integer 1 was refused by its value too (lens 7's cut list)."""
         plant = self._plant(self.events)
         plant[key] = value
         self._emit(tmp_path, plant, RECALL_REPLICATE)

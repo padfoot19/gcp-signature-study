@@ -246,7 +246,8 @@ def test_the_new_year_feature_is_the_design_measurements() -> None:
 
 def test_the_diurnal_and_era_shapes_are_the_design_measurements() -> None:
     """Oracle: ``build_structure``. Its diurnal cosine has no phase offset, so it peaks at 00:00 UTC,
-    as the port's does; its era draws index the calendar year."""
+    as the port's does; its era draws index the calendar year. The era half reads the script alone:
+    ``test_phase4_fields.py``'s ``TestEra`` pins the port (lens 7's cut list)."""
     fn = _function(_TARGETED, "build_structure")
     port = _function(Path(fields.__file__), "_diurnal_window_mean")
     for source, variable in ((fn, "sod"), (port, "start")):

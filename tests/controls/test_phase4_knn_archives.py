@@ -24,6 +24,7 @@ from gcpsig.anomaly.enrichment import (
     aggregate_enrichment,
     aggregate_event_arms,
     aggregate_field_from_ranks,
+    build_aggregate_score_field,
 )
 from gcpsig.anomaly.score import KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
@@ -35,9 +36,12 @@ from gcpsig.controls.phase4_fields import (
     MU_Z,
     RHO_T,
     SECONDS_PER_DAY,
+    STRUCTURED_MODELS,
     ControlGrid,
     RealisedStructure,
     production_keep_mask,
+    realise_structure,
+    score_frame,
 )
 from gcpsig.controls.phase4_knn_archives import (
     CHUNK_DAYS,
@@ -127,9 +131,12 @@ class TestMonomialBlockSums:
         assert sums[index[(0, 2, 1)]] == pytest.approx((b * b * c).sum())
         assert sums[index[(2, 1, 2)]] == pytest.approx((a * a * b * c * c).sum())
 
-    def test_rejects_a_partial_block(self) -> None:
+    @pytest.mark.parametrize("n", [1, 2, 299])
+    def test_rejects_a_partial_block(self, n: int) -> None:
+        """Oracle: whole blocks of 300. numpy's broadcast refuses 299 with the same type anyway;
+        lengths 1 and 2 reach no numpy error and returned an empty array (lens 7, V4)."""
         with pytest.raises(ValueError):
-            monomial_block_sums(np.zeros(299))
+            monomial_block_sums(np.zeros(n))
 
 
 class TestTheScoreIsProductions:
@@ -237,6 +244,14 @@ class TestArchiveScores:
         keep[-2:] = False
         with pytest.raises(ValueError):
             archive_scores(z, keep)
+
+    def test_a_holdout_smaller_than_k_raises_with_nothing_scored(self) -> None:
+        """Oracle: k = 50. With anything scored, ``knn_scores``' partition refuses a corpus below k
+        with the same type, so only a run scoring nothing shows the guard; without it this
+        returned all NaN (lens 7, V5)."""
+        z = np.random.default_rng(0).standard_normal((45, 44))
+        with pytest.raises(ValueError):
+            archive_scores(z, np.zeros(45, dtype=bool))
 
 
 class TestKnnArchiveP:
@@ -391,7 +406,10 @@ class TestFitStructureResponse:
         self, moments: tuple[float, ...] | None, cross: tuple[float, ...] | None
     ) -> None:
         """Oracle: what :func:`response_statistics` can write (the ``controls/`` round, chunk 2,
-        lens 3, I4): each of these returned a coefficient, or an ``IndexError``."""
+        lens 3, I4). Measured with its checks off: NaN cross, negative count and six moments
+        returned a coefficient, and three moments an ``IndexError``. The other four raise a
+        ``ValueError`` type either way, so they pin the type and not the checks. *(This said all
+        eight until 2026-11-05: lens 7's cut list.)*"""
         ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
         good = ok["lag"][0]
         bad = ResponseStatistics(
@@ -427,6 +445,13 @@ class TestStreams:
         and ``[seed, s, round(m·1e6), r]`` for (b)'s placement blocks. Two families sharing a stream
         number could start a replicate from the same generator state. *(This said every family
         draws from ``[seed, s, r]`` until the ``controls/`` round, chunk 2, lens 2.)*
+
+        Stream numbers keep families apart, and key shapes do not: ``SeedSequence`` pads a key to
+        four words, so ``[seed, s, x, 0]`` is the same generator as ``[seed, s, x]``. The list is
+        closed: a family not named here is not checked. ``power_sweep``'s
+        ``[master_seed, 808, round(m·1e6)]`` is one, a bare literal disjoint from these today
+        (lens 7's cut list). That each archive draws on its stream is pinned apart, by
+        :meth:`test_a_knn_archive_is_drawn_on_its_stream`.
         """
         families = {
             "control": set(control._STREAMS.values()),
@@ -438,6 +463,22 @@ class TestStreams:
         }
         for (a, x), (b, y) in itertools.combinations(families.items(), 2):
             assert x.isdisjoint(y), (a, b, sorted(x & y))
+
+    def test_a_knn_archive_is_drawn_on_its_stream(self) -> None:
+        """Oracle: the archive rebuilt from stream 44 as a literal, ``weekly_1``'s in the table the
+        records echo. Every record states its stream by table lookup, so a draw off the table passed
+        (the ``controls/`` round, chunk 2, lens 7, V3)."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 2)
+        model = next(m for m in STRUCTURED_MODELS if m.label == "weekly_1")
+        rng = np.random.default_rng([RNG_SEED, 44, 1])
+        realised = realise_structure(grid, model, rng)
+        keep = production_keep_mask(grid.n_windows, rng)
+        scores = archive_scores(simulate_block_z(realised, rng), keep)
+        expected = build_aggregate_score_field(
+            score_frame(grid, scores, keep), start_date=grid.start, end_date=grid.end
+        )
+        got = knn_archive_field(grid, model="weekly_1", replicate=1)
+        np.testing.assert_array_equal(got.values, expected.values)
 
 
 # ------------------------------------------------- the mutation campaign's cells (2026-11-03)

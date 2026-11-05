@@ -402,6 +402,13 @@ against `phase4_fields.realise_structure`.
   name none, so the refusal touches no record. I4–I8: unreachable guards, the structure-response
   fit's the one that matters, since the composer's re-fit cannot see a wrong record. **Chunk 2's
   lenses 1–3 are done**; its vacuity and linear lenses follow the surface's one mutation campaign.
+- **Lens 7 (vacuity) COMMITTED 2026-11-05, at `268d7f1`:** 5 findings, all `E4`, no E1, no owner
+  decision, all fixed. 14 flagged, 8 retracted. V3: nothing pinned a replicate's archive to its
+  registered stream: the emission check compares `replicate_seed` with itself, so the archives could
+  move to stream 71, or the kNN archives off their table, with every test green and the verdict
+  still echoing the registered stream. Two tests now read the stream as a literal on the draw. V1
+  and V2: `replicate_field`'s plan check and the recall record's totals check could each be removed
+  unseen. V4 and V5: numpy's own `ValueError` stood in for two guards.
 
 **Chunk 3 OPENED 2026-10-30 at `4e614db`: the composer and the genuineness gate, 3,390 lines**
 (`phase4_control_run.py` 768, `genuineness.py` 208, `genuineness_control.py` 349, `__init__.py` 147;
