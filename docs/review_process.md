@@ -322,6 +322,13 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   are a second same-type guard, one column read for "byte identical", a bound retyped in the test,
   a test in (v)'s class calling (ii), a dict's keys for a dispatch, and two tolerances of 28 % and
   32 SE. Chunk 1's linear lens is next.
+- **Lens 8 (linear) pass A, the source, COMMITTED 2026-11-05, at `3afb3e8`:** 1,931 lines, 3
+  findings, all stake `none`, no E1. The burst measurement's generators (`1ab1093`, read line by
+  line for the first time) are correct at the registered geometry. L1: the fluctuation arm's clip
+  moves its mean by 4–13 % of ρ_w at 57–65 eggs, nothing at 30; its docstring now says so, and the
+  amendment's sentence holds at the measurement's 30 eggs (flagged to the owner, no edit). L2:
+  three stale descriptions. L3: `lattice_counts` refuses a non-finite power with one type. No
+  adjudication reason was found false. Pass B, the tests, is next.
 
 **Chunk 2 OPENED 2026-10-30 at `d664ca4`: the Phase-4 library, 3,715 lines** (`phase4_fields.py`
 548, `phase4_knn_archives.py` 475, `phase4_scan_run.py` 868; their tests 329, 384 and 959;

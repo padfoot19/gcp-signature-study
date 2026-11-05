@@ -288,6 +288,30 @@ sentence were on pages it did not extract.
 
 **What the campaign could not have found.** V1, V2, V5 and V6 are refusal or dispatch tests whose code a mutant could break, but the harness has no operator that deletes an `if …: raise` guard, and V6's dispatch is a `power_sweep.py` line the campaign did not mutate, since it took only the lines this round added there. V3, V4, V7 and V8 are defects in the tests' own arithmetic and fixtures, which no source mutant reaches.
 
+### Lens 8 — line by line, pass A: the source (at `3afb3e8`)
+
+The chunk had grown to 4,788 lines with the campaign's and lens 7's tests, so the linear lens takes two passes, as chunk 2's plan does. Pass A read all 1,931 source lines top to bottom. It treated as new `1ab1093`, the burst measurement's generators, which landed after lenses 1–6 and had had no line-by-line reading, along with each earlier lens's fix.
+
+**Three findings, all stake `none`, no E1, no binding text changed.** The new generators are correct at the registered geometry: their recursion, covariance, optimum φ, placement and pairing were re-derived, and no reported number moves. The lens also read all 82 adjudication rows for these files against their lines, executing nine of the reasons, and found none false. I re-ran each finding before adopting it.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | the fluctuation arm "leaves Z₀ unchanged in expectation", but its clip at −1/(N − 1) raises the mean by σ[φ(d) − d·Φ̄(d)]. That is 6×10⁻¹⁰ at 30 eggs (d = 4.9), and 4 % and 13 % of ρ_w at 57 and 65 eggs, each at its own ρ_w; at the grid's floor ξ₀/3 it is about ρ and 2.5ρ. The generator accepts those egg counts, and its docstring points readers up to 57. Closed form and 400-window means agree | `E4 · none · actual` [M] | the docstring gives the shift and where it binds. No refusal is added: the one consumer fixes N = 30, and a cut on clip probability would be a new rule. **For the owner, no edit asked:** amendment 2026-10-30 (third entry)'s "holds the per-window Z₀ in expectation" describes the unclipped process and holds for the measurement at 30 eggs; with this construction it does not extend to the "30 to 65 eggs" its variance sentence spans |
+| L2 | `1ab1093` left three descriptions stale: K7's comment counts "five" unclipped Gaussian generators, and there are now seven; the module docstring lists neither new generator; and two `:data:` references name constants that live in `power_sweep.py` | `E4 · none · actual` [M] | the comment gives no count, the module docstring names both arms, and both references are qualified |
+| L3 | `lattice_counts` documents `None` for powers that are not `k/n`, but it raised `ValueError` on NaN and `OverflowError` on ∞. Returning `None` would have been worse: `_independent_tied` would fall back to its float form, where NaN compares as not tied | `E3 · none · unreachable` [M] | it refuses a non-finite power with `ValueError`, documented. A test drives it through `lattice_counts`, the §9.1 tie band and the dead-harness rule, and checks that the monotone rule still reads it as not monotone. With the guard deleted the infinite cases fail; with it returning `None`, every case fails through the tie band |
+
+**Cut list, left:**
+- the burst generator's "bit for bit" at `burst_seconds == n_seconds` computes (ρ·n)/b, which differs from ρ in the last bit at 1 of the 11 grid points. No float32 output difference was found, and arm U runs as generator (ii) itself;
+- a float `burst_seconds` passes construction and raises `TypeError` at draw time (unreachable, loud);
+- `emit`'s Raises section omits three refusals that the class notes state;
+- one long line;
+- `median_relative_se` is 0 at a zero IQR, which is correct for a median on an atom;
+- two adjudication reasons are vacuously true, since `power_curve` has no production caller;
+- `T_w_seconds = True` reads as 1 s;
+- the burst generator accepts one egg where the fluctuation arm cannot.
+
+**Should have belonged to:** L1 and L3 to the invariants lens, L2 to the claims lens. `1ab1093` postdates both, so neither had the chance.
+
 ## 2. Chunk 2: the Phase-4 library (3,715 lines)
 
 Opened 2026-10-30 at `d664ca4`; the opening, the list of the six definitions neither earlier round

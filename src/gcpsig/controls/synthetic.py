@@ -4,9 +4,11 @@ Implements §6.8 of ``docs/pre_registration.md``: the null and the
 injection generators (i)–(v) the Phase 6 controls draw from, generator
 (ii)'s integer form for §6.8.5's scan-recall plant, and the pseudo-archive
 emitter with its overlays and offline mask that §6.8.5's arms read; §6.8.6's
-control draws three of the generators. *(This listed "the four data
-substrates" of four controls until 2026-10-30: the ``controls/`` round,
-chunk 1, lens 2, C7.)* The generators are
+control draws three of the generators; and the burst measurement's burst and
+fluctuation arms (§6.8.7, amendment 2026-10-30, third entry). *(This listed "the
+four data substrates" of four controls until 2026-10-30: the ``controls/`` round,
+chunk 1, lens 2, C7. The two arms were added the same day and listed here from
+2026-11-05: lens 8, L2.)* The generators are
 parameter-bound objects; the actual sampling is a side-effect-free
 ``generate(n_seconds, n_eggs, *, seed)`` call.
 
@@ -512,10 +514,15 @@ class FluctuatingInterEggCorrelationGenerator:
 
     ρ(t) = ρ + η(t), with η a stationary AR(1) of lag-1 correlation ``phi`` and SD ``sigma``,
     stationary from the window's first second. The lag-1 statistic of the pair correlations is then
-    ρ² + φσ², which reproduces Test 3's 2.1×10⁻⁵ at :data:`FLUCTUATION_SIGMA` and
-    :data:`FLUCTUATION_PHI`, the φ that costs least event-Z variance, within Table 1's spread up
-    to 57 active eggs (``docs/preregistration_design_notes.md`` 2026-10-30). It leaves Z₀ unchanged
-    in expectation.
+    ρ² + φσ², which reproduces Test 3's 2.1×10⁻⁵ at
+    :data:`~gcpsig.controls.runners.power_sweep.FLUCTUATION_SIGMA` and
+    :data:`~gcpsig.controls.runners.power_sweep.FLUCTUATION_PHI`, the φ that costs least event-Z
+    variance, within Table 1's spread up to 57 active eggs (``docs/preregistration_design_notes.md``
+    2026-10-30). It leaves Z₀ unchanged in expectation where the clip below does not bind. The clip
+    raises the mean by σ[φ(d) − d·Φ̄(d)], with d = (ρ + 1/(N − 1))/σ: 6×10⁻¹⁰ at the measurement's
+    30 eggs and ρ_w (d = 4.9), but 4 % of ρ_w at 57 eggs and 13 % at 65, each at its own ρ_w, and
+    about ρ and 2.5ρ at the grid's floor ξ₀/3 there. Nothing refuses those geometries; the
+    measurement runs at 30 (the ``controls/`` round, chunk 1, lens 8, L1).
 
     η is negative half the time, and a one-factor loading needs ρ(t) ≥ 0, so each second reads
 
@@ -1193,8 +1200,8 @@ class PseudoArchiveEmitter:
                     )
                 # §4.2 nulls and counts a trial sum outside 0-200, and this record writes
                 # `out_of_support: []` and `null_trials: 0`, so it refuses one, or a NaN, rather
-                # than recording counts it never took. Five of this module's generators draw
-                # unclipped Gaussian sums; a non-whole sum inside the range is not §4.2's and is
+                # than recording counts it never took. This module's Gaussian generators draw
+                # unclipped sums; a non-whole sum inside the range is not §4.2's and is
                 # written, as the overlay tests' plants are (the `controls/` round, chunk 1,
                 # lens 1, K7).
                 # Read over the cells the record writes: an offline cell is omitted, so its draw

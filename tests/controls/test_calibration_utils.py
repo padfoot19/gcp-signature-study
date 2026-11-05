@@ -425,6 +425,21 @@ class TestBoundaries:
     def test_no_replicates_give_no_counts(self) -> None:
         assert lattice_counts([0.0], 0) is None
 
+    @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+    def test_a_non_finite_power_is_refused_where_counts_are_read(self, bad: float) -> None:
+        """Oracle: no count is NaN or infinite. One type at every entry point: ``round`` gave
+        ``OverflowError`` for infinity, and ``None`` would send the tie band to its float form,
+        where NaN reads as not tied (lens 8, L3). The monotone rule reads it as not monotone."""
+        from gcpsig.controls.runners import power_sweep as ps
+
+        with pytest.raises(ValueError):
+            lattice_counts([0.5, bad], 400)
+        with pytest.raises(ValueError):
+            ps._independent_tied(0.5, bad, 400)
+        with pytest.raises(ValueError):
+            ps._harness_informative([0.5, bad], 0.05, 400)
+        assert not monotone_within([0.5, bad], n=400)
+
     def test_a_step_down_of_exactly_the_tolerance_is_monotone(self) -> None:
         """Oracle: "no step down exceeds the tolerance". Off the lattice, binary-exact values."""
         assert monotone_within([0.75, 0.5], tolerance=0.25)

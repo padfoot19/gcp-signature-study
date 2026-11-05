@@ -161,7 +161,17 @@ def lattice_counts(powers: Sequence[float], n: int) -> list[int] | None:
     ``1e-9`` separates it from a hand-built value; the earlier ``1e-6`` read ``0.45 − 1e-9`` at
     ``n = 400`` as the count 180. The rules that decide in exact arithmetic on counts read their
     counts here: :func:`monotone_within` and the §9.1 independent tie band.
+
+    Raises
+    ------
+    ValueError
+        If a power is NaN or infinite. It is no count, but ``None`` would send the tie band to its
+        floating-point form, where a NaN compares as not tied; ``round`` raised ``ValueError`` for
+        NaN and ``OverflowError`` for infinity until 2026-11-05 (the ``controls/`` round, chunk 1,
+        lens 8, L3). :func:`monotone_within` reads a non-finite power as not monotone before this.
     """
+    if not all(math.isfinite(p) for p in powers):
+        raise ValueError(f"powers must be finite to be counts; got {list(powers)!r}")
     if n < 1:
         return None
     counts = [round(p * n) for p in powers]
