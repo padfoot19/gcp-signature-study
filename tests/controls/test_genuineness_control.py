@@ -33,7 +33,8 @@ from gcpsig.controls.genuineness_control import (
     run_gate_on_archive,
     two_sided_control,
 )
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 
 
 def test_uniform_arm_is_distributed_across_eggs() -> None:
@@ -103,6 +104,22 @@ def test_the_feature_is_the_headline_construction() -> None:
     """Oracle: §5.1 and Appendix A, τ_s* = 3 s at L = 5: the gate's ES is the headline's."""
     assert genuineness_control.CONTROL_TAU == SUBPATH_TAU_HEADLINE
     assert genuineness_control.CONTROL_DEPTH == 5
+
+
+def test_the_network_aggregate_is_the_floor_s_path() -> None:
+    """Oracle: the bridge the floor's baselines take, ``Window.network_z_series`` through
+    ``stack_window_features``, on the same trial sums. The control aggregates its eggs itself
+    (``_network_z``), so a change to that path would not have reached it (the ``controls/`` round,
+    chunk 3, lens 8, L7)."""
+    archive = build_injected_archive(concentrated=True)
+    eggs = np.arange(archive.events.shape[2], dtype=np.int64)
+    windows = _windows_from_trial_sums(np.transpose(archive.events, (1, 0, 2)))
+    np.testing.assert_allclose(
+        genuineness_control._features(archive.events, eggs=eggs),
+        stack_window_features(windows, tau=SUBPATH_TAU_HEADLINE, depth=5),
+        rtol=1e-12,
+        atol=0,
+    )
 
 
 def test_one_calendar_year_is_enough() -> None:

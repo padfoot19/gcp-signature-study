@@ -527,7 +527,12 @@ def _matches_fit(response: Any, fitted: Mapping[str, float]) -> bool:
 
 
 def _contiguous(records: list[dict[str, Any]], expect: int, what: str) -> list[Any]:
-    """Concatenate records' values in replicate order, requiring replicates 0 .. expect-1."""
+    """Concatenate records' values in replicate order, requiring replicates 0 .. expect-1.
+
+    Since K7 the table check owns the "duplicated" half, and for a type-I arm, one task, all of it;
+    the "missing" half and the count still fire for the kNN blocks (the ``controls/`` round, chunk 3,
+    lens 8, L6).
+    """
     records = sorted(records, key=lambda r: int(r["task"]["first"]))
     values: list[Any] = []
     next_first = 0
@@ -550,15 +555,28 @@ def fit_response(out_dir: Path, plan: RunPlan) -> StructureResponse:
         If the record is missing, incomplete, or was run under another plan.
     """
     found = [r for r in _records(out_dir, plan) if r["task"]["kind"] == "response"]
+    # Since K7, `_records` admits one record a task, and the table holds one response task, so
+    # only the "none" half can fire here; the table check refuses a second record first (the
+    # ``controls/`` round, chunk 3, lens 8, L6). Kept as the stated contract.
     if len(found) != 1:
         raise ValueError(f"expected one response record; found {len(found)}")
     by_kind: dict[str, list[ResponseStatistics]] = {k: [] for k in RESPONSE_KINDS}
     for (_, _, kind, _), stats in zip(found[0]["jobs"], found[0]["values"], strict=True):
+        # One step past I8: a value of another shape reached the caller as `TypeError` or
+        # `KeyError` (lens 8, L8). One of another kind is refused by `fit_structure_response`.
+        if not (
+            isinstance(stats, Mapping)
+            and isinstance(stats.get("kind"), str)
+            and isinstance(stats.get("moments"), list)
+            and isinstance(stats.get("cross"), list)
+        ):
+            raise ValueError(f"a {kind} response value is not a statistics record: {stats!r}")
         by_kind[kind].append(
             ResponseStatistics(
                 kind=stats["kind"], moments=tuple(stats["moments"]), cross=tuple(stats["cross"])
             )
         )
+    # Unreachable since K7 too: the jobs check fixes the archives a kind at `n_response`.
     if any(len(v) != plan.n_response for v in by_kind.values()):
         raise ValueError("the response record does not hold every planned archive")
     return fit_structure_response(by_kind)
@@ -655,7 +673,7 @@ def compose(
         found = of("positive", placement)
         if not found:
             continue
-        if len(found) != 1:
+        if len(found) != 1:  # unreachable since K7: the table holds one task a placement (L6)
             raise ValueError(f"positive {placement}: {len(found)} records, expected one")
         curve: dict[float, list[float]] = {}
         for (_, _, magnitude, _), p in zip(found[0]["jobs"], found[0]["values"], strict=True):

@@ -687,11 +687,50 @@ By the roster, this lens reads `phase4_control_run`'s tests, plus the outcome-ma
 
 **Chunk 3's vacuity lens is done.** Its linear lens follows.
 
+### Lens 8 — line by line, pass A: the source (at `2a2fd8b`)
+
+The chunk is 4,678 lines, so the linear lens takes two passes. Pass A read all 2,107 source lines, including §6.8.6's gate-validation runner (`runners/genuineness_validation.py`), which this round built and no line-by-line reading had covered. It also read the code the source calls and is called by: `outcome.py`, the enrichment control's blocks and composer, the aggregator's §6.8.6 row, the event-set engine's arm slots, and both drivers. It treated `265803a`, `3be88d0`, `5125b85`, `e74cb8a` and `8a93f37` as new.
+
+**Eight findings. One question goes to the owner (L4, binding text), and no recorded number or verdict moves.** I re-ran each before adopting it, and each code fix fails when reverted at its call site, 8 checks.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | the §6.8.6 lock-in row checked the validation's τ against the runner's own literal 3, while every other row reads `SUBPATH_TAU_HEADLINE`. The runner's three other literal geometry values are checked against their canonical owners. With τ_s* moved to 5 in a copy, the event-set row expected 5 and the §6.8.6 row 3, and a validation at 3 passed the echo audit | `E4 · verdict · latent` [M] | the runner reads τ_s* from its one definition, and the row reads it as the others do. A test pins both by their source, every `sub_window_tau` row of the table included. Reverting either fails it |
+| L2 | **two more adjudication reasons were mine and false.** The `invariance` reason on `genuineness.py:293:100` and `:294:106`, a term common to every window that shifts every leverage alike, holds in exact arithmetic. In float64 the mutated constant, multiplied by m(m−1) or mn instead of divided, is coarser than the whole leverage spread: at the registered geometry 14 and 40 of the decile's 45 windows changed | `E4 · record · actual` [M] | a test against direct removal, at a common effect near 1 and a per-window spread of 3e-5, kills both, and none of the other nine mutants on those lines. The campaign reads **195 closed, 238 declined, 87.9 %** |
+| L3 | three `default` reasons on `genuineness_control.py` were untrue as stated. The docstring's "0 of 10 at 3" reads 5 of 10 at 11 eggs and 1 of 10 at 59 s, and no test passes `es_floor_fraction`. The claims hold at the real defaults | `E4 · record · actual` [M] | the docstring states the count's sensitivity, and the three reasons say what was measured; the fraction mutant reads the same 10 of 10 and 0 of 10 |
+| L4 | **for the owner:** a gate-`not_applicable` rejection whose decomposition localises nothing (192 cells, `NEITHER` locus) is labelled "mixed patterns" by §7.7's sentence, while the same rejection with a surviving gate is refused as having no clause, and §7.5 defines "mixed patterns" as falling between named outcomes | `E1 · record · latent` if §7.5 governs; no defect if §7.7 does [V] | **held for the owner;** nothing edited |
+| L5 | the validation's PBS header said a failure "demotes Outcomes 6 and 7", which the ninth entry made 1, 4, 6, 7 and 12; `genuineness.py` named the small control as the gate's validation and not the registered runner | `E5 · record · actual` [M] | both corrected |
+| L6 | since K7 three of the composer's count guards cannot fire in production: a second record for a placement or the response, and a response short of its archives, are refused by the table check first. The commit and stream refusals stay reachable | `E3 · none · unreachable` [M] | **kept**, as the stated contract, each marked as owned by the table check; the four tests named for them say the table check refuses those cases. **Dependents checked:** only the driver's `compose` and `fit_response` reach them |
+| L7 | the small control and the runner each aggregate their eggs themselves, not through `Window.network_z_series` as the floor's baselines do, while the control's docstring said every piece was "reused verbatim … rather than a parallel one". They agree today to 1.8e-15 relative | `E4 · none · latent` [M] | two tests pin each against the bridge on the same trial sums at 1e-12, and the docstrings say so. A 2⁻²⁰ drift in either fails its test. Re-plumbing through the bridge is not taken: it would move the runner's output by an ULP for no measured gain |
+| L8 | `fit_response` read a response value's fields unchecked, so a malformed record reached the caller as `TypeError` or `KeyError`, one step past I8 | `E3 · record · unreachable` [M] | a value that is not a statistics record is refused with `ValueError`. **Narrowed:** the lens also proposed refusing a value of another kind; `fit_structure_response` already does, so that half would have been a second guard of the same type. A test pins each refusal apart |
+
+**Hand-offs answered.**
+- **K7 beside K2:** see L6. The commit and stream refusals stay reachable in production; only the tests had masked them, which lens 7's V5 fixed.
+- **C1 against §7.5:** C1 agrees with §7.5 on the 448 cells with a base pattern, or that §7.5 already reads. The 192 others are L4.
+- **`_ReplicateSpec.injection`:** both statements are true in their scope. The seed leaves the injection out, so arms sharing a slot draw one stream, which pairs the burst arms; every in-repo control has its own slot; and the burst driver shares one under its own seed, as its header says.
+- **`_gate_read` against `run_gate_on_archive`:**
+  - their year, baseline and statistic rules differ, all harmless on iid synthetic windows, and the runner states its rules;
+  - at its defaults the small control's year axis cannot trigger at all (four years at a quarter each), so only the registered read tests a year.
+
+**Cut list, left:**
+- `load_calendar(expect_sha=…)` has no production caller;
+- `SeedSequence([RNG_SEED, 120])`, `era_uniformity`'s replicate 120, spawns the same children as the validation's uniform replicate 0, though no registered count shares a draw;
+- `__post_init__` checks 3 of 14 fields, behind the config check;
+- an empty egg axis raises `ValueError` from `min()`;
+- an off-table task computes before it is refused;
+- two comments.
+
+**Should have belonged to:**
+- L1 to the seams lens and L7 to the reuse lens, neither on this chunk's roster;
+- L2 and L3 to the campaign's adjudication;
+- L4 and L5 to the claims lens;
+- L6 and L8 to the invariants lens.
+
 ## 4. The surface's one mutation campaign (`ctlrest`)
 
 Run once for all three chunks, as the owner's reduced roster set it (`44022c0`), after every lens before it. The setup, scoring and adjudication are in `scripts/hpc/mutation/campaigns/README.md`, and each mutant left alive has its reason in `ctlrest/adjudication.tsv`.
 
-**Scored 2026-11-03, adjudicated 2026-11-05.** Atlas `1031066` at `0316745`, 2,025 mutants: **78.0 % first pass** (1,525 of 1,956 decided), **87.8 % after the new tests** (1,718 of 1,957). 193 mutants were closed by tests written for them, each killed on replay. 240 are equivalent or declined, each with a reason. *(This read 87.7 %, 191 and 242 until chunk 2's linear lens, L2.)* 64 errors and 3 hangs were loud. **No `src/` defect was found: every gap was in the tests.** The gaps that mattered:
+**Scored 2026-11-03, adjudicated 2026-11-05.** Atlas `1031066` at `0316745`, 2,025 mutants: **78.0 % first pass** (1,525 of 1,956 decided), **87.9 % after the new tests** (1,720 of 1,957). 195 mutants were closed by tests written for them, each killed on replay. 238 are equivalent or declined, each with a reason. *(This read 87.7 %, 191 and 242 until chunk 2's linear lens, L2, and 87.8 %, 193 and 240 until chunk 3's, L2.)* 64 errors and 3 hangs were loud. **No `src/` defect was found: every gap was in the tests.** The gaps that mattered:
 - the leap rule was never tested on a century year;
 - the kNN archive's window feature, distances, lag and scores were tested only against the module's own consistency;
 - the validation runner's statistic and leave-outs had no independent oracle;

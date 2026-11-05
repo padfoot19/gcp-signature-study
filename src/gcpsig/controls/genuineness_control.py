@@ -24,8 +24,10 @@ gate that always triggers passes the trigger half trivially. Only the pair shows
 
 How it is assembled — composed, not reimplemented
 --------------------------------------------------
-Every piece already existed and is reused verbatim, so the control exercises the real
-measurement path rather than a parallel one:
+Every piece but one already existed and is reused verbatim. The network aggregate is computed
+here (:func:`_network_z`), not through ``Window.network_z_series`` as the floor's baselines are; a
+test pins the two equal to 1e-12 on the same trial sums. *(This said every piece was reused, "rather
+than a parallel one", until 2026-11-05: the ``controls/`` round, chunk 3, lens 8, L7.)*
 
 - :class:`~gcpsig.controls.synthetic.InterEggCorrelationGenerator` — generator (ii), the
   equicorrelated-eggs substrate the §6.8 injections are built on.
@@ -234,7 +236,8 @@ def build_injected_archive(
     ``concentrated_delta_sigma`` sizes the carrier anomaly so the full-set ES sits above the
     floor and the leave-out falls below it: at this module's default geometry the rule
     :attr:`TwoSidedControlResult.discriminates` reads held on 10 of 10 seeds at 6, and 0 of 10 at
-    3. It was 0.9, where the full-set ES never reached the floor (the ``controls/`` round, chunk 3,
+    3. The second count is sensitive to the geometry: at 11 eggs it reads 5 of 10, and at 59 s a
+    window 1 of 10 (measured, the ``controls/`` round, chunk 3, lens 8, L3). It was 0.9, where the full-set ES never reached the floor (the ``controls/`` round, chunk 3,
     lens 1, K4).
     """
     if n_eggs < 3:

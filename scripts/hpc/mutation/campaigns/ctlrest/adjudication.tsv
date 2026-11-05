@@ -22,13 +22,11 @@ src/gcpsig/controls/genuineness.py:192:16	const:bool-flip	'True' -> 'False'	froz
 src/gcpsig/controls/genuineness.py:210:17	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
 src/gcpsig/controls/genuineness.py:257:29	const:int-plus1	'0' -> '1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
 src/gcpsig/controls/genuineness.py:257:30	const:int-minus1	'0' -> '-1'	message	error-message text only; the type is what callers branch on (CLAUDE.md)
-src/gcpsig/controls/genuineness.py:293:100	arith:Div->Mult	'(event_sum @ event_sum - total_squares) / (m * (m - 1))' -> '(event_sum @ event_sum - total_squares) * (m * (m - 1))'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:293:101	arith:Sub->Add	'event_sum @ event_sum - total_squares' -> 'event_sum @ event_sum + total_squares'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:293:102	arith:Mult->Div	'm * (m - 1)' -> 'm / (m - 1)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:293:103	arith:Sub->Add	'm - 1' -> 'm + 1'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:293:104	const:int-plus1	'1' -> '2'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:293:105	const:int-minus1	'1' -> '0'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
-src/gcpsig/controls/genuineness.py:294:106	arith:Div->Mult	'2.0 * (event_sum @ baseline_sum) / (m * n)' -> '2.0 * (event_sum @ baseline_sum) * (m * n)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:294:107	arith:Mult->Div	'2.0 * (event_sum @ baseline_sum)' -> '2.0 / (event_sum @ baseline_sum)'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:294:108	const:float-scale	'2.0' -> '2.2'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
 src/gcpsig/controls/genuineness.py:294:109	arith:Mult->Div	'm * n' -> 'm / n'	invariance	a term the same for every window shifts every leverage alike; the decile is a ranking
@@ -41,9 +39,9 @@ src/gcpsig/controls/genuineness_control.py:190:32	const:float-scale	'6.0' -> '6.
 src/gcpsig/controls/genuineness_control.py:191:33	const:int-plus1	'24' -> '25'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
 src/gcpsig/controls/genuineness_control.py:191:34	const:int-minus1	'24' -> '23'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
 src/gcpsig/controls/genuineness_control.py:192:35	const:int-plus1	'60' -> '61'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
-src/gcpsig/controls/genuineness_control.py:192:36	const:int-minus1	'60' -> '59'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:192:36	const:int-minus1	'60' -> '59'	default	the control's geometry, at which the docstring states its counts and they hold (10 of 10 at 6, 0 of 10 at 3); at 59 s the 3-SD count reads 1 of 10 (measured), which the docstring now says
 src/gcpsig/controls/genuineness_control.py:193:37	const:int-plus1	'12' -> '13'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
-src/gcpsig/controls/genuineness_control.py:193:38	const:int-minus1	'12' -> '11'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
+src/gcpsig/controls/genuineness_control.py:193:38	const:int-minus1	'12' -> '11'	default	the control's geometry, at which the docstring states its counts and they hold (10 of 10 at 6, 0 of 10 at 3); at 11 eggs the 3-SD count reads 5 of 10 (measured), which the docstring now says
 src/gcpsig/controls/genuineness_control.py:194:39	const:int-plus1	'4' -> '5'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
 src/gcpsig/controls/genuineness_control.py:194:40	const:int-minus1	'4' -> '3'	default	build_injected_archive's default geometry; every recorded claim holds with margin at the neighbouring values
 src/gcpsig/controls/genuineness_control.py:252:51	const:int-plus1	'1' -> '2'	arbitrary	the range a per-window seed is drawn from
@@ -55,7 +53,7 @@ src/gcpsig/controls/genuineness_control.py:331:72	const:int-minus1	'1' -> '0'	la
 src/gcpsig/controls/genuineness_control.py:334:74	const:int-plus1	'1' -> '2'	label	a subset's display name, which no rule reads
 src/gcpsig/controls/genuineness_control.py:334:75	const:int-minus1	'1' -> '0'	label	a subset's display name, which no rule reads
 src/gcpsig/controls/genuineness_control.py:367:89	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
-src/gcpsig/controls/genuineness_control.py:382:90	const:float-scale	'0.5' -> '0.55'	default	two_sided_control's floor fraction, a self-scaling default; tests pass it where it matters
+src/gcpsig/controls/genuineness_control.py:382:90	const:float-scale	'0.5' -> '0.55'	default	two_sided_control's floor fraction; at 0.55 the control reads the same 10 of 10 at 6 and 0 of 10 at 3 (measured), and nothing passes it but the default
 src/gcpsig/controls/phase4_control_run.py:101:19	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
 src/gcpsig/controls/phase4_control_run.py:121:20	const:bool-flip	'True' -> 'False'	frozen	a dataclass's freezing or equality: a reassignment raises, which no consumer does; the values are unchanged
 src/gcpsig/controls/phase4_control_run.py:177:57	const:int-plus1	'1' -> '2'	invariance	each replicate draws its own stream, so a block of two from r begins with r's value

@@ -3,7 +3,8 @@
 # §6.8.6's gate-validation verdict (NUS Atlas, one job)
 #
 # WHY: amendment 2026-10-30, seventh entry adds a row to §10's map: a failure of either arm, or a
-# missing verdict, demotes Outcomes 6 and 7. The lock-in gate reads one verdict.
+# missing verdict, demotes Outcomes 1, 4, 6, 7 and 12 (the ninth entry; this said 6 and 7 until
+# 2026-11-05). The lock-in gate reads one verdict.
 # WHAT: scripts/study1_genuineness_validation.py at the registered read, on RNG_SEED and streams 120
 # and 121: 200 replicates; uniform generator (ii) at 2 rho_w survives in >= 190; a 0.1-SD mean shift
 # on one egg triggers on that egg, no other below the floor, in >= 190. It reads the §9.2 floor and

@@ -54,8 +54,11 @@ Not built here
 --------------
 The gate's own two-sided positive control is :mod:`.genuineness_control`: a *uniform*
 generator-(ii) injection must survive, and a single-egg mean shift on one carrier egg must
-trigger, with that egg the trigger (§6.8.6, amendment 2026-07-29). It is the gate's
-validation, not the gate. *(This said the spec marked it "build deferred" and that it was not
+trigger, with that egg the trigger (§6.8.6, amendment 2026-07-29), at a small geometry. The
+registered read, whose verdict §10 requires before lock-in, is
+:mod:`.runners.genuineness_validation` (amendment 2026-10-30, seventh entry). Both validate the
+gate; neither is the gate. *(The runner went unnamed here until 2026-11-05: the ``controls/``
+round, chunk 3, lens 8, L5.)* *(This said the spec marked it "build deferred" and that it was not
 attempted until 2026-10-30; it was built 2026-07-29, and §6.8.6 carries the correction since
 2026-10-30. The ``controls/`` round, chunk 1, lens 1, K2.)*
 

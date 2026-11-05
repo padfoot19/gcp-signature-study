@@ -621,6 +621,8 @@ class TestCompose:
             compose(tmp_path, plan, EVENTS)
 
     def test_overlapping_blocks_are_an_error(self, tmp_path: Path) -> None:
+        """Since K7 the table check refuses this before the count guard named here can: the table
+        holds one task an arm (the ``controls/`` round, chunk 3, lens 8, L6)."""
         _minimal(tmp_path)
         compose(tmp_path, SMALL, EVENTS)
         _write(tmp_path, _record("type_i", "null_substrate", 1, [0.2]))
@@ -660,6 +662,8 @@ class TestCompose:
             compose(tmp_path, SMALL, EVENTS)
 
     def test_a_placement_split_across_records_is_an_error(self, tmp_path: Path) -> None:
+        """Since K7 the table check refuses this before the count guard named here can: the table
+        holds one task a placement (the ``controls/`` round, chunk 3, lens 8, L6)."""
         _minimal(tmp_path)
         compose(tmp_path, SMALL, EVENTS)
         extra = _record("positive", "aligned_run", 2, [0.1], [["positive", "aligned_run", 0.0, 2]])
@@ -1227,6 +1231,8 @@ class TestFitResponse:
             fit_response(tmp_path, SMALL)
 
     def test_two_response_records_are_an_error(self, tmp_path: Path) -> None:
+        """Since K7 the table check refuses this before the count guard named here can: the table
+        holds one response task (the ``controls/`` round, chunk 3, lens 8, L6)."""
         kinds = ("variance", "mean", "lag")
         for first in (0, 1):
             jobs = [["response", "designed", k, first] for k in kinds]
@@ -1244,7 +1250,31 @@ class TestFitResponse:
         with pytest.raises(ValueError):
             fit_response(tmp_path, replace(SMALL, grid=ControlGrid(GRID.start, 151)))
 
+    @pytest.mark.parametrize(
+        "value",
+        [0.5, {"kind": "variance", "cross": [0.0, 0.0, 0.0]}, "wrong kind"],
+        ids=["a number", "no moments", "another kind"],
+    )
+    def test_a_response_value_not_its_kind_s_statistics_is_refused(
+        self, tmp_path: Path, value: Any
+    ) -> None:
+        """Oracle: the record ``run_task`` writes, one kind's statistics a job. A number or a dict
+        missing its moments reached the caller as ``TypeError`` or ``KeyError``, one step past I8
+        (lens 8, L8). A value of another kind is ``fit_structure_response``'s refusal."""
+        _response_record(tmp_path)
+        path = tmp_path / "response_designed_00000.json"
+        record = json.loads(path.read_text())
+        fit_response(tmp_path, SMALL)  # the mirror
+        if value == "wrong kind":
+            value = dict(record["values"][1])
+        record["values"][0] = value
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, SMALL)
+
     def test_a_record_short_of_the_planned_archives_is_an_error(self, tmp_path: Path) -> None:
+        """Since K7 the table check refuses this before the count guard named here can: the table
+        holds each task's jobs (the ``controls/`` round, chunk 3, lens 8, L6)."""
         kinds = ("variance", "mean", "lag")
         jobs = [["response", "designed", k, 0] for k in kinds]
         values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]

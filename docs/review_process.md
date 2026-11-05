@@ -485,16 +485,23 @@ chunk's briefs.
   outcome-routing rules were pinned only by cell counts, and `run_task`'s response reached no
   worker in a way any test could see, on a fixture where the response moved no p-value. The arms',
   placements' and recall plant's streams are now pinned on the draw, as chunk 2's were.
+- **Lens 8 (linear) pass A, the source, COMMITTED 2026-11-05, at `2a2fd8b`:** 2,107 lines, 8
+  findings, one question held for the owner (L4: §7.7 labels 192 unlocalised, gate-not-applicable
+  rejections "mixed patterns", which §7.5 defines otherwise), no recorded verdict moved. L1: the
+  §6.8.6 lock-in row checked τ against the runner's own literal; both now read τ_s*'s definition.
+  L2 and L3: five more of my adjudication reasons were false or untrue as stated, so the campaign
+  reads 87.9 %. L6's unreachable guards are kept and marked; L7's parallel aggregates are pinned to
+  the bridge, not re-plumbed. Pass B, the tests, is next.
 - **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025
   mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
   outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity
   and linear lenses follow its scoring.
 - **Campaign SCORED 2026-11-03:** 78.0 % first pass, 1,525 of 1,956 decided, 431 survivors to
   adjudicate; 64 errors and 3 timeouts, all loud. Breakdown in the campaigns README.
-- **Campaign ADJUDICATED 2026-11-05:** 87.8 % after the new tests, 1,718 of 1,957 decided. 193
-  closed by tests, 240 equivalent or declined with a reason each (`ctlrest/adjudication.tsv`), and
+- **Campaign ADJUDICATED 2026-11-05:** 87.9 % after the new tests, 1,720 of 1,957 decided. 195
+  closed by tests, 238 equivalent or declined with a reason each (`ctlrest/adjudication.tsv`), and
   no `src/` defect. *(This read 87.7 %, 191 and 242 until chunk 2's linear lens found two of the
-  reasons false.)* The replay ran against the 11 changed test files under a 3 GB cap, with one
+  reasons false, and 87.8 % until chunk 3's found two more.)* The replay ran against the 11 changed test files under a 3 GB cap, with one
   6.4 GB test deselected that cannot change a verdict. Each chunk's vacuity and linear lenses are
   next.
 - **Built while it runs:** the burst measurement's driver and packed job, not yet run. They are

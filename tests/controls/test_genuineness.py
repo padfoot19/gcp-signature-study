@@ -139,6 +139,32 @@ def test_a_tertile_can_never_trigger_however_far_it_attenuates() -> None:
     assert dead.attenuation(FULL) == pytest.approx(0.0)
 
 
+def test_the_leverage_decile_is_direct_removal_in_float64() -> None:
+    """Oracle: the statistic recomputed with each window removed. A common effect near 1 against a
+    per-window spread of 3e-5, as at the registered geometry (a spread of 1e-4 beside a statistic
+    near 2). Multiplying either common term by m(m-1) or mn instead of dividing leaves the decile in
+    exact arithmetic and scrambles it in float64: 10 and 42 of its 45 windows. The campaign classed
+    both mutants `invariance` (the ``controls/`` round, chunk 3, lens 8, L2)."""
+    rng = np.random.default_rng(4)
+    base = rng.standard_normal(32) / math.sqrt(32)
+    events = 1.1 * base + 0.01 * rng.standard_normal((450, 32))
+    baselines = base + 0.01 * rng.standard_normal((4_500, 32))
+
+    def statistic(x: npt.NDArray[np.float64]) -> float:
+        m, n = x.shape[0], baselines.shape[0]
+        xs, ys = x.sum(axis=0), baselines.sum(axis=0)
+        return float(
+            (xs @ xs - (x * x).sum()) / (m * (m - 1))
+            + (ys @ ys - (baselines * baselines).sum()) / (n * (n - 1))
+            - 2.0 * (xs @ ys) / (m * n)
+        )
+
+    full = statistic(events)
+    drop = np.array([full - statistic(np.delete(events, i, axis=0)) for i in range(450)])
+    expected = set(np.argsort(-drop, kind="stable")[:45].tolist())
+    assert set(leverage_decile(events, baselines).tolist()) == expected
+
+
 def test_the_leverage_decile_can_never_trigger() -> None:
     """Oracle: amendment 2026-10-30, seventh entry. Chosen on the statistic, it collapses a uniform
     effect at GCP scale (``docs/phase6_diagnostics.md`` 2026-10-30), so it is reported only, at a

@@ -6,6 +6,7 @@ takes a second. The geometry's constants are pinned against Appendix A's row.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import math
@@ -21,7 +22,9 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.genuineness import GateVerdict, SubsetFamily
 from gcpsig.controls.genuineness_control import CARRIER_EGG, carrier_triggered, egg_name
+from gcpsig.controls.runners import aggregator
 from gcpsig.controls.runners import genuineness_validation as module
+from gcpsig.controls.runners.event_set_calibration import EVENT_SET_INJECTION
 from gcpsig.controls.runners.genuineness_validation import (
     VALIDATION_STREAMS,
     ValidationPlan,
@@ -29,7 +32,12 @@ from gcpsig.controls.runners.genuineness_validation import (
     validation_replicate,
     write_genuineness_validation_verdict,
 )
+from gcpsig.controls.runners.power_sweep import (
+    _generate_window_trial_sums,
+    _windows_from_trial_sums,
+)
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+from gcpsig.paths.features import phi_weight, stack_window_features
 
 _DRIVER = Path(__file__).parents[3] / "scripts" / "study1_genuineness_validation.py"
 
@@ -68,6 +76,60 @@ class TestTheRegisteredRead:
         assert (plan.T_seconds, plan.n_eggs, plan.depth, plan.sub_window_tau) == (900, 30, 5, 3)
         assert plan.n_years == 15
         assert plan.seed == RNG_SEED
+
+    def test_the_read_s_tau_is_the_headline_s(self) -> None:
+        """Oracle: ``SUBPATH_TAU_HEADLINE``, the τ_s* the floor is measured at. The lock-in row
+        compared the runner's τ with the runner's own literal 3, so a τ_s* moved by amendment left
+        both at 3 beside a floor at the new τ (the ``controls/`` round, chunk 3, lens 8, L1). Every
+        row of the lock-in gate's table reads the one definition."""
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+        (tau,) = [
+            n
+            for n in tree.body
+            if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "SUB_WINDOW_TAU"
+        ]
+        assert tau.value is not None and ast.unparse(tau.value) == "SUBPATH_TAU_HEADLINE"
+        table = ast.parse(Path(aggregator.__file__).read_text(encoding="utf-8"))
+        reads = [
+            ast.unparse(value)
+            for node in ast.walk(table)
+            if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values, strict=True)
+            if isinstance(key, ast.Constant) and key.value == "sub_window_tau"
+        ]
+        assert len(reads) >= 4 and all(r == "int(SUBPATH_TAU_HEADLINE)" for r in reads), reads
+
+    def test_the_features_are_the_floor_s_path(self) -> None:
+        """Oracle: the bridge the floor's baselines take, ``Window.network_z_series`` through
+        ``stack_window_features``, on the same trial sums. The runner aggregates its eggs itself, so
+        a change to that path would not have reached the gate's validation (lens 8, L7)."""
+        plan = ValidationPlan(es_floor=2.587e-4, c_phi=0.5, m_events=4)
+        mine = module._features(
+            plan,
+            module._event_z(plan, plan.rho, np.random.SeedSequence([1, 2, 3])),
+            np.arange(plan.n_eggs, dtype=np.int64),
+        )
+        sums = np.concatenate(
+            [
+                _generate_window_trial_sums(
+                    injection=EVENT_SET_INJECTION,
+                    magnitude=plan.rho,
+                    n_paths=1,
+                    T_seconds=plan.T_seconds,
+                    n_eggs_per_window=plan.n_eggs,
+                    seed_seq=child,
+                )
+                for child in np.random.SeedSequence([1, 2, 3]).spawn(plan.m_events)
+            ],
+            axis=1,
+        )
+        raw = stack_window_features(_windows_from_trial_sums(sums), tau=3, depth=5)
+        np.testing.assert_allclose(
+            np.asarray(mine, dtype=np.float64),
+            np.asarray(phi_weight(raw, c=plan.c_phi, depth=plan.depth), dtype=np.float64),
+            rtol=1e-12,
+            atol=0,
+        )
 
     def test_each_arm_has_its_own_stream(self) -> None:
         """Oracle: §11. Two arms on one stream would share their baselines and draws."""

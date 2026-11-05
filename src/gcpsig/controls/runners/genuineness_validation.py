@@ -58,7 +58,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     _simulate_group,
 )
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
-from gcpsig.paths.features import phi_weight, subpath_expected_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, subpath_expected_signature
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 
 F64 = npt.NDArray[np.float64]
@@ -76,7 +76,10 @@ CARRIER_DELTA_SIGMA: Final[float] = 0.1
 N_EGGS: Final[int] = 30
 T_SECONDS: Final[int] = 900
 DEPTH: Final[int] = 5
-SUB_WINDOW_TAU: Final[int] = 3
+#: τ_s*, read from its one definition: the floor the gate is validated at is measured there. A
+#: literal 3 here was checked against itself by the lock-in row, so a τ_s* moved by amendment would
+#: have left this read at 3 beside a floor at the new τ (the ``controls/`` round, chunk 3, lens 8, L1).
+SUB_WINDOW_TAU: Final[int] = SUBPATH_TAU_HEADLINE
 #: Calendar years in the main set; each holds a fifteenth of the event windows.
 N_YEARS: Final[int] = 15
 #: Fresh streams, one an arm, disjoint from every other family (§11; amendment 2026-10-21).
@@ -176,6 +179,12 @@ def _event_z(
 
 
 def _features(plan: ValidationPlan, z: F64, eggs: npt.NDArray[np.int64]) -> F64:
+    """Return the φ-weighted §5.1 features over ``eggs``.
+
+    The network aggregate is computed here, not through ``Window.network_z_series`` as the floor's
+    baselines are; a test pins the two equal to 1e-12 on the same trial sums (the ``controls/``
+    round, chunk 3, lens 8, L7).
+    """
     net = z[:, :, eggs].sum(axis=2) / np.sqrt(eggs.size)
     raw = np.stack(
         [
