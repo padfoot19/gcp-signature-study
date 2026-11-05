@@ -9318,3 +9318,24 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 **Measurements affected:** none. The test walks more routes and moves no number.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.
+
+## 2026-11-05 (second entry) — a rejection the decomposition does not localise is refused whatever the gate reads
+
+**Status of analysis at time of amendment:** none on the real archive. The gate is unwired, and no recorded result depends on this rule.
+- **Found by:** the review round over the rest of `controls/`, chunk 3, lens 8 (line by line), pass A, finding L4, 2026-11-05.
+- **Decided:** by the owner on 2026-11-05.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (the not-applicable case) and §7.7 (the gate's paragraph).
+- `proposal_v2.tex` §5.1, the genuineness-gate item, whose sentence on an effect below the floor gains the same exception. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** §7.7 said a rejection the gate has no verdict on is reported as a mixed pattern (§7.5) with its base pattern, with no condition, and the review's lens 3, I7, built that for every rejection with its locus read. Of those 576 cells, 192 read §7.6's "neither dominant". They have no base pattern to report. §7.5 defines mixed patterns as falling between or mixing named outcomes. And the same rejection with a surviving gate is refused, because no clause assigns an outcome to a rejection the decomposition does not localise. So a gate with no verdict gave a firmer label than a gate that survived.
+
+**Decision** (the owner, 2026-11-05; chosen over the label "unanticipated patterns" and over leaving §7.7 as written): these 192 cells are refused as their surviving-gate twins are. A gate with no verdict localises nothing. The 384 cells with a base pattern, and the 64 others §7.5 already reads, keep the mixed-pattern route. The cost is stated: the 192 carry no pre-committed label, as their twins do not. Every refused rejection still states whether Phase 4 corroborated it (amendment 2026-09-26, fourth entry).
+
+**What does not move.** No named outcome's cells change: 5,240 cells reach a named outcome before and after. The §7.5 routing falls from 640 cells to 448 and the refusals rise from 1,320 to 1,512.
+
+**Measurements affected:** none. This routes a report and moves no number.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.

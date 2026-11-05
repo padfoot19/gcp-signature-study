@@ -486,8 +486,9 @@ chunk's briefs.
   worker in a way any test could see, on a fixture where the response moved no p-value. The arms',
   placements' and recall plant's streams are now pinned on the draw, as chunk 2's were.
 - **Lens 8 (linear) pass A, the source, COMMITTED 2026-11-05, at `2a2fd8b`:** 2,107 lines, 8
-  findings, one question held for the owner (L4: §7.7 labels 192 unlocalised, gate-not-applicable
-  rejections "mixed patterns", which §7.5 defines otherwise), no recorded verdict moved. L1: the
+  findings, one E1 the owner decided (L4, amendment 2026-11-05, second entry: 192 unlocalised,
+  gate-not-applicable rejections are refused as their surviving-gate twins are, not labelled "mixed
+  patterns"; §6.8.6, §7.7 and the proposal follow), no recorded verdict moved. L1: the
   §6.8.6 lock-in row checked τ against the runner's own literal; both now read τ_s*'s definition.
   L2 and L3: five more of my adjudication reasons were false or untrue as stated, so the campaign
   reads 87.9 %. L6's unreachable guards are kept and marked; L7's parallel aggregates are pinned to

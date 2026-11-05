@@ -29,6 +29,7 @@ from gcpsig.supervised.outcome import (
     SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
     UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
+    UNDETERMINED_UNLOCALISED_REJECTION,
     BaseOutcome,
     GenuinenessGate,
     OutcomeInputs,
@@ -230,13 +231,14 @@ class TestARejectionTheGateHasNoVerdictOn:
 
     @pytest.mark.parametrize(
         "overrides",
-        [{"phase5": Phase5Resolution.NOT_RUN}, {"locus": LevelLocus.NEITHER}],
-        ids=["no-phase-5-verdict", "neither-dominant"],
+        [{"phase5": Phase5Resolution.NOT_RUN}],
+        ids=["no-phase-5-verdict"],
     )
     def test_a_pattern_with_no_base_pattern_takes_the_gate_s_route_too(
         self, overrides: dict[str, object]
     ) -> None:
-        """§7.7 settles it however the rest reads, so no clause is in tension (lens 3, I7)."""
+        """§7.7 settles it however the rest reads, so no clause is in tension (lens 3, I7). *(This
+        held for "neither dominant" too until amendment 2026-11-05, second entry.)*"""
         result = assemble_base_outcome(
             _inputs(
                 **(_BELOW_THE_FLOOR | overrides),
@@ -246,6 +248,29 @@ class TestARejectionTheGateHasNoVerdictOn:
         assert result.undetermined is None
         assert result.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE
         assert result.base_pattern is None
+
+    @pytest.mark.parametrize(
+        "gate", [GenuinenessGate.SURVIVED, GenuinenessGate.NOT_APPLICABLE], ids=lambda g: g.value
+    )
+    @pytest.mark.parametrize("enriched", [True, False])
+    def test_an_unlocalised_rejection_is_refused_whatever_the_gate_reads(
+        self, gate: GenuinenessGate, enriched: bool
+    ) -> None:
+        """Oracle: amendment 2026-11-05 (second entry): §7.6's "neither dominant" has no base
+        pattern and no clause assigns it, and a gate with no verdict localises nothing. It still
+        states whether Phase 4 corroborated it (amendment 2026-09-26, fourth entry)."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_BELOW_THE_FLOOR,
+                locus=LevelLocus.NEITHER,
+                phase4_enrichment=enriched,
+                genuineness_gate=gate,
+            )
+        )
+        assert result.outcome is None
+        assert result.undetermined == UNDETERMINED_UNLOCALISED_REJECTION
+        assert result.section_7_5 is None
+        assert result.phase4_corroborated is enriched
 
     def test_a_caller_who_gave_no_locus_is_still_refused(self) -> None:
         """A rejection with no locus is the caller's error, not a pattern §7.7 reads."""
@@ -604,26 +629,28 @@ class TestExhaustiveEnumeration:
         # of the unlocalised question.
         # Lens 3 of the controls/ round: I2's mismatch refusal now comes before the gate, so a
         # trigger on a null-zone rejection is refused, and a read of the gate on a null reaches
-        # Outcome 2's reason; I7 sent 192 of the unlocalised cells to §7.5.
-        assert sorted(refusals.values(), reverse=True) == [576, 384, 192, 168]
-        assert sum(refusals.values()) == 1320
+        # Outcome 2's reason; I7 sent 192 of the unlocalised cells to §7.5, and amendment 2026-11-05
+        # (second entry) brought them back.
+        assert sorted(refusals.values(), reverse=True) == [576, 384, 384, 168]
+        assert sum(refusals.values()) == 1512
         assert len(refusals) == 4, "four distinct refusal reasons, each a protocol question"
 
     def test_section_7_5_cell_count(self) -> None:
-        """640 cells: 64 with no Phase-5 verdict, and 576 the gate has no verdict on.
+        """448 cells: 64 with no Phase-5 verdict, and 384 the gate has no verdict on.
 
         The first are a correlation-localised rejection the gate survived, enriched or not: until
         amendment 2026-10-30 (eighth entry, then lens 3, I7) they included the gate's. The second
-        are a rejection with its locus read.
+        are a rejection with its locus read and localised: amendment 2026-11-05 (second entry)
+        returned the 192 "neither dominant" cells to the refusal their surviving-gate twins have.
         """
         routed = [r for r in map(assemble_base_outcome, self._space()) if r.section_7_5]
         no_phase5 = [r for r in routed if r.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT]
         no_gate = [r for r in routed if r.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE]
         assert len(no_phase5) == 64
-        assert len(no_gate) == 576
-        assert len(routed) == 640
+        assert len(no_gate) == 384
+        assert len(routed) == 448
         assert [r.phase4_corroborated for r in no_phase5].count(False) == 32
-        assert [r.base_pattern for r in no_gate].count(None) == 256
+        assert [r.base_pattern for r in no_gate].count(None) == 64  # no Phase-5 verdict
 
     def test_every_outcome_this_layer_assembles_has_a_cell(self) -> None:
         """Pinned because Outcome 4 had none until amendment 2026-09-18 (third entry)."""

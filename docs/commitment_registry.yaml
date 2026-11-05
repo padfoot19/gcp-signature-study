@@ -4399,9 +4399,10 @@ commitments:
       FILED by the §7.5 reconciliation (2026-10-07); no entry's source cited §7.5. The outcome
       assembly routes two patterns there. A correlation-localised rejection with no Phase-5 verdict,
       64 of its 7,200 enumerated cells, meets Outcomes 1, 4 and 6 but for the Phase-5 verdict that
-      tells them apart, so it is a mixed pattern. A rejection §6.8.6's gate has no verdict on, 576
-      cells (amendment 2026-10-30, eighth entry), mostly meets one of Outcomes 1, 4, 6 and 12 but
-      for the gate, which base_pattern names. Never fitted to the nearest named outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
+      tells them apart, so it is a mixed pattern. A rejection §6.8.6's gate has no verdict on and
+      §7.6 localises, 384 cells (amendment 2026-10-30, eighth entry; 2026-11-05, second entry, which
+      returned the 192 unlocalised ones to the refusal), mostly meets one of Outcomes 1, 4, 6 and 12
+      but for the gate, which base_pattern names. Never fitted to the nearest named outcome. The routing gave only its reason; the label, which §7.5 makes part of the report,
       was added as a typed field (section_7_5_label), set exactly when the routing is, over the
       whole enumerated space. UNWIRED as the assembly is (s1-base-outcome-assembly). The final
       paper's labelling is a write-up obligation, carried with §3.4's exploratory-labelling

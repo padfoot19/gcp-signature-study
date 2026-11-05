@@ -218,8 +218,8 @@ class BaseOutcomeResult:
     section_7_5_label: Section75Label | None = None
     #: The named outcome whose other conditions this pattern meets, set only with
     #: :data:`SECTION_7_5_GATE_NOT_APPLICABLE`: §7.7 reports such a result "with its base pattern
-    #: and the gate's readings beside it". ``None`` where the pattern has none, unlocalised or with
-    #: no Phase-5 verdict.
+    #: and the gate's readings beside it". ``None`` where the pattern has none, with no Phase-5
+    #: verdict.
     base_pattern: BaseOutcome | None = None
 
 
@@ -241,7 +241,8 @@ BATTERY_OVERLAY_OUTCOMES: Final[frozenset[BaseOutcome]] = frozenset(
 #: A rejection whose locus §7.6 does not localise. §7.4's rejection outcomes are each defined by
 #: a locus (4 and 1 by the correlation share, 12 by the directional reading) or by a Phase-5 null
 #: (6, which also says "level-2 variance elevated"), so a rejection reading "neither dominant"
-#: matches none of them as written.
+#: matches none of them as written. It is refused whether the gate survived or has no verdict: a
+#: gate with no verdict localises nothing (amendment 2026-11-05, second entry).
 UNDETERMINED_UNLOCALISED_REJECTION: Final[str] = (
     "§7.6 returns 'neither dominant — no single mechanism localised' while §7.2 gives a "
     "rejection. §7.4's rejection outcomes are each written around a locus: Outcome 1 and "
@@ -341,6 +342,7 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             undetermined=UNDETERMINED_UNLOCALISED_REJECTION,
             battery_overlay_applies=False,
             basis="§7.6 'neither dominant'; §7.4 rejection outcomes",
+            phase4_corroborated=corroborated,
         )
     if inputs.locus is LevelLocus.DIRECTIONAL:
         return BaseOutcomeResult(
@@ -490,7 +492,12 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
                 "apply",
             )
         result = _rejection_outcome(inputs)
-        if inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE and inputs.locus is not None:
+        # An unlocalised rejection has no base pattern and is refused as it is with a surviving gate
+        # (amendment 2026-11-05, second entry); until then I7 labelled it a mixed pattern here.
+        if inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE and inputs.locus not in (
+            None,
+            LevelLocus.NEITHER,
+        ):
             return BaseOutcomeResult(
                 outcome=None,
                 undetermined=None,
