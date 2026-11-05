@@ -453,7 +453,7 @@ None of the three changed a value. All three are the kind a fix's own diff does 
 |---|---|---|---|
 | I3 | §6.8 item 5's "drawn as the scan draws it" reads two ways: (a) draws a fresh holdout per replicate, and the real run and its replicates share one, H*. So (a) reads the size over holdouts and the real test is read at one. Measured on 2,000 paired fields: 14 and 16 of 2,000 at p < 0.01 against 20 expected, paired K–S p = 0.96, and T's variance at the calendar inside the shifts' spread | `E1 · none · latent` [M] | **owner: keep, dated note.** §6.8 item 5 says each replicate draws its own; `phase4_diagnostics` 2026-10-30 holds the measurement and its limits. Nothing computed changes |
 | I1 | the resume rule handled scores with no record, not a record with no scores. A rescan's scores landed, its record was refused, and they stayed beside the old commit: the next run read the chunk as done, and `compose` named commit A for commit B's scores. Reachable by deleting a chunk's scores, or by the race `write_exclusive` was hardened for. In a pool the same error also lost the block's other chunks | `E3 · record · latent` [M] | a record with no scores is removed and the chunk rescanned; a refused record removes the scores just written. A rescan under a new commit is now refused as two commits in one part. 2 mutants killed. Recorded scans are untouched: they have block records only |
-| I2 | `_resolved` placed a relative recorded archive at the composer's working directory, so a fit and chunks recorded at two directories composed as one archive, and a relative path beside an absolute one composed or not depending on where the composer stood | `E3 · record · latent` [M] | the job records the real path, in `scan_and_save_chunks` and in the driver's fit record, and `_resolved` refuses a relative one. **Dependents checked:** every test archive is absolute. On Atlas the recorded scans carry no `fit.json` or chunk record, so no recorded file names an archive and the refusal can reject none. 3 mutants killed; see below |
+| I2 | `_resolved` placed a relative recorded archive at the composer's working directory, so a fit and chunks recorded at two directories composed as one archive, and a relative path beside an absolute one composed or not depending on where the composer stood | `E3 · record · latent` [M] | the job records the real path, in `scan_and_save_chunks` and in the driver's fit record, and `_resolved` refuses a relative one. **Dependents checked:** every test archive is absolute. On Atlas the recorded scans' `fit.json` files name no archive and they have no chunk records, so no recorded file names an archive and the refusal can reject none *(this said they carry no `fit.json` until 2026-11-05: read again for lens 8, each tree has four)*. 3 mutants killed; see below |
 | I4 | `fit_structure_response` fit whatever it was given: NaN gave NaN coefficients, ∞ or a negative count gave a finite wrong fit, and a two-valued covariate gave a slope and a curvature. The composer's re-fit reads the same statistics, so it agrees with any record | `E3 · none · unreachable` [M] | lengths, finiteness, a count of at least 3 and an identifiable design (condition number below 1e12) are checked. The real record passes (condition 19.55 on all three kinds) and reproduces the recorded response to 0.0. Tested through `fit_response`. 5 mutants killed |
 | I5 | `replicate_field` checked the span's last day and not its first: S6's case one end over | `E3 · none · unreachable` [M] | both ends. 2 mutants killed |
 | I6 | `realise_structure` refused a negative amplitude and accepted NaN and ∞ | `E3 · none · unreachable` [M] | finite and non-negative. 2 mutants killed |
@@ -496,6 +496,44 @@ None of the three changed a value. All three are the kind a fix's own diff does 
 - **Leads 4 and 5:** no `TestTheCampaignCells` test is a golden or reads its own output, and the hand-written oracles are independent of the module's code path.
 
 **Handed on.** To chunk 3's vacuity lens: the record-stream half of K2, and the same question as V3 for the placement streams 30–33, whose draws live in `phase4_enrichment_control`.
+
+### Lens 8 — line by line, pass A: the source (at `2c56291`)
+
+The chunk is 4,603 lines, so the linear lens takes two passes, as its plan said. Pass A read all 1,998 source lines, with the code they call and are called by, and treated as new `8f534b0`, `c67f8a6`, `4e614db` and `265803a`.
+
+**Six findings, no E1, and no recorded number or verdict moves.** Five are fixed and one is declined. I re-ran each before adopting it, and each code fix fails when reverted at its call site, 7 checks.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | a chunk's scores could compose under a commit that did not compute them: I1's failure, one step out. A finished block's `chunks_scanned` claim cannot be removed, and the driver still writes it in every block, so `_legacy_claims` is not legacy. Lost scores, then a rescan that fails between its scores and its record, left the new scores beside the old claim, read as done and composed as the old commit's. Every interleaving of two jobs holds with no fault (0 mismatched pairs in 3,696 runs); one fault breaks it. It takes two faults, and no recorded scan shows either | `E3 · record · latent` [M] | a chunk a finished block claims, whose scores are gone, is refused before any scan, and moving the block record aside allows the rescan. Any failure writing a record now removes the scores just written, not only `FileExistsError`. Both revert-checked. **Left:** a double-submitted block, plus a SIGKILL inside the window between the two writes |
+| L2 | **my adjudication was wrong.** The `prefix` reason on `phase4_fields.py:176`, "extra normals are drawn after the ones read", is false: the holdout, structure and placement read that generator next, so both mutants moved every replicate's draws (p-values differing by up to 0.69 on a 90-day grid). The two rows at `synthetic.py:355` are true: nothing draws after them | `E4 · record · actual` [M] | a test pins the generator's state after the call to n + 2 normals, and kills both. The campaign now reads **193 closed, 240 declined, 87.8 %**; the README, §4 and `review_process.md` are corrected, with a dated note |
+| L3 | a dead worker, or a `KeyboardInterrupt` raised in one, blocks a scan block until walltime: `mp.Pool` replaces the worker and loses its task, so `imap_unordered` never returns. It costs up to about 63 h × 12 cores, about 756 core-hours or $7.56. `ProcessPoolExecutor` would raise at once | `E3 · none · latent` [M] | **declined.** It fails safe and visibly, writes nothing wrong, and costs compute only. Chunk 3's lens 3 declined the same idiom on the same grounds, and every fork pool in the repository shares it, so a fix belongs to one change across all of them, if anyone asks for it |
+| L4 | `check_scan_emissions(seed=…)` compared the plant at the default seed whatever it was given. Harmless until `265803a`'s `seconds_sha256`, after which it refused a correct record and passed a wrong one. Production's plan is always `RNG_SEED` | `E3 · none · unreachable` [M] | the seed is passed, with a test both ways |
+| L5 | I4's refusals stopped one step short: a negative Σx², which flips the variance response's sign, and moments no sample has were accepted, beside "refuse statistics no scan could have written" | `E3 · none · unreachable` [M] | Cauchy–Schwarz on both pairs, which also excludes the negative sums. The 12 recorded rows of `s1_phase4_control_v3` pass, the largest ratios 7.5e-7 and 0.59 against a bound of 1. Each clause revert-checked |
+| L6 | three texts: K2 left the stream comment fused onto `EMIT_RECORD`; `realise_structure`'s Raises omitted non-finite amplitudes; and "(lens 3, I2)" named another round's finding from the one this document's I2 is | `E5 · none · actual` [M] | corrected |
+
+**Hand-offs answered.**
+- **I1 against S3 and L3:** L1.
+- **`_burst_window_fraction`:** no defect beyond the memory. An interval form is byte-identical on 200 of 200 draws at 200 days and 10× the burst rate, overlaps included. The optimisation is declined on price (`docs/optimization_ledger.md`), and the mechanism and figures are recorded there.
+- **`SeedSequence` padding:** no pair collides in 237,431 normalised keys across the families. The only shape that can collapse is (b)'s `[s, p, m, 0]`, and nothing draws a three-word key on streams 30–33.
+
+**Two questions the lens could not reach, read on Atlas.**
+- `os.link` had never run on Atlas, since it postdates the re-run's code. A `link` on `/hpctmp` works, so `write_exclusive` will not fail there after a 9-h scan. Vanda was not probed.
+- My I2 row was wrong that the recorded scans carry no `fit.json`: each tree has four. They name no archive and there are no chunk records, so its conclusion holds, and the row is corrected.
+
+**The campaign's rows for these modules.** All 81 were read, and those classed `invariance` were replayed on a 30-day archive. The two L2 rows are the only false reasons. Two more were imprecise and are reworded: a burst start of −1 is a wrap at probability about 1/horizon, not a one-second shift, and the stored index is read back as a column.
+
+**Cut list, left:**
+- `mkstemp` makes published chunks mode 0600, which matters only on shared storage;
+- `path.unlink` races are closed by L1's `missing_ok`;
+- a chunk whose lag is all zero leaves `y_prev` stale, unreachable at `CHUNK_DAYS` = 14;
+- `knn_field_path`'s temporary is named by pid, with deterministic content;
+- a dead `astimezone`;
+- the last two positions' burst fraction divides by 900, and they are never scored;
+- a stray `chunk_12.parquet` is skipped, and an index of 1,000 or more reads as missing;
+- `fit_structure_response` ignores extra keys.
+
+**Handed on.** To pass B: `test_a_replicate_reads_the_stated_field`'s docstring says "drawn by hand", and it calls the function it checks, which is why L2's mutants survived.
 
 ## 3. Chunk 3: the composer and the genuineness gate (3,390 lines)
 
@@ -598,7 +636,7 @@ Opened 2026-10-30 at `4e614db`; the opening, the list of the four definitions ne
 
 Run once for all three chunks, as the owner's reduced roster set it (`44022c0`), after every lens before it. The setup, scoring and adjudication are in `scripts/hpc/mutation/campaigns/README.md`, and each mutant left alive has its reason in `ctlrest/adjudication.tsv`.
 
-**Scored 2026-11-03, adjudicated 2026-11-05.** Atlas `1031066` at `0316745`, 2,025 mutants: **78.0 % first pass** (1,525 of 1,956 decided), **87.7 % after the new tests** (1,716 of 1,957). 191 mutants were closed by tests written for them, each killed on replay. 242 are equivalent or declined, each with a reason. 64 errors and 3 hangs were loud. **No `src/` defect was found: every gap was in the tests.** The gaps that mattered:
+**Scored 2026-11-03, adjudicated 2026-11-05.** Atlas `1031066` at `0316745`, 2,025 mutants: **78.0 % first pass** (1,525 of 1,956 decided), **87.8 % after the new tests** (1,718 of 1,957). 193 mutants were closed by tests written for them, each killed on replay. 240 are equivalent or declined, each with a reason. *(This read 87.7 %, 191 and 242 until chunk 2's linear lens, L2.)* 64 errors and 3 hangs were loud. **No `src/` defect was found: every gap was in the tests.** The gaps that mattered:
 - the leap rule was never tested on a century year;
 - the kNN archive's window feature, distances, lag and scores were tested only against the module's own consistency;
 - the validation runner's statistic and leave-outs had no independent oracle;

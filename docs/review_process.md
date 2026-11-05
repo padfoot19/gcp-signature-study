@@ -409,6 +409,14 @@ against `phase4_fields.realise_structure`.
   still echoing the registered stream. Two tests now read the stream as a literal on the draw. V1
   and V2: `replicate_field`'s plan check and the recall record's totals check could each be removed
   unseen. V4 and V5: numpy's own `ValueError` stood in for two guards.
+- **Lens 8 (linear) pass A, the source, COMMITTED 2026-11-05, at `2c56291`:** 1,998 lines, 6
+  findings, no E1, and no recorded number or verdict moves; five fixed, one declined. L1 is I1's
+  failure one step out: a finished block's claim cannot be removed, so a rescan interrupted between
+  its scores and its record composed as the old commit's; such a rescan is now refused. L2: two of
+  the campaign's `prefix` reasons were false, and my adjudication was wrong, so the campaign reads
+  87.8 %. L3 (a dead pool worker blocks until walltime, about $7.56) is declined with the other
+  fork pools. Read on Atlas: `link` works on `/hpctmp`, and the recorded scans do carry `fit.json`,
+  naming no archive. Pass B, the tests, is next.
 
 **Chunk 3 OPENED 2026-10-30 at `4e614db`: the composer and the genuineness gate, 3,390 lines**
 (`phase4_control_run.py` 768, `genuineness.py` 208, `genuineness_control.py` 349, `__init__.py` 147;
@@ -469,9 +477,10 @@ chunk's briefs.
   and linear lenses follow its scoring.
 - **Campaign SCORED 2026-11-03:** 78.0 % first pass, 1,525 of 1,956 decided, 431 survivors to
   adjudicate; 64 errors and 3 timeouts, all loud. Breakdown in the campaigns README.
-- **Campaign ADJUDICATED 2026-11-05:** 87.7 % after the new tests, 1,716 of 1,957 decided. 191
-  closed by tests, 242 equivalent or declined with a reason each (`ctlrest/adjudication.tsv`), and
-  no `src/` defect. The replay ran against the 11 changed test files under a 3 GB cap, with one
+- **Campaign ADJUDICATED 2026-11-05:** 87.8 % after the new tests, 1,718 of 1,957 decided. 193
+  closed by tests, 240 equivalent or declined with a reason each (`ctlrest/adjudication.tsv`), and
+  no `src/` defect. *(This read 87.7 %, 191 and 242 until chunk 2's linear lens found two of the
+  reasons false.)* The replay ran against the 11 changed test files under a 3 GB cap, with one
   6.4 GB test deselected that cannot change a verdict. Each chunk's vacuity and linear lenses are
   next.
 - **Built while it runs:** the burst measurement's driver and packed job, not yet run. They are

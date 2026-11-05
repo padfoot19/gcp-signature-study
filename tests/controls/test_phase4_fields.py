@@ -392,6 +392,15 @@ class TestTheUnit:
 class TestTheCampaignCells:
     """The mutation campaign's survivors (the controls/ round, 2026-11-03)."""
 
+    def test_the_null_scores_leave_the_generator_where_their_blocks_do(self) -> None:
+        """Oracle: n + 2 normals, the blocks of n windows of 3. A longer draw gives the same field,
+        but the holdout, structure and placement read this generator next, so one more draw moved
+        every replicate's. The campaign called that a stream's prefix (lens 8, L2)."""
+        rng, reference = np.random.default_rng(3), np.random.default_rng(3)
+        null_substrate_scores(50, rng)
+        reference.standard_normal(52)
+        np.testing.assert_array_equal(rng.standard_normal(4), reference.standard_normal(4))
+
     @pytest.mark.parametrize(
         ("year", "length"), [(1900, 365), (2000, 366), (2003, 365), (2004, 366), (2100, 365)]
     )

@@ -398,9 +398,9 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
   - It is what sent six `phase4_fields.py` mutants to the kernel's OOM killer in a first attempt. I misread those at first as runaway mutants. Four of the six are killed under the cap, and two survive in the `distribution` class.
 - **Three attempts.** WSL restarted twice, and each restart wiped `/tmp` with the attempt's state. The third attempt ran resumably from a durable directory, on 3 shards for 4.5 h, and its verdicts are the record.
 - **The coverage map predates the new tests.** A line it does not list is selected by its module's file entry and scored `no_tests` if it survives. So `synthetic.py:1225` reads `no_tests`, although `test_a_failed_year_leaves_no_partial_file` reaches it: dropping the next line's `unlink` fails that test. The map also misses lines run only inside fork-pool workers. `phase4_knn_archives.py:384`, the field writer, was one; both its mutants are killed by a test writing fields into a new directory.
-- **191 closed by new tests:**
-  - **Counts.** 189 survivors and the unreached `phase4_scan_run.py:732` were killed in the replay. `synthetic.py:1111` (the emitter's `parents=True`) was killed by a test written after it.
-  - **By module:** `genuineness.py`, `runners/genuineness_validation.py` and `phase4_knn_archives.py` 27 each, `phase4_fields.py` and `synthetic.py` 25, `phase4_scan_run.py` 21, `phase4_control_run.py` 20, `calibration_utils.py` 7, `genuineness_control.py` 6, `anchor.py` 5, `aggregator.py` 1.
+- **193 closed by new tests:**
+  - **Counts.** 189 survivors and the unreached `phase4_scan_run.py:732` were killed in the replay. `synthetic.py:1111` (the emitter's `parents=True`) was killed by a test written after it, and the two on `phase4_fields.py:176` by one chunk 2's linear lens prompted.
+  - **By module:** `genuineness.py`, `runners/genuineness_validation.py`, `phase4_knn_archives.py` and `phase4_fields.py` 27 each, `synthetic.py` 25, `phase4_scan_run.py` 21, `phase4_control_run.py` 20, `calibration_utils.py` 7, `genuineness_control.py` 6, `anchor.py` 5, `aggregator.py` 1.
   - **The gaps they close:**
     - the leap rule, never tested on a century year (1900, 2000 and 2100 beside 2003 and 2004);
     - the kNN archive's `window_z`, `knn_scores`, per-day lag and `archive_scores`, tested only against the module's own consistency, now against hand-written oracles (brute-force distances, numpy's SVD, the recursion written out);
@@ -412,7 +412,7 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
     - two anchors within 1e-9 of each other, both kept;
     - boundaries across the surface: thresholds hit exactly, one replicate, one window, one strength.
   - **One of my own tests passed for the wrong reason.** The kNN lag test ran from day 1 of four, where the mutated slice `[first_day : first_day - n_days]` wraps to `[1:-1]` and lands on the right two days. It now starts on day 2, and day 1 carries its own lag.
-- **242 equivalent or declined, with a reason each** (`ctlrest/adjudication.tsv`):
+- **240 equivalent or declined, with a reason each** (`ctlrest/adjudication.tsv`):
   - invariance 90: an index of a one-element block, a pool against its serial loop, a chunk size, a ranking under a shift common to every window;
   - frozen 37: no code assigns to a frozen record;
   - default 22: argument defaults every production caller overrides, or build geometries whose recorded claims hold at the neighbouring values;
@@ -424,7 +424,7 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
   - label 6: a subset's display name, which no rule reads;
   - symmetric 5: a zero-mean Gaussian negated;
   - distribution 5: a burst moved by a second in spans of days;
-  - prefix 4 and format 4: a generator's stream past the values read, and JSON indentation;
+  - prefix 2 and format 4: a generator's stream past the values read, and JSON indentation;
   - redundant 3: another check raises the same type;
   - the rest 9: metadata 2, kw-only 2, gc-close 2, and sizing, unused and posix 1 each.
 - **3 hangs.** The three `phase4_scan_run.py:402` timeouts send `workers=1` to the fork pool, and the suite hangs past 1,800 s here and 7,200 s on Atlas. That is detection, kept out of the rate as the campaign kept it.
@@ -434,11 +434,11 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 | killed by the campaign at `0316745` | 1,525 |
 | detected: a collection or import error | 64 |
 | detected: a hang | 3 |
-| closed by new tests | 191 |
-| equivalent or declined, with a reason each | 242 |
+| closed by new tests | 193 |
+| equivalent or declined, with a reason each | 240 |
 | **total** | **2,025** |
 
-**87.7 % after the new tests** (1,716 of 1,957 decided), from 78.0 %. Equivalent mutants stay in the denominator, as in `s2clustering`'s 90.6 %. By module, worst first:
+**87.8 % after the new tests** (1,718 of 1,957 decided), from 78.0 %. *(This read 191 closed, 242 declined and 87.7 % at `6c8dfaf`. Chunk 2's linear lens found the two `prefix` reasons on `phase4_fields.py:176` false: the holdout, structure and placement read that generator next, so one more draw moved every replicate's, and a test now kills both.)* Equivalent mutants stay in the denominator, as in `s2clustering`'s 90.6 %. By module, worst first:
 - `genuineness_control.py` 75.3 % (was 68.8);
 - `anchor.py` 80.6 % (66.7);
 - `synthetic.py` 82.6 % (75.8);
@@ -447,7 +447,7 @@ When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal 
 - `genuineness.py` 87.9 % (68.8);
 - `phase4_knn_archives.py` 89.5 % (80.4);
 - `phase4_control_run.py` and `calibration_utils.py` 90.6 %;
-- `phase4_fields.py` 94.5 %;
+- `phase4_fields.py` 95.2 %;
 - the round's lines elsewhere 94–100 %.
 
 No `src/` defect was found: every gap was in the tests. **The campaign is adjudicated.** Each chunk's vacuity and linear lenses follow.

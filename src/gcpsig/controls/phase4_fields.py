@@ -473,7 +473,7 @@ def realise_structure(
     Raises
     ------
     ValueError
-        If ``model`` has a negative amplitude.
+        If ``model`` has a negative or non-finite amplitude.
     """
     amps = (
         model.era,

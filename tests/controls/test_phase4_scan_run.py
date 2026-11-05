@@ -284,6 +284,73 @@ class TestChunkedScan:
         with pytest.raises(ValueError):  # one part, two commits
             scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
+    def test_a_chunk_a_finished_block_claims_is_not_rescanned(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: which commit computed the scores (the ``controls/`` round, chunk 2, lens 8, L1).
+
+        A block's claim cannot be removed. A rescan interrupted between its scores and its record
+        left the new scores beside the old claim, read as done and composed as the old commit's.
+        Moving the block record aside allows the rescan, and composition sees two commits.
+        """
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        archive, scan_dir = Path("/abs/a"), tmp_path / "s"
+        scanned: list[int] = []
+        monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
+        run = {"grid": SCAN_GRID, "chunks": chunks, "scan_dir": scan_dir, "replicate": 0}
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="aaaaaaa")  # type: ignore[arg-type]
+        self._composable(scan_dir, "aaaaaaa")
+        block = replicate_dir(scan_dir, 0) / block_record_name(0, "20260101T000000")
+        doc = {"chunks_scanned": [c.index for c in chunks], "provenance": {"git_head": "aaaaaaa"}}
+        block.write_text(json.dumps(doc))
+        scanned.clear()
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [], "a chunk with its scores and its claim is done"
+        chunk_path(scan_dir, 0, chunks[1]).unlink()
+        with pytest.raises(ValueError):
+            scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [] and chunk_record_path(scan_dir, 0, chunks[1]).exists()
+        block.rename(block.with_suffix(".aside"))
+        scan_and_save_chunks(archive, None, **run, workers=1, git_head="bbbbbbb")  # type: ignore[arg-type]
+        assert scanned == [1]
+        with pytest.raises(ValueError):  # one part, two commits
+            scan_part_commit(scan_dir, (0,), SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
+    def test_a_record_that_cannot_be_written_leaves_no_scores(
+        self,
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Oracle: a record names the scores beside it (lens 8, L1). Only ``FileExistsError`` removed
+        them, so a full disk left scores that another job's record could later land beside."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        scan_dir = tmp_path / "s"
+        monkeypatch.setattr(scan_run, "_scan_one", _counting([], chunked))
+        real = scan_run.write_exclusive
+
+        def no_room_for_a_record(path: Path, data: bytes) -> None:
+            if path.suffix == ".json":
+                raise OSError(122, "Disk quota exceeded")
+            real(path, data)
+
+        monkeypatch.setattr(scan_run, "write_exclusive", no_room_for_a_record)
+        with pytest.raises(OSError):
+            scan_and_save_chunks(
+                Path("/abs/a"),
+                None,  # type: ignore[arg-type]
+                SCAN_GRID,
+                chunks,
+                scan_dir,
+                0,
+                workers=1,
+                git_head="bbbbbbb",
+            )
+        assert not chunk_path(scan_dir, 0, chunks[0]).exists()
+
     def test_a_record_landing_during_a_scan_leaves_no_scores_beside_it(
         self,
         chunked: dict[int, pd.DataFrame],
@@ -1085,6 +1152,29 @@ class TestScanEmissions:
         self._emit(tmp_path, plant, RECALL_REPLICATE)
         with pytest.raises(ValueError):
             check_scan_emissions(tmp_path, ["recall"], self.grid, self.events)
+
+    def test_the_plant_is_read_at_the_seed_given(self, tmp_path: Path) -> None:
+        """Oracle: ``compose`` passes ``plan.seed``. A plant drawn there passes, and one drawn at
+        the default is refused under it; the check read the default whatever it was given, which
+        ``seconds_sha256`` made a refusal of the right record (lens 8, L4)."""
+        seed = RNG_SEED + 1
+
+        def emit(scan_dir: Path, plant: dict[str, Any]) -> None:
+            rep = replicate_dir(scan_dir, RECALL_REPLICATE)
+            rep.mkdir(parents=True)
+            record = {"seed": replicate_seed(RECALL_REPLICATE, seed=seed), "plant": plant}
+            _write(rep / EMIT_RECORD, {**record, "provenance": {"git_head": _RECALL_SHA}})
+
+        emit(
+            tmp_path / "at_seed",
+            recall_plant_record(recall_overlays(self.grid, self.events, seed=seed), self.events),
+        )
+        check_scan_emissions(tmp_path / "at_seed", ["recall"], self.grid, self.events, seed=seed)
+        emit(tmp_path / "at_default", self._plant(self.events))
+        with pytest.raises(ValueError):
+            check_scan_emissions(
+                tmp_path / "at_default", ["recall"], self.grid, self.events, seed=seed
+            )
 
     def test_a_record_without_the_digest_is_read_on_its_planted_totals(
         self, tmp_path: Path

@@ -459,8 +459,14 @@ def _check_statistics(stats: ResponseStatistics) -> None:
         raise ValueError(f"{stats.kind}: expected 5 moments and 3 cross terms; got {stats!r}")
     if not all(math.isfinite(v) for v in (*stats.moments, *stats.cross)):
         raise ValueError(f"{stats.kind}: non-finite statistics: {stats!r}")
-    if stats.moments[0] < 3:
+    n, m1, m2, _, m4 = stats.moments
+    if n < 3:
         raise ValueError(f"{stats.kind}: three coefficients need three windows; got {stats!r}")
+    # Cauchy-Schwarz, which also keeps Σx² and Σx⁴ from being negative (lens 8, L5: a negative Σx²
+    # was accepted and flipped the variance response's sign). Equality needs one level, so rounding
+    # cannot refuse a designed archive, whose level changes daily.
+    if m1 * m1 > n * m2 or m2 * m2 > n * m4:
+        raise ValueError(f"{stats.kind}: no sample has these moments: {stats!r}")
 
 
 def fit_structure_response(

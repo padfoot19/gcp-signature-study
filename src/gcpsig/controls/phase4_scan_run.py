@@ -102,10 +102,11 @@ RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
 #: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
 #: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
 RECALL_PLANT_MULTIPLE: Final[float] = 10.0
-#: The replicates' archives draw seed stream ``SCAN_ARCHIVE_STREAM`` (70), apart from the
-#: control's (30-34, 101, 110-116), the design measurements' (1, 10-16; amendment 2026-10-21), the
-#: kNN archives' (40-46) and the response archives' (60-62). It is the control module's, which the
-#: §6.8.5 verdict echoes for the lock-in gate (§11; the ``controls/`` round, chunk 2, lens 1, K2).
+# The replicates' archives draw seed stream ``SCAN_ARCHIVE_STREAM`` (70), apart from the
+# control's (30-34, 101, 110-116), the design measurements' (1, 10-16; amendment 2026-10-21), the
+# kNN archives' (40-46) and the response archives' (60-62). It is the control module's, which the
+# §6.8.5 verdict echoes for the lock-in gate (§11; the ``controls/`` round, chunk 2, lens 1, K2).
+
 #: The records the scan driver writes beside a replicate's chunks: the archive's emission (copied
 #: from the archive root when the replicate is fitted), the scorer's fit, and one per scan block
 #: run. Each carries ``provenance.git_head``, which :func:`scan_part_commit` reads.
@@ -343,10 +344,11 @@ def _scan_and_save(job: tuple[ScanChunk, Path, Path, dict[str, str]]) -> tuple[i
     }
     try:
         write_exclusive(record, json.dumps(doc, indent=1).encode("utf-8"))
-    except FileExistsError:
-        # Another job's record landed during this scan. It does not name these scores, so they
-        # do not stay beside it (the ``controls/`` round, chunk 2, lens 3, I1).
-        path.unlink()
+    except BaseException:
+        # Another job's record landed during this scan, and it does not name these scores, so they
+        # do not stay beside it (the ``controls/`` round, chunk 2, lens 3, I1). Nor beside one that
+        # lands after a failed write, a full disk's as much as a race's (lens 8, L1).
+        path.unlink(missing_ok=True)
         raise
     return chunk.index, result.n_skipped_windows
 
@@ -369,19 +371,34 @@ def scan_and_save_chunks(
     record, which a kill between the two leaves, are removed and the chunk is scanned again. So is a
     record with no scores: the rescan's scores used to land and its record be refused, which left
     them beside the old commit, composed as that commit's and read as done (the ``controls/`` round,
-    chunk 2, lens 3, I1). Each chunk's record names ``archive_dir``, resolved here because a relative
+    chunk 2, lens 3, I1). A chunk a finished block claims, whose scores are gone, is refused: a
+    claim cannot be removed, so a rescan interrupted between its scores and its record would read as
+    done and compose as the claim's commit (lens 8, L1). Each chunk's record names ``archive_dir``, resolved here because a relative
     path means something only at this job (I2), and ``git_head``, the commit the calling task
     started at, or failing one the commit current at this call (:func:`scan_part_commit`). The scan
     driver passes its start commit: resolved here, a commit landing after the task started labelled
     chunks the old code computed (the ``scripts/`` round, chunk 3, lens 8, L3).
+
+    Raises
+    ------
+    ValueError
+        If a finished block's record claims a chunk whose scores are gone. Moving that record aside
+        allows the rescan; where other chunks have no record of their own, composition then refuses
+        them.
     """
     rep = replicate_dir(scan_dir, replicate)
     rep.mkdir(parents=True, exist_ok=True)
     done = recorded_chunks(scan_dir, replicate)
+    claims, _ = _legacy_claims(rep)
     todo = []
     for c in chunks:
         if c.index in done and chunk_path(scan_dir, replicate, c).exists():
             continue
+        if c.index in claims:
+            raise ValueError(
+                f"replicate {replicate}: chunk {c.index}'s scores are gone and "
+                f"{claims[c.index][0][0].name} claims it; move that record aside to rescan"
+            )
         chunk_path(scan_dir, replicate, c).unlink(missing_ok=True)  # scores with no record
         chunk_record_path(scan_dir, replicate, c).unlink(missing_ok=True)  # a record with no scores
         todo.append(c)
@@ -511,7 +528,10 @@ def _record_head(path: Path, doc: Mapping[str, Any]) -> str:
 
 
 def _legacy_claims(rep: Path) -> tuple[dict[int, list[tuple[Path, str | None]]], list[Path]]:
-    """Each chunk's claims by block records, and the block records that do not say what they scanned."""
+    """Each chunk's claims by block records, and the block records that do not say what they scanned.
+
+    Not only old scans': the driver still writes ``chunks_scanned`` in every block that finishes.
+    """
     claims: dict[int, list[tuple[Path, str | None]]] = {}
     keyless = []
     for path in sorted(rep.glob(_BLOCK_RECORDS)):
@@ -554,8 +574,9 @@ def scan_part_commit(
     from a log, which nothing read: a typed ``deadbeef`` composed (the ``scripts/`` round, lens 1,
     K2).
 
-    The chunks are the computation, so the commit is read per chunk (lens 3, I2): each planned chunk
-    from its own record, which the scan writes as the chunk finishes (lens 4, S3), or, for a scan
+    The chunks are the computation, so the commit is read per chunk (the ``scripts/`` round, lens 3,
+    I2): each planned chunk from its own record, which the scan writes as the chunk finishes (that
+    round's lens 4, S3), or, for a scan
     made before those records, from the one block record that claims it. A chunk with neither, or
     claimed by two block records, is refused. A block record that scanned nothing is not counted,
     and one that does not say what it scanned is refused. Where the fit and the chunks name their
@@ -671,7 +692,8 @@ def check_scan_emissions(
     Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so a record
     written on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
     refused. The seed is the one the driver states it passed, not one read back from the archive,
-    so this detects code on another stream table and not a draw that ignored its seed (lens 3). The
+    so this detects code on another stream table and not a draw that ignored its seed (the
+    ``controls/`` round, chunk 2, lens 3). The
     driver has recorded it since the record was introduced (2026-09-26); nothing read it until
     2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
 
@@ -714,7 +736,7 @@ def check_scan_emissions(
                 if plant is not None:
                     raise ValueError(f"(a-iv) replicate {r} was emitted with a plant")
                 continue
-            expected = recall_plant_record(recall_overlays(grid, events), events)
+            expected = recall_plant_record(recall_overlays(grid, events, seed=seed), events)
             if not isinstance(plant, dict):
                 raise ValueError(f"the recall replicate was emitted without its plant: {path}")
             digest = plant.get("events_sha256")

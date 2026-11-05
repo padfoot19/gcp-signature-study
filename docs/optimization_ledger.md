@@ -468,6 +468,7 @@ speedup, no row explaining its absence, and reasonably assumes it was overlooked
 | hoist the pool-invariant σ and pooled Gram out of `permutation_test`'s draw loop (RBF) | 22× per draw | 6.11 → 0.275 core-hr per configuration | **declined** |
 | replace `pairwise_squared_distances`'s expansion with `scipy.spatial.distance.cdist` | "retires the cancellation site", accuracy | **negative** — 4.9× *slower* | **declined** |
 | score Phase-4 queries in the 44 coordinates of the feature's exact span instead of the 1,364 ambient ones (`docs/phase4_diagnostics.md` 2026-09-18) | removes the `n·m` term of `score_query` | derived, not measured: at the real rank a pass already costs about half the recorded 547–808 core-hr, and this would save most of the rest — ~270–390 core-hr per pass (≈ $3–4) | **declined** — a changed float path on a verdict-bearing score for a few dollars |
+| compute `_burst_window_fraction` from the burst intervals instead of per-second arrays (`docs/controls_review_2026-10-29.md`, chunk 2, lens 8) | 553 MB → 3.79 MB peak at 200 days; byte-identical on 200 of 200 draws there, at 10× the burst rate, not at production scale | about 61 of `all_1`'s 92 reserved core-hours per run, about $0.61; measured 6.4 GB at 3,000 days, 11.66 GB extrapolated to 5,479 | **declined** |
 
 **The `cdist` row is the odd one out — it was offered as an accuracy fix, and measured as
 neither.** `/code-review xhigh` (2026-08-27) proposed replacing the hand-rolled

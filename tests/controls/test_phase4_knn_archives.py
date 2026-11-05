@@ -400,6 +400,10 @@ class TestFitStructureResponse:
             pytest.param((5000.0, 0.0, 10000.0), None, id="three moments"),
             pytest.param((5000.0, 0.0, 10000.0, 0.0, 34000.0, 0.0), None, id="six moments"),
             pytest.param(None, (0.0, 0.0), id="two cross terms"),
+            pytest.param((5000.0, 0.0, -10000.0, 0.0, 34000.0), None, id="negative x2"),
+            pytest.param((5000.0, 0.0, 10000.0, 0.0, -34000.0), None, id="negative x4"),
+            pytest.param((5000.0, 0.0, 10000.0, 0.0, 1000.0), None, id="x4 below x2 squared"),
+            pytest.param((5000.0, 9000.0, 10000.0, 0.0, 34000.0), None, id="x2 below x1 squared"),
         ],
     )
     def test_a_malformed_statistic_is_refused(
