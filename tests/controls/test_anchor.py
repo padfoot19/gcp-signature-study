@@ -142,8 +142,8 @@ class TestBracketGrid:
     def test_the_grid_stays_strictly_increasing_across_geometries(self) -> None:
         """The property the dedup pass exists to guarantee, asserted where it holds.
 
-        The near-duplicate filter at `anchor.py:116` carries eight surviving mutants
-        and **none of them is killable**: the branch never fires. Searched
+        The near-duplicate filter at `anchor.py:130` carried eight surviving mutants
+        in the 2026-08 audit, when the branch fired at no geometry searched. Searched
         exhaustively over ``n_log_points`` 2..59 at the headline geometry and 2..39
         across ``n_eggs`` in {10, 30, 50, 100} x ``T_w`` in {60, 300, 900, 3600} —
         roughly 600 combinations, zero collisions. The anchors ξ₀ and ρ_w simply do
@@ -159,7 +159,9 @@ class TestBracketGrid:
 
         *(The coincidence can be built, 2026-10-30, the ``controls/`` round, chunk 1,
         lens 4, S2: the filter fires, and kept the log point over the anchor, at the
-        geometries of the test below.)*
+        geometries of the test below. Since 2026-11-05 two tests build it, and the
+        filter's mutants are killed there; this paragraph said "none of them is
+        killable" in the present tense, at a line number since moved, until lens 8, L8.)*
         """
         for n_eggs in (10, 30, 65, 100):
             for t_w in (60.0, 300.0, 900.0, 3600.0):

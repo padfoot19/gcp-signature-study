@@ -209,9 +209,10 @@ class TestPowerCurve:
         assert a.powers != b.powers
 
     def test_synthetic_injection_acceptance_shape(self) -> None:
-        # Mimic §6.8.3: deltas ∈ {0.01, 0.05, 0.1, 0.3, 0.5}; require monotone
-        # and power(0.5) ≥ 0.80. Use a test fn that maps δ → reject prob roughly
-        # like the protocol expects.
+        # A synthetic acceptance shape: δ ∈ {0.01, 0.05, 0.1, 0.3, 0.5}, monotone, power(0.5)
+        # ≥ 0.80. It is not §6.8.3's rule, which reads generator (ii)'s set-level power at ρ_w
+        # from the event-set engine; ``power_curve`` has no production caller (lens 1, K5). This
+        # said "Mimic §6.8.3" until 2026-11-05 (lens 8, L4).
         def fake_test(delta: float, rng: np.random.Generator) -> bool:
             # Probability of rejection grows with delta, hits ~0.95 at 0.5
             prob = 1.0 - math.exp(-6.0 * delta)

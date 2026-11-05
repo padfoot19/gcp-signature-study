@@ -7,8 +7,13 @@ only*: they size synthetic injections and power gates, and they may
 influence the real-data analysis only through the calibration outputs
 frozen in ``configs/registered.yaml`` at lock-in. No inference-path
 module may consume them directly. This file enforces the structural
-half of that claim, mirroring the §3.2 blinding boundary
-(``tests/anomaly/test_blinding_boundary.py``).
+half of that claim with the method of the §3.2 blinding boundary
+(``tests/anomaly/test_blinding_boundary.py``), a walk of the static import
+graph. Its structure differs: that test denies one package's modules a stop
+node's labels, while this one allows only the calibration code to reach the
+anchor, from roots found across the project, with no stop node, and reads job
+files and notebooks by pattern. *(This said "mirroring" until 2026-11-05: the
+``controls/`` round, chunk 1, lens 8, L3a.)*
 
 The assertions:
 
@@ -64,9 +69,13 @@ followed from every root. *(Until 2026-10-30, lens 4, S1, the roots were
 from a file under ``scripts/``, so the 20 notebooks under ``notebooks/``,
 eight of which import a script by name, were never walked.)*
 
-**Scope of this guard** (same as the blinding boundary): it inspects
-the **static** ``import`` graph (AST), so it catches an ordinary
-accidental leak — a stray import that reaches the anchor constants.
+**Scope of this guard**, as the blinding boundary's: it inspects
+the **static** ``import`` graph, so it catches an ordinary
+accidental leak — a stray import that reaches the anchor constants. A
+``.py`` file is parsed; a job file or notebook is read by two patterns, which
+over-read (a name in a comment is followed, and an imported name is taken as a
+candidate module) but take every static import form, ``*`` and an unspaced
+``import(`` among them *(lens 8, L1)*.
 It does **not** stop a determined bypass — a dynamic
 ``importlib``/``getattr`` import, or re-typing a literal (hard-coding
 ``0.334`` in an inference module), which the "hyperparameters live in
@@ -193,7 +202,9 @@ _JOB_SUFFIXES = (".pbs", ".sh")
 #: ``test_the_roots_are_every_code_file_outside_the_tests_and_data`` (testing_instructions §2.8).
 _TEXT_SUFFIXES = (*_JOB_SUFFIXES, ".ipynb")
 _CODE_SUFFIXES = (".py", *_TEXT_SUFFIXES)
-_FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+(\([^)]*\)|[\w ,]+)")
+#: ``import *`` and ``import(…)`` with no space are static imports too; until 2026-11-05 neither
+#: matched, and the module was dropped with the names (the ``controls/`` round, chunk 1, lens 8, L1).
+_FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s*(\([^)]*\)|\*|(?<=\s)[\w ,]+)")
 _PLAIN_IMPORT = re.compile(r"(?<![\w.])import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)")
 
 
@@ -235,13 +246,11 @@ def _gcpsig_imports_of(path: Path) -> frozenset[str]:
     ``gcpsig.x.y``), and ``from gcpsig.x.y import Z`` (recording
     ``gcpsig.x.y`` and the candidate submodule ``gcpsig.x.y.Z``).
     Cached (through :func:`_imported_names`) because the quarantine walk
-    re-visits shared modules from hundreds of BFS roots.
+    re-visits shared modules from hundreds of BFS roots. ``src.gcpsig.…`` imports the same
+    modules from the project root and is read as ``gcpsig.…`` *(lens 8, L2)*.
     """
-    return frozenset(
-        name
-        for name in _imported_names(path)
-        if name == "gcpsig" or name.startswith(_GCPSIG_PREFIX)
-    )
+    names = (name.removeprefix("src.") for name in _imported_names(path))
+    return frozenset(name for name in names if name == "gcpsig" or name.startswith(_GCPSIG_PREFIX))
 
 
 @cache
@@ -290,10 +299,14 @@ def _local_imports_of(path: Path) -> frozenset[Path]:
     ``sys.path`` (``import study1_phase4_combined_design as cd``), and a notebook does the same,
     so a plain name is followed to its sibling file of that name, or, if it has none, to every
     file of that name anywhere under ``scripts/``, whichever directory the importer put on the
-    path; a ``scripts.<…>`` name, including ``from scripts import x``, to its file. Over-approximate
-    by design: a name that is also a library's is followed too. *(Until 2026-10-30, lens 3, I1,
-    only the sibling and ``import scripts.<…>`` were followed, and until lens 4, S1, the same day,
-    only from a file under ``scripts/``.)*
+    path; a dotted name whose head is a top-level directory of the project, ``scripts.<…>``
+    (including ``from scripts import x``), ``tests.<…>`` or ``notebooks.<…>``, to its file. Over-
+    approximate by design: a name that is also a library's is followed too. *(Until 2026-10-30,
+    lens 3, I1, only the sibling and ``import scripts.<…>`` were followed, and until lens 4, S1,
+    the same day, only from a file under ``scripts/``. Until 2026-11-05, lens 8, L2, only
+    ``scripts.<…>`` of the dotted names: a root importing a test helper that imports the anchor,
+    as ``scripts/study2_translation_a_serial_fixture.py`` imports a test ``conftest``, was not
+    followed.)*
     """
     found: set[Path] = set()
     for name in _imported_names(path):
@@ -302,8 +315,9 @@ def _local_imports_of(path: Path) -> frozenset[Path]:
             candidates: tuple[Path, ...] = (
                 (sibling,) if sibling.is_file() else _scripts_by_stem().get(name, ())
             )
-        elif name.startswith("scripts."):
-            candidates = (_PROJECT_ROOT.joinpath(*name.split(".")).with_suffix(".py"),)
+        elif name.split(".")[0] != "src" and (_PROJECT_ROOT / name.split(".")[0]).is_dir():
+            base = _PROJECT_ROOT.joinpath(*name.split("."))
+            candidates = (base.with_suffix(".py"), base / "__init__.py")
         else:
             continue
         found.update(c for c in candidates if c.is_file() and c != path)
@@ -311,7 +325,7 @@ def _local_imports_of(path: Path) -> frozenset[Path]:
 
 
 def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
-    """BFS the transitive import graph from ``start``: ``gcpsig.*`` names, and imported scripts.
+    """BFS the transitive import graph from ``start``: ``gcpsig.*`` names, and imported project files.
 
     Returns ``(reached, trail)``: whether ``_ANCHOR_MODULE`` is
     reachable from ``start``'s import closure, and a witnessing trail
@@ -399,6 +413,8 @@ class TestAnchorQuarantine:
         a subdirectory whose script put ``scripts/`` on ``sys.path``, a PBS job's ``python -c``,
         a shell heredoc and a parenthesised ``from scripts import (…)`` in one each reach it
         through the walk's own functions; a job importing only the standard library does not.
+        So do a job's ``import *`` and unspaced ``import(…)`` of the anchor (lens 8, L1), a test
+        helper that imports the anchor, and ``src.gcpsig.…`` (lens 8, L2).
         """
         scripts = scratch_root / "scripts"
         (scripts / "hpc").mkdir(parents=True)
@@ -411,7 +427,15 @@ class TestAnchorQuarantine:
             "hpc/heredoc.sh": "python - <<EOF\nimport sys\nimport cal\nEOF\n",
             "hpc/parenthesised.sh": "python - <<EOF\nfrom scripts import (\n    cal,\n)\nEOF\n",
             "hpc/clean.pbs": '# no import here\n"$PY" -c "import json, sys"\n',
+            "hpc/star.sh": "python - <<EOF\nfrom gcpsig.controls.anchor import *\nEOF\n",
+            "hpc/unspaced.pbs": '"$PY" -c "from gcpsig.controls.anchor import(GCP_ANCHOR_Z0)"\n',
+            "via_tests.py": "from tests.helpers.cal_helper import make_grid\n",
+            "via_src.py": "from src.gcpsig.controls.anchor import GCP_ANCHOR_Z0\n",
         }
+        (scratch_root / "tests" / "helpers").mkdir(parents=True)
+        (scratch_root / "tests" / "helpers" / "cal_helper.py").write_text(
+            "from gcpsig.controls.anchor import bracket_grid as make_grid\n"
+        )
         for name, text in files.items():
             (scripts / name).write_text(text)
         reached = {name: _reaches_anchor(scripts / name)[0] for name in files}

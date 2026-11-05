@@ -157,7 +157,9 @@ class TestMeanShiftGenerator:
         in ``[0, 1]``; a bound loosened to ``-0.55`` still rejects 100. The error
         message states the implied limit ``|delta_sigma| <= 0.5·200/√50``, so that limit
         is the independent oracle: at it, ``p`` is exactly 0 or 1 and the draw is
-        degenerate but well defined; one ulp past it, ``p`` leaves the simplex.
+        degenerate but well defined; one ulp past it, the offset leaves ``[-0.5, 0.5]`` and is
+        refused on both sides, though on the ``+`` side ``0.5 + offset`` still rounds to 1.0
+        (lens 8, L6).
         """
         limit = 0.5 * 200.0 / math.sqrt(50.0)
         for sign in (+1.0, -1.0):
@@ -1373,9 +1375,12 @@ class TestBurstInterEggCorrelationGenerator:
 
     def test_the_output_carries_the_path(self) -> None:
         """Oracle: the path. Pair products average ρ(t), at a ρ strong enough to resolve, and the
-        marginal stays the null's on and off the burst."""
+        marginal stays the null's on and off the burst, each read apart: a pooled variance of 1
+        passed a draw at 1.29 on the burst and 0.85 off it (lens 8, L5). The per-second mean of
+        z² has SE about 0.008 on the burst (ρ(t) = 0.6) and 0.0017 off it, so 0.04 and 0.01 are
+        about 5 SE."""
         arm = BurstInterEggCorrelationGenerator(rho=0.2, burst_seconds=300)
-        inside, outside, variance = [], [], []
+        inside, outside, var_on, var_off = [], [], [], []
         for seed in range(40):
             path = arm.rho_path(_T_WINDOW, _N_EGGS, seed=seed)
             sums = arm.generate(_T_WINDOW, _N_EGGS, seed=seed).astype(np.float64)
@@ -1383,10 +1388,12 @@ class TestBurstInterEggCorrelationGenerator:
             pairs = ((z.sum(axis=1) ** 2 - (z**2).sum(axis=1)) / (_N_EGGS * (_N_EGGS - 1))).ravel()
             inside.append(pairs[path > 0.0].mean())
             outside.append(pairs[path == 0.0].mean())
-            variance.append((z**2).mean())
+            var_on.append((z[path > 0.0] ** 2).mean())
+            var_off.append((z[path == 0.0] ** 2).mean())
         assert float(np.mean(inside)) == pytest.approx(0.6, abs=0.03)
         assert float(np.mean(outside)) == pytest.approx(0.0, abs=0.01)
-        assert float(np.mean(variance)) == pytest.approx(1.0, abs=0.01)
+        assert float(np.mean(var_on)) == pytest.approx(1.0, abs=0.04)
+        assert float(np.mean(var_off)) == pytest.approx(1.0, abs=0.01)
 
     def test_the_start_is_uniform_over_the_positions_that_fit(self) -> None:
         """Oracle: three positions fit, and each is drawn about a third of the time."""
@@ -1592,8 +1599,10 @@ _GENERATORS = [
 
 
 class TestEveryGeneratorRefusesAnEmptyShape:
-    """Oracle: ``_validate_shape``'s rule, read by each generator itself. Seven returned an empty
-    array without it, where a draw of nothing is a caller's error."""
+    """Oracle: ``_validate_shape``'s rule, read by each generator itself. Without it, eight of
+    the eleven return an empty array at both shapes, where a draw of nothing is a caller's error,
+    and the other three fail at ``(0, 4)`` with an unrelated error. *(This said "Seven returned
+    an empty array" until 2026-11-05: lens 8, L7.)*"""
 
     @pytest.mark.parametrize("generator", _GENERATORS, ids=lambda g: type(g).__name__)
     @pytest.mark.parametrize(("n_seconds", "n_eggs"), [(0, 4), (20, 0)])

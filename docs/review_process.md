@@ -329,6 +329,13 @@ worked boundary example, was retired at `c71ffff`; §2 is corrected when the rou
   amendment's sentence holds at the measurement's 30 eggs (flagged to the owner, no edit). L2:
   three stale descriptions. L3: `lattice_counts` refuses a non-finite power with one type. No
   adjudication reason was found false. Pass B, the tests, is next.
+- **Lens 8 pass B, the tests, COMMITTED 2026-11-05, at `6283b3b`:** 2,872 lines, 8 findings, no
+  E1 of the lens's own, one question held for the owner (L3b: §7.8-D3's "no module outside the
+  calibration code imports them" has no carve-out for `tests/`, and 10 test modules import the
+  anchor). L1 and L2 are the quarantine walk one step past I1 and S1: a job's `import *` or
+  unspaced `import(` dropped the module, and a root importing a test helper that imports the anchor
+  passed. Both are closed, with the real tree unchanged. The rest are test text and one pooled
+  assertion. **Chunk 1's eight lenses are done.**
 
 **Chunk 2 OPENED 2026-10-30 at `d664ca4`: the Phase-4 library, 3,715 lines** (`phase4_fields.py`
 548, `phase4_knn_archives.py` 475, `phase4_scan_run.py` 868; their tests 329, 384 and 959;

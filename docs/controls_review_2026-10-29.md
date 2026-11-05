@@ -312,6 +312,39 @@ The chunk had grown to 4,788 lines with the campaign's and lens 7's tests, so th
 
 **Should have belonged to:** L1 and L3 to the invariants lens, L2 to the claims lens. `1ab1093` postdates both, so neither had the chance.
 
+### Lens 8 — line by line, pass B: the tests (at `6283b3b`)
+
+Pass B read the chunk's 2,872 test lines top to bottom, together with the source they check, all of `tests/anomaly/test_blinding_boundary.py`, and the parts of `power_sweep.py` and `uniformity.py` the tests call. It treated these as new: `1ab1093`'s burst tests, `6c8dfaf`'s survivor tests, lens 7's rewrites, `6283b3b`'s test, and the quarantine's rewrites through lenses 1–5. All demonstrations ran in-process against the real modules.
+
+**Eight findings and one question for the owner. No E1 of the lens's own, and no reported number moves.** The two highest are in the quarantine walk, each one step past an earlier lens's fix. I re-ran each finding before adopting it. Each code fix fails when reverted at its call site, 5 checks; the other five are text. The real-tree quarantine tests pass both with and without L1 and L2, since no file in the tree uses either route today.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | the quarantine reads job files and notebooks by a pattern whose names group took only `(` or `[\w ,]`, so `from M import *`, and `import(` with no space, dropped the whole match, the module included. In a `.pbs`, `.sh` or `.ipynb` an ordinary static import of the anchor passed both quarantine tests. That is I1's pattern (lens 3), one form further out | `E4 · record · latent` [M] | the pattern takes `*` and an unspaced `(`. The scratch-tree test gains a job's `import *` and an unspaced `import(`; reverting the pattern, or only its `*`, fails it |
+| L2 | the walk followed dotted names under `scripts.` only, so a root importing a test helper that imports the anchor passed. `scripts/study2_translation_a_serial_fixture.py` already imports a test `conftest`, and 10 test modules import the anchor. `src.gcpsig.…` resolved from the root and was not read at all. S1 (lens 4) found the walk's roots, but its targets were still named | `E4 · record · latent` [M] | a dotted name whose head is a top-level project directory is followed to its file, and `src.gcpsig.…` is read as `gcpsig.…`. The scratch test gains both routes; each revert fails it. In the real tree the serial-fixture script is now followed into its `conftest`, which reaches nothing |
+| L3a | the module docstring said the guard "mirrors" the §3.2 blinding test, and its scope paragraph said "(same as the blinding boundary) … (AST)". The method is shared (the same AST walk, a byte-identical resolver, the same relative-import premise), but the structure is not (an allow-list from project-wide roots, no stop node, three file types read by pattern). The "(AST)" sentence was false of the pattern branch | `E4 · record · actual` [M] | both sentences rewritten to say what is shared and what is not, the pattern branch named with its over-reads. §7.8-D3's "of the same kind" stays accurate; no binding edit |
+| L3b | **for the owner:** §7.8-D3 says "no module outside the calibration code imports them, directly or transitively", and defines that code with no carve-out for `tests/`. 10 test modules import the anchor, and the walk exempts `tests/` from its roots by design | `E5 · record · actual` under the reading "no analysis module"; `E1` read literally | **held for the owner;** nothing edited |
+| L4 | `test_synthetic_injection_acceptance_shape` said "Mimic §6.8.3: δ ∈ {0.01, …, 0.5} … power(0.5) ≥ 0.80". §6.8.3 reads generator (ii)'s set-level power at ρ_w, and that δ grid is in neither binding document. K5 (lens 1) had corrected the source, not this comment | `E4 · record · actual` [M] | the comment calls it a synthetic acceptance shape and says what §6.8.3's rule is |
+| L5 | the burst test's docstring said "the marginal stays the null's on and off the burst", but its assertion pooled all 900 seconds. A draw at 1.29 on the burst and 0.85 off it passed | `E4 · none · actual` [M] | the on- and off-burst variances are asserted apart, at about 5 SE each. The skewed draw, applied as a source mutation, passes the old test and fails the new one |
+| L6 | the rate-bound test's docstring said "one ulp past it, `p` leaves the simplex", while the comment below said the sum rounds that ulp away. On the `+` side, `p` is exactly 1.0 there | `E4 · none · actual` [M] | the docstring says the offset leaves [−0.5, 0.5] and is refused on both sides |
+| L7 | "Seven returned an empty array without it" matched no count: 8 of the 11 return an empty array at both shapes, and 3 fail at `(0, 4)` with an unrelated error | `E4 · none · actual` [M] | the count corrected, from a re-run with the check disabled |
+| L8 | the bracket-grid dedup test cited `anchor.py:116`, now a docstring underline (the filter is at `:130`), and said its mutants are "none … killable" in the present tense. Two tests now build the coincidence | `E4 · none · actual` [M] | the line corrected, and the claim dated |
+
+**Cut list, left:**
+- a "p ≈ 0.4, never below 0.05" comment on the rounded-Gaussian check (2 of 20 seeds fall below; no assertion rests on it);
+- the sign-vector test's "dominated by lᵢ·Σlⱼ", which measures 1 − lᵢ²;
+- a `rho_path(50, 2).min() >= -1.0` that the clip makes certain;
+- a "Sort by timestamp" comment with no sort;
+- a test name that predates its z₀ = 0 case;
+- "every oracle below is arithmetic on the counts", over three tests that take other paths;
+- the L3 test's NaN cases, which predate its guard (a regression pin);
+- a `len(parts) >= 1` that is always true, copied from the blinding resolver;
+- "re-exported by" for a function defined in the anchor module.
+
+**Should have belonged to:** L1 to the invariants lens (I1 wrote the pattern), L2 to the seams lens (S1's resolver boundary), L3a to claims or reuse, L4 to claims (K5's neighbour) and L5 to vacuity.
+
+**Chunk 1 is done** apart from the owner's answer on L3b: all eight lenses ran, and the surface's campaign is adjudicated.
+
 ## 2. Chunk 2: the Phase-4 library (3,715 lines)
 
 Opened 2026-10-30 at `d664ca4`; the opening, the list of the six definitions neither earlier round
