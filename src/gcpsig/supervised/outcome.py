@@ -55,7 +55,8 @@ What it deliberately does not do
   run its rule, on 320 of the 7,200 cells: half of each of Outcomes 1, 4, 6 and 12, so Outcome 1's
   and Outcome 4's 64 above are 32 each now. ``docs/amendments.md`` 2026-10-30 (eighth entry) sends
   them to §7.5 and gives Outcome 1 the gate conjunct the other three carried, with every other
-  rejection whose locus was read (ninth entry), 576 cells in all.
+  rejection whose locus was read and localised (ninth entry; 2026-11-05, second entry), 384 cells
+  in all.
   :attr:`BaseOutcomeResult.base_pattern` names the pattern for the report, where it has one.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,

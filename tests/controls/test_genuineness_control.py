@@ -22,6 +22,7 @@ from gcpsig.controls.genuineness import (
     SubsetFamily,
     SubsetResult,
     genuineness_gate,
+    integrity_subsets,
 )
 from gcpsig.controls.genuineness_control import (
     CARRIER_EGG,
@@ -269,6 +270,15 @@ def test_the_gate_reads_the_c_it_is_given() -> None:
     other = run_gate_on_archive(archive, es_floor=1e-9, c_phi=1.0)
     assert other.es_full == effect_size(archive, c_phi=1.0)
     assert other.es_full != default.es_full
+    # The leave-outs too, or the gate compares them across two c (lens 8 pass B, L4).
+    by_name = {s.name: s for s in other.subsets}
+    keep_eggs = np.arange(1, 6, dtype=np.int64)
+    assert by_name[egg_name(0)].es_without == effect_size(archive, keep_eggs=keep_eggs, c_phi=1.0)
+    keep_windows = np.ones(12, dtype=bool)
+    keep_windows[:4] = False
+    assert by_name["count-tertile-1"].es_without == effect_size(
+        archive, keep_windows=keep_windows, c_phi=1.0
+    )
 
 
 def test_the_sliver_is_the_worst_integrity_tenth_of_the_flagged_tertile() -> None:
@@ -278,22 +288,24 @@ def test_the_sliver_is_the_worst_integrity_tenth_of_the_flagged_tertile() -> Non
     sliver = next(s for s in report.subsets if s.family is SubsetFamily.INTEGRITY_SLIVER)
     assert sliver.event_window_share == pytest.approx(1 / 30)
     assert sliver.is_admissible()
+    # Which windows, not only how many (lens 8 pass B, L4).
+    _, flagged = integrity_subsets(archive.integrity)
+    keep = np.ones(30, dtype=bool)
+    keep[flagged] = False
+    assert sliver.es_without == effect_size(archive, keep_windows=keep)
 
 
 def test_the_tertile_axes_hold_a_third_of_the_windows_and_cannot_trigger() -> None:
-    """Axes 1 and 4 are diagnostic-only, and the ``// 3`` is what makes them so.
+    """Axes 1 and 4's tertiles are diagnostic-only, whatever their share.
 
-    §6.8.6 requires all four axes to run, and the gate refuses a report missing one —
-    but the network-composition and instrumental axes are included as *context*:
-    ``run_gate_on_archive`` builds them as tertiles precisely so their event-window
-    share (~33 %) sits above the 10 % admissibility cap and above both robustness
-    reads, making them structurally unable to trigger the O6/O7 verdict.
+    §6.8.6 requires all four axes to run, and the gate refuses a report missing one. The
+    tertiles are context: a tertile is inadmissible by its family at any share, so it cannot
+    trigger the O6/O7 verdict. The instrumental axis's sliver can.
 
-    Nothing asserted that. The share is a computed quantity written into every
-    ``SubsetResult`` the report carries, and a divisor change moves it silently: at
-    ``// 10`` the share becomes 0.1, admissible, and a diagnostic axis could decide
-    the gate. So this pins the share itself and the inadmissibility it buys, at all
-    three of the caps §6.8.6 reports.
+    This pins the share, about 33 %, and the inadmissibility at all three of the caps §6.8.6
+    reports. The family rule itself is ``test_genuineness.py``'s. *(This said the ``// 3`` in
+    ``run_gate_on_archive`` made them so, and that at ``// 10`` a tertile would be admissible.
+    Neither is true since 2026-10-30: the ``controls/`` round, chunk 3, lens 8 pass B, L8.)*
     """
     from gcpsig.controls.genuineness import ADMISSIBLE_SHARE, ROBUSTNESS_SHARES
 
@@ -358,7 +370,8 @@ class TestNetworkZFormula:
 
 class TestLeaveOneOutExcludes:
     def test_the_temporal_axis_drops_the_year_rather_than_keeping_it(self) -> None:
-        """`archive.years != year` — inverting it leaves *only* that year in.
+        """`archive.years == year` names the windows removed — inverting it leaves *only* that
+        year in.
 
         The subset machinery is exercised only through the gate's verdict, which
         compares effect sizes; a leave-one-out that kept the excluded year instead of
@@ -414,16 +427,11 @@ class TestControlConstantsAndGuard:
             with pytest.raises(ValueError, match="at least 3 eggs"):
                 build_injected_archive(concentrated=False, n_windows=4, n_seconds=30, n_eggs=bad)
 
-    # Left alive knowingly: `n_windows // n_years` at :225. NumPy truncates a float
-    # repeat count to the same integer, so `//` and `/` produce identical year labels
-    # for every (n_windows, n_years) pair — verified over integral and non-integral
-    # ratios alike. Output-equivalent.
-    #
-    # Also `1 << 30` at :229, the width of the per-draw seed space.
-    # Every value produces valid independent seeds and nothing observable depends on the
-    # range, so no test can separate 2**30 from 2**29 without asserting a recorded draw.
-    # Likewise `frozen=True` at :92 — a per-call value object, covered by the
-    # project-wide policy in tests/audit/test_frozen_artifacts.py.
+    # Left alive knowingly: `1 << 30` in `build_injected_archive`, the width of the per-draw seed
+    # space. Every value produces valid independent seeds and nothing observable depends on the
+    # range, so no test can separate 2**30 from 2**29 without asserting a recorded draw. Likewise
+    # `frozen=True` on the archive, a per-call value object, covered by the project-wide policy in
+    # tests/audit/test_frozen_artifacts.py.
 
 
 def test_the_tertiles_partition_the_windows() -> None:

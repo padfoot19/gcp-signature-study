@@ -141,8 +141,8 @@ def test_a_tertile_can_never_trigger_however_far_it_attenuates() -> None:
 
 def test_the_leverage_decile_is_direct_removal_in_float64() -> None:
     """Oracle: the statistic recomputed with each window removed. A common effect near 1 against a
-    per-window spread of 3e-5, as at the registered geometry (a spread of 1e-4 beside a statistic
-    near 2). Multiplying either common term by m(m-1) or mn instead of dividing leaves the decile in
+    per-window spread of 3e-5, as at the registered geometry (a spread of 1e-4 beside common terms
+    near 2, in a statistic near 0.002). Multiplying either common term by m(m-1) or mn instead of dividing leaves the decile in
     exact arithmetic and scrambles it in float64: 10 and 42 of its 45 windows. The campaign classed
     both mutants `invariance` (the ``controls/`` round, chunk 3, lens 8, L2)."""
     rng = np.random.default_rng(4)
@@ -572,7 +572,7 @@ class TestLeverageDecile:
 
 
 def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
-    """Every other assertion here reads the cap symbolically, so its value was free.
+    """The boundary test reads the cap symbolically, so it leaves the value free.
 
     ``test_admissibility_is_measured_at_the_boundary_not_assumed`` builds both of its
     fixtures out of ``ADMISSIBLE_SHARE`` itself, so the constant can be moved anywhere

@@ -64,6 +64,7 @@ from gcpsig.controls.phase4_scan_run import (
     replicate_seed,
     scan_chunks,
 )
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 from gcpsig.controls.runners.phase4_enrichment_control import (
     DESIGN_MEASUREMENT_STREAMS,
     POSITIVE_STREAMS,
@@ -1021,6 +1022,9 @@ class TestCompose:
             compose(tmp_path, SMALL, EVENTS, recall=recall, scan_dir=scan)
 
     def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
+        """Oracle: the record's own response against the re-fit. This gave the composer another
+        response, which is ``test_a_response_given_off_the_refit_is_refused``'s, and ran no such
+        record (the ``controls/`` round, chunk 3, lens 8 pass B, L8)."""
         _minimal(tmp_path)
         fitted = _response_record(tmp_path)
         _write(tmp_path, _structured(asdict(fitted)))
@@ -1028,8 +1032,9 @@ class TestCompose:
             "null_substrate",
             "weekly_1",
         ]
+        _write(tmp_path, _structured(asdict(replace(fitted, lag=0.06))))
         with pytest.raises(ValueError):
-            compose(tmp_path, SMALL, EVENTS, response=replace(fitted, lag=0.06))
+            compose(tmp_path, SMALL, EVENTS, response=fitted)
 
 
 def _response_record(
@@ -1252,8 +1257,14 @@ class TestFitResponse:
 
     @pytest.mark.parametrize(
         "value",
-        [0.5, {"kind": "variance", "cross": [0.0, 0.0, 0.0]}, "wrong kind"],
-        ids=["a number", "no moments", "another kind"],
+        [
+            0.5,
+            {"kind": "variance", "cross": [0.0, 0.0, 0.0]},
+            {"kind": "variance", "moments": [5000.0, 0.0, 10000.0, 0.0, 34000.0]},
+            {"moments": [5000.0, 0.0, 10000.0, 0.0, 34000.0], "cross": [0.0, 0.0, 0.0]},
+            "wrong kind",
+        ],
+        ids=["a number", "no moments", "no cross", "no kind", "another kind"],
     )
     def test_a_response_value_not_its_kind_s_statistics_is_refused(
         self, tmp_path: Path, value: Any
@@ -1273,8 +1284,9 @@ class TestFitResponse:
             fit_response(tmp_path, SMALL)
 
     def test_a_record_short_of_the_planned_archives_is_an_error(self, tmp_path: Path) -> None:
-        """Since K7 the table check refuses this before the count guard named here can: the table
-        holds each task's jobs (the ``controls/`` round, chunk 3, lens 8, L6)."""
+        """Since K7 no record short of its archives can reach the count guard: a task's jobs fix
+        them. So this is refused as a record under another plan, by the plan check, and the guard
+        cannot fire (the ``controls/`` round, chunk 3, lens 8, L6; pass B, L8)."""
         kinds = ("variance", "mean", "lag")
         jobs = [["response", "designed", k, 0] for k in kinds]
         values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
@@ -1385,7 +1397,6 @@ class TestRunProvenance:
         import subprocess
 
         from gcpsig.controls import phase4_control_run
-        from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 
         run_task(Task(1, "type_i", "null_substrate", 0, 2), SMALL, EVENTS, workers=2)
         started = datetime(2026, 9, 26, tzinfo=UTC)
@@ -1481,7 +1492,6 @@ class TestTheCodeARecordNames:
         """A copy of the package in the repository's ignored ``.venv/``: git resolves the
         enclosing repository and a clean ``src/``, so only the copy's location can say."""
         from gcpsig.controls.runners import _verdict
-        from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 
         root = tmp_path / "a"
         _, driver = _repo_with_driver(root)
@@ -1495,6 +1505,15 @@ class TestTheCodeARecordNames:
         assert run_provenance(started=started, wall_s=0.0, workers=1)["git_head"] == (
             GIT_COMMIT_UNAVAILABLE
         )
+
+    def test_an_edit_uncommitted_since_the_start_refuses_the_record(self, tmp_path: Path) -> None:
+        """Oracle: ``unmoved``'s Raises, "or the cleanliness of ``src/``". A record computed while
+        ``src/`` was edited would carry the clean commit (lens 8 pass B, L7)."""
+        code, driver = _repo_with_driver(tmp_path / "a")
+        head = start_state(driver, code_root=code)
+        (code / "mod.py").write_text("x = 4\n")
+        with pytest.raises(RuntimeError):
+            unmoved(head, driver, code_root=code)
 
     def test_a_commit_landing_after_the_start_refuses_the_record(self, tmp_path: Path) -> None:
         """The ``scripts/`` round, chunk 3, lens 5, R1: a record took its commit when it was written,
@@ -1824,17 +1843,19 @@ class TestTheCampaignCells:
         with pytest.raises(ValueError):
             record_stream("bogus", "null_substrate")
 
-    def test_a_null_head_attested_to_the_exempt_commit_needs_no_stated_stream(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("head", [None, GIT_COMMIT_UNAVAILABLE], ids=["null", "unavailable"])
+    def test_a_head_naming_no_commit_attested_to_the_exempt_commit_needs_no_stated_stream(
+        self, tmp_path: Path, head: str | None
     ) -> None:
-        """Oracle: the exemption names a commit; Atlas's null ``git_head`` is read through the log
-        that attests it. A null read as the text "None" was no commit, and refused."""
+        """Oracle: the exemption names a commit; Atlas's null ``git_head``, or the sentinel a writer
+        records where git cannot run, is read through the log that attests it. A null read as the
+        text "None" was no commit, and refused (the sentinel: lens 8 pass B, L7)."""
         plan = _with_knn(tmp_path)
         exempt = next(iter(RECORDS_BEFORE_STATED_STREAMS))
         attested = {}
         for path in tmp_path.glob("knn_*.json"):
             record = json.loads(path.read_text())
-            record["provenance"]["git_head"] = None
+            record["provenance"]["git_head"] = head
             del record["stream"]
             path.write_text(json.dumps(record))
             attested[path.stem] = exempt

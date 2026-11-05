@@ -10,8 +10,10 @@ import ast
 import importlib.util
 import json
 import math
+import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -20,10 +22,17 @@ import pytest
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
-from gcpsig.controls.genuineness import GateVerdict, SubsetFamily
+from gcpsig.controls.genuineness import (
+    N_INTEGRITY_METRICS,
+    GateVerdict,
+    SubsetFamily,
+    integrity_subsets,
+    leverage_decile,
+)
 from gcpsig.controls.genuineness_control import CARRIER_EGG, carrier_triggered, egg_name
 from gcpsig.controls.runners import aggregator
 from gcpsig.controls.runners import genuineness_validation as module
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 from gcpsig.controls.runners.event_set_calibration import EVENT_SET_INJECTION
 from gcpsig.controls.runners.genuineness_validation import (
     VALIDATION_STREAMS,
@@ -58,7 +67,7 @@ TINY = ValidationPlan(
 
 
 def _floor() -> float:
-    """A floor both arms' effects clear on these seeds, and their subsets' mostly do not."""
+    """A floor both arms' effects clear on these seeds, as nearly all their subsets do (47 of 48)."""
     return 0.5 * min(
         validation_replicate(TINY, "uniform", 0).es_full,
         validation_replicate(TINY, "carrier", 0).es_full,
@@ -206,6 +215,89 @@ class TestThePlanRefuses:
             replace(TINY, n_replicates=0, pass_count=0)
 
 
+class TestTheDriverVouchesForItsVerdict:
+    """The docstring's four refusals, through ``main``. §6.8.6's is the one verdict driver no test
+    ran, and the lock-in gate reads the commit it stamps (the ``controls/`` round, chunk 3, lens 8
+    pass B, L5)."""
+
+    @pytest.fixture
+    def run(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+        spec = importlib.util.spec_from_file_location("_driver", _DRIVER)
+        assert spec is not None and spec.loader is not None
+        driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(driver)
+        event_set = tmp_path / "event_set.json"
+        threshold = {"median_mmd": 2.6e-4, "c_phi": 0.5}
+        event_set.write_text(json.dumps({"result": {"threshold": threshold}}))
+        out = tmp_path / "out"
+        written: list[str] = []
+        ran: list[bool] = []
+
+        def go(states: list[tuple[str, bool | None]], mismatch: str | None = None) -> Any:
+            calls = iter(states)
+            result = SimpleNamespace(
+                passed=True,
+                uniform_survived=200,
+                uniform_triggered=0,
+                uniform_not_applicable=0,
+                carrier_held=200,
+                n_replicates=200,
+            )
+
+            def running(plan: Any, workers: int = 1) -> Any:
+                ran.append(True)
+                return result
+
+            monkeypatch.setattr(driver, "driver_repository_mismatch", lambda root: mismatch)
+            monkeypatch.setattr(driver, "source_state", lambda also=(): next(calls))
+            monkeypatch.setattr(driver, "run_genuineness_validation", running)
+            monkeypatch.setattr(
+                driver,
+                "write_genuineness_validation_verdict",
+                lambda res, path, git_commit: written.append(git_commit),
+            )
+            argv = ["driver", "--out", str(out), "--event-set", str(event_set)]
+            monkeypatch.setattr(sys, "argv", argv)
+            return driver.main()
+
+        return SimpleNamespace(go=go, written=written, ran=ran, out=out)
+
+    def test_the_verdict_names_the_commit_at_the_start(self, run: Any) -> None:
+        """A third state would be a commit read at the write, which ran nothing it names."""
+        assert run.go([("aaaaaaa", False), ("aaaaaaa", False), ("bbbbbbb", False)]) == 0
+        assert run.written == ["aaaaaaa"]
+
+    @pytest.mark.parametrize(
+        "now", [("bbbbbbb", False), ("aaaaaaa", True)], ids=["a commit", "an uncommitted edit"]
+    )
+    def test_code_moving_while_it_ran_writes_nothing(self, run: Any, now: Any) -> None:
+        with pytest.raises(SystemExit):
+            run.go([("aaaaaaa", False), now])
+        assert run.ran == [True] and run.written == []
+
+    @pytest.mark.parametrize(
+        "start",
+        [("aaaaaaa", True), ("aaaaaaa", None), (GIT_COMMIT_UNAVAILABLE, False)],
+        ids=["dirty", "another repository", "no commit"],
+    )
+    def test_a_tree_that_cannot_vouch_runs_nothing(self, run: Any, start: Any) -> None:
+        with pytest.raises(SystemExit):
+            run.go([start])
+        assert run.ran == [] and run.written == []
+
+    def test_a_driver_in_another_repository_runs_nothing(self, run: Any) -> None:
+        with pytest.raises(SystemExit):
+            run.go([("aaaaaaa", False)], mismatch="the driver is in another repository")
+        assert run.ran == []
+
+    def test_an_existing_verdict_runs_nothing(self, run: Any) -> None:
+        run.out.mkdir()
+        (run.out / "genuineness_validation.json").write_text("{}")
+        with pytest.raises(SystemExit):
+            run.go([("aaaaaaa", False)])
+        assert run.ran == []
+
+
 class TestTheDriverReadsTheEventSet:
     """Oracle: its one documented exit, ``refused:``. A malformed verdict raised ``KeyError`` or
     ``AttributeError`` past it (lens 3, I8)."""
@@ -272,9 +364,35 @@ class TestTheRun:
         assert result.uniform_survived == 2 and result.carrier_held == 0
         assert not result.passed
 
+    @pytest.mark.parametrize(
+        ("uniform", "held", "passed"),
+        [("survived", True, True), ("triggered", True, False), ("not_applicable", True, False)],
+    )
+    def test_the_uniform_half_decides_too(
+        self, monkeypatch: pytest.MonkeyPatch, uniform: str, held: bool, passed: bool
+    ) -> None:
+        """Oracle: §6.8.6's two halves, the carrier arm holding. Every run here failed the carrier
+        arm whenever the uniform arm failed, so ``passed`` could read the carrier alone (the
+        ``controls/`` round, chunk 3, lens 8 pass B, L6)."""
+
+        def row(job: tuple[ValidationPlan, str, int]) -> tuple[str, int, str, bool, float]:
+            _, arm, r = job
+            return (
+                (arm, r, uniform, False, 1.0)
+                if arm == "uniform"
+                else (arm, r, "triggered", held, 1.0)
+            )
+
+        monkeypatch.setattr(module, "_replicate_row", row)
+        result = run_genuineness_validation(replace(TINY, es_floor=_floor()))
+        assert result.carrier_held == TINY.n_replicates
+        assert result.passed is passed
+
     def test_a_replicate_below_the_floor_does_not_count_as_a_survival(self) -> None:
         """Oracle: §6.8.6: not applicable is neither a trigger nor a survival."""
-        result = run_genuineness_validation(replace(TINY, es_floor=1e12, n_replicates=1))
+        result = run_genuineness_validation(
+            replace(TINY, es_floor=1e12, n_replicates=1, pass_count=1)
+        )
         assert result.uniform_survived == 0 and result.uniform_not_applicable == 1
         assert not result.passed
 
@@ -338,6 +456,37 @@ class TestTheStatistic:
         reduced = module._features(TINY, z, eggs[eggs != 1])
         assert egg.es_without == pytest.approx(self._mmd(reduced, y), rel=1e-9)
 
+    @pytest.mark.parametrize("arm", ["uniform", "carrier"])
+    def test_each_year_tertile_decile_and_the_sliver_leave_their_own_windows_out(
+        self, arm: str
+    ) -> None:
+        """Oracle: the replicate's own draws rebuilt, a permutation then the metrics, and each
+        leave-out recomputed. The test above stops at the two families that are easy to rebuild, and
+        a year or the sliver that removed nothing read a share of 0, could not trigger, and raised
+        the uniform arm's count in the registered verdict (the ``controls/`` round, chunk 3, lens 8
+        pass B, L3)."""
+        z, y, report = self._replicate(arm)
+        x = module._features(TINY, z, np.arange(TINY.n_eggs, dtype=np.int64))
+        _, _, draws = np.random.SeedSequence([TINY.seed, VALIDATION_STREAMS[arm], 0]).spawn(3)
+        rng = np.random.default_rng(draws)
+        by_name = {s.name: s for s in report.subsets}
+
+        def check(name: str, ids: npt.NDArray[np.int64]) -> None:
+            assert ids.size > 0, name
+            keep = np.ones(TINY.m_events, dtype=bool)
+            keep[ids] = False
+            assert by_name[name].event_window_share == pytest.approx(ids.size / TINY.m_events)
+            assert by_name[name].es_without == pytest.approx(self._mmd(x[keep], y), rel=1e-9)
+
+        groups = np.array_split(rng.permutation(TINY.m_events), TINY.n_years)
+        for i, ids in enumerate(groups):
+            check(f"year-{i}", ids)
+        check("leverage-decile", leverage_decile(x, y))
+        tertiles, sliver = integrity_subsets(rng.random((TINY.m_events, N_INTEGRITY_METRICS)))
+        for i, ids in enumerate(tertiles, 1):
+            check(f"integrity-tertile-{i}", ids)
+        check("integrity-sliver", sliver)
+
     def test_events_and_baselines_are_one_feature(self) -> None:
         """Oracle: §6.8.6's like-for-like contrast. On the same null draws the event path and the
         baselines' path give the same features, so only the injection separates them."""
@@ -349,7 +498,7 @@ class TestTheStatistic:
 
 class TestTheCounts:
     def test_a_uniform_arm_that_triggers_is_counted_so(self) -> None:
-        """A floor just under the full ES, so every leave-out falls below it."""
+        """A floor just under the full ES, so most leave-outs (18 of 24) fall below it."""
         floor = 0.999 * min(validation_replicate(TINY, "uniform", r).es_full for r in range(2))
         plan = replace(TINY, es_floor=floor)
         result = run_genuineness_validation(plan)

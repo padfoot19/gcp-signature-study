@@ -329,7 +329,8 @@ def run_gate_on_archive(
         ),
     )
 
-    # Axes 1 and 4 — tertiles, diagnostic context only (~33 % share, so they cannot trigger). A
+    # Axes 1 and 4 — tertiles, diagnostic context only (inadmissible by family; the sliver below
+    # can trigger). A
     # synthetic network has one active-egg count, so its count tertiles are the windows' order.
     for i, ids in enumerate(np.array_split(np.arange(n_windows, dtype=np.int64), N_TERTILES), 1):
         add(SubsetFamily.COUNT_TERTILE, f"count-tertile-{i}", ids)

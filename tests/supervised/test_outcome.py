@@ -690,12 +690,65 @@ class TestExhaustiveEnumeration:
             )
 
     def test_outcome_4_is_exactly_the_trees_partial_leaf(self) -> None:
-        """Every Outcome-4 cell is a rejection in the correlation locus, Phase 5 relational,
-        failing Phase-4 enrichment — the proposal §8 tree's 'partial' edge — and no other."""
+        """A rejection in the correlation locus, Phase 5 relational, failing Phase-4 enrichment —
+        the proposal §8 tree's 'partial' edge — with the gate surviving (amendment 2026-10-30,
+        eighth entry), and no other cell. *(This read each conjunct only where the outcome held, so
+        its "and no other" had no assertion, and it allowed a gate with no verdict: the ``controls/``
+        round, chunk 3, lens 8 pass B, L2.)*"""
         for inputs in self._space():
-            if assemble_base_outcome(inputs).outcome is BaseOutcome.LOCALISED_TO_CORRELATION:
-                assert inputs.verdict in (Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION)
-                assert inputs.locus is LevelLocus.CORRELATION
-                assert inputs.phase5 is Phase5Resolution.RELATIONAL
-                assert inputs.phase4_enrichment is False
-                assert inputs.genuineness_gate is not GenuinenessGate.TRIGGERED
+            named = assemble_base_outcome(inputs).outcome is BaseOutcome.LOCALISED_TO_CORRELATION
+            assert named == (
+                inputs.verdict in REJECTION_VERDICTS
+                and inputs.test_a_zone is not Zone.CLEAN_NULL
+                and inputs.locus is LevelLocus.CORRELATION
+                and inputs.phase5 is Phase5Resolution.RELATIONAL
+                and inputs.phase4_enrichment is False
+                and inputs.genuineness_gate is GenuinenessGate.SURVIVED
+            )
+
+    def test_the_no_verdict_route_is_exactly_a_localised_rejection(self) -> None:
+        """Oracle: §7.7 (amendment 2026-10-30, eighth entry; 2026-11-05, second entry): a rejection
+        outside the null zone, its locus read and localised, with a gate of no verdict, in the clean
+        and the marginal zone alike. Every test of this route used a marginal Test A, so reading it
+        there alone gave a clean one Outcome 1 (lens 8 pass B, L2)."""
+        for inputs in self._space():
+            routed = assemble_base_outcome(inputs).section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE
+            assert routed == (
+                inputs.verdict in REJECTION_VERDICTS
+                and inputs.test_a_zone is not Zone.CLEAN_NULL
+                and inputs.genuineness_gate is GenuinenessGate.NOT_APPLICABLE
+                and inputs.locus in (LevelLocus.CORRELATION, LevelLocus.DIRECTIONAL)
+            )
+
+    def test_outcome_5_is_exactly_anomalies_that_do_not_enrich_short_of_a_rejection(self) -> None:
+        """Oracle: §7.4 Outcome 5, on whatever non-rejecting verdict, after Outcomes 8 and 13."""
+        for inputs in self._space():
+            named = assemble_base_outcome(inputs).outcome is BaseOutcome.EVENT_INDEPENDENT_ANOMALY
+            assert named == (
+                inputs.verdict not in REJECTION_VERDICTS
+                and inputs.verdict is not Verdict.FRAGILE_SIGNAL
+                and not (
+                    inputs.test_a_zone is Zone.CLEAN_NULL
+                    and inputs.phase5 is Phase5Resolution.RELATIONAL
+                )
+                and not inputs.phase4_enrichment
+                and inputs.phase4_event_independent_anomalies
+            )
+
+    def test_the_reproduction_refusal_is_exactly_outcome_2_s(self) -> None:
+        """Oracle: §7.4 Outcome 2's conjunct, "Z = 7.31 nonetheless reproduced". Outcome 11 has no
+        such conjunct, so it does not refuse (lens 8 pass B, L2)."""
+        for inputs in self._space():
+            refused = "§7.4 Outcome 2 is written" in (
+                assemble_base_outcome(inputs).undetermined or ""
+            )
+            assert refused == (
+                inputs.verdict is Verdict.SUGGESTIVE_NULL
+                and not inputs.phase1_integrity_reproduced
+                and not (
+                    inputs.test_a_zone is Zone.CLEAN_NULL
+                    and inputs.phase5 is Phase5Resolution.RELATIONAL
+                )
+                and not inputs.phase4_enrichment
+                and not inputs.phase4_event_independent_anomalies
+            )
