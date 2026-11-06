@@ -27,6 +27,8 @@ from typing import Any
 
 import pytest
 
+from gcpsig.supervised.outcome import SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
+
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "study1_protocol_null_rate.py"
 
 
@@ -254,3 +256,34 @@ def test_a_run_stamps_its_records_and_checks_each_invocation(
         "rep_00000.json",
         "rep_00002.json",
     ]
+
+
+def test_the_read_out_routes_each_replicate_on_all_three_zones(
+    nr: ModuleType, tmp_path: Path
+) -> None:
+    """Oracle: §7.4 as amended 2026-11-06. Outcomes 2 and 11 and the two §7.5 routes read the B and
+    C zones, so a read-out that stops passing them would refuse or misroute these. A route to §7.5
+    has no outcome and no refusal, so its key must name the route."""
+    _write_set(nr, tmp_path)
+    first_without_c = nr.N_UNCONDITIONAL_C
+
+    def edit(r: int, **changes: Any) -> None:
+        path = tmp_path / "records" / f"rep_{r:05d}_{r}.json"
+        rec = json.loads(path.read_text())
+        for key, value in changes.items():
+            rec[key] = rec[key] | value if isinstance(value, dict) else value
+        path.write_text(json.dumps(rec))
+
+    # Test B's p and the shared effect: a suggestive null with B indeterminate, then B clean.
+    edit(first_without_c, test_b={"p_maxstat": 0.1})
+    edit(first_without_c + 1, test_b={"p_maxstat": 0.001}, test_a_mmd=1.0)
+    # Test C's p, leave-one-out over the unconditional AUCs: below the floor, then above it.
+    edit(0, test_c={"auc": 0.52})
+    edit(1, test_c={"auc": 0.6})
+    assert _summarise(nr, tmp_path) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["readings"]["B=p_maxstat|P5=strict"]["paired_routing_counts"] == {
+        "outcome_2": nr.N_REPLICATES - 4,
+        "outcome_11": 2,
+        f"section_7_5:{SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A}": 2,
+    }

@@ -9374,3 +9374,46 @@ These are data-quality choices fixed on the pages' text before any data could be
 No earlier measurement is disturbed. Every recorded calibration runs on synthetic data, which never passes through `clean_archive` and carries no egg the exclusion names.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.
+
+## 2026-11-06 — §7.4 Outcome 11 becomes the residual short of a clean rejection; Outcome 2 is read as written, on all three tests
+
+**Status of analysis at time of amendment:** none on the real archive. The assembly is unwired, and the one recorded table that comes through it is re-read below.
+- **Found by:** the review round over the rest of `controls/`, chunk 3, lens 8 (line by line), pass B, finding L1, 2026-11-05.
+- **Decided:** by the owner on 2026-11-06, after asking what each reading does to a true null.
+
+**Sections affected:**
+- `pre_registration.md` §7.4, Outcome 11. Outcome 2, Outcome 13, §7.2's routing sentence and §7.5 already read as the assembly now does, so their text does not change.
+- `proposal_v2.tex` §7.2 (Named Outcomes), Outcome 11. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** The assembly read Outcomes 2, 11 and 13 off the §7.2 verdict alone, and `OutcomeInputs` had no B or C zone. §7.4 writes zone conjuncts that this could not see:
+- Every Suggestive null read Outcome 2, "all tests clean null", though §7.2's class Z takes an indeterminate B or C with a clean-null one. On a true null 28% of them were not all clean null.
+- Every Inconclusive read Outcome 11 and none reached §7.5, which §7.2 names. That included a clean rejection by Test B or C, where Outcome 11 was written for tests that do not reject.
+- A marginal Test A with Phase-4 enrichment read Outcome 13, whose text and whose basis string both say "null or indeterminate zone".
+
+The text alone could not simply be followed, because read literally Outcome 11 was almost empty. It took only all three tests marginal or indeterminate, so one clean-null test beside a weak one went to §7.5.
+
+**The measurement** (`docs/phase6_diagnostics.md` 2026-11-06), the recorded null run's replicates 0–479, where Test C ran whatever Test A read:
+
+| reading | Outcome 2 | Outcome 11 | §7.5 |
+|---|---|---|---|
+| the assembly as it stood | 76.2% | 23.8% | 0 |
+| §7.4 as literally written | 54.7% | 5.9% | 39.4% |
+| this amendment | 54.7% | 44.8% | 0.4% |
+
+**Decision** (the owner, 2026-11-06, chosen over the literal text and over keeping the assembly's reading):
+
+1. **Outcome 2 is read as written.** All of {A, B, C} clean null, with the §11 reproduction. "All tests" means the three §7.2 zones, as they feed the combination. Phases 4 and 5 are read by their own outcomes, which come first.
+2. **Outcome 11 is the residual.** No primary test in the clean-rejection zone, not all of them clean null, no Phase-4 enrichment, and no other named outcome satisfied. "Replication-set behaviour is similarly inconclusive" stays, and §7.3 still reopens the result under §7.5 on a replication rejection.
+3. **Two patterns go to §7.5 under the preamble, both as "mixed patterns":** a clean rejection by Test B or C with Test A not rejecting, unless Outcome 5, 8 or 13 takes it, and enrichment beside a marginal Test A.
+4. **A suggestive null or inconclusive verdict the §7.2 table does not give for the three zones is refused.** Outcomes 2 and 11 read the zones and §7.2 the verdict, so neither is picked over the other. §7.3 leaves such a verdict as it found it, so the table can check it. A rejection or fragile signal reads no B or C zone, and is not checked this way.
+
+**The cost, stated.** A true null reads Insufficient resolution about 45% of the time rather than 24%. One weak test of three is enough, and at p between 0.05 and 0.20 that is common by chance. Outcome 2's "Full null" is correspondingly stricter. Outcome 11's sentence that the tests "do not have enough resolution" will therefore be stated on many true nulls, and the report reads it with this rate beside it.
+
+**What does not move.** Every rejection, Outcome 3, Outcome 7, and on any input §7.2 can give, Outcome 8's route and Outcome 5's. The §7.1 zones, the §7.2 table and every registered cut. The 0.016 headline, which is a combination of rates and does not read the route. No B or C zone is read on a rejection, so §7.6, the gate and §7.3's downgrade are untouched.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its "Production routing" table came through the old route. The records are re-read through the new one: Outcome 2 1,450 → 1,312, Outcome 11 422 → 558, Outcome 13 13 → 12, and 3 replicates to §7.5. No rate and no headline moves, and the entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-06 — **basis**. What each reading does to the recorded null run, and what keeps a true null out of Outcome 2.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-06.

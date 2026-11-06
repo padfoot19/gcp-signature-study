@@ -494,9 +494,10 @@ chunk's briefs.
   reads 87.9 %. L6's unreachable guards are kept and marked; L7's parallel aggregates are pinned to
   the bridge, not re-plumbed. Pass B, the tests, is next.
 - **Lens 8 pass B, the tests, COMMITTED 2026-11-05, at `8392c09`:** 3,320 lines, the last lens on
-  the surface. 8 findings, seven fixed, no recorded verdict moved. L1 is held for the owner: Outcomes
-  13, 11 and 2 are assigned on the §7.2 verdict alone, though §7.4 writes zone conjuncts and §7.2
-  names the splits. L2: four more routing rules were pinned only by counts. L3: the registered
+  the surface. 8 findings, all closed, no recorded verdict moved. L1 went to the owner, who decided
+  it 2026-11-06 (amendment 2026-11-06): Outcomes 13, 11 and 2 had been assigned on the §7.2 verdict
+  alone, though §7.4 writes zone conjuncts and §7.2 names the splits. A true null now reads Outcome
+  11 about 45 % of the time rather than 24 %. L2: four more routing rules were pinned only by counts. L3: the registered
   validation's year and sliver leave-outs had no oracle. L5: its driver was the only verdict driver
   no test ran. L4, L6–L8: tests named for what they did not read, and false texts, two of them mine.
 - **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025

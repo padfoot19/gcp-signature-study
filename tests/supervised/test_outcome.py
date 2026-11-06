@@ -8,13 +8,15 @@ The exhaustive enumeration is the counterpart of ``test_combination.py``'s 128-c
 per-outcome counts are **change-detectors** (``docs/testing_instructions.md`` §5) over the whole
 input space, so a routing change that is not intended fails here rather than silently moving
 Study 1's reported outcome. What they do *not* establish is that the routing is right — the
-per-clause tests above them carry that.
+per-clause tests above them carry that, and the "exactly" tests beside them read each route's
+conjuncts over the whole space.
 """
 
 from __future__ import annotations
 
 import itertools
 from collections import Counter
+from collections.abc import Iterator
 
 import numpy as np
 import pytest
@@ -26,10 +28,13 @@ from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
     REJECTION_VERDICTS,
+    SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A,
+    SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A,
     SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
     UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
     UNDETERMINED_UNLOCALISED_REJECTION,
+    UNDETERMINED_VERDICT_AGAINST_ZONES,
     BaseOutcome,
     GenuinenessGate,
     OutcomeInputs,
@@ -59,6 +64,8 @@ def _inputs(**overrides: object) -> OutcomeInputs:
     base = {
         "verdict": Verdict.STRONG_REJECTION,
         "test_a_zone": Zone.CLEAN_REJECTION,
+        "test_b_zone": Zone.CLEAN_REJECTION,
+        "test_c_zone": Zone.CLEAN_REJECTION,
         "locus": LevelLocus.CORRELATION,
         "phase4_enrichment": True,
         "phase4_event_independent_anomalies": False,
@@ -67,6 +74,26 @@ def _inputs(**overrides: object) -> OutcomeInputs:
         "phase1_integrity_reproduced": True,
     }
     return OutcomeInputs(**(base | overrides))  # type: ignore[arg-type]
+
+
+#: §7.2's Suggestive-null cell with nothing else in it: every test clean null, Phases 4 and 5 quiet.
+_ALL_CLEAN_NULL: dict[str, object] = {
+    "verdict": Verdict.SUGGESTIVE_NULL,
+    "test_a_zone": Zone.CLEAN_NULL,
+    "test_b_zone": Zone.CLEAN_NULL,
+    "test_c_zone": Zone.CLEAN_NULL,
+    "locus": None,
+    "phase4_enrichment": False,
+    "phase5": Phase5Resolution.NULL,
+    "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
+}
+#: §7.2's Inconclusive cell with nothing else in it: every test indeterminate.
+_ALL_INDETERMINATE: dict[str, object] = _ALL_CLEAN_NULL | {
+    "verdict": Verdict.INCONCLUSIVE,
+    "test_a_zone": Zone.INDETERMINATE,
+    "test_b_zone": Zone.INDETERMINATE,
+    "test_c_zone": Zone.INDETERMINATE,
+}
 
 
 class TestTheOutcomesItAssembles:
@@ -93,82 +120,212 @@ class TestTheOutcomesItAssembles:
     def test_outcome_8_is_a_null_test_a_with_phase_5_rejecting(self) -> None:
         """§7.4 Outcome 8; §7.7: 'the split … is fixed by the Test A (aggregate) verdict'."""
         result = assemble_base_outcome(
-            _inputs(
-                verdict=Verdict.SUGGESTIVE_NULL,
-                test_a_zone=Zone.CLEAN_NULL,
-                locus=None,
-                phase4_enrichment=False,
-                phase5=Phase5Resolution.RELATIONAL,
-                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
-            )
+            _inputs(**(_ALL_CLEAN_NULL | {"phase5": Phase5Resolution.RELATIONAL}))
         )
         assert result.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
         assert result.battery_overlay_applies is True
 
     def test_outcome_13_is_enrichment_without_a_supervised_rejection(self) -> None:
         result = assemble_base_outcome(
-            _inputs(
-                verdict=Verdict.INCONCLUSIVE,
-                test_a_zone=Zone.INDETERMINATE,
-                locus=None,
-                phase4_enrichment=True,
-                phase5=Phase5Resolution.NULL,
-                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
-            )
+            _inputs(**(_ALL_INDETERMINATE | {"phase4_enrichment": True}))
         )
         assert result.outcome is BaseOutcome.LABEL_FREE_ENRICHMENT
         assert result.battery_overlay_applies is False
 
     def test_outcome_5_needs_anomalies_that_do_not_enrich(self) -> None:
-        shared = {
-            "verdict": Verdict.SUGGESTIVE_NULL,
-            "test_a_zone": Zone.CLEAN_NULL,
-            "locus": None,
-            "phase5": Phase5Resolution.NULL,
-            "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
-            "phase4_event_independent_anomalies": True,
-        }
+        shared = _ALL_CLEAN_NULL | {"phase4_event_independent_anomalies": True}
         assert (
-            assemble_base_outcome(_inputs(**shared, phase4_enrichment=False)).outcome
+            assemble_base_outcome(_inputs(**shared)).outcome
             is BaseOutcome.EVENT_INDEPENDENT_ANOMALY
         )
         # With enrichment the same anomalies are Outcome 13, not Outcome 5 (§7.4 items 5 and 13).
         assert (
-            assemble_base_outcome(_inputs(**shared, phase4_enrichment=True)).outcome
+            assemble_base_outcome(_inputs(**(shared | {"phase4_enrichment": True}))).outcome
             is BaseOutcome.LABEL_FREE_ENRICHMENT
         )
 
     def test_outcome_2_needs_the_section_11_reproduction(self) -> None:
         """§7.4 Outcome 2: 'original Stouffer Z = 7.31 nonetheless reproduced'."""
-        shared = {
-            "verdict": Verdict.SUGGESTIVE_NULL,
-            "test_a_zone": Zone.CLEAN_NULL,
-            "locus": None,
-            "phase4_enrichment": False,
-            "phase5": Phase5Resolution.NULL,
-            "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
-        }
         assert (
-            assemble_base_outcome(_inputs(**shared, phase1_integrity_reproduced=True)).outcome
+            assemble_base_outcome(
+                _inputs(**_ALL_CLEAN_NULL, phase1_integrity_reproduced=True)
+            ).outcome
             is BaseOutcome.FULL_NULL
         )
-        refused = assemble_base_outcome(_inputs(**shared, phase1_integrity_reproduced=False))
+        refused = assemble_base_outcome(
+            _inputs(**_ALL_CLEAN_NULL, phase1_integrity_reproduced=False)
+        )
         assert refused.outcome is None and "§11" in (refused.undetermined or "")
 
     def test_outcome_11_is_the_residual_of_the_non_rejection_path(self) -> None:
         assert (
-            assemble_base_outcome(
-                _inputs(
-                    verdict=Verdict.INCONCLUSIVE,
-                    test_a_zone=Zone.INDETERMINATE,
-                    locus=None,
-                    phase4_enrichment=False,
-                    phase5=Phase5Resolution.NULL,
-                    genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
-                )
-            ).outcome
+            assemble_base_outcome(_inputs(**_ALL_INDETERMINATE)).outcome
             is BaseOutcome.INSUFFICIENT_RESOLUTION
         )
+
+
+class TestTheResidualShortOfARejection:
+    """§7.4 as amended 2026-11-06. Outcomes 2 and 11 were read off the verdict alone, so an
+    indeterminate B or C read "all tests clean null" and a clean one read "no clean rejection"."""
+
+    @pytest.mark.parametrize("field", ["test_b_zone", "test_c_zone"])
+    @pytest.mark.parametrize("zone", [Zone.INDETERMINATE, Zone.POWER_ESTIMATION_TENSION])
+    def test_a_suggestive_null_short_of_all_clean_null_is_outcome_11(
+        self, field: str, zone: Zone
+    ) -> None:
+        """Oracle: §7.4 Outcome 2, "all tests clean null", and §7.2's "**Suggestive null** toward
+        Outcome 2/11". The §7.1 gap cell "is neither a clean null nor a rejection"."""
+        result = assemble_base_outcome(_inputs(**(_ALL_CLEAN_NULL | {field: zone})))
+        assert result.outcome is BaseOutcome.INSUFFICIENT_RESOLUTION
+
+    @pytest.mark.parametrize(
+        ("a", "b", "c"),
+        [
+            (Zone.CLEAN_NULL, Zone.MARGINAL, Zone.CLEAN_NULL),
+            (Zone.CLEAN_NULL, Zone.CLEAN_NULL, Zone.MARGINAL),
+            (Zone.MARGINAL, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            (Zone.INDETERMINATE, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            (Zone.POWER_ESTIMATION_TENSION, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+        ],
+    )
+    def test_a_clean_null_beside_a_weak_test_is_outcome_11(self, a: Zone, b: Zone, c: Zone) -> None:
+        """The cells "all primary tests in marginal or indeterminate zones" left to no outcome: one
+        clean null among them. §7.2 reads each Inconclusive."""
+        result = assemble_base_outcome(
+            _inputs(**_ALL_INDETERMINATE | {"test_a_zone": a, "test_b_zone": b, "test_c_zone": c})
+        )
+        assert result.outcome is BaseOutcome.INSUFFICIENT_RESOLUTION
+
+    def test_outcome_11_does_not_read_the_section_11_reproduction(self) -> None:
+        """Only Outcome 2 has that conjunct."""
+        result = assemble_base_outcome(
+            _inputs(**_ALL_INDETERMINATE, phase1_integrity_reproduced=False)
+        )
+        assert result.outcome is BaseOutcome.INSUFFICIENT_RESOLUTION
+
+    @pytest.mark.parametrize(
+        "a", [Zone.CLEAN_NULL, Zone.INDETERMINATE, Zone.POWER_ESTIMATION_TENSION]
+    )
+    @pytest.mark.parametrize(
+        ("b", "c"),
+        [(Zone.CLEAN_REJECTION, Zone.CLEAN_NULL), (Zone.CLEAN_NULL, Zone.CLEAN_REJECTION)],
+    )
+    def test_a_clean_b_or_c_without_test_a_goes_to_section_7_5(
+        self, a: Zone, b: Zone, c: Zone
+    ) -> None:
+        """Oracle: §7.2, "Test A is required for any rejection verdict", and the §7.4 preamble."""
+        result = assemble_base_outcome(
+            _inputs(**_ALL_INDETERMINATE | {"test_a_zone": a, "test_b_zone": b, "test_c_zone": c})
+        )
+        assert result.outcome is None and result.undetermined is None
+        assert result.section_7_5 == SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
+        assert result.section_7_5_label == "mixed patterns"
+        assert result.battery_overlay_applies is False
+        assert result.phase4_corroborated is None, "§7.2 did not reject"
+
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            (
+                {"phase5": Phase5Resolution.RELATIONAL},
+                BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
+            ),
+            ({"phase4_enrichment": True}, BaseOutcome.LABEL_FREE_ENRICHMENT),
+            ({"phase4_event_independent_anomalies": True}, BaseOutcome.EVENT_INDEPENDENT_ANOMALY),
+        ],
+        ids=["outcome-8", "outcome-13", "outcome-5"],
+    )
+    def test_a_named_outcome_keeps_a_clean_b_or_c(
+        self, overrides: dict[str, object], expected: BaseOutcome
+    ) -> None:
+        """Outcomes 5, 8 and 13 name Phase 4, Phase 5 and Test A, and no B or C conjunct."""
+        shared = _ALL_INDETERMINATE | {
+            "test_a_zone": Zone.CLEAN_NULL,
+            "test_b_zone": Zone.CLEAN_REJECTION,
+        }
+        assert assemble_base_outcome(_inputs(**(shared | overrides))).outcome is expected
+
+    @pytest.mark.parametrize("c", [Zone.CLEAN_NULL, Zone.MARGINAL])
+    @pytest.mark.parametrize("anomalies", [True, False])
+    def test_enrichment_beside_a_marginal_test_a_goes_to_section_7_5(
+        self, c: Zone, anomalies: bool
+    ) -> None:
+        """Oracle: §7.4 Outcome 13, "in the **null or indeterminate zone**", and Outcome 11 as
+        amended, which does not take an enriched scan. Enriched, the anomalies are not Outcome 5's."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_ALL_INDETERMINATE
+                | {
+                    "test_a_zone": Zone.MARGINAL,
+                    "test_c_zone": c,
+                    "phase4_enrichment": True,
+                    "phase4_event_independent_anomalies": anomalies,
+                }
+            )
+        )
+        assert result.outcome is None and result.undetermined is None
+        assert result.section_7_5 == SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
+        assert result.section_7_5_label == "mixed patterns"
+        assert result.battery_overlay_applies is False
+
+    def test_the_gap_cell_is_indeterminate_for_outcome_13(self) -> None:
+        """§7.1: the gap cell "is treated as **indeterminate**" for the combination."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_ALL_INDETERMINATE
+                | {"test_a_zone": Zone.POWER_ESTIMATION_TENSION, "phase4_enrichment": True}
+            )
+        )
+        assert result.outcome is BaseOutcome.LABEL_FREE_ENRICHMENT
+
+    @pytest.mark.parametrize(
+        ("verdict", "a", "b", "c"),
+        [
+            # §7.2's "Clean null | Z | **Suggestive null**": no Inconclusive here.
+            (Verdict.INCONCLUSIVE, Zone.CLEAN_NULL, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            # "Clean null | P or Q | **Inconclusive**", on each side of the pair.
+            (Verdict.SUGGESTIVE_NULL, Zone.CLEAN_NULL, Zone.CLEAN_REJECTION, Zone.CLEAN_NULL),
+            (Verdict.SUGGESTIVE_NULL, Zone.CLEAN_NULL, Zone.CLEAN_NULL, Zone.MARGINAL),
+            # A suggestive null needs a clean-null Test A.
+            (Verdict.SUGGESTIVE_NULL, Zone.INDETERMINATE, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            # "Clean rejection | … | **Suggestive confirmation**", or fragile; never these.
+            (Verdict.INCONCLUSIVE, Zone.CLEAN_REJECTION, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            (Verdict.SUGGESTIVE_NULL, Zone.CLEAN_REJECTION, Zone.CLEAN_NULL, Zone.CLEAN_NULL),
+            # "Marginal | P | **Suggestive confirmation**", or fragile.
+            (Verdict.INCONCLUSIVE, Zone.MARGINAL, Zone.CLEAN_REJECTION, Zone.CLEAN_NULL),
+        ],
+    )
+    def test_a_verdict_the_table_does_not_give_is_refused(
+        self, verdict: Verdict, a: Zone, b: Zone, c: Zone
+    ) -> None:
+        """Outcome 2 reads the zones and §7.2 the verdict, so neither may be picked over the other."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_ALL_CLEAN_NULL
+                | {"verdict": verdict, "test_a_zone": a, "test_b_zone": b, "test_c_zone": c}
+            )
+        )
+        assert result.outcome is None
+        assert result.undetermined == UNDETERMINED_VERDICT_AGAINST_ZONES
+
+    def test_the_refusal_comes_before_outcome_8(self) -> None:
+        """A contradiction is not read through to the Test-A conjunct Outcome 8 reads."""
+        result = assemble_base_outcome(
+            _inputs(
+                **_ALL_CLEAN_NULL
+                | {"verdict": Verdict.INCONCLUSIVE, "phase5": Phase5Resolution.RELATIONAL}
+            )
+        )
+        assert result.undetermined == UNDETERMINED_VERDICT_AGAINST_ZONES
+
+    @pytest.mark.parametrize("verdict", [Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION])
+    def test_a_rejection_does_not_read_b_or_c(self, verdict: Verdict) -> None:
+        """§7.3 downgrades a strong rejection to a suggestive one on the same zones, so the table
+        cannot check a rejection's verdict; the rejection outcomes have no B or C conjunct."""
+        result = assemble_base_outcome(
+            _inputs(verdict=verdict, test_b_zone=Zone.CLEAN_NULL, test_c_zone=Zone.CLEAN_NULL)
+        )
+        assert result.outcome is BaseOutcome.STRONG_CONFIRMATION
 
 
 #: §7.2's Suggestive-confirmation cell a below-floor effect can reach: A marginal, class P, D robust.
@@ -297,24 +454,8 @@ class TestAGateThatTriggeredOutsideItsAntecedent:
     @pytest.mark.parametrize(
         ("overrides", "expected"),
         [
-            (
-                {
-                    "verdict": Verdict.SUGGESTIVE_NULL,
-                    "test_a_zone": Zone.CLEAN_NULL,
-                    "locus": None,
-                    "phase4_enrichment": False,
-                },
-                BaseOutcome.FULL_NULL,
-            ),
-            (
-                {
-                    "verdict": Verdict.INCONCLUSIVE,
-                    "test_a_zone": Zone.INDETERMINATE,
-                    "locus": None,
-                    "phase4_enrichment": False,
-                },
-                BaseOutcome.INSUFFICIENT_RESOLUTION,
-            ),
+            (_ALL_CLEAN_NULL, BaseOutcome.FULL_NULL),
+            (_ALL_INDETERMINATE, BaseOutcome.INSUFFICIENT_RESOLUTION),
             ({"verdict": Verdict.FRAGILE_SIGNAL}, BaseOutcome.FRAGILE_SIGNAL),
         ],
         ids=["null", "inconclusive", "failed-test-d"],
@@ -324,11 +465,11 @@ class TestAGateThatTriggeredOutsideItsAntecedent:
     ) -> None:
         shared = {"phase5": Phase5Resolution.NULL} | overrides
         triggered = assemble_base_outcome(
-            _inputs(**shared, genuineness_gate=GenuinenessGate.TRIGGERED)
+            _inputs(**(shared | {"genuineness_gate": GenuinenessGate.TRIGGERED}))
         )
         assert triggered.outcome is expected
         assert triggered == assemble_base_outcome(
-            _inputs(**shared, genuineness_gate=GenuinenessGate.NOT_APPLICABLE)
+            _inputs(**(shared | {"genuineness_gate": GenuinenessGate.NOT_APPLICABLE}))
         )
 
     def test_it_does_not_mask_the_verdict_and_zone_mismatch(self) -> None:
@@ -366,6 +507,10 @@ class TestInputsOfTheWrongType:
             ("phase5", None),
             ("locus", "neither"),
             ("test_a_zone", "clean_null"),
+            ("test_b_zone", "clean_null"),
+            ("test_b_zone", None),
+            ("test_c_zone", "clean_null"),
+            ("test_c_zone", None),
             ("verdict", "fragile_signal"),
         ],
     )
@@ -375,6 +520,27 @@ class TestInputsOfTheWrongType:
 
     def test_a_locus_may_be_absent(self) -> None:
         assert _inputs(locus=None).locus is None
+
+    @pytest.mark.parametrize("omitted", ["test_b_zone", "test_c_zone"])
+    def test_a_zone_has_no_default(self, omitted: str) -> None:
+        """An unrun Test C defaulted to a clean null decides Outcome 2 against Outcome 11
+        (``docs/phase6_diagnostics.md`` 2026-10-10, corrected 2026-10-23), so a caller must say so."""
+        fields = {
+            "verdict": Verdict.SUGGESTIVE_NULL,
+            "test_a_zone": Zone.CLEAN_NULL,
+            "test_b_zone": Zone.CLEAN_NULL,
+            "test_c_zone": Zone.CLEAN_NULL,
+            "locus": None,
+            "phase4_enrichment": False,
+            "phase4_event_independent_anomalies": False,
+            "phase5": Phase5Resolution.NULL,
+            "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
+            "phase1_integrity_reproduced": True,
+        }
+        OutcomeInputs(**fields)  # type: ignore[arg-type]
+        del fields[omitted]
+        with pytest.raises(TypeError):
+            OutcomeInputs(**fields)  # type: ignore[arg-type]
 
 
 class TestPrecedence:
@@ -534,7 +700,8 @@ class TestRefusals:
             assert "neither" in result.undetermined
 
     def test_corroboration_is_reported_only_for_rejections(self) -> None:
-        null_side = assemble_base_outcome(_inputs(verdict=Verdict.SUGGESTIVE_NULL, locus=None))
+        null_side = assemble_base_outcome(_inputs(**_ALL_CLEAN_NULL))
+        assert null_side.outcome is BaseOutcome.FULL_NULL
         assert null_side.phase4_corroborated is None
 
     def test_a_correlation_rejection_without_phase_5_goes_to_section_7_5(self) -> None:
@@ -559,15 +726,45 @@ class TestRefusals:
         assert result.outcome is None and "mutually inconsistent" in (result.undetermined or "")
 
 
+_WEAK_ZONES = (Zone.INDETERMINATE, Zone.POWER_ESTIMATION_TENSION)
+
+
+def _non_rejecting(inputs: OutcomeInputs) -> bool:
+    """Whether §7.2's table gives this suggestive null or inconclusive verdict for these zones.
+
+    Oracle: the table's rows, restated here apart from ``combined_verdict``, which
+    ``test_combination.py`` pins on its 128 cells. Test D gates only the rejecting rows.
+    """
+    a, b, c = inputs.test_a_zone, inputs.test_b_zone, inputs.test_c_zone
+    clean = Zone.CLEAN_REJECTION in (b, c)
+    marginal = Zone.MARGINAL in (b, c)
+    if a is Zone.CLEAN_REJECTION or (a is Zone.MARGINAL and clean):
+        return False
+    if a is Zone.CLEAN_NULL and not clean and not marginal:
+        return inputs.verdict is Verdict.SUGGESTIVE_NULL
+    return inputs.verdict is Verdict.INCONCLUSIVE
+
+
+def _outcome_8_takes_it(inputs: OutcomeInputs) -> bool:
+    """Outcome 8's two conjuncts, which come first on the non-rejection path."""
+    return inputs.test_a_zone is Zone.CLEAN_NULL and inputs.phase5 is Phase5Resolution.RELATIONAL
+
+
+def _all_clean_null(inputs: OutcomeInputs) -> bool:
+    return (inputs.test_a_zone, inputs.test_b_zone, inputs.test_c_zone) == (Zone.CLEAN_NULL,) * 3
+
+
 class TestExhaustiveEnumeration:
     """Change-detector over the whole input space (see the module docstring)."""
 
     @staticmethod
-    def _space() -> list[OutcomeInputs]:
-        return [
-            OutcomeInputs(v, z, locus, enrich, anomalies, p5, gate, reproduced)
-            for v, z, locus, enrich, anomalies, p5, gate, reproduced in itertools.product(
+    def _space() -> Iterator[OutcomeInputs]:
+        return (
+            OutcomeInputs(v, a, b, c, locus, enrich, anomalies, p5, gate, reproduced)
+            for v, a, b, c, locus, enrich, anomalies, p5, gate, reproduced in itertools.product(
                 Verdict,
+                Zone,
+                Zone,
                 Zone,
                 [*LevelLocus, None],
                 (True, False),
@@ -576,7 +773,7 @@ class TestExhaustiveEnumeration:
                 GenuinenessGate,
                 (True, False),
             )
-        ]
+        )
 
     def test_the_function_is_total_and_exclusive(self) -> None:
         for inputs in self._space():
@@ -601,22 +798,24 @@ class TestExhaustiveEnumeration:
             if result.outcome is not None
         )
         # Amendment 2026-10-30 (eighth entry) sent a rejection the gate has no verdict on to §7.5:
-        # half of each of Outcomes 1, 4, 6 and 12, 320 cells. Lens 3, I2 read a trigger only on a
-        # rejection surviving Test D, so Outcome 7's 2,400 cells held 1,440 with no rejection.
+        # half of each of Outcomes 1, 4, 6 and 12, 320 of the 7,200 cells. Lens 3, I2 read a trigger
+        # only on a rejection surviving Test D. Amendment 2026-11-06 added the B and C zones, 25
+        # pairs, so a rejection's count is 25 times what it was, and 91 of the 250 non-rejecting
+        # (verdict, zones) triples are ones §7.2's table gives.
         assert dict(sorted(counts.items())) == {
-            1: 32,
-            2: 168,
-            3: 1440,
-            4: 32,
-            5: 672,
-            6: 64,
-            7: 768,
-            8: 192,
-            11: 336,
-            12: 192,
-            13: 1344,
+            1: 800,
+            2: 24,
+            3: 36000,
+            4: 800,
+            5: 5952,
+            6: 1600,
+            7: 19200,
+            8: 2400,
+            11: 4176,
+            12: 4800,
+            13: 9600,
         }
-        assert sum(counts.values()) == 5240
+        assert sum(counts.values()) == 85352
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
@@ -624,33 +823,41 @@ class TestExhaustiveEnumeration:
             for result in map(assemble_base_outcome, self._space())
             if result.undetermined is not None
         )
-        # Amendment 2026-09-26 (fourth entry) settled the fifth reason, Outcome 3's Phase-4 arm:
-        # its 512 cells became 192 more Outcome 12, 64 more Outcome 6, 64 more §7.5, and 192 more
-        # of the unlocalised question.
+        # Amendment 2026-09-26 (fourth entry) settled a fifth reason, Outcome 3's Phase-4 arm: its
+        # 512 cells became 192 more Outcome 12, 64 more Outcome 6, 64 more §7.5, and 192 more of the
+        # unlocalised question.
         # Lens 3 of the controls/ round: I2's mismatch refusal now comes before the gate, so a
         # trigger on a null-zone rejection is refused, and a read of the gate on a null reaches
         # Outcome 2's reason; I7 sent 192 of the unlocalised cells to §7.5, and amendment 2026-11-05
         # (second entry) brought them back.
-        assert sorted(refusals.values(), reverse=True) == [576, 384, 384, 168]
-        assert sum(refusals.values()) == 1512
-        assert len(refusals) == 4, "four distinct refusal reasons, each a protocol question"
+        # Amendment 2026-11-06: 159 of the 250 non-rejecting triples are not §7.2's, at 288 cells
+        # each, and Outcome 2's reason falls to the one triple it reads.
+        assert sorted(refusals.values(), reverse=True) == [45792, 14400, 9600, 9600, 24]
+        assert sum(refusals.values()) == 79416
+        assert len(refusals) == 5, "five distinct refusal reasons, each a protocol question"
 
     def test_section_7_5_cell_count(self) -> None:
-        """448 cells: 64 with no Phase-5 verdict, and 384 the gate has no verdict on.
+        """15,232 cells, of which 11,200 are §7.7's and the rest amendment 2026-11-06's.
 
-        The first are a correlation-localised rejection the gate survived, enriched or not: until
-        amendment 2026-10-30 (eighth entry, then lens 3, I7) they included the gate's. The second
-        are a rejection with its locus read and localised: amendment 2026-11-05 (second entry)
-        returned the 192 "neither dominant" cells to the refusal their surviving-gate twins have.
+        Of the 7,200 cells before the B and C zones, 64 had no Phase-5 verdict and 384 a gate with
+        no verdict, 25 times over now. The first are a correlation-localised rejection the gate
+        survived, enriched or not: until amendment 2026-10-30 (eighth entry, then lens 3, I7) they
+        included the gate's. The second are a rejection with its locus read and localised: amendment
+        2026-11-05 (second entry) returned the 192 "neither dominant" cells to the refusal their
+        surviving-gate twins have.
         """
         routed = [r for r in map(assemble_base_outcome, self._space()) if r.section_7_5]
+        by_reason = Counter(r.section_7_5 for r in routed)
+        assert by_reason == {
+            SECTION_7_5_NO_PHASE5_VERDICT: 1600,
+            SECTION_7_5_GATE_NOT_APPLICABLE: 9600,
+            SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: 2304,
+            SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A: 1728,
+        }
         no_phase5 = [r for r in routed if r.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT]
         no_gate = [r for r in routed if r.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE]
-        assert len(no_phase5) == 64
-        assert len(no_gate) == 384
-        assert len(routed) == 448
-        assert [r.phase4_corroborated for r in no_phase5].count(False) == 32
-        assert [r.base_pattern for r in no_gate].count(None) == 64  # no Phase-5 verdict
+        assert [r.phase4_corroborated for r in no_phase5].count(False) == 800
+        assert [r.base_pattern for r in no_gate].count(None) == 1600  # no Phase-5 verdict
 
     def test_every_outcome_this_layer_assembles_has_a_cell(self) -> None:
         """Pinned because Outcome 4 had none until amendment 2026-09-18 (third entry)."""
@@ -663,19 +870,14 @@ class TestExhaustiveEnumeration:
 
     def test_outcome_8_is_exactly_a_null_zone_with_phase_5_rejecting(self) -> None:
         """Oracle: §7.4 Outcome 8, "the network-path test is in the null zone (§7.1) ... yet Phase 5
-        rejects", and §7.7, "the 1 / 8 split is fixed by the Test A verdict": a cell without a
-        rejection or a Test-D failure is Outcome 8 on those two conjuncts, and no other cell is."""
+        rejects", and §7.7, "the 1 / 8 split is fixed by the Test A verdict": a verdict §7.2 gives
+        short of a rejection is Outcome 8 on those two conjuncts, and no other cell is."""
         for inputs in self._space():
             named = (
                 assemble_base_outcome(inputs).outcome
                 is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
             )
-            assert named == (
-                inputs.verdict not in REJECTION_VERDICTS
-                and inputs.verdict is not Verdict.FRAGILE_SIGNAL
-                and inputs.test_a_zone is Zone.CLEAN_NULL
-                and inputs.phase5 is Phase5Resolution.RELATIONAL
-            )
+            assert named == (_non_rejecting(inputs) and _outcome_8_takes_it(inputs))
 
     def test_the_mismatch_refusal_is_exactly_a_rejection_in_the_null_zone(self) -> None:
         """Oracle: §7.2's verdict against §7.1's zone. A rejection in the null zone disagrees, and a
@@ -687,6 +889,20 @@ class TestExhaustiveEnumeration:
             )
             assert refused == (
                 inputs.verdict in REJECTION_VERDICTS and inputs.test_a_zone is Zone.CLEAN_NULL
+            )
+
+    def test_the_zones_refusal_is_exactly_a_non_rejecting_verdict_the_table_does_not_give(
+        self,
+    ) -> None:
+        """Oracle: §7.2's table, restated in :func:`_non_rejecting`. A rejection or a fragile signal
+        is not refused here, since §7.3 can move its verdict off the table's."""
+        for inputs in self._space():
+            refused = assemble_base_outcome(inputs).undetermined == (
+                UNDETERMINED_VERDICT_AGAINST_ZONES
+            )
+            assert refused == (
+                inputs.verdict in (Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE)
+                and not _non_rejecting(inputs)
             )
 
     def test_outcome_4_is_exactly_the_trees_partial_leaf(self) -> None:
@@ -725,14 +941,49 @@ class TestExhaustiveEnumeration:
         for inputs in self._space():
             named = assemble_base_outcome(inputs).outcome is BaseOutcome.EVENT_INDEPENDENT_ANOMALY
             assert named == (
-                inputs.verdict not in REJECTION_VERDICTS
-                and inputs.verdict is not Verdict.FRAGILE_SIGNAL
-                and not (
-                    inputs.test_a_zone is Zone.CLEAN_NULL
-                    and inputs.phase5 is Phase5Resolution.RELATIONAL
-                )
+                _non_rejecting(inputs)
+                and not _outcome_8_takes_it(inputs)
                 and not inputs.phase4_enrichment
                 and inputs.phase4_event_independent_anomalies
+            )
+
+    def test_outcome_13_is_exactly_enrichment_with_test_a_null_or_indeterminate(self) -> None:
+        """Oracle: §7.4 Outcome 13, "in the **null or indeterminate zone** (§7.1)", with §7.1's gap
+        cell treated as indeterminate, after Outcome 8."""
+        for inputs in self._space():
+            named = assemble_base_outcome(inputs).outcome is BaseOutcome.LABEL_FREE_ENRICHMENT
+            assert named == (
+                _non_rejecting(inputs)
+                and not _outcome_8_takes_it(inputs)
+                and inputs.phase4_enrichment
+                and inputs.test_a_zone in (Zone.CLEAN_NULL, *_WEAK_ZONES)
+            )
+
+    def test_the_enrichment_route_is_exactly_a_marginal_test_a(self) -> None:
+        """Oracle: the complement of Outcome 13's zones among the verdicts short of a rejection."""
+        for inputs in self._space():
+            routed = assemble_base_outcome(inputs).section_7_5 == (
+                SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
+            )
+            assert routed == (
+                _non_rejecting(inputs)
+                and inputs.phase4_enrichment
+                and inputs.test_a_zone is Zone.MARGINAL
+            )
+
+    def test_outcome_2_is_exactly_all_three_clean_null(self) -> None:
+        """Oracle: §7.4 Outcome 2, "all tests clean null; original Stouffer Z = 7.31 nonetheless
+        reproduced", after Outcomes 8, 13 and 5. It was read off the verdict, whose class Z takes an
+        indeterminate B or C (amendment 2026-11-06)."""
+        for inputs in self._space():
+            named = assemble_base_outcome(inputs).outcome is BaseOutcome.FULL_NULL
+            assert named == (
+                inputs.verdict is Verdict.SUGGESTIVE_NULL
+                and _all_clean_null(inputs)
+                and inputs.phase5 is not Phase5Resolution.RELATIONAL
+                and not inputs.phase4_enrichment
+                and not inputs.phase4_event_independent_anomalies
+                and inputs.phase1_integrity_reproduced
             )
 
     def test_the_reproduction_refusal_is_exactly_outcome_2_s(self) -> None:
@@ -744,11 +995,38 @@ class TestExhaustiveEnumeration:
             )
             assert refused == (
                 inputs.verdict is Verdict.SUGGESTIVE_NULL
+                and _all_clean_null(inputs)
+                and inputs.phase5 is not Phase5Resolution.RELATIONAL
+                and not inputs.phase4_enrichment
+                and not inputs.phase4_event_independent_anomalies
                 and not inputs.phase1_integrity_reproduced
-                and not (
-                    inputs.test_a_zone is Zone.CLEAN_NULL
-                    and inputs.phase5 is Phase5Resolution.RELATIONAL
-                )
+            )
+
+    def test_the_clean_b_or_c_route_is_exactly_what_the_named_outcomes_leave(self) -> None:
+        """Oracle: §7.2, which reads this Inconclusive, and the §7.4 preamble: Outcome 11 has no
+        clean rejection, and Outcomes 5, 8 and 13 come first."""
+        for inputs in self._space():
+            routed = assemble_base_outcome(inputs).section_7_5 == (
+                SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
+            )
+            assert routed == (
+                _non_rejecting(inputs)
+                and Zone.CLEAN_REJECTION in (inputs.test_b_zone, inputs.test_c_zone)
+                and not _outcome_8_takes_it(inputs)
+                and not inputs.phase4_enrichment
+                and not inputs.phase4_event_independent_anomalies
+            )
+
+    def test_outcome_11_is_exactly_the_residual_short_of_a_clean_rejection(self) -> None:
+        """Oracle: §7.4 Outcome 11 as amended 2026-11-06: no primary test in the clean-rejection
+        zone, not all of them clean null, no Phase-4 enrichment, no other named outcome satisfied."""
+        for inputs in self._space():
+            named = assemble_base_outcome(inputs).outcome is BaseOutcome.INSUFFICIENT_RESOLUTION
+            assert named == (
+                _non_rejecting(inputs)
+                and Zone.CLEAN_REJECTION not in (inputs.test_b_zone, inputs.test_c_zone)
+                and not _all_clean_null(inputs)
+                and not _outcome_8_takes_it(inputs)
                 and not inputs.phase4_enrichment
                 and not inputs.phase4_event_independent_anomalies
             )

@@ -4458,11 +4458,17 @@ commitments:
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5_label
       - gcpsig.supervised.outcome.SECTION_7_5_NO_PHASE5_VERDICT
       - gcpsig.supervised.outcome.SECTION_7_5_GATE_NOT_APPLICABLE
+      - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
+      - gcpsig.supervised.outcome.SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
       - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      UPDATED 2026-11-06 (amendment 2026-11-06): four patterns now, and the counts below are of the
+      7,200 cells before the B and C zones, 25 times over in today's 180,000. The two added, both
+      "mixed patterns": a clean Test B or C with Test A not rejecting, unless Outcome 5, 8 or 13
+      takes it (1,728 cells), and enrichment beside a marginal Test A (2,304 cells).
       FILED by the §7.5 reconciliation (2026-10-07); no entry's source cited §7.5. The outcome
       assembly routes two patterns there. A correlation-localised rejection with no Phase-5 verdict,
       64 of its 7,200 enumerated cells, meets Outcomes 1, 4 and 6 but for the Phase-5 verdict that
@@ -4484,8 +4490,8 @@ commitments:
       assembly: which source supplies which outcome, the genuineness gate running first, and the
       §6.9 overlay's scope), both declared normative by docs/amendments.md 2026-07-08
     statement: >
-      A named §7.4 base outcome is assembled from the §7.2 combined verdict, Test A's own §7.1
-      zone, the §7.6 level locus, the Phase-4 enrichment and event-independent-anomaly readings,
+      A named §7.4 base outcome is assembled from the §7.2 combined verdict, the §7.1 zones of
+      Tests A, B and C, the §7.6 level locus, the Phase-4 enrichment and event-independent-anomaly readings,
       the Phase-5 resolution, the §6.8.6 genuineness gate and the §11 reproduction - the gate read
       first, Phase 5 resolving the 1 / 6 / 8 split, and Outcome 1 the conjunction of a rejection,
       enrichment and the relational resolution.
@@ -4499,6 +4505,11 @@ commitments:
       - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      UPDATED 2026-11-06 (amendment 2026-11-06): OutcomeInputs requires the B and C zones, so the
+      enumerated space is 180,000 cells and five patterns are refused, the fifth a suggestive-null
+      or inconclusive verdict §7.2's table does not give for the zones; the 7,200-cell counts below
+      are from before it. Outcome 2 reads all three zones, and Outcome 11 is the residual short of a
+      clean rejection and of enrichment. Every rejection's route is unchanged.
       BUILT 2026-09-18, and it is the caller §7.6 was missing. Two scope statements, both
       deliberate. (a) The §6.9 battery overlay - Outcomes 9, 10 and the rule-3 route to 7 - is NOT
       applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are

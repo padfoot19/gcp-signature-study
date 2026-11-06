@@ -22,7 +22,7 @@ What it deliberately does not do
   it a modifier on rejection leaves, keyed on the §6.9.1–§6.9.4 verdicts, and those runners are
   mostly unbuilt (registry: ``s1-battery-*``, absent). :attr:`BaseOutcomeResult.battery_overlay_applies`
   says whether the overlay is owed on this result; applying it is a separate layer.
-- **It invents nothing where the protocol is in tension with itself.** Four input patterns are
+- **It invents nothing where the protocol is in tension with itself.** Five input patterns are
   returned as :attr:`BaseOutcomeResult.undetermined` with the clauses that disagree quoted. They
   are protocol findings for the owner, not implementation choices; see the ``UNDETERMINED_*``
   constants below. A pattern the protocol itself sends to §7.5 is not one of them: it is
@@ -58,6 +58,17 @@ What it deliberately does not do
   rejection whose locus was read and localised (ninth entry; 2026-11-05, second entry), 384 cells
   in all.
   :attr:`BaseOutcomeResult.base_pattern` names the pattern for the report, where it has one.
+
+  *Outcomes 2 and 11 read the three zones, decided (2026-11-06).* Both were read off the §7.2
+  verdict alone. Class Z takes an indeterminate B or C with a clean-null one and class P makes a
+  clean rejection Inconclusive beside a non-rejecting Test A, so a true null with an indeterminate
+  Test C read Outcome 2, "all tests clean null", on about 28 % of its replicates, and a clean
+  Test C read Outcome 11, which has no clean rejection. ``docs/amendments.md`` 2026-11-06 keeps
+  Outcome 2 as written and makes Outcome 11 the residual short of a clean rejection and of Phase-4
+  enrichment; a clean B or C with no combination satisfied, and enrichment beside a marginal
+  Test A, go to §7.5. A true null now reads Outcome 11 about 45 % of the time rather than 24 %
+  (``docs/phase6_diagnostics.md`` 2026-11-06). The two zones make the enumerated space 180,000
+  cells; the counts above are of the 7,200 before them.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
   Phase-5, §6.8.6 and §11 readings from their own runners.
@@ -70,7 +81,8 @@ References
 - ``docs/amendments.md`` 2026-07-08 (§7.4 declared normative over the proposal's decision tree;
   §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13),
   2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf), 2026-09-26 fourth entry
-  (Outcome 3's Phase-4 arm removed).
+  (Outcome 3's Phase-4 arm removed), 2026-11-06 (Outcome 11 made the residual).
+- ``docs/phase6_diagnostics.md`` 2026-11-06 (what the routing does to a true null).
 """
 
 from __future__ import annotations
@@ -79,7 +91,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final, Literal
 
-from gcpsig.supervised.combination import Verdict, Zone
+from gcpsig.supervised.combination import Verdict, Zone, combined_verdict
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
 from gcpsig.supervised.test_b import TestBResult
 
@@ -135,6 +147,12 @@ class OutcomeInputs:
     verdict: Verdict
     #: §7.1 zone of Test A alone. Outcome 8 turns on it, not on the combined verdict (§7.7).
     test_a_zone: Zone
+    #: §7.1 zone of Test B. Outcomes 2 and 11 and two §7.5 routes turn on it, and no rejection or
+    #: fragile signal reads it. Required: a default here would be a reading of a test.
+    test_b_zone: Zone
+    #: §7.1 zone of Test C, as Test B's. An unrun Test C has no zone, and a caller reading one in
+    #: for it says so itself: read as a clean null, it decides Outcome 2 against Outcome 11.
+    test_c_zone: Zone
     #: §7.6, read only conditional on a Test-A rejection; ``None`` when it was not read.
     locus: LevelLocus | None
     #: §6.6: the Phase-4 ranking meets the enrichment criterion.
@@ -168,6 +186,8 @@ class OutcomeInputs:
         for name, kind in (
             ("verdict", Verdict),
             ("test_a_zone", Zone),
+            ("test_b_zone", Zone),
+            ("test_c_zone", Zone),
             ("phase5", Phase5Resolution),
             ("genuineness_gate", GenuinenessGate),
         ):
@@ -268,6 +288,27 @@ SECTION_7_5_GATE_NOT_APPLICABLE: Final[str] = (
     "or nothing could trigger. Outcomes 1, 4, 6 and 12 each need the gate to survive and Outcome 7 "
     "needs it to trigger, so per §7.7 no named outcome follows. It is reported under §7.5, with "
     "its base pattern where it has one, ES_full, the floor and the gate's readings stated."
+)
+#: A clean B or C beside a Test A that does not reject, unless Outcome 5, 8 or 13 takes it.
+SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A: Final[str] = (
+    "Test B or Test C rejects cleanly while Test A does not reject, so §7.2 reads it Inconclusive: "
+    "Test A is required for any rejection verdict. §7.4 Outcome 11 has no clean rejection "
+    "(amendment 2026-11-06) and no other named outcome is satisfied, so per the §7.4 preamble it "
+    "is reported under §7.5, with each test's zone stated."
+)
+#: Enrichment beside a marginal Test A. Outcome 13 takes only the null or indeterminate zone.
+SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: Final[str] = (
+    "The Phase-4 ranking meets the §6.6 enrichment criterion with Test A in the marginal zone and "
+    "no §7.2 rejection. §7.4 Outcome 13 needs the null or indeterminate zone, and Outcome 11 does "
+    "not take an enriched scan (amendment 2026-11-06), so per the §7.4 preamble it is reported "
+    "under §7.5, with each test's zone and the enrichment stated."
+)
+#: A non-rejecting verdict that §7.2's table does not give for these zones.
+UNDETERMINED_VERDICT_AGAINST_ZONES: Final[str] = (
+    "The §7.2 table does not give this suggestive-null or inconclusive verdict for these three "
+    "zones, and §7.3 leaves such a verdict as it found it. Outcomes 2 and 11 read the zones and "
+    "§7.2 reads the verdict; the inputs are mutually inconsistent and no clause says which to "
+    "believe."
 )
 #: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
 UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
@@ -388,8 +429,21 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
 
 
 def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
-    """Assemble the outcomes available without a network-path rejection: 2, 5, 8, 11, 13."""
-    if inputs.test_a_zone is Zone.CLEAN_NULL and inputs.phase5 is Phase5Resolution.RELATIONAL:
+    """Assemble what is available without a network-path rejection: 2, 5, 8, 11, 13 or §7.5.
+
+    Outcomes 2 and 11 read the three zones (amendment 2026-11-06), so a verdict the §7.2 table does
+    not give for them is refused before anything is routed. Test D gates only a rejection, so
+    ``window_robust`` cannot change the comparison with a verdict that is not one.
+    """
+    a, b, c = inputs.test_a_zone, inputs.test_b_zone, inputs.test_c_zone
+    if combined_verdict(a, b, c, window_robust=True) is not inputs.verdict:
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=UNDETERMINED_VERDICT_AGAINST_ZONES,
+            battery_overlay_applies=False,
+            basis="§7.2; §7.4 Outcomes 2 and 11",
+        )
+    if a is Zone.CLEAN_NULL and inputs.phase5 is Phase5Resolution.RELATIONAL:
         return BaseOutcomeResult(
             outcome=BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
             undetermined=None,
@@ -398,6 +452,19 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             "(§7.7: the 1 / 8 split is fixed by the Test-A verdict)",
         )
     if inputs.phase4_enrichment:
+        # The check above leaves Test A clean-null, marginal, indeterminate or the §7.1 gap cell,
+        # which §7.2 treats as indeterminate. Only the marginal zone falls outside Outcome 13.
+        if a is Zone.MARGINAL:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=None,
+                battery_overlay_applies=False,
+                basis="§7.4 preamble — no named outcome satisfied (Outcome 13 needs the null or "
+                "indeterminate zone; Outcome 11 does not take an enriched scan)",
+                section_7_5=SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A,
+                # Between Outcomes 11 and 13: it meets each but for the one conjunct.
+                section_7_5_label="mixed patterns",
+            )
         return BaseOutcomeResult(
             outcome=BaseOutcome.LABEL_FREE_ENRICHMENT,
             undetermined=None,
@@ -413,7 +480,7 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             basis="§7.4 Outcome 5 — Phase 4 identifies anomalous periods that do not enrich "
             "for events",
         )
-    if inputs.verdict is Verdict.SUGGESTIVE_NULL:
+    if a is Zone.CLEAN_NULL and b is Zone.CLEAN_NULL and c is Zone.CLEAN_NULL:
         if not inputs.phase1_integrity_reproduced:
             return BaseOutcomeResult(
                 outcome=None,
@@ -435,12 +502,23 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             "(scope: §6.8.7 and §7.8-A4 — a null is evidence against window-concentrated "
             "effects only)",
         )
+    if Zone.CLEAN_REJECTION in (b, c):
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 preamble — no named outcome satisfied (§7.2 needs Test A for a rejection; "
+            "Outcome 11 has no clean rejection)",
+            section_7_5=SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A,
+            # Between a rejection and Outcome 11: a test rejects and the combination does not.
+            section_7_5_label="mixed patterns",
+        )
     return BaseOutcomeResult(
         outcome=BaseOutcome.INSUFFICIENT_RESOLUTION,
         undetermined=None,
         battery_overlay_applies=False,
-        basis="§7.4 Outcome 11 — primary tests in marginal or indeterminate zones, no §7.2 "
-        "combination satisfied",
+        basis="§7.4 Outcome 11 (amendment 2026-11-06) — no primary test in the clean-rejection "
+        "zone, not all of them clean null, no Phase-4 enrichment, no other named outcome satisfied",
     )
 
 
@@ -458,14 +536,17 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
     ----------
     inputs
         One reading from each source §7.4/§7.7 names. The caller is responsible for their
-        mutual consistency (this function checks the verdict against Test A's zone — see
-        :data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH` — and reads the gate under §7.7's
-        antecedent).
+        mutual consistency. This function checks a rejection against Test A's zone
+        (:data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH`) and a suggestive null or inconclusive
+        verdict against all three zones (:data:`UNDETERMINED_VERDICT_AGAINST_ZONES`), and reads
+        the gate under §7.7's antecedent. A rejection or fragile signal reads no B or C zone: §7.3
+        can downgrade it, so its verdict is not the table's.
 
     Returns
     -------
     BaseOutcomeResult
-        With ``outcome`` set, or with ``undetermined`` explaining which clauses disagree.
+        With ``outcome`` set, with ``section_7_5`` where the protocol sends the pattern to §7.5, or
+        with ``undetermined`` explaining which clauses disagree.
     """
     if inputs.verdict is Verdict.FRAGILE_SIGNAL:
         return BaseOutcomeResult(

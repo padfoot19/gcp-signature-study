@@ -3687,6 +3687,14 @@ null. That default is not inert, as the script said: beside a clean-null A it de
 default. No positive count moves, and neither do 0.016 and 0.045. The `scripts/` round, chunk 4a,
 lens 2, C3.)*
 
+*(Re-read 2026-11-06 under amendment 2026-11-06, the same records and Phase-4 fields through the
+new route, strict reading: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8
+6, §7.5 3, rejection 11. Of the 3, two are a clean Test C with Test A not rejecting, and one is the
+enrichment beside a marginal Test A that Outcome 13 no longer takes, so the paired count reaches a
+named event-linked outcome 29 times, not 30. The headline is a combination of rates and reads no
+route: every rate, 0.016 and 0.045 are unchanged across all four readings. The split of 2 against
+11 here still reads an unrun Test C as a clean null. The rate to use is in the 2026-11-06 entry.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3764,3 +3772,50 @@ So δ = 0.1 clears the floor 14-fold, and it is the smallest of these at which t
 - **A concentrated effect in years.** Sliver arms are the only window-concentrated effect here.
 - **The real N and M.** This is §6.8.7's geometry. Re-matched baselines are not run.
 - **The egg rows at scale.** They are 20 replicates; the gate-validation reads 200.
+
+## 2026-11-06 — §7.4's Outcomes 2 and 11 on the recorded null run: read as written, Outcome 2 takes 55% of a true null, not 76%
+
+**Why.** The `controls/` round, chunk 3, lens 8 pass B, L1: the assembly read Outcomes 2 and 11 off the §7.2 verdict alone, where §7.4 writes zone conjuncts. The owner asked what each reading does before deciding. Amendment 2026-11-06 is the decision.
+
+**Run.** A read-only pass over `results/study1_protocol_null_rate_2026-10-09/records/`, the 1,920 complete-null replicates of the 2026-10-10 entry, locally on 2026-11-06. No replicate was run and nothing was written to `results/`. The zones are `summarise`'s: the max-statistic B, the strict Phase 5, and Test C's p leave-one-out over the 480 unconditional AUCs. Phase 4 is not separated here (enrichment and anomalies read false), and the rows leave out rejections and Outcome 8.
+
+Each reading is one rule:
+- **As it stood:** Suggestive null gives 2, Inconclusive gives 11.
+- **Literal §7.4:** all three clean null gives 2; all three marginal or indeterminate, the gap cell counted as indeterminate, gives 11; anything else gives §7.5.
+- **The amendment:** `assemble_base_outcome`.
+
+**Result.**
+
+| replicates | reading | Outcome 2 | Outcome 11 | §7.5 |
+|---|---|---|---|---|
+| 0–479, C run on every one (475) | as it stood | 362 (76.2%) | 113 (23.8%) | 0 |
+| | literal §7.4 | 260 (54.7%) | 28 (5.9%) | 187 (39.4%) |
+| | the amendment | 260 (54.7%) | 213 (44.8%) | 2 (0.4%) |
+| all 1,920, an unrun C read as clean null (1,903) | as it stood | 1,477 (77.6%) | 426 (22.4%) | 0 |
+| | literal §7.4 | 1,334 (70.1%) | 46 (2.4%) | 523 (27.5%) |
+| | the amendment | 1,334 (70.1%) | 567 (29.8%) | 2 (0.1%) |
+
+**Use the first three rows.** Production runs Test C on everything, and the 1,370 replicates with no C flatter Outcome 2. The two §7.5 replicates are r = 318 and r = 403, each a clean Test C with Test B clean-null; Test A is clean-null on the first and indeterminate on the second.
+
+*(The figures put to the owner before the decision differed slightly: 213 and 2 here read 214 and 1, and the literal row 22 and 193, on a p_c that was not leave-one-out and a literal rule that did not count the gap cell. The stated cost, about 45% against 24%, is unaffected.)*
+
+**What keeps a true null out of Outcome 2.** 102 of the 362 Suggestive nulls (28.2%) are not all clean null. Taken alone:
+
+| the one test short of clean null | replicates |
+|---|---|
+| Test C indeterminate (p 0.05–0.20) | 51 |
+| Test C in the gap cell (p ≥ 0.20, its AUC interval excludes 0.5) | 41 |
+| Test B indeterminate | 8 |
+| two of them | 2 |
+
+**The gap cell is not what its name says here.** Test C's interval is a fold interval over the five outer folds (`test_c._summary_ci`), and under this complete null it excluded 0.5 on 79 of 480 replicates, 16.5% against a nominal 5%. Of the 48 where p ≥ 0.20, 45 lie wholly *below* 0.5, an AUC under chance at a p above 0.74, which is no tension with a null in the direction this test looks. The 41 replicates above, 39 of them with the interval below 0.5, are 8.6 points of Outcome 11's 44.8. Read as clean nulls, Outcome 2 would take 301 (63.4%) and Outcome 11 172 (36.2%).
+
+That is recorded and not acted on. §7.1 reads the interval two-sided as written, and §6.3 uses the same interval for its chance criterion. It is a question for the owner.
+
+**The re-read through production.** `scripts/study1_protocol_null_rate.py summarise` on a scratch directory holding a link to the records, with the 2026-10-10 entry's two Phase-4 records (md5 `cecf3d11…`, `38d94919…`), at the amendment's routing. Strict reading, max-statistic B: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8 6, §7.5 3, rejection 11. Under the lenient Phase 5 the same counts are 1,261, 554, 17, 12, 62, 3 and 11. With Bonferroni B, 1,341, 529, 18, 12, 6, 3 and 11 strict, and 1,290, 525, 17, 12, 62, 3 and 11 lenient. Every rate and combination row is equal to the recorded summary's across all four readings, and the headline stays 0.016.
+
+### What this does not establish
+
+- **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
+- **Tests A's and B's own gap cell.** The MMD² event bootstrap is unbuilt, so p ≥ 0.20 reads as clean null for both here. Once built, it can only send more replicates from Outcome 2 to Outcome 11, by an amount this run cannot say.
+- **The lock run's values.** Every threshold and Test C's p are provisional or emulated, as in the 2026-10-10 entry.

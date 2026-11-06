@@ -61,7 +61,8 @@ clean or marginal zone, is reported beside it, since no rule maps the zone to th
 - **Phase-3 rejection.** Strong rejection, suggestive confirmation or fragile signal. It routes
   among Outcomes 1, 3, 4, 6, 7 and 12 and §7.5 by Test D, the gate, the §7.6 locus and Phases
   4/5, none of which is run here.
-- **Production routing.** ``assemble_base_outcome`` on the rest, giving Outcome 8 or 13.
+- **Production routing.** ``assemble_base_outcome`` on the rest, giving Outcome 8 or 13. Enrichment
+  beside a marginal Test A goes to §7.5 since amendment 2026-11-06; the combination still counts it.
 - **Event-linked positive.** Either of the two above. "Any positive" adds Outcome 5.
 
 **Headline:** P(event-linked positive) with the strict Phase 5, the max-statistic B and the adopted
@@ -592,6 +593,8 @@ def cmd_summarise(args: argparse.Namespace) -> int:
                     OutcomeInputs(
                         verdict=verdict,
                         test_a_zone=za,
+                        test_b_zone=zb,
+                        test_c_zone=zc,
                         locus=None,
                         phase4_enrichment=bool(p4["adopted_minp53_HW"][i] < P4_ALPHA),
                         phase4_event_independent_anomalies=bool(q[i] > Q_BAND),
@@ -600,11 +603,12 @@ def cmd_summarise(args: argparse.Namespace) -> int:
                         phase1_integrity_reproduced=True,
                     )
                 )
-                key = (
-                    f"outcome_{res.outcome.value}"
-                    if res.outcome is not None
-                    else f"undetermined:{res.undetermined}"
-                )
+                if res.outcome is not None:
+                    key = f"outcome_{res.outcome.value}"
+                elif res.section_7_5 is not None:
+                    key = f"section_7_5:{res.section_7_5}"
+                else:
+                    key = f"undetermined:{res.undetermined}"
                 routes[key] += 1
             k35, krej = int(r35.sum()), int(rejection.sum())
             per_test = {}
