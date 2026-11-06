@@ -1,7 +1,7 @@
 """Appendix A — the Locked Hyperparameter Table — against the sections it cites.
 
-Appendix A is the table an implementer transcribes: 72 rows, each naming the section that
-fixes its value. Nothing checked it until 2026-09-08, and it could not even be *classified*
+Appendix A is the table an implementer transcribes: 111 rows on 2026-11-06, each naming the section
+that fixes its value. Nothing checked it until 2026-09-08, and it could not even be *classified*
 until then — the registry's scope gate ranged over *numbered* headings, so an appendix was
 outside the E1 denominator entirely (`gcpsig.audit.commitments._SECTION_HEADING`).
 
@@ -61,11 +61,12 @@ def _numbered_sections(text: str) -> set[str]:
 def test_the_table_is_found_and_is_not_empty() -> None:
     """Power: a parser that matched nothing would make every assertion below vacuous.
 
-    72 rows on 2026-09-08. Asserted as a floor rather than an equality so adding a locked
-    parameter is not a test failure, but losing the table is.
+    72 rows on 2026-09-08 and 111 on 2026-11-06. Asserted as a floor rather than an equality so
+    adding a locked parameter is not a test failure, but losing the table is. The floor stood at 70
+    until 2026-11-06, so losing 41 rows would have passed.
     """
     rows = _appendix_rows(PRE_REGISTRATION.read_text(encoding="utf-8"))
-    assert len(rows) >= 70, f"only {len(rows)} Appendix A rows parsed — is the table still there?"
+    assert len(rows) >= 100, f"only {len(rows)} Appendix A rows parsed — is the table still there?"
     params = [p for p, _, _ in rows]
     assert "Permutation count" in params and "Truncation depths" in params, params[:8]
 

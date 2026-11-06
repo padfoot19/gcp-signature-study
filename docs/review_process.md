@@ -188,8 +188,10 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**OPEN: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks, preconditions
-computed before spending.** The surface that gates Phases 3–5, carried until now as a dependency:
+**CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
+preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each
+decided by the owner, and no recorded verdict moved. Write-up: `docs/controls_review_2026-10-29.md`
+(§5 closes the round). *(Opened as "OPEN:"; the entries below are as each closed.)* The surface that gates Phases 3–5, carried until now as a dependency:
 the injection generators and the pseudo-archive emitter, the calibration criteria, the GCP-scale
 anchor, the §6.8.5 control's fields, archives and runs, and the genuineness control. The
 `controls/runners/` round (closed 2026-10-06) read and mutated the hunks of `phase4_control_run.py`
@@ -274,7 +276,7 @@ inter-egg generators at GCP scale), `docs/references/bancel_anchor_provenance.md
 `docs/controls_runners_review_2026-09-24.md`, whose lenses built the resolution rule and the
 median-SE rule here. `optimization_ledger.md` has no row. Seen while computing, outside the
 surface: `calibration_utils.autocorrelation_block_length`, which this document's §2 uses as its
-worked boundary example, was retired at `c71ffff`; §2 is corrected when the round closes.
+worked boundary example, was retired at `c71ffff`; §2 carries a dated note since the round closed.
 
 **Progress.** Write-up: `docs/controls_review_2026-10-29.md`.
 - **Lens 1 (commitments) COMMITTED 2026-10-30:** 8 findings, 1 E1 (K1), both owner decisions the
@@ -500,6 +502,12 @@ chunk's briefs.
   11 about 45 % of the time rather than 24 %. L2: four more routing rules were pinned only by counts. L3: the registered
   validation's year and sliver leave-outs had no oracle. L5: its driver was the only verdict driver
   no test ran. L4, L6–L8: tests named for what they did not read, and false texts, two of them mine.
+- **The round closed 2026-11-06, with L1 decided.** 21 lens passes over 10,620 lines, 153 numbered
+  findings, 11 E1 and part of a twelfth. X1, whether the binding-quote gate should read §-attributed
+  quotations, is declined on the measurement (55 more fragments, no stale quotation among them).
+  The chunk-size test's red under threaded BLAS is diagnosed and fixed in the test. Write-up §5.
+- **Next:** no surface on the coverage map is left unread but `scripts/` tier C, notes only by plan.
+  What remains is the owed measurements, the owner's question on Test C's gap cell, and the §9 run.
 - **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025
   mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
   outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity
@@ -2421,7 +2429,8 @@ not only those implementing a published method.) The next three surfaces in the 
 - `controls/calibration_utils.py::autocorrelation_block_length` — weaker, and a good example of
   the boundary. It cites §9.3, a *protocol* rule, so code-against-protocol is `review-claims`'
   job; it becomes conformance's only if §9.3's rule was itself drawn from the block-bootstrap
-  literature without saying so.
+  literature without saying so. *(The function was retired at `c71ffff`, 2026-09-26. The boundary
+  it shows stands; it no longer exists to be read.)*
 
 **The trigger is now the property, not the count: retire `review-conformance` when a round has run
 on a surface carrying uncited method-shaped code and it still finds nothing.** `network/` and

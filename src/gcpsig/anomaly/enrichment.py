@@ -289,8 +289,8 @@ def _lag_correlations(window_seconds: int, stride_seconds: int) -> tuple[float, 
     """Return the correlation of two windows' normal scores at each stride lag that overlaps.
 
     Two scan windows ``L`` strides apart share ``window_seconds - L * stride_seconds`` seconds, and
-    the correlation of their scores under the §6.6 standardisation is that share of the window —
-    "the seconds that overlapping windows share". Derived from the scan's own geometry rather than
+    the correlation of their scores under the §6.6 standardisation is that share of the window: the
+    seconds that overlapping windows share. Derived from the scan's own geometry rather than
     retyped, so the standardisation cannot drift from the windows it standardises.
     """
     out: list[float] = []

@@ -773,3 +773,43 @@ Run once for all three chunks, as the owner's reduced roster set it (`44022c0`),
 - A completion waiter took its PID from a `pgrep -f` pattern that matched its own command line.
 
 None of these reached a verdict.
+
+## 5. The round closed, 2026-11-06
+
+| chunk | lines at opening | lens passes | numbered findings | E1 |
+|---|---|---|---|---|
+| 1: generators, criteria, anchor | 3,515 | 9 | 65 | 1 |
+| 2: the Phase-4 library | 3,715 | 6 | 40 | 2 |
+| 3: the composer and the gate | 3,390 | 6 | 48 | 8, and part of a ninth |
+| **the surface** | **10,620** | **21** | **153** | **11, and part of a twelfth** |
+
+Each E1 went to the owner with its evidence before any edit, and each decision is an amendment of 2026-10-30 or 2026-11-05 or 2026-11-06. No finding moved a recorded verdict. One recorded table was re-read: the split of Outcomes 2 and 11 in `docs/phase6_diagnostics.md` 2026-10-10.
+
+**What it changed.**
+- **§6.8.6 was not really reconciled.** Its instrumental trigger chose windows by leverage on the statistic, which collapsed a uniform effect. It now chooses on the §6.9.4 integrity metric, a gate with no verdict is no longer read as a survival, and its validation is required at lock-in.
+- **The §7.8-D3 anchor quarantine** had the wrong boundary, and it was widened lens after lens, then found every script and notebook by walking the project.
+- **§7.4's Outcomes 2 and 11** now read what they say (amendment 2026-11-06).
+- **The mutation campaign** went from 78.0 % to 87.9 % and found no `src/` defect: every gap was in the tests.
+
+**The round's gate step, X1: declined, with the number.** The question was whether the binding-quote gate should read a quotation attributed only by a §-number. I measured it with the gate's own pairing and window across Study 1's `src/`. It reads 55 more fragments, of which 35 are in the pre-registration and 20 are not. Of the 20:
+- 7 are paper titles in a `References` block;
+- most of the rest are another document's §-numbers (the proposal, the Phase 1 spec, Study 2's binding text), history a docstring reports as superseded, or words in quote marks that quote nothing.
+
+None was a stale quotation of binding text, so the widening would have caught nothing and needed an allow-list about as long as its findings. A §-number does not name a document, and the gate's rule of attributing by document name stands. One phrase with no source in any binding document, in `enrichment._lag_correlations`, lost its quote marks. X1's own docstring, `genuineness_control.py`, names `pre_registration.md`, so the gate reads it.
+
+**The red test from chunk 2's pass B, fixed.** `test_the_chunk_size_does_not_change_a_lagged_archive` asserted equal bytes and passed only under a thread cap, which my test runs always set. At OpenBLAS's 12 threads, 147 of 380,160 cells differ by at most 4.2×10⁻¹⁴ relative: the matrix product's split between threads depends on its shape, and a shorter chunk has another. At 1, 2 and 4 threads every cell is equal, and each chunking repeats exactly at each of those counts and at 12. Every one of the 46 calibration jobs pins one thread, so no recorded run is exposed. The test now reads `allclose`, its oracle being the lag's continuity, and it still fails when the lag restarts at each chunk. The simulator was left alone: pinning threads there would change a production path to satisfy a test.
+
+**What the round got wrong.**
+- Seven of my adjudication reasons were false, each written from reading and not from a run.
+- A completion waiter took its PID from a `pgrep -f` pattern that matched its own command line, and a subagent's did the same and sat for 25 hours until the owner asked.
+- I read six OOM kills as runaway mutants. They were one unmutated test at 6.4 GB.
+- Two WSL restarts cost two partial replays, because the state was in `/tmp`.
+- My L1 estimate, "of order 280", was about 400 in rate, because uniform-p arithmetic cannot see Test C's gap cell.
+- The red test above was mine, and my own runs could not show it.
+
+**Carried out of the round.**
+- **For the owner:** Test C's fold interval excludes 0.5 on 16.5 % of complete-null replicates, 45 of the 48 with p ≥ 0.20 from below, and that alone holds 41 replicates out of Outcome 2 (`docs/phase6_diagnostics.md` 2026-11-06).
+- **Owed measurements:** the burst run (pilot first, its PBS re-pinned), and §6.8.6's gate validation after §9.
+- **Cut lists, left as each lens recorded them.** Chunk 3's pass B includes two tests in the wrong class. `assemble_base_outcome`'s Returns was fixed with L1.
+- **To the mutation harness:** the coverage map cannot see lines run only inside fork-pool workers.
+

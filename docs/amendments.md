@@ -8824,7 +8824,7 @@ K2's detection level is the value every reading function already used as its def
 
 **Sections affected:**
 - `pre_registration.md` §7.4 Outcome 13 (the battery clause struck) and §6.6 (the constant rationale's calibration sentence; a reported diagnostic added to "Reported alongside").
-- **Cascade into `proposal_v2.tex` §7.4** (Outcome 13 in "Named Outcomes", whose battery clause is struck), rebuilt in the same commit. Its decision tree already applies the battery overlay to Outcomes 1, 4, 6, 8 and 12 only, and is unchanged.
+- **Cascade into `proposal_v2.tex` §7.2** (Outcome 13 in "Named Outcomes", whose battery clause is struck), rebuilt in the same commit. *(This read §7.4 until 2026-11-06; the built proposal numbers Named Outcomes §7.2, and §7.4 there is a different section, so the cascade gate could not tell. The cascade itself was done.)* Its decision tree already applies the battery overlay to Outcomes 1, 4, 6, 8 and 12 only, and is unchanged.
 - `proposal_study2.tex` is not affected.
 
 **The findings.**

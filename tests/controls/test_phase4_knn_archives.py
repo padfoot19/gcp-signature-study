@@ -221,13 +221,19 @@ class TestSimulateSeconds:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Oracle: the generator's stream is sequential and the lag continues across a chunk, so an
-        archive drawn a day at a time is the same bytes. It failed nothing with the lag restarted at
-        each chunk (the ``controls/`` round, chunk 2, lens 8 pass B, L1)."""
+        archive drawn a day at a time is the same archive. It failed nothing with the lag restarted
+        at each chunk (the ``controls/`` round, chunk 2, lens 8 pass B, L1).
+
+        This asserted the same bytes, which failed under OpenBLAS at 12 threads on 147 of 380,160
+        cells, at most 4.2e-14 relative: the matrix product's split between threads depends on its
+        shape, and a shorter chunk has another. At 1, 2 and 4 threads every cell is equal, each
+        chunking repeats exactly at any of these, and every calibration job pins one thread.
+        """
         realised = _realised(self.GRID, lag_day=np.full(self.GRID.n_days, 0.5 / RHO_T))
         whole = simulate_block_z(realised, np.random.default_rng(5))
         monkeypatch.setattr(archives_module, "CHUNK_DAYS", 1)
         by_day = simulate_block_z(realised, np.random.default_rng(5))
-        np.testing.assert_array_equal(whole, by_day)
+        np.testing.assert_allclose(whole, by_day, rtol=1e-12, atol=1e-11)
 
     def test_a_second_under_two_bursts_carries_the_excess_once(self) -> None:
         """Oracle: §6.8 item 5, "once where two overlap", the one point where the port departs from
