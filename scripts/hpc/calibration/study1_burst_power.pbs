@@ -44,7 +44,7 @@ set -euo pipefail
 : "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 REPLICATES="${REPLICATES:-800}"
-PRECOMMIT_SHA="fbc4382"
+PRECOMMIT_SHA="1a815b9"
 SCRIPT=scripts/study1_burst_power.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
