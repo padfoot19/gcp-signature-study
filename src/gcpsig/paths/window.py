@@ -39,6 +39,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.paths.transforms import (
     lift_to_path,
     network_average,
@@ -136,6 +137,12 @@ class Window:
     #: computed over valid cells is identically zero by construction rather than by
     #: measurement. Amendment 2026-09-02.
     out_of_bound_excluded: bool = False
+    #: The eggs :func:`build_window` read this window without: §4.2's unsynchronised eggs by
+    #: default, empty for a hand-built window or a caller that opts out. Carried so that
+    #: :meth:`with_start_offset` and :meth:`with_duration_scale` re-slice under the same rule. If
+    #: they did not, a Test D perturbation of a Study 2 window would lose eggs its parent has, and
+    #: the perturbation would compare two different networks. Amendment 2026-11-05.
+    excluded_eggs: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         """Enforce the shape contract this docstring states.
@@ -175,6 +182,12 @@ class Window:
                 f"trial_sums shape {self.trial_sums.shape} does not match "
                 f"(duration_seconds, len(egg_ids)) = {expected}"
             )
+        carried = set(self.egg_ids) | set(self.roster_egg_ids or ())
+        if carried & self.excluded_eggs:
+            raise ValueError(
+                f"eggs {sorted(carried & self.excluded_eggs)} are both carried by this window "
+                "and named as excluded from it"
+            )
 
     def __eq__(self, other: object) -> bool:
         """Compare by content, which ``eq=False`` alone does not do.
@@ -191,7 +204,9 @@ class Window:
         ``equal_nan=True`` because a null trial is part of a window's identity: two windows
         with ``NaN`` in the same cells are the same window.
 
-        **All nine fields are compared.** Two were missing until 2026-09-08 — both added by
+        **All ten fields are compared** (``excluded_eggs`` added 2026-11-05: two windows over
+        an interval holding no excluded egg have equal content under different rules, and only
+        one of them re-slices to the same thing). Two were missing until 2026-09-08 — both added by
         `40d38a7`, after this method was written — and each made a window indistinguishable
         from one it is not:
 
@@ -220,6 +235,7 @@ class Window:
             and self.parquet_dir == other.parquet_dir
             and self.roster_egg_ids == other.roster_egg_ids
             and self.out_of_bound_excluded == other.out_of_bound_excluded
+            and self.excluded_eggs == other.excluded_eggs
             and np.array_equal(self.trial_sums, other.trial_sums, equal_nan=True)
             and np.array_equal(self.valid_mask, other.valid_mask)
             and _flags_equal(self.out_of_bound, other.out_of_bound)
@@ -338,7 +354,7 @@ class Window:
         ``docs/pre_registration.md`` §5 (as amended 2026-08-21) retains out-of-bound trials
         in the primary analysis and names their exclusion as a **fixed** robustness report:
         ``proposal_v2.tex`` §9 lists "out-of-bound trials — the primary analysis with them
-        retained (default) and excluded" among the five sensitivity analyses that "accompany
+        retained (default) and excluded" among the six sensitivity analyses that "accompany
         the primary results whatever they show".
 
         Until 2026-08-25 that report had no implementation path on any Phase 3-5 window:
@@ -377,6 +393,7 @@ class Window:
             out_of_bound=self.out_of_bound,
             roster_egg_ids=self.roster_egg_ids,
             out_of_bound_excluded=True,
+            excluded_eggs=self.excluded_eggs,
         )
 
     def with_start_offset(self, offset_seconds: int) -> Window:
@@ -414,7 +431,9 @@ class Window:
                 "this window was constructed without parquet_dir"
             )
         new_start = self.t_start + timedelta(seconds=int(offset_seconds))
-        return build_window(self.parquet_dir, new_start, self.duration_seconds)
+        return build_window(
+            self.parquet_dir, new_start, self.duration_seconds, excluded_eggs=self.excluded_eggs
+        )
 
     def with_duration_scale(
         self, scale: float, *, anchor: Literal["start", "centre"] = "start"
@@ -470,13 +489,17 @@ class Window:
             new_start = self.t_start + timedelta(seconds=offset)
         else:
             raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
-        return build_window(self.parquet_dir, new_start, new_duration)
+        return build_window(
+            self.parquet_dir, new_start, new_duration, excluded_eggs=self.excluded_eggs
+        )
 
 
 def build_window(
     parquet_dir: Path | str,
     t_start: datetime,
     duration_seconds: int,
+    *,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> Window:
     """Slice the cleaned parquet archive to a single time window.
 
@@ -490,6 +513,10 @@ def build_window(
         Inclusive UTC start of the window. Must be timezone-aware.
     duration_seconds
         Window length in seconds. Must be strictly positive.
+    excluded_eggs
+        Eggs read as if the archive did not hold them. The default is §4.2's exclusion from
+        Phases 3-5 (amendment 2026-11-05), so a Study 1 caller cannot forget it. Study 2's sweep
+        opts out explicitly, with ``frozenset()``.
 
     Returns
     -------
@@ -521,6 +548,11 @@ def build_window(
     entirely. Per-second null measurements are kept and surfaced
     via ``valid_mask`` so ``network_average`` can normalise
     correctly.
+
+    An excluded egg is dropped when the rows are read, before either egg set is computed, so it
+    is in neither ``egg_ids`` nor ``roster_egg_ids``. Dropping it from the column axis alone
+    would leave it on the roster with every cell null, and §6.9.4's missing-trial rate would
+    read a decision of this protocol as a data-handling outage.
     """
     if t_start.tzinfo is None:
         raise ValueError("t_start must be timezone-aware (use timezone.utc)")
@@ -557,7 +589,7 @@ def build_window(
         if not year_path.exists():
             missing.append(year)
             continue
-        tables.append(_read_window_rows(year_path, t_start_utc, t_end_utc))
+        tables.append(_read_window_rows(year_path, t_start_utc, t_end_utc, excluded_eggs))
     # Any missing year is fatal, not just all of them. A window straddling a year boundary
     # with one file absent used to return half a window of imputed zeros and no error, while
     # this function's own docstring promised FileNotFoundError "if no {YYYY}.parquet file
@@ -591,6 +623,7 @@ def build_window(
             # No rows in the span at all, so the roster is empty by measurement rather
             # than unknown — distinct from a hand-built window's `None`.
             roster_egg_ids=(),
+            excluded_eggs=excluded_eggs,
         )
 
     has_value = df.groupby("egg_id")["trial_sum"].apply(lambda s: s.notna().any())
@@ -656,6 +689,7 @@ def build_window(
         parquet_dir=parquet_path,
         out_of_bound=out_of_bound,
         roster_egg_ids=roster_egg_ids,
+        excluded_eggs=excluded_eggs,
     )
 
 
@@ -663,6 +697,7 @@ def _read_window_rows(
     year_path: Path,
     t_start_utc: datetime,
     t_end_utc: datetime,
+    excluded_eggs: frozenset[int],
 ) -> pa.Table:
     """Load rows in ``[t_start_utc, t_end_utc)`` from a single year file.
 
@@ -677,14 +712,19 @@ def _read_window_rows(
     excluded, and that arm cannot run on a window that does not know
     which trials they were. Added 2026-08-25; this docstring
     previously asserted that no cleaning flag was needed.
+
+    Rows of ``excluded_eggs`` are not returned.
     """
+    filters: list[tuple[str, str, object]] = [
+        ("timestamp", ">=", t_start_utc),
+        ("timestamp", "<", t_end_utc),
+    ]
+    if excluded_eggs:
+        filters.append(("egg_id", "not in", sorted(excluded_eggs)))
     return pq.read_table(
         year_path,
         columns=["timestamp", "egg_id", "trial_sum", "out_of_bound"],
-        filters=[
-            ("timestamp", ">=", t_start_utc),
-            ("timestamp", "<", t_end_utc),
-        ],
+        filters=filters,
     )
 
 

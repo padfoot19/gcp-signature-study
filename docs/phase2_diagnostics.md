@@ -941,3 +941,85 @@ where the norm is 1.2–2.4, not 7–13. The raw range is the right number for a
 for the repository's life. It fixes the *provenance* defect and the disagreement, not the
 question of what real GCP windows look like. And 48 windows bound the range loosely — the max
 is a max over 48 draws, not a distributional claim.
+
+## 2026-11-05 — what the seven unsynchronised eggs cost and buy
+
+**Question.** `errors.html` names eggs 100, 103, 107, 108, 114, 1025 and 1026 as "probably off by a few
+seconds", and §4.2 now excludes them from Phases 3–5 (`docs/amendments.md` 2026-11-05, third entry).
+What does an offset do to the second moments Phase 3 reads, and what does excluding the eggs change?
+
+**The reasoning that came first.** In the discussion that led to the exclusion, the argument was that
+an offset of 1–2 s moves a genuine same-second correlation into the lag-1 and lag-2 excesses, so a
+real inter-egg correlation could be mislabelled as temporal structure. The mechanism is right. This
+measurement shows it is **small at the scale that matters**. See the third table.
+
+**Model.** A network of N eggs with a shared per-second factor at correlation ρ,
+`z_i(t) = √ρ f(t − d_i) + √(1−ρ) e_i(t)`, and `Z(t) = N^(−1/2) Σ z_i(t)`. With k eggs at offset d, a
+pair of one offset and one on-time egg moves from lag 0 to lag d, and any other pair stays:
+
+    γ₀ = 1 + ρ [k(k−1) + (N−k)(N−k−1)] / N,    γ_d = ρ k (N−k) / N,
+
+and 0 at any other lag. Excluding the k eggs gives `γ₀ = 1 + ρ(N−k−1)`, and no offset gives
+`γ₀ = 1 + ρ(N−1)`.
+
+**Run.** `scripts/study1_unsynchronised_lag.py`, seed 20261105, fixed in the script before any
+replicate. ρ = 0.05, T = 900, τ_s = 3, L = 5, 400 windows per cell, each through the production
+path: `subpath_expected_signature`, then `lag_moment_readout`. ρ is about 90 to 200 times the anchor, so
+that a few hundred windows resolve the moments; the moments are linear in ρ, which is what lets
+the last table scale them down. The cells differ widely (0.27 against 0 at the moved lag, 1.91
+against 2.45 at lag 0), so the comparison could have failed.
+
+| N | case | γ₀ closed / measured | γ₁ closed / measured | γ₂ closed / measured |
+|---|---|---|---|---|
+| 30 | no offset | 2.4500 / 2.4583 | 0 / −0.0034 | 0 / −0.0032 |
+| 30 | excluded (N = 23) | 2.1000 / 2.1069 | 0 / −0.0116 | 0 / 0.0083 |
+| 30 | k = 7 at +1 s | 1.9133 / 1.9105 | 0.2683 / 0.2648 | 0 / −0.0057 |
+| 30 | k = 7 at +2 s | 1.9133 / 1.9104 | 0 / −0.0035 | 0.2683 / 0.2616 |
+| 30 | k = 7 at +3 s | 1.9133 / 1.9081 | 0 / 0.0072 | 0 / 0.0047 |
+| 65 | no offset | 4.2000 / 4.1906 | 0 / 0.0128 | 0 / −0.0131 |
+| 65 | excluded (N = 58) | 3.8500 / 3.8586 | 0 / −0.0000 | 0 / 0.0043 |
+| 65 | k = 7 at +1 s | 3.5754 / 3.5624 | 0.3123 / 0.2937 | 0 / 0.0069 |
+| 65 | k = 7 at +2 s | 3.5754 / 3.5734 | 0 / −0.0101 | 0.3123 / 0.3023 |
+| 65 | k = 7 at +3 s | 3.5754 / 3.5571 | 0 / 0.0124 | 0 / −0.0052 |
+
+Of the 30 entries, three lie beyond |z| = 1.96 (−2.50, −2.47, −2.35), where 1.5 are expected and three
+or more occur 19% of the time, so the closed form stands. An offset of 3 s or more leaves γ₁ and γ₂
+clean, because the sub-path carries lags 1 and 2 only (§7.8-A5), but still costs the lag-0 excess.
+
+**What the exclusion trades,** in units of ρ, all seven active:
+
+| N | lag-0 excess, no offset | offset and retained | excluded | excluded vs retained, if offset | excluded vs retained, if not |
+|---|---|---|---|---|---|
+| 30 | 29.00 | 18.27 | 22.00 | **+20%** | **−24%** |
+| 65 | 64.00 | 51.51 | 57.00 | **+11%** | **−11%** |
+
+So the exclusion is **a trade and not a free gain**, and which side applies turns on a fact the data
+cannot reveal: under the null there is no signal to align clocks on. What decides it is GCP's own
+statement that the eggs are "probably" off and "should be excluded".
+
+**What an offset does to the mechanism readings at the §6.8.7 anchor.** Worst case: all seven active
+at one common offset, 450 events, 10 baselines each. The standard errors follow from the null
+variances of the sub-path's products: γ̂₁ 0.00202, γ̂₂ 0.00285, the contrast d 0.00303.
+
+| N | ρ_w | moved excess γ_d | z, γ̂₁ at +1 s | z, γ̂₂ at +2 s | z, d at +1 s | size for a resolved DECAYING read | persistence share at +1 s / +2 s |
+|---|---|---|---|---|---|---|---|
+| 30 | 5.4×10⁻⁴ | 0.00290 | 1.44 | 1.02 | 0.48 | 4.1 × anchor | 0.281 / 0.164 |
+| 65 | 2.5×10⁻⁴ | 0.00156 | 0.77 | 0.55 | 0.26 | 7.6 × anchor | 0.139 / 0.075 |
+
+Against §7.8-C2's z = 1.96 and §7.6's persistence cut of 0.5: at the anchor, in expectation, neither
+is crossed. The persistence conjunct is not crossed at any size, because the share does not depend on
+ρ. The lag reading is contaminated only for an effect several times the anchor. **So the mislabelling
+argument is weaker than it was first put.** At the anchor the case for the exclusion rests on the
+lag-0 trade above and on GCP's instruction.
+
+**Pinned under-specified choices.** The factor is Gaussian and fresh each second, as generator (ii) is
+at this level, with Gaussian trial noise rather than binomial sums. All seven share one offset, and
+each window has the same offsets throughout.
+
+**What this does not establish.**
+- How many of the seven are active in any window, which sets the true size of everything above. Both
+  tables are for k = 7. Several of them may never overlap, and the sidecar's
+  `unsynchronised_egg_seconds` will report the share once the archive is cleaned.
+- That any of the seven is in fact offset, by how much, or whether constantly.
+- The test's power. The tables compare the excess, which drives the level-2 coordinates. Nothing here
+  ran §6.1's MMD on these cases.

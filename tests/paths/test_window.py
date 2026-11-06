@@ -857,7 +857,7 @@ class TestOutOfBoundSensitivityArm:
 
     ``pre_registration.md`` §5 (as amended 2026-08-21) **retains** out-of-bound trials in the
     primary analysis; ``proposal_v2.tex`` §8 lists "out-of-bound trials — the primary
-    analysis with them retained (default) and excluded" among five sensitivity analyses that
+    analysis with them retained (default) and excluded" among six sensitivity analyses that
     accompany the primary results "whatever they show". Until 2026-08-25 ``build_window``
     read three columns and dropped the flag, so no Phase 3-5 window could tell which of its
     trials were out-of-bound and the excluded arm could not be run at all. That the gap was
@@ -1014,3 +1014,153 @@ class TestCentredWindowStart:
             centred_window_start([window], 0)
         with pytest.raises(ValueError):
             centred_window_start([(window[1], window[0] - timedelta(seconds=1))], 900)
+
+
+# ---------------------------------------------------------------------------
+# §4.2 — the unsynchronised eggs leave Phases 3-5 (amendment 2026-11-05)
+# ---------------------------------------------------------------------------
+
+
+#: Typed from `errors.html`, "Synchronization": "Eggs 100, 103, 107, 108, 114, 1025, 1026".
+_PUBLISHED_UNSYNCHRONISED = (100, 103, 107, 108, 114, 1025, 1026)
+
+
+class TestUnsynchronisedEggs:
+    """Oracle: the page's list, and the eggs' own columns read with the exclusion off."""
+
+    KEPT = (1, 2)
+    START = datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+
+    @pytest.fixture
+    def archive(self, tmp_path: Path) -> Path:
+        out = tmp_path / "archive"
+        emitter = PseudoArchiveEmitter(
+            out_dir=out, egg_ids=(*self.KEPT, *_PUBLISHED_UNSYNCHRONISED)
+        )
+        emitter.emit(
+            start_date=date(2020, 1, 1),
+            end_date=date(2020, 1, 1),
+            generator=BinomialNullGenerator(),
+            seed=778,
+        )
+        return out
+
+    def test_the_constant_is_the_pages_list(self) -> None:
+        from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+
+        assert UNSYNCHRONISED_EGGS == frozenset(_PUBLISHED_UNSYNCHRONISED)
+
+    def test_by_default_a_window_does_not_hold_them(self, archive: Path) -> None:
+        window = build_window(archive, self.START, 60)
+        assert window.egg_ids == self.KEPT
+        assert window.roster_egg_ids == self.KEPT
+        assert window.trial_sums.shape == (60, 2)
+
+    def test_opting_out_holds_them(self, archive: Path) -> None:
+        """The mirror: the archive holds all nine, so the default's two are a filter's doing."""
+        everything = (*self.KEPT, *_PUBLISHED_UNSYNCHRONISED)
+        window = build_window(archive, self.START, 60, excluded_eggs=frozenset())
+        assert window.egg_ids == everything
+        assert window.roster_egg_ids == everything
+
+    def test_the_network_series_is_the_kept_eggs_alone(self, archive: Path) -> None:
+        """§5.1's Z_net over the two kept eggs, computed from the opted-out window's columns."""
+        full = build_window(archive, self.START, 60, excluded_eggs=frozenset())
+        z = (full.trial_sums[:, :2].astype(np.float64) - 100.0) / math.sqrt(50.0)
+        expected = z.sum(axis=1) / math.sqrt(2.0)
+        np.testing.assert_allclose(
+            build_window(archive, self.START, 60).network_z_series(), expected
+        )
+
+    def test_a_window_holding_only_them_holds_nothing(self, tmp_path: Path) -> None:
+        """A window with no other egg is empty, as an outage is, rather than an error."""
+        out = tmp_path / "only"
+        PseudoArchiveEmitter(out_dir=out, egg_ids=(100, 103)).emit(
+            start_date=date(2020, 1, 1),
+            end_date=date(2020, 1, 1),
+            generator=BinomialNullGenerator(),
+            seed=779,
+        )
+        window = build_window(out, self.START, 60)
+        assert window.egg_ids == ()
+        assert window.roster_egg_ids == ()
+        assert window.excluded_eggs == frozenset(_PUBLISHED_UNSYNCHRONISED)
+
+    @pytest.mark.parametrize("excluded", [frozenset(_PUBLISHED_UNSYNCHRONISED), frozenset()])
+    def test_a_re_slice_keeps_its_parents_rule(
+        self, archive: Path, excluded: frozenset[int]
+    ) -> None:
+        """Test D's perturbations: dropping the argument fails one case, hard-coding it the other."""
+        parent = build_window(archive, self.START, 60, excluded_eggs=excluded)
+        for child in (
+            parent.with_start_offset(30),
+            parent.with_duration_scale(2.0),
+            parent.with_duration_scale(0.5, anchor="centre"),
+        ):
+            assert child.egg_ids == parent.egg_ids
+            assert child.roster_egg_ids == parent.roster_egg_ids
+            assert child.excluded_eggs == excluded
+
+    def test_the_sensitivity_copy_keeps_its_parents_rule(self, archive: Path) -> None:
+        window = build_window(archive, self.START, 60)
+        assert window.without_out_of_bound().excluded_eggs == frozenset(_PUBLISHED_UNSYNCHRONISED)
+
+    def test_a_window_cannot_carry_an_egg_it_names_as_excluded(self) -> None:
+        with pytest.raises(ValueError):
+            Window(
+                t_start=self.START,
+                duration_seconds=1,
+                egg_ids=(100,),
+                trial_sums=np.full((1, 1), 100.0, dtype=np.float32),
+                valid_mask=np.ones((1, 1), dtype=bool),
+                excluded_eggs=frozenset({100}),
+            )
+
+    def test_a_roster_cannot_carry_one_either(self) -> None:
+        with pytest.raises(ValueError):
+            Window(
+                t_start=self.START,
+                duration_seconds=1,
+                egg_ids=(1,),
+                trial_sums=np.full((1, 1), 100.0, dtype=np.float32),
+                valid_mask=np.ones((1, 1), dtype=bool),
+                roster_egg_ids=(1, 100),
+                excluded_eggs=frozenset({100}),
+            )
+
+    def test_a_different_rule_is_a_different_window(self, null_archive_dir: Path) -> None:
+        """Eggs 1-3 only, so content agrees and only the rule differs."""
+        default = build_window(null_archive_dir, self.START, 60)
+        opted_out = build_window(null_archive_dir, self.START, 60, excluded_eggs=frozenset())
+        np.testing.assert_array_equal(default.trial_sums, opted_out.trial_sums)
+        assert default != opted_out
+        assert default == build_window(null_archive_dir, self.START, 60)
+
+    def test_they_do_not_read_as_missing_in_section_6_9_4(self, archive: Path) -> None:
+        """Through §6.9.4's own seam: a complete window has missing rate 0 with them excluded."""
+        from gcpsig.alternatives.timing_archive import from_window
+
+        artefact = from_window(build_window(archive, self.START, 60))
+        assert artefact.roster_width == 2
+        assert artefact.valid_mask.mean() == 1.0
+
+    def test_phase_4s_feature_excludes_them(self, archive: Path) -> None:
+        """Through the scan's own reader, against the kept eggs' series computed from the columns."""
+        from gcpsig.anomaly.scan import _signature_for_window
+        from gcpsig.paths.features import subpath_expected_signature
+
+        full = build_window(archive, self.START, 900, excluded_eggs=frozenset())
+        z = (full.trial_sums[:, :2].astype(np.float64) - 100.0) / math.sqrt(50.0)
+        expected = subpath_expected_signature(z.sum(axis=1) / math.sqrt(2.0), tau=3, depth=5)
+        got = _signature_for_window(archive, self.START, 900)
+        assert got is not None
+        np.testing.assert_allclose(got, expected)
+
+    def test_phase_1s_reader_keeps_them(self, archive: Path) -> None:
+        """The §11 reproduction follows GCP's own procedure, so egg 100 reaches it (§1.3)."""
+        from gcpsig.acquisition.validate import _load_window_array
+
+        _sums, eggs = _load_window_array(
+            archive, self.START, self.START + timedelta(seconds=60), exclude_out_of_bound=True
+        )
+        assert set(_PUBLISHED_UNSYNCHRONISED) <= set(eggs)

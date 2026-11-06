@@ -9339,3 +9339,38 @@ K3 follows from K2 and needed no decision of its own. The code carries all of it
 **Measurements affected:** none. This routes a report and moves no number.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.
+
+## 2026-11-05 (third entry) — §4.2 names GCP's published error list; the eggs GCP names as unsynchronised leave Phases 3–5; §8 gains an error-list arm
+
+**Status of analysis at time of amendment:** none on the real archive. The project holds no RNG data but the one-day format fixture (`docs/freeze_provenance.md` §3).
+- **Found by:** reading `global-mind.org/gcpdata.html`, `analysis_chi.html` and `errors.html` against the pipeline, at the project lead's request before lock-in, 2026-11-05. `docs/phase1_acquisition_spec.md`'s instruction to check `errors.html` at implementation time had never been discharged, although the site's front end stayed up while its data routes failed (`docs/freeze_provenance.md` §2).
+- **Decided:** by the owner on 2026-11-05.
+
+**Sections affected:**
+- `pre_registration.md` §4.2 (the rotten-egg bullet, and a new bullet), §6.9.4 (the roster), §7.8 item A1, §8 (a new arm) and Appendix A (two rows).
+- `proposal_v2.tex` §2.1 and Appendix A's propagation-speed passage (the network is described as synchronised), §4 (the exclusion rules and the data table), §5.1 (the cleaning step) and §9 (the fixed robustness set, now six analyses). The PDF is rebuilt.
+- `proposal_study2.tex` `sec:data-gcp`: its archive passes through the same cleaning, so the list's masks reach it, which it now says, along with how little of its span the list covers. The seven eggs stay in Study 2, and the question is recorded there as undecided. The PDF is rebuilt.
+
+**The finding.** §4.2 excluded trials "flagged as 'rotten egg' by the GCP's published criteria", and the exclusion ran nowhere. `configs/rotten_eggs.json` did not exist, `clean_archive`'s default was no list, and the Phase 1 spec's §11 #2 said a machine-readable form "must be located or constructed". GCP publishes one: `errors.html` links an "Official Error List", which it calls "the best source to use for excluding bad data" and says "must be used for formal analyses". It also says what §4.2's wording assumed away: `gcpdata.html`'s stability criteria come with "a judgment call" and a contact address, and of filtering "according to objective criteria" `errors.html` says "this has not been done". So the list is the only computable form of those criteria.
+
+The same page names seven eggs that are "probably off by a few seconds" and "should be excluded from analyses that strongly depend on synchronization to the second". Nothing in the protocol or the code handled them. Phase 3's headline sub-paths are three seconds long and read inter-egg correlation at the one-second scale, and Phase 5's M_b correlates eggs second by second.
+
+**Decision** (the owner, 2026-11-05):
+
+1. **The list, verbatim, is the headline exclusion.** It is pinned by the sha256 of a snapshot, and is one artefact GCP itself designates, which leaves the least room for choice. Its five malformed rows are read under one rule each (§4.2), and any other shape fails the build.
+2. **The page's prose beyond the list is a §8 sensitivity arm,** not the headline: egg 223 for the whole span; eggs 1000, 2235 and 2236 from the dates it names to the end of the span; and the whole UTC day of each of its four out-of-range events. An open end runs to the close mechanically, so that no end is chosen egg by egg. That over-excludes, which suits a question of whether the headline leans on these eggs.
+3. **The seven eggs leave Phases 3–5,** by name and for the whole span. They are read as absent, so they are on no roster and in no count. The §11 reproduction keeps them, since it follows GCP's procedure, and Study 2 is not bound by this entry.
+
+These are data-quality choices fixed on the pages' text before any data could be seen, which is why they are made now. Their limits are stated in `docs/freeze_provenance.md` §3.
+
+**What the seven-egg exclusion costs and buys, measured.** It is a trade, and the argument for it is GCP's instruction rather than a clear win. With all seven active on a network of N eggs carrying a shared per-second factor: if they really are offset, excluding them raises the lag-0 excess by 20% at N = 30 and 11% at N = 65, because their pairs with the other eggs add noise and no signal at that lag. If none is in fact offset, excluding them costs 24% and 11%. GCP's wording is "probably", and nothing in the data can settle it. The risk that first motivated the exclusion proved smaller than it was argued to be: an offset of 1 or 2 s moves those pairs into the lag excesses §7.8-C2 reads, but at the §6.8.7 anchor, even with all seven active at one common offset, that sits below the reading's resolution (z = 1.44 at N = 30 for +1 s). A resolved DECAYING read takes about 4.1 times the anchor at N = 30, and the persistence share reaches only 0.28, under §7.6's 0.5. All of these are worst cases: how many of the seven are active at once is unmeasured, and the sidecar will report it.
+
+**What does not move.** Masked cells are nulled as any null trial is, so §5.1's imputation and N(t) already handle them. An egg masked by the list stays on §6.9.4's roster, so its cells count as missing, in event and baseline windows alike. The list leaves §4.2's retention of out-of-bound trials as it was: a retained trial on a listed egg-period is masked, and one elsewhere is kept. No synthetic calibration reads differently: the two synthetic archives bypass `clean_archive` and number their eggs 1 to 30, and the other controls build their windows by hand, with no archive to exclude from.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-05 — **basis**. The snapshot, its digests, the five rows, and where the prose and the list disagree.
+- `docs/phase2_diagnostics.md` 2026-11-05 — **basis**. What the seven-egg exclusion costs and buys, closed form and measured through the production readout.
+
+No earlier measurement is disturbed. Every recorded calibration runs on synthetic data, which never passes through `clean_archive` and carries no egg the exclusion names.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-05.

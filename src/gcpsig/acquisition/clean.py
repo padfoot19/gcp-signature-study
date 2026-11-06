@@ -3,14 +3,15 @@
 The cleaning module turns a directory of ``basketdata-YYYY-MM-DD.csv`` files
 into a parquet-backed copy of the archive, plus per-year sidecar metadata. It
 implements the three published GCP cleaning rules — out-of-bound trial flagging
-(``trial_sum >= 145`` or ``trial_sum <= 55``, non-strict), rotten-egg masking,
-and bad-day handling (removed days dropped, short days retained at their actual
-length) — and preserves null trials as ``NaN``. **No Z-scoring happens here**;
-that is a Phase 2 concern.
+(``trial_sum >= 145`` or ``trial_sum <= 55``, non-strict), rotten-egg masking against
+GCP's published error list (``gcpsig.acquisition.rotten_list``), and bad-day handling
+(removed days dropped, short days retained at their actual length) — and preserves null
+trials as ``NaN``. **No Z-scoring happens here**; that is a Phase 2 concern.
 
 References
 ----------
 - https://global-mind.org/gcpdata.html (data documentation)
+- https://global-mind.org/errors.html (the known errors and the error list)
 - ``docs/phase1_acquisition_spec.md`` §6 (cleaning rules), §7 (output schema).
 """
 
@@ -36,6 +37,7 @@ from gcpsig.acquisition._gcp_format import (
     OUT_OF_BOUND_LOW,
     SECONDS_PER_DAY,
     TRIAL_SIZE,
+    UNSYNCHRONISED_EGGS,
 )
 from gcpsig.acquisition.parse import RawDayData, load_raw_day
 
@@ -53,6 +55,14 @@ PARQUET_SCHEMA: Final[pa.Schema] = pa.schema(
 #: The archive filename grammar, from its single home (`_gcp_format.DAILY_FILENAME_RE`).
 #: Was a byte-identical second copy of `parse._FILENAME_RE` until 2026-09-09 (finding R3).
 _FILENAME_RE: Final[re.Pattern[str]] = DAILY_FILENAME_RE
+
+#: The §4.2 rotten-egg exclusion, GCP's published list as transcribed from its pinned snapshot by
+#: `rotten_list` (amendment 2026-11-05). Resolved from this file, like the registry's override table,
+#: so the exclusion does not depend on the working directory. A missing file raises, so a checkout
+#: without it cannot clean an archive with the exclusion quietly off.
+DEFAULT_ROTTEN_EGG_SPEC: Final[Path] = (
+    Path(__file__).resolve().parents[3] / "configs" / "rotten_eggs.json"
+)
 
 
 @dataclass(frozen=True)
@@ -104,9 +114,8 @@ class YearSummary:
     #: spec was applied, ``None`` when the rule did not run. Without it the sidecar cannot
     #: distinguish "the pre-registered exclusion was not applied" from "it was applied and
     #: matched nothing" — both leave ``rotten_egg_seconds = 0`` and byte-identical parquet.
-    #: The exclusion currently does not run by default: ``configs/rotten_eggs.json`` is not
-    #: in the repository and the canonical GCP list is an open item
-    #: (``s1-rotten-egg-exclusion``).
+    #: The exclusion runs by default since 2026-11-05 (``s1-rotten-egg-exclusion``); ``None``
+    #: now records an explicit opt-out.
     rotten_egg_spec: str | None
     #: Provenance of the bad-day removal list, in the same ``"<filename>:sha256=<16 hex>"``
     #: form, or ``None`` when the pre-registered ``BAD_DAYS_REMOVED`` default was used. The
@@ -117,6 +126,10 @@ class YearSummary:
     #: ``_load_bad_days_removed``) is about exactly this parameter re-admitting the four
     #: known-bad 1998 days "with no pointer to the cause".
     bad_days_spec: str | None
+    #: Non-null trials this year from the eggs §4.2 excludes from Phases 3-5, which stay in this
+    #: archive. With ``total_egg_seconds - null_trials`` it gives the share the exclusion removes,
+    #: which §4.2 reports (amendment 2026-11-05).
+    unsynchronised_egg_seconds: int
     parquet_path: Path
     metadata_path: Path
 
@@ -136,6 +149,7 @@ class YearSummary:
             "rotten_egg_seconds": self.rotten_egg_seconds,
             "rotten_egg_spec": self.rotten_egg_spec,
             "bad_days_spec": self.bad_days_spec,
+            "unsynchronised_egg_seconds": self.unsynchronised_egg_seconds,
             "active_eggs": list(self.active_eggs),
         }
 
@@ -156,13 +170,14 @@ class CleanReport:
     rotten_egg_seconds: int
     out_of_support_trials: int
     leap_seconds_dropped: int
+    unsynchronised_egg_seconds: int
 
 
 def clean_archive(
     raw_dir: Path | str = Path("data/raw"),
     out_dir: Path | str = Path("data/processed"),
     *,
-    rotten_egg_spec: Path | str | None = None,
+    rotten_egg_spec: Path | str | None = DEFAULT_ROTTEN_EGG_SPEC,
     bad_days_spec: Path | str | None = None,
 ) -> CleanReport:
     """Apply the GCP cleaning pipeline to ``raw_dir`` and write parquet to ``out_dir``.
@@ -194,10 +209,11 @@ def clean_archive(
         one ``{YYYY}.metadata.json`` is written per year that has at least one
         retained day.
     rotten_egg_spec
-        Optional path to a JSON file listing rotten ``(egg_id, period)``
-        entries (Phase 1 spec §6.2). If ``None``, no rotten-egg masking is
-        performed — the canonical list is an open downstream item documented
-        in ``docs/phase1_diagnostics.md``.
+        Path to a JSON file listing rotten ``(egg_id, period)`` entries (Phase 1 spec §6.2).
+        The default is the §4.2 exclusion, GCP's published error list; §8's sensitivity arm
+        passes ``rotten_list.PROSE_ARM_SPEC_PATH``. An explicit ``None`` performs no masking,
+        and the sidecar's ``rotten_egg_spec`` records that it did not. Until 2026-11-05 ``None``
+        was the default and the exclusion ran nowhere.
     bad_days_spec
         Optional path to a JSON file overriding the default bad-day lists.
         Format: ``{"removed": ["YYYY-MM-DD", ...], "short": ["YYYY-MM-DD",
@@ -307,9 +323,8 @@ def _spec_provenance(spec: Path | str | None) -> str | None:
 def _load_rotten_egg_spec(spec: Path | str | None) -> list[RottenEggPeriod]:
     """Read the rotten-egg JSON file at ``spec`` and return parsed periods.
 
-    A ``None`` argument yields an empty list — the canonical rotten-egg list
-    is unresolved (Phase 1 spec §11 #2 and ``docs/phase1_diagnostics.md``);
-    until it is located, the cleaning module runs without rotten masking.
+    A ``None`` argument yields an empty list: an explicit opt-out, for a caller that means to
+    run without the §4.2 exclusion. ``clean_archive``'s default is the published list.
     """
     if spec is None:
         return []
@@ -428,6 +443,7 @@ def _process_year(
     out_of_bound_trials = 0
     rotten_egg_seconds = 0
     leap_seconds_dropped = 0
+    unsynchronised_egg_seconds = 0
     out_of_support: list[tuple[str, int, int]] = []
     active_eggs: set[int] = set()
 
@@ -450,6 +466,7 @@ def _process_year(
             null_trials += day_counts["null_trials"]
             out_of_bound_trials += day_counts["out_of_bound"]
             rotten_egg_seconds += day_counts["rotten"]
+            unsynchronised_egg_seconds += day_counts["unsynchronised"]
             leap_seconds_dropped += raw.leap_seconds_dropped
             out_of_support.extend(_out_of_support_by_egg(raw))
             active_eggs.update(raw.egg_ids)
@@ -501,6 +518,7 @@ def _process_year(
         leap_seconds_dropped=leap_seconds_dropped,
         rotten_egg_spec=rotten_spec_id,
         bad_days_spec=bad_days_spec_id,
+        unsynchronised_egg_seconds=unsynchronised_egg_seconds,
         active_eggs=tuple(sorted(active_eggs)),
         parquet_path=parquet_path,
         metadata_path=metadata_path,
@@ -637,6 +655,9 @@ def _build_day_table(
         "null_trials": int(np.isnan(masked_sums).sum()),
         "out_of_bound": int(oob.sum()),
         "rotten": int(rotten.sum()),
+        "unsynchronised": int(
+            (np.isin(egg_repeat, sorted(UNSYNCHRONISED_EGGS)) & ~np.isnan(masked_sums)).sum()
+        ),
     }
     return table, counts
 
@@ -655,6 +676,7 @@ def _aggregate_report(out_dir: Path, years: list[YearSummary]) -> CleanReport:
         rotten_egg_seconds=sum(y.rotten_egg_seconds for y in years),
         out_of_support_trials=sum(n for y in years for _, _, n in y.out_of_support),
         leap_seconds_dropped=sum(y.leap_seconds_dropped for y in years),
+        unsynchronised_egg_seconds=sum(y.unsynchronised_egg_seconds for y in years),
     )
 
 

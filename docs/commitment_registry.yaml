@@ -440,11 +440,13 @@ coverage:
                  "13", "Lock-in clause",
                  # §8, reconciled 2026-10-08 arm by arm. One E1, decided by the owner
                  # (amendments.md 2026-10-08, fourth entry): the active-egg strata overlapped at 15
-                 # and 40 and left fewer than 4 eggs in none. Its five arms:
+                 # and 40 and left fewer than 4 eggs in none. Its six arms (the error list added
+                 # by amendments.md 2026-11-05, third entry):
                  #   depth, L in {4, 5, 6} with comparison               s1-test-a-reporting-grid (absent)
                  #   window, Test D's full curve                          s1-test-d-window-robustness
                  #   kernel, linear headline and RBF                      s1-test-a-rbf-robustness-arm
                  #   out-of-bound trials retained and excluded            s1-out-of-bound-sensitivity
+                 #   the error list alone and with errors.html's prose    s1-rotten-egg-prose-arm
                  #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity (absent)
                  # "Reported as standard alongside primary results": every arm reaches the report
                  # through the Phase-3 run, which is post-lock; none is wired yet.
@@ -478,6 +480,7 @@ coverage:
                  #   §4.1 leap seconds dropped and counted               s1-leap-second-representation
                  #   §4.1 the HTML registry, pinned at lock              s1-registry-representation-independence (absent)
                  #   §4.2 rotten eggs excluded                           s1-rotten-egg-exclusion
+                 #   §4.2 unsynchronised eggs out of Phases 3-5          s1-unsynchronised-egg-exclusion
                  #   §4.2 out-of-bound flagged and retained              s1-out-of-bound-sensitivity
                  #   §4.2 out-of-support values nulled and counted       s1-trial-sum-support-bound
                  #   §4.2 > 30% null (delivering eggs), stratum          s1-high-null-event-exclusion (absent)
@@ -2728,7 +2731,9 @@ commitments:
 
       Re-open the day the host returns; `phase1_acquisition_spec.md` §6.4's standing
       instruction to check global-mind.org/errors.html at implementation time is owed at the
-      same time and is likewise undischarged.
+      same time and is likewise undischarged. (That instruction was discharged 2026-11-05, the
+      page being on the front end, which never went down: docs/phase1_diagnostics.md 2026-11-05.
+      The page says nothing of leap seconds, so this entry's own question stays open.)
 
   - id: s1-trial-sum-support-bound
     study: 1
@@ -2790,10 +2795,24 @@ commitments:
     symbols:
       - gcpsig.acquisition.clean.RottenEggPeriod
       - gcpsig.acquisition.clean.clean_archive
+      - gcpsig.acquisition.clean.DEFAULT_ROTTEN_EGG_SPEC
+      - gcpsig.acquisition.rotten_list.parse_error_list
     exercised_by:
       - tests/acquisition/test_clean.py
+      - tests/acquisition/test_rotten_list.py
     wired_into: []
     note: >
+      CRITERIA SUPPLIED 2026-11-05 (amendments.md 2026-11-05, third entry). GCP publishes the list,
+      at global-mind.org/rotteneggs/, linked from errors.html as the "Official Error List" that
+      "must be used for formal analyses". configs/rotten_eggs_source.txt holds its bytes, pinned by
+      sha256; rotten_list generates configs/rotten_eggs.json; and that spec is clean_archive's
+      default, so a Phase-1 run cannot omit it except by an explicit `None`, which the sidecar
+      records. Still `implemented_unwired` for one reason: clean_archive has no production driver
+      yet. Nothing downstream reads the sidecar's digest either, so a reader cannot yet refuse an
+      archive cleaned under another spec; that belongs with tying verdicts to the lock commit. The
+      paragraphs below are the history. Their "WHAT IS ABSENT" no longer holds.
+
+
       THIS ENTRY WAS CITED BEFORE IT EXISTED. `src/gcpsig/acquisition/clean.py:102` and
       `tests/acquisition/test_clean.py:378` both name `s1-rotten-egg-exclusion` — added by
       commit 6d43cbe on 2026-09-08, chunk 1 of this same review — while the id appeared
@@ -2820,6 +2839,54 @@ commitments:
       carries no rotten-egg criterion at all. With `spec=None` the pre-registered exclusion
       does not run. Consequence axis: E2 · verdict · latent — retained rotten trials
       contaminate the §11 Z and everything downstream; no Phase-1 run exists yet.
+
+  - id: s1-unsynchronised-egg-exclusion
+    study: 1
+    source: >
+      pre_registration.md §4.2 (amendments.md 2026-11-05, third entry); errors.html, "Synchronization"
+    statement: >
+      Eggs 100, 103, 107, 108, 114, 1025 and 1026 are read as absent wherever Phases 3-5 read a
+      window, so they are on no roster and in no active-egg count; Phase 1's reproduction keeps them;
+      and their share of each year's non-null trials is reported.
+    status: implemented
+    symbols:
+      - gcpsig.paths.window.build_window
+      - gcpsig.acquisition._gcp_format.UNSYNCHRONISED_EGGS
+      - gcpsig.acquisition.clean.YearSummary
+    exercised_by:
+      - tests/paths/test_window.py
+      - tests/acquisition/test_rotten_list.py
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+    wired_into:
+      - src/gcpsig/anomaly/scan.py
+    note: >
+      The exclusion is build_window's default, so a Study 1 caller cannot forget it, and Window
+      carries the rule so that Test D's re-slices keep it. Phase 4 is the composition that exists
+      today. Phases 3 and 5 take windows from a driver not yet built, and inherit it from the same
+      default. Study 2's sweep opts out explicitly (provider.py); proposal_study2.tex records that
+      as undecided. The two synthetic archives number their eggs 1-30, and the other controls build
+      their windows by hand, so no recorded calibration moved. The cost and benefit: docs/phase2_diagnostics.md 2026-11-05.
+
+  - id: s1-rotten-egg-prose-arm
+    study: 1
+    source: >
+      pre_registration.md §8, error-list sensitivity (amendments.md 2026-11-05, third entry)
+    statement: >
+      The primary analysis under the published list alone (default) and with the exclusions the
+      prose of errors.html states beyond it: egg 223 for the whole span; eggs 1000, 2235 and 2236
+      from the dates it names to the end of the span; and the whole UTC day of each of its four
+      out-of-range events.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.rotten_list.PROSE_ADDITIONS
+      - gcpsig.acquisition.rotten_list.prose_arm_spec_text
+    exercised_by:
+      - tests/acquisition/test_rotten_list.py
+    wired_into: []
+    note: >
+      The spec is built and clean_archive reads it when passed PROSE_ARM_SPEC_PATH, which produces a
+      second cleaned archive to run the primary analysis over. Unwired as §8's other arms are: every
+      arm reaches the report through the Phase-3 run, which is post-lock.
 
   - id: s1-archive-span
     study: 1
@@ -3438,7 +3505,7 @@ commitments:
       the pre-registration was wrong, the code was right")
     statement: >
       out-of-bound trials (|sum - 100| >= 45) are RETAINED in the primary analysis and the
-      same analysis is additionally reported with them EXCLUDED — one of five sensitivity
+      same analysis is additionally reported with them EXCLUDED — one of six sensitivity
       analyses that accompany the primary results "whatever they show".
     status: implemented_unwired
     symbols:
@@ -4500,7 +4567,9 @@ commitments:
     symbols: []
     exercised_by: []
     wired_into: []
-    note: 'Not built. Blocked on two lock-in auxiliaries, and the deferral is recorded in docs/phase5_diagnostics.md''s
+    note: 'Owed when the mapping is built (found 2026-11-05, errors.html): for egg 2000, the period from
+      2001-01-16 13:53:59 to 2001-01-17 04:24:08 UTC "was collected using Mindsong REG #139, rather than
+      the normal Orion REG", so a family keyed by egg ID alone misfiles about 14.5 hours. Not built. Blocked on two lock-in auxiliaries, and the deferral is recorded in docs/phase5_diagnostics.md''s
       "§6.9 archive-dependency partition" and docs/alternatives_diagnostics.md (2026-06-15, "Out of
       scope (this chunk)"): data/auxiliary/egghosts_locked.csv (the egghosts parse) and configs/device_family_mapping.yaml,
       NEITHER of which exists in the repository. The statistic itself is buildable and unit-testable

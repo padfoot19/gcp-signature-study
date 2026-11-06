@@ -50,6 +50,7 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_SIZE,
     TRIAL_THEORETICAL_MEAN,
     TRIAL_THEORETICAL_VARIANCE,
+    UNSYNCHRONISED_EGGS,
 )
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.config import RNG_SEED
@@ -1166,6 +1167,8 @@ class PseudoArchiveEmitter:
         out_of_bound_trials = 0
 
         writer: pq.ParquetWriter | None = None
+        unsynchronised_egg_seconds = 0
+        unsynchronised = np.isin(np.asarray(self.egg_ids), sorted(UNSYNCHRONISED_EGGS))
         try:
             for day, day_seed_seq in day_specs:
                 day_seed_int = int(day_seed_seq.generate_state(1, dtype=np.uint64)[0])
@@ -1227,6 +1230,11 @@ class PseudoArchiveEmitter:
                 total_seconds += SECONDS_PER_DAY
                 total_egg_seconds += table.num_rows
                 out_of_bound_trials += oob_count
+                unsynchronised_egg_seconds += (
+                    SECONDS_PER_DAY * int(unsynchronised.sum())
+                    if self.offline is None
+                    else int((~self.offline[:, unsynchronised]).sum())
+                )
         except BaseException:
             if writer is not None:
                 writer.close()
@@ -1266,6 +1274,7 @@ class PseudoArchiveEmitter:
             # key from the dataclass and failed until it was added here — which is the
             # enforcement working as intended.
             "bad_days_spec": None,
+            "unsynchronised_egg_seconds": unsynchronised_egg_seconds,
             "active_eggs": list(self.egg_ids),
         }
         metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")

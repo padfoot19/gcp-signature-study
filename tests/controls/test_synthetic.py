@@ -866,6 +866,22 @@ class TestPseudoArchiveEmitter:
         assert (sums >= 0).all() and (sums <= 200).all()
         np.testing.assert_array_equal(sums, np.round(sums))
 
+    def test_the_sidecar_counts_the_unsynchronised_eggs_trials(self, tmp_path: Path) -> None:
+        """Egg 100 is among the seven `errors.html` names, and egg 1 is not: one day of one egg."""
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 100))
+        report = emitter.emit(date(2001, 6, 1), date(2001, 6, 1), BinomialNullGenerator(), seed=1)
+        meta = json.loads(report.years[0].metadata_path.read_text())
+        assert meta["unsynchronised_egg_seconds"] == SECONDS_PER_DAY
+
+    def test_an_offline_second_is_not_counted(self, tmp_path: Path) -> None:
+        """The record omits an offline cell, so the count cannot include it."""
+        offline = np.zeros((SECONDS_PER_DAY, 2), dtype=bool)
+        offline[:10, 1] = True
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 100), offline=offline)
+        report = emitter.emit(date(2001, 6, 1), date(2001, 6, 1), BinomialNullGenerator(), seed=1)
+        meta = json.loads(report.years[0].metadata_path.read_text())
+        assert meta["unsynchronised_egg_seconds"] == SECONDS_PER_DAY - 10
+
     def test_metadata_sidecar_keys_match_clean_module(self, tmp_path: Path) -> None:
         emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2))
         report = emitter.emit(
@@ -895,6 +911,7 @@ class TestPseudoArchiveEmitter:
             leap_seconds_dropped=0,
             rotten_egg_spec=None,
             bad_days_spec=None,
+            unsynchronised_egg_seconds=0,
             active_eggs=(),
             parquet_path=Path("x"),
             metadata_path=Path("x"),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 
 from gcpsig.acquisition import CleanReport, clean_archive
 from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
-from gcpsig.acquisition.clean import PARQUET_SCHEMA, YearSummary
+from gcpsig.acquisition.clean import DEFAULT_ROTTEN_EGG_SPEC, PARQUET_SCHEMA, YearSummary
 from gcpsig.acquisition.validate import _load_window_array
 
 # ---------------------------------------------------------------------------
@@ -374,18 +375,24 @@ def test_clean_archive_integration_with_sample_fixture(
         "out_of_support": [],
         "leap_seconds_dropped": 0,
         "rotten_egg_seconds": 0,
-        # `None`, not 0: no rotten-egg spec was supplied to this run. Before 2026-09-08
+        # The default spec's digest, against 0 masked: the published list has no row for the
+        # fixture's eggs on this day, so this is "it ran and matched nothing". Before 2026-09-08
         # the sidecar could not say so — a run with no spec and a run with a spec matching
         # nothing produced byte-identical parquet AND an identical sidecar, both recording
         # `rotten_egg_seconds: 0`, so the cleaned archive's only provenance record could
         # not distinguish "the §4.2 exclusion did not run" from "it ran and matched
-        # nothing" (`s1-rotten-egg-exclusion`).
-        "rotten_egg_spec": None,
+        # nothing" (`s1-rotten-egg-exclusion`). Before 2026-11-05 this read `None`.
+        "rotten_egg_spec": (
+            "rotten_eggs.json:sha256="
+            + hashlib.sha256(DEFAULT_ROTTEN_EGG_SPEC.read_bytes()).hexdigest()[:16]
+        ),
         # Same argument, one step further on (S7, 2026-09-09): a `bad_days_spec` override
         # replaces the §4.2 removal list wholesale, so two runs over one raw directory can
         # retain DISJOINT day sets and — before this field — write a byte-identical sidecar.
         # `None` records that this run used the pre-registered `BAD_DAYS_REMOVED` default.
         "bad_days_spec": None,
+        # Eggs 1, 28, 37 and 1003 are not among the seven `errors.html` names (§4.2).
+        "unsynchronised_egg_seconds": 0,
         "active_eggs": [1, 28, 37, 1003],
     }
 
@@ -840,7 +847,7 @@ class TestRottenEggProvenance:
         raw = tmp_path / "raw"
         raw.mkdir()
         (raw / sample_day_csv.name).write_bytes(sample_day_csv.read_bytes())
-        report = clean_archive(raw, tmp_path / "out")
+        report = clean_archive(raw, tmp_path / "out", rotten_egg_spec=None)
         assert report.years[0].rotten_egg_spec is None
 
     def test_a_spec_that_matches_nothing_is_still_recorded(
@@ -1158,6 +1165,7 @@ class TestSidecarSpecMatchesTheDataclass:
             leap_seconds_dropped=0,
             rotten_egg_spec=None,
             bad_days_spec=None,
+            unsynchronised_egg_seconds=0,
             active_eggs=(),
             parquet_path=Path("x"),
             metadata_path=Path("x"),

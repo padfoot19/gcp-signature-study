@@ -128,6 +128,8 @@ Why it does not compromise the pre-registration claims (argued in full, with its
 
 The scope is exactly this file. Any *other* real GCP data stays out of the repository, and extending the exception requires the same treatment this one got: named, justified in writing, and reconciled across `CLAUDE.md` and `docs/freeze_provenance.md` together.
 
+`configs/rotten_eggs_source.txt` is not a second exception. It is GCP's published error list, egg IDs and date ranges with no trial value in it, the same class of document as the event registry's override table; `docs/freeze_provenance.md` §3 records it (2026-11-05).
+
 ## Do-not list
 
 - **Do not** modify pre-registered hyperparameters in `configs/registered.yaml` without an amendment entry.

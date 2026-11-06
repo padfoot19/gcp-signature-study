@@ -1362,3 +1362,83 @@ so `strict` can never fire. It is unkillable by any test, correctly.
 
 **No survivor changed a reported number**, consistent with this project's class-level claim
 about mutation survivors — recorded here as a claim, not a per-mutant proof.
+
+## 2026-11-05 — GCP's error list located, transcribed and pinned; `errors.html` checked at last
+
+**What was run.** `gcpdata.html`, `analysis_chi.html`, `errors.html` and the list that last one links
+were fetched on 2026-11-05 from the site's front end, and read against `acquisition/` and the
+protocol at the project lead's request, before lock-in and before any RNG download. The data routes
+were not tested. This discharges the
+standing instruction in `phase1_acquisition_spec.md` §6.4 and §12 to check `errors.html`, and
+resolves §11 #2. The decisions it led to are in `docs/amendments.md` 2026-11-05, third entry.
+
+| fetched 2026-11-05 | sha256 |
+|---|---|
+| `global-mind.org/rotteneggs/` (kept, `configs/rotten_eggs_source.txt`) | `d02c214d90dfec5a11a9dd27f76d6a867d6e4b79eef28f6f849d41a462e1cfb4` |
+| `global-mind.org/errors.html` (not kept: GCP's copyrighted page) | `0542093b3e7b0fc84c3475bb19551677ab5e524bed791e24b1156aa15183ade4` |
+| `global-mind.org/gcpdata.html` (not kept) | `185a60d8cc9682e4ce9500e8de85ded3b921dd0828ef302984ef17f37ac78432` |
+| `global-mind.org/analysis_chi.html` (not kept) | `3d5f1f24e97edc0386e1c7de922e5d875a2662b1547f8901d7e7561a9f24ac3b` |
+
+**The list.** 76 data rows, identical line for line to the `<pre>` block in `errors.html`. By start
+year: 1998 1, 1999 3, 2000 3, 2001 3, 2002 5, 2003 19, 2004 6, 2005 9, 2006 3, 2007 3, 2008 2,
+2009 1, 2010 1, 2011 8, 2012 1, 2013 3, 2014 2, 2020 3. None starts in 2015 to 2019.
+
+**Five rows do not parse as written,** and §4.2 now fixes one rule for each kind:
+
+| egg | as written | read as (exclusive end) | rule |
+|---|---|---|---|
+| 2222 | end `2001-06-31 23:59:59` | 2001-07-01 00:00:00 | a day past its month's end is that month's last day; agrees with the page's "return to the reliable list as of July 1, 2001" |
+| 1092 | end `2008-04-55 23:59:59` | 2008-05-01 00:00:00 | the same; it also covers the other plausible reading, a typo for the row's own start day |
+| 224, 1251, 2006 | end `current--* 23:59:59` | 2026-04-04 00:00:00 | an open end runs to the archive's close |
+
+**Why the list matters more here than it does for GCP.** §4.2 retains out-of-bound trials, and §5.1
+normalises by the theoretical variance, so neither step removes these. Egg 1101 on 2001-12-25
+("Mean is ~15 or 16") would run at z ≈ −12 every second for a day, flagged and retained. Egg 1022
+on 2003-02-24 ("ranging from 110 to 124, mean 118.121") never crosses a bound. Egg 28 in August
+2002 ("variance ~28") and eggs 223, 2236, 224, 1251 and 2006 have low variance, which moves level 2,
+the headline channel. These descriptions are the page's. **None has been checked against data,
+since the archive has not been downloaded.**
+
+**Where the page's prose and its list disagree.** The list is the headline, as the page asks. The
+prose is §8's arm, and the arm is a union, so where the prose is narrower the list stands.
+
+| egg | prose | list | in the arm |
+|---|---|---|---|
+| 223 | "All data recorded from egg 223 must be discarded" | 2000-01-01 to 2005-12-31 | whole span |
+| 1000 | "uncertain data after restart on February 27 2002, continuing to date" | to 2002-03-05 | from 2002-02-27 to the close |
+| 2235 | "For rigorous analyses … all days beginning 2003-06-23" | named days | from 2003-06-23 to the close |
+| 2236 | "Exclude 2236 from that date [2003-11-09] until further notice" | to 2003-11-30 | from 2003-11-09 to the close |
+| 111, 115, 118, 106 | four out-of-range events | no row | each event's whole UTC day |
+| 118 | "from March 28 to May 19 inclusive, 2001"; "Good data begins on May 20 at 18:15" | to 2001-06-30 | list stands: the prose is narrower |
+| 227 | 2003-05-25 | to 2003-06-25 | list stands: the prose is narrower |
+| 1005 | "analyst may drop this egg on Nov 3" | to 21:25:00 that day | not taken: it permits, and does not instruct |
+| 2002 | defective 2000-11-30 to 12-02, in an HTML comment | no row | not taken: the author withdrew it from the page |
+
+The open ends read to the close mechanically, so that no end is chosen egg by egg. That over-excludes
+in the arm: egg 2236 has later list rows (2007-12-15, 2011-05-26), which suggests it came back. The
+arm asks whether the headline leans on these eggs, and over-excluding answers that conservatively.
+
+**A puzzle resolved.** `errors.html` says to "exclude all data with the value 145". The page's source
+reads `the value <!-- 55 or --> 145`, so this is a stray edit of the ±45 rule `gcpdata.html` states,
+which `OUT_OF_BOUND_HIGH/LOW` already hold. No change.
+
+**Checked and needing no change.** `analysis_chi.html` gives the trial standard deviation as 7.071,
+which agrees with §5.1 and with the 2026-05-06 decision, though `gcpdata.html` prefers an empirical
+variance for "rigorous analysis". `BAD_DAYS_REMOVED` and `BAD_DAYS_SHORT` agree with `gcpdata.html`.
+None of the three pages mentions leap seconds, so `s1-leap-second-representation`'s question stays
+open until the files can be read.
+
+**A possible source of Phase-1 mismatch, to diagnose and not tune.** `analysis_chi.html` notes that
+"extra data will have been accumulated from dial and drop eggs" since an event's original analysis.
+A fresh download can therefore hold trials GCP did not have when it computed an event's Z. If the
+§11 gate misses, this is a candidate alongside the others in spec §13.
+
+**What this does not establish.**
+- That the list is complete. Its header warns of 2016-2020, it has no row in 2015, and GCP says "It
+  is possible that other instances exist". §4.2 therefore leaves any unlisted fault in the data. Study
+  2 needs a rule of its own, which `proposal_study2.tex` records as not yet specified.
+- That the list is what GCP itself used to compute 7.31. The page says it "must be used for formal
+  analyses", but this list may differ from the version in force at any given analysis.
+- Anything about §8's arm on real data, or how much each exclusion removes: unmeasured until the
+  archive is cleaned. The sidecars will then record it (`rotten_egg_seconds`,
+  `unsynchronised_egg_seconds`).

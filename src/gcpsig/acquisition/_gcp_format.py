@@ -219,6 +219,18 @@ GZIP_MAGIC: Final[bytes] = b"\x1f\x8b"
 ARCHIVE_START: Final[date] = date(1998, 8, 1)
 ARCHIVE_END: Final[date] = date(2015, 12, 31)
 
+#: The eggs ``errors.html`` names as not synchronised to UTC: "a few dialup eggs" whose streams "are
+#: therefore not precisely aligned", "probably off by a few seconds", which "should be excluded
+#: from analyses that strongly depend on synchronization to the second".
+#:
+#: §4.2 excludes them from Phases 3-5 (amendment 2026-11-05), and `paths.window.build_window` applies
+#: it. They stay in the cleaned archive: Phase 1's reproduction follows GCP's own procedure, whose
+#: standard analysis starts "with the assumption that the eggs are synchronized (even though this
+#: isn't 100% true)", and Study 2's sweep reads every egg. The offset cannot be measured from the
+#: data, since under the null no signal exists to align on, so the list is GCP's and is not derived.
+#: What it costs and buys under each case: `docs/phase2_diagnostics.md` 2026-11-05.
+UNSYNCHRONISED_EGGS: Final[frozenset[int]] = frozenset({100, 103, 107, 108, 114, 1025, 1026})
+
 # ---------------------------------------------------------------------------
 # Bad-day lists, per https://global-mind.org/gcpdata.html
 #

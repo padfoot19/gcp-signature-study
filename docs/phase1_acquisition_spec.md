@@ -232,6 +232,8 @@ The list of rotten egg-periods is supplied as a JSON file at `configs/rotten_egg
 
 The exact rotten-egg list is one of the open questions in §11. The GCP source (Roger Nelson's records or shared GCP code) is the canonical reference; the implementer must obtain and document it.
 
+> **RESOLVED 2026-11-05 (§11 #2).** The list is published, at `global-mind.org/rotteneggs/`. `configs/rotten_eggs_source.txt` holds its bytes, and `gcpsig.acquisition.rotten_list` generates `configs/rotten_eggs.json` from them; that spec is `clean_archive`'s default. `docs/phase1_diagnostics.md` 2026-11-05 and `docs/amendments.md` 2026-11-05 have the record.
+
 ### 6.3 Null-trial handling
 
 Null trials (empty CSV fields) become NaN in the parquet output. They are distinct from zero. Downstream code must consistently handle NaN as missing, not zero.
@@ -294,8 +296,9 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
   "out_of_support": [],
   "leap_seconds_dropped": 1,
   "rotten_egg_seconds": 0,
-  "rotten_egg_spec": null,
+  "rotten_egg_spec": "rotten_eggs.json:sha256=45df8b2bd84b5405",
   "bad_days_spec": null,
+  "unsynchronised_egg_seconds": 0,
   "active_eggs": [1, 28, 37, 100, 101, 1003]
 }
 ```
@@ -437,7 +440,7 @@ Any test requiring `global-mind.org` (formerly `noosphere.princeton.edu`) is mar
 These items still require discovery during implementation and must be documented in `docs/phase1_diagnostics.md`:
 
 1. **Definitive event registry.** The 2004-cutoff has 170 accepted events out of 183. The 2015-cutoff is "500+" but the exact count and the event-by-event breakdown require the latest published registry. The implementer must locate the canonical registry (likely the Hypothesis Registry as it stood at GCP's formal closure of analysis in 2015) and pin to a specific snapshot.
-2. **Rotten-egg specification.** The list is referenced throughout the GCP literature but the canonical machine-readable form must be located or constructed from primary sources (Roger Nelson's records, eggshell tooling at `https://www.fourmilab.ch/eggtools/eggshell/`, or directly from the GCP code base).
+2. **Rotten-egg specification.** *RESOLVED 2026-11-05: see §6.2's note.* The list is referenced throughout the GCP literature but the canonical machine-readable form must be located or constructed from primary sources (Roger Nelson's records, eggshell tooling at `https://www.fourmilab.ch/eggtools/eggshell/`, or directly from the GCP code base).
 3. **Per-egg empirical variance.** The σ_i values used for Z-scoring need a defined calibration period and methodology. The simplest defensible choice is "all non-event seconds in the same calendar year, after rotten-egg masking and out-of-bound removal." Document the chosen procedure.
 4. **Analysis-recipe vocabulary.** The registry's `analysis_recipe` field has a finite set of values (e.g., `Z_squared_network_variance`, `chi_square_devvar`, `directional_Z`, etc.); enumerate them and implement each.
 5. **Time-zone of registry events.** Almost certainly UTC (matches the data files), but verify with at least one well-documented event (September 11, 2001 — start time is well-known) by reproducing its per-event Z.

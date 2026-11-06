@@ -120,6 +120,19 @@ file. What it does and does not touch:
   is added without the same written treatment. Recorded because an unreconciled rule is
   worse than either option: it makes every *other* rule look decorative.
 
+**A second file from GCP, and why it is not a second exception (added 2026-11-05).**
+`configs/rotten_eggs_source.txt` is a verbatim copy of `global-mind.org/rotteneggs/`, GCP's
+published list of faulty egg-periods. It holds egg IDs and date ranges and no trial value, so it
+is not archive data. It was fetched on 2026-11-05, when the fixture above was the only RNG data the
+project held. Three
+choices were made on the text of `errors.html`, `gcpdata.html` and `analysis_chi.html` the same
+day (`docs/amendments.md` 2026-11-05, third entry): the list verbatim as the headline exclusion,
+the page's further prose as a sensitivity arm, and the seven eggs it names as unsynchronised out
+of Phases 3-5. What a sceptic should know: that prose does describe faults in numbers (egg 1022,
+"all high trials, ranging from 110 to 124, mean 118.121"), so the project has read a summary of a
+few hardware failures. None of it mentions an event, and the list's dates were not compared with
+the event calendar when these choices were made.
+
 ---
 
 ## 4. What this does **not** establish
