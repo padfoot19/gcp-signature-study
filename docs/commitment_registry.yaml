@@ -6788,6 +6788,12 @@ commitments:
       the root it was built from (`gcpsig.bin_status.feed`); the combine refuses a table of the
       other feed, an already-combined one, and an output over either root's own table.
 
+
+      RUN 2026-11-07 on the full span, over both re-fetched roots (docs/study2_acquisition_diagnostics.md
+      2026-11-07): 377,156 of 389,856 bins present in all three streams, 0 mismatches in 1,169,568 rows
+      against a separate transcription of the rule; the table is on Vanda project storage. Still
+      unwired: the L2 reads one root.
+
   - id: s2-01c-impact-p95-arm
     study: 2
     source: >
