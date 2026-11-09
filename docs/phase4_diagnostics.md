@@ -4760,3 +4760,49 @@ for r in range(2000):
 - **The structured arms.** (a-ii) and the kNN cross-check were not read at H*. They keep the fresh-draw reading.
 - **Anything beyond the variance channel analytically.** The exact computation is the variance on the model field. The rest rests on the simulation.
 - **The real scan's field.** This is (a-i)'s Gaussian field, with lags 2/3 and 1/3, not the real scan's 0.593 and 0.265.
+
+## 2026-11-09 — the Phase 4 archives on Atlas `/hpctmp` deleted; the durable copies are on Vanda project storage
+
+At the owner's request, every Phase 4 folder under Atlas `/hpctmp/e1353371` was copied to Vanda
+project storage, checked, and then deleted from Atlas. The paths earlier entries give on Atlas
+`/hpctmp` no longer exist. The job scripts in `scripts/hpc/calibration/` still name them as their
+output folders, so a re-run recreates them.
+
+**Where the copies are**, under `/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/`:
+
+- `knn_fields/` and `scan/`: the 2026-10-16 copy (7,268 files; see that entry's *Durability*).
+  Before the deletion, its `MD5SUMS` was re-read against the Atlas sources of `scan/`
+  (`s1_phase4_scan/rep00`–`rep02`, `s1_phase4_scan_v2/rep03`): 268 of 268 match.
+- `hpctmp/`: everything else, in Atlas's layout. That is the first run's archives (`p4scan/rep00`–`rep03`,
+  128 files), the re-run's recall archive (`p4scan_v2/rep03`, 32), the first run's own recall
+  replicate (`s1_phase4_scan/rep03`, 67, which the 2026-10-16 copy left out), and the recall-plant
+  measurements of 2026-09-27 and 2026-09-28 (`p4recall`, `p4crowd`, `p4integer`, 60). It is 287 files,
+  77,920,170,123 bytes, copied by rsync from the Vanda login node's mount of Atlas `/hpctmp` on
+  2026-11-08 (exit 0). `MD5SUMS` holds the originals' checksums, read on Atlas through the mount,
+  and `MD5SUMS.copies` the copies'. The two lists are identical and all 287 files match.
+- `hpctmp/s1_phase4_scan/rep0{0,1,2}/emitted.json` and `hpctmp/s1_phase4_scan_v2/rep03/emitted.json`:
+  each scan replicate's provenance record (replicate, seed, commit, node, wall time, and the plant
+  for `rep03`). They were written after the 2026-10-16 copy, so neither copy held them. They were copied on
+  2026-11-09, and `MD5SUMS.emitted` checks all four.
+
+**What was deleted.** Atlas job **1037344** on a compute node, 2026-11-09 16:38–16:40 +08, exit 0.
+Every folder was confirmed absent afterwards:
+
+| folder | files | bytes |
+|---|---:|---:|
+| `p4scan` | 128 | 59,549,487,842 |
+| `p4scan_v2` | 32 | 14,889,284,592 |
+| `p4recall` | 15 | 750,498,454 |
+| `p4crowd` | 30 | 676,433,762 |
+| `p4integer` | 15 | 245,287,485 |
+| `s1_phase4_scan` | 271 | 7,236,755,842 |
+| `s1_phase4_scan_v2` | 68 | 1,809,189,453 |
+| `s1_phase4_knn_fields` | 7,000 | 44,183,819,000 |
+| **total** | **7,559** | **129,340,756,430** |
+
+The byte counts are apparent sizes (`du -sb`, the directory entries included). The job's log
+is `~/p4cleanup/p4_delete.log` in Atlas home.
+
+**What this does not cover.** The records, calendars and verdicts in Atlas home and on the laptop
+were not touched. Vanda project storage tiers older files to stubs, so the first read of a copy is
+slow, but its contents are unchanged.
