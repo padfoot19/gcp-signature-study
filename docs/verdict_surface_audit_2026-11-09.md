@@ -92,3 +92,65 @@ yet.
 
 Group C is building, not review. Group A is bookkeeping with a check, and group B is one round.
 That is the finite remaining distance for Study 1's verdict surface.
+
+## Pins, 2026-11-10
+
+The owner asked for group A to be pinned. Each slot needs its three criteria shown, so the
+campaign records were re-read rather than trusted. `cr2`–`cr6` recorded their survivors'
+adjudication only as counts by class, not mutant by mutant.
+
+**Method.**
+1. Each slot's deciding functions were named: the producer and the aggregator's reading of it
+   (below). The functions first named for `era-check` were wrong: `run_era_uniformity_check` and
+   `era_imbalance_audit` are the exploratory scenario harness, and the registered verdict is
+   `run_era_check`.
+2. Every mutant the campaigns generated in those functions and did not kill (139, from `cr2`,
+   `cr3`, `cr4b`, `cr5`, `cr6` and `ctlrest`, read from their Atlas result and shard files) was
+   located in today's code by the text around its recorded span. It was replayed at `387140b` in a
+   detached checkout against its covering tests and its module's own test file, with `-x`, one
+   BLAS thread and a 4 GB cap. An unmutated control of all 15 test sets passed under the same
+   conditions first. *(The first control ran nothing, every row "unlocated", because the locator
+   misread the mutant id's third field as a column. It was caught and re-run.)*
+3. Every survivor was read and classed. Message text is not behaviour (CLAUDE.md), so a mutant
+   that changes only a failure's wording is classed `message`, not a gap.
+4. Lines added to those functions after their latest campaign were found by diff. The 9 that
+   decide something were mutated by hand, each against an unmutated control: all killed.
+
+**The 139, at HEAD** (`docs/verdict_surface_pins_2026-11-10.tsv`, one row each, with its reason):
+
+| class | count | what it covers |
+|---|---|---|
+| killed | 60 | |
+| detected | 6 | a test module fails to load (1), a test fails (3, two by the mutant's own MemoryError), the suite hangs (2, as `cr5` recorded) |
+| equivalent | 43 | e.g. `points[0]` for `points[-1]` on a one-point curve; defaults every caller passes; `bracket_grid` holds ρ_w and ξ₀ bit-for-bit, so lookup tolerances never matter; Phase-4 p-values are multiples of 1/783, never 0.01 |
+| message | 15 | the failure's wording, the failure itself recorded either way |
+| declined | 9 | another random stream for the same rule (the raw draw's c enters only the seed; the era check's digest size); and `run_phase4_enrichment_control`, which nothing in `src/` or `scripts/` calls |
+| redundant | 4 | a guard `run_bracket_curve` applies first |
+| unreachable | 2 | a record the producer never writes; an internal assert on the producer's own points |
+
+**My first reading was wrong in one place.** Mid-run I reported survivors on
+`_check_blocking_gates` as a possible gap in how lock-in tells a missing calibration from a failed
+one. The decision is the `elif` on the line before; the mutated line only chooses the reason text.
+
+**Per slot.**
+
+| slot | deciding functions | oracle | degenerate inputs | mutants in scope |
+|---|---|---|---|---|
+| genuineness-gate | `genuineness.genuineness_gate`, `_verdict_at` | `test_genuineness.py`: the trigger and survival cases at and below the floor, `test_the_verdicts_are_the_outcome_map_s` | a floor that is not positive, an unreadable measurement, a short or repeated roster refused | 13 killed by `ctlrest`; its one error replays as a load failure |
+| control-xor-ablation | `xor_ablation._xor_verdict`, `run_xor_ablation`, the writer; the aggregator's reading | `TestXorVerdictLogic` (§6.8 item 4's rule, rates by hand), `TestPreRegDefaults`, `TestTheVerdictDriver` | `TestRequiredKwargs`, `TestValidationAcceptsTheSmallestLegalInput`; the c guard added since `cr4b`, mutated three ways, killed | 112 killed by campaigns; of 11 replayed, 2 killed, the rest classed |
+| control-phase4-enrichment | `compose_phase4_enrichment_control`, `positive_control`, `knn_crosscheck`, the writer; the aggregator's reading | `TestRegisteredConstants`, `TestTypeIBlocks`, `TestScanRecall`, `TestRecallPlacements` | `TestTypeIArmReader`, `TestKnnCrossCheck`, `TestScanFidelity` | 163 killed; of 37 replayed, 12 killed, the rest classed; the stream echo mutated, killed |
+| control-injection-phase5 | `run_bracket_curve`, `_aggregate_point`, `interpolate_crossing`, `power_at`; `_event_set_phase5_failure`, `_rho_star_failures` | `TestAggregatePointByHand`, `TestWhatTheRecordsHold`, `TestTheVerdictWriters` | `TestEntryBoundaries`, `TestInterpolateCrossingEdges`, `TestBracketCurveVerdictFields` | 252 killed; of 42 replayed, 21 killed, the rest classed |
+| control-generator-iii | `derive_generator_battery`, `run_generator_battery`, the writer; `_generator_iii_failures` | `TestDeriveGeneratorBattery` (cell by cell), `TestTheRunnerWiring` | `TestTheRunnerWiring`'s refusals, `TestTheSetLevelEntriesRefuseBeforeAnyReplica` | 145 killed; of 20 replayed, 7 killed, the rest classed |
+| control-outcome8-set | `derive_outcome8_window`, `run_outcome8_verdict_discrimination`, the writer; `_outcome8_set_failure`, `_outcome8_window` | `TestOutcome8VerdictArm`, `TestTheSetLevelOutcome8TwinCarriesThePerWindow…` | `TestTheSetLevelEntriesRefuseBeforeAnyReplica` | 143 killed; of 25 replayed, 6 killed, the rest classed |
+| gate-phi-selection | `run_c_selection`; `_event_set_selection_failure`, `_check_blocking_gates` | `TestSelectionAndThreshold` | `TestSelectionAndThreshold`'s refusals | 116 killed; of 28 replayed, 11 killed, the rest classed |
+| gate-effect-size | `run_threshold_batch`; `_floor_failures`, `_check_blocking_gates` | `TestSelectionAndThreshold`, `TestWhatTheRecordsHold` | as above; the §7.6 lock reading added since `cr6`, mutated twice, killed | 149 killed; of 32 replayed, 14 killed, the rest classed |
+| era-check | `run_era_check`, `merge_small_epochs`, `permutation_group_size` | `TestEraCheckRule`, `TestEraCheckVerdict`, `TestThePermutationGroupFloor`, `TestMergeSmallEpochs` | `TestEraCheckInputsRefusedBeforeScoring`, `TestEraCheckProducerContract`, `TestEraCheckFloors` | 90 killed by `cr5`; of 11 replayed, 1 killed, 5 detected, the rest classed |
+
+Slots share the aggregator's common readers (`_check_blocking_gates`, `aggregate_verdicts`,
+`_collect_pass_through_failures`), so a shared mutant counts in each slot it reads.
+
+**Pinned is not wired.** The genuineness gate and the era check stay `implemented_unwired`, and the
+era check's epochs are archive-gated. A pin says the rule is shown correct and guarded. It does
+not say the rule runs on the archive.
+
+**The ceiling is 24.**

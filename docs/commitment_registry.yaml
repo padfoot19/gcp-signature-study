@@ -786,7 +786,7 @@ coverage:
       # --- phase gates that emit a verdict of their own.
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
       # triggered, survived, not_applicable (amendment 2026-10-30, seventh entry).
-      - {id: genuineness-gate,         source: "6.8.6", alphabet: 3, pinned: false}
+      - {id: genuineness-gate,         source: "6.8.6", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       - {id: phase1-integrity,         source: "11", alphabet: 2, pinned: false}
       # --- §6.8 controls that DEMOTE: each is a key in aggregator._OUTCOMES_DEPENDING_ON, and
       # a wrong one demotes named §7.4 outcomes, which is a reported verdict moving.
@@ -795,24 +795,24 @@ coverage:
       # entries created were added (control-generator-iii, control-outcome8-set).
       - {id: control-pseudorandom-phase5, source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-phase5,     source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-generator-iii,       source: "6.8", alphabet: 3, pinned: false}
-      - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-generator-iii,       source: "6.8", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- gates that BLOCK lock-in rather than demote, so a wrong one moves every downstream
       # verdict at once: the Phase-3 calibrations (§6.8.1/§6.8.2's Test-A arm, §6.8.3's
       # set-level power gate; amendment 2026-09-25, fourth entry), §9.1 and §9.2.
       - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: false}
       - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
-      - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
-      - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
+      - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- a pre-headline selection: §7.8-D2's era check, whose verdict chooses the §4.5 match
       # every headline test runs under (amendment 2026-10-01, second entry). It neither blocks
       # lock-in nor demotes, but a false pass leaves the pooled null era-biased for all of them
       # at once (Type-I 0.41 under planted imbalance), as a wrong gate-phi-selection would.
-      - {id: era-check,                source: "7.8", alphabet: 2, pinned: false}
+      - {id: era-check,                source: "7.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
       # §6.9.9 is two-tier but still 3-valued.
       - {id: battery-device-family,    source: "6.9.1", alphabet: 3, pinned: false}
@@ -851,7 +851,15 @@ coverage:
     # was not added with it: the surface counted C2's label and missed D2's verdict, which
     # selects the match every headline test runs under. Found by the chunk-5 seams lens (S5);
     # no new protocol, an omission in this list.
-    remaining: 33
+    # ------------------------------------------------------------ lowered 33 -> 24, 2026-11-10
+    # The first pins since the ceiling was written (2026-09-09): genuineness-gate, the five event-set
+    # slots, control-xor-ablation, control-phase4-enrichment and era-check, each with an oracle, a
+    # demonstrated mutation kill on the lines that decide it, and a degenerate-input battery. 139
+    # campaign mutants not killed in those functions were replayed at HEAD and each classed, and 9
+    # targeted mutants covered the lines no campaign reached
+    # (docs/verdict_surface_audit_2026-11-09.md, Pins; docs/verdict_surface_pins_2026-11-10.tsv).
+    # Pinned is not wired: genuineness-gate and era-check stay implemented_unwired.
+    remaining: 24
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
