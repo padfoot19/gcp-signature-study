@@ -1533,7 +1533,8 @@ and no arm moves ρ\*, c, the threshold or any gate. A gate would need its own a
 2026-08-22 and 2026-09-28; the cause of the difference is not isolated), so 1,161 to 3,826
 core-hours, budgeted at the upper figure: about 40 h at 96 cores, packed one replicate block a
 task on Atlas's parallel queue. A pilot of 5 replicates per point times it first. *(317 to 1,043
-at the three proposed magnitudes.)*
+at the three proposed magnitudes.)* *(The pilot, 2026-11-08: 95–116 core-seconds a replicate and 0.77 GB a task, so
+1,308 core-hours, about 15 h at 96 cores; `docs/phase6_diagnostics.md` 2026-11-08.)*
 
 ### What it will not establish
 

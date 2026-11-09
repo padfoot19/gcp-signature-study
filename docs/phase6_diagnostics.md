@@ -3819,3 +3819,24 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 - **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
 - **Tests A's and B's own gap cell.** The MMD² event bootstrap is unbuilt, so p ≥ 0.20 reads as clean null for both here. Once built, it can only send more replicates from Outcome 2 to Outcome 11, by an amount this run cannot say.
 - **The lock run's values.** Every threshold and Test C's p are provisional or emulated, as in the 2026-10-10 entry.
+
+## 2026-11-08 — §6.8.7's burst pilot: 95–116 core-seconds a replicate and 0.77 GB a task, so the full run is about 1,310 core-hours
+
+**Why.** The burst-shape measurement (`docs/preregistration_design_notes.md` 2026-10-30) was sized from two recorded figures, 95 and 313 core-seconds a replicate, whose difference was never isolated. Its design runs a pilot first, and nothing else sizes the run.
+
+**Run.** Atlas `1035462`, one 12-core pack on the parallel queue: `scripts/study1_burst_power.py task` over all 55 tasks at `REPLICATES=5`, through `scripts/hpc/calibration/study1_burst_power.pbs`. The clone `~/gcpsig-burst` was at `81c72d4`, whose `src/` and driver are `1a815b9`'s, and every record names that commit. It started 2026-11-08 at 14:17 +08, after 30 h in the queue, and took 47 min wall and 7.9 core-hours, exit 0. 55 records, no task failed. The records and the composed `burst_power.json` are on `/hpctmp/e1353371/s1_burst/pilot`, outside the repository.
+
+**Result,** from each record's own `provenance` (one worker a task, BLAS on one thread):
+
+| arm | core-seconds a replicate, min / median / max | peak RSS of a task |
+|---|---|---|
+| F | 95 / 99 / 102 | 0.77 GB |
+| L | 96 / 102 / 106 | 0.77 GB |
+| M | 98 / 102 / 106 | 0.77 GB |
+| S | 96 / 102 / 105 | 0.77 GB |
+| U | 106 / 116 / 116 | 0.77 GB |
+
+**What it sizes.** The run is 2,200 tasks of 20 replicates, 8,800 replicates an arm. At each arm's maximum that is 4.71×10⁶ core-seconds, **1,308 core-hours**, against the design's 1,161–3,826; the design's lower recorded figure was the right one. Four packs of 24 cores run 23 waves of tasks of at most 39 min, about 15 h. A pack's 24 tasks at 0.77 GB peak are 18.5 GB, so the header's 32 GB for 24 cores holds the measured figure plus half again.
+
+**The instrument.** `compose` read all 55 records at the one commit and wrote its curves. Five replicates a point carry no power, so none is read here. Arm F re-derives each replicate's clipped seconds, and the pilot found 0 to 2 of each replicate's 405,000 event seconds clipped at N = 30.
+
