@@ -159,6 +159,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_splice_visibility.py",
         "study1_subpath_origin_defect.py",
         "study1_subpath_signature_exploration.py",
+        "study1_test_c_interval.py",  # through event_set_calibration; reads no anchor value
         "study1_test_d_band_reading.py",
         "study1_xor_ablation_subpath_reverification.py",
         "study1_xor_edge.py",

@@ -1574,3 +1574,48 @@ no record here measures.)*
 3. **The seed, 2026103001, and the reporting rule** above are approved as written.
 4. **Each arm's 80% crossing is read**, Test A's and Phase 5's, by the registered ρ\* rule, with a
    pointwise band from the Wilson bounds (added to the reporting rule above, the same day).
+
+## 2026-11-09 — Test C's AUC interval: the candidates, the measurement and the rule, fixed before any replicate
+
+**Why.** Test C's per-fold t-interval contained 0.5 on 83.5% of 480 complete-null replicates (`docs/phase6_diagnostics.md` 2026-11-09). Amendment 2026-11-09 (decision 2) replaces it before lock, by a construction the owner chooses on a measured comparison under the null and under the §9.2 injection. The owner approved this plan on 2026-11-09, in three tiers, and its run on Vanda.
+
+### The candidates
+
+1. **Per-fold t**, Test C's own: the fold AUCs' mean ± t(0.975, 4)·sd/√5. The baseline.
+2. **Nadeau–Bengio**: the same with the fold variance scaled to sd²·(1/5 + 1/4), the corrected resampled variance at five folds (Nadeau & Bengio 2003). Recomputed from the recorded intervals, it contained 0.5 on 92.7% of the 480.
+3. **DeLong on the pooled scores**: the out-of-fold scores of all five folds pooled, their AUC ± 1.96 times DeLong's standard error (DeLong et al. 1988). It ignores the variability of the fits, which `docs/phase3_diagnostics.md` names as its fault.
+4. **Permutation shift**: the AUC less the label-permutation null's spread about 0.5, [AUC − (q₉₇.₅ − 0.5), AUC − (q₂.₅ − 0.5)]. In production it would read the 10,000 permutations Test C's p already needs. Here the null arm's AUCs stand in for each replicate's permutations, so its null coverage is near 95% by construction and the effect arm decides it.
+
+### The measurement
+
+- **Arms.** *null*, the binomial null in both groups; *effect*, generator (ii) at ρ* = 4.11×10⁻⁴ in the event group, §6.3's provisional ρ*, where Test C's AUC floor is read.
+- **Replicates.** 1,000 an arm, through `event_set_calibration.run_test_c_auc_floor`'s own draws (its arm slot and spawn order), under the seed **2026110901**, fixed here before any replicate. A test pins that a replicate at the production seed reproduces the floor stage's AUC.
+- **Geometry.** §9's: 450 event and 4,500 baseline windows, N = 30, T = 900 s, τ_s = 3, L = 5, Test C's nested 5 × 5 CV once a replicate (`test_c.nested_cv_out_of_fold`, byte-identical to Test C's fits).
+- **Targets.** Under the null, 0.5. Under the effect, each estimator's mean over the other effect replicates: the fold mean for 1, 2 and 4, the pooled AUC for 3.
+- **Reported, each candidate and arm.** Coverage of the target with its Wilson interval, misses below and above, the median half-width, and the share of intervals wholly above 0.5. Also the effect arm's AUC SD over the null arm's, which candidate 4 assumes is near 1.
+- **Driver.** `scripts/study1_test_c_interval.py`, packed one block of 10 replicates a task, 200 tasks.
+
+### The decision rule
+
+1. **Eligible:** null coverage of 0.5 within [0.94, 0.96], the band's ends included.
+2. **The leader:** of the eligible, the one whose effect coverage is nearest 0.95.
+3. **A tie:** within 0.005 of the nearest, the narrowest median effect interval leads.
+
+The composition reports what the rule reads. The choice is the owner's, as its own amendment, and a choice against the rule is stated as one.
+
+### Tiers (the owner, 2026-11-09)
+
+1. **Core, run now.** The 2,000 replicates above.
+2. **If candidate 4 leads:** a direct check, 100 effect replicates with 1,000 label permutations each, so its interval reads each replicate's own null.
+3. **If no candidate is eligible:** an event bootstrap of the nested CV, 200 replicates an arm with 200 resamples each, with the inflation that duplicates across folds bring measured beside it.
+
+### Cost
+
+One replicate at this geometry took 176 core-seconds and 0.45 GB peak on the workstation (at a sizing seed, not the design's). The core tier is about 100 core-hours, one 72-core Vanda node for about 2 h, charged to `personal-e1353371`. Tier 2 is about 4,900 core-hours and tier 3 about 3,900, each budgeted before it runs.
+
+### What it will not establish
+
+- Coverage at any other ρ, geometry or depth.
+- The real archive's AUC distribution.
+- For candidate 4, the difference between each replicate's own permutation null and the across-replicate null standing in for it, which tier 2 measures.
+

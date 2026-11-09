@@ -197,21 +197,27 @@ def _stack_level_signatures(
     return out
 
 
-def _per_fold_auc_via_nested_cv(
+def nested_cv_out_of_fold(
     X: npt.NDArray[np.float64],
     y: npt.NDArray[np.int_],
     *,
-    n_outer_folds: int,
-    n_inner_folds: int,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
     seed: int,
-) -> npt.NDArray[np.float64]:
-    """Run nested 5×5 CV and return the per-outer-fold AUC array.
+) -> list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]]:
+    """Run Test C's nested CV and return each outer fold's held-out labels and scores.
+
+    The per-fold AUCs Test C reports are ``roc_auc_score`` of these pairs, so an interval built on
+    the fold AUCs, or on the pooled out-of-fold scores, reads the same fits Test C does. It exists
+    for the measured comparison of Test C's interval (amendment 2026-11-09, decision 2;
+    ``docs/preregistration_design_notes.md`` 2026-11-09), which needs the scores as well as the
+    fold AUCs.
 
     Both loops are ``StratifiedKFold(shuffle=True, random_state=…)``
     so the split sequence is fully determined by ``seed``. The inner
     loop is a ``GridSearchCV`` over :data:`LOGISTIC_C_GRID` scored by
     ``roc_auc``; the outer loop scores the inner-loop's best estimator
-    on the held-out test fold with :func:`roc_auc_score`.
+    on the held-out test fold.
 
     Inside the pipeline a ``StandardScaler`` is fit on the inner /
     outer training fold and applied to the corresponding test fold —
@@ -222,7 +228,7 @@ def _per_fold_auc_via_nested_cv(
         shuffle=True,
         random_state=seed,
     )
-    fold_aucs: list[float] = []
+    folds: list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]] = []
     for fold_index, (train_idx, test_idx) in enumerate(outer_cv.split(X, y)):
         X_tr, X_te = X[train_idx], X[test_idx]
         y_tr, y_te = y[train_idx], y[test_idx]
@@ -261,10 +267,26 @@ def _per_fold_auc_via_nested_cv(
             refit=True,
         )
         grid.fit(X_tr, y_tr)
-        y_score = grid.predict_proba(X_te)[:, 1]
-        fold_aucs.append(float(roc_auc_score(y_te, y_score)))
+        folds.append((y_te, grid.predict_proba(X_te)[:, 1]))
 
-    return np.asarray(fold_aucs, dtype=np.float64)
+    return folds
+
+
+def _per_fold_auc_via_nested_cv(
+    X: npt.NDArray[np.float64],
+    y: npt.NDArray[np.int_],
+    *,
+    n_outer_folds: int,
+    n_inner_folds: int,
+    seed: int,
+) -> npt.NDArray[np.float64]:
+    """Run nested 5×5 CV and return the per-outer-fold AUC array (:func:`nested_cv_out_of_fold`)."""
+    folds = nested_cv_out_of_fold(
+        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+    )
+    return np.asarray(
+        [float(roc_auc_score(y_te, y_score)) for y_te, y_score in folds], dtype=np.float64
+    )
 
 
 def _summary_ci(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[float, float]]:

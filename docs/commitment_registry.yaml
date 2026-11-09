@@ -3429,8 +3429,11 @@ commitments:
     wired_into: []
     note: >
       FILED 2026-11-09 with the amendment. The per-fold t-interval (test_c._summary_ci) contained 0.5
-      on 83.5 % of 480 complete-null replicates (docs/phase6_diagnostics.md 2026-11-09). Neither the
-      candidate constructions nor their measurement exist yet.
+      on 83.5 % of 480 complete-null replicates (docs/phase6_diagnostics.md 2026-11-09). The
+      measurement's design, approved by the owner the same day, is
+      docs/preregistration_design_notes.md 2026-11-09, and its driver
+      scripts/study1_test_c_interval.py (tests/controls/runners/test_test_c_interval_driver.py).
+      Absent until a construction is chosen and built into test_c.
 
   - id: s1-test-c-label-permutation
     study: 1
