@@ -1,0 +1,80 @@
+#!/bin/bash
+# ===========================================================================
+# The measured comparison of Test C's AUC interval (NUS Vanda, one-core tasks packed on one node)
+#
+# WHY: amendment 2026-11-09 (decision 2) replaces Test C's per-fold t-interval before lock, by a
+# construction the owner chooses on this measurement. The design, the candidates and the decision
+# rule are docs/preregistration_design_notes.md 2026-11-09, fixed before any replicate. It gates
+# nothing, and moves no registered value.
+# WHAT: one task of scripts/study1_test_c_interval.py's table (`plan` prints it): a block of 10
+# replicates of one arm, on one core, one JSON record in $OUTDIR/records. A task already recorded
+# is skipped, so a failed pack is resubmitted as is. Run it packed, through
+# scripts/hpc/pack_parallel.pbs, whose PBS_ARRAY_INDEX this reads; the #PBS lines here are for one
+# task run alone.
+# COST: 2,000 replicates at 176 core-seconds and 0.45 GB each (one replicate on the workstation),
+# about 100 core-hours: 200 tasks on one 72-core node, about 2 h; 72 x 0.45 GB plus half is 49 GB,
+# so 64 GB. Vanda's accounting holds cores x requested walltime until the job ends, so request
+# close to need.
+# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
+# code. The job refuses to run if src/ or the driver differs from it. Edit the file: this script
+# assigns it, so `qsub -v` cannot set it.
+#
+# SUBMIT on Vanda (a clone at the pinned commit; the packer copied per pack_parallel.pbs's header;
+# CAL_VENV is the environment `uv sync` built from the lock, which RHEL 9 allows):
+#   OUT=/scratch/$USER/s1_testc_interval && mkdir -p "$OUT/logs" && cd "$OUT" \
+#     && seq 0 199 | xargs > packs.txt
+#   qsub -P personal-e1353371 -q auto -l select=1:ncpus=72:mem=64gb -l walltime=06:00:00 \
+#     -N s1testci \
+#     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-testci/scripts/hpc/calibration/study1_test_c_interval.pbs,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-testci,OUTDIR=$OUT,CAL_VENV=$HOME/gcp-signature-reanalysis/.venv \
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+#   (`auto` routes to the charged batch_cpu, which takes no job submitted to it directly; one pack
+#   takes no -J. The command line's -P and -q replace pack_parallel.pbs's Atlas lines.)
+# THEN, on the login node:
+#   python scripts/study1_test_c_interval.py compose --records $OUT/records --out $OUT/intervals.json
+# ===========================================================================
+#PBS -P personal-e1353371
+#PBS -q auto
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -N s1testci
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
+CAL_VENV="${CAL_VENV:-$HOME/gcp-signature-reanalysis/.venv}"
+REPLICATES="${REPLICATES:-1000}"
+PRECOMMIT_SHA="dcc01c0"
+SCRIPT=scripts/study1_test_c_interval.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/testci_$PBS_ARRAY_INDEX.log"
+{
+  echo "=== Test C's interval, task $PBS_ARRAY_INDEX of $REPLICATES replicates an arm ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" task --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" --replicates "$REPLICATES" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
