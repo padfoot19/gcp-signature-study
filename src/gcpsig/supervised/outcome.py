@@ -67,7 +67,8 @@ What it deliberately does not do
   Outcome 2 as written and makes Outcome 11 the residual short of a clean rejection and of Phase-4
   enrichment; a clean B or C with no combination satisfied, and enrichment beside a marginal
   Test A, go to §7.5. A true null now reads Outcome 11 about 45 % of the time rather than 24 %
-  (``docs/phase6_diagnostics.md`` 2026-11-06). The two zones make the enumerated space 180,000
+  (``docs/phase6_diagnostics.md`` 2026-11-06), and about 37 % since amendment 2026-11-09 read
+  Test C's tension cell on one side. The two zones make the enumerated space 180,000
   cells; the counts above are of the 7,200 before them.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,

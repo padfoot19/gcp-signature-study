@@ -123,7 +123,7 @@ from gcpsig.supervised.outcome import (
     assemble_base_outcome,
 )
 from gcpsig.supervised.test_b import run_test_b_on_features
-from gcpsig.supervised.test_c import run_test_c_on_features
+from gcpsig.supervised.test_c import auc_interval_above_chance, run_test_c_on_features
 
 #: Seed arm of this measurement under ``RNG_SEED`` (the calibration uses 1-7, 9, 10 and 12, the
 #: sub-path scripts 8 and 11, the splice run 20). Its own slot: it reproduces the calibration's
@@ -562,7 +562,7 @@ def cmd_summarise(args: argparse.Namespace) -> int:
                     zc = zone_of(
                         p_c(rec),
                         effect_exceeds_threshold=rec["test_c"]["auc"] > AUC_FLOOR,
-                        effect_ci_excludes_null=not rec["test_c"]["chance_consistent"],
+                        effect_ci_excludes_null=auc_interval_above_chance(rec["test_c"]["ci"]),
                     )
                 elif za is Zone.MARGINAL:
                     print(

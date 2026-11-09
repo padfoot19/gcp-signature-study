@@ -2244,6 +2244,11 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      UPDATED 2026-11-09 (amendment 2026-11-09): Test C's p >= 0.20 input is read on the side its p
+      tests, an interval wholly above 0.5, and gcpsig.supervised.test_c.auc_interval_above_chance
+      computes it (tests/supervised/test_test_c.py); the null-rate read-out is its one caller, so
+      it stays unwired here. Whether the MMD^2 tests' cell is read one-sided too is OWED when their
+      event bootstrap is built: for Test A it moves the §7.2 verdict and Outcome 8.
       FILED by the §7.1 reconciliation (2026-10-07). combination.zone_of takes both inputs as
       booleans, and nothing computes them: the comparison of each effect with its floor belongs to
       the Phase-3 run (s1-test-a-reporting-grid, absent), and the MMD^2 event bootstrap is
@@ -3406,6 +3411,26 @@ commitments:
       tree's favour: docs/amendments.md 2026-09-18 (third entry) wrote Outcome 4 as the tree's
       "partial" leaf, the only cell the tree ever gave it. Status left absent because the §7.7
       attribution half (the §6.9 battery rules) is still unbuilt.
+
+  - id: s1-test-c-calibrated-interval
+    study: 1
+    source: >
+      docs/amendments.md 2026-11-09 (decision 2); docs/pre_registration.md §6.3 (its dated note) and
+      §7.1
+    statement: >
+      Before lock, Test C's AUC interval is replaced by a calibrated construction, chosen by the
+      owner on a measured comparison under the complete null and under the §9.2 injection. The
+      candidates, the measurement and its cost go to the owner before it runs. Until then §6.3's
+      chance criterion reads the per-fold t-interval two-sided, and the report states its measured
+      null coverage beside it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-09 with the amendment. The per-fold t-interval (test_c._summary_ci) contained 0.5
+      on 83.5 % of 480 complete-null replicates (docs/phase6_diagnostics.md 2026-11-09). Neither the
+      candidate constructions nor their measurement exist yet.
 
   - id: s1-test-c-label-permutation
     study: 1

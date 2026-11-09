@@ -3695,6 +3695,10 @@ named event-linked outcome 29 times, not 30. The headline is a combination of ra
 route: every rate, 0.016 and 0.045 are unchanged across all four readings. The split of 2 against
 11 here still reads an unrun Test C as a clean null. The rate to use is in the 2026-11-06 entry.)*
 
+*(Re-read again 2026-11-09 under amendment 2026-11-09, which reads Test C's tension cell on one
+side: strict, Outcome 2 1,350 and Outcome 11 520, every other count as above. Rates and the
+headline unchanged. The 2026-11-09 entry has the rate.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3810,7 +3814,7 @@ Each reading is one rule:
 
 **The gap cell is not what its name says here.** Test C's interval is a fold interval over the five outer folds (`test_c._summary_ci`), and under this complete null it excluded 0.5 on 79 of 480 replicates, 16.5% against a nominal 5%. Of the 48 where p ≥ 0.20, 45 lie wholly *below* 0.5, an AUC under chance at a p above 0.74, which is no tension with a null in the direction this test looks. The 41 replicates above, 39 of them with the interval below 0.5, are 8.6 points of Outcome 11's 44.8. Read as clean nulls, Outcome 2 would take 301 (63.4%) and Outcome 11 172 (36.2%).
 
-That is recorded and not acted on. §7.1 reads the interval two-sided as written, and §6.3 uses the same interval for its chance criterion. It is a question for the owner.
+That is recorded and not acted on. §7.1 reads the interval two-sided as written, and §6.3 uses the same interval for its chance criterion. It is a question for the owner. *(Decided 2026-11-09: amendment 2026-11-09 reads Test C's cell on one side, and the interval is to be replaced on a measured comparison. The amendment row above is the two-sided reading; the 2026-11-09 entry gives the one-sided one.)*
 
 **The re-read through production.** `scripts/study1_protocol_null_rate.py summarise` on a scratch directory holding a link to the records, with the 2026-10-10 entry's two Phase-4 records (md5 `cecf3d11…`, `38d94919…`), at the amendment's routing. Strict reading, max-statistic B: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8 6, §7.5 3, rejection 11. Under the lenient Phase 5 the same counts are 1,261, 554, 17, 12, 62, 3 and 11. With Bonferroni B, 1,341, 529, 18, 12, 6, 3 and 11 strict, and 1,290, 525, 17, 12, 62, 3 and 11 lenient. Every rate and combination row is equal to the recorded summary's across all four readings, and the headline stays 0.016.
 
@@ -3839,4 +3843,42 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 **What it sizes.** The run is 2,200 tasks of 20 replicates, 8,800 replicates an arm. At each arm's maximum that is 4.71×10⁶ core-seconds, **1,308 core-hours**, against the design's 1,161–3,826; the design's lower recorded figure was the right one. Four packs of 24 cores run 23 waves of tasks of at most 39 min, about 15 h. A pack's 24 tasks at 0.77 GB peak are 18.5 GB, so the header's 32 GB for 24 cores holds the measured figure plus half again.
 
 **The instrument.** `compose` read all 55 records at the one commit and wrote its curves. Five replicates a point carry no power, so none is read here. Arm F re-derives each replicate's clipped seconds, and the pilot found 0 to 2 of each replicate's 405,000 event seconds clipped at N = 30.
+
+## 2026-11-09 — Test C's tension cell read on one side: a true null reads Outcome 2 63% of the time, Outcome 11 37%
+
+**Why.** The 2026-11-06 entry found Test C's AUC interval under-covering, and the tension cell it fills keeping true nulls out of Outcome 2. The owner chose to read the cell on the side Test C's p tests, and to replace the interval on a measured comparison (amendment 2026-11-09). This entry is what the first half does.
+
+**Run.** As the 2026-11-06 entry: a read-only pass over `results/study1_protocol_null_rate_2026-10-09/records/`, the zones `summarise` reads, Test C's p leave-one-out over the 480 unconditional AUCs, Phase 4 not separated. Only Test C's p ≥ 0.20 input differs between rows. Nothing was written to `results/`.
+
+**Result,** replicates 0–479, where Test C ran on every one (475 after the 2 rejections and 3 Outcome-8 replicates):
+
+| Test C's tension cell | Outcome 2 | Outcome 11 | §7.5 |
+|---|---|---|---|
+| two-sided, as it stood | 260 (54.7%) | 213 (44.8%) | 2 |
+| the amendment: an interval wholly above 0.5 | 299 (62.9%) | 174 (36.6%) | 2 |
+| for comparison, the interval ignored | 301 (63.4%) | 172 (36.2%) | 2 |
+
+No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusive, 1 strong rejection and 1 suggestive confirmation in each. The two replicates the amendment still keeps from Outcome 2 have intervals wholly above 0.5.
+
+**The interval under the null**, replicates 0–479:
+- AUC mean 0.5003, SD 0.0202 across replicates. The interval's median half-width is 0.0315, where 1.96 × 0.0202 = 0.0397.
+- It contains 0.5 on 401 of 480, 83.5%. It excludes it below on 45 and above on 34, and the split is not lopsided.
+- It covers the replicates' mean AUC on 83.8%.
+
+**The re-read through production,** `summarise` on a scratch directory linking the records, with the 2026-10-10 entry's two Phase-4 records, at the amendment's routing:
+
+| reading | Outcome 2 | Outcome 11 | Outcome 5 | Outcome 13 | Outcome 8 | §7.5 | rejection |
+|---|---|---|---|---|---|---|---|
+| max-statistic B, strict | 1,350 | 520 | 18 | 12 | 6 | 3 | 11 |
+| max-statistic B, lenient | 1,299 | 516 | 17 | 12 | 62 | 3 | 11 |
+| Bonferroni B, strict | 1,379 | 491 | 18 | 12 | 6 | 3 | 11 |
+| Bonferroni B, lenient | 1,328 | 487 | 17 | 12 | 62 | 3 | 11 |
+
+38 replicates move from Outcome 11 to Outcome 2 in each reading. Every rate and combination row equals the recorded summary's, and the headline stays 0.016.
+
+### What this does not establish
+
+- **The interval's coverage anywhere else.** 480 replicates at the §9.2 geometry under the complete null. Its coverage under an effect, and the replacement's, are the measured comparison the amendment owes.
+- **The MMD² tests' cell.** Their bootstrap is unbuilt, so p ≥ 0.20 still reads as clean null for Tests A and B here.
+- Everything the 2026-11-06 entry does not establish holds here too.
 

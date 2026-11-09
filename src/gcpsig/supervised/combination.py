@@ -112,8 +112,9 @@ def zone_of(
         ``p ≥ 0.20`` band, where it separates a clean null from the gap cell. For an MMD² (Tests
         A and B, Phase 5's joint-RBF) the interval is the event bootstrap of the §6.9.5
         convention and the null value 0; for Test C it is the AUC interval §6.3 reports and the
-        null value 0.5, the test's ``not chance_consistent`` (amendment 2026-10-07, fifth entry:
-        this read "excludes zero" for every test, which an AUC near 0.5 always does).
+        null value 0.5 (amendment 2026-10-07, fifth entry: this read "excludes zero" for every
+        test, which an AUC near 0.5 always does), read on the side its p tests, so the input is
+        :func:`gcpsig.supervised.test_c.auc_interval_above_chance` (amendment 2026-11-09).
     """
     if p_value < P_CLEAN:
         return Zone.CLEAN_REJECTION if effect_exceeds_threshold else Zone.MARGINAL

@@ -9417,3 +9417,45 @@ The text alone could not simply be followed, because read literally Outcome 11 w
 - `docs/phase6_diagnostics.md` 2026-11-06 — **basis**. What each reading does to the recorded null run, and what keeps a true null out of Outcome 2.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-06.
+
+## 2026-11-09 — Test C's power/estimation-tension cell reads the side its p tests; its AUC interval is to be replaced by a calibrated one, chosen on a measured comparison
+
+**Status of analysis at time of amendment:** none on the real archive. Test C's zoning has no production consumer (registry `s1-zone-effect-inputs`, `s1-test-c-label-permutation`, both absent). The one caller is the null-rate script's read-out, re-read below.
+- **Found by:** measuring amendment 2026-11-06's cost on the recorded null run, 2026-11-06.
+- **Decided:** by the owner on 2026-11-09, two of three options taken together.
+
+**Sections affected:**
+- `pre_registration.md` §7.1 (the clean-null and tension rows, and a paragraph after the one on each test's null value), §6.3 (a dated note on the interval's coverage) and §7.4 Outcome 11's note (its stated cost).
+- `proposal_v2.tex` §7.3 (the same two rows) and §7.2 (Outcome 11's stated cost). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** Test C's interval is mean ± t·sd/√5 over the five outer-fold AUCs. The folds share most of their training data, so their spread understates the variability: no estimator of a K-fold variance is unbiased, and the naive one ignores the correlation between folds (Bengio & Grandvalet 2004, *JMLR* 5:1089–1105).
+- Under the complete null the interval's median half-width is 0.032, where a calibrated 95% interval needs about 0.040. It excluded 0.5 on 79 of 480 replicates, 16.5% (Wilson 13.4–20.0%) against a nominal 5%: 45 below and 34 above.
+- Test C's p is one-sided, so an interval above 0.5 nearly always comes with p < 0.20 and lies outside the tension cell. Of the 48 replicates in the cell, 45 had the interval wholly below 0.5, at p above 0.74. Both say nothing classifies above chance, which is not the tension §7.1 describes.
+- Since amendment 2026-11-06 the cell keeps a result out of Outcome 2. So 8.6 points of a true null's Outcome 11 were this artefact.
+
+**Decision** (the owner, 2026-11-09):
+1. **Test C's tension cell reads the side its p tests.** At p ≥ 0.20, an AUC interval wholly above 0.5 is the tension cell, and one that contains 0.5 or lies wholly below it is a clean null. The MMD² tests are unchanged. For Test A the cell moves the §7.2 verdict and Outcome 8, and the event bootstrap that would let it be measured is unbuilt; whether the same reading holds for them is owed when it is built (registry `s1-zone-effect-inputs`).
+2. **Test C's interval is to be replaced by a calibrated construction, chosen on a measured comparison under the null and under the §9.2 injection, before lock** (registry `s1-test-c-calibrated-interval`). The candidates, the measurement and its cost go to the owner before it runs. Until then §6.3's chance criterion reads the per-fold interval two-sided, as before, and the report states its measured null coverage beside it.
+
+**Chosen over:**
+- leaving §7.1 as written;
+- reading every zoned test on one side now, unmeasured for the MMD² tests;
+- replacing the interval alone, which would still let a calibrated interval's misses below 0.5, about 2.5% of a true null, keep it from Outcome 2.
+
+**The measurement** (`docs/phase6_diagnostics.md` 2026-11-09), the recorded null run's replicates 0–479:
+
+| Test C's tension cell | Outcome 2 | Outcome 11 |
+|---|---|---|
+| two-sided, as it stood | 54.7% | 44.8% |
+| this amendment, an interval above 0.5 | 62.9% | 36.6% |
+| for comparison, the interval ignored | 63.4% | 36.2% |
+
+**What does not move.** No §7.2 verdict: class Z takes the indeterminate and clean-null zones alike, and for Test C the cell decides nothing else. No rejection, power, cut, Outcome 8 or the 0.016 headline. §6.3's chance criterion and `chance_consistent` are unchanged until the interval is replaced.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-06 — **re-measured**. Its amendment row was the two-sided reading. The 2026-11-09 entry gives the one-sided one.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its paired routing is re-read again: Outcome 2 1,312 → 1,350, Outcome 11 558 → 520, every other count, rate and the headline unchanged. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-09.

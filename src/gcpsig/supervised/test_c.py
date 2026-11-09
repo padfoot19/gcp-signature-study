@@ -289,6 +289,40 @@ def _summary_ci(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[float,
     return mean, (lo, hi)
 
 
+def auc_interval_above_chance(ci: Sequence[float]) -> bool:
+    """Return §7.1's ``p ≥ 0.20`` input for Test C: whether its AUC interval lies wholly above 0.5.
+
+    Test C's p counts the permutation AUCs at least as high as the observed one, so it tests one
+    side, and §7.1's power/estimation-tension cell reads Test C on that side (amendment
+    2026-11-09). An interval wholly below 0.5 beside p ≥ 0.20 says, as the p does, that nothing
+    classifies above chance, so it is a clean null and not a tension. Under the complete null the
+    per-fold interval excluded 0.5 on 79 of 480 replicates, and 45 of the 48 of those at
+    p ≥ 0.20 lay below it (``docs/phase6_diagnostics.md`` 2026-11-06). §6.3's chance criterion,
+    ``chance_consistent``, still reads the interval two-sided.
+
+    Parameters
+    ----------
+    ci
+        The reported 95 % AUC interval, ``(lo, hi)``.
+
+    Raises
+    ------
+    ValueError
+        If ``ci`` is not two finite values with ``lo <= hi``.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.1 (the tension row, as amended 2026-11-09) and §6.3.
+    - ``docs/phase6_diagnostics.md`` 2026-11-09 (what the reading does to a true null).
+    """
+    if len(ci) != 2:
+        raise ValueError(f"an interval is two values; got {len(ci)}")
+    lo, hi = float(ci[0]), float(ci[1])
+    if not (np.isfinite(lo) and np.isfinite(hi) and lo <= hi):
+        raise ValueError(f"not an interval: ({lo}, {hi})")
+    return lo > 0.5
+
+
 def run_test_c_on_features(
     event_features: npt.NDArray[np.floating],
     baseline_features: npt.NDArray[np.floating],
