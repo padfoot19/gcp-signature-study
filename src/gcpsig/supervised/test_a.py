@@ -237,6 +237,27 @@ def run_test_a(
     )
 
 
+def _require_valid_c(c_phi: float) -> None:
+    """Refuse a φ-scaling c that is not finite and positive, at entry, before any arithmetic.
+
+    Tests A and B both read it (§6.1, §9.1's grid ``{0.25, …, 3.0}``). A non-finite c makes every
+    level's statistic non-finite and every p-value the floor 1/(B + 1) (review,
+    controls/runners/ chunk 3, I1); the statistic guards downstream would catch it too, on the
+    observed statistic and before any permutation, but only after the observed levels are
+    computed, and an infinite c first trips NumPy warnings there (``supervised/`` chunk 1, C6).
+    A zero c is the mirror image: every level's statistic is 0 and every p the ceiling 1.0, the
+    cleanest null, whatever the data, and a negative c is its absolute value's run in disguise
+    (``supervised/`` chunk 1, I4). The calibration runners already refuse both.
+
+    Raises
+    ------
+    ValueError
+        If ``c_phi`` is not finite, or is zero or negative.
+    """
+    if not np.isfinite(c_phi) or c_phi <= 0.0:
+        raise ValueError(f"c_phi must be positive and finite; got {c_phi}")
+
+
 def _run_test_a_unchecked_window_size(
     event_paths: Sequence[npt.NDArray[np.floating]],
     baseline_paths: Sequence[npt.NDArray[np.floating]],
@@ -270,6 +291,7 @@ def _run_test_a_unchecked_window_size(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
             f"docs/pre_registration.md §6.1; got depth={depth}"
         )
+    _require_valid_c(c_phi)
     if not event_paths:
         raise ValueError("event_paths must contain at least one path")
     if not baseline_paths:
@@ -320,6 +342,7 @@ def run_test_a_on_features(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
             f"docs/pre_registration.md §6.1; got depth={depth}"
         )
+    _require_valid_c(c_phi)
     X = phi_weight(event_features, c=c_phi, n_channels=n_channels, depth=depth)
     Y = phi_weight(baseline_features, c=c_phi, n_channels=n_channels, depth=depth)
     return _test_a_from_scaled_features(

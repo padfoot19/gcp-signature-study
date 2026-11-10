@@ -90,7 +90,12 @@ def _p_value_band(p_value: float) -> PValueBand:
     The cut-offs are :mod:`gcpsig.supervised.combination`'s, so the bands and §7.2's zones cannot
     drift apart; they were literals here. A p-value exactly on a cut-off takes the **upper** band,
     the pre-registration's half-open convention ("0.005 ≤ p < 0.05").
+
+    A p-value outside [0, 1], NaN included, is refused, as ``combination.zone_of`` refuses it: a
+    NaN fell through every ``<`` into the clean-null band (``supervised/`` chunk 1, I5).
     """
+    if not 0.0 <= p_value <= 1.0:
+        raise ValueError(f"p_value must lie in [0, 1]; got {p_value}")
     if p_value < P_CLEAN:
         return "p<0.005"
     if p_value < P_MARGINAL:
@@ -315,7 +320,13 @@ def _run_one_test_a(
 
     All event windows must share a common ``duration_seconds``;
     Test D's perturbations preserve this invariant since the
-    perturbation is applied identically to every window.
+    perturbation is applied identically to every window. Every baseline must share it too, and
+    every window one §8 arm: §6.1 compares each window size's events with matched baselines of
+    that size, and §6.4's are "freshly matched" to the perturbed window. The §5.1 feature is a
+    mean over T/τ_s sub-paths, so its spread scales with the duration, and a perturbed window
+    beside baselines of the registered duration breaks the permutation null's exchangeability:
+    at ×0.5 a null rejected at p < 0.05 in 14% of draws, and at ×1.5 in 2% (review,
+    ``supervised/`` chunk 1, I1). Nothing checked it, and every test factory did it.
     """
     if not event_windows:
         raise ValueError("event_windows must contain at least one window")
@@ -325,6 +336,14 @@ def _run_one_test_a(
             f"all event windows must share a duration; got durations={sorted(durations)}"
         )
     T_seconds = next(iter(durations))
+    stale = sorted({w.duration_seconds for w in baseline_windows} - durations)
+    if stale:
+        raise ValueError(
+            f"baselines of {stale} s beside event windows of {T_seconds} s: a window's "
+            "baselines are matched at its own duration"
+        )
+    if len({w.out_of_bound_excluded for w in (*event_windows, *baseline_windows)}) != 1:
+        raise ValueError("event and baseline windows mix §8's out-of-bound arms")
 
     if sub_window_tau is None:
         # Whole-window (m = 1) construction — the §5.1 descriptive echo.
@@ -382,7 +401,8 @@ def run_test_d(
     baseline_windows_factory
         Callable taking one ``Window`` (an event window, possibly
         perturbed) and returning a sequence of matched baseline
-        ``Window`` objects per the §4.5 matching criteria. Called
+        ``Window`` objects per the §4.5 matching criteria, at that window's own duration and in
+        its §8 arm; a baseline of another duration or arm is refused. Called
         once per registered event and once per admitted-so-far perturbed window (after §4.3
         and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
         return for a registered window is refused; for a perturbed window it leaves that event
@@ -420,7 +440,7 @@ def run_test_d(
     ------
     ValueError
         If ``event_windows`` is empty or does not share one duration, if the factory matches no
-        baseline to a registered window, or if a perturbation admits fewer than two events, the
+        baseline to a registered window, or returns one of another duration or §8 arm, or if a perturbation admits fewer than two events, the
         fewest the unbiased MMD² compares (a perturbation admitting none has no contrast).
 
     Notes

@@ -219,6 +219,12 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   One E1 (C1: §6.4's admission text did not cover a window reaching past the archive's sets),
   decided by the owner: reworded to what was built (amendment 2026-11-10, third entry). The centring test now goes through `run_test_d` (C2), and the
   identity sweep and the seed test can fail (C4, C5). 7 revert checks, all killed.
+- **Chunk 1, lens 3 (invariants), 2026-11-10:** five findings. Two E1s are with the owner
+  (I2: whether a removed out-of-bound trial is a §4.2 null on the §8 arm; I3: a window
+  straddling a §4.3 boundary, measured unreachable on the pinned registry). Test D refuses a
+  baseline whose duration or §8 arm differs from its window's, which every test factory had
+  supplied (I1, measured 14 % Type-I at ×0.5). c ≤ 0 and a p outside [0, 1] are refused (I4,
+  I5). 14 revert checks, all killed.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

@@ -107,14 +107,14 @@ class TestNonFiniteStatisticIsRefused:
         return calls
 
     @pytest.mark.parametrize("entry", ["features", "paths"])
-    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
-    def test_a_non_finite_c_is_refused_before_any_level_is_built(
+    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf"), 0.0, -0.5])
+    def test_a_c_not_positive_and_finite_is_refused_before_any_level_is_built(
         self, monkeypatch: pytest.MonkeyPatch, entry: str, c_phi: float
     ) -> None:
         """At both entries, and before the levels are built — ordering, not wording (§2.6).
 
         Asserting only ``ValueError`` could not tell the entry guard from the statistic guard
-        downstream, which raises the same class: deleting ``_require_finite_c`` at either entry
+        downstream, which raises the same class: deleting ``_require_valid_c`` (``_require_finite_c`` until chunk 1, I4) at either entry
         left NaN green, and ±inf failed only on a NumPy warning escalated by
         ``filterwarnings = error`` (vacuity lens V2, mutants P1, P2).
         """

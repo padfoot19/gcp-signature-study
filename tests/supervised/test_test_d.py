@@ -120,12 +120,29 @@ def _make_factory(
             f"events ({len(events)}) and baseline_pool ({len(baseline_pool)}) "
             "must be the same length"
         )
-    by_date = {ev.t_start.date(): [bl] for ev, bl in zip(events, baseline_pool, strict=True)}
+    by_date = {ev.t_start.date(): (ev, bl) for ev, bl in zip(events, baseline_pool, strict=True)}
 
     def factory(event_window: Window) -> list[Window]:
-        return by_date[event_window.t_start.date()]
+        event, baseline = by_date[event_window.t_start.date()]
+        return [_matched_like(baseline, event, event_window)]
 
     return factory
+
+
+def _matched_like(baseline: Window, event: Window, window: Window) -> Window:
+    """``baseline`` re-sliced as ``window`` is from ``event``: its offset, duration and §8 arm.
+
+    A perturbed window is compared with baselines freshly matched to it (§6.4), so at its own
+    duration. These factories returned the registered window's baseline for every perturbation,
+    and Test D's ×0.5 then rejected a null at p < 0.05 in 14% of draws (chunk 1, I1).
+    """
+    assert baseline.parquet_dir is not None
+    moved = build_window(
+        baseline.parquet_dir,
+        baseline.t_start + (window.t_start - event.t_start),
+        window.duration_seconds,
+    )
+    return moved.without_out_of_bound() if window.out_of_bound_excluded else moved
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +535,12 @@ class TestThePValueBands:
     each band is the p range of the §7.2 zone it sits under.
     """
 
+    @pytest.mark.parametrize("p_value", [float("nan"), -0.1, 1.7, float("inf")])
+    def test_a_p_value_outside_0_1_is_refused(self, p_value: float) -> None:
+        """NaN read as the clean-null band; ``zone_of`` refuses it (chunk 1, I5; X1)."""
+        with pytest.raises(ValueError):
+            _p_value_band(p_value)
+
     @pytest.mark.parametrize(("p_value", "band", "zone"), _SECTION_7_1_BANDS)
     def test_literal_section_7_1_boundaries(self, p_value: float, band: str, zone: str) -> None:
         from gcpsig.supervised.test_d import _p_value_band
@@ -697,7 +720,7 @@ def _nearest_event_factory(
 
     def factory(window: Window) -> list[Window]:
         i = min(range(len(events)), key=lambda k: abs(events[k].t_start - window.t_start))
-        return [baselines[i]]
+        return [_matched_like(baselines[i], events[i], window)]
 
     return factory
 
@@ -810,6 +833,42 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         for label in PERTURBATION_LABELS:
             if label != "start+1800s":
                 assert res.excluded_events[label] == {}
+
+    @pytest.mark.parametrize("mismatch", ["duration", "arm"])
+    def test_a_baseline_of_another_duration_or_arm_is_refused(
+        self, tmp_path: Path, mismatch: str
+    ) -> None:
+        """Each window is compared with baselines of its own duration and §8 arm (chunk 1, I1).
+
+        The registered window's baseline for every perturbation put 450-s windows beside 900-s
+        baselines at ×0.5, where a null rejected at p < 0.05 in 14% of draws; an exclusion-arm
+        window beside primary baselines mixes two analyses.
+        """
+        _ev, events, baselines = self._pair(tmp_path, n_days=4)
+        by_date = {e.t_start.date(): (e, b) for e, b in zip(events, baselines, strict=True)}
+
+        def registered(window: Window) -> list[Window]:
+            """The registered window's baseline, whatever the window's duration."""
+            return [by_date[window.t_start.date()][1]]
+
+        def primary(window: Window) -> list[Window]:
+            """A baseline at the window's own duration, but always in the primary arm."""
+            event, baseline = by_date[window.t_start.date()]
+            assert baseline.parquet_dir is not None
+            offset = window.t_start - event.t_start
+            return [
+                build_window(
+                    baseline.parquet_dir, baseline.t_start + offset, window.duration_seconds
+                )
+            ]
+
+        if mismatch == "duration":
+            factory = registered
+        else:
+            events = [w.without_out_of_bound() for w in events]
+            factory = primary
+        with pytest.raises(ValueError):
+            run_test_d(events, factory, **self.KW)
 
     def test_a_perturbation_that_admits_no_event_stops_the_run(self, tmp_path: Path) -> None:
         _ev, events, baselines = self._pair(tmp_path, n_days=4)

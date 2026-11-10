@@ -73,6 +73,7 @@ from gcpsig.paths.features import (
     sign_flip_odd_mask,
 )
 from gcpsig.paths.signature import LOCKED_DEPTHS, _level_offsets, signature_levels
+from gcpsig.supervised.test_a import _require_valid_c
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
 #: Appendix A. Same set as Test A; duplicated rather than imported
@@ -386,7 +387,7 @@ def run_test_b(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
-    _require_finite_c(c_phi)
+    _require_valid_c(c_phi)
     if not event_paths:
         raise ValueError("event_paths must contain at least one path")
     if not baseline_paths:
@@ -458,7 +459,7 @@ def run_test_b_on_features(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
-    _require_finite_c(c_phi)
+    _require_valid_c(c_phi)
     event_levels = phi_weight_levels(event_features, c=c_phi, n_channels=n_channels, depth=depth)
     baseline_levels = phi_weight_levels(
         baseline_features, c=c_phi, n_channels=n_channels, depth=depth
@@ -509,19 +510,6 @@ def _persistence_words_for(*, n_channels: int) -> tuple[int, int] | None:
     if n_channels != N_CHANNELS:
         return None
     return level2_persistence_words(n_channels=n_channels)
-
-
-def _require_finite_c(c_phi: float) -> None:
-    """Refuse a non-finite φ-scaling c at entry, before it reaches any arithmetic.
-
-    A non-finite c makes every level's statistic non-finite and every p-value the floor
-    1/(B + 1) (review, controls/runners/ chunk 3, I1). The statistic guard below would catch
-    it too, on the observed statistic and before any permutation, but only after the observed
-    levels are computed, and an infinite c first trips NumPy warnings there. (This said "only
-    after the permutations"; review, ``supervised/`` chunk 1, C6.)
-    """
-    if not np.isfinite(c_phi):
-        raise ValueError(f"c_phi must be finite; got {c_phi}")
 
 
 def _refuse_non_finite(values: npt.NDArray[np.float64], which: str) -> None:

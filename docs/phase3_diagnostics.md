@@ -567,6 +567,15 @@ different non-event periods on the same archive day) so the bug
 does not arise. Documented here so the Test E unit tests don't
 trip on the same shape.
 
+*(Note, 2026-11-10: §4.5 does not guarantee disjoint sets. It matches within ±1 h of
+time-of-day, the day of week, ±2 active eggs and ±45 days of season, so two events' pools can
+share windows. Measured by the `supervised/` round's chunk 1 invariants lens on null §5.1
+features at 20 events against 200 baselines (B = 200, its own seed 20261111): with every
+baseline appearing twice, P(p < 0.05) moved from 0.040 to 0.062 ± 0.010, within about two
+standard errors. The over-rejection
+above was at 12×. The unit tests' factories are also no longer singletons of the registered
+window: they re-slice each baseline with the window, as the next note says.)*
+
 ### Test D fragility-detection synthetic setup
 
 The fragility test exercises the whole point of Test D: a window
@@ -633,6 +642,17 @@ windows lie entirely outside the signal band are exactly the four
 that flip decision zone — Test D correctly identifies the
 fragility, and the duration scales (which preserve `t_start`)
 keep the signal in view and stay consistent.
+
+*(Note, 2026-11-10: the four duration rows compared windows of 450–1350 s with the 900-s
+baselines of the registered window, because the factory returned those for every perturbation.
+Test D checked nothing of a baseline's duration. Measured by the `supervised/` round's chunk 1
+invariants lens (I1) at 20 events against 200 baselines on null features, ×0.5 against 900-s
+baselines rejected at p < 0.05 in 14.3 % of draws (4.7 % against matched ones), and ×1.5 in
+2.3 % (6.0 %). The rows' p-values are therefore not those of the analysis §6.4 describes. The
+entry's verdict, fragility under the far start shifts, rests on rows that keep the duration, and
+stands. Test D now refuses a baseline of another duration or §8 arm, and the tests re-slice each
+baseline with the window; under matched baselines the synthetic fragility test still finds the
+far start shifts inconsistent.)*
 
 This is the behaviour pre-registration §6.4 calls for: a
 "genuine signal produces a smooth, slowly-varying curve centred

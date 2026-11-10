@@ -180,3 +180,39 @@ Also fixed from the cut list:
   `_run_test_a_unchecked_window_size`" holds on the whole-window branch only; it is outside the
   surface.
 - Test B keeps its own copy of `LOCKED_WINDOW_SIZES_SECONDS`, for the reuse lens.
+
+## Chunk 1, lens 3: invariants (2026-11-10, at `9583672`)
+
+Degenerate inputs at every public entry: 101 of them, at the production seam where it could be
+reached (`PseudoArchiveEmitter` → `build_window` → `stack_window_features`). The reviewer's table
+of cases that behaved is kept in its report. Five findings, two E1 for the owner. Every probe was
+re-run before adoption, and the measurements' seeds were fixed in their scripts before any
+replicate.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **Test D never checked that a window's baselines match it.** Every test factory gave the four duration perturbations the registered window's baselines. §6.1 compares each window size's events with matched baselines of that size, and §6.4's are "freshly matched". The §5.1 feature's spread scales with τ_s/T, so mixing durations breaks the permutation null. Measured at 20 events against 200 baselines on null features (300 draws): ×0.5 against 900-s baselines rejected at p < 0.05 in 14.3 % of draws (4.7 % matched); ×1.5 in 2.3 % (6.0 %) | `E3 · verdict · latent` [M]; record: `phase3_diagnostics.md` 2026-05-09 | Test D refuses a baseline of another duration or §8 arm. The test factories re-slice each baseline with its window (offset, duration, arm), and all 50 tests pass under them, the slow signal, null and fragility tests included. The 2026-05-09 entry carries a dated note: its duration rows ran against 900-s baselines; its verdict rests on start shifts and stands |
+| I2 | **On §8's exclusion arm, §4.2's bar counts removed out-of-bound trials as null.** One cell is wrong under either reading: an egg whose every trial is removed stays in `egg_ids`, so its cells count (120/300, excluded), where §4.2 says a silent egg does not. The partial cell is undecided: 50 of 60 s removed for two eggs reads 100/300, excluded if removed trials are §4.2 nulls, admitted if only outages are | `E1 · number · latent` (partial cell); `E3 · number · latent` (whole-window cell) [M] | **with the owner.** Reachable only through out-of-bound trials; the one real day in the repo has none in 316,950 |
+| I3 | **A registered window straddling a §4.3 boundary admits perturbations wholly in the other set.** §6.4's rule compares sets with the unperturbed window, which already reads both | `E1 · record · unreachable` [M] | **with the owner, recommended: record, no rule.** Measured on the pinned registry snapshot (sha matches): of 498 accepted events, none has a T-window at any T, or a perturbation of one, that reads a set other than its own |
+| I4 | **c ≤ 0 gave Tests A and B a guaranteed clean null.** At c = 0 every statistic is 0 and every p is 1.0 at a 0.5σ shift; `persistence_share` read 0.0 over NaN parts. A negative c gave its absolute value's run. The calibration runners refuse both | `E3 · verdict · unreachable` [M] | one guard, `test_a._require_valid_c`, at both Test A entries and, replacing `_require_finite_c`, both Test B entries |
+| I5 | **`_p_value_band(nan)` returned the clean-null band**, where `zone_of` refuses NaN (X1) | `E3 · none · unreachable` | refused outside [0, 1] |
+
+**Revert checks: 14, all killed.**
+- I1's guard: its duration half, its arm half, and the arm half read on the events alone.
+- I4's guard: the c ≤ 0 clause on each test file, < in place of ≤, and each Test A call site.
+- I5: each side of the range.
+
+**Cut, with reasons:**
+- Duplicate baselines at 2× multiplicity are within two standard errors (measured). The
+  2026-05-09 entry's claim that §4.5 guarantees disjoint sets is false and now carries a note.
+- Duplicate and mixed-arm event windows: hand-built only.
+- An all-null registered window: `s1-high-null-event-exclusion`, a recorded absence.
+- `exceeds_null_bar`'s zero-cell branch and the span methods are named by no test, though they are
+  reached through `run_test_d`; for the vacuity lens.
+- §4.2's delivering-egg denominator steps when a silent egg delivers one trial: as amended
+  2026-10-08.
+- c = 1e-40 underflow: unreachable.
+- A τ named unlike the features' τ: documented.
+
+**For the seams lens:** on the §8 arm, `Window.coverage` and the active-egg count both include
+eggs with no valid trial left. The unbuilt §4.5 factory reads both.

@@ -169,6 +169,61 @@ class TestApi:
             )
 
 
+class TestACThatIsNotPositiveAndFiniteIsRefused:
+    """Test A refuses c ≤ 0 and non-finite c at both entries (``supervised/`` chunk 1, I4).
+
+    c = 0 scaled every level to zero, so the statistic was 0 and the p-value 1.0, the cleanest
+    null, at a 0.5σ shift; a negative c gave its absolute value's result. Oracle: §9.1's grid,
+    whose smallest c is 0.25, and the calibration runners, which refuse both. The paths entry is
+    reached through ``run_test_a``; the features entry is the confirmatory one.
+    """
+
+    @pytest.mark.parametrize("c_phi", [0.0, -0.5, float("nan"), float("inf")])
+    @pytest.mark.parametrize("entry", ["paths", "features"])
+    def test_refused(self, c_phi: float, entry: str) -> None:
+        from gcpsig.paths.signature import truncated_signature
+        from gcpsig.supervised import run_test_a_on_features
+
+        ev, ba = _signal_pair(
+            delta=0.5, n_event=6, n_baseline=6, n_seconds=60, n_eggs=4, seed_offset=11
+        )
+        kw = {
+            "depth": 4,
+            "T_seconds": 60,
+            "c_phi": c_phi,
+            "kernel": "linear",
+            "B": 20,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 0,
+        }
+        with pytest.raises(ValueError):
+            if entry == "paths":
+                run_test_a(ev, ba, **kw)  # type: ignore[arg-type]
+            else:
+                run_test_a_on_features(
+                    np.vstack([truncated_signature(p, 4) for p in ev]),
+                    np.vstack([truncated_signature(p, 4) for p in ba]),
+                    **kw,  # type: ignore[arg-type]
+                )
+
+    def test_the_grid_s_smallest_c_runs(self) -> None:
+        ev, ba = _signal_pair(
+            delta=0.5, n_event=6, n_baseline=6, n_seconds=60, n_eggs=4, seed_offset=11
+        )
+        res = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.25,
+            kernel="linear",
+            B=20,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=0,
+        )
+        assert res.c_phi == 0.25
+
+
 class TestReproducibility:
     def test_same_seed_byte_identical(self) -> None:
         ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=10)
