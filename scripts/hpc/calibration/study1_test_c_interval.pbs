@@ -29,6 +29,12 @@
 #     $HOME/hpc-packers/<sha>/pack_parallel.pbs
 #   (`auto` routes to the charged batch_cpu, which takes no job submitted to it directly; one pack
 #   takes no -J. The command line's -P and -q replace pack_parallel.pbs's Atlas lines.)
+# SUBMIT on Atlas instead (run there 2026-11-10, Vanda's scheduler being down; re-pinned to d5fae41,
+# whose src/ differs from dcc01c0 only in combination.py and commitments.py, neither of which the
+# driver imports): OUT=/hpctmp/$USER/s1_testc_interval, `seq 0 199 | xargs -n 50 > packs.txt`, and
+#   qsub -J 0-3 -P gcp_gdelt_probe -q parallel -l select=1:ncpus=24:mem=24gb -l walltime=08:00:00 \
+#     -N s1testci -v PACKER=...,TASK_SCRIPT=...,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-testci,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
 # THEN, on the login node:
 #   python scripts/study1_test_c_interval.py compose --records $OUT/records --out $OUT/intervals.json
 # ===========================================================================
@@ -44,13 +50,17 @@ set -euo pipefail
 : "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
 CAL_VENV="${CAL_VENV:-$HOME/gcp-signature-reanalysis/.venv}"
 REPLICATES="${REPLICATES:-1000}"
-PRECOMMIT_SHA="dcc01c0"
+PRECOMMIT_SHA="d5fae41"
 SCRIPT=scripts/study1_test_c_interval.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$REPO/src"
+# EXTRA_PYTHONPATH: on Atlas, the pure-Python packages its micromamba env lacks (bs4 and others),
+# pinned to uv.lock and installed with `pip install --no-deps --only-binary=:all: --target`, as the
+# burst job reads them. Vanda's uv-synced env needs none.
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 cd "$REPO"
 PY="$CAL_VENV/bin/python"
 mkdir -p "$OUTDIR/logs"
