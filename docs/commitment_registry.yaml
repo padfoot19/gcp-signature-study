@@ -2203,8 +2203,9 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
-      docs/amendments.md 2026-06-15 (twelve perturbations) and 2026-10-07 (third entry: the
-      p-value bands; the durations about the window's centre)
+      docs/amendments.md 2026-06-15 (twelve perturbations), 2026-10-07 (third entry: the
+      p-value bands; the durations about the window's centre) and 2026-11-10 (second entry: the
+      admission of a perturbed window)
     statement: >
       Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
       window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
@@ -2212,13 +2213,23 @@ commitments:
       later), each with freshly matched baselines. The result is window-robust if the p-value stays
       in the same §7.1 p-value band (p < 0.005, < 0.05, < 0.20, >= 0.20) under all twelve; the
       effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. MMD^2 and
-      p are reported as functions of the perturbation.
+      p are reported as functions of the perturbation. Each perturbed window is admitted by the
+      rules a registered window meets, in order: it reads no day of a §4.3 set its unperturbed
+      window does not read, checked before it is read; no more than 30% of its cells are null
+      (§4.2); at least one baseline matches it (§4.5, fewer than 10 used). An event a perturbed
+      window would not admit leaves that perturbation only; the unperturbed run keeps every event;
+      the excluded events with their rules and each perturbed window's matched-baseline count are
+      reported per perturbation; a perturbation admitting no event stops the run.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.test_d.run_test_d
       - gcpsig.supervised.test_d.PERTURBATION_LABELS
       - gcpsig.supervised.test_d.PValueBand
       - gcpsig.paths.window.Window.with_duration_scale
+      - gcpsig.paths.window.Window.start_offset_span
+      - gcpsig.paths.window.Window.duration_scale_span
+      - gcpsig.paths.window.exceeds_null_bar
+      - gcpsig.supervised.test_d.ExclusionReason
     exercised_by:
       - tests/supervised/test_test_d.py
       - tests/paths/test_window.py
@@ -2238,9 +2249,17 @@ commitments:
       (0.4239 against 0.4364 at RNG_SEED) and could straddle a band cut-off the headline did not;
       it now takes the seed itself and is the headline Test A at the headline's seed, pinned
       against a direct Test A call. K4, a perturbation of a §8 out-of-bound exclusion run read the
-      retained trials; the re-slices now keep the arm (s1-out-of-bound-sensitivity). OPEN with the
-      owner (K3): no rule says what happens to a perturbed window §4.5 or §4.2 would not admit; a
-      factory returning no baselines for one perturbed window raises ValueError and stops Test D.
+      retained trials; the re-slices now keep the arm (s1-out-of-bound-sensitivity). K3, an E1: no
+      rule said what happens to a perturbed window §4.5, §4.2 or §4.3 would not admit, and a
+      factory returning no baselines for one perturbed window raised and stopped Test D. DECIDED
+      by the owner 2026-11-10 (amendment 2026-11-10, second entry): the registered rules admit
+      each perturbed window, and an event one would not admit leaves that perturbation only. Built
+      the same day: §4.3 is checked on the span (Window.start_offset_span, duration_scale_span)
+      before the window is read, §4.2 by exceeds_null_bar in integers, §4.5 on the factory's
+      return; TestDResult.excluded_events and baseline_counts report them. Power check: each rule
+      dropped, the split check moved after reading or onto the unperturbed span, the null check
+      moved after matching, an unmatched window raising, the bar at >= or in float64, and a span
+      diverging from the window read are each killed.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -5661,6 +5680,9 @@ commitments:
       rather than the roster: whole-egg silence is §6.9.4's coordinate and must stay in the
       event set §6.9.4 reads. Still absent: nothing computes the per-event fraction, and the
       stratum's Test A needs the Phase-3 driver.
+      The bar itself is built (2026-11-10): gcpsig.paths.window.exceeds_null_bar, exact in
+      integers, which §6.4's perturbed windows read (amendment 2026-11-10, second entry). The
+      headline exclusion is still absent and should read the same function.
 
   - id: s1-recipe2-coverage-bias
     study: 1

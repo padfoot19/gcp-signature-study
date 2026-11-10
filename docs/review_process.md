@@ -211,7 +211,8 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
 - **Opening fix `99b9b92`:** the audit's three probe faults in `combination.py` (X1–X3), so every
   lens reads the fixed rules.
 - **Chunk 1, lens 1 (commitments), 2026-11-10:** seven findings, one E1 (K3: no rule for a
-  perturbed window §4.5 would not admit) with the owner. Test B's zone p built (K1); Test D's
+  perturbed window §4.5 would not admit), decided by the owner and built the same day
+  (amendment 2026-11-10, second entry). Test B's zone p built (K1); Test D's
   reference band is the headline's own run (K2) and its perturbations keep §8's out-of-bound arm
   (K4); three registry entries filed. 16 revert checks, all failing the new tests.
 

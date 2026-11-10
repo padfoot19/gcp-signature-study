@@ -26,8 +26,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -42,7 +45,12 @@ from gcpsig.supervised import (
     run_test_d,
 )
 from gcpsig.supervised.test_a import run_test_a_on_features
-from gcpsig.supervised.test_d import _p_value_band
+from gcpsig.supervised.test_d import (
+    _PERTURBATIONS,
+    _p_value_band,
+    _perturb_one,
+    _perturbed_span,
+)
 
 from .conftest import SUB_FLOOR_TEST, NarrowSignalDayGenerator
 
@@ -664,3 +672,166 @@ class TestSeedAndConstructionBranches:
         assert subpath.unperturbed_result.T_seconds == 60
         # …but they are different constructions, so different statistics.
         assert whole.unperturbed_result.mmd_squared != subpath.unperturbed_result.mmd_squared
+
+
+# ---------------------------------------------------------------------------
+# §6.4's admission of a perturbed window (amendment 2026-11-10, second entry)
+# ---------------------------------------------------------------------------
+
+
+def _drop_seconds(archive: Path, year: int, start: datetime, n_seconds: int) -> None:
+    """Remove every egg's rows for ``n_seconds`` from ``start``: those cells read as null."""
+    path = archive / f"{year}.parquet"
+    df = pq.read_table(path).to_pandas()
+    gap = (df["timestamp"] >= start) & (df["timestamp"] < start + timedelta(seconds=n_seconds))
+    assert int(gap.sum()) > 0
+    pq.write_table(
+        pa.Table.from_pandas(df.loc[~gap], schema=PARQUET_SCHEMA, preserve_index=False), path
+    )
+
+
+def _nearest_event_factory(
+    events: list[Window], baselines: list[Window]
+) -> Callable[[Window], list[Window]]:
+    """Each window, perturbed or not, takes the baseline of the event it is nearest to."""
+
+    def factory(window: Window) -> list[Window]:
+        i = min(range(len(events)), key=lambda k: abs(events[k].t_start - window.t_start))
+        return [baselines[i]]
+
+    return factory
+
+
+class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
+    """§6.4 reads each perturbed window by §4.3, §4.2 and §4.5, in that order (finding K3).
+
+    An event a perturbed window would not admit leaves that perturbation only; the unperturbed
+    run, the headline Test A, keeps every event. Until 2026-11-10 one unmatched perturbed window
+    raised and left Test D, and §7.2's combined verdict, without a value.
+    """
+
+    KW: dict[str, Any] = {  # noqa: RUF012 — read-only settings
+        "depth": 4,
+        "c_phi": 0.5,
+        "B": 20,
+        "exploratory_reason": SUB_FLOOR_TEST,
+        "seed": 5,
+    }
+
+    @staticmethod
+    def _pair(tmp_path: Path, n_days: int = 6) -> tuple[Path, list[Window], list[Window]]:
+        ev = _emit(tmp_path / "events", generator=BinomialNullGenerator(), seed=1, n_days=n_days)
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=2, n_days=n_days)
+        events = _windows(ev, hour=12, duration_seconds=60, n_days=n_days)
+        baselines = _windows(ba, hour=6, duration_seconds=60, n_days=n_days)
+        return ev, events, baselines
+
+    def test_an_unmatched_perturbed_window_leaves_that_perturbation_only(
+        self, tmp_path: Path
+    ) -> None:
+        _ev, events, baselines = self._pair(tmp_path)
+        factory = _make_factory(events, baselines)
+        unmatched = events[0].t_start + timedelta(seconds=60)
+
+        def sparse(window: Window) -> list[Window]:
+            return [] if window.t_start == unmatched else factory(window)
+
+        res = run_test_d(events, sparse, **self.KW)
+        assert res.excluded_events["start+60s"] == {0: "no_baseline_match"}
+        assert res.baseline_counts["start+60s"] == {0: 0, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+        assert res.perturbation_results["start+60s"].n_event_paths == 5
+        assert res.perturbation_results["start+60s"].n_baseline_paths == 5
+        for label in PERTURBATION_LABELS:
+            if label != "start+60s":
+                assert res.excluded_events[label] == {}
+                assert res.perturbation_results[label].n_event_paths == 6
+        assert res.unperturbed_result.n_event_paths == 6
+
+    def test_a_perturbed_window_over_30_percent_null_is_left_out_and_not_matched(
+        self, tmp_path: Path
+    ) -> None:
+        """19 null seconds of 60 is over the bar; 18, exactly 30%, is not: "> 30%" (§4.2).
+
+        In float64, 1 − coverage reads 0.30000000000000004 at 18 of 60, over a bar it sits on.
+        """
+        ev, events, baselines = self._pair(tmp_path)
+        shifted = timedelta(seconds=1800)
+        _drop_seconds(ev, 2020, events[0].t_start + shifted, 19)
+        _drop_seconds(ev, 2020, events[1].t_start + shifted, 18)
+        asked: list[datetime] = []
+        factory = _make_factory(events, baselines)
+
+        def spy(window: Window) -> list[Window]:
+            asked.append(window.t_start)
+            return factory(window)
+
+        res = run_test_d(events, spy, **self.KW)
+        assert res.excluded_events["start+1800s"] == {0: "null_fraction"}
+        assert 0 not in res.baseline_counts["start+1800s"]
+        assert events[0].t_start + shifted not in asked
+        assert res.baseline_counts["start+1800s"][1] == 1
+        assert res.perturbation_results["start+1800s"].n_event_paths == 5
+
+    def test_a_perturbed_window_reaching_into_another_set_is_left_out_unread(
+        self, tmp_path: Path
+    ) -> None:
+        """§4.3 holds the replication set out completely, so its days are never read.
+
+        The event archive stops on 2014-12-31, the main set's last day; reading the last event's
+        +30 min window, which falls on 2015-01-01, would raise FileNotFoundError.
+        """
+        emitter_ev = PseudoArchiveEmitter(out_dir=tmp_path / "events", egg_ids=(1, 2, 3, 4, 5))
+        emitter_ev.emit(
+            start_date=date(2014, 12, 26),
+            end_date=date(2014, 12, 31),
+            generator=BinomialNullGenerator(),
+            seed=1,
+        )
+        emitter_ba = PseudoArchiveEmitter(out_dir=tmp_path / "baselines", egg_ids=(1, 2, 3, 4, 5))
+        emitter_ba.emit(
+            start_date=date(2014, 12, 26),
+            end_date=date(2014, 12, 31),
+            generator=BinomialNullGenerator(),
+            seed=2,
+        )
+        assert not (tmp_path / "events" / "2015.parquet").exists()
+        events = [
+            build_window(
+                tmp_path / "events", datetime(2014, 12, d, 23, 40, tzinfo=timezone.utc), 60
+            )
+            for d in range(26, 32)
+        ]
+        baselines = [
+            build_window(tmp_path / "baselines", datetime(2014, 12, d, 6, tzinfo=timezone.utc), 60)
+            for d in range(26, 32)
+        ]
+        res = run_test_d(events, _nearest_event_factory(events, baselines), **self.KW)
+        assert res.excluded_events["start+1800s"] == {5: "split_boundary"}
+        assert 5 not in res.baseline_counts["start+1800s"]
+        # The other five cross midnight inside the main set, and stay.
+        assert res.perturbation_results["start+1800s"].n_event_paths == 5
+        for label in PERTURBATION_LABELS:
+            if label != "start+1800s":
+                assert res.excluded_events[label] == {}
+
+    def test_a_perturbation_that_admits_no_event_stops_the_run(self, tmp_path: Path) -> None:
+        _ev, events, baselines = self._pair(tmp_path, n_days=4)
+        factory = _make_factory(events, baselines)
+        registered = {w.t_start for w in events}
+
+        def only_registered(window: Window) -> list[Window]:
+            shift = window.t_start - min(registered, key=lambda t: abs(t - window.t_start))
+            return [] if shift == timedelta(seconds=-60) else factory(window)
+
+        with pytest.raises(ValueError):
+            run_test_d(events, only_registered, **self.KW)
+
+    def test_the_split_check_reads_the_span_the_perturbation_reads(self, tmp_path: Path) -> None:
+        """§4.3 is checked on a span derived without reading; it must be the window then read."""
+        _ev, events, _ba = self._pair(tmp_path, n_days=1)
+        for kind, magnitude in _PERTURBATIONS.values():
+            window = _perturb_one(events[0], kind, magnitude)
+            assert _perturbed_span(events[0], kind, magnitude) == (
+                window.t_start,
+                window.duration_seconds,
+            )

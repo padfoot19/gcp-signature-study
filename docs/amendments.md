@@ -9482,3 +9482,34 @@ No rule, value, cut or gate changes. The notes leave out what Test A's detection
 - `docs/phase6_diagnostics.md` 2026-11-10 — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (second entry) — §6.4 admits a perturbed window by the rules a registered window meets; an event it would not admit leaves that perturbation only
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, commitments lens, finding K3 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the first of four options.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (a paragraph after the perturbation list).
+- `proposal_v2.tex` is not affected: its Test D paragraph names neither the matching of a perturbed window nor its admission.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §4.5 excludes an event with no matched baseline from the headline contrast, §4.2 one whose window is more than 30% null, and §4.3 holds the replication set out completely. §6.4 said nothing of a perturbed window one of them would not admit. The code stopped at a perturbed window with no matched baseline, which left Test D, and with it §7.2's combined verdict, without a value. It used a perturbed window over 30% null unflagged, and it read a perturbed window reaching into another set's days.
+
+Each perturbed window is now admitted by the rules a registered window meets, in order:
+1. §4.3: it reads no day of a set its unperturbed window does not read. This is checked on its span, before the window is read.
+2. §4.2: no more than 30% of its cells are null.
+3. §4.5: at least one baseline matches it; fewer than 10 are used, as §4.5 says.
+
+An event a perturbed window would not admit leaves that perturbation's contrast only. The unperturbed run, the headline Test A, keeps every event. The excluded events with their rules, and each perturbed window's matched-baseline count, are reported per perturbation. A perturbation that admits no event has no contrast, and the run stops.
+
+The three options not taken:
+- dropping such an event from all thirteen runs, which keeps one event set but makes Test D's unperturbed run differ from the headline's;
+- counting the perturbation as inconsistent, which turns a data gap near one event into a fragile-signal verdict;
+- keeping the stop, which needs a §10 contingency for a Test D with no value.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its synthetic archives (the test fixtures, emitted from 2020-01-01) are complete, every perturbed window stays on its event's own day, and its factory matches every window, so no perturbed window is excluded.
+- `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It compares the bands with the zones on modelled p-values and builds no perturbed window.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

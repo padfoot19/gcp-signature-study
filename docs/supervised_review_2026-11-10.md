@@ -89,13 +89,36 @@ against a direct Test A call's 0.4364 on the same features.
 |---|---|---|---|
 | K1 | **Test B's §7.2 zone p had no producer.** §7.2 zones Test B on "max-statistic (Westfall–Young) permutation p across levels"; `TestBResult` carried per-level adjusted p-values and the permutation maxima, and nothing in `src/` reduced them to one p. The one reduction was a dated measurement's own (`study1_protocol_null_rate.py`'s `p_maxstat`), which recorded 1,350 Outcome-2 replicates under it against 1,379 under Bonferroni. Since amendment 2026-11-06 Test B's zone is read on every run | `E2 · verdict · latent` | `TestBResult.max_statistic_p_value`, the smallest adjusted p, pinned against a direct count of the permutation maxima at three fixtures whose largest observed level is 4, 3 and 1 and where the largest adjusted, smallest unadjusted and Bonferroni p all differ from it. Registered `s1-test-b-zone-p` (implemented, unwired: the Phase-3 run is post-lock) |
 | K2 | **Test D compared against its own second draw of Test A.** §6.4 reads "the Test A result", the run §7.2 zones; at an explicit seed the unperturbed run took a spawned child seed, so its p was a second draw whose band can differ from the headline's near a cut-off, where the 2026-10-07 measurement puts the §9.2 threshold at T = 900 | `E2 · verdict · latent` [M] | the unperturbed run takes the caller's seed itself; the perturbations keep their streams. Pinned against a direct Test A call at `None`, `RNG_SEED` and 7. No recorded number moves: no script calls `run_test_d`, and the one recorded Test D run (`phase3_diagnostics.md` 2026-05-09) predates the sub-path feature |
-| K3 | **No rule for a perturbed window §4.5, §4.2 or §4.3 would not admit.** §4.5 excludes an event with zero matches from the headline contrast, §4.2 one with more than 30% null trials; §6.4 says nothing of a perturbation that does either, or that crosses a split boundary. The code stops: a factory returning no baselines for one perturbed window of one event raises `ValueError`, so Test D, and with it §7.2's combined verdict, has no value | `E1 · verdict · latent` [A] | **with the owner.** Recorded in `s1-test-d-window-robustness`'s note |
+| K3 | **No rule for a perturbed window §4.5, §4.2 or §4.3 would not admit.** §4.5 excludes an event with zero matches from the headline contrast, §4.2 one with more than 30% null trials; §6.4 says nothing of a perturbation that does either, or that crosses a split boundary. The code stops: a factory returning no baselines for one perturbed window of one event raises `ValueError`, so Test D, and with it §7.2's combined verdict, has no value | `E1 · verdict · latent` [A] | **owner: the registered rules admit each perturbed window** (amendment 2026-11-10, second entry; option 1 of 4). Built: below |
 | K4 | **Test D's perturbations dropped §8's out-of-bound exclusion arm.** `build_window` reads the primary, so `Window.with_start_offset` and `with_duration_scale` returned an exclusion run's perturbations with the out-of-bound trials back in: on the arm, twelve perturbations read trials the unperturbed run had removed. `excluded_eggs` was carried and pinned; this flag was not | `E2 · number · latent` [M] | both re-slices keep the parent's arm (`Window._keep_arm`), pinned at the window and through `run_test_d` by a spy on the factory, for the arm and the primary |
 | K5 | **§11's seed rule for the Phase-3 tests.** `s1-rng-seed-scope` read `implemented`, wired into the aggregator, which reads no Phase-3 result; Test A, B and D results record no seed, so nothing downstream can show a headline drew from `RNG_SEED` | `E5 · record · actual` | registered `s1-phase3-tests-draw-from-rng-seed` (implemented, unwired; the seed echo is owed with the Phase-3 runner), and `s1-rng-seed-scope`'s note names the unwired half |
 | K6 | **§5.1's whole-window echo**, "computed and reported", had no entry, and its producers' docstrings say nothing confirmatory calls them | `E4 · record · latent` | registered `s1-whole-window-echo-report` (implemented, unwired); its statistic and its place under §12.1 are left open in the note |
 | K7 | **Cascades that stopped short:** `test_d.py` listed four §4.5 criteria, not five; a Test D test's docstring and the 2026-05-09 diagnostics table described start-anchored durations; `s1-test-b-fwer-fallback` said §10 was unreconciled; `test_a.py` called Test D "next chunk" | `E5 · record · actual` | corrected; the diagnostics table carries a dated note giving the centred windows (arithmetic checked), its verdict standing. Amendment 2026-10-07 (third entry) calls that entry `unaffected` on the strength of its re-run tests; left as written |
 
-**Revert checks: 16, all failing the new tests.** K1: five wrong reductions (largest adjusted p,
+**K3, decided and built (2026-11-10).** The owner chose the first of four options: each
+perturbed window is admitted by the rules a registered window meets, and an event one would not
+admit leaves that perturbation only. The options not taken were dropping the event from all
+thirteen runs (Test D's unperturbed run would then differ from the headline's, undoing K2),
+counting the perturbation as inconsistent (a data gap near one event would read as a fragile
+signal), and keeping the stop (it would need a §10 contingency for a Test D with no value).
+
+- **Order:** §4.3, then §4.2, then §4.5. §4.3 comes first because §4.3 holds the replication set
+  out completely, so it is checked on the perturbed span before the window is read.
+  `Window.start_offset_span` and `duration_scale_span` give that span, and the re-slices now
+  derive theirs from the same methods.
+- **§4.2's bar:** `paths.window.exceeds_null_bar`, counted in integers. In float64, 1 − coverage
+  reads 0.30000000000000004 for a window exactly 30% null, over the bar it sits on.
+- **What the result reports:** `TestDResult.excluded_events` gives each excluded event and the
+  rule that excluded it; `baseline_counts` gives the matched-baseline counts.
+- **A perturbation that admits no event** stops the run, as a headline contrast with no admitted
+  event would.
+- **Tests:** 5, through `run_test_d`. One of them stops the event archive on 2014-12-31, so
+  reading the 2015 window it must not read would raise.
+- **Revert checks:** 10. Nine fail the tests. The tenth, dropping the explicit stop, survived
+  because `_run_one_test_a` already refuses an empty event set, so that guard was removed as
+  redundant.
+
+**Revert checks for K1, K2 and K4: 16, all failing the new tests.** K1: five wrong reductions (largest adjusted p,
 smallest unadjusted, level 1's, level L's, Bonferroni's). K2: the spawned child restored, a seed
 off by one, and no seed. K4: the carry dropped, the carry applied to the primary, and the carry
 dropped at each re-slice's call site, each against both test files.

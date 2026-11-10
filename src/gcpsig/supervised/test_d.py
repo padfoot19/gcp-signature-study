@@ -16,13 +16,17 @@ Pipeline (per pre-registration §6.4):
    - Apply :meth:`gcpsig.paths.window.Window.with_start_offset` or
      :meth:`gcpsig.paths.window.Window.with_duration_scale` (``anchor="centre"``)
      to each event window.
-   - Call ``baseline_windows_factory(perturbed_event)`` to obtain
-     **freshly matched** baselines for the perturbed window. The
-     pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
-     active-egg count, season, window coverage) are read on *the actual
-     window*, its time and its data, so re-matching is required at every
-     perturbation.
-   - Run Test A on the resulting paths via the locked depth and
+   - Admit each perturbed window by the rules a registered window meets, in order
+     (amendment 2026-11-10, second entry): it reads no day of a §4.3 set its unperturbed
+     window does not read, checked on its span before it is read, since the replication
+     set is held out completely; no more than 30% of its cells are null (§4.2); and
+     ``baseline_windows_factory(perturbed_event)`` returns at least one **freshly matched**
+     baseline for it. The pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
+     active-egg count, season, window coverage) are read on *the actual window*, its time
+     and its data, so re-matching is required at every perturbation; fewer than 10 are used,
+     as §4.5 says. An event a perturbed window would not admit leaves that perturbation's
+     contrast only, and the result records it with its reason.
+   - Run Test A on the admitted windows and their baselines via the locked depth and
      ``c_phi``, with kernel = ``"linear"`` per §6.4.
 
 3. Place each result's p-value in its §7.1 band: p < 0.005, 0.005 ≤ p < 0.05,
@@ -57,11 +61,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from typing import Final, Literal
 
+from gcpsig.config import MAIN_SET, REPLICATION_SET, TUNING_SET
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
-from gcpsig.paths.window import Window
+from gcpsig.paths.window import Window, exceeds_null_bar
 from gcpsig.supervised.combination import P_CLEAN, P_INDETERMINATE, P_MARGINAL
 from gcpsig.supervised.test_a import (
     KernelName,
@@ -120,6 +126,18 @@ _PERTURBATIONS: Final[dict[str, tuple[Literal["start_offset", "duration_scale"],
 #: at the private dict.
 PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 
+#: Why an event leaves one perturbation's contrast (amendment 2026-11-10, second entry), by the rule
+#: that would not admit the perturbed window, in the order the rules are read: §4.3's sets, §4.2's
+#: null fraction, §4.5's matching.
+ExclusionReason = Literal["split_boundary", "null_fraction", "no_baseline_match"]
+
+#: §4.3's three sets, first and last day inclusive, from :mod:`gcpsig.config`.
+_SPLIT_SETS: Final[tuple[tuple[str, tuple[date, date]], ...]] = (
+    ("tuning", TUNING_SET),
+    ("main", MAIN_SET),
+    ("replication", REPLICATION_SET),
+)
+
 
 @dataclass(frozen=True)
 class TestDResult:
@@ -155,6 +173,15 @@ class TestDResult:
         Permutation count used at every perturbation.
     n_event_windows
         Number of registered event windows consumed.
+    excluded_events
+        ``{label: {event index: reason}}`` for each perturbation: the events whose perturbed
+        window §4.3, §4.2 or §4.5 would not admit, so left out of that perturbation's contrast
+        (amendment 2026-11-10, second entry). Empty when every event is admitted. Indices are
+        positions in ``event_windows``.
+    baseline_counts
+        ``{label: {event index: n}}``: the number of baselines matched to each perturbed window
+        the factory was asked about, ``0`` for one excluded as unmatched. A window §4.3 or §4.2
+        excluded is not matched, so has no entry. §4.5's fewer-than-10 stratum is read from these.
     """
 
     unperturbed_result: TestAResult
@@ -166,6 +193,8 @@ class TestDResult:
     c_phi: float
     B: int
     n_event_windows: int
+    excluded_events: dict[str, dict[int, ExclusionReason]]
+    baseline_counts: dict[str, dict[int, int]]
 
     __test__ = False
 
@@ -181,14 +210,104 @@ def _apply_perturbation(
     entry): kept at the start, a ×1.5 also moved the centre by T/4, a start shift §6.4 tests on its
     own.
     """
+    return [_perturb_one(w, kind, magnitude) for w in event_windows]
+
+
+def _perturb_one(
+    window: Window, kind: Literal["start_offset", "duration_scale"], magnitude: float
+) -> Window:
+    """One perturbed window, re-sliced from the archive."""
     if kind == "start_offset":
-        return [w.with_start_offset(int(magnitude)) for w in event_windows]
-    return [w.with_duration_scale(float(magnitude), anchor="centre") for w in event_windows]
+        return window.with_start_offset(int(magnitude))
+    return window.with_duration_scale(float(magnitude), anchor="centre")
+
+
+def _perturbed_span(
+    window: Window, kind: Literal["start_offset", "duration_scale"], magnitude: float
+) -> tuple[datetime, int]:
+    """Return the ``(t_start, duration_seconds)`` :func:`_perturb_one` reads, unread."""
+    if kind == "start_offset":
+        return window.start_offset_span(int(magnitude))
+    return window.duration_scale_span(float(magnitude), anchor="centre")
+
+
+def _sets_read(t_start: datetime, duration_seconds: int) -> frozenset[str]:
+    """Name the §4.3 sets whose days a window reads, by UTC date; ``"outside"`` for a day in none."""
+    first = t_start.astimezone(timezone.utc).date()
+    last = (t_start + timedelta(seconds=duration_seconds - 1)).astimezone(timezone.utc).date()
+    read = {name for name, (lo, hi) in _SPLIT_SETS if first <= hi and last >= lo}
+    if first < TUNING_SET[0] or last > REPLICATION_SET[1]:
+        read.add("outside")
+    return frozenset(read)
+
+
+def _admit_perturbed(
+    event_windows: Sequence[Window],
+    baseline_windows_factory: Callable[[Window], Sequence[Window]],
+    kind: Literal["start_offset", "duration_scale"],
+    magnitude: float,
+) -> tuple[list[Window], list[Window], dict[int, ExclusionReason], dict[int, int]]:
+    """Perturb every event window and admit each by the rules a registered window meets.
+
+    Amendment 2026-11-10, second entry, in order: §4.3 on the span, before the window is read,
+    since the replication set is held out completely; §4.2's null fraction; §4.5's matching. An
+    event a perturbed window would not admit leaves this perturbation only. Until then a factory
+    with no baselines for one perturbed window of one event raised, and Test D, and with it §7.2's
+    combined verdict, had no value (review, ``supervised/`` chunk 1, K3).
+
+    Returns the admitted windows, their matched baselines, the excluded events with their reasons,
+    and the matched-baseline count of every window the factory was asked about.
+    """
+    admitted: list[Window] = []
+    baselines: list[Window] = []
+    excluded: dict[int, ExclusionReason] = {}
+    counts: dict[int, int] = {}
+    for i, event in enumerate(event_windows):
+        unperturbed_sets = _sets_read(event.t_start, event.duration_seconds)
+        if _sets_read(*_perturbed_span(event, kind, magnitude)) - unperturbed_sets:
+            excluded[i] = "split_boundary"
+            continue
+        window = _perturb_one(event, kind, magnitude)
+        if exceeds_null_bar(window):
+            excluded[i] = "null_fraction"
+            continue
+        matched = list(baseline_windows_factory(window))
+        counts[i] = len(matched)
+        if not matched:
+            excluded[i] = "no_baseline_match"
+            continue
+        admitted.append(window)
+        baselines.extend(matched)
+    return admitted, baselines, excluded, counts
+
+
+def _match_registered(
+    event_windows: Sequence[Window],
+    baseline_windows_factory: Callable[[Window], Sequence[Window]],
+) -> list[Window]:
+    """Match the registered windows: the headline's, whose events §4.5 has already admitted.
+
+    Per pre-reg §4.5, baselines are matched per-event, and the union over events is the
+    baseline pool for the MMD test. (Concatenating baseline pools across events is the standard
+    interpretation of the pre-reg's "for each event, N_baseline = 10 matched baseline windows are
+    drawn" — the entire collection is the comparison sample.) A registered window with no match
+    is refused: §4.5 excludes its event from the headline contrast, so it should not be here.
+    """
+    baseline_windows: list[Window] = []
+    for event_window in event_windows:
+        matched = list(baseline_windows_factory(event_window))
+        if not matched:
+            raise ValueError(
+                f"baseline_windows_factory returned no baselines for event window "
+                f"starting at {event_window.t_start.isoformat()}"
+            )
+        baseline_windows.extend(matched)
+    return baseline_windows
 
 
 def _run_one_test_a(
     event_windows: Sequence[Window],
-    baseline_windows_factory: Callable[[Window], Sequence[Window]],
+    baseline_windows: Sequence[Window],
     *,
     depth: int,
     c_phi: float,
@@ -198,16 +317,7 @@ def _run_one_test_a(
     sub_window_tau: int | None,
     exploratory_reason: str | None = None,
 ) -> TestAResult:
-    """Build paths from windows + factory and run Test A.
-
-    Per pre-reg §4.5, baselines are matched per-event. For each
-    event window, ``baseline_windows_factory(event)`` returns the
-    matched baselines for that event, and the union over events is
-    the baseline pool for the MMD test. (Concatenating baseline
-    pools across events is the standard interpretation of the
-    pre-reg's "for each event, N_baseline = 10 matched baseline
-    windows are drawn" — the entire collection is the comparison
-    sample.)
+    """Build paths from event windows and their matched baselines, and run Test A.
 
     All event windows must share a common ``duration_seconds``;
     Test D's perturbations preserve this invariant since the
@@ -221,16 +331,6 @@ def _run_one_test_a(
             f"all event windows must share a duration; got durations={sorted(durations)}"
         )
     T_seconds = next(iter(durations))
-
-    baseline_windows: list[Window] = []
-    for event_window in event_windows:
-        matched = list(baseline_windows_factory(event_window))
-        if not matched:
-            raise ValueError(
-                f"baseline_windows_factory returned no baselines for event window "
-                f"starting at {event_window.t_start.isoformat()}"
-            )
-        baseline_windows.extend(matched)
 
     if sub_window_tau is None:
         # Whole-window (m = 1) construction — the §5.1 descriptive echo.
@@ -289,8 +389,10 @@ def run_test_d(
         Callable taking one ``Window`` (an event window, possibly
         perturbed) and returning a sequence of matched baseline
         ``Window`` objects per the §4.5 matching criteria. Called
-        once per event per perturbation, so the factory is
-        expected to be cheap or memoised by the caller.
+        once per registered event and once per admitted-so-far perturbed window (after §4.3
+        and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
+        return for a registered window is refused; for a perturbed window it leaves that event
+        out of that perturbation.
     depth
         Truncation depth ``L``. Must lie in
         ``LOCKED_DEPTHS = {4, 5, 6}``. Pre-reg §6.4 specifies
@@ -319,6 +421,12 @@ def run_test_d(
     Returns
     -------
     TestDResult
+
+    Raises
+    ------
+    ValueError
+        If ``event_windows`` is empty or does not share one duration, if the factory matches no
+        baseline to a registered window, or if a perturbation admits no event.
 
     Notes
     -----
@@ -358,7 +466,7 @@ def run_test_d(
 
     unperturbed_result = _run_one_test_a(
         event_windows,
-        baseline_windows_factory,
+        _match_registered(event_windows, baseline_windows_factory),
         depth=depth,
         c_phi=c_phi,
         kernel=kernel,
@@ -369,11 +477,18 @@ def run_test_d(
     )
 
     perturbation_results: dict[str, TestAResult] = {}
+    excluded_events: dict[str, dict[int, ExclusionReason]] = {}
+    baseline_counts: dict[str, dict[int, int]] = {}
     for label, (kind, magnitude) in _PERTURBATIONS.items():
-        perturbed_windows = _apply_perturbation(event_windows, kind, magnitude)
+        admitted, baselines, excluded_events[label], baseline_counts[label] = _admit_perturbed(
+            event_windows, baseline_windows_factory, kind, magnitude
+        )
+        # A perturbation that admits no event has no contrast to run, as a headline with no
+        # admitted event has none (amendment 2026-11-10, second entry): _run_one_test_a refuses
+        # the empty set, and the run stops. A guard here was redundant (its revert check survived).
         perturbation_results[label] = _run_one_test_a(
-            perturbed_windows,
-            baseline_windows_factory,
+            admitted,
+            baselines,
             depth=depth,
             c_phi=c_phi,
             kernel=kernel,
@@ -400,4 +515,6 @@ def run_test_d(
         c_phi=c_phi,
         B=B,
         n_event_windows=len(event_windows),
+        excluded_events=excluded_events,
+        baseline_counts=baseline_counts,
     )
