@@ -128,9 +128,9 @@ class BinomialNullGenerator:
     ``Binomial(200, 0.5)``: mean 100, variance 50, no temporal or cross-egg
     correlation. It is §9.1's Type-I null, the seeded synthetic null at the
     selection's geometry with ρ = 0. For §6.8.1 and §6.8.2 it is a stand-in
-    that does not certify lock-in: §6.8.1 names the GCP's algorithmic
-    pseudorandom dataset over the tuning-set range, and §6.8.2 the tuning
-    archive under permuted dates (amendment 2026-09-25, fourth entry).
+    that does not certify lock-in: §6.8.1 names a pseudorandom clone of the
+    tuning-span archive (amendment 2026-11-10, fifth entry), and §6.8.2 the
+    tuning archive under permuted dates (amendment 2026-09-25, fourth entry).
 
     Notes
     -----
@@ -138,12 +138,12 @@ class BinomialNullGenerator:
     one. ``BinomialNullGenerator`` stands in for the hardware null with
     the *same first two moments and the same independence structure*; it
     has none of the archive's roster churn, outages or diurnal structure.
-    The pseudorandom dataset has never been located, and what a replicate
-    would be on its one finite span is the owner's open question
-    (registry ``s1-null-control-real-substrate-replicates``). *(This said
-    it was "the substrate" of both controls, and that the dataset could be
-    substituted by writing another generator, until 2026-10-30: the
-    ``controls/`` round, chunk 1, lens 1, K3.)*
+    §6.8.1's clone has this generator's law in the archive's own structure,
+    and is unbuilt (registry ``s1-pseudorandom-archive-substrate``); GCP's
+    pseudorandom dataset, which §6.8.1 named until then, no longer exists.
+    *(This said it was "the substrate" of both controls, and that the
+    dataset could be substituted by writing another generator, until
+    2026-10-30: the ``controls/`` round, chunk 1, lens 1, K3.)*
     """
 
     def generate(

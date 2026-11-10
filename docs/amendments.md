@@ -9536,3 +9536,50 @@ The two options not taken:
 - `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It builds no perturbed window.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (fifth entry) — §6.8.1's substrate is a pseudorandom clone the project builds by GCP's published construction; GCP's own dataset no longer exists
+
+**Status of analysis at time of amendment:** none on the real archive. Every §6.8.1 verdict recorded so far is an i.i.d. synthetic stand-in, which the lock-in gate refuses.
+- **Found by:** the owner's question of 2026-11-10, once GCP had answered that the dataset is gone. Registry `s1-pseudorandom-archive-substrate` had carried it as an open E1 since 2026-09-09, and §6.8 item 1 as the owner's open question since amendment 2026-09-25 (fourth entry).
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1 (the substrate, what a replicate is, and the stand-in sentence), §6.8 item 5 (a-iv) and (c) (the two clauses conditional on GCP's stream), §3.3 (the list's third item, with a note on the order of events) and Appendix A (one row).
+- `proposal_v2.tex` §4 (the access table's pseudorandom row and the paragraph under it), §5.1 (Phase 1's fourth step and Phase 6's first control) and §9 (the last sentence of the pre-registration item). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding** (`docs/phase1_diagnostics.md` 2026-11-10, second entry).
+- §6.8 item 1 ran Test A "on the GCP's algorithmic pseudorandom dataset over the tuning-set date range". That dataset cannot be had. GCP's page says it "has been moved to offline storage", the directory the page links holds one readme dated 2009, and GCP's reply of 2026-11-10 to the project's enquiry is that it is no longer available.
+- The same page says how it was made: each real daily file copied, each sample "replaced by a pseudorandom value generated using the same statistics", by "200 calls" on a pseudorandom generator, with "missing egg samples in the input" mapped "to missing samples in the output".
+- It was one realisation, and the page's author says so: an experiment on it "will be just one sample of the distribution of chance outcomes". That is the difficulty the 2026-09-26 design note recorded: 200 replicates of a control on one fixed dataset re-read the same values, and their p-values are not independent.
+- Neither the program nor its seeding is published, so the dataset cannot be regenerated as it was. A clone built now by the same construction has the same law and different values.
+
+**Decision** (the owner, 2026-11-10):
+1. **The substrate is a pseudorandom clone of the archive over the tuning-set date range, built by the project.** Every daily file is kept as the archive holds it, each egg, second and missing sample in place, and each trial value is replaced by an independent Binomial(200, ½) draw from the seeded generator. The clone passes through the same §4.2 cleaning and §5.1 construction as the archive.
+2. **Each replicate draws a clone of its own** and runs Test A on the tuning set's registered event windows against their §4.5 baselines, drawn for that replicate. This is what the proposal's "run the entire pipeline" on the pseudorandom data and GCP's "clone analyses corresponding to the actual events" both describe, and §6.8 item 1 had not said which windows were meant.
+3. **Three conditions stand where a third party's dataset stood.** The generator is committed before any archive file but the disclosed format fixture is read. It is tested to depend on its input's structure alone: the same samples present, whatever their values. And each replicate's clone is reported with its mean and its χ² against Binomial(200, ½), the check GCP reports of its own.
+4. **A synthetic stand-in drawn without the archive's structure still certifies nothing.** The gate's refusal stands as built.
+5. **§6.8 item 5's two conditional clauses name the clone.** "The pseudorandom stream, when wired" was GCP's and cannot be wired. (a-iv) and (c) now read a clone "when one is pushed through the scan". They stay conditional: whether one is run, and over which span, is not decided here.
+6. **The order of events is stated.** §3.3 let controls "on synthetic and pseudorandom data" precede registration, when the pseudorandom data was a separate download. The clone needs the tuning span's real files, as §6.8 item 2 always did. Where the archive is first read after the document is registered, both controls and the tuning-set calibration run after registration, on the registered rules, and before the first main-set run. The Lock-in clause already requires registration, the recorded hash and a passed calibration before that run, and orders nothing among them.
+
+**Chosen over:**
+- dropping §6.8 item 1 and leaving item 2 to carry the real-structure null. If item 2 then failed, an artefact of the archive's structure could not be told from a property of the devices' values. The clone has the first and not the second.
+- registering the i.i.d. stand-in as the substrate. It has no roster churn, no outage and no coverage difference between an event window and its baselines, which is what the control is for.
+- one clone, drawn once and read by every replicate, as GCP's was. Its replicates would be dependent, and the K–S test assumes they are not.
+- reimplementing GCP's generator. Its program and seeding are not published.
+
+**What the clone tests that the stand-in could not.** Event windows and their baselines differ in structure as far as §4.5's tolerances allow: active eggs within 2, coverage within 0.10. With known-null values in the real structure, a Test A whose permutation null is not valid across such differences shows it here, on values that cannot carry an effect.
+
+**What does not move.** The K–S criterion, the 200-replicate floor, the Type-I rate conjunct, the Phase-5 arm and §10's map for either arm. §6.8 item 2. No value, cut or gate.
+
+**Left open, for the owner:**
+- whether a clone is pushed through the Phase-4 scan, and over which span (item 5 above);
+- with registration first there are two commits, the registered document's and `configs/registered.yaml`'s, where the header and §9 speak of one moment of locking. Which commit each names is to be stated at registration;
+- what a replicate of §6.8 item 2 is, on real values that cannot be redrawn (registry `s1-null-control-real-substrate-replicates`, now item 2's alone);
+- the downloader's `pseudorandom` keyword now names nothing that can be downloaded. Its removal waits for the branch that rewrites the downloader.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-10 (second entry) — **basis**. What GCP's pages say of the dataset, its construction and its availability.
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. Its 200-replicate floor was derived for independent replicates. A clone per replicate makes §6.8 item 1's independent, as the derivation assumed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

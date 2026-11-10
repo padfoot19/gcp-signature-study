@@ -1058,6 +1058,8 @@ that chunk's fixes land:
 
 ## 2026-09-26 — §6.8.1/§6.8.2 on the real substrate: what a replicate is, left open and to be studied first
 
+*(Note, 2026-11-10: §6.8.1's half is settled by amendment 2026-11-10, fifth entry. GCP's pseudorandom dataset no longer exists; the substrate is a clone the project builds, drawn afresh for each replicate and read on the tuning set's registered event windows. Its replicates are independent by construction, so the study below is not needed for §6.8.1. §6.8.2's half stays open as written.)*
+
 **The question** (`controls/runners/` review, chunk 3, finding K5; the owner decided on 2026-09-26). §6.8 items 1–2 require "at least 200 replicates" and a K–S test for uniformity. The 200 was derived from **independent** replicates (`docs/phase6_diagnostics.md` 2026-09-25 §3). The synthetic stand-ins draw them that way. On the real substrates, the replicates are not independent:
 - §6.8.1's substrate is the pseudorandom dataset over the 518-day tuning span. Every replicate re-reads that span, so 200 replicates re-use seconds, their p-values are dependent, and K–S at α = 0.05 assumes they are i.i.d.
 - §6.8.2 does not say:
