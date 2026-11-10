@@ -1442,3 +1442,158 @@ A fresh download can therefore hold trials GCP did not have when it computed an 
 - Anything about §8's arm on real data, or how much each exclusion removes: unmeasured until the
   archive is cleaned. The sidecars will then record it (`rotten_egg_seconds`,
   `unsynchronised_egg_seconds`).
+
+## 2026-11-10 — §11's band, modelled: leaving out the events the pipeline cannot compute puts a correct pipeline near 7.14, not 7.31
+
+**Why.** §11 said the published Z = 7.31 must be reproduced "within rounding tolerance" and fixed no
+number (registry `s1-phase1-reproduction-tolerance`, filed 2026-09-08). The code compares the
+composite over the events it can compute with 7.31, at 0.05. The owner asked on 2026-11-10 what
+tolerance counts as "reproduced". This is the model that answer rested on. The decision is
+`docs/amendments.md` 2026-11-10, seventh entry.
+
+**What GCP publishes.** Read on 2026-11-10 through the session's fetch tool, which returns extracted
+text, so no digest was taken and the quotations below are as extracted.
+- `results.html`, Table 1: "Rigorously Defined Events", 500 events, "Stouffer Z" 7.310, probability
+  1.333×10⁻¹³, August 1998 to December 2015.
+- `results.html`, Table 2, "Results for Individual Events": one row per event, numbered to about
+  513, with a Z-score and a probability printed to three decimals. It gives no χ² and no degrees of
+  freedom, and the page links no file of the table.
+- `recipe.html`, Recipe #1: step 6, "Calc an equivalent chi^2 on 600df (p-values are identical)";
+  step 7, "The resulting chi^2 and df=600 can be used to give a composite result for different
+  predictions". Neither page says how the 500 events are combined into 7.310.
+- `gcpdata.html` carries only the 2004 figure: 170 accepted events of 183, Z = 4.02.
+
+The fetch returned two rows of Table 2 as examples of its format (events 1 and 117). The table was
+not otherwise read, and nothing of it is stored.
+
+**What the pipeline can compute.** On the 2026-05-05 registry snapshot 498 events are not excluded
+and 21 of them route to `UNSUPPORTED` (the 2026-05-06 entry above). Events 387 and 388 fall in
+permanent gaps of the served archive (the probe of 2026-11-07, recorded on branch
+`archive-download-route`). So about 475 events can be computed, against the 500 the published total
+covers. The registry's 498 is itself two short of GCP's 500, and that difference is not explained.
+
+**The run.** `scripts/study1_phase1_reproduction_band.py`, added with this entry; locally, about 25
+seconds; 4,000 replicates a row. Per-event Z-scores are independent unit-variance normals, shifted
+so that their Stouffer composite is the published total, which is the one fact about the real
+values the model uses. Seeds `default_rng(20261110)` for parts 1 to 3 and `default_rng([20261110,
+1])` for part 0, fixed in the file before any replicate. Parts 1 to 3 first ran the same day as an
+uncommitted scratch file with the same seed and draw order; the committed script prints the same
+figures. Part 0 was added when it was committed.
+
+**Part 0: rounding.** The composite of the three-decimal Z-scores against the three-decimal total,
+the true total anywhere in the interval that prints as 7.310.
+
+| composition | rounding the inputs moves the composite | furthest from the printed total | beyond 0.001 | beyond 0.002 |
+|---|---|---|---|---|
+| Stouffer, ΣZ/√n | SD 0.00029, at most 0.00096 | 0.00132 | 0.97% | none of 4,000 |
+| the recipe's χ² on 600 df, summed | SD 0.00029, at most 0.00096 | 0.00142 | 1.03% | none of 4,000 |
+
+**Part 1: the two compositions on the same 500 events.** The χ² composition less Stouffer's has mean
+−0.0031 and SD 0.0273, range −0.103 to +0.090. They differ by more than 0.005 in 85.7% of draws and
+by more than 0.05 in 6.7%.
+
+**Part 2: k events left out at random.** The composite of the rest, by Stouffer, against 7.31.
+
+| k left out | composite of the rest | within 0.05 of 7.31 | within 0.005 |
+|---|---|---|---|
+| 2 | 7.294, SD 0.064 | 55.8% | 5.4% |
+| 6 | 7.263, SD 0.111 | 31.7% | 3.1% |
+| 23 | 7.140, SD 0.212 | 13.6% | 1.3% |
+| 25 | 7.124, SD 0.221 | 12.0% | 1.0% |
+
+The χ² composition reads within a point of these in every cell. The mean falls as 7.31·√((500 −
+k)/500), since the same mean Z is summed over fewer events.
+
+**Part 3: a band of 0.05 on a like-for-like composite, 475 events, m of them given an unrelated Z.**
+
+| m wrong | the composite leaves the band |
+|---|---|
+| 1 | 42.8% |
+| 5 | 73.4% |
+| 24 | 87.2% |
+| 48 | 91.0% |
+| all 475 | 97.2% |
+
+**The reading.**
+- **The target is the problem, not the number.** A pipeline that computes 477 of the 500 events
+  perfectly lands near 7.14 and passes a band of 0.05 about one time in seven. No band on 7.31 means
+  "reproduced" unless all 500 events are computed.
+- **Rounding tolerance has a meaning in one place:** the published per-event values against the
+  published total. There 0.002 is never exceeded and 0.001 is, in 1% of draws.
+- **The composition matters at the third decimal and usually not at the second.** `composite_z`
+  sums χ² values, and the table calls its total a Stouffer Z. Which GCP used is not known, and part
+  0's check would say.
+- **A band on a composite sees a broken pipeline, not a single broken event.** One wrong event in
+  475 passes more often than not.
+
+**What this does not establish.**
+- The real per-event values are not normal draws, and the events the pipeline cannot compute are
+  not a random subset: 15 of the 21 share one recipe.
+- A wrong window or recipe need not give a Z independent of the right one. Part 3's rates are for
+  the case that it does.
+- Nothing here models data that reached the archive after GCP computed an event, the candidate the
+  2026-11-05 entry names. Its size cannot be estimated before the archive is read.
+- Whether GCP's 500 are the registry's accepted events, and whether 7.310 is a Stouffer or a χ²
+  composite. Both are read off the published table by §11's first check, which has not been run.
+
+## 2026-11-10 (second entry) — the pseudorandom dataset: GCP's page gives its construction, and the directory it links holds no data
+
+**Why.** The 2026-05-06 entry left "the pseudorandom-archive URL question" owed: eight guessed paths
+had answered 404, and the downloader's `pseudorandom` keyword raises `NotImplementedError`. §6.8.1
+runs its first control on that dataset. The page that documents it was found on 2026-11-10. The
+decision it led to is `docs/amendments.md` 2026-11-10, fifth entry.
+
+**What was fetched,** 2026-11-10 12:34 UTC, with `curl`, one request each. Documentation pages only:
+no data route was tested and no data file was requested.
+
+| fetched | answer | sha256 |
+|---|---|---|
+| `global-mind.org/pseudoeggs.html` | 200, 19,919 bytes | `bd6210a17108caab6c9c9a0802876a91e1c02775cc962e323bb9d15b1a729519` |
+| `global-mind.org/control.distribution.html` | 200, 13,556 bytes | `210ebd5575df399ac2162e5e5aae2c2761bb439ba22b21fc33de4dd66df37d91` |
+| `global-mind.org/pseudoeggs.dir/` | 200, 961 bytes, a directory listing | `f20c658d3bc011132248f049b1f045a0134c4336b135c6eabe16e07a378bbd1f` |
+| `global-mind.org/pseudoeggs.dir/a.readme` | 404 | — |
+
+None is kept in the repository: they are GCP's pages.
+
+**The construction, as `pseudoeggs.html` gives it** ("Pseudorandom Data and Clone Analyses"), quoting
+a note from John Walker to Roger Nelson dated 2 May 2001:
+- each day's file is rewritten in the same CSV format, its `11,1` header line "modified to indicate
+  the file as containing pseudorandom data and each egg data sample replaced by a pseudorandom
+  value generated using the same statistics";
+- "The pseudorandom output file will contain precisely the same number of samples as the input
+  file--missing egg samples in the input map to missing samples in the output";
+- "each value from an egg is replaced with the result of 200 calls on the high quality pseudorandom
+  generator used by the PSEUDO REG driver in the egg software";
+- "The process used to generate the pseudorandom file is deterministic--processing the same input
+  basketdata file should always generate the same pseudorandom clone file";
+- the clone files "have the same names and are in the same gzipped .csv format as their real data
+  counterparts".
+
+`control.distribution.html` adds: "We automatically generate pseudorandom data two days after the
+real data have been recorded".
+
+**So the dataset was one realisation.** The page's author says so of his own reply to Walker: "The
+only hitch is that any given experiment based on the pseudo data will be just one sample of the
+distribution of chance outcomes." That is the difficulty the 2026-09-26 design note recorded for
+§6.8.1: 200 replicates on one fixed clone re-read the same values.
+
+**It is not available.**
+- The page opens: "NOTE: The pseudoegg database has been moved to offline storage. If you need those
+  data, please contact Roger Nelson." It still says the data "are accessible as compressed files for
+  download".
+- The directory the page links, `pseudoeggs.dir/`, lists one entry, `a.readme`, 161 bytes, dated
+  2009-04-05. That file answers 404.
+- GCP's reply of 2026-11-10 to the project's enquiry of 2026-11-08 is that the dataset is no longer
+  available. The reply is held by the project lead and is not quoted here.
+
+**It cannot be regenerated as it was.** The page publishes neither the program nor its seeding. It
+names only "the high quality pseudorandom generator used by the PSEUDO REG driver in the egg
+software". A clone built now by the same construction has the same law and different values.
+
+**What this does not establish.**
+- That no copy exists anywhere. The page and the reply speak for GCP's server and its offline
+  storage.
+- Which days the clone covered. Walker's note is of May 2001 and speaks of catching up on "the
+  existing data set"; whether that was done is not stated.
+- How the generator was seeded, or whether "200 calls" returned bits. The validation the page
+  reports, a day's mean of exactly 100 and χ² of 86,498 on 86,400 df, fits a sum of 200 fair bits.
