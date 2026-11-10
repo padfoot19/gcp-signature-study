@@ -188,6 +188,24 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `supervised/` — opened 2026-11-10 at `99b9b92`, scoped by the verdict surface,
+preconditions computed before spending.** Study 1's decision layer, last read as a surface in
+August, before the outcome assembly, the §7.6 locus and the lag reading existed. The round's goal
+is to pin the nine slots the verdict-surface audit found one criterion short here
+(`docs/verdict_surface_audit_2026-11-09.md`): the four zones, combined-verdict, test-d-robustness,
+named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Write-up:
+`docs/supervised_review_2026-11-10.md`.
+
+- **Chunks:** 1, Tests A, B and D with their tests (3,662 lines); 2, the zone and combination
+  rules, the locus, the lag reading and the outcome assembly with their tests (3,391); 3, Test C
+  and the package's remaining files (1,986), **deferred** until Test C's interval and
+  label-permutation p are built.
+- **Roster:** lenses 1–6 per chunk where their preconditions fire (conformance fires on chunk 1
+  only, for Test B's max-statistic p), one mutation campaign over both chunks, then vacuity and
+  linear per chunk: 15 lens passes and one campaign.
+- **Opening fix `99b9b92`:** the audit's three probe faults in `combination.py` (X1–X3), so every
+  lens reads the fixed rules.
+
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each
 decided by the owner, and no recorded verdict moved. Write-up: `docs/controls_review_2026-10-29.md`
