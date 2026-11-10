@@ -188,6 +188,11 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**The map of what review is left, 2026-11-10:** `docs/review_remaining_2026-11-10.md`. Study 1:
+the verdict surface's 24 unpinned slots (9 in the `supervised/` round below, 3 small builds, 12
+blocked on building or on the owner) and one delta round over code added since its surfaces
+closed (~3,700 lines). Study 2: `sweep/` and `families/` never reviewed as code (~28,000 lines).
+
 **OPEN: `supervised/` — opened 2026-11-10 at `99b9b92`, scoped by the verdict surface,
 preconditions computed before spending.** Study 1's decision layer, last read as a surface in
 August, before the outcome assembly, the §7.6 locus and the lag reading existed. The round's goal
