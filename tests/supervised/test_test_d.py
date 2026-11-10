@@ -24,20 +24,25 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     MeanShiftGenerator,
     PseudoArchiveEmitter,
 )
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import (
     PERTURBATION_LABELS,
     TestDResult,
     run_test_d,
 )
+from gcpsig.supervised.test_a import run_test_a_on_features
+from gcpsig.supervised.test_d import _p_value_band
 
 from .conftest import SUB_FLOOR_TEST, NarrowSignalDayGenerator
 
@@ -368,9 +373,10 @@ class TestFragilityDetection:
     - ``start ± 900s``, ``start ± 1800s``: window entirely outside
       the signal band → null-vs-null pattern, MMD² should not
       reject.
-    - duration scales: ``t_start`` is preserved, signal at relative
-      [400, 500) stays inside for ×0.75 / ×1.25 / ×1.5; for ×0.5
-      (window 450 s) only [400, 450) of the signal is captured.
+    - duration scales keep the window's centre, second 50050 (amendment 2026-10-07, third
+      entry), so all four contain the whole signal band: ×0.5 runs over [49825, 50275), ×1.5
+      over [49375, 50725). Kept at the start, as before that amendment, ×0.5 captured only
+      [400, 450) of it.
 
     The test asserts that **at least one of the far-shift
     perturbations** (``start±900s`` or ``start±1800s``) lands in a
@@ -577,6 +583,62 @@ class TestSeedAndConstructionBranches:
         assert self._signature(run_test_d(events, factory, seed=7, **kw)) != self._signature(  # type: ignore[arg-type]
             run_test_d(events, factory, seed=8, **kw)  # type: ignore[arg-type]
         ), "a supplied seed must reach the permutation streams"
+
+    @pytest.mark.parametrize("seed", [None, RNG_SEED, 7])
+    def test_the_unperturbed_run_is_the_headline_test_a(
+        self, tmp_path: Path, seed: int | None
+    ) -> None:
+        """§6.4 compares each perturbation with "the Test A result", the run §7.2 zones (K2).
+
+        Oracle: a direct Test A call on the same windows, baselines and seed, as the headline run
+        makes it. Test D's unperturbed run took a child spawned from ``seed``, so at an explicit
+        seed its p was a second draw (0.4239 against 0.4364 at ``RNG_SEED``), whose band can differ
+        from the headline's near a cut-off.
+        """
+        events, factory = self._fixture(tmp_path)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.5,
+            "B": 200,
+            "exploratory_reason": SUB_FLOOR_TEST,
+        }
+        headline = run_test_a_on_features(
+            stack_window_features(events, tau=SUBPATH_TAU_HEADLINE, depth=4),
+            stack_window_features(
+                [b for e in events for b in factory(e)], tau=SUBPATH_TAU_HEADLINE, depth=4
+            ),
+            T_seconds=60,
+            kernel="linear",
+            seed=seed,
+            **kw,
+        )
+        result = run_test_d(events, factory, seed=seed, **kw)
+        assert result.unperturbed_result.mmd_squared == headline.mmd_squared
+        assert result.unperturbed_result.p_value == headline.p_value
+        assert result.band_unperturbed == _p_value_band(headline.p_value)
+
+    @pytest.mark.parametrize("excluded_arm", [True, False])
+    def test_every_perturbed_window_stays_in_the_runs_out_of_bound_arm(
+        self, tmp_path: Path, excluded_arm: bool
+    ) -> None:
+        """§8's out-of-bound arm reaches all twelve perturbations, through ``run_test_d`` (K4).
+
+        The factory sees every window Test D builds, so it records the arm each one is in. A
+        re-slice came back as the primary analysis, out-of-bound trials retained, so on the
+        exclusion arm the perturbations read trials the unperturbed run had removed.
+        """
+        events, factory = self._fixture(tmp_path)
+        if excluded_arm:
+            events = [w.without_out_of_bound() for w in events]
+        seen: list[bool] = []
+
+        def spy(window: Window) -> list[Window]:
+            seen.append(window.out_of_bound_excluded)
+            return factory(window)
+
+        run_test_d(events, spy, depth=4, c_phi=0.5, B=20, exploratory_reason=SUB_FLOOR_TEST, seed=3)
+        assert len(seen) == len(events) * (1 + len(PERTURBATION_LABELS))
+        assert set(seen) == {excluded_arm}
 
     def test_whole_window_construction_is_selected_by_tau_none(self, tmp_path: Path) -> None:
         """``if sub_window_tau is None`` picks the m = 1 §5.1 descriptive echo.

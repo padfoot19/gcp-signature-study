@@ -18,9 +18,10 @@ Pipeline (per pre-registration §6.4):
      to each event window.
    - Call ``baseline_windows_factory(perturbed_event)`` to obtain
      **freshly matched** baselines for the perturbed window. The
-     pre-reg's §4.5 matching criteria (time-of-day, day-of-week,
-     active-egg count, season) are tied to *the actual window's*
-     time, so re-matching is required at every perturbation.
+     pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
+     active-egg count, season, window coverage) are read on *the actual
+     window*, its time and its data, so re-matching is required at every
+     perturbation.
    - Run Test A on the resulting paths via the locked depth and
      ``c_phi``, with kernel = ``"linear"`` per §6.4.
 
@@ -131,7 +132,7 @@ class TestDResult:
     unperturbed_result
         Test A result on the registered event windows and the
         baselines returned by ``baseline_windows_factory(event)``
-        for each registered event.
+        for each registered event. At the headline's seed it is the headline Test A.
     perturbation_results
         ``{label: TestAResult}`` for each of the 12 perturbations
         in :data:`PERTURBATION_LABELS`. Each result records the
@@ -302,11 +303,12 @@ def run_test_d(
         Permutation count, identical at every perturbation.
         Production runs use ``gcpsig.mmd.B_PREREG = 10_000``.
     seed
-        Optional integer seed. If provided, child seeds for the 13
-        Test A invocations are derived deterministically from it
-        (one per perturbation plus one for the unperturbed run);
-        ``None`` defers seeding to the harness default per
-        :func:`gcpsig.mmd.permutation_test`.
+        Optional integer seed: the headline Test A's. The unperturbed run uses it as a direct
+        :func:`gcpsig.supervised.test_a.run_test_a_on_features` call does, so at the headline's
+        seed it reproduces the headline's p exactly and the band §6.4 compares against is the one
+        §7.2 zones. The 12 perturbations take child seeds derived deterministically from it.
+        ``None`` defers every run's seeding to the harness default per
+        :func:`gcpsig.mmd.permutation_test`, which is keyed on ``RNG_SEED``.
     sub_window_tau
         §5.1 sub-path scale τ_s (amendment 2026-07-11). Default
         ``SUBPATH_TAU_HEADLINE = 3`` — the confirmatory construction,
@@ -334,22 +336,21 @@ def run_test_d(
 
     kernel: KernelName = "linear"
 
-    # Per-perturbation seed derivation: child seeds spawned from a
-    # SeedSequence keyed on the user's seed (or RNG_SEED via the
-    # harness default). Building them up-front keeps the loop
-    # deterministic.
+    # The unperturbed run is the headline Test A's own: §6.4 compares each perturbation with "the
+    # Test A result", and §7.2 zones that run. So it takes ``seed`` itself, as a direct Test A call
+    # does, and at the same seed it is that run's p, not a second draw that can straddle a band
+    # cut-off the headline does not (review, ``supervised/`` chunk 1, K2: it took a spawned child,
+    # 0.4239 against the headline's 0.4364 at RNG_SEED). The perturbations take children spawned
+    # from ``seed``, built up-front so the loop is deterministic. Child 0 is still spawned, and
+    # unused, so each perturbation's stream is the one it drew before.
     perturbation_seeds: dict[str, int | None]
-    unperturbed_seed: int | None
     if seed is None:
-        unperturbed_seed = None
         perturbation_seeds = dict.fromkeys(_PERTURBATIONS)
     else:
-        # 1 (unperturbed) + 12 (perturbations) = 13 child streams.
         import numpy as np
 
         ss = np.random.SeedSequence(seed)
         children = ss.spawn(1 + len(_PERTURBATIONS))
-        unperturbed_seed = int(children[0].generate_state(1, dtype=np.uint32)[0])
         perturbation_seeds = {
             label: int(child.generate_state(1, dtype=np.uint32)[0])
             for label, child in zip(_PERTURBATIONS.keys(), children[1:], strict=True)
@@ -362,7 +363,7 @@ def run_test_d(
         c_phi=c_phi,
         kernel=kernel,
         B=B,
-        seed=unperturbed_seed,
+        seed=seed,
         sub_window_tau=sub_window_tau,
         exploratory_reason=exploratory_reason,
     )

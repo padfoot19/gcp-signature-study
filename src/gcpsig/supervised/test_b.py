@@ -238,6 +238,25 @@ class TestBResult:
 
     __test__ = False
 
+    @property
+    def max_statistic_p_value(self) -> float:
+        """Test B's one p-value: the max-statistic permutation p of the global null across levels.
+
+        §7.2 zones Test B on this p ("max-statistic (Westfall–Young) permutation p across
+        levels"), and since amendment 2026-11-06 its zone is read on every run: Outcome 2 needs it
+        a clean null, and a clean B beside a Test A short of rejection reaches §7.5. It is
+        ``(1 + #{b : max_n T_perm[b, n] ≥ max_n T_obs[n]}) / (B + 1)``, which equals the smallest
+        of :attr:`level_p_values`: each adjusted p counts the same permutation maxima against one
+        level's observed statistic, and the count is smallest at the largest. Under §10's fallback
+        Test B's family-wise control is Bonferroni instead (``s1-test-b-fwer-fallback``, unbuilt).
+
+        Nothing in ``src/`` reduced the per-level p-values to this scalar; the one reduction was a
+        dated measurement's own (``scripts/study1_protocol_null_rate.py``'s ``p_maxstat``), which
+        that measurement found moves Outcome 2's count against Bonferroni's (review,
+        ``supervised/`` chunk 1, K1).
+        """
+        return min(self.level_p_values.values())
+
 
 def _stack_level_features(
     paths: Sequence[npt.NDArray[np.floating]],

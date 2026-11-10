@@ -516,6 +516,47 @@ class TestFwerCalibration:
         )
 
 
+class TestTheZonePIsTheMaxStatisticP:
+    """§7.2 zones Test B on one p: the max-statistic permutation p across levels (chunk 1, K1).
+
+    Oracle: the definition, counted directly from the result's own permutation maxima and its
+    observed per-level statistics, not from the adjusted p-values the property reads.
+    """
+
+    @staticmethod
+    def _run(seed_offset: int) -> TestBResult:
+        ev, ba = _null_pair(
+            n_event=12, n_baseline=12, n_seconds=60, n_eggs=4, seed_offset=seed_offset
+        )
+        return run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=900 + seed_offset,
+        )
+
+    # Chosen so the largest observed level is 4, 3 and 1 in turn, and each separates the readings
+    # below; most null draws do not, because one level's scale sets the max (§10's trigger).
+    @pytest.mark.parametrize("seed_offset", [700, 707, 711])
+    def test_it_is_the_global_max_statistic_p(self, seed_offset: int) -> None:
+        res = self._run(seed_offset)
+        largest_observed = max(res.level_mmd_squared.values())
+        direct = (1 + int(np.sum(res.permutation_distribution_max >= largest_observed))) / (
+            res.B + 1
+        )
+        # The fixture separates the readings a wrong reduction would take: the largest adjusted p,
+        # the smallest unadjusted p, and §10's Bonferroni p all differ from the max-statistic p.
+        adjusted = list(res.level_p_values.values())
+        unadjusted = list(res.level_p_values_unadjusted.values())
+        bonferroni = min(1.0, res.depth * min(unadjusted))
+        assert len({min(adjusted), max(adjusted), min(unadjusted), bonferroni}) == 4
+        assert res.max_statistic_p_value == direct
+
+
 class TestXorAblation:
     """Phase 6 §6.8.4 in synthetic form — directional claims only.
 

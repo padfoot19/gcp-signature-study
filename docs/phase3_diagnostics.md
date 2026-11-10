@@ -602,6 +602,14 @@ Setup:
   | duration\*1.25     | [49600, 50725) | [400, 500)          | yes        |
   | duration\*1.5      | [49600, 50950) | [400, 500)          | yes        |
 
+  *(Note, 2026-11-10: the four duration rows describe the start-anchored geometry this entry
+  measured. Since amendment 2026-10-07 (third entry) the durations keep the window's centre,
+  second 50050, so ×0.5 runs over [49825, 50275), ×0.75 over [49713, 50388), ×1.25 over
+  [49488, 50613) and ×1.5 over [49375, 50725), and each holds the whole signal band. The rows
+  are superseded; the entry's verdict, robustness lost to the far start shifts, is not, and the
+  amendment re-ran its tests under the centred durations. Found by the `supervised/` round,
+  chunk 1, K7.)*
+
 Empirical result at depth = 4, c_phi = 0.05, B = 300, seed = 42:
 
 | Perturbation       | T (s) | p-value | Zone               | Consistent? |

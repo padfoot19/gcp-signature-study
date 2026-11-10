@@ -2233,6 +2233,14 @@ commitments:
       bands read the combination rule's cut-offs (P_CLEAN, P_MARGINAL, P_INDETERMINATE), which
       were literals here. Power check: dropping the centre anchor at the call site, the
       odd-length rounding, and the < at two band cut-offs are each killed.
+      supervised/ round, chunk 1 (2026-11-10): K2, the unperturbed run took a child seed spawned
+      from the caller's, so at an explicit seed its p was a second draw beside the headline's
+      (0.4239 against 0.4364 at RNG_SEED) and could straddle a band cut-off the headline did not;
+      it now takes the seed itself and is the headline Test A at the headline's seed, pinned
+      against a direct Test A call. K4, a perturbation of a §8 out-of-bound exclusion run read the
+      retained trials; the re-slices now keep the arm (s1-out-of-bound-sensitivity). OPEN with the
+      owner (K3): no rule says what happens to a perturbed window §4.5 or §4.2 would not admit; a
+      factory returning no baselines for one perturbed window raises ValueError and stops Test D.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -3547,8 +3555,11 @@ commitments:
     symbols:
       - gcpsig.paths.window.Window.out_of_bound
       - gcpsig.paths.window.Window.without_out_of_bound
+      - gcpsig.paths.window.Window.with_start_offset
+      - gcpsig.paths.window.Window.with_duration_scale
     exercised_by:
       - tests/paths/test_window.py
+      - tests/supervised/test_test_d.py
     wired_into: []
     note: >
       NOT previously registered, and until 2026-08-25 NOT RUNNABLE: build_window read three
@@ -3567,6 +3578,10 @@ commitments:
       (This read "likewise unregistered" until the §8 reconciliation, 2026-10-08, which also
       corrected this entry's citation of the fixed set from proposal_v2.tex §8, the decision
       tree, to §9, where the set has been since it was written on 2026-08-16.)
+      A re-slice keeps the arm (2026-11-10, the supervised/ round's chunk 1, K4): build_window
+      reads the primary, so Window.with_start_offset and with_duration_scale returned an exclusion
+      run's perturbations with the out-of-bound trials back in, and Test D's twelve perturbations
+      of the arm read the primary. Pinned at the window and through run_test_d.
 
   - id: s1-baseline-matching
     study: 1
@@ -3764,6 +3779,31 @@ commitments:
       entry: only B = 10,000 (s1-permutation-count) did, so the registry could not have
       reported the estimator or its headline kernel going missing.
 
+  - id: s1-whole-window-echo-report
+    study: 1
+    source: >
+      docs/pre_registration.md §5.1 ("The whole-window (m = 1) signature ... is additionally
+      computed and reported as a descriptive supplementary echo with no confirmatory role"), as
+      amended 2026-07-11 and 2026-08-24 (second entry)
+    statement: >
+      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T, is computed
+      beside the confirmatory sub-path feature and reported as a descriptive echo with no
+      confirmatory role.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_a.run_test_a
+      - gcpsig.supervised.test_b.run_test_b
+    exercised_by:
+      - tests/supervised/test_test_a.py
+      - tests/supervised/test_test_b.py
+    wired_into: []
+    note: >
+      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K6). The path entries
+      compute the echo and are tested; run_test_a has no caller, and run_test_b's two are §6.8.4's
+      whole-window branch and a script, neither a report. Registered so that the docstrings'
+      "nothing confirmatory calls it" cannot read as "nothing needs it". Which statistic the echo
+      reports (Test A on m = 1 is the natural reading) and whether it belongs in §12.1's ledger,
+      being labelled descriptive rather than exploratory, are open; nothing reads it yet.
   - id: s1-test-a-rbf-robustness-arm
     study: 1
     source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); §Appendix A (\"MMD kernel — robustness\")"
@@ -3903,9 +3943,41 @@ commitments:
       level-n injections. Nothing implements the switch either; Bonferroni appears in test_b.py
       only as a docstring line. The risk is real by construction: Test B's max is over raw
       per-level MMD^2, which c^(2n) weights and the levels' own scales put on different scales,
-      so the level with the widest null sets the max distribution. Owed with the §9 lock run;
-      §10 is not yet reconciled.
+      so the level with the widest null sets the max distribution. Owed with the §9 lock run.
+      (This said "§10 is not yet reconciled"; it was, on 2026-10-08. The supervised/ round's
+      chunk 1, K7.)
 
+  - id: s1-test-b-zone-p
+    study: 1
+    source: >
+      docs/pre_registration.md §7.2, the zone-mapping table's row B ("max-statistic
+      (Westfall-Young) permutation p across levels"); §6.2 and §2.3 (the max-statistic); §7.4
+      Outcomes 2 and 11 as amended 2026-11-06, which read Test B's zone on every run
+    statement: >
+      Test B enters the §7.1 zones and the §7.2 combination as one p-value: the max-statistic
+      permutation p of the global null across levels, (1 + #{b : max_n T_perm[b, n] >= max_n
+      T_obs[n]}) / (B + 1), the smallest of the FWER-adjusted per-level p-values. It is zoned at the
+      headline L = 5, T = 900 s cell with Test B's effect inputs (s1-zone-effect-inputs).
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_b.TestBResult.max_statistic_p_value
+      - gcpsig.supervised.test_b.TestBResult.level_p_values
+      - gcpsig.supervised.test_b.TestBResult.permutation_distribution_max
+    exercised_by:
+      - tests/supervised/test_test_b.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K1).
+      TestBResult carried the per-level adjusted and unadjusted p-values and the permutation
+      maxima but no scalar, and nothing in src/ reduced them: the one reduction was
+      scripts/study1_protocol_null_rate.py's test_b_from_levels ("p_maxstat"), a dated
+      measurement's own, which recorded 1,350 Outcome-2 replicates under it against 1,379 under
+      Bonferroni (docs/phase6_diagnostics.md). combination.zone_of's docstring named the input and
+      no producer computed it. The property is pinned against a direct count of the permutation
+      maxima on fixtures where the largest adjusted p, the smallest unadjusted p and Bonferroni's
+      p all differ from it. UNWIRED: the Phase-3 run that zones Test B is post-lock
+      (s1-test-a-reporting-grid). Under §10's fallback the zone p is Bonferroni's
+      (s1-test-b-fwer-fallback, absent), which this does not build.
   - id: s1-test-b-dual-c-level-shares
     study: 1
     source: >
@@ -5327,7 +5399,37 @@ commitments:
       The seed is not the whole of a draw: the streams under it are s1-control-fresh-streams
       (amendment 2026-10-21), since a verdict at the registered seed had re-read the replicates its
       design was chosen on.
+      The §7.4 half, for the Phase-3 tests, is not wired: the aggregator reads no Phase-3 result
+      (s1-phase3-tests-draw-from-rng-seed; the supervised/ round's chunk 1, K5).
 
+  - id: s1-phase3-tests-draw-from-rng-seed
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the reproducibility seed), as amended by docs/amendments.md
+      2026-10-08: "Every test, control and calibration whose result the lock-in gate or a §7.4
+      outcome reads draws its randomness from it", the §7.4 half, for Tests A, B and D
+    statement: >
+      Tests A, B and D, whose results §7.4's outcomes read through §7.2, draw their permutation
+      streams from gcpsig.config.RNG_SEED, and the Phase-3 run records the seed each one drew from.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.config.RNG_SEED
+      - gcpsig.mmd.permutation._resolve_rng
+      - gcpsig.supervised.test_b._resolve_rng
+    exercised_by:
+      - tests/supervised/test_test_b.py
+      - tests/supervised/test_test_d.py
+    wired_into: []
+    note: >
+      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K5).
+      s1-rng-seed-scope is implemented for the half the lock-in gate reads, and its wired_into is
+      the aggregator, which reads no Phase-3 result. Here only seed=None derives from RNG_SEED (the
+      harness default, SeedSequence([RNG_SEED, n_e, n_b])); an explicit seed is any integer, and
+      TestAResult, TestBResult and TestDResult record no seed, so nothing downstream can show that
+      the headline drew from RNG_SEED, or drew once. TestAResult also records no τ_s, which Test B
+      has recorded since 2026-10-01. Owed with the Phase-3 runner (s1-test-a-reporting-grid). Test
+      D's unperturbed run takes the caller's seed itself, so at the headline's seed it is the
+      headline Test A (chunk 1, K2).
   - id: s1-control-fresh-streams
     study: 1
     source: >

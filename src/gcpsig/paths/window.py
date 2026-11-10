@@ -416,7 +416,8 @@ class Window:
         -------
         Window
             New window built via :func:`build_window` at the
-            shifted start.
+            shifted start, keeping ``self``'s excluded eggs and, when ``self`` is the §8
+            out-of-bound exclusion arm, that arm.
 
         Raises
         ------
@@ -431,8 +432,10 @@ class Window:
                 "this window was constructed without parquet_dir"
             )
         new_start = self.t_start + timedelta(seconds=int(offset_seconds))
-        return build_window(
-            self.parquet_dir, new_start, self.duration_seconds, excluded_eggs=self.excluded_eggs
+        return self._keep_arm(
+            build_window(
+                self.parquet_dir, new_start, self.duration_seconds, excluded_eggs=self.excluded_eggs
+            )
         )
 
     def with_duration_scale(
@@ -460,7 +463,8 @@ class Window:
         -------
         Window
             New window built via :func:`build_window` at the
-            scaled duration.
+            scaled duration, keeping ``self``'s excluded eggs and, when ``self`` is the §8
+            out-of-bound exclusion arm, that arm.
 
         Raises
         ------
@@ -489,9 +493,21 @@ class Window:
             new_start = self.t_start + timedelta(seconds=offset)
         else:
             raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
-        return build_window(
-            self.parquet_dir, new_start, new_duration, excluded_eggs=self.excluded_eggs
+        return self._keep_arm(
+            build_window(
+                self.parquet_dir, new_start, new_duration, excluded_eggs=self.excluded_eggs
+            )
         )
+
+    def _keep_arm(self, child: Window) -> Window:
+        """Give a re-slice its parent's §8 arm, as ``excluded_eggs`` gives it the parent's rule.
+
+        ``build_window`` reads the primary analysis, out-of-bound trials retained, so a re-slice
+        of the exclusion arm came back as the primary: Test D's twelve perturbations of a §8
+        sensitivity run read the trials the arm removes, and compared them with an unperturbed
+        run that did not (review, ``supervised/`` chunk 1, K4).
+        """
+        return child.without_out_of_bound() if self.out_of_bound_excluded else child
 
 
 def build_window(

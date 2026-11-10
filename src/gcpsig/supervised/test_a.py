@@ -66,7 +66,7 @@ from gcpsig.paths.signature import LOCKED_DEPTHS, phi_scaled_signature
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
 #: Appendix A. Run-time constraint enforced by :func:`run_test_a`;
-#: Test D's perturbation analysis (next chunk) bypasses this set
+#: Test D's perturbation analysis (:mod:`gcpsig.supervised.test_d`) bypasses this set
 #: deliberately and uses its own validation.
 LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
 
