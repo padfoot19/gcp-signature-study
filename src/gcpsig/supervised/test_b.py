@@ -152,8 +152,10 @@ class TestBResult:
     persistence_share
         ``|p̂| / (|p̂| + |q̂|)``: the fraction of the level-2 second-moment excess that
         persists across seconds. In the population ``0`` for any effect that is fresh each second
-        (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of either
-        sign, ``1`` for within-egg temporal correlation. The plug-in is non-negative and almost
+        (inter-egg correlation, variance inflation), ``(τ_s − 1)/τ_s`` for a window-long shift
+        of either sign (``2/3`` at the headline τ_s = 3, ``14/15`` on the τ_s = 15 rung; this said
+        ``2/3`` at any τ_s, review, ``supervised/`` chunk 1, C8), ``1`` for within-egg temporal
+        correlation. The plug-in is non-negative and almost
         surely positive: recorded medians 0.12 at ρ_w, 0.17 at ρ*, 0.95 for within-egg AR 0.02
         (this said "exactly 0 in expectation"; amendment 2026-10-01, sixth entry). Read by the §7.6
         correlation conjunct (``docs/amendments.md`` 2026-09-18, second entry). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
@@ -197,7 +199,9 @@ class TestBResult:
     depth
         Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
     T_seconds
-        Window duration. One of ``LOCKED_WINDOW_SIZES_SECONDS``.
+        Window duration: one of ``LOCKED_WINDOW_SIZES_SECONDS`` from :func:`run_test_b`; from
+        :func:`run_test_b_on_features`, the caller's, unchecked (review, ``supervised/`` chunk 1,
+        C3).
     c_phi
         φ-scaling parameter ``c``.
     n_event_paths
@@ -512,7 +516,9 @@ def _require_finite_c(c_phi: float) -> None:
 
     A non-finite c makes every level's statistic non-finite and every p-value the floor
     1/(B + 1) (review, controls/runners/ chunk 3, I1). The statistic guard below would catch
-    it too, but only after the permutations, and an infinite c first trips a NumPy warning.
+    it too, on the observed statistic and before any permutation, but only after the observed
+    levels are computed, and an infinite c first trips NumPy warnings there. (This said "only
+    after the permutations"; review, ``supervised/`` chunk 1, C6.)
     """
     if not np.isfinite(c_phi):
         raise ValueError(f"c_phi must be finite; got {c_phi}")

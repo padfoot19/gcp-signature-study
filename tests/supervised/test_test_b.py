@@ -379,11 +379,16 @@ class TestAlgebraicIdentity:
     This is the algebraic property the pre-registration §6.2
     explicitly relies on. A failure here would invalidate Test B's
     interpretation entirely, so the test is run multiple times.
+
+    The right-hand side is Test A's statistic, computed on the stacked features. Test B's own
+    ``total_mmd_squared`` is the sum of its levels by definition, so comparing the levels with it
+    compared a sum with itself: a level weighted 1.1× too heavily passed all nine cases (review,
+    ``supervised/`` chunk 1, C4).
     """
 
     @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
     @pytest.mark.parametrize("seed_offset", [0, 1, 2])
-    def test_levels_sum_to_total(self, c_phi: float, seed_offset: int) -> None:
+    def test_levels_sum_to_test_a_s_statistic(self, c_phi: float, seed_offset: int) -> None:
         ev, ba = _null_pair(
             n_event=15,
             n_baseline=15,
@@ -391,22 +396,22 @@ class TestAlgebraicIdentity:
             n_eggs=4,
             seed_offset=seed_offset,
         )
-        res = run_test_b(
-            ev,
-            ba,
-            depth=4,
-            T_seconds=60,
-            c_phi=c_phi,
-            B=10,
-            exploratory_reason=SUB_FLOOR_TEST,
-            seed=0,
-        )
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "T_seconds": 60,
+            "c_phi": c_phi,
+            "B": 10,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 0,
+        }
+        res = run_test_b(ev, ba, **kw)
+        whole = run_test_a(ev, ba, kernel="linear", **kw).mmd_squared
         per_level_sum = sum(res.level_mmd_squared.values())
         # Float64 precision; relative tolerance is more meaningful
         # than absolute since MMD² magnitudes vary by orders of
         # magnitude across c_phi.
-        scale = max(abs(per_level_sum), abs(res.total_mmd_squared), 1e-12)
-        assert abs(per_level_sum - res.total_mmd_squared) / scale < 1e-10
+        scale = max(abs(per_level_sum), abs(whole), 1e-12)
+        assert abs(per_level_sum - whole) / scale < 1e-10
 
     @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
     def test_total_matches_test_a(self, c_phi: float) -> None:

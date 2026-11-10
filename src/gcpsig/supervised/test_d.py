@@ -104,8 +104,8 @@ def _p_value_band(p_value: float) -> PValueBand:
 #: are ``("start_offset" | "duration_scale", magnitude)``.
 #:
 #: Iteration order is deterministic (Python 3.7+ dict ordering): start
-#: shifts in ascending magnitude (negative then positive), then
-#: duration scales in ascending order.
+#: shifts in ascending order, −30 min to +30 min, then duration scales
+#: in ascending order.
 _PERTURBATIONS: Final[dict[str, tuple[Literal["start_offset", "duration_scale"], float]]] = {
     "start-1800s": ("start_offset", -1800.0),
     "start-900s": ("start_offset", -900.0),
@@ -199,24 +199,15 @@ class TestDResult:
     __test__ = False
 
 
-def _apply_perturbation(
-    event_windows: Sequence[Window],
-    kind: Literal["start_offset", "duration_scale"],
-    magnitude: float,
-) -> list[Window]:
-    """Apply one perturbation to every event window.
-
-    A duration change keeps each window's centre, where §5.3 put it (amendment 2026-10-07, third
-    entry): kept at the start, a ×1.5 also moved the centre by T/4, a start shift §6.4 tests on its
-    own.
-    """
-    return [_perturb_one(w, kind, magnitude) for w in event_windows]
-
-
 def _perturb_one(
     window: Window, kind: Literal["start_offset", "duration_scale"], magnitude: float
 ) -> Window:
-    """One perturbed window, re-sliced from the archive."""
+    """One perturbed window, re-sliced from the archive.
+
+    A duration change keeps the window's centre, where §5.3 put it (amendment 2026-10-07, third
+    entry): kept at the start, a ×1.5 also moved the centre by T/4, a start shift §6.4 tests on its
+    own.
+    """
     if kind == "start_offset":
         return window.with_start_offset(int(magnitude))
     return window.with_duration_scale(float(magnitude), anchor="centre")
@@ -426,7 +417,8 @@ def run_test_d(
     ------
     ValueError
         If ``event_windows`` is empty or does not share one duration, if the factory matches no
-        baseline to a registered window, or if a perturbation admits no event.
+        baseline to a registered window, or if a perturbation admits fewer than two events, the
+        fewest the unbiased MMD² compares (a perturbation admitting none has no contrast).
 
     Notes
     -----
@@ -448,7 +440,8 @@ def run_test_d(
     # Test A result", and §7.2 zones that run. So it takes ``seed`` itself, as a direct Test A call
     # does, and at the same seed it is that run's p, not a second draw that can straddle a band
     # cut-off the headline does not (review, ``supervised/`` chunk 1, K2: it took a spawned child,
-    # 0.4239 against the headline's 0.4364 at RNG_SEED). The perturbations take children spawned
+    # 0.4239 against the headline's 0.4364 at RNG_SEED in the review's probe, 12 events against 12,
+    # B = 400). The perturbations take children spawned
     # from ``seed``, built up-front so the loop is deterministic. Child 0 is still spawned, and
     # unused, so each perturbation's stream is the one it drew before.
     perturbation_seeds: dict[str, int | None]

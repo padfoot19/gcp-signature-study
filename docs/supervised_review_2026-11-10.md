@@ -131,3 +131,52 @@ the c = 0.5 share column (recorded absences); τ_s = 15 cannot be named to Test 
 `seed=None` gives Test D's thirteen runs common random numbers (not a defect); `test_test_a.py`
 exercises only the m = 1 entry (the confirmatory entry is tested in chunk 3's
 `test_features_entries.py`; for the vacuity lens).
+
+## Chunk 1, lens 2: claims (2026-11-10, at `0415d08`)
+
+Every claim the surface makes about itself, checked by running it or by enumeration. The surface
+included the code this round had added in `paths/window.py` and `config.py`, because a repair's
+text is reviewed like new text.
+
+That paid: **three of the eight findings are this round's own.**
+- C1 came from the §6.4 wording applied this morning.
+- C2 came from the K3 build.
+- C5 came from K2's seed change, whose cascade stopped short of a test.
+
+Each finding was re-run before adoption. For C1, C2 and C5, the reviewer's in-memory mutants
+(applied by a pytest plugin; no file was edited) each left all 47 of Test D's tests green on
+re-run, beside an unmutated control.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | **§6.4's admission paragraph names three rules; the code applies a fourth.** A perturbed window reaching past the last day of the replication set (or before the first of the tuning set) reads no day of any §4.3 set. The text as written ("reads no day of a §4.3 set that its unperturbed window does not read") admits it. The code excludes it under `split_boundary`, which is right in substance: the cleaned archive runs to 2026, past Study 1's span. No test reached the case | `E1 · verdict · latent` [M], this round's own | **with the owner** (the §6.4 sentence is binding). A test now pins the built behaviour: the archive stops on 2015-12-31, and a read of the 2016 window would raise |
+| C2 | **The centring tests read a helper `run_test_d` no longer called.** Since K3, the windows Test D reads come from `_perturb_one`. With them start-anchored, all 47 tests passed, and the registry's "a span diverging from the window read … killed" was false | `E4 · verdict · latent` [M], this round's own | the centring test now goes through `run_test_d`: a factory spy records every window read, against §6.4's list and its centring sentence. The dead `_apply_perturbation` is removed |
+| C3 | **"Confirmatory callers must use `run_test_a`, which enforces §5.3's window sizes."** `run_test_a` has no caller. The confirmatory feature entries check no T, so `TestAResult`/`TestBResult.T_seconds`'s "One of `LOCKED_WINDOW_SIZES_SECONDS`" is false: Test D records 30, 45, 75 and 90 s. A test comment said it confirmed "the unchecked path is wired", which its default construction never reaches | `E5 · none · actual` | corrected in five places. Holding the headline to the set is named as the Phase-3 run's (`s1-test-a-reporting-grid`) |
+| C4 | **"Asserted across three c and three seeds."** The three-seed sweep compared Test B's levels with its own total, which is their sum by definition. A level weighted 1.1× too heavily passed all nine cases | `E4 · none · actual` [M] | the sweep compares the levels with Test A's statistic. That mutant now fails 12 of 12, up from 3, and `phase3_diagnostics.md` 2026-05-08's sentence is now true |
+| C5 | **Test D's seed test: "two different seeds give byte-identical output."** False since K2. The test's assertion was met by the unperturbed stream alone, so the twelve perturbations could drop the supplied seed with every test green | `E4 · none · latent` [M], this round's own | the assertion compares the perturbations' p-values on their own, and the docstring is rewritten. The drop now fails |
+| C6 | **"The statistic guard would catch [a non-finite c] only after the permutations."** It fires on the observed statistic, before any permutation | `E5 · none · actual` [M] | corrected |
+| C7 | **Test D's test docstrings claimed more than their assertions:** the null test asserts only "not below 0.005", and at ±60 s and ±300 s the signal is wholly inside the window, not partly | `E4 · none · actual` | corrected |
+| C8 | **`persistence_share` "2/3 for a window-long shift".** Its population value is (τ_s − 1)/τ_s: 2/3 at τ_s = 3, 14/15 on the τ_s = 15 rung (measured 0.679 and 0.939). §7.6 reads only τ_s = 3 | `E5 · none · actual` [M] | corrected |
+
+Also fixed from the cut list:
+- The K2 figures (0.4239 against 0.4364) now name the probe they came from, not the test's
+  fixture.
+- `_PERTURBATIONS`' order comment is corrected.
+- `run_test_d`'s Raises says a perturbation admitting fewer than two events stops the run, since
+  the unbiased MMD² needs two.
+
+**Revert checks: 7, all killed.**
+- The four mutants above: no archive-edge branch, a start-anchored read, dropped perturbation
+  seeds, and the inverted seed switch.
+- The centre anchor dropped on the read path and on the span path.
+- C4's mis-weighted level.
+
+**Carried:**
+- To the invariants lens: on the §8 exclusion arm, `exceeds_null_bar` counts the removed
+  out-of-bound trials as null, so a perturbation of the arm can be excluded where the primary's is
+  not. Whether a removed out-of-bound trial is a §4.2 "null trial" is undecided: §4.2 says network
+  outages, while GCP's handling replaces them with nulls.
+- `tests/audit/test_permutation_floor_wiring.py`'s "Test D reaches the engine through
+  `_run_test_a_unchecked_window_size`" holds on the whole-window branch only; it is outside the
+  surface.
+- Test B keeps its own copy of `LOCKED_WINDOW_SIZES_SECONDS`, for the reuse lens.

@@ -9,8 +9,10 @@ Cover:
   perturbation also clean-rejects (uniform signal is preserved
   under any window translation or duration scaling).
 - **Robustness under null**: null event archive vs null baseline
-  archive. Unperturbed is in indeterminate or clean-null;
-  perturbations stay in the same zone.
+  archive. The unperturbed run does not clean-reject (p ≥ 0.005); nothing
+  is asserted of the perturbations. (This said the unperturbed run is
+  indeterminate or clean null and the perturbations stay in its zone;
+  review, ``supervised/`` chunk 1, C7.)
 - **Fragility detection**: signal injected only in a narrow
   per-day band so that ±900s and ±1800s start-shifts move the
   event window outside the signal region. Verify Test D detects
@@ -168,8 +170,9 @@ class TestApi:
     def test_unperturbed_records_locked_t(self, tmp_path: Path) -> None:
         # Verify the unperturbed Test A records T_seconds=60 (same as
         # the input windows), and duration-scale perturbations record
-        # the perturbed T (which lies outside LOCKED_WINDOW_SIZES_SECONDS,
-        # confirming the unchecked-window-size code path is wired).
+        # the perturbed T, which lies outside LOCKED_WINDOW_SIZES_SECONDS: the confirmatory
+        # feature entry checks no T (chunk 1, C3; this said it confirmed the unchecked path,
+        # which only the whole-window branch reaches).
         ev_archive = _emit(
             tmp_path / "events",
             generator=BinomialNullGenerator(),
@@ -376,8 +379,9 @@ class TestFragilityDetection:
 
     Perturbations:
 
-    - ``start ± 60s``, ``start ± 300s``: signal partially in window
-      → MMD² typically still rejects.
+    - ``start ± 60s``, ``start ± 300s``: the whole signal band stays in
+      the window, at relative [100, 200) to [700, 800) → MMD² typically still
+      rejects. (This said "partially"; chunk 1, C7.)
     - ``start ± 900s``, ``start ± 1800s``: window entirely outside
       the signal band → null-vs-null pattern, MMD² should not
       reject.
@@ -458,34 +462,30 @@ class TestTheDurationPerturbationsAreCentred:
     """§6.4's duration changes keep each window's centre (amendment 2026-10-07, third entry).
 
     Kept at the start, a ×1.5 at T = 900 also moved the centre by 225 s, a start shift §6.4 tests
-    on its own. Read through ``_apply_perturbation``, the call ``run_test_d`` makes for every
-    perturbation.
+    on its own. Read through ``run_test_d``: the factory sees every window Test D reads. These
+    tests read a helper ``run_test_d`` stopped calling when the perturbed windows came to be
+    admitted one by one, and a start-anchored read at the call site passed them (review,
+    ``supervised/`` chunk 1, C2).
     """
 
-    @pytest.mark.parametrize(
-        "label", ["duration*0.5", "duration*0.75", "duration*1.25", "duration*1.5"]
-    )
-    def test_every_duration_perturbation_keeps_the_centre(self, tmp_path: Path, label: str) -> None:
-        from gcpsig.supervised.test_d import _PERTURBATIONS, _apply_perturbation
-
-        archive = _emit(tmp_path / "a", generator=BinomialNullGenerator(), seed=5, n_days=3)
+    def test_every_window_test_d_reads_is_one_section_6_4_names(self, tmp_path: Path) -> None:
+        """Oracle: §6.4's list, and its centring sentence: T′ starts ⌊T/2⌋ − ⌊T′/2⌋ s later."""
+        archive = _emit(tmp_path / "a", generator=BinomialNullGenerator(), seed=5, n_days=2)
+        base = _emit(tmp_path / "b", generator=BinomialNullGenerator(), seed=6, n_days=2)
         events = _windows(archive, hour=12, duration_seconds=900, n_days=2)
-        kind, magnitude = _PERTURBATIONS[label]
-        perturbed = _apply_perturbation(events, kind, magnitude)
-        for before, after in zip(events, perturbed, strict=True):
-            assert after.duration_seconds == round(900 * magnitude)
-            centre_before = before.t_start + timedelta(seconds=900 // 2)
-            centre_after = after.t_start + timedelta(seconds=after.duration_seconds // 2)
-            assert centre_after == centre_before
+        factory = _make_factory(events, _windows(base, hour=6, duration_seconds=900, n_days=2))
+        seen: dict[int, set[tuple[int, int]]] = {0: set(), 1: set()}
 
-    def test_a_start_shift_is_not_centred(self, tmp_path: Path) -> None:
-        from gcpsig.supervised.test_d import _apply_perturbation
+        def spy(window: Window) -> list[Window]:
+            i = 0 if window.t_start.date() == events[0].t_start.date() else 1
+            offset = int((window.t_start - events[i].t_start).total_seconds())
+            seen[i].add((offset, window.duration_seconds))
+            return factory(window)
 
-        archive = _emit(tmp_path / "a", generator=BinomialNullGenerator(), seed=5, n_days=3)
-        events = _windows(archive, hour=12, duration_seconds=900, n_days=2)
-        (shifted, _) = _apply_perturbation(events, "start_offset", 300.0)
-        assert shifted.t_start == events[0].t_start + timedelta(seconds=300)
-        assert shifted.duration_seconds == 900
+        run_test_d(events, spy, depth=4, c_phi=0.5, B=20, exploratory_reason=SUB_FLOOR_TEST, seed=1)
+        shifts = {(60 * m, 900) for m in (-30, -15, -5, -1, 1, 5, 15, 30)}
+        durations = {(900 // 2 - d // 2, d) for d in (450, 675, 1125, 1350)}
+        assert seen[0] == seen[1] == {(0, 900)} | shifts | durations
 
 
 #: §7.1 (``docs/pre_registration.md``): "Clean rejection | p < 0.005", "Marginal |
@@ -567,14 +567,13 @@ class TestSeedAndConstructionBranches:
     def test_seed_none_is_reproducible_and_a_supplied_seed_is_used(self, tmp_path: Path) -> None:
         """``if seed is None`` decides between "pass None down" and "spawn children".
 
-        Inverted, both halves break at once and in the worst possible way: the
-        default ``seed=None`` would reach ``SeedSequence(None)``, which draws **OS
-        entropy** and makes every Test D run irreproducible, while a *supplied*
-        seed would be discarded in favour of all-``None`` child seeds so two
-        different seeds give byte-identical output. Every existing fixture passes
-        an explicit seed and none compares two different ones through the whole
-        result, so neither half was covered. ``CLAUDE.md``: "One reproducibility
-        seed … all randomness flows through it."
+        Inverted, the default ``seed=None`` would reach ``SeedSequence(None)``, which draws **OS
+        entropy** and makes every Test D run irreproducible, and a *supplied* seed would be
+        discarded in favour of all-``None`` child seeds for the twelve perturbations. Since the
+        unperturbed run takes the seed itself (chunk 1, K2), two different seeds still differ there,
+        so the perturbations' p-values are compared on their own: with them alone dropping the
+        supplied seed, this test passed (chunk 1, C5). ``CLAUDE.md``: "One reproducibility seed …
+        all randomness flows through it."
         """
         events, factory = self._fixture(tmp_path)
         kw = {
@@ -588,9 +587,9 @@ class TestSeedAndConstructionBranches:
         assert self._signature(default_a) == self._signature(default_b), (
             "the default seed path must be reproducible; SeedSequence(None) is not"
         )
-        assert self._signature(run_test_d(events, factory, seed=7, **kw)) != self._signature(  # type: ignore[arg-type]
-            run_test_d(events, factory, seed=8, **kw)  # type: ignore[arg-type]
-        ), "a supplied seed must reach the permutation streams"
+        at_7 = self._signature(run_test_d(events, factory, seed=7, **kw))  # type: ignore[arg-type]
+        at_8 = self._signature(run_test_d(events, factory, seed=8, **kw))  # type: ignore[arg-type]
+        assert at_7[1] != at_8[1], "a supplied seed must reach the perturbations' streams"
 
     @pytest.mark.parametrize("seed", [None, RNG_SEED, 7])
     def test_the_unperturbed_run_is_the_headline_test_a(
@@ -600,8 +599,9 @@ class TestSeedAndConstructionBranches:
 
         Oracle: a direct Test A call on the same windows, baselines and seed, as the headline run
         makes it. Test D's unperturbed run took a child spawned from ``seed``, so at an explicit
-        seed its p was a second draw (0.4239 against 0.4364 at ``RNG_SEED``), whose band can differ
-        from the headline's near a cut-off.
+        seed its p was a second draw, whose band can differ from the headline's near a cut-off
+        (0.4239 against 0.4364 at ``RNG_SEED`` in the review's probe: 12 events against 12, 60 s,
+        a 0.04σ mean shift, depth 4, B = 400; not this fixture).
         """
         events, factory = self._fixture(tmp_path)
         kw: dict[str, Any] = {
@@ -772,43 +772,40 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         assert res.baseline_counts["start+1800s"][1] == 1
         assert res.perturbation_results["start+1800s"].n_event_paths == 5
 
-    def test_a_perturbed_window_reaching_into_another_set_is_left_out_unread(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("year", [2014, 2015])
+    def test_a_perturbed_window_reaching_past_its_sets_is_left_out_unread(
+        self, tmp_path: Path, year: int
     ) -> None:
         """§4.3 holds the replication set out completely, so its days are never read.
 
-        The event archive stops on 2014-12-31, the main set's last day; reading the last event's
-        +30 min window, which falls on 2015-01-01, would raise FileNotFoundError.
+        2014: the event archive stops on the main set's last day, and the last event's +30 min
+        window falls on 2015-01-01, in the replication set. 2015: it stops on the replication
+        set's last day, and that window falls on 2016-01-01, in no set, past the span Study 1
+        analyses (chunk 1, C1: no test reached this case). Reading either window would raise
+        FileNotFoundError.
         """
-        emitter_ev = PseudoArchiveEmitter(out_dir=tmp_path / "events", egg_ids=(1, 2, 3, 4, 5))
-        emitter_ev.emit(
-            start_date=date(2014, 12, 26),
-            end_date=date(2014, 12, 31),
-            generator=BinomialNullGenerator(),
-            seed=1,
-        )
-        emitter_ba = PseudoArchiveEmitter(out_dir=tmp_path / "baselines", egg_ids=(1, 2, 3, 4, 5))
-        emitter_ba.emit(
-            start_date=date(2014, 12, 26),
-            end_date=date(2014, 12, 31),
-            generator=BinomialNullGenerator(),
-            seed=2,
-        )
-        assert not (tmp_path / "events" / "2015.parquet").exists()
+        for name, seed in (("events", 1), ("baselines", 2)):
+            PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5)).emit(
+                start_date=date(year, 12, 26),
+                end_date=date(year, 12, 31),
+                generator=BinomialNullGenerator(),
+                seed=seed,
+            )
+        assert not (tmp_path / "events" / f"{year + 1}.parquet").exists()
         events = [
             build_window(
-                tmp_path / "events", datetime(2014, 12, d, 23, 40, tzinfo=timezone.utc), 60
+                tmp_path / "events", datetime(year, 12, d, 23, 40, tzinfo=timezone.utc), 60
             )
             for d in range(26, 32)
         ]
         baselines = [
-            build_window(tmp_path / "baselines", datetime(2014, 12, d, 6, tzinfo=timezone.utc), 60)
+            build_window(tmp_path / "baselines", datetime(year, 12, d, 6, tzinfo=timezone.utc), 60)
             for d in range(26, 32)
         ]
         res = run_test_d(events, _nearest_event_factory(events, baselines), **self.KW)
         assert res.excluded_events["start+1800s"] == {5: "split_boundary"}
         assert 5 not in res.baseline_counts["start+1800s"]
-        # The other five cross midnight inside the main set, and stay.
+        # The other five cross midnight inside their own set, and stay.
         assert res.perturbation_results["start+1800s"].n_event_paths == 5
         for label in PERTURBATION_LABELS:
             if label != "start+1800s":

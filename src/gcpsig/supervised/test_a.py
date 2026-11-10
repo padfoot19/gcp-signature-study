@@ -65,9 +65,12 @@ from gcpsig.paths.features import N_CHANNELS, phi_weight
 from gcpsig.paths.signature import LOCKED_DEPTHS, phi_scaled_signature
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
-#: Appendix A. Run-time constraint enforced by :func:`run_test_a`;
-#: Test D's perturbation analysis (:mod:`gcpsig.supervised.test_d`) bypasses this set
-#: deliberately and uses its own validation.
+#: Appendix A. Enforced only by the path entries, :func:`run_test_a` here and Test B's
+#: ``run_test_b``, which build the whole-window echo. The confirmatory feature entries check no T:
+#: their features are precomputed, and Test D's perturbations need off-grid durations. Holding the
+#: headline to this set is the Phase-3 run's (``s1-test-a-reporting-grid``). This said
+#: :func:`run_test_a` enforced it and Test D "uses its own validation"; Test D validates no
+#: duration (review, ``supervised/`` chunk 1, C3).
 LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
 
 #: Headline kernel literal type; ``rbf`` is the robustness check.
@@ -100,7 +103,9 @@ class TestAResult:
     depth
         Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
     T_seconds
-        Window duration. One of ``LOCKED_WINDOW_SIZES_SECONDS``.
+        Window duration: one of ``LOCKED_WINDOW_SIZES_SECONDS`` from :func:`run_test_a`; from
+        :func:`run_test_a_on_features`, the caller's, unchecked (Test D records its perturbed
+        durations, 450 s at ×0.5 of 900 s).
     c_phi
         φ-scaling parameter ``c`` (level-``n`` block multiplied by
         ``c^n``).
@@ -245,12 +250,13 @@ def _run_test_a_unchecked_window_size(
 ) -> TestAResult:
     """Test A core without the locked-window-size constraint.
 
-    Internal entry point for :func:`gcpsig.supervised.test_d.run_test_d`,
-    which intentionally runs Test A on perturbed window durations
-    (e.g. ``T = 0.5 × T*``) that lie outside
-    ``LOCKED_WINDOW_SIZES_SECONDS``. Outside Test D, confirmatory callers must use
-    :func:`run_test_a`, which enforces the locked window-size set per
-    ``docs/pre_registration.md`` §5.3. Its other caller is the calibration control
+    Internal entry point for :func:`gcpsig.supervised.test_d.run_test_d`'s whole-window
+    (``m = 1``) branch, which runs Test A on perturbed window durations (e.g. ``T = 0.5 × T*``)
+    that lie outside ``LOCKED_WINDOW_SIZES_SECONDS``; Test D's confirmatory branch goes through
+    :func:`run_test_a_on_features`, which checks no T either. :func:`run_test_a`, which enforces
+    §5.3's set, builds the whole-window echo and has no caller. (This said confirmatory callers
+    outside Test D "must use :func:`run_test_a`"; review, ``supervised/`` chunk 1, C3.) Its other
+    caller is the calibration control
     ``controls.runners.power_sweep``, whose tests run at short windows. (This named Test D as the
     only caller; seams lens S6, 2026-09-24. ``uniformity`` left it for ``run_test_a_on_features``
     on 2026-09-26; controls/runners chunk 3, K1 and seams S5.)

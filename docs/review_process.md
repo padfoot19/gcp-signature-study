@@ -215,6 +215,10 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   (amendment 2026-11-10, second entry). Test B's zone p built (K1); Test D's
   reference band is the headline's own run (K2) and its perturbations keep §8's out-of-bound arm
   (K4); three registry entries filed. 16 revert checks, all failing the new tests.
+- **Chunk 1, lens 2 (claims), 2026-11-10:** eight findings, three from this round's own repairs.
+  One E1 is with the owner (C1: §6.4's admission text names three rules, and the code applies
+  a fourth at the archive's edge). The centring test now goes through `run_test_d` (C2), and the
+  identity sweep and the seed test can fail (C4, C5). 7 revert checks, all killed.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

@@ -2246,7 +2246,8 @@ commitments:
       odd-length rounding, and the < at two band cut-offs are each killed.
       supervised/ round, chunk 1 (2026-11-10): K2, the unperturbed run took a child seed spawned
       from the caller's, so at an explicit seed its p was a second draw beside the headline's
-      (0.4239 against 0.4364 at RNG_SEED) and could straddle a band cut-off the headline did not;
+      (0.4239 against 0.4364 at RNG_SEED in the review's probe, 12 events against 12, B = 400)
+      and could straddle a band cut-off the headline did not;
       it now takes the seed itself and is the headline Test A at the headline's seed, pinned
       against a direct Test A call. K4, a perturbation of a §8 out-of-bound exclusion run read the
       retained trials; the re-slices now keep the arm (s1-out-of-bound-sensitivity). K3, an E1: no
