@@ -41,12 +41,15 @@ References
 ----------
 - ``docs/pre_registration.md`` §7.1 (five zones), §7.2 (the table), §7.3 (replication).
 - ``docs/amendments.md`` 2026-07-08 (the §7.2 rewrite and the §7.1 gap cell).
+- ``docs/verdict_surface_audit_2026-11-09.md`` (the three faults the input checks close).
 """
 
 from __future__ import annotations
 
 from enum import Enum
 from typing import Final
+
+import numpy as np
 
 #: §7.1 zone boundaries on the permutation p.
 P_CLEAN: Final[float] = 0.005
@@ -93,8 +96,33 @@ class FinalStatus(str, Enum):
     REOPENED = "reopened"  # §7.5: a replication rejection against a null/inconclusive main
 
 
+def _require_bool(name: str, value: object) -> bool:
+    """Return ``value`` as a ``bool``, refusing anything else; a NumPy bool is a bool.
+
+    A string ``"False"`` is truthy and ``None`` falsy, so either read as a flag decided a zone or a
+    verdict without saying so (``docs/verdict_surface_audit_2026-11-09.md``).
+    """
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    raise TypeError(f"{name} must be a bool; got {value!r}")
+
+
+def _require(name: str, value: object, kind: type[Zone] | type[Verdict]) -> None:
+    """Refuse a value that is not a member of ``kind``.
+
+    The rules compare members by identity, so a plain string matched no branch: three clean
+    rejections given as strings read as Inconclusive, and a strong rejection given as a string
+    stood without §7.3's downgrade (``docs/verdict_surface_audit_2026-11-09.md``).
+    """
+    if not isinstance(value, kind):
+        raise TypeError(f"{name} must be a {kind.__name__}; got {value!r}")
+
+
 def zone_of(
-    p_value: float, *, effect_exceeds_threshold: bool, effect_ci_excludes_null: bool
+    p_value: float,
+    *,
+    effect_exceeds_threshold: bool | np.bool_,
+    effect_ci_excludes_null: bool | np.bool_,
 ) -> Zone:
     """Classify one test into a §7.1 zone.
 
@@ -115,7 +143,22 @@ def zone_of(
         null value 0.5 (amendment 2026-10-07, fifth entry: this read "excludes zero" for every
         test, which an AUC near 0.5 always does), read on the side its p tests, so the input is
         :func:`gcpsig.supervised.test_c.auc_interval_above_chance` (amendment 2026-11-09).
+
+    Raises
+    ------
+    TypeError
+        If ``p_value`` is not a number, or either flag is not a ``bool``.
+    ValueError
+        If ``p_value`` is not finite or lies outside [0, 1].
     """
+    if isinstance(p_value, bool) or not isinstance(p_value, (int, float, np.integer, np.floating)):
+        raise TypeError(f"p_value must be a number; got {p_value!r}")
+    # A NaN p read as a clean null and a negative one as a clean rejection. The chained comparison
+    # is False for NaN and for either infinity, so it refuses them as well.
+    if not 0.0 <= p_value <= 1.0:
+        raise ValueError(f"p_value must be a probability; got {p_value!r}")
+    effect_exceeds_threshold = _require_bool("effect_exceeds_threshold", effect_exceeds_threshold)
+    effect_ci_excludes_null = _require_bool("effect_ci_excludes_null", effect_ci_excludes_null)
     if p_value < P_CLEAN:
         return Zone.CLEAN_REJECTION if effect_exceeds_threshold else Zone.MARGINAL
     if p_value < P_MARGINAL:
@@ -130,13 +173,25 @@ def zone_for_combination(zone: Zone) -> Zone:
 
     The gap cell is treated as **indeterminate** — a combination-treatment rule, not a
     reclassification of its p-value, which stays in the ``p ≥ 0.20`` band for reporting.
+
+    Raises
+    ------
+    TypeError
+        If ``zone`` is not a :class:`Zone`.
     """
+    _require("zone", zone, Zone)
     return Zone.INDETERMINATE if zone is Zone.POWER_ESTIMATION_TENSION else zone
 
 
 def corroboration_class(b: Zone, c: Zone) -> Corroboration:
-    """Reduce the (B, C) zone pair to its §7.2 corroboration class."""
-    pair = (zone_for_combination(b), zone_for_combination(c))
+    """Reduce the (B, C) zone pair to its §7.2 corroboration class.
+
+    Raises
+    ------
+    TypeError
+        If either zone is not a :class:`Zone`.
+    """
+    pair = (zone_for_combination(b), zone_for_combination(c))  # each refuses a non-Zone
     if Zone.CLEAN_REJECTION in pair:
         return Corroboration.P
     if Zone.MARGINAL in pair:
@@ -144,7 +199,7 @@ def corroboration_class(b: Zone, c: Zone) -> Corroboration:
     return Corroboration.Z
 
 
-def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool) -> Verdict:
+def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool | np.bool_) -> Verdict:
     """Return the §7.2 combined verdict — the exhaustive table, transcribed.
 
     ``window_robust`` is Test D's binary gate (§6.4: the Test-A result is robust if its
@@ -152,9 +207,15 @@ def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool) -> Verdi
     third entry). D is **not** a
     countable rejection; it gates routing, and it is load-bearing only where a rejection
     exists — A clean, or A marginal with class P — reported but non-gating elsewhere.
+
+    Raises
+    ------
+    TypeError
+        If a zone is not a :class:`Zone`, or ``window_robust`` is not a ``bool``.
     """
     a_class = zone_for_combination(a)
     klass = corroboration_class(b, c)
+    window_robust = _require_bool("window_robust", window_robust)
 
     if a_class is Zone.CLEAN_REJECTION:
         if not window_robust:
@@ -199,6 +260,11 @@ def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalSt
     tuple[Verdict, FinalStatus]
         The final verdict and how the replication set disposed of the main one.
 
+    Raises
+    ------
+    TypeError
+        If either verdict is not a :class:`Verdict`.
+
     - A **fragile signal** stands as fragile; the replication set is reported alongside and
       cannot upgrade it. Added by the 2026-07-29 amendment, which closed a real gap: §7.2
       produces this verdict in 23 of its 128 cells and §7.3 had enumerated only the other
@@ -208,6 +274,8 @@ def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalSt
       property of the main analysis's window-robustness**, which a second dataset does not
       bear on.
     """
+    _require("main", main, Verdict)
+    _require("replication", replication, Verdict)
     if main is Verdict.FRAGILE_SIGNAL:
         return Verdict.FRAGILE_SIGNAL, FinalStatus.STANDS
     if main is Verdict.STRONG_REJECTION:
