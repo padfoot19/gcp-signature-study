@@ -3882,3 +3882,52 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 - **The MMD² tests' cell.** Their bootstrap is unbuilt, so p ≥ 0.20 still reads as clean null for Tests A and B here.
 - Everything the 2026-11-06 entry does not establish holds here too.
 
+## 2026-11-10 — §6.8.7's burst-shape power: bursts of 60 s or more change neither crossing, a 3-s burst lowers Test A's to 0.69×, and Test 3's fluctuation is detected by Test A at 54 % with no mean shift
+
+**Why.** §6.8.7's model-dependence disclosure: every power figure in the protocol is measured on injections uniform in time, and power against burst shapes "is measured before lock-in … and recorded as a dated diagnostic; it gates nothing" (amendment 2026-10-30, second and third entries). The design, the arms, the seed and the reporting rule were fixed before any code (`docs/preregistration_design_notes.md` 2026-10-30), and the run was sized by the pilot (2026-11-08 above).
+
+**Run.** `scripts/study1_burst_power.py` at `81c72d4` (`src/` and driver identical to `1a815b9`), seed 2026103001, five arms on the registered 11-point grid at 800 replicates a point, 44,000 in all. §9's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, c = 0.5, B = 10,000.
+- **Atlas `1037037[0–3]`, 2026-11-09:** four 24-core packs, about 13 h each, 2,194 of the 2,200 tasks.
+- **Six tasks refused at the end** (1817, 1854, 1856, 1857, 1908, 1910, all arm F, all on one node in pack 3). Each ran its replicates, then the driver's end check read git as `unknown` and refused to write a record that would not name its code. The clone was clean at `81c72d4`. The likely cause is 24 concurrent `git status` calls in one clone colliding on its index lock. The guard did its job.
+- **Those six on the workstation, 2026-11-10,** by the owner's choice over waiting behind Study 2's jobs. Each ran from its own checkout at `81c72d4`, so no two shared an index. The job file's guards were applied by hand: the pin in history, `src/` and the driver equal to it, nothing untracked, `gcpsig` imported from the checkout. NumPy 2.4.6, SciPy 1.17.1 and scikit-learn 1.8.0 on both machines; Python 3.11.16 on Atlas and 3.11.15 here. About 64 min and 0.85 GB each. Their records name host `DESKTOP-F70A9CJ`.
+- **Composed on Atlas's login node:** 2,200 records at one commit, `burst_power.json` md5 `639e5951…`, on `/hpctmp/e1353371/s1_burst/run`, outside the repository.
+
+**Result: the 80 % crossings,** by the registered ρ\* rule, with the pointwise band from the Wilson bounds (a band, not a confidence interval for the crossing). Every curve is monotone.
+
+| arm | Test A ρ\* (band) | ratio to U | Phase-5 ρ\* (band) | ratio to U |
+|---|---|---|---|---|
+| U, uniform (generator (ii)) | 4.20×10⁻⁴ (4.12–4.29) | 1 | 2.74×10⁻⁴ (2.65–2.95) | 1 |
+| L, one 600-s burst | 4.19×10⁻⁴ (4.11–4.27) | 0.996 | 2.80×10⁻⁴ (2.68–3.01) | 1.021 |
+| M, one 60-s burst | 4.12×10⁻⁴ (4.05–4.21) | 0.981 | 2.80×10⁻⁴ (2.68–3.01) | 1.021 |
+| S, one 3-s burst | 2.91×10⁻⁴ (2.73–3.11) | **0.693** | 2.81×10⁻⁴ (2.68–3.02) | 1.025 |
+| F, Test 3's fluctuation | 1.21×10⁻⁴ (1.07–1.36) | **0.287** | 2.70×10⁻⁴ (2.61–2.86) | 0.984 |
+
+**Powers where they differ** (800 replicates, 95 % Wilson intervals; differences from U paired for L, M and S, unpaired for F):
+
+| arm | ρ | Test A | Phase 5 |
+|---|---|---|---|
+| U | 1.42×10⁻⁵ (grid floor) | 0.051 (0.038–0.069) | 0.046 (0.034–0.063) |
+| F | 1.42×10⁻⁵ | **0.542** (0.508–0.577) | 0.068 (0.052–0.087) |
+| U | 4.26×10⁻⁵ (ξ₀) | 0.055 (0.041–0.073) | 0.061 (0.047–0.080) |
+| F | 4.26×10⁻⁵ | **0.636** (0.602–0.669) | 0.068 (0.052–0.087) |
+| U | 2.75×10⁻⁴ | 0.393 (0.359–0.427) | 0.802 (0.773–0.829) |
+| S | 2.75×10⁻⁴ | 0.779 (0.749–0.806), +0.386 (SE 0.017) | 0.792 (0.763–0.819), −0.010 (SE 0.008) |
+
+At ρ_w = 5.43×10⁻⁴ every arm's Test A is at 0.984 or above and its Phase 5 at 1.
+
+### The reading
+
+- **A burst carrying the mean for 60 s or longer costs nothing.** L and M sit within a few percent of U on both tests, inside the bands. Test 3's persistence figure is L's shape, so the disclosure's "uniform in time" condition does not flatter power for it.
+- **A 3-s burst helps Test A and leaves Phase 5 alone.** Test A's crossing falls to 0.69 of uniform's. Phase 5's does not move.
+- **Test A sees Test 3's fluctuation with no mean shift at all.** At the grid floor, where U's Test A rejects at its 5 % size, F's rejects 54 % of the time, and Phase 5 barely moves (0.068). F's per-window mean is ρ in expectation, with an SD of 3.69×10⁻⁴ about it (the design note), so most of what Test A detects at small ρ is the fluctuation, not the mean. Its crossing at 0.29× uniform's is mostly that.
+- **The clip is negligible.** F clipped 69 to 227 of its seconds a point, over 800 replicates of 405,000 event seconds: 0.09 to 0.28 a replicate, as the design expected (0.2).
+- **U is the uniform curve again, at another seed.** Its Test A crossing is 4.20×10⁻⁴ against the registered 4.11×10⁻⁴.
+
+### What this does not establish
+
+- **Whether Test 3 is real.** One statistic at Z = 2.22, its lag chosen after looking (the design note).
+- **Any other shape:** several bursts a window, a window that misses its burst, Fig. 2's long tail.
+- **Which coordinates carry F's detection.** It is not isolated here. The level-2/4 coordinates reading the per-second variance's excess and its lag-1 structure are the likely carriers, but that is a reading, not a measurement.
+- **Power under the RBF kernel, Test B or Phase 4,** or at another N or T.
+- **Anything about a gate.** None moves. ρ\*, c, the threshold and every gate stay as measured on generator (ii).
+
