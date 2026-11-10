@@ -9459,3 +9459,26 @@ The text alone could not simply be followed, because read literally Outcome 11 w
 - `docs/phase6_diagnostics.md` 2026-11-09 — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-09.
+
+## 2026-11-10 — §6.8.7's disclosure and §7.8-D3(b) state the burst-shape measurement's result
+
+**Status of analysis at time of amendment:** none on the real archive. The measurement ran on synthetic data.
+- **Found by:** the measurement the 2026-10-30 (second) entry owed, recorded as `docs/phase6_diagnostics.md` 2026-11-10.
+- **Decided:** by the owner on 2026-11-10, the text applied as drafted.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7 (a dated note after the model-dependence disclosure's burst sentence) and §7.8 item D3(b) (its parenthesis on uniform-in-time power).
+- `proposal_v2.tex` is not affected: as the 2026-10-30 (second) entry found, its bracket sentence makes no uniform-in-time claim.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §6.8.7 said power against burst shapes "is unmeasured, in either direction", and that it would be measured before lock-in and recorded as a dated diagnostic. That diagnostic now exists. The two notes state its result:
+- one burst of 600 s or 60 s leaves both 80 % crossings within 2–4 % of uniform's;
+- one of 3 s lowers Test A's crossing to 0.69 of uniform's and leaves Phase 5's;
+- the zero-mean fluctuation reproducing Test 3's lag-1 figure is detected by Test A in 54 % of replicates at the grid floor and by Phase 5 in 6.8 %, and Test A's crossing on it is 0.29 of uniform's.
+
+No rule, value, cut or gate changes. The notes leave out what Test A's detection of the fluctuation means for how a rejection is read: that would be interpretation, and which coordinates carry the detection is not isolated.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-10 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

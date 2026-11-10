@@ -8374,7 +8374,8 @@ commitments:
       them (git read 'unknown'). 600-s and 60-s bursts change neither crossing (ratios 0.98-1.02);
       a 3-s burst puts Test A's at 0.69x uniform's, Phase 5's unmoved; Test 3's fluctuation is
       detected by Test A at 0.54 at the grid floor with no mean shift (crossing 0.29x), Phase 5
-      barely (0.068). It gates nothing. Whether §6.8.7's text states the result is the owner's.
+      barely (0.068). It gates nothing. §6.8.7 and §7.8-D3(b) state the result in dated notes
+      (amendment 2026-11-10, the owner's decision).
       FILED 2026-10-30 by the controls/ round, chunk 1, conformance lens (F1), the owner's decision:
       disclose and measure, not gate. ABSENT because it is unmeasured: the driver
       (scripts/study1_burst_power.py) and its job are built, and the run follows the round's close. Every generator draws its seconds independently, so Test 3's
