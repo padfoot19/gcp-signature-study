@@ -17,8 +17,9 @@ Pipeline (per pre-registration §6.4):
      :meth:`gcpsig.paths.window.Window.with_duration_scale` (``anchor="centre"``)
      to each event window.
    - Admit each perturbed window by the rules a registered window meets, in order
-     (amendment 2026-11-10, second entry): it reads no day of a §4.3 set its unperturbed
-     window does not read, checked on its span before it is read, since the replication
+     (amendment 2026-11-10, second and third entries): it reads no day of a §4.3 set its
+     unperturbed window does not read, and no day outside all three sets unless its unperturbed
+     window does too, checked on its span before it is read, since the replication
      set is held out completely; no more than 30% of its cells are null (§4.2); and
      ``baseline_windows_factory(perturbed_event)`` returns at least one **freshly matched**
      baseline for it. The pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
@@ -128,7 +129,8 @@ PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 
 #: Why an event leaves one perturbation's contrast (amendment 2026-11-10, second entry), by the rule
 #: that would not admit the perturbed window, in the order the rules are read: §4.3's sets, §4.2's
-#: null fraction, §4.5's matching.
+#: null fraction, §4.5's matching. ``split_boundary`` covers a day of another set and a day outside
+#: all three (third entry).
 ExclusionReason = Literal["split_boundary", "null_fraction", "no_baseline_match"]
 
 #: §4.3's three sets, first and last day inclusive, from :mod:`gcpsig.config`.
@@ -240,8 +242,9 @@ def _admit_perturbed(
 ) -> tuple[list[Window], list[Window], dict[int, ExclusionReason], dict[int, int]]:
     """Perturb every event window and admit each by the rules a registered window meets.
 
-    Amendment 2026-11-10, second entry, in order: §4.3 on the span, before the window is read,
-    since the replication set is held out completely; §4.2's null fraction; §4.5's matching. An
+    Amendment 2026-11-10, second and third entries, in order: §4.3 on the span, before the window
+    is read, since the replication set is held out completely, and a day outside all three sets is
+    outside Study 1; §4.2's null fraction; §4.5's matching. An
     event a perturbed window would not admit leaves this perturbation only. Until then a factory
     with no baselines for one perturbed window of one event raised, and Test D, and with it §7.2's
     combined verdict, had no value (review, ``supervised/`` chunk 1, K3).

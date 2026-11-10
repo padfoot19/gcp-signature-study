@@ -9513,3 +9513,26 @@ The three options not taken:
 - `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It compares the bands with the zones on modelled p-values and builds no perturbed window.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (third entry) — §6.4's §4.3 rule says what was built: a perturbed window reads no day outside its unperturbed window's sets, including a day outside all three
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, claims lens, finding C1 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the reword of three options.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (the admission paragraph's §4.3 rule, and its dated note).
+- `proposal_v2.tex` is not affected: its Test D paragraph names neither the matching of a perturbed window nor its admission (as the second entry found).
+- `proposal_study2.tex` is not affected.
+
+**The change.** The second entry's §4.3 rule read "it reads no day of a §4.3 set that its unperturbed window does not read". Read literally, it admits a perturbed window that reaches past the last day of the three sets, such as a replication-set event's +30 min window on 2016-01-01, because that day is in no set. The code built the same day excludes such a window under the §4.3 reason. That is right in substance: the cleaned archive runs to 2026, past the span Study 1 analyses. The rule now reads "it reads no day of a §4.3 set that its unperturbed window does not read, and no day outside all three sets unless its unperturbed window does too". The "unless" is the code's: a registered window that itself reads a day outside the sets is the headline's question, not Test D's. No code changes. A test pins the case: the archive stops on 2015-12-31, so a read of the 2016 window would raise.
+
+The two options not taken:
+- naming the archive's span as a fourth rule with its own exclusion reason;
+- reading the text literally, which would read days outside Study 1.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its windows lie in 2020, outside every set, and so do their perturbations, which the rule admits because their unperturbed windows read such days too.
+- `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It builds no perturbed window.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

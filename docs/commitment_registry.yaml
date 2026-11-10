@@ -2204,8 +2204,8 @@ commitments:
     source: >
       docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
       docs/amendments.md 2026-06-15 (twelve perturbations), 2026-10-07 (third entry: the
-      p-value bands; the durations about the window's centre) and 2026-11-10 (second entry: the
-      admission of a perturbed window)
+      p-value bands; the durations about the window's centre) and 2026-11-10 (second and third
+      entries: the admission of a perturbed window)
     statement: >
       Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
       window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
@@ -2215,7 +2215,8 @@ commitments:
       effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. MMD^2 and
       p are reported as functions of the perturbation. Each perturbed window is admitted by the
       rules a registered window meets, in order: it reads no day of a §4.3 set its unperturbed
-      window does not read, checked before it is read; no more than 30% of its cells are null
+      window does not read, and no day outside all three sets unless its unperturbed window does
+      too, checked before it is read; no more than 30% of its cells are null
       (§4.2); at least one baseline matches it (§4.5, fewer than 10 used). An event a perturbed
       window would not admit leaves that perturbation only; the unperturbed run keeps every event;
       the excluded events with their rules and each perturbed window's matched-baseline count are
