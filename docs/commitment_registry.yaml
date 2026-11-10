@@ -193,6 +193,8 @@ coverage:
                  #   B = 10,000                                          s1-permutation-count
                  #   exploratory D2 + 1/IPR (§7.8 B1, §12.1)             s1-phase5-exploratory-arm
                  #   joint-RBF effect-size floor (§7.1 zoning)           s1-phase5-joint-rbf-es-floor
+                 #   how that zone is read in §7.4 (amendment 2026-11-10,  s1-phase5-reading-in-the-outcomes
+                 #     sixth entry); one floor for Outcomes 1, 4 and 8     (absent)
                  #   exact-active-egg-set baseline preference (def-4)    s1-phase5-exact-active-set-baseline
                  #   coverage matching for the spectral summaries        s1-phase5-coverage-matching
                  #   D2 estimator convention                             s1-phase5-d2-estimator-convention
@@ -451,6 +453,8 @@ coverage:
                  #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity (absent)
                  # "Reported as standard alongside primary results": every arm reaches the report
                  # through the Phase-3 run, which is post-lock; none is wired yet.
+                 # How the arms are read (amendment 2026-11-10, sixth entry): none decides but
+                 # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading (absent)
                  "8",
                  # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
                  # decided by the owner (amendments.md 2026-10-08, fifth entry): §9.4's power gate
@@ -5156,6 +5160,12 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-10 (amendment, sixth entry): what the zone means in the outcomes is now stated
+      (s1-phase5-reading-in-the-outcomes), and this one floor serves Outcomes 1, 4 and 8. The (v)
+      threshold named below is the §6.8(v) control's detection scale, a magnitude, and is no
+      second floor. The consumer is still absent.
+
+
       FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered. The
       MEASUREMENT half exists — event_set_calibration reports median_phase5_joint_mmd and
       scripts/study1_event_set_calibration.py prints it as "§6.7 floor (median joint-RBF
@@ -5186,6 +5196,65 @@ commitments:
       sentence in the same section. Appendix A's 2026-09-08 row-by-row pass is not impugned
       — it checked each row against the sections it cites, which this row does agree with,
       and never claimed implementation coverage.
+
+  - id: s1-phase5-reading-in-the-outcomes
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 preamble ("that test is in the clean-rejection zone"; "it is
+      in the clean-null zone"; "Phase 5 gives no verdict"), §6.7 ("Outcome 8 reads Phase 5 by the
+      same zone and this floor"), §6.8 ("With no floor Phase 5 has no clean-rejection zone") and
+      Appendix A ("Phase-5 reading in the outcomes"), as added by docs/amendments.md 2026-11-10
+      (sixth entry)
+    statement: >
+      In §7.4 Phase 5's verdict is the §7.1 zone of its joint-RBF test. Rejects, confirms and
+      relational (Outcomes 1, 4 and 8) mean the clean-rejection zone; null (Outcome 6) means the
+      clean-null zone; in the marginal or indeterminate zone, or the tension cell, Phase 5 gives
+      no verdict, a correlation-localised rejection goes to §7.5 and a null-zone Test A is not
+      Outcome 8. One floor, §6.7's, serves all three outcomes, and where it cannot exist Phase 5
+      has no clean-rejection zone. Phase 5's zone, p and joint-RBF MMD^2 are reported whichever
+      zone it is.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). NOTHING IS BUILT.
+      supervised/outcome.py's Phase5Resolution is a ternary input (relational / null / not run)
+      with no producer: nothing zones Phase 5's joint test (s1-phase5-joint-rbf-es-floor) and
+      nothing maps a zone to that input. Owed: the zoning of the joint-RBF result on its p and
+      the floor; the map clean rejection -> relational, clean null -> null, any other zone ->
+      no verdict, told apart from "not run" in what is reported; and the report of zone, p and
+      MMD^2. Left to the supervised/ round, chunk 2, whose surface outcome.py is. The complete
+      -null measurement of 2026-10-10 used this reading through its own script, so its 1.6%
+      stands. Three things are open with the owner: (1) a clean Phase 5 beside a marginal or
+      indeterminate Test A, with no §7.2 rejection, reads Outcome 11 as the assembly stands,
+      where amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to
+      §7.5; (2) whether the routing of generators (ii), (iii) and (v) at the zones is measured
+      at the §6.8.7 re-run before lock (the recorded routings count rejections at alpha =
+      0.05); (3) the lock-in gate lists Outcome 8 as reachable whatever the floor.
+
+  - id: s1-robustness-arms-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §8 ("The arms are reported, and none of them decides"; "in one
+      table that states how many results it holds") and Appendix A ("§8 arms"), as added by
+      docs/amendments.md 2026-11-10 (sixth entry)
+    statement: >
+      No §8 arm but Test D changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome. An arm that
+      rejects where the headline does not is not a rejection and is stated not to be evidence
+      for the hypothesis; one that fails to reject where the headline does is reported beside
+      the outcome. Every arm result is reported with its statistic and permutation p, whatever
+      they are, in one table that states its count, beside the §12.1 ledger and not in it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). No arm reaches a
+      report yet (the §8 block of coverage.section_scope), so the table, its count and the two
+      stated sentences are owed with the Phase-3 report. Open with the owner: which tests each
+      arm re-runs. §8 says "primary analysis" without defining it, and the count follows from
+      that.
 
   - id: s1-direction-of-shift-disclosure
     study: 1

@@ -9583,3 +9583,59 @@ The two options not taken:
 - `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. Its 200-replicate floor was derived for independent replicates. A clone per replicate makes §6.8 item 1's independent, as the derivation assumed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (sixth entry) — "Phase 5 rejects" means its joint test is in the clean-rejection zone and "null" the clean-null zone; §8's arms are reported and decide nothing
+
+**Status of analysis at time of amendment:** none on the real archive. Nothing produces the assembly's Phase-5 input from a zone (registry `s1-phase5-joint-rbf-es-floor`, consumer absent), and no §8 arm is wired to a report.
+- **Found by:** the complete-null measurement of 2026-10-10, which had to fix a reading of "Phase 5 rejects" to run and reported both; and the same day's note that §8's arms have no reading rule and no count. Both were left with the owner.
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 (a paragraph in the preamble, and a dated note closing Outcome 8), §7.2 (a pointer after the Phase-5 zoning sentence), §6.7 (the parenthesis on generator (v)'s threshold), §6.8 (the sentence of "Replicate counts" on a floor that cannot exist), §8 (a paragraph after the list) and Appendix A (two rows).
+- `proposal_v2.tex` §7.3 (the sentence on Phase 5's zone) and §9 (the robustness item). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- §7.4 says Phase 5 "rejects" (Outcome 8), "confirms" (Outcomes 1 and 4) and is "null" (Outcome 6). §7.2 says its joint-RBF test is zoned by §7.1, and §6.7 gives it an effect-size floor "for §7.1 zoning". No sentence said which zones those words name.
+- The choice is not small (`docs/phase6_diagnostics.md` 2026-10-10). Under the complete null a clean Phase 5 stands beside a clean-null Test A in 0.3% of replicates, and a clean or marginal one in 3.2%. Counting the marginal zone as a rejection takes the tree's event-linked positive rate from 1.6% to 4.5%, nearly all of it Outcome 8, "genuinely novel structure".
+- §6.7's parenthesis said generator (v)'s detection "uses the separately measured (v)-threshold", "not this (ii)-anchored floor". That threshold is a magnitude: the ρ at which Phase 5 reaches 80% power on generator (v). No floor on the statistic was ever derived from it, so read as a second floor for Outcome 8 the sentence named nothing.
+- §8 lists six arms "reported as standard alongside primary results". Nothing said what a result in an arm does, and nothing counted them. They are pre-specified, so they are not in the §12.1 ledger, which holds the exploratory analyses.
+
+**Decision** (the owner, 2026-11-10):
+1. **Rejects, confirms, relational: the clean-rejection zone.** Phase 5's joint-RBF test at p < 0.005 with its MMD² above its floor.
+2. **Null: the clean-null zone.** p ≥ 0.20 with the effect interval containing zero, as "the null zone" is already read for Test A in Outcome 8.
+3. **Any other zone is no Phase-5 verdict.** In the marginal or indeterminate zone, or the tension cell, a correlation-localised rejection goes where Outcome 4's paragraph already sends one with no Phase-5 verdict, to §7.5, and a null-zone Test A is read by the other outcomes' own conditions, not as Outcome 8. Phase 5's zone, p and MMD² are reported in every case.
+4. **One floor.** §6.7's, anchored on generator (ii), in all three outcomes. The (v) threshold stays what it was: the detection scale the §6.8(v) control reports. Where the floor cannot exist, because Phase 5 never reaches 0.80 on the final curve, Phase 5 has no clean-rejection zone, and Outcome 8 is not reached, as Outcomes 1 and 4 are not. §6.8 said such a curve "demotes the floor's only consumers, Outcomes 1, 4 and 6". The curve still demotes those three by §10's row. The floor's consumers are now Outcomes 1, 4 and 8, and §6.8 says what follows for Outcome 8.
+5. **§8's arms are reported and decide nothing.** Test D is the exception, and gates through §7.2 by §6.4's rule. No other arm changes a zone, a verdict or an outcome, whichever way it differs from the headline. An arm that rejects where the headline does not is not a rejection and is stated not to be evidence for the hypothesis. An arm that fails to reject where the headline does is reported beside the outcome, which stands. Every arm result is reported with its statistic and permutation p, in one table that states how many it holds.
+
+**Why the strict reading.** The reasons are from the text, since both rates had been seen.
+- The floor would otherwise do nothing. It separates the clean-rejection zone from the marginal one and nothing else, and §6.8 spoke of "the floor's only consumers" among the outcomes. If a marginal Phase 5 counted as a rejection, no routing would ever read it.
+- The protocol's own words keep the two apart: Outcome 3 says "marginal/rejection" where it means either, and Outcome 11 says "no primary test in the clean-rejection zone".
+- A marginal Test A alone gives no rejection outcome, and on Outcome 8's route Phase 5 has no corroborating test at all.
+- It was the reading fixed as the 2026-10-10 measurement's headline before any replicate ran.
+
+**Chosen over:**
+- a rejection in the clean or the marginal zone, for the reasons above;
+- "null" as any zone short of a clean rejection, which would assert "not inter-egg correlation" on a Phase 5 at p = 0.006;
+- "null" as the indeterminate or the clean-null zone, which would assert it at p = 0.06. Outcome 2 and Outcome 8 each claim a null on the clean-null zone only;
+- a second floor for Outcome 8, drawn on generator (v). It is unmeasured, and it would zone one statistic twice;
+- for §8, counting the arms in the §12.1 ledger. The ledger is for analyses the protocol labels exploratory, and these are pre-specified.
+
+**The cost, stated.**
+- Outcome 6 reads fewer true cases. Phase 5's p is close to uniform on an effect carried by individual-egg variance, which is what its 0.10 separation bar on generator (iii) presumes. Then at most 80% of such rejections read Outcome 6, and the rest, with a p below 0.20, go to §7.5 with Phase 5's reading stated.
+- Outcomes 1 and 4 need a clean Phase 5. How often a true inter-egg correlation at ρ_w gives one is not measured. Phase 5's 80% crossing sits at half of ρ_w, so the rate is expected to be high.
+
+**What does not move.** §7.1's zones, the floor's derivation and its provisional value, and every §7.2 verdict. The §6.8 controls' criteria: they read Phase 5's rejection rate at α = 0.05 as power and separation criteria, and stay as written. The 1.6% headline, which was computed on this reading.
+
+**Left open, for the owner:**
+- A clean Phase 5 beside a Test A that is marginal or indeterminate, with no §7.2 rejection, reads Outcome 11 as the assembly stands. Amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to §7.5 and did not name this cell.
+- Whether the routing of generators (ii), (iii) and (v) at the zones is measured at the §6.8.7 re-run before lock, as a reported figure that gates nothing.
+- Which tests each §8 arm re-runs. "Primary analysis" is not defined there, and the count the table states follows from it.
+- The lock-in gate lists Outcome 8 as reachable whatever the floor: it does not yet read that an undefined floor leaves Outcome 8 without a zone (decision 4).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **basis**. Both readings under the complete null. Its headline, 1.6%, is the adopted one.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unmeasured**, in two of its subsections. The §9 re-run's routing of generator (ii) at ρ_w and the set-scale Outcome-8 control's routing table count a rejection at α = 0.05 on each test. What each generator routes to at the zones is not recorded. The control's criteria are stated at α and are not disturbed.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The Phase-5 floor's derivation and provisional value are as recorded; this entry changes only which routing reads the floor.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
