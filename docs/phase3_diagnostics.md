@@ -1333,3 +1333,73 @@ MMD² by 1/s², a smooth decline rather than the "sharp sensitivity" §6.4 names
 - The ρ_w effects are one recorded run's 400 replicates at one magnitude.
 - The p = 0.005 cut at T = 900 uses n = 450 against m = 4,500, the nominal main set; the exact M
   moves it slightly.
+
+## 2026-11-10 — Test D's baselines and admission: a perturbed window's baselines must share its duration, and no pinned event straddles a set boundary
+
+Three measurements by the `supervised/` round's chunk 1 invariants lens
+(`docs/supervised_review_2026-11-10.md`, I1 and I3). Each steered a decision, so each is
+recorded here. The probes ran from the review's scratch directory, outside the repository; the
+model, geometry and seed of each are given in full so it can be rebuilt. Local workstation.
+
+### 1. Baselines of the registered duration beside a perturbed window (finding I1)
+
+**Model.** Null network z-series, i.i.d. N(0, 1) per second, through
+`paths.features.subpath_expected_signature` at τ_s = 3, depth 5. Linear Test A
+(`run_test_a_on_features`), c = 0.5, B = 200, at §4.5's 1:10 ratio: 20 events against 200
+baselines, drawn without replacement from pools built once per duration. 300 replicates per row.
+Seed 20261110, fixed in the probe before any replicate.
+
+| events vs baselines | P(p < 0.005) | P(p < 0.05) | P(p < 0.20) | median p |
+|---|---|---|---|---|
+| 900 s vs 900 s (the registered window) | 0.007 ± 0.005 | 0.050 ± 0.013 | 0.193 ± 0.023 | 0.560 |
+| 450 s vs 450 s (×0.5, matched) | 0.007 ± 0.005 | 0.047 ± 0.012 | 0.203 ± 0.023 | 0.453 |
+| **450 s vs 900 s (×0.5, registered baselines)** | **0.033 ± 0.010** | **0.143 ± 0.020** | **0.323 ± 0.027** | 0.498 |
+| 1350 s vs 1350 s (×1.5, matched) | 0.000 | 0.060 ± 0.014 | 0.213 ± 0.024 | 0.515 |
+| **1350 s vs 900 s (×1.5, registered baselines)** | 0.000 | **0.023 ± 0.009** | **0.137 ± 0.020** | 0.510 |
+
+**Reading.** The §5.1 feature is a mean over T/τ_s sub-paths, so its spread scales with τ_s/T.
+Shorter windows beside longer baselines are more dispersed than their comparison set, and the
+test reads the dispersion as a difference. Longer windows are less dispersed, and the test is
+conservative. Each moves its perturbation's p, and with it the §7.1 band Test D compares.
+
+**Decision it steered.** Test D now refuses a baseline whose duration or §8 arm differs from its
+window's. Every test factory had supplied the registered window's baselines, and they now re-slice
+each baseline with its window. The 2026-05-09 entry's duration rows ran this way and carry a
+dated note.
+
+The lens also measured the signal side, a uniform 0.02/s shift with 300 replicates: at ×0.5 the
+median p was 0.116 matched against 0.061 with registered baselines, and at ×1.5 it was 0.010
+against 0.026. That run is recorded from its report, not re-run.
+
+### 2. A baseline drawn by two events (cut, not a finding)
+
+**Model.** As in §1, at T = 300 s, 20 events against 10 baselines each (200 slots), B = 200,
+600 replicates per row. Some baseline slots hold a window another event also drew, and the slots
+are concatenated as-is. Seed 20261111.
+
+| baseline slots holding a window another event drew | P(p < 0.05) | P(p < 0.005) | median p |
+|---|---|---|---|
+| 0 % | 0.040 ± 0.008 | 0.000 | 0.527 |
+| 10 % (10 windows twice) | 0.040 ± 0.008 | 0.007 ± 0.003 | 0.507 |
+| 50 % (50 windows twice) | 0.053 ± 0.009 | 0.005 ± 0.003 | 0.502 |
+| 100 % (100 windows twice) | 0.062 ± 0.010 | 0.007 ± 0.003 | 0.408 |
+
+**Reading.** At 2× multiplicity the rate is within about two standard errors of its nominal
+value; the 2026-05-09 entry's over-rejection was at 12×. Re-run on 2026-11-10, with the same
+numbers as the lens reported. No guard is added. That entry's claim that §4.5 guarantees disjoint
+sets is false, since §4.5 matches across ±45 days, and it now carries a dated note.
+
+### 3. No pinned event's window or perturbation reaches another §4.3 set (finding I3)
+
+**Method.** The pinned registry snapshot `data/registry/pred_formal_2026-09-26.html`, whose
+sha256 equals the pin in `scripts/study1_phase4_control_sizing.py`, with
+`configs/event_window_overrides.json` applied. All 498 accepted events, of every date. For each
+event, at T ∈ {60, 300, 900, 3600}, the window is placed by `paths.window.centred_window_start`
+(§5.3). For each of the twelve §6.4 perturbations, the span is computed as Test D computes it,
+and each window's §4.3 sets are read with `supervised.test_d._sets_read`.
+
+**Result.** For every event, every T and every perturbation, the window reads only its
+registered window's set or sets, and no registered window reads two.
+
+**Decision it steered.** The owner recorded the straddling case as unreachable and made no rule
+(I3). The count holds for this snapshot only. A different snapshot would need it re-run.

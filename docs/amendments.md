@@ -9537,6 +9537,31 @@ The two options not taken:
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
 
+## 2026-11-10 (fourth entry) — §8's out-of-bound arm removes trials, not events: §4.2's null bar reads the primary analysis's cells in both arms
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, invariants lens, finding I2 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the second of two readings.
+
+**Sections affected:**
+- `pre_registration.md` §8 (the out-of-bound trial sensitivity bullet).
+- `proposal_v2.tex` is not affected: its §9 fixed robustness set says "the primary analysis with them retained (default) and excluded", and nothing of admission.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §8's exclusion arm sets out-of-bound trials to null, as GCP's handling does ("removed and replaced by nulls"). §4.2 excludes an event whose window has more than 30% null trials, and names null trials as network outages. Neither said whether a removed out-of-bound trial counts toward that bar on the arm. The code built for §6.4's perturbed windows (the second entry) counted it.
+
+Measured on a synthetic archive, two of five eggs out of bound in one perturbed window:
+- **for 50 of 60 s:** the arm read 100 null cells of 300 and excluded the window, which the primary admits;
+- **for all 60 s:** both eggs kept their columns with no valid trial left, so the arm read 120 of 300. §4.2's own rule ("an egg … silent for the whole window does not count") would have read 0 of 180.
+
+The bar now reads the primary analysis's cells in both arms. So the arm differs from the primary only in the trials it removes, as `s1-out-of-bound-sensitivity` describes it ("the same analysis … with them EXCLUDED"), and the out-of-bound flag never changes which events are analysed.
+
+The reading not taken: that removed trials are §4.2 nulls, matching GCP's handling. The arm's event sets could then differ from the primary's, so it would vary two things at once.
+
+**Measurements affected:** none. No recorded measurement ran the out-of-bound arm, and the one real day in the repository has no out-of-bound trial.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
 ## 2026-11-10 (fifth entry) — §6.8.1's substrate is a pseudorandom clone the project builds by GCP's published construction; GCP's own dataset no longer exists
 
 **Status of analysis at time of amendment:** none on the real archive. Every §6.8.1 verdict recorded so far is an i.i.d. synthetic stand-in, which the lock-in gate refuses.

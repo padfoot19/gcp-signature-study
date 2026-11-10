@@ -20,7 +20,8 @@ Pipeline (per pre-registration §6.4):
      (amendment 2026-11-10, second and third entries): it reads no day of a §4.3 set its
      unperturbed window does not read, and no day outside all three sets unless its unperturbed
      window does too, checked on its span before it is read, since the replication
-     set is held out completely; no more than 30% of its cells are null (§4.2); and
+     set is held out completely; no more than 30% of its cells are null (§4.2), read on the
+     primary analysis's cells on §8's out-of-bound arm too (fourth entry); and
      ``baseline_windows_factory(perturbed_event)`` returns at least one **freshly matched**
      baseline for it. The pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
      active-egg count, season, window coverage) are read on *the actual window*, its time
@@ -68,7 +69,7 @@ from typing import Final, Literal
 from gcpsig.config import MAIN_SET, REPLICATION_SET, TUNING_SET
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
-from gcpsig.paths.window import Window, exceeds_null_bar
+from gcpsig.paths.window import Window, build_window, exceeds_null_bar
 from gcpsig.supervised.combination import P_CLEAN, P_INDETERMINATE, P_MARGINAL
 from gcpsig.supervised.test_a import (
     KernelName,
@@ -267,7 +268,7 @@ def _admit_perturbed(
             excluded[i] = "split_boundary"
             continue
         window = _perturb_one(event, kind, magnitude)
-        if exceeds_null_bar(window):
+        if exceeds_null_bar(_primary_cells(event, window, kind, magnitude)):
             excluded[i] = "null_fraction"
             continue
         matched = list(baseline_windows_factory(window))
@@ -278,6 +279,28 @@ def _admit_perturbed(
         admitted.append(window)
         baselines.extend(matched)
     return admitted, baselines, excluded, counts
+
+
+def _primary_cells(
+    event: Window,
+    window: Window,
+    kind: Literal["start_offset", "duration_scale"],
+    magnitude: float,
+) -> Window:
+    """Return the cells §4.2's bar reads for ``window``: the primary analysis's, on §8's arm too.
+
+    §4.2's null trials are network outages, and §8's exclusion arm removes out-of-bound trials
+    only, so which windows the bar admits is read on the primary analysis whichever arm runs
+    (amendment 2026-11-10, fourth entry). On the arm the removed trials read as null cells, and
+    an egg with every trial removed kept its column: two eggs out of bound for 50 of 60 s
+    excluded a window the primary admits (review, ``supervised/`` chunk 1, I2). The arm's window
+    is re-read as the primary at the same span, the derivation ``window`` was read at.
+    """
+    if not window.out_of_bound_excluded:
+        return window
+    assert event.parquet_dir is not None  # _perturb_one has already re-sliced from it
+    start, duration = _perturbed_span(event, kind, magnitude)
+    return build_window(event.parquet_dir, start, duration, excluded_eggs=event.excluded_eggs)
 
 
 def _match_registered(

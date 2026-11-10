@@ -40,7 +40,7 @@ from gcpsig.controls.synthetic import (
     PseudoArchiveEmitter,
 )
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
-from gcpsig.paths.window import Window, build_window
+from gcpsig.paths.window import Window, build_window, exceeds_null_bar
 from gcpsig.supervised import (
     PERTURBATION_LABELS,
     TestDResult,
@@ -713,6 +713,23 @@ def _drop_seconds(archive: Path, year: int, start: datetime, n_seconds: int) -> 
     )
 
 
+def _flag_out_of_bound(
+    archive: Path, year: int, start: datetime, n_seconds: int, eggs: tuple[int, ...]
+) -> None:
+    """Mark ``eggs``' trials out of bound for ``n_seconds`` from ``start``, as the cleaner does."""
+    path = archive / f"{year}.parquet"
+    df = pq.read_table(path).to_pandas()
+    span = (
+        (df["timestamp"] >= start)
+        & (df["timestamp"] < start + timedelta(seconds=n_seconds))
+        & df["egg_id"].isin(eggs)
+    )
+    assert int(span.sum()) == n_seconds * len(eggs)
+    df.loc[span, "trial_sum"] = 150.0  # |150 - 100| >= 45
+    df.loc[span, "out_of_bound"] = True
+    pq.write_table(pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False), path)
+
+
 def _nearest_event_factory(
     events: list[Window], baselines: list[Window]
 ) -> Callable[[Window], list[Window]]:
@@ -770,17 +787,22 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
                 assert res.perturbation_results[label].n_event_paths == 6
         assert res.unperturbed_result.n_event_paths == 6
 
+    @pytest.mark.parametrize("arm", [False, True])
     def test_a_perturbed_window_over_30_percent_null_is_left_out_and_not_matched(
-        self, tmp_path: Path
+        self, tmp_path: Path, arm: bool
     ) -> None:
         """19 null seconds of 60 is over the bar; 18, exactly 30%, is not: "> 30%" (§4.2).
 
         In float64, 1 − coverage reads 0.30000000000000004 at 18 of 60, over a bar it sits on.
+        On §8's out-of-bound arm the bar reads the primary's cells of the same perturbed span
+        (amendment 2026-11-10, fourth entry), so an outage there excludes it too.
         """
         ev, events, baselines = self._pair(tmp_path)
         shifted = timedelta(seconds=1800)
         _drop_seconds(ev, 2020, events[0].t_start + shifted, 19)
         _drop_seconds(ev, 2020, events[1].t_start + shifted, 18)
+        if arm:
+            events = [w.without_out_of_bound() for w in events]
         asked: list[datetime] = []
         factory = _make_factory(events, baselines)
 
@@ -833,6 +855,29 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         for label in PERTURBATION_LABELS:
             if label != "start+1800s":
                 assert res.excluded_events[label] == {}
+
+    @pytest.mark.parametrize("n_seconds", [50, 60])
+    def test_on_the_out_of_bound_arm_the_null_bar_reads_the_primary_s_cells(
+        self, tmp_path: Path, n_seconds: int
+    ) -> None:
+        """§8's arm removes trials, not events: §4.2's bar reads the primary (chunk 1, I2).
+
+        Amendment 2026-11-10 (fourth entry). Two of five eggs out of bound for 50 or all 60 s of
+        one event's +30 min window: on the arm's own cells that is 100 or 120 null of 300, over the
+        bar, and the event left the arm's perturbation while the primary kept it.
+        """
+        ev, events, baselines = self._pair(tmp_path)
+        shifted = events[0].t_start + timedelta(seconds=1800)
+        _flag_out_of_bound(ev, 2020, shifted, n_seconds, eggs=(3, 4))
+        arm = [w.without_out_of_bound() for w in events]
+        # The case is live: read on its own cells, the arm's window is over the bar.
+        assert exceeds_null_bar(arm[0].with_start_offset(1800))
+        assert not exceeds_null_bar(events[0].with_start_offset(1800))
+        factory = _make_factory(events, baselines)
+        for run in (events, arm):
+            res = run_test_d(run, factory, **self.KW)
+            assert res.excluded_events["start+1800s"] == {}
+            assert res.perturbation_results["start+1800s"].n_event_paths == 6
 
     @pytest.mark.parametrize("mismatch", ["duration", "arm"])
     def test_a_baseline_of_another_duration_or_arm_is_refused(

@@ -2268,6 +2268,15 @@ commitments:
       dropped, the split check moved after reading or onto the unperturbed span, the null check
       moved after matching, an unmatched window raising, the bar at >= or in float64, and a span
       diverging from the window read are each killed.
+      Chunk 1, lens 3 (invariants): I1, Test D checked nothing of a baseline's duration or §8 arm,
+      and every test factory gave the duration perturbations the registered window's baselines
+      (a null at x0.5 rejected at p < 0.05 in 14% of draws, 4.7% matched); refused, and the test
+      factories re-slice each baseline with its window. I2, on §8's arm the null bar reads the
+      primary's cells (amendment 2026-11-10, fourth entry). I3, a registered window straddling a
+      §4.3 boundary would let perturbations read only the other set; measured UNREACHABLE on the
+      pinned registry snapshot (0 of 498 accepted events, at any T or perturbation;
+      docs/phase3_diagnostics.md 2026-11-10), so the owner recorded it and made no rule. A new
+      registry snapshot would need the count re-run.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -3606,7 +3615,10 @@ commitments:
     statement: >
       out-of-bound trials (|sum - 100| >= 45) are RETAINED in the primary analysis and the
       same analysis is additionally reported with them EXCLUDED — one of six sensitivity
-      analyses that accompany the primary results "whatever they show".
+      analyses that accompany the primary results "whatever they show". The excluded arm removes
+      trials, not events: §4.2's > 30% null bar, and with it which events and §6.4 perturbed
+      windows are admitted, reads the primary analysis's cells in both arms (amendment
+      2026-11-10, fourth entry).
     status: implemented_unwired
     symbols:
       - gcpsig.paths.window.Window.out_of_bound
@@ -3638,6 +3650,13 @@ commitments:
       reads the primary, so Window.with_start_offset and with_duration_scale returned an exclusion
       run's perturbations with the out-of-bound trials back in, and Test D's twelve perturbations
       of the arm read the primary. Pinned at the window and through run_test_d.
+      supervised/ round, chunk 1, I2 (2026-11-10): on the arm §4.2's bar counted the removed trials
+      as null, and an egg with every trial removed kept its column; the owner decided the bar reads
+      the primary's cells (amendment 2026-11-10, fourth entry). Test D re-reads a perturbed arm
+      window as the primary at the same span for the bar (test_d._primary_cells); pinned through
+      run_test_d at 50 and 60 of 60 s out of bound, and with an outage on the arm. The arm's own
+      Window.coverage and active-egg count still include an egg with no valid trial left, which
+      the unbuilt §4.5 factory would read (carried to the seams lens).
 
   - id: s1-baseline-matching
     study: 1
@@ -5808,7 +5827,8 @@ commitments:
       stratum's Test A needs the Phase-3 driver.
       The bar itself is built (2026-11-10): gcpsig.paths.window.exceeds_null_bar, exact in
       integers, which §6.4's perturbed windows read (amendment 2026-11-10, second entry). The
-      headline exclusion is still absent and should read the same function.
+      headline exclusion is still absent and should read the same function, on the primary
+      analysis's cells in both §8 arms (amendment 2026-11-10, fourth entry).
 
   - id: s1-recipe2-coverage-bias
     study: 1
