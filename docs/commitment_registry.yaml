@@ -409,7 +409,8 @@ coverage:
                  #     measurements; echoed, audited (2026-10-21)
                  #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
-                 #                                                       s1-phase1-reproduction-tolerance (absent)
+                 #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (absent:
+                 #     2026-11-10, seventh entry                           decided, neither check built)
                  #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster done)
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
                  #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
@@ -5675,9 +5676,10 @@ commitments:
       docs/pre_registration.md §11 (Phase 1 data integrity check) and §1.3, which binds
       Phase 1 and Phase 2 to it; docs/phase1_acquisition_spec.md §9
     statement: >
-      the published Stouffer Z = 7.31 must be reproduced from the CLEANED archive within
-      rounding tolerance, and a failure to reproduce triggers a Phase 1 HOLD plus an
-      amendment — a gate with both a trigger and a consequence.
+      the published Stouffer Z = 7.31 must be reproduced from the CLEANED archive, in the sense
+      §11's two checks fix (amendment 2026-11-10, seventh entry; s1-phase1-reproduction-tolerance),
+      and a failure to reproduce triggers a Phase 1 HOLD plus an amendment — a gate with both a
+      trigger and a consequence.
     status: implemented_unwired
     symbols:
       - gcpsig.acquisition.validate.reproduce_stouffer_z
@@ -5709,16 +5711,39 @@ commitments:
   - id: s1-phase1-reproduction-tolerance
     study: 1
     source: >
-      docs/pre_registration.md §11 (Phase 1 data integrity check);
+      docs/pre_registration.md §11 ("Reproduced means that two checks both pass"; "must number
+      500 and compose to 7.310 within"; "the composite of GCP's published values for the same
+      events"), as amended by docs/amendments.md 2026-11-10 (seventh entry), and Appendix A
+      ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline");
       docs/phase1_acquisition_spec.md §8, §14
     statement: >
-      the Phase-1 reproduction passes only when the recomputed cumulative Z sits WITHIN
-      ROUNDING TOLERANCE of the published 7.31 — the decision cut on the §11 gate.
+      the Phase-1 reproduction passes only when two checks both pass. (1) GCP's published
+      per-event Z-scores, over the events the registry's Include column does not reject, number
+      500 and compose to 7.310 within 0.002, as Sum Z / sqrt(n) or as the recipe's chi-square
+      composite; the check reads no RNG data, is run before registration, and reads a snapshot
+      pinned by its sha256. (2) On the events of check 1 whose recipe the pipeline implements at
+      registration and for every day of whose window the archive holds data, the pipeline's
+      composite lies within 0.05 of the composite of GCP's published values for the same events,
+      by the composition check 1 identifies; the events left out, each with its reason, and every
+      computed event's difference from its published value are reported whatever the result.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, seventh entry; the model is
+      docs/phase1_diagnostics.md 2026-11-10). NEITHER CHECK IS BUILT. As built,
+      reproduce_stouffer_z compares the composite over the events it can compute with 7.31 at
+      0.05, which a pipeline with no error fails about six times in seven. Owed: (1) check 1, a
+      reader of GCP's per-event results table with the snapshot's sha256 — RUNNING IT READS
+      GCP'S PUBLISHED PER-EVENT RESULTS AND IS THE OWNER'S CALL; (2) the composition check 1
+      identifies, in composite_z, which sums chi-square values today; (3) the same-events
+      comparison and the per-event difference table in the report; (4) the compared set's rule
+      (recipe implemented at registration, every day of the window held). The registry's accepted
+      events numbered 498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an
+      event-list difference first. The entry as filed follows.
+
+
       FILED 2026-09-08, `acquisition/` chunk 1. §11 says "within rounding tolerance" and fixes
       no number. Appendix A has NO Phase-1 row — all 72 rows swept, zero hits (the four greps
       that look like hits are §7.1's "clean rejection"/"clean null" decision zones and

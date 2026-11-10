@@ -9639,3 +9639,56 @@ The two options not taken:
 - `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The Phase-5 floor's derivation and provisional value are as recorded; this entry changes only which routing reads the floor.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (seventh entry) — §11's "reproduced" is two checks: GCP's published per-event values compose to its total, and the pipeline matches them, within 0.05, on the events it can compute
+
+**Status of analysis at time of amendment:** none on the real archive. The reproduction has never run: no archive file has been read but the format fixture.
+- **Found by:** the `acquisition/` round, chunk 1 (2026-09-08), which filed that §11 fixes no number (registry `s1-phase1-reproduction-tolerance`) and left the value with the owner; and the model of 2026-11-10, which found the target, not the number, to be what fails.
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put, with one figure changed after it. The first check's band is 0.002, where the recommendation said about 0.001: the model's rounding part, run when its script was committed, put a correct record outside 0.001 in 1% of draws and outside 0.002 in none.
+
+**Sections affected:**
+- `pre_registration.md` §11 (the Phase 1 integrity check), §7.4 Outcome 2 (a pointer) and Appendix A (two rows).
+- `proposal_v2.tex` §5.1 (Phase 1's gate) and §7.2 (Outcome 2's clause on the reproduction). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding** (`docs/phase1_diagnostics.md` 2026-11-10).
+- §11 said the published Z = 7.31 "must be reproduced from the cleaned archive within rounding tolerance" and fixed no number. The code compares the composite over the events it can compute with 7.31, at a band of 0.05 taken from the acquisition spec of 2026-05-04.
+- GCP's total, 7.310, covers 500 events. The pipeline can compute about 475: it routes 21 to recipes it does not implement, and two fall in permanent gaps of the archive.
+- In the model, a pipeline that computes 477 of the 500 with no error lands near 7.14 and is inside 0.05 of 7.31 about one time in seven. At 0.005, the literal reading of "rounding tolerance" for a figure printed as 7.31, it passes about one time in a hundred.
+- GCP prints each event's own Z-score to three decimals, so the published record can be compared like for like, on the same events.
+- How GCP composes the events is not stated. The code sums χ² values on 600 df, as `recipe.html` describes, and the table calls its total a Stouffer Z. On the same 500 events the two differ with a standard deviation of 0.027.
+
+**Decision** (the owner, 2026-11-10). "Reproduced" means that two checks both pass.
+1. **GCP's published record composes to its published total.** Over the events the registry's Include column does not reject, GCP's published per-event Z-scores must number 500 and compose to 7.310 within 0.002, as ΣZ/√n or as the recipe's χ² composite. The composition that returns the total is used on both sides of check 2; if both return it, ΣZ/√n. The check reads GCP's published results and no RNG data, is run before the document is registered, and reads a snapshot of the table fixed by its sha256. A failure means the event list or the composition is not GCP's, and is resolved by amendment before registration.
+2. **The pipeline matches the published record on the events it can compute.** On the events of check 1 whose recipe the pipeline implements at registration, and for every day of whose window the archive holds data, the pipeline's composite must lie within 0.05 of the composite of GCP's published values for the same events.
+3. **The per-event comparison is part of the report.** The events left out, each with its reason, and every computed event's difference from its published value are reported whatever the result. No event enters or leaves the comparison on its value.
+4. **A failure is diagnosed event by event before anything is changed.** It is still a Phase 1 hold and an amendment.
+
+**Why these two numbers.**
+- 0.002 is the rounding. Three-decimal inputs move a 500-event composite by a standard deviation of 0.0003 under either composition, and the total's own rounding adds at most 0.0005.
+- 0.05 has stood in the acquisition spec since 2026-05-04, before any data. It is about what one event's Z moving by one unit does to a 475-event composite. It is not derived from a run of this pipeline, and could not be before the archive is read.
+
+**Chosen over:**
+- a band on 7.31 itself, at 0.05 or at 0.005, which a correct pipeline fails;
+- holding the gate until the pipeline computes all 500 events. Two of them fall in gaps of the archive that are permanent;
+- a tolerance on each event as the gate. How closely a correct pipeline matches one event is not known before the archive is read, so the per-event differences are reported and the composite decides;
+- setting the band from the first run. Measuring a cut and setting it are two acts.
+
+**Limits, stated.**
+- A band on a composite does not see one wrong event reliably. In the model, one wrong event in 475 leaves the band 43% of the time, and five do 73% of the time. The per-event table is what shows a single error.
+- Data that reached the archive after GCP computed an event's Z can fail a correct pipeline, and GCP says such data exist (`docs/phase1_diagnostics.md` 2026-11-05). That is diagnosed by event, and not tuned.
+- The model's events are independent normal draws and its missing events a random subset. Neither is true of the archive.
+
+**What does not move.** GCP's own procedure for the reproduction: the Include column honoured, out-of-bound trials removed, the unsynchronised eggs kept (§1.3, §4.2). The hold and the amendment on failure. The acquisition spec's 2004 waypoint, which is not protocol.
+
+**Left open, for the owner:**
+- running check 1. It reads GCP's per-event results table, of which this project has seen two example rows, returned by a page fetch on 2026-11-10;
+- the registry's accepted events numbered 498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an event-list difference to resolve;
+- the code. The gate still compares with 7.31, and its composition follows check 1's finding (registry `s1-phase1-reproduction-tolerance`).
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-10 — **basis**. The model, and what GCP publishes.
+- `docs/phase1_diagnostics.md` 2026-09-09 — **unaffected**. Its priced shifts are differences between two composites on the same events, and a band of the same width, now centred on the published composite of those events, reads them as before. They are priced under χ² additivity; if check 1 finds GCP's composition is ΣZ/√n, they are priced again then.
+- `docs/phase1_diagnostics.md` 2026-11-05 — **unaffected**. Its candidate cause of a mismatch, data accumulated after an event's analysis, stands, and check 2's per-event report is where it would show.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

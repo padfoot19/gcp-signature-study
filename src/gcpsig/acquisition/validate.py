@@ -102,9 +102,9 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 
 #: Published Stouffer Z the §11 Phase-1 integrity gate must reproduce.
 #:
-#: **Pre-registered verbatim**, unlike its sibling: §11 says "the published Stouffer
-#: **Z = 7.31** must be reproduced from the cleaned archive within rounding tolerance".
-#: The tolerance is the endpoint §11 leaves open; this one it fixes.
+#: **Pre-registered verbatim**: §11 says "the published Stouffer Z = 7.31 must be
+#: reproduced from the cleaned archive". Since amendment 2026-11-10 (seventh entry) §11 also
+#: says what "reproduced" means, which this gate does not yet do: see the tolerance below.
 #:
 #: Named for the reason the tolerance was (review finding S3, 2026-09-09). The gate's
 #: predicate is ``abs(z_value - target_z) < tolerance`` — a **two**-endpoint cut, and
@@ -118,18 +118,18 @@ PHASE1_TARGET_Z: Final[float] = 7.31
 
 #: Pass band for §11's Phase-1 integrity gate, ``|Z − 7.31| < tolerance``.
 #:
-#: **§11 fixes no number.** It says the published Z must be reproduced "within rounding
-#: tolerance", Appendix A has no Phase-1 row (all 72 swept 2026-09-08), and
-#: ``docs/amendments.md`` never sets one. This value comes from
-#: ``docs/phase1_acquisition_spec.md`` §8, a non-binding document — and on a figure
-#: published to three significant figures, "rounding tolerance" reads as ``0.005``, band
-#: (7.305, 7.315), against this band of (7.260, 7.360): **ten times wider**.
+#: **§11 fixes 0.05 since amendment 2026-11-10 (seventh entry), on another comparison.**
+#: There the pipeline's composite is read against the composite of GCP's published per-event
+#: values *for the same events*, once those values are shown to compose to 7.310. This gate
+#: still reads the events it can compute against 7.31 itself, which a pipeline with no error
+#: fails about six times in seven (``docs/phase1_diagnostics.md`` 2026-11-10). Until it is
+#: rebuilt (registry ``s1-phase1-reproduction-tolerance``) a pass or a fail here is not §11's.
 #:
 #: Named rather than left as a bare keyword default so the gate's decision cut cannot be
 #: widened at a call site without an amendment — the analytical-flexibility hazard this
-#: project exists to foreclose. **The value is unchanged**; setting it is owed to §11 and
-#: is filed as ``s1-phase1-reproduction-tolerance``. Measuring a cut and setting it are
-#: two acts (``CLAUDE.md`` do-not list).
+#: project exists to foreclose. The value came from ``docs/phase1_acquisition_spec.md`` §8
+#: and the amendment kept it; it did not come from a run. Measuring a cut and setting it
+#: are two acts (``CLAUDE.md`` do-not list).
 PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
 
 #: Intermediate reproduction waypoint at the 2004-09-08 cutoff, and its band.
