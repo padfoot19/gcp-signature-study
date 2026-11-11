@@ -617,6 +617,47 @@ class TestPhiLevelStacking:
         np.testing.assert_allclose(rejoined, flat, rtol=0, atol=0)
 
 
+class TestTheZoneInputReadsTheSideThePTests:
+    """§7.1 as amended 2026-11-09: Test C's tension cell is an interval wholly above 0.5.
+
+    Oracle: the amendment's rule, read on the endpoints. An interval that contains 0.5 is not a
+    tension, and one wholly below it is a clean null.
+    """
+
+    @pytest.mark.parametrize(
+        ("ci", "expected"),
+        [
+            ((0.51, 0.60), True),
+            ((0.40, 0.49), False),
+            ((0.45, 0.55), False),
+            ((0.50, 0.60), False),  # 0.5 is on the interval
+            ((0.40, 0.50), False),
+            ((0.5000001, 0.5000001), True),
+        ],
+    )
+    def test_only_an_interval_above_chance_is_a_tension(
+        self, ci: tuple[float, float], expected: bool
+    ) -> None:
+        from gcpsig.supervised.test_c import auc_interval_above_chance
+
+        assert auc_interval_above_chance(ci) is expected
+
+    def test_a_recorded_interval_is_read_as_json_gives_it(self) -> None:
+        """The null-rate records keep the interval as a JSON list."""
+        from gcpsig.supervised.test_c import auc_interval_above_chance
+
+        assert auc_interval_above_chance([0.52, 0.58]) is True
+
+    @pytest.mark.parametrize(
+        "ci", [(0.6, 0.5), (float("nan"), 0.6), (0.5, float("inf")), (0.5,), (0.4, 0.5, 0.6)]
+    )
+    def test_what_is_not_an_interval_is_refused(self, ci: tuple[float, ...]) -> None:
+        from gcpsig.supervised.test_c import auc_interval_above_chance
+
+        with pytest.raises(ValueError):
+            auc_interval_above_chance(ci)
+
+
 class TestSummaryCi:
     """The per-fold Student-t CI — the interval the §6.3 decision rule reads.
 

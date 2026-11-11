@@ -107,14 +107,14 @@ class TestNonFiniteStatisticIsRefused:
         return calls
 
     @pytest.mark.parametrize("entry", ["features", "paths"])
-    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
-    def test_a_non_finite_c_is_refused_before_any_level_is_built(
+    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf"), 0.0, -0.5])
+    def test_a_c_not_positive_and_finite_is_refused_before_any_level_is_built(
         self, monkeypatch: pytest.MonkeyPatch, entry: str, c_phi: float
     ) -> None:
         """At both entries, and before the levels are built — ordering, not wording (§2.6).
 
         Asserting only ``ValueError`` could not tell the entry guard from the statistic guard
-        downstream, which raises the same class: deleting ``_require_finite_c`` at either entry
+        downstream, which raises the same class: deleting ``_require_valid_c`` (``_require_finite_c`` until chunk 1, I4) at either entry
         left NaN green, and ±inf failed only on a NumPy warning escalated by
         ``filterwarnings = error`` (vacuity lens V2, mutants P1, P2).
         """
@@ -379,11 +379,16 @@ class TestAlgebraicIdentity:
     This is the algebraic property the pre-registration §6.2
     explicitly relies on. A failure here would invalidate Test B's
     interpretation entirely, so the test is run multiple times.
+
+    The right-hand side is Test A's statistic, computed on the stacked features. Test B's own
+    ``total_mmd_squared`` is the sum of its levels by definition, so comparing the levels with it
+    compared a sum with itself: a level weighted 1.1× too heavily passed all nine cases (review,
+    ``supervised/`` chunk 1, C4).
     """
 
     @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
     @pytest.mark.parametrize("seed_offset", [0, 1, 2])
-    def test_levels_sum_to_total(self, c_phi: float, seed_offset: int) -> None:
+    def test_levels_sum_to_test_a_s_statistic(self, c_phi: float, seed_offset: int) -> None:
         ev, ba = _null_pair(
             n_event=15,
             n_baseline=15,
@@ -391,22 +396,22 @@ class TestAlgebraicIdentity:
             n_eggs=4,
             seed_offset=seed_offset,
         )
-        res = run_test_b(
-            ev,
-            ba,
-            depth=4,
-            T_seconds=60,
-            c_phi=c_phi,
-            B=10,
-            exploratory_reason=SUB_FLOOR_TEST,
-            seed=0,
-        )
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "T_seconds": 60,
+            "c_phi": c_phi,
+            "B": 10,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 0,
+        }
+        res = run_test_b(ev, ba, **kw)
+        whole = run_test_a(ev, ba, kernel="linear", **kw).mmd_squared
         per_level_sum = sum(res.level_mmd_squared.values())
         # Float64 precision; relative tolerance is more meaningful
         # than absolute since MMD² magnitudes vary by orders of
         # magnitude across c_phi.
-        scale = max(abs(per_level_sum), abs(res.total_mmd_squared), 1e-12)
-        assert abs(per_level_sum - res.total_mmd_squared) / scale < 1e-10
+        scale = max(abs(per_level_sum), abs(whole), 1e-12)
+        assert abs(per_level_sum - whole) / scale < 1e-10
 
     @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
     def test_total_matches_test_a(self, c_phi: float) -> None:
@@ -514,6 +519,47 @@ class TestFwerCalibration:
         assert family_rate <= 0.12, (
             f"FWER rate {family_rate:.3f} exceeds 2-sigma band above alpha=0.05"
         )
+
+
+class TestTheZonePIsTheMaxStatisticP:
+    """§7.2 zones Test B on one p: the max-statistic permutation p across levels (chunk 1, K1).
+
+    Oracle: the definition, counted directly from the result's own permutation maxima and its
+    observed per-level statistics, not from the adjusted p-values the property reads.
+    """
+
+    @staticmethod
+    def _run(seed_offset: int) -> TestBResult:
+        ev, ba = _null_pair(
+            n_event=12, n_baseline=12, n_seconds=60, n_eggs=4, seed_offset=seed_offset
+        )
+        return run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=900 + seed_offset,
+        )
+
+    # Chosen so the largest observed level is 4, 3 and 1 in turn, and each separates the readings
+    # below; most null draws do not, because one level's scale sets the max (§10's trigger).
+    @pytest.mark.parametrize("seed_offset", [700, 707, 711])
+    def test_it_is_the_global_max_statistic_p(self, seed_offset: int) -> None:
+        res = self._run(seed_offset)
+        largest_observed = max(res.level_mmd_squared.values())
+        direct = (1 + int(np.sum(res.permutation_distribution_max >= largest_observed))) / (
+            res.B + 1
+        )
+        # The fixture separates the readings a wrong reduction would take: the largest adjusted p,
+        # the smallest unadjusted p, and §10's Bonferroni p all differ from the max-statistic p.
+        adjusted = list(res.level_p_values.values())
+        unadjusted = list(res.level_p_values_unadjusted.values())
+        bonferroni = min(1.0, res.depth * min(unadjusted))
+        assert len({min(adjusted), max(adjusted), min(unadjusted), bonferroni}) == 4
+        assert res.max_statistic_p_value == direct
 
 
 class TestXorAblation:

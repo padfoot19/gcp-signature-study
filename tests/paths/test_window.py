@@ -916,6 +916,32 @@ class TestOutOfBoundSensitivityArm:
         w = build_window(null_archive_dir, t0, 60)
         assert not np.allclose(w.network_z_series(), w.without_out_of_bound().network_z_series())
 
+    @pytest.mark.parametrize("excluded_arm", [True, False])
+    def test_a_re_slice_keeps_its_parents_arm(
+        self, null_archive_dir: Path, excluded_arm: bool
+    ) -> None:
+        """Test D's perturbations of the §8 arm stay in the arm (review, ``supervised/`` K4).
+
+        ``build_window`` reads the primary, so a re-slice of the exclusion arm came back with the
+        flagged trials in it. Dropping the carry fails the arm's case; always applying it fails
+        the primary's.
+        """
+        t0 = self._archive_with_flagged_trials(null_archive_dir)
+        primary = build_window(null_archive_dir, t0, 60)
+        parent = primary.without_out_of_bound() if excluded_arm else primary
+        for child in (
+            parent.with_start_offset(-5),
+            parent.with_duration_scale(2.0),
+            parent.with_duration_scale(1.5, anchor="centre"),
+        ):
+            assert child.t_start <= t0  # the ten flagged seconds are inside every child
+            assert child.out_of_bound is not None
+            assert child.out_of_bound.sum() == 10
+            assert child.out_of_bound_excluded is excluded_arm
+            visible = int(np.sum(child.trial_sums == 147.0))
+            assert visible == (0 if excluded_arm else 10)
+            assert child.excluded_eggs == parent.excluded_eggs
+
     def test_a_window_without_flags_refuses_rather_than_returning_itself(self) -> None:
         """Silently returning ``self`` would report the primary as the sensitivity arm."""
         w = Window(

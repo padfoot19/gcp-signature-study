@@ -50,7 +50,7 @@ def _record(nr: ModuleType, r: int, *, b: int, identity: bool | None) -> dict[st
         "p5_joint_p": 0.5,
         "p5_joint_mmd": 0.0,
         "test_c": (
-            {"auc": 0.5, "reason": "unconditional", "chance_consistent": True}
+            {"auc": 0.5, "ci": [0.45, 0.55], "reason": "unconditional", "chance_consistent": True}
             if r < nr.N_UNCONDITIONAL_C
             else None
         ),
@@ -287,3 +287,24 @@ def test_the_read_out_routes_each_replicate_on_all_three_zones(
         "outcome_11": 2,
         f"section_7_5:{SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A}": 2,
     }
+
+
+@pytest.mark.parametrize(
+    ("ci", "expected"), [([0.40, 0.48], "outcome_2"), ([0.52, 0.58], "outcome_11")]
+)
+def test_test_c_s_tension_cell_reads_the_side_its_p_tests(
+    nr: ModuleType, tmp_path: Path, ci: list[float], expected: str
+) -> None:
+    """Oracle: §7.1 as amended 2026-11-09. At p >= 0.20 an AUC interval wholly below 0.5 is a clean
+    null, and one wholly above it the tension cell, which keeps the replicate out of Outcome 2."""
+    _write_set(nr, tmp_path)
+    path = tmp_path / "records" / "rep_00000_0.json"
+    rec = json.loads(path.read_text())
+    rec["test_c"] |= {"ci": ci, "chance_consistent": False}
+    path.write_text(json.dumps(rec))
+    assert _summarise(nr, tmp_path) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    counts = summary["readings"]["B=p_maxstat|P5=strict"]["paired_routing_counts"]
+    others = "outcome_11" if expected == "outcome_2" else "outcome_2"
+    assert counts[expected] == (nr.N_REPLICATES if expected == "outcome_2" else 1)
+    assert counts.get(others, 0) == (0 if expected == "outcome_2" else nr.N_REPLICATES - 1)

@@ -30,8 +30,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -257,8 +258,9 @@ class Window:
         """Fraction of ``(second, egg)`` cells carrying a real measurement.
 
         ``0.0`` when there are no active eggs. This is a *fact about the window*, not a
-        policy. No admissibility threshold is applied anywhere in the codebase: the two live
-        consumers gate on ``egg_ids`` being non-empty
+        policy. §4.2's admissibility bar is :func:`exceeds_null_bar`, applied so far only to
+        Test D's perturbed windows (amendment 2026-11-10, second entry); two other consumers
+        gate on ``egg_ids`` being non-empty
         (:mod:`gcpsig.anomaly.scan` skips and counts, Study 2's sweep provider refuses).
 
         **Corrected 2026-09-08.** This said choosing a minimum coverage "would be a §5.3
@@ -266,9 +268,9 @@ class Window:
         coverage. The relevant section is **§4.2**, which already pre-registers one —
         "events with > 30% null trials in their window are flagged and excluded from the
         formal analysis but reported as a separate stratum", i.e. a minimum coverage of 0.70
-        under the §4.5 cell definition. That rule is implemented nowhere
-        (``s1-high-null-event-exclusion``, `absent`), which is why this docstring could
-        assert its absence without contradiction. Applying a threshold here is still not an
+        under the §4.5 cell definition. The headline exclusion is still unbuilt
+        (``s1-high-null-event-exclusion``, `absent`); the bar it will read is
+        :func:`exceeds_null_bar`. Applying a threshold here is still not an
         implementation choice — but the reason is that §4.2's threshold is scoped to *event
         admissibility for the formal analysis*, not to every consumer of this property. It exists so a caller can ask, and so the zero-coverage
         invariant in :func:`build_window` can report what it found.
@@ -416,7 +418,8 @@ class Window:
         -------
         Window
             New window built via :func:`build_window` at the
-            shifted start.
+            shifted start, keeping ``self``'s excluded eggs and, when ``self`` is the §8
+            out-of-bound exclusion arm, that arm.
 
         Raises
         ------
@@ -430,10 +433,19 @@ class Window:
                 "Window.with_start_offset requires a parquet-backed window; "
                 "this window was constructed without parquet_dir"
             )
-        new_start = self.t_start + timedelta(seconds=int(offset_seconds))
-        return build_window(
-            self.parquet_dir, new_start, self.duration_seconds, excluded_eggs=self.excluded_eggs
+        new_start, duration = self.start_offset_span(offset_seconds)
+        return self._keep_arm(
+            build_window(self.parquet_dir, new_start, duration, excluded_eggs=self.excluded_eggs)
         )
+
+    def start_offset_span(self, offset_seconds: int) -> tuple[datetime, int]:
+        """Return the ``(t_start, duration_seconds)`` :meth:`with_start_offset` reads, unread.
+
+        One derivation for the re-slice and for a caller that must decide whether to read the
+        window at all: §6.4's perturbations check §4.3's sets on the span first, because the
+        replication set is held out completely (amendment 2026-11-10, second entry).
+        """
+        return self.t_start + timedelta(seconds=int(offset_seconds)), self.duration_seconds
 
     def with_duration_scale(
         self, scale: float, *, anchor: Literal["start", "centre"] = "start"
@@ -460,7 +472,8 @@ class Window:
         -------
         Window
             New window built via :func:`build_window` at the
-            scaled duration.
+            scaled duration, keeping ``self``'s excluded eggs and, when ``self`` is the §8
+            out-of-bound exclusion arm, that arm.
 
         Raises
         ------
@@ -474,6 +487,27 @@ class Window:
                 "Window.with_duration_scale requires a parquet-backed window; "
                 "this window was constructed without parquet_dir"
             )
+        new_start, new_duration = self.duration_scale_span(scale, anchor=anchor)
+        return self._keep_arm(
+            build_window(
+                self.parquet_dir, new_start, new_duration, excluded_eggs=self.excluded_eggs
+            )
+        )
+
+    def duration_scale_span(
+        self, scale: float, *, anchor: Literal["start", "centre"] = "start"
+    ) -> tuple[datetime, int]:
+        """Return the ``(t_start, duration_seconds)`` :meth:`with_duration_scale` reads, unread.
+
+        One derivation for the re-slice and for a caller that must decide whether to read the
+        window at all (see :meth:`start_offset_span`).
+
+        Raises
+        ------
+        ValueError
+            If ``scale`` is not a positive finite float, the rounded duration is non-positive, or
+            ``anchor`` is neither ``"start"`` nor ``"centre"``.
+        """
         if not np.isfinite(scale) or scale <= 0.0:
             raise ValueError(f"scale must be a positive finite float; got {scale}")
         new_duration = round(self.duration_seconds * scale)
@@ -489,9 +523,39 @@ class Window:
             new_start = self.t_start + timedelta(seconds=offset)
         else:
             raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
-        return build_window(
-            self.parquet_dir, new_start, new_duration, excluded_eggs=self.excluded_eggs
-        )
+        return new_start, new_duration
+
+    def _keep_arm(self, child: Window) -> Window:
+        """Give a re-slice its parent's §8 arm, as ``excluded_eggs`` gives it the parent's rule.
+
+        ``build_window`` reads the primary analysis, out-of-bound trials retained, so a re-slice
+        of the exclusion arm came back as the primary: Test D's twelve perturbations of a §8
+        sensitivity run read the trials the arm removes, and compared them with an unperturbed
+        run that did not (review, ``supervised/`` chunk 1, K4).
+        """
+        return child.without_out_of_bound() if self.out_of_bound_excluded else child
+
+
+#: §4.2's bar: an event whose window has more than 30% null cells, over the window's (second ×
+#: delivering egg) cells, is excluded from the formal analysis (amendment 2026-10-08, sixth entry).
+#: Exact, because ``1 − coverage`` is not: 210 valid cells of 300 give a null fraction that reads
+#: 0.30000000000000004 in float64, over a bar it sits on.
+NULL_FRACTION_BAR: Final[Fraction] = Fraction(3, 10)
+
+
+def exceeds_null_bar(window: Window) -> bool:
+    """Whether §4.2 excludes ``window``: more than 30% of its ``(second, egg)`` cells are null.
+
+    The cells are :attr:`Window.coverage`'s, so a window with no delivering egg, all of whose
+    cells are null, exceeds it. Counted in integers against :data:`NULL_FRACTION_BAR`, so a window
+    exactly at 30% is admitted, as "> 30%" says. Read by §6.4's perturbed windows (amendment
+    2026-11-10, second entry); the headline exclusion (``s1-high-null-event-exclusion``) is unbuilt.
+    """
+    total = int(window.valid_mask.size)
+    if total == 0:
+        return True
+    null = total - int(np.count_nonzero(window.valid_mask))
+    return Fraction(null, total) > NULL_FRACTION_BAR
 
 
 def build_window(

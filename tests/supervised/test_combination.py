@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import itertools
 
+import numpy as np
 import pytest
 
 from gcpsig.supervised.combination import (
@@ -251,3 +252,86 @@ def test_fragile_signal_stands_and_cannot_be_upgraded() -> None:
             Verdict.FRAGILE_SIGNAL,
             FinalStatus.STANDS,
         )
+
+
+class TestWhatIsNotAnInputIsRefused:
+    """Oracle: ``docs/verdict_surface_audit_2026-11-09.md``'s probes, each an input the rules read
+    silently as a verdict: a NaN p as a clean null, p = -0.5 as a clean rejection, three clean
+    rejections given as strings as Inconclusive, ``window_robust="no"`` as robust, and a strong
+    rejection given as a string standing without §7.3's downgrade."""
+
+    @pytest.mark.parametrize("p", [float("nan"), float("inf"), -float("inf"), -0.5, 1.7, -1e-12])
+    def test_a_p_that_is_not_a_probability_is_refused(self, p: float) -> None:
+        with pytest.raises(ValueError):
+            zone_of(p, effect_exceeds_threshold=True, effect_ci_excludes_null=False)
+
+    @pytest.mark.parametrize("p", [None, "0.3", True])
+    def test_a_p_that_is_not_a_number_is_refused(self, p: object) -> None:
+        with pytest.raises(TypeError):
+            zone_of(p, effect_exceeds_threshold=True, effect_ci_excludes_null=False)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("flag", ["effect_exceeds_threshold", "effect_ci_excludes_null"])
+    @pytest.mark.parametrize("value", ["False", None, 0, 1])
+    def test_a_flag_that_is_not_a_bool_is_refused(self, flag: str, value: object) -> None:
+        kwargs = {"effect_exceeds_threshold": True, "effect_ci_excludes_null": False, flag: value}
+        with pytest.raises(TypeError):
+            zone_of(0.3, **kwargs)  # type: ignore[arg-type]
+
+    def test_the_ends_of_the_unit_interval_and_numpy_inputs_are_read(self) -> None:
+        """The accepted side: a permutation p is in (0, 1], and NumPy gives np.float64 and np.bool_."""
+        assert zone_of(1.0, effect_exceeds_threshold=False, effect_ci_excludes_null=False) is (
+            Zone.CLEAN_NULL
+        )
+        assert zone_of(0.0, effect_exceeds_threshold=True, effect_ci_excludes_null=False) is (
+            Zone.CLEAN_REJECTION
+        )
+        assert (
+            zone_of(
+                np.float64(0.001),
+                effect_exceeds_threshold=np.bool_(True),
+                effect_ci_excludes_null=np.bool_(False),
+            )
+            is Zone.CLEAN_REJECTION
+        )
+
+    @pytest.mark.parametrize("position", range(3))
+    def test_a_zone_given_as_a_string_is_refused(self, position: int) -> None:
+        zones: list[object] = [Zone.CLEAN_REJECTION] * 3
+        zones[position] = "clean_rejection"
+        with pytest.raises(TypeError):
+            combined_verdict(*zones, window_robust=True)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("value", ["no", None, 1, 0])
+    def test_a_window_robust_that_is_not_a_bool_is_refused(self, value: object) -> None:
+        with pytest.raises(TypeError):
+            combined_verdict(
+                Zone.CLEAN_REJECTION,
+                Zone.CLEAN_REJECTION,
+                Zone.CLEAN_NULL,
+                window_robust=value,  # type: ignore[arg-type]
+            )
+
+    def test_numpy_s_bool_is_a_window_robust(self) -> None:
+        assert (
+            combined_verdict(
+                Zone.CLEAN_REJECTION,
+                Zone.CLEAN_REJECTION,
+                Zone.CLEAN_NULL,
+                window_robust=np.bool_(False),
+            )
+            is Verdict.FRAGILE_SIGNAL
+        )
+
+    @pytest.mark.parametrize("which", ["main", "replication"])
+    def test_a_verdict_given_as_a_string_is_refused(self, which: str) -> None:
+        args = {"main": Verdict.STRONG_REJECTION, "replication": Verdict.INCONCLUSIVE}
+        args[which] = args[which].value  # type: ignore[assignment]
+        with pytest.raises(TypeError):
+            final_verdict(args["main"], args["replication"])
+
+    @pytest.mark.parametrize("zone", ["indeterminate", None])
+    def test_the_combination_helpers_refuse_a_string_zone(self, zone: object) -> None:
+        with pytest.raises(TypeError):
+            zone_for_combination(zone)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            corroboration_class(Zone.CLEAN_NULL, zone)  # type: ignore[arg-type]

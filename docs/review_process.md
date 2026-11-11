@@ -188,8 +188,49 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**OPEN: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks, preconditions
-computed before spending.** The surface that gates Phases 3–5, carried until now as a dependency:
+**The map of what review is left, 2026-11-10:** `docs/review_remaining_2026-11-10.md`. Study 1:
+the verdict surface's 24 unpinned slots (9 in the `supervised/` round below, 3 small builds, 12
+blocked on building or on the owner) and one delta round over code added since its surfaces
+closed (~3,700 lines). Study 2: `sweep/` and `families/` never reviewed as code (~28,000 lines).
+
+**OPEN: `supervised/` — opened 2026-11-10 at `99b9b92`, scoped by the verdict surface,
+preconditions computed before spending.** Study 1's decision layer, last read as a surface in
+August, before the outcome assembly, the §7.6 locus and the lag reading existed. The round's goal
+is to pin the nine slots the verdict-surface audit found one criterion short here
+(`docs/verdict_surface_audit_2026-11-09.md`): the four zones, combined-verdict, test-d-robustness,
+named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Write-up:
+`docs/supervised_review_2026-11-10.md`.
+
+- **Chunks:** 1, Tests A, B and D with their tests (3,662 lines); 2, the zone and combination
+  rules, the locus, the lag reading and the outcome assembly with their tests (3,391); 3, Test C
+  and the package's remaining files (1,986), **deferred** until Test C's interval and
+  label-permutation p are built.
+- **Roster:** lenses 1–6 per chunk where their preconditions fire (conformance fires on chunk 1
+  only, for Test B's max-statistic p), one mutation campaign over both chunks, then vacuity and
+  linear per chunk: 15 lens passes and one campaign.
+- **Opening fix `99b9b92`:** the audit's three probe faults in `combination.py` (X1–X3), so every
+  lens reads the fixed rules.
+- **Chunk 1, lens 1 (commitments), 2026-11-10:** seven findings, one E1 (K3: no rule for a
+  perturbed window §4.5 would not admit), decided by the owner and built the same day
+  (amendment 2026-11-10, second entry). Test B's zone p built (K1); Test D's
+  reference band is the headline's own run (K2) and its perturbations keep §8's out-of-bound arm
+  (K4); three registry entries filed. 16 revert checks, all failing the new tests.
+- **Chunk 1, lens 2 (claims), 2026-11-10:** eight findings, three from this round's own repairs.
+  One E1 (C1: §6.4's admission text did not cover a window reaching past the archive's sets),
+  decided by the owner: reworded to what was built (amendment 2026-11-10, third entry). The centring test now goes through `run_test_d` (C2), and the
+  identity sweep and the seed test can fail (C4, C5). 7 revert checks, all killed.
+- **Chunk 1, lens 3 (invariants), 2026-11-10:** five findings, two E1s decided by the owner:
+  I2, on the §8 arm the null bar reads the primary's cells (amendment 2026-11-10, fourth
+  entry); I3, a window straddling a §4.3 boundary, measured unreachable on the pinned registry
+  and recorded with no rule. Test D refuses a
+  baseline whose duration or §8 arm differs from its window's, which every test factory had
+  supplied (I1, measured 14 % Type-I at ×0.5). c ≤ 0 and a p outside [0, 1] are refused (I4,
+  I5). 14 revert checks, all killed.
+
+**CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
+preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each
+decided by the owner, and no recorded verdict moved. Write-up: `docs/controls_review_2026-10-29.md`
+(§5 closes the round). *(Opened as "OPEN:"; the entries below are as each closed.)* The surface that gates Phases 3–5, carried until now as a dependency:
 the injection generators and the pseudo-archive emitter, the calibration criteria, the GCP-scale
 anchor, the §6.8.5 control's fields, archives and runs, and the genuineness control. The
 `controls/runners/` round (closed 2026-10-06) read and mutated the hunks of `phase4_control_run.py`
@@ -274,7 +315,7 @@ inter-egg generators at GCP scale), `docs/references/bancel_anchor_provenance.md
 `docs/controls_runners_review_2026-09-24.md`, whose lenses built the resolution rule and the
 median-SE rule here. `optimization_ledger.md` has no row. Seen while computing, outside the
 surface: `calibration_utils.autocorrelation_block_length`, which this document's §2 uses as its
-worked boundary example, was retired at `c71ffff`; §2 is corrected when the round closes.
+worked boundary example, was retired at `c71ffff`; §2 carries a dated note since the round closed.
 
 **Progress.** Write-up: `docs/controls_review_2026-10-29.md`.
 - **Lens 1 (commitments) COMMITTED 2026-10-30:** 8 findings, 1 E1 (K1), both owner decisions the
@@ -500,6 +541,12 @@ chunk's briefs.
   11 about 45 % of the time rather than 24 %. L2: four more routing rules were pinned only by counts. L3: the registered
   validation's year and sliver leave-outs had no oracle. L5: its driver was the only verdict driver
   no test ran. L4, L6–L8: tests named for what they did not read, and false texts, two of them mine.
+- **The round closed 2026-11-06, with L1 decided.** 21 lens passes over 10,620 lines, 153 numbered
+  findings, 11 E1 and part of a twelfth. X1, whether the binding-quote gate should read §-attributed
+  quotations, is declined on the measurement (55 more fragments, no stale quotation among them).
+  The chunk-size test's red under threaded BLAS is diagnosed and fixed in the test. Write-up §5.
+- **Next:** no surface on the coverage map is left unread but `scripts/` tier C, notes only by plan.
+  What remains is the owed measurements, the owner's question on Test C's gap cell, and the §9 run.
 - **The surface's one mutation campaign SUBMITTED 2026-10-30:** `ctlrest`, Atlas `1031066`, 2,025
   mutants at `0316745`, cap lifted. Scope, setup and the pre-check that found nine tests failing
   outside a git checkout are in `scripts/hpc/mutation/campaigns/README.md`. Each chunk's vacuity
@@ -2421,7 +2468,8 @@ not only those implementing a published method.) The next three surfaces in the 
 - `controls/calibration_utils.py::autocorrelation_block_length` — weaker, and a good example of
   the boundary. It cites §9.3, a *protocol* rule, so code-against-protocol is `review-claims`'
   job; it becomes conformance's only if §9.3's rule was itself drawn from the block-bootstrap
-  literature without saying so.
+  literature without saying so. *(The function was retired at `c71ffff`, 2026-09-26. The boundary
+  it shows stands; it no longer exists to be read.)*
 
 **The trigger is now the property, not the count: retire `review-conformance` when a round has run
 on a surface carrying uncited method-shaped code and it still finds nothing.** `network/` and

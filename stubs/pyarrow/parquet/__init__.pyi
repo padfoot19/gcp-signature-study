@@ -98,6 +98,16 @@ def read_schema(
     filesystem: Any = ...,
 ) -> Any: ...
 
+class ParquetFile:
+    """The two members ``acquisition/reproduction.py`` reads a file's row groups through."""
+
+    def __init__(self, source: _PathLike) -> None: ...
+    @property
+    def num_row_groups(self) -> int: ...
+    def read_row_group(
+        self, i: int, columns: list[str] | None = ..., use_threads: bool = ...
+    ) -> Table: ...
+
 class ParquetWriter:
     def __init__(
         self,

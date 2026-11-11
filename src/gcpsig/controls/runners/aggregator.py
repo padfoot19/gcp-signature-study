@@ -1224,9 +1224,9 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
     Each runner's :data:`gcpsig.controls.synthetic` and real paths produce structurally identical
     verdict envelopes; only the ``synthetic_stand_in`` flag distinguishes them. The lock-in audit
     refuses to lock until each has been re-executed on its real substrate with
-    ``synthetic_stand_in=False``. §6.8.1's substrate is the GCP pseudorandom dataset, which cannot
-    currently be acquired; a synthetic §6.8.1 does not certify lock-in while that question is open
-    (amendment 2026-09-25, fourth entry). It was accepted until then (review finding K7).
+    ``synthetic_stand_in=False``. §6.8.1's substrate is a pseudorandom clone of the tuning-span
+    archive (amendment 2026-11-10, fifth entry; GCP's own dataset no longer exists), and a stand-in
+    without the archive's structure does not certify lock-in. It was accepted until 2026-09-25 (K7).
 
     The Phase-4 run is not among them: it is the main-set analysis, refused at lock-in by
     :func:`_audit_main_set_before_lock`. Until amendment 2026-10-02 this audit demanded its real
@@ -1249,8 +1249,8 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
             failures.append(
                 f"{control_id} synthetic-stand-in audit: verdict "
                 "config_echo does not declare synthetic_stand_in=False; the control has not "
-                "been run on its real substrate (the GCP pseudorandom dataset for §6.8.1, the "
-                "tuning-set archive for §6.8.2, the real scan for §6.8.5; see "
+                "been run on its real substrate (the pseudorandom clone of the tuning-span archive "
+                "for §6.8.1, the tuning-set archive for §6.8.2, the real scan for §6.8.5; see "
                 "docs/phase6_diagnostics.md 2026-05-14)"
             )
     return failures

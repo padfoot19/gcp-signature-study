@@ -21,9 +21,11 @@
 #
 # SUBMIT (clone at the pinned commit; the packer copied per pack_parallel.pbs's header)
 #   OUT=/hpctmp/$USER/s1_burst/pilot && mkdir -p "$OUT/logs" && cd "$OUT" && seq 0 54 | xargs > packs.txt
-#   qsub -J 0-0 -l select=1:ncpus=12:mem=24gb -l walltime=12:00:00 -N s1burstpilot \
+#   qsub -l select=1:ncpus=12:mem=24gb -l walltime=12:00:00 -N s1burstpilot \
 #     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-burst/scripts/hpc/calibration/study1_burst_power.pbs,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-burst,OUTDIR=$OUT,REPLICATES=5,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+#   (One pack takes no -J: qsub refuses `-J 0-0` as illegal, measured 2026-11-07, and
+#   pack_parallel.pbs reads pack 0 without an array.)
 # THE RUN, sized from the pilot: as above with OUT=/hpctmp/$USER/s1_burst/run and no REPLICATES,
 # `seq 0 2199 | xargs -n 550 > packs.txt` for 4 packs of 24 cores, -J 0-3, walltime 120 h. The
 # queue runs 4 jobs and 96 cores a user (`qstat -Qf parallel`, 2026-10-30). One replicate of F at
@@ -44,7 +46,7 @@ set -euo pipefail
 : "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 REPLICATES="${REPLICATES:-800}"
-PRECOMMIT_SHA="fbc4382"
+PRECOMMIT_SHA="1a815b9"
 SCRIPT=scripts/study1_burst_power.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

@@ -1,0 +1,220 @@
+# `supervised/` — review, opened 2026-11-10
+
+The first round over Study 1's decision layer since August. It is scoped by the verdict surface,
+not by the directory: the verdict-surface audit (`docs/verdict_surface_audit_2026-11-09.md`) found
+nine of its slots one criterion short and in this package, and the round's goal is to pin them.
+
+| slot | what it lacks (the audit) |
+|---|---|
+| zone-test-a, zone-test-b, zone-test-c, zone-phase5-joint-rbf | a mutation campaign; the degenerate-input checks this round opened with |
+| combined-verdict | a campaign; the same checks |
+| test-d-robustness | a campaign |
+| named-outcome | a whole-module campaign |
+| level-locus | a campaign: `cr5` left it "to a `supervised/` campaign", which never ran |
+| lag-reading | a campaign, and a named oracle |
+
+Pinning them would take the ceiling from 24 to 15. It would not make them run on the archive: the
+zones' effect inputs (`s1-zone-effect-inputs`), Test C's label-permutation p and the §7.7 overlay
+are building, not review, and are out of this round.
+
+Classes are `E<class> · <stake> · <latent|actual>` (`docs/finding_taxonomy.md`,
+`docs/review_process.md` §5a).
+
+## The surface
+
+**9,039 lines (4,539 src, 4,500 tests) at `99b9b92`, in three chunks by dependency, leaves first.**
+Chunk 2's modules import Test B's result (`level_locus`, `lag_structure`, `outcome`), so its seams
+lens reads a producer chunk 1 has settled.
+
+| chunk | files | lines |
+|---|---|---|
+| 1 | `test_a.py` (376), `test_b.py` (704), `test_d.py` (402); `test_test_a.py` (361), `test_test_b.py` (1,215), `test_test_d.py` (604) | 3,662 |
+| 2 | `combination.py` (290), `level_locus.py` (268), `lag_structure.py` (176), `outcome.py` (596); `test_combination.py` (337), `test_level_locus.py` (416), `test_level_locus_parity_script.py` (72), `test_lag_structure.py` (204), `test_outcome.py` (1,032) | 3,391 |
+| 3 (deferred) | `test_c.py` (572), `__init__.py` (155); `test_test_c.py` (857), `conftest.py` (193), `test_features_entries.py` (178), `test_no_experimenter_statistic.py` (31) | 1,986 |
+
+Chunk 1 is about 160 lines over budget; its linear lens takes two passes if one cannot cover it.
+**Chunk 3 waits** for Test C's replacement interval (`s1-test-c-calibrated-interval`) and its
+label-permutation p (`s1-test-c-label-permutation`). Reading it now would read code about to change.
+
+## Preconditions, computed before spending
+
+| lens | chunk 1 | chunk 2 |
+|---|---|---|
+| 1 commitments | fires: §6.1, §6.2 and §6.4 name Tests A, B and D | fires: §7.1, §7.2, §7.4, §7.6 and §7.8-C2 |
+| 2 claims, 3 invariants, 4 seams | always | always |
+| 5 reuse | fires: `event_set_calibration.fast_linear_level_permutation_test` re-derives Test B's per-level statistic for speed | fires: the aggregator's `_OUTCOME_NAMES` restates `BaseOutcome`'s outcomes |
+| 6 conformance | fires: Test B's max-statistic (Westfall–Young) family-wise p is absent from `docs/test_provenance_audit.md` §12.1 | does not fire: the rules are the protocol's own, and the one numerical method, the lag excesses' covariance, is in §12.1 (Welch 1947; James 1954) |
+| mutation harness | one campaign over chunks 1 and 2, after their lenses 1–6, as the owner set the last round's roster (`44022c0`) | |
+| 7 vacuity, 8 linear | after the campaign | after the campaign |
+
+15 lens passes and one campaign. Atlas is shared with Study 2's jobs and Vanda's scheduler has
+been down since 2026-11-09, so the campaign runs on whichever answers when it is due.
+
+## Ledgers that have adjudicated this surface
+
+`docs/phase3_diagnostics.md` (Tests A–D's design decisions, including Test C's interval),
+`docs/phase6_diagnostics.md` (the §7.6 and §7.8-C2 measurements, the 2026-10-10 null rate and its
+2026-11-06 and 2026-11-09 re-reads), `docs/preregistration_design_notes.md` (§7.6's and the lag
+reading's arguments, Test C's interval measurement), `docs/optimization_ledger.md` (Test A's
+engine), `docs/amendments.md`, `docs/commitment_registry.yaml`, the 2026-08 test-provenance
+audit's campaign (`supervised` 45 of 69 detected, before `outcome.py`, `level_locus.py` and
+`lag_structure.py` existed), and the verdict-surface audit. No round has a write-up for this
+package as a surface.
+
+## Opening fix (`99b9b92`)
+
+The audit's three probe faults, all in `combination.py`, fixed before any lens so every lens reads
+the fixed code:
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| X1 | `zone_of` read a NaN p as a clean null, p = −0.5 as a clean rejection and p = 1.7 as a clean null, and took a string `"False"` for a flag | `E3 · verdict · latent` [M] | refuses a p outside [0, 1] or not a number, and a flag not a bool; a NumPy bool is a bool |
+| X2 | `combined_verdict` compared by identity: strings for three clean rejections read Inconclusive, `window_robust="no"` read robust | `E3 · verdict · latent` [M] | refuses a zone not a `Zone` and a flag not a bool |
+| X3 | `final_verdict` let a strong rejection given as a string stand without §7.3's downgrade | `E3 · verdict · latent` [M] | refuses a verdict not a `Verdict` |
+
+12 of 13 revert checks fail the new tests. The 13th was redundant: `math.isfinite` beside the
+chained range check, which is False for NaN and both infinities. It is removed.
+
+## Chunk 1, lens 1: commitments (2026-11-10, at `7561dc1`)
+
+The protocol → code pass over Tests A, B and D. It did not re-derive the 2026-10-07
+reconciliations of §6.1, §6.2 and §6.4; it followed every amendment since into the surface and
+asked whether each commitment is composed into a production path. Seven findings: one E1 for the
+owner, every other one re-run before it was adopted. The two mechanism probes reproduced exactly:
+a re-slice of the §8 exclusion arm shows 135 out-of-bound values at every start shift and
+68 / 102 / 168 / 202 at the four durations, and Test D's unperturbed p at `RNG_SEED` is 0.4239
+against a direct Test A call's 0.4364 on the same features.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **Test B's §7.2 zone p had no producer.** §7.2 zones Test B on "max-statistic (Westfall–Young) permutation p across levels"; `TestBResult` carried per-level adjusted p-values and the permutation maxima, and nothing in `src/` reduced them to one p. The one reduction was a dated measurement's own (`study1_protocol_null_rate.py`'s `p_maxstat`), which recorded 1,350 Outcome-2 replicates under it against 1,379 under Bonferroni. Since amendment 2026-11-06 Test B's zone is read on every run | `E2 · verdict · latent` | `TestBResult.max_statistic_p_value`, the smallest adjusted p, pinned against a direct count of the permutation maxima at three fixtures whose largest observed level is 4, 3 and 1 and where the largest adjusted, smallest unadjusted and Bonferroni p all differ from it. Registered `s1-test-b-zone-p` (implemented, unwired: the Phase-3 run is post-lock) |
+| K2 | **Test D compared against its own second draw of Test A.** §6.4 reads "the Test A result", the run §7.2 zones; at an explicit seed the unperturbed run took a spawned child seed, so its p was a second draw whose band can differ from the headline's near a cut-off, where the 2026-10-07 measurement puts the §9.2 threshold at T = 900 | `E2 · verdict · latent` [M] | the unperturbed run takes the caller's seed itself; the perturbations keep their streams. Pinned against a direct Test A call at `None`, `RNG_SEED` and 7. No recorded number moves: no script calls `run_test_d`, and the one recorded Test D run (`phase3_diagnostics.md` 2026-05-09) predates the sub-path feature |
+| K3 | **No rule for a perturbed window §4.5, §4.2 or §4.3 would not admit.** §4.5 excludes an event with zero matches from the headline contrast, §4.2 one with more than 30% null trials; §6.4 says nothing of a perturbation that does either, or that crosses a split boundary. The code stops: a factory returning no baselines for one perturbed window of one event raises `ValueError`, so Test D, and with it §7.2's combined verdict, has no value | `E1 · verdict · latent` [A] | **owner: the registered rules admit each perturbed window** (amendment 2026-11-10, second entry; option 1 of 4). Built: below |
+| K4 | **Test D's perturbations dropped §8's out-of-bound exclusion arm.** `build_window` reads the primary, so `Window.with_start_offset` and `with_duration_scale` returned an exclusion run's perturbations with the out-of-bound trials back in: on the arm, twelve perturbations read trials the unperturbed run had removed. `excluded_eggs` was carried and pinned; this flag was not | `E2 · number · latent` [M] | both re-slices keep the parent's arm (`Window._keep_arm`), pinned at the window and through `run_test_d` by a spy on the factory, for the arm and the primary |
+| K5 | **§11's seed rule for the Phase-3 tests.** `s1-rng-seed-scope` read `implemented`, wired into the aggregator, which reads no Phase-3 result; Test A, B and D results record no seed, so nothing downstream can show a headline drew from `RNG_SEED` | `E5 · record · actual` | registered `s1-phase3-tests-draw-from-rng-seed` (implemented, unwired; the seed echo is owed with the Phase-3 runner), and `s1-rng-seed-scope`'s note names the unwired half |
+| K6 | **§5.1's whole-window echo**, "computed and reported", had no entry, and its producers' docstrings say nothing confirmatory calls them | `E4 · record · latent` | registered `s1-whole-window-echo-report` (implemented, unwired); its statistic and its place under §12.1 are left open in the note |
+| K7 | **Cascades that stopped short:** `test_d.py` listed four §4.5 criteria, not five; a Test D test's docstring and the 2026-05-09 diagnostics table described start-anchored durations; `s1-test-b-fwer-fallback` said §10 was unreconciled; `test_a.py` called Test D "next chunk" | `E5 · record · actual` | corrected; the diagnostics table carries a dated note giving the centred windows (arithmetic checked), its verdict standing. Amendment 2026-10-07 (third entry) calls that entry `unaffected` on the strength of its re-run tests; left as written |
+
+**K3, decided and built (2026-11-10).** The owner chose the first of four options: each
+perturbed window is admitted by the rules a registered window meets, and an event one would not
+admit leaves that perturbation only. The options not taken were dropping the event from all
+thirteen runs (Test D's unperturbed run would then differ from the headline's, undoing K2),
+counting the perturbation as inconsistent (a data gap near one event would read as a fragile
+signal), and keeping the stop (it would need a §10 contingency for a Test D with no value).
+
+- **Order:** §4.3, then §4.2, then §4.5. §4.3 comes first because §4.3 holds the replication set
+  out completely, so it is checked on the perturbed span before the window is read.
+  `Window.start_offset_span` and `duration_scale_span` give that span, and the re-slices now
+  derive theirs from the same methods.
+- **§4.2's bar:** `paths.window.exceeds_null_bar`, counted in integers. In float64, 1 − coverage
+  reads 0.30000000000000004 for a window exactly 30% null, over the bar it sits on.
+- **What the result reports:** `TestDResult.excluded_events` gives each excluded event and the
+  rule that excluded it; `baseline_counts` gives the matched-baseline counts.
+- **A perturbation that admits no event** stops the run, as a headline contrast with no admitted
+  event would.
+- **Tests:** 5, through `run_test_d`. One of them stops the event archive on 2014-12-31, so
+  reading the 2015 window it must not read would raise.
+- **Revert checks:** 10. Nine fail the tests. The tenth, dropping the explicit stop, survived
+  because `_run_one_test_a` already refuses an empty event set, so that guard was removed as
+  redundant.
+
+**Revert checks for K1, K2 and K4: 16, all failing the new tests.** K1: five wrong reductions (largest adjusted p,
+smallest unadjusted, level 1's, level L's, Bonferroni's). K2: the spawned child restored, a seed
+off by one, and no seed. K4: the carry dropped, the carry applied to the primary, and the carry
+dropped at each re-slice's call site, each against both test files.
+
+**Cut, with reasons, so the next lenses need not re-derive them:** Test D accepts any locked
+depth (recorded: §6.4's L = 5 binds the caller); `run_test_a_on_features` does not check T
+against the locked set (Test D needs off-grid durations); the RBF arm, the Bonferroni switch and
+the c = 0.5 share column (recorded absences); τ_s = 15 cannot be named to Test B (recorded,
+`s1-tau15-rung-reading`); `c_phi = 0` into Test B gives NaN shares (E3, for the invariants lens);
+`seed=None` gives Test D's thirteen runs common random numbers (not a defect); `test_test_a.py`
+exercises only the m = 1 entry (the confirmatory entry is tested in chunk 3's
+`test_features_entries.py`; for the vacuity lens).
+
+## Chunk 1, lens 2: claims (2026-11-10, at `0415d08`)
+
+Every claim the surface makes about itself, checked by running it or by enumeration. The surface
+included the code this round had added in `paths/window.py` and `config.py`, because a repair's
+text is reviewed like new text.
+
+That paid: **three of the eight findings are this round's own.**
+- C1 came from the §6.4 wording applied this morning.
+- C2 came from the K3 build.
+- C5 came from K2's seed change, whose cascade stopped short of a test.
+
+Each finding was re-run before adoption. For C1, C2 and C5, the reviewer's in-memory mutants
+(applied by a pytest plugin; no file was edited) each left all 47 of Test D's tests green on
+re-run, beside an unmutated control.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | **§6.4's admission paragraph names three rules; the code applies a fourth.** A perturbed window reaching past the last day of the replication set (or before the first of the tuning set) reads no day of any §4.3 set. The text as written ("reads no day of a §4.3 set that its unperturbed window does not read") admits it. The code excludes it under `split_boundary`, which is right in substance: the cleaned archive runs to 2026, past Study 1's span. No test reached the case | `E1 · verdict · latent` [M], this round's own | **owner: reword to what was built** (amendment 2026-11-10, third entry): "no day of a §4.3 set that its unperturbed window does not read, and no day outside all three sets unless its unperturbed window does too". The first reword drafted ("only days of the sets its unperturbed window reads") would have excluded every perturbation of a registered window itself outside the sets, the synthetic fixtures included, and was corrected before it was committed. No code changes. A test pins the case: the archive stops on 2015-12-31, and a read of the 2016 window would raise |
+| C2 | **The centring tests read a helper `run_test_d` no longer called.** Since K3, the windows Test D reads come from `_perturb_one`. With them start-anchored, all 47 tests passed, and the registry's "a span diverging from the window read … killed" was false | `E4 · verdict · latent` [M], this round's own | the centring test now goes through `run_test_d`: a factory spy records every window read, against §6.4's list and its centring sentence. The dead `_apply_perturbation` is removed |
+| C3 | **"Confirmatory callers must use `run_test_a`, which enforces §5.3's window sizes."** `run_test_a` has no caller. The confirmatory feature entries check no T, so `TestAResult`/`TestBResult.T_seconds`'s "One of `LOCKED_WINDOW_SIZES_SECONDS`" is false: Test D records 30, 45, 75 and 90 s. A test comment said it confirmed "the unchecked path is wired", which its default construction never reaches | `E5 · none · actual` | corrected in five places. Holding the headline to the set is named as the Phase-3 run's (`s1-test-a-reporting-grid`) |
+| C4 | **"Asserted across three c and three seeds."** The three-seed sweep compared Test B's levels with its own total, which is their sum by definition. A level weighted 1.1× too heavily passed all nine cases | `E4 · none · actual` [M] | the sweep compares the levels with Test A's statistic. That mutant now fails 12 of 12, up from 3, and `phase3_diagnostics.md` 2026-05-08's sentence is now true |
+| C5 | **Test D's seed test: "two different seeds give byte-identical output."** False since K2. The test's assertion was met by the unperturbed stream alone, so the twelve perturbations could drop the supplied seed with every test green | `E4 · none · latent` [M], this round's own | the assertion compares the perturbations' p-values on their own, and the docstring is rewritten. The drop now fails |
+| C6 | **"The statistic guard would catch [a non-finite c] only after the permutations."** It fires on the observed statistic, before any permutation | `E5 · none · actual` [M] | corrected |
+| C7 | **Test D's test docstrings claimed more than their assertions:** the null test asserts only "not below 0.005", and at ±60 s and ±300 s the signal is wholly inside the window, not partly | `E4 · none · actual` | corrected |
+| C8 | **`persistence_share` "2/3 for a window-long shift".** Its population value is (τ_s − 1)/τ_s: 2/3 at τ_s = 3, 14/15 on the τ_s = 15 rung (measured 0.679 and 0.939). §7.6 reads only τ_s = 3 | `E5 · none · actual` [M] | corrected |
+
+Also fixed from the cut list:
+- The K2 figures (0.4239 against 0.4364) now name the probe they came from, not the test's
+  fixture.
+- `_PERTURBATIONS`' order comment is corrected.
+- `run_test_d`'s Raises says a perturbation admitting fewer than two events stops the run, since
+  the unbiased MMD² needs two.
+
+**Revert checks: 7, all killed.**
+- The four mutants above: no archive-edge branch, a start-anchored read, dropped perturbation
+  seeds, and the inverted seed switch.
+- The centre anchor dropped on the read path and on the span path.
+- C4's mis-weighted level.
+
+**Carried:**
+- To the invariants lens: on the §8 exclusion arm, `exceeds_null_bar` counts the removed
+  out-of-bound trials as null, so a perturbation of the arm can be excluded where the primary's is
+  not. Whether a removed out-of-bound trial is a §4.2 "null trial" is undecided: §4.2 says network
+  outages, while GCP's handling replaces them with nulls.
+- `tests/audit/test_permutation_floor_wiring.py`'s "Test D reaches the engine through
+  `_run_test_a_unchecked_window_size`" holds on the whole-window branch only; it is outside the
+  surface.
+- Test B keeps its own copy of `LOCKED_WINDOW_SIZES_SECONDS`, for the reuse lens.
+
+## Chunk 1, lens 3: invariants (2026-11-10, at `9583672`)
+
+Degenerate inputs at every public entry: 101 of them, at the production seam where it could be
+reached (`PseudoArchiveEmitter` → `build_window` → `stack_window_features`). The reviewer's table
+of cases that behaved is kept in its report. Five findings, two E1 for the owner. Every probe was
+re-run before adoption, and the measurements' seeds were fixed in their scripts before any
+replicate.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **Test D never checked that a window's baselines match it.** Every test factory gave the four duration perturbations the registered window's baselines. §6.1 compares each window size's events with matched baselines of that size, and §6.4's are "freshly matched". The §5.1 feature's spread scales with τ_s/T, so mixing durations breaks the permutation null. Measured at 20 events against 200 baselines on null features (300 draws): ×0.5 against 900-s baselines rejected at p < 0.05 in 14.3 % of draws (4.7 % matched); ×1.5 in 2.3 % (6.0 %) | `E3 · verdict · latent` [M]; record: `phase3_diagnostics.md` 2026-05-09 | Test D refuses a baseline of another duration or §8 arm. The test factories re-slice each baseline with its window (offset, duration, arm), and all 50 tests pass under them, the slow signal, null and fragility tests included. The 2026-05-09 entry carries a dated note: its duration rows ran against 900-s baselines; its verdict rests on start shifts and stands |
+| I2 | **On §8's exclusion arm, §4.2's bar counts removed out-of-bound trials as null.** One cell is wrong under either reading: an egg whose every trial is removed stays in `egg_ids`, so its cells count (120/300, excluded), where §4.2 says a silent egg does not. The partial cell is undecided: 50 of 60 s removed for two eggs reads 100/300, excluded if removed trials are §4.2 nulls, admitted if only outages are | `E1 · number · latent` (partial cell); `E3 · number · latent` (whole-window cell) [M] | **owner: the bar reads the primary analysis's cells in both arms** (amendment 2026-11-10, fourth entry). The arm removes trials, not events. `test_d._primary_cells` re-reads a perturbed arm window as the primary at the same span for the bar. Pinned through `run_test_d` at 50 and 60 of 60 s out of bound, and with an outage on the arm. Reachable only through out-of-bound trials; the one real day in the repo has none in 316,950 |
+| I3 | **A registered window straddling a §4.3 boundary admits perturbations wholly in the other set.** §6.4's rule compares sets with the unperturbed window, which already reads both | `E1 · record · unreachable` [M] | **owner: recorded as unreachable, no rule.** Measured on the pinned registry snapshot (sha matches): of 498 accepted events, none has a T-window at any T, or a perturbation of one, that reads a set other than its own (`phase3_diagnostics.md` 2026-11-10, §3). A new snapshot would need the count re-run, which `s1-test-d-window-robustness`'s note says |
+| I4 | **c ≤ 0 gave Tests A and B a guaranteed clean null.** At c = 0 every statistic is 0 and every p is 1.0 at a 0.5σ shift; `persistence_share` read 0.0 over NaN parts. A negative c gave its absolute value's run. The calibration runners refuse both | `E3 · verdict · unreachable` [M] | one guard, `test_a._require_valid_c`, at both Test A entries and, replacing `_require_finite_c`, both Test B entries |
+| I5 | **`_p_value_band(nan)` returned the clean-null band**, where `zone_of` refuses NaN (X1) | `E3 · none · unreachable` | refused outside [0, 1] |
+
+**Revert checks: 14 for I1, I4 and I5, all killed. I2's build: 3, all killed** (the bar read on the
+arm's own cells; the arm branch never taken; the primary read at the registered span, not the
+perturbed one).
+- I1's guard: its duration half, its arm half, and the arm half read on the events alone.
+- I4's guard: the c ≤ 0 clause on each test file, < in place of ≤, and each Test A call site.
+- I5: each side of the range.
+
+**Cut, with reasons:**
+- Duplicate baselines at 2× multiplicity are within two standard errors (measured). The
+  2026-05-09 entry's claim that §4.5 guarantees disjoint sets is false and now carries a note.
+- Duplicate and mixed-arm event windows: hand-built only.
+- An all-null registered window: `s1-high-null-event-exclusion`, a recorded absence.
+- `exceeds_null_bar`'s zero-cell branch and the span methods are named by no test, though they are
+  reached through `run_test_d`; for the vacuity lens.
+- §4.2's delivering-egg denominator steps when a silent egg delivers one trial: as amended
+  2026-10-08.
+- c = 1e-40 underflow: unreachable.
+- A τ named unlike the features' τ: documented.
+
+**For the seams lens:** on the §8 arm, `Window.coverage` and the active-egg count both include
+eggs with no valid trial left. The unbuilt §4.5 factory reads both.

@@ -592,7 +592,11 @@ E1_SURFACE_CEILING: Final[int] = 0
 #: **Raised 32 → 33 on 2026-10-01**, an omission rather than growth: the same entry pre-committed
 #: §7.8-D2's era check, whose verdict selects the §4.5 match every headline test runs under, and
 #: its slot, ``era-check``, was not added (the chunk-5 seams lens, S5).
-VERDICT_PIN_CEILING: Final[int] = 33
+#:
+#: **Lowered 33 → 24 on 2026-11-10**, the first pins: nine slots shown to have an oracle, a mutation
+#: kill on the lines that decide them and a degenerate-input battery
+#: (``docs/verdict_surface_audit_2026-11-09.md``, Pins).
+VERDICT_PIN_CEILING: Final[int] = 24
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

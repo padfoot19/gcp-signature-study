@@ -3695,6 +3695,10 @@ named event-linked outcome 29 times, not 30. The headline is a combination of ra
 route: every rate, 0.016 and 0.045 are unchanged across all four readings. The split of 2 against
 11 here still reads an unrun Test C as a clean null. The rate to use is in the 2026-11-06 entry.)*
 
+*(Re-read again 2026-11-09 under amendment 2026-11-09, which reads Test C's tension cell on one
+side: strict, Outcome 2 1,350 and Outcome 11 520, every other count as above. Rates and the
+headline unchanged. The 2026-11-09 entry has the rate.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3810,7 +3814,7 @@ Each reading is one rule:
 
 **The gap cell is not what its name says here.** Test C's interval is a fold interval over the five outer folds (`test_c._summary_ci`), and under this complete null it excluded 0.5 on 79 of 480 replicates, 16.5% against a nominal 5%. Of the 48 where p ≥ 0.20, 45 lie wholly *below* 0.5, an AUC under chance at a p above 0.74, which is no tension with a null in the direction this test looks. The 41 replicates above, 39 of them with the interval below 0.5, are 8.6 points of Outcome 11's 44.8. Read as clean nulls, Outcome 2 would take 301 (63.4%) and Outcome 11 172 (36.2%).
 
-That is recorded and not acted on. §7.1 reads the interval two-sided as written, and §6.3 uses the same interval for its chance criterion. It is a question for the owner.
+That is recorded and not acted on. §7.1 reads the interval two-sided as written, and §6.3 uses the same interval for its chance criterion. It is a question for the owner. *(Decided 2026-11-09: amendment 2026-11-09 reads Test C's cell on one side, and the interval is to be replaced on a measured comparison. The amendment row above is the two-sided reading; the 2026-11-09 entry gives the one-sided one.)*
 
 **The re-read through production.** `scripts/study1_protocol_null_rate.py summarise` on a scratch directory holding a link to the records, with the 2026-10-10 entry's two Phase-4 records (md5 `cecf3d11…`, `38d94919…`), at the amendment's routing. Strict reading, max-statistic B: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8 6, §7.5 3, rejection 11. Under the lenient Phase 5 the same counts are 1,261, 554, 17, 12, 62, 3 and 11. With Bonferroni B, 1,341, 529, 18, 12, 6, 3 and 11 strict, and 1,290, 525, 17, 12, 62, 3 and 11 lenient. Every rate and combination row is equal to the recorded summary's across all four readings, and the headline stays 0.016.
 
@@ -3819,3 +3823,111 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 - **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
 - **Tests A's and B's own gap cell.** The MMD² event bootstrap is unbuilt, so p ≥ 0.20 reads as clean null for both here. Once built, it can only send more replicates from Outcome 2 to Outcome 11, by an amount this run cannot say.
 - **The lock run's values.** Every threshold and Test C's p are provisional or emulated, as in the 2026-10-10 entry.
+
+## 2026-11-08 — §6.8.7's burst pilot: 95–116 core-seconds a replicate and 0.77 GB a task, so the full run is about 1,310 core-hours
+
+**Why.** The burst-shape measurement (`docs/preregistration_design_notes.md` 2026-10-30) was sized from two recorded figures, 95 and 313 core-seconds a replicate, whose difference was never isolated. Its design runs a pilot first, and nothing else sizes the run.
+
+**Run.** Atlas `1035462`, one 12-core pack on the parallel queue: `scripts/study1_burst_power.py task` over all 55 tasks at `REPLICATES=5`, through `scripts/hpc/calibration/study1_burst_power.pbs`. The clone `~/gcpsig-burst` was at `81c72d4`, whose `src/` and driver are `1a815b9`'s, and every record names that commit. It started 2026-11-08 at 14:17 +08, after 30 h in the queue, and took 47 min wall and 7.9 core-hours, exit 0. 55 records, no task failed. The records and the composed `burst_power.json` are on `/hpctmp/e1353371/s1_burst/pilot`, outside the repository.
+
+**Result,** from each record's own `provenance` (one worker a task, BLAS on one thread):
+
+| arm | core-seconds a replicate, min / median / max | peak RSS of a task |
+|---|---|---|
+| F | 95 / 99 / 102 | 0.77 GB |
+| L | 96 / 102 / 106 | 0.77 GB |
+| M | 98 / 102 / 106 | 0.77 GB |
+| S | 96 / 102 / 105 | 0.77 GB |
+| U | 106 / 116 / 116 | 0.77 GB |
+
+**What it sizes.** The run is 2,200 tasks of 20 replicates, 8,800 replicates an arm. At each arm's maximum that is 4.71×10⁶ core-seconds, **1,308 core-hours**, against the design's 1,161–3,826; the design's lower recorded figure was the right one. Four packs of 24 cores run 23 waves of tasks of at most 39 min, about 15 h. A pack's 24 tasks at 0.77 GB peak are 18.5 GB, so the header's 32 GB for 24 cores holds the measured figure plus half again.
+
+**The instrument.** `compose` read all 55 records at the one commit and wrote its curves. Five replicates a point carry no power, so none is read here. Arm F re-derives each replicate's clipped seconds, and the pilot found 0 to 2 of each replicate's 405,000 event seconds clipped at N = 30.
+
+## 2026-11-09 — Test C's tension cell read on one side: a true null reads Outcome 2 63% of the time, Outcome 11 37%
+
+**Why.** The 2026-11-06 entry found Test C's AUC interval under-covering, and the tension cell it fills keeping true nulls out of Outcome 2. The owner chose to read the cell on the side Test C's p tests, and to replace the interval on a measured comparison (amendment 2026-11-09). This entry is what the first half does.
+
+**Run.** As the 2026-11-06 entry: a read-only pass over `results/study1_protocol_null_rate_2026-10-09/records/`, the zones `summarise` reads, Test C's p leave-one-out over the 480 unconditional AUCs, Phase 4 not separated. Only Test C's p ≥ 0.20 input differs between rows. Nothing was written to `results/`.
+
+**Result,** replicates 0–479, where Test C ran on every one (475 after the 2 rejections and 3 Outcome-8 replicates):
+
+| Test C's tension cell | Outcome 2 | Outcome 11 | §7.5 |
+|---|---|---|---|
+| two-sided, as it stood | 260 (54.7%) | 213 (44.8%) | 2 |
+| the amendment: an interval wholly above 0.5 | 299 (62.9%) | 174 (36.6%) | 2 |
+| for comparison, the interval ignored | 301 (63.4%) | 172 (36.2%) | 2 |
+
+No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusive, 1 strong rejection and 1 suggestive confirmation in each. The two replicates the amendment still keeps from Outcome 2 have intervals wholly above 0.5.
+
+**The interval under the null**, replicates 0–479:
+- AUC mean 0.5003, SD 0.0202 across replicates. The interval's median half-width is 0.0315, where 1.96 × 0.0202 = 0.0397.
+- It contains 0.5 on 401 of 480, 83.5%. It excludes it below on 45 and above on 34, and the split is not lopsided.
+- It covers the replicates' mean AUC on 83.8%.
+
+**The re-read through production,** `summarise` on a scratch directory linking the records, with the 2026-10-10 entry's two Phase-4 records, at the amendment's routing:
+
+| reading | Outcome 2 | Outcome 11 | Outcome 5 | Outcome 13 | Outcome 8 | §7.5 | rejection |
+|---|---|---|---|---|---|---|---|
+| max-statistic B, strict | 1,350 | 520 | 18 | 12 | 6 | 3 | 11 |
+| max-statistic B, lenient | 1,299 | 516 | 17 | 12 | 62 | 3 | 11 |
+| Bonferroni B, strict | 1,379 | 491 | 18 | 12 | 6 | 3 | 11 |
+| Bonferroni B, lenient | 1,328 | 487 | 17 | 12 | 62 | 3 | 11 |
+
+38 replicates move from Outcome 11 to Outcome 2 in each reading. Every rate and combination row equals the recorded summary's, and the headline stays 0.016.
+
+### What this does not establish
+
+- **The interval's coverage anywhere else.** 480 replicates at the §9.2 geometry under the complete null. Its coverage under an effect, and the replacement's, are the measured comparison the amendment owes.
+- **The MMD² tests' cell.** Their bootstrap is unbuilt, so p ≥ 0.20 still reads as clean null for Tests A and B here.
+- Everything the 2026-11-06 entry does not establish holds here too.
+
+## 2026-11-10 — §6.8.7's burst-shape power: bursts of 60 s or more change neither crossing, a 3-s burst lowers Test A's to 0.69×, and Test 3's fluctuation is detected by Test A at 54 % with no mean shift
+
+**Why.** §6.8.7's model-dependence disclosure: every power figure in the protocol is measured on injections uniform in time, and power against burst shapes "is measured before lock-in … and recorded as a dated diagnostic; it gates nothing" (amendment 2026-10-30, second and third entries). The design, the arms, the seed and the reporting rule were fixed before any code (`docs/preregistration_design_notes.md` 2026-10-30), and the run was sized by the pilot (2026-11-08 above).
+
+**Run.** `scripts/study1_burst_power.py` at `81c72d4` (`src/` and driver identical to `1a815b9`), seed 2026103001, five arms on the registered 11-point grid at 800 replicates a point, 44,000 in all. §9's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, c = 0.5, B = 10,000.
+- **Atlas `1037037[0–3]`, 2026-11-09:** four 24-core packs, about 13 h each, 2,194 of the 2,200 tasks.
+- **Six tasks refused at the end** (1817, 1854, 1856, 1857, 1908, 1910, all arm F, all on one node in pack 3). Each ran its replicates, then the driver's end check read git as `unknown` and refused to write a record that would not name its code. The clone was clean at `81c72d4`. The likely cause is 24 concurrent `git status` calls in one clone colliding on its index lock. The guard did its job.
+- **Those six on the workstation, 2026-11-10,** by the owner's choice over waiting behind Study 2's jobs. Each ran from its own checkout at `81c72d4`, so no two shared an index. The job file's guards were applied by hand: the pin in history, `src/` and the driver equal to it, nothing untracked, `gcpsig` imported from the checkout. NumPy 2.4.6, SciPy 1.17.1 and scikit-learn 1.8.0 on both machines; Python 3.11.16 on Atlas and 3.11.15 here. About 64 min and 0.85 GB each. Their records name host `DESKTOP-F70A9CJ`.
+- **Composed on Atlas's login node:** 2,200 records at one commit, `burst_power.json` md5 `639e5951…`, on `/hpctmp/e1353371/s1_burst/run`, outside the repository.
+
+**Result: the 80 % crossings,** by the registered ρ\* rule, with the pointwise band from the Wilson bounds (a band, not a confidence interval for the crossing). Every curve is monotone.
+
+| arm | Test A ρ\* (band) | ratio to U | Phase-5 ρ\* (band) | ratio to U |
+|---|---|---|---|---|
+| U, uniform (generator (ii)) | 4.20×10⁻⁴ (4.12–4.29) | 1 | 2.74×10⁻⁴ (2.65–2.95) | 1 |
+| L, one 600-s burst | 4.19×10⁻⁴ (4.11–4.27) | 0.996 | 2.80×10⁻⁴ (2.68–3.01) | 1.021 |
+| M, one 60-s burst | 4.12×10⁻⁴ (4.05–4.21) | 0.981 | 2.80×10⁻⁴ (2.68–3.01) | 1.021 |
+| S, one 3-s burst | 2.91×10⁻⁴ (2.73–3.11) | **0.693** | 2.81×10⁻⁴ (2.68–3.02) | 1.025 |
+| F, Test 3's fluctuation | 1.21×10⁻⁴ (1.07–1.36) | **0.287** | 2.70×10⁻⁴ (2.61–2.86) | 0.984 |
+
+**Powers where they differ** (800 replicates, 95 % Wilson intervals; differences from U paired for L, M and S, unpaired for F):
+
+| arm | ρ | Test A | Phase 5 |
+|---|---|---|---|
+| U | 1.42×10⁻⁵ (grid floor) | 0.051 (0.038–0.069) | 0.046 (0.034–0.063) |
+| F | 1.42×10⁻⁵ | **0.542** (0.508–0.577) | 0.068 (0.052–0.087) |
+| U | 4.26×10⁻⁵ (ξ₀) | 0.055 (0.041–0.073) | 0.061 (0.047–0.080) |
+| F | 4.26×10⁻⁵ | **0.636** (0.602–0.669) | 0.068 (0.052–0.087) |
+| U | 2.75×10⁻⁴ | 0.393 (0.359–0.427) | 0.802 (0.773–0.829) |
+| S | 2.75×10⁻⁴ | 0.779 (0.749–0.806), +0.386 (SE 0.017) | 0.792 (0.763–0.819), −0.010 (SE 0.008) |
+
+At ρ_w = 5.43×10⁻⁴ every arm's Test A is at 0.984 or above and its Phase 5 at 1.
+
+### The reading
+
+- **A burst carrying the mean for 60 s or longer costs nothing.** L and M sit within a few percent of U on both tests, inside the bands. Test 3's persistence figure is L's shape, so the disclosure's "uniform in time" condition does not flatter power for it.
+- **A 3-s burst helps Test A and leaves Phase 5 alone.** Test A's crossing falls to 0.69 of uniform's. Phase 5's does not move.
+- **Test A sees Test 3's fluctuation with no mean shift at all.** At the grid floor, where U's Test A rejects at its 5 % size, F's rejects 54 % of the time, and Phase 5 barely moves (0.068). F's per-window mean is ρ in expectation, with an SD of 3.69×10⁻⁴ about it (the design note), so most of what Test A detects at small ρ is the fluctuation, not the mean. Its crossing at 0.29× uniform's is mostly that.
+- **The clip is negligible.** F clipped 69 to 227 of its seconds a point, over 800 replicates of 405,000 event seconds: 0.09 to 0.28 a replicate, as the design expected (0.2).
+- **U is the uniform curve again, at another seed.** Its Test A crossing is 4.20×10⁻⁴ against the registered 4.11×10⁻⁴.
+
+### What this does not establish
+
+- **Whether Test 3 is real.** One statistic at Z = 2.22, its lag chosen after looking (the design note).
+- **Any other shape:** several bursts a window, a window that misses its burst, Fig. 2's long tail.
+- **Which coordinates carry F's detection.** It is not isolated here. The level-2/4 coordinates reading the per-second variance's excess and its lag-1 structure are the likely carriers, but that is a reading, not a measurement.
+- **Power under the RBF kernel, Test B or Phase 4,** or at another N or T.
+- **Anything about a gate.** None moves. ρ\*, c, the threshold and every gate stay as measured on generator (ii).
+

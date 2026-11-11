@@ -3,7 +3,8 @@
 The format-level parser, the cleaning pipeline, the registry parser, ``validate``
 (Stouffer Z reproduction) and the archive-side ``download_archive`` entry point are
 all implemented and exported below, matching the module structure in
-``docs/phase1_acquisition_spec.md`` §3.
+``docs/phase1_acquisition_spec.md`` §3. ``reproduction`` (§11's two checks, amendment
+2026-11-10, seventh entry) was added on 2026-11-11 and is not in that spec.
 
 *Corrected 2026-09-09 (review finding C6).* This said the last two "will follow in
 later commits". Both had shipped, both appear in this file's own ``__all__``, and
@@ -45,6 +46,18 @@ if TYPE_CHECKING:
         parse_registry_text,
         registry_to_json,
     )
+    from gcpsig.acquisition.reproduction import (
+        Composition,
+        Phase1Reproduction,
+        PipelineCheck,
+        PublishedRecordCheck,
+        PublishedResults,
+        check_pipeline_against_published,
+        check_published_record,
+        load_published_results,
+        reproduce_published_result,
+        reproduction_report,
+    )
     from gcpsig.acquisition.validate import (
         RecipeKind,
         StoufferReport,
@@ -59,11 +72,16 @@ if TYPE_CHECKING:
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
 _EXPORTS: dict[str, tuple[str, str]] = {
     "CleanReport": ("clean", "CleanReport"),
+    "Composition": ("reproduction", "Composition"),
     "DownloadReport": ("download", "DownloadReport"),
     "EventRecord": ("registry", "EventRecord"),
     "EventRegistry": ("registry", "EventRegistry"),
     "IncludeStatus": ("registry", "IncludeStatus"),
     "ParseError": ("registry", "ParseError"),
+    "Phase1Reproduction": ("reproduction", "Phase1Reproduction"),
+    "PipelineCheck": ("reproduction", "PipelineCheck"),
+    "PublishedRecordCheck": ("reproduction", "PublishedRecordCheck"),
+    "PublishedResults": ("reproduction", "PublishedResults"),
     "RawDayData": ("parse", "RawDayData"),
     "RecipeKind": ("validate", "RecipeKind"),
     "RottenEggPeriod": ("clean", "RottenEggPeriod"),
@@ -71,6 +89,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "WindowOverride": ("registry", "WindowOverride"),
     "YearSummary": ("clean", "YearSummary"),
     "apply_window_overrides": ("registry", "apply_window_overrides"),
+    "check_pipeline_against_published": ("reproduction", "check_pipeline_against_published"),
+    "check_published_record": ("reproduction", "check_published_record"),
     "chi2_to_equivalent_chi2_600": ("validate", "chi2_to_equivalent_chi2_600"),
     "clean_archive": ("clean", "clean_archive"),
     "composite_z": ("validate", "composite_z"),
@@ -78,12 +98,15 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "download_event_registry": ("download", "download_event_registry"),
     "evaluate_event": ("validate", "evaluate_event"),
     "load_event_registry": ("registry", "load_event_registry"),
+    "load_published_results": ("reproduction", "load_published_results"),
     "load_raw_day": ("parse", "load_raw_day"),
     "load_window_overrides": ("registry", "load_window_overrides"),
     "parse_registry_html": ("registry", "parse_registry_html"),
     "parse_registry_text": ("registry", "parse_registry_text"),
     "registry_to_json": ("registry", "registry_to_json"),
+    "reproduce_published_result": ("reproduction", "reproduce_published_result"),
     "reproduce_stouffer_z": ("validate", "reproduce_stouffer_z"),
+    "reproduction_report": ("reproduction", "reproduction_report"),
     "route_recipe": ("validate", "route_recipe"),
 }
 
@@ -106,11 +129,16 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "CleanReport",
+    "Composition",
     "DownloadReport",
     "EventRecord",
     "EventRegistry",
     "IncludeStatus",
     "ParseError",
+    "Phase1Reproduction",
+    "PipelineCheck",
+    "PublishedRecordCheck",
+    "PublishedResults",
     "RawDayData",
     "RecipeKind",
     "RottenEggPeriod",
@@ -118,6 +146,8 @@ __all__ = [
     "WindowOverride",
     "YearSummary",
     "apply_window_overrides",
+    "check_pipeline_against_published",
+    "check_published_record",
     "chi2_to_equivalent_chi2_600",
     "clean_archive",
     "composite_z",
@@ -125,11 +155,14 @@ __all__ = [
     "download_event_registry",
     "evaluate_event",
     "load_event_registry",
+    "load_published_results",
     "load_raw_day",
     "load_window_overrides",
     "parse_registry_html",
     "parse_registry_text",
     "registry_to_json",
+    "reproduce_published_result",
     "reproduce_stouffer_z",
+    "reproduction_report",
     "route_recipe",
 ]

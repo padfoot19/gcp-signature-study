@@ -38,7 +38,8 @@ paragraph below; line counts are as before), and again the same day after Study~
 \texttt{anomaly/} round closed (its node, its paragraph and the next surface); \textbf{regenerated
 2026-10-20}, after Study~2's \texttt{clustering/} round closed (its node, its paragraph and the next
 surface); \textbf{regenerated 2026-10-29}, after the \texttt{scripts/} round closed (its node, its
-paragraph and the next surface). \textbf{A snapshot, not a
+paragraph and the next surface); \textbf{regenerated 2026-11-06}, after the rest of
+\texttt{controls/} closed (its node, its paragraph and the next surface). \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -79,7 +80,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{supervised/}{2,043 --- Tests A--D and the decision surface}]
       [\D{paths/}{1,683 --- 2026-08-25, 15 findings; \textbf{no write-up}, stakes unclassifiable}]
       [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
-      [\C{controls/}{4,420 --- carried; gates Phases 3--5. The Phase-4 drivers' chunk-6 hunks were reviewed with \texttt{runners/}}
+      [\D{controls/}{5,809 --- \textbf{ALL 3 CHUNKS DONE} 2026-11-06: 21 lens passes, 153 findings, \textbf{11 E1}; one campaign, 78.0\,\%\,$\to$\,87.9\,\%}
         [\D{runners/}{14,594 --- \textbf{ALL 6 CHUNKS DONE} 2026-10-06: 52 lens passes, 363 findings, 6 adjudicated mutation campaigns}]
       ]
       [\D{acquisition/}{4,671 --- \textbf{ALL 3 CHUNKS DONE} 2026-09-10, 24 lenses + 3 mutation campaigns, 167 findings, \textbf{13 registered commitments} from zero}]
@@ -399,6 +400,19 @@ added lines} over \texttt{acquisition/}, \texttt{streaming/}, \texttt{binning/},
 mutation campaign (229 mutants, 77.6\,\%\,$\to$\,86.2\,\%). \textbf{50 findings, 0 E1}; three owner
 disclosures (amendments 2026-10-14, second and third entries). At least 14 of the 50 were defects in
 the round's own fixes. Write-up: \texttt{docs/study2\_refetch\_review\_2026-10-14.md}.\\[6pt]
+\textbf{The rest of \texttt{controls/} is done --- 2026-11-06.} The surface that gates Phases~3--5
+and had only been carried: the injection generators and the pseudo-archive emitter, the calibration
+criteria, the GCP-scale anchor, the \S6.8.5 control's fields and archives, and the genuineness
+control. Three chunks, 10,620 lines, the reduced roster the owner set (21 lens passes and one
+campaign, 2,025 mutants, 78.0\,\%\,$\to$\,87.9\,\%, no \texttt{src/} defect). \textbf{153 findings,
+11 E1 and part of a twelfth}, each decided by the owner before any edit (amendments 2026-10-30,
+2026-11-05, 2026-11-06). The decisions changed what the gate reads: \S6.8.6's trigger chooses on the
+integrity metric, not on the statistic, and \S7.4's Outcomes 2 and 11 read their own zone conjuncts,
+so a true null reads Insufficient resolution about 45\,\% of the time. No recorded verdict moved.
+Write-up: \texttt{docs/controls\_review\_2026-10-29.md}.\\[6pt]
+\textbf{Next (2026-11-06): no surface here is left unread but \texttt{scripts/} tier C, notes only by
+plan.} What remains is measuring and building: the burst run, the \S9 lock run with \S6.8.6's
+validation after it, and the owner's question on Test C's gap cell.\\[6pt]
 \textbf{\texttt{controls/runners/} is done --- 2026-10-06.} The verdict runners and the lock-in gate
 that Phases 3--5 wait on: six chunks, each read by all eight lenses (the linear lens in two or three
 passes where a chunk outgrew its budget) and closed by a mutation campaign adjudicated at HEAD
@@ -407,9 +421,6 @@ amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned line
 rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
 the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
 \texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
-\textbf{Next (2026-10-29): the rest of \texttt{controls/}}, the surface that gates Phases~3--5 and
-has only been carried as a dependency. Its preconditions are computed before anything is spent.
-\emph{(The 2026-10-20 entry named the rest of \texttt{scripts/} first; that is discharged above.)}\\[6pt]
 \textbf{The pre-registration is fully reconciled --- 2026-10-08.} The 34 sections this note
 listed (the \S6.1--\S6.8 specifications, \S2, \S12, the lock-in clause and the singles) were
 reconciled against the code one by one, from \S7.6 on 2026-10-06 to \S1.3 and \S2 on 2026-10-08.
@@ -427,8 +438,9 @@ above; \textbf{eight \texttt{check\_registry} violation branches each replaceabl
 written earlier in the same round. Mutation 80.3\,\%\,$\to$\,89.0\,\%; 170\,$\to$\,253
 tests. Write-up: \texttt{docs/audit\_review\_2026-09-08.md}.\\[6pt]
 \textbf{Amber is not coverage.} \texttt{controls/} (2,135) gates Phases 3--5 and has only ever
-been carried as a dependency, and \texttt{acquisition/} (3,167) was the same \emph{[until
-2026-09-10; it is now fully reviewed]}. The lesson
+been carried as a dependency \emph{[until 2026-11-06; it is now fully reviewed]}, and
+\texttt{acquisition/} (3,167) was the same \emph{[until 2026-09-10; it is now fully reviewed]}. The
+lesson
 \texttt{alternatives/} just paid for applies to both: it was amber-adjacent and red for months
 while holding \S6.9.4, one of five \emph{primary} battery tests --- a fact the directory name
 actively hides, and which cost a wrong adjudication on 2026-08-27 before the protocol was

@@ -8824,7 +8824,7 @@ K2's detection level is the value every reading function already used as its def
 
 **Sections affected:**
 - `pre_registration.md` §7.4 Outcome 13 (the battery clause struck) and §6.6 (the constant rationale's calibration sentence; a reported diagnostic added to "Reported alongside").
-- **Cascade into `proposal_v2.tex` §7.4** (Outcome 13 in "Named Outcomes", whose battery clause is struck), rebuilt in the same commit. Its decision tree already applies the battery overlay to Outcomes 1, 4, 6, 8 and 12 only, and is unchanged.
+- **Cascade into `proposal_v2.tex` §7.2** (Outcome 13 in "Named Outcomes", whose battery clause is struck), rebuilt in the same commit. *(This read §7.4 until 2026-11-06; the built proposal numbers Named Outcomes §7.2, and §7.4 there is a different section, so the cascade gate could not tell. The cascade itself was done.)* Its decision tree already applies the battery overlay to Outcomes 1, 4, 6, 8 and 12 only, and is unchanged.
 - `proposal_study2.tex` is not affected.
 
 **The findings.**
@@ -9417,3 +9417,303 @@ The text alone could not simply be followed, because read literally Outcome 11 w
 - `docs/phase6_diagnostics.md` 2026-11-06 — **basis**. What each reading does to the recorded null run, and what keeps a true null out of Outcome 2.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-06.
+
+## 2026-11-09 — Test C's power/estimation-tension cell reads the side its p tests; its AUC interval is to be replaced by a calibrated one, chosen on a measured comparison
+
+**Status of analysis at time of amendment:** none on the real archive. Test C's zoning has no production consumer (registry `s1-zone-effect-inputs`, `s1-test-c-label-permutation`, both absent). The one caller is the null-rate script's read-out, re-read below.
+- **Found by:** measuring amendment 2026-11-06's cost on the recorded null run, 2026-11-06.
+- **Decided:** by the owner on 2026-11-09, two of three options taken together.
+
+**Sections affected:**
+- `pre_registration.md` §7.1 (the clean-null and tension rows, and a paragraph after the one on each test's null value), §6.3 (a dated note on the interval's coverage) and §7.4 Outcome 11's note (its stated cost).
+- `proposal_v2.tex` §7.3 (the same two rows) and §7.2 (Outcome 11's stated cost). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** Test C's interval is mean ± t·sd/√5 over the five outer-fold AUCs. The folds share most of their training data, so their spread understates the variability: no estimator of a K-fold variance is unbiased, and the naive one ignores the correlation between folds (Bengio & Grandvalet 2004, *JMLR* 5:1089–1105).
+- Under the complete null the interval's median half-width is 0.032, where a calibrated 95% interval needs about 0.040. It excluded 0.5 on 79 of 480 replicates, 16.5% (Wilson 13.4–20.0%) against a nominal 5%: 45 below and 34 above.
+- Test C's p is one-sided, so an interval above 0.5 nearly always comes with p < 0.20 and lies outside the tension cell. Of the 48 replicates in the cell, 45 had the interval wholly below 0.5, at p above 0.74. Both say nothing classifies above chance, which is not the tension §7.1 describes.
+- Since amendment 2026-11-06 the cell keeps a result out of Outcome 2. So 8.6 points of a true null's Outcome 11 were this artefact.
+
+**Decision** (the owner, 2026-11-09):
+1. **Test C's tension cell reads the side its p tests.** At p ≥ 0.20, an AUC interval wholly above 0.5 is the tension cell, and one that contains 0.5 or lies wholly below it is a clean null. The MMD² tests are unchanged. For Test A the cell moves the §7.2 verdict and Outcome 8, and the event bootstrap that would let it be measured is unbuilt; whether the same reading holds for them is owed when it is built (registry `s1-zone-effect-inputs`).
+2. **Test C's interval is to be replaced by a calibrated construction, chosen on a measured comparison under the null and under the §9.2 injection, before lock** (registry `s1-test-c-calibrated-interval`). The candidates, the measurement and its cost go to the owner before it runs. Until then §6.3's chance criterion reads the per-fold interval two-sided, as before, and the report states its measured null coverage beside it.
+
+**Chosen over:**
+- leaving §7.1 as written;
+- reading every zoned test on one side now, unmeasured for the MMD² tests;
+- replacing the interval alone, which would still let a calibrated interval's misses below 0.5, about 2.5% of a true null, keep it from Outcome 2.
+
+**The measurement** (`docs/phase6_diagnostics.md` 2026-11-09), the recorded null run's replicates 0–479:
+
+| Test C's tension cell | Outcome 2 | Outcome 11 |
+|---|---|---|
+| two-sided, as it stood | 54.7% | 44.8% |
+| this amendment, an interval above 0.5 | 62.9% | 36.6% |
+| for comparison, the interval ignored | 63.4% | 36.2% |
+
+**What does not move.** No §7.2 verdict: class Z takes the indeterminate and clean-null zones alike, and for Test C the cell decides nothing else. No rejection, power, cut, Outcome 8 or the 0.016 headline. §6.3's chance criterion and `chance_consistent` are unchanged until the interval is replaced.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-06 — **re-measured**. Its amendment row was the two-sided reading. The 2026-11-09 entry gives the one-sided one.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its paired routing is re-read again: Outcome 2 1,312 → 1,350, Outcome 11 558 → 520, every other count, rate and the headline unchanged. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-09.
+
+## 2026-11-10 — §6.8.7's disclosure and §7.8-D3(b) state the burst-shape measurement's result
+
+**Status of analysis at time of amendment:** none on the real archive. The measurement ran on synthetic data.
+- **Found by:** the measurement the 2026-10-30 (second) entry owed, recorded as `docs/phase6_diagnostics.md` 2026-11-10.
+- **Decided:** by the owner on 2026-11-10, the text applied as drafted.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7 (a dated note after the model-dependence disclosure's burst sentence) and §7.8 item D3(b) (its parenthesis on uniform-in-time power).
+- `proposal_v2.tex` is not affected: as the 2026-10-30 (second) entry found, its bracket sentence makes no uniform-in-time claim.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §6.8.7 said power against burst shapes "is unmeasured, in either direction", and that it would be measured before lock-in and recorded as a dated diagnostic. That diagnostic now exists. The two notes state its result:
+- one burst of 600 s or 60 s leaves both 80 % crossings within 2–4 % of uniform's;
+- one of 3 s lowers Test A's crossing to 0.69 of uniform's and leaves Phase 5's;
+- the zero-mean fluctuation reproducing Test 3's lag-1 figure is detected by Test A in 54 % of replicates at the grid floor and by Phase 5 in 6.8 %, and Test A's crossing on it is 0.29 of uniform's.
+
+No rule, value, cut or gate changes. The notes leave out what Test A's detection of the fluctuation means for how a rejection is read: that would be interpretation, and which coordinates carry the detection is not isolated.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-10 — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (second entry) — §6.4 admits a perturbed window by the rules a registered window meets; an event it would not admit leaves that perturbation only
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, commitments lens, finding K3 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the first of four options.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (a paragraph after the perturbation list).
+- `proposal_v2.tex` is not affected: its Test D paragraph names neither the matching of a perturbed window nor its admission.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §4.5 excludes an event with no matched baseline from the headline contrast, §4.2 one whose window is more than 30% null, and §4.3 holds the replication set out completely. §6.4 said nothing of a perturbed window one of them would not admit. The code stopped at a perturbed window with no matched baseline, which left Test D, and with it §7.2's combined verdict, without a value. It used a perturbed window over 30% null unflagged, and it read a perturbed window reaching into another set's days.
+
+Each perturbed window is now admitted by the rules a registered window meets, in order:
+1. §4.3: it reads no day of a set its unperturbed window does not read. This is checked on its span, before the window is read.
+2. §4.2: no more than 30% of its cells are null.
+3. §4.5: at least one baseline matches it; fewer than 10 are used, as §4.5 says.
+
+An event a perturbed window would not admit leaves that perturbation's contrast only. The unperturbed run, the headline Test A, keeps every event. The excluded events with their rules, and each perturbed window's matched-baseline count, are reported per perturbation. A perturbation that admits no event has no contrast, and the run stops.
+
+The three options not taken:
+- dropping such an event from all thirteen runs, which keeps one event set but makes Test D's unperturbed run differ from the headline's;
+- counting the perturbation as inconsistent, which turns a data gap near one event into a fragile-signal verdict;
+- keeping the stop, which needs a §10 contingency for a Test D with no value.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its synthetic archives (the test fixtures, emitted from 2020-01-01) are complete, every perturbed window stays on its event's own day, and its factory matches every window, so no perturbed window is excluded.
+- `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It compares the bands with the zones on modelled p-values and builds no perturbed window.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (third entry) — §6.4's §4.3 rule says what was built: a perturbed window reads no day outside its unperturbed window's sets, including a day outside all three
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, claims lens, finding C1 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the reword of three options.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (the admission paragraph's §4.3 rule, and its dated note).
+- `proposal_v2.tex` is not affected: its Test D paragraph names neither the matching of a perturbed window nor its admission (as the second entry found).
+- `proposal_study2.tex` is not affected.
+
+**The change.** The second entry's §4.3 rule read "it reads no day of a §4.3 set that its unperturbed window does not read". Read literally, it admits a perturbed window that reaches past the last day of the three sets, such as a replication-set event's +30 min window on 2016-01-01, because that day is in no set. The code built the same day excludes such a window under the §4.3 reason. That is right in substance: the cleaned archive runs to 2026, past the span Study 1 analyses. The rule now reads "it reads no day of a §4.3 set that its unperturbed window does not read, and no day outside all three sets unless its unperturbed window does too". The "unless" is the code's: a registered window that itself reads a day outside the sets is the headline's question, not Test D's. No code changes. A test pins the case: the archive stops on 2015-12-31, so a read of the 2016 window would raise.
+
+The two options not taken:
+- naming the archive's span as a fourth rule with its own exclusion reason;
+- reading the text literally, which would read days outside Study 1.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its windows lie in 2020, outside every set, and so do their perturbations, which the rule admits because their unperturbed windows read such days too.
+- `docs/phase3_diagnostics.md` 2026-10-07 — **unaffected**. It builds no perturbed window.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (fourth entry) — §8's out-of-bound arm removes trials, not events: §4.2's null bar reads the primary analysis's cells in both arms
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, invariants lens, finding I2 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-10, the second of two readings.
+
+**Sections affected:**
+- `pre_registration.md` §8 (the out-of-bound trial sensitivity bullet).
+- `proposal_v2.tex` is not affected: its §9 fixed robustness set says "the primary analysis with them retained (default) and excluded", and nothing of admission.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §8's exclusion arm sets out-of-bound trials to null, as GCP's handling does ("removed and replaced by nulls"). §4.2 excludes an event whose window has more than 30% null trials, and names null trials as network outages. Neither said whether a removed out-of-bound trial counts toward that bar on the arm. The code built for §6.4's perturbed windows (the second entry) counted it.
+
+Measured on a synthetic archive, two of five eggs out of bound in one perturbed window:
+- **for 50 of 60 s:** the arm read 100 null cells of 300 and excluded the window, which the primary admits;
+- **for all 60 s:** both eggs kept their columns with no valid trial left, so the arm read 120 of 300. §4.2's own rule ("an egg … silent for the whole window does not count") would have read 0 of 180.
+
+The bar now reads the primary analysis's cells in both arms. So the arm differs from the primary only in the trials it removes, as `s1-out-of-bound-sensitivity` describes it ("the same analysis … with them EXCLUDED"), and the out-of-bound flag never changes which events are analysed.
+
+The reading not taken: that removed trials are §4.2 nulls, matching GCP's handling. The arm's event sets could then differ from the primary's, so it would vary two things at once.
+
+**Measurements affected:** none. No recorded measurement ran the out-of-bound arm, and the one real day in the repository has no out-of-bound trial.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (fifth entry) — §6.8.1's substrate is a pseudorandom clone the project builds by GCP's published construction; GCP's own dataset no longer exists
+
+**Status of analysis at time of amendment:** none on the real archive. Every §6.8.1 verdict recorded so far is an i.i.d. synthetic stand-in, which the lock-in gate refuses.
+- **Found by:** the owner's question of 2026-11-10, once GCP had answered that the dataset is gone. Registry `s1-pseudorandom-archive-substrate` had carried it as an open E1 since 2026-09-09, and §6.8 item 1 as the owner's open question since amendment 2026-09-25 (fourth entry).
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1 (the substrate, what a replicate is, and the stand-in sentence), §6.8 item 5 (a-iv) and (c) (the two clauses conditional on GCP's stream), §3.3 (the list's third item, with a note on the order of events) and Appendix A (one row).
+- `proposal_v2.tex` §4 (the access table's pseudorandom row and the paragraph under it), §5.1 (Phase 1's fourth step and Phase 6's first control) and §9 (the last sentence of the pre-registration item). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding** (`docs/phase1_diagnostics.md` 2026-11-10, second entry).
+- §6.8 item 1 ran Test A "on the GCP's algorithmic pseudorandom dataset over the tuning-set date range". That dataset cannot be had. GCP's page says it "has been moved to offline storage", the directory the page links holds one readme dated 2009, and GCP's reply of 2026-11-10 to the project's enquiry is that it is no longer available.
+- The same page says how it was made: each real daily file copied, each sample "replaced by a pseudorandom value generated using the same statistics", by "200 calls" on a pseudorandom generator, with "missing egg samples in the input" mapped "to missing samples in the output".
+- It was one realisation, and the page's author says so: an experiment on it "will be just one sample of the distribution of chance outcomes". That is the difficulty the 2026-09-26 design note recorded: 200 replicates of a control on one fixed dataset re-read the same values, and their p-values are not independent.
+- Neither the program nor its seeding is published, so the dataset cannot be regenerated as it was. A clone built now by the same construction has the same law and different values.
+
+**Decision** (the owner, 2026-11-10):
+1. **The substrate is a pseudorandom clone of the archive over the tuning-set date range, built by the project.** Every daily file is kept as the archive holds it, each egg, second and missing sample in place, and each trial value is replaced by an independent Binomial(200, ½) draw from the seeded generator. The clone passes through the same §4.2 cleaning and §5.1 construction as the archive.
+2. **Each replicate draws a clone of its own** and runs Test A on the tuning set's registered event windows against their §4.5 baselines, drawn for that replicate. This is what the proposal's "run the entire pipeline" on the pseudorandom data and GCP's "clone analyses corresponding to the actual events" both describe, and §6.8 item 1 had not said which windows were meant.
+3. **Three conditions stand where a third party's dataset stood.** The generator is committed before any archive file but the disclosed format fixture is read. It is tested to depend on its input's structure alone: the same samples present, whatever their values. And each replicate's clone is reported with its mean and its χ² against Binomial(200, ½), the check GCP reports of its own.
+4. **A synthetic stand-in drawn without the archive's structure still certifies nothing.** The gate's refusal stands as built.
+5. **§6.8 item 5's two conditional clauses name the clone.** "The pseudorandom stream, when wired" was GCP's and cannot be wired. (a-iv) and (c) now read a clone "when one is pushed through the scan". They stay conditional: whether one is run, and over which span, is not decided here.
+6. **The order of events is stated.** §3.3 let controls "on synthetic and pseudorandom data" precede registration, when the pseudorandom data was a separate download. The clone needs the tuning span's real files, as §6.8 item 2 always did. Where the archive is first read after the document is registered, both controls and the tuning-set calibration run after registration, on the registered rules, and before the first main-set run. The Lock-in clause already requires registration, the recorded hash and a passed calibration before that run, and orders nothing among them.
+
+**Chosen over:**
+- dropping §6.8 item 1 and leaving item 2 to carry the real-structure null. If item 2 then failed, an artefact of the archive's structure could not be told from a property of the devices' values. The clone has the first and not the second.
+- registering the i.i.d. stand-in as the substrate. It has no roster churn, no outage and no coverage difference between an event window and its baselines, which is what the control is for.
+- one clone, drawn once and read by every replicate, as GCP's was. Its replicates would be dependent, and the K–S test assumes they are not.
+- reimplementing GCP's generator. Its program and seeding are not published.
+
+**What the clone tests that the stand-in could not.** Event windows and their baselines differ in structure as far as §4.5's tolerances allow: active eggs within 2, coverage within 0.10. With known-null values in the real structure, a Test A whose permutation null is not valid across such differences shows it here, on values that cannot carry an effect.
+
+**What does not move.** The K–S criterion, the 200-replicate floor, the Type-I rate conjunct, the Phase-5 arm and §10's map for either arm. §6.8 item 2. No value, cut or gate.
+
+**Left open, for the owner:**
+- whether a clone is pushed through the Phase-4 scan, and over which span (item 5 above);
+- with registration first there are two commits, the registered document's and `configs/registered.yaml`'s, where the header and §9 speak of one moment of locking. Which commit each names is to be stated at registration;
+- what a replicate of §6.8 item 2 is, on real values that cannot be redrawn (registry `s1-null-control-real-substrate-replicates`, now item 2's alone);
+- the downloader's `pseudorandom` keyword now names nothing that can be downloaded. Its removal waits for the branch that rewrites the downloader.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-10 (second entry) — **basis**. What GCP's pages say of the dataset, its construction and its availability.
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. Its 200-replicate floor was derived for independent replicates. A clone per replicate makes §6.8 item 1's independent, as the derivation assumed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (sixth entry) — "Phase 5 rejects" means its joint test is in the clean-rejection zone and "null" the clean-null zone; §8's arms are reported and decide nothing
+
+**Status of analysis at time of amendment:** none on the real archive. Nothing produces the assembly's Phase-5 input from a zone (registry `s1-phase5-joint-rbf-es-floor`, consumer absent), and no §8 arm is wired to a report.
+- **Found by:** the complete-null measurement of 2026-10-10, which had to fix a reading of "Phase 5 rejects" to run and reported both; and the same day's note that §8's arms have no reading rule and no count. Both were left with the owner.
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 (a paragraph in the preamble, and a dated note closing Outcome 8), §7.2 (a pointer after the Phase-5 zoning sentence), §6.7 (the parenthesis on generator (v)'s threshold), §6.8 (the sentence of "Replicate counts" on a floor that cannot exist), §8 (a paragraph after the list) and Appendix A (two rows).
+- `proposal_v2.tex` §7.3 (the sentence on Phase 5's zone) and §9 (the robustness item). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- §7.4 says Phase 5 "rejects" (Outcome 8), "confirms" (Outcomes 1 and 4) and is "null" (Outcome 6). §7.2 says its joint-RBF test is zoned by §7.1, and §6.7 gives it an effect-size floor "for §7.1 zoning". No sentence said which zones those words name.
+- The choice is not small (`docs/phase6_diagnostics.md` 2026-10-10). Under the complete null a clean Phase 5 stands beside a clean-null Test A in 0.3% of replicates, and a clean or marginal one in 3.2%. Counting the marginal zone as a rejection takes the tree's event-linked positive rate from 1.6% to 4.5%, nearly all of it Outcome 8, "genuinely novel structure".
+- §6.7's parenthesis said generator (v)'s detection "uses the separately measured (v)-threshold", "not this (ii)-anchored floor". That threshold is a magnitude: the ρ at which Phase 5 reaches 80% power on generator (v). No floor on the statistic was ever derived from it, so read as a second floor for Outcome 8 the sentence named nothing.
+- §8 lists six arms "reported as standard alongside primary results". Nothing said what a result in an arm does, and nothing counted them. They are pre-specified, so they are not in the §12.1 ledger, which holds the exploratory analyses.
+
+**Decision** (the owner, 2026-11-10):
+1. **Rejects, confirms, relational: the clean-rejection zone.** Phase 5's joint-RBF test at p < 0.005 with its MMD² above its floor.
+2. **Null: the clean-null zone.** p ≥ 0.20 with the effect interval containing zero, as "the null zone" is already read for Test A in Outcome 8.
+3. **Any other zone is no Phase-5 verdict.** In the marginal or indeterminate zone, or the tension cell, a correlation-localised rejection goes where Outcome 4's paragraph already sends one with no Phase-5 verdict, to §7.5, and a null-zone Test A is read by the other outcomes' own conditions, not as Outcome 8. Phase 5's zone, p and MMD² are reported in every case.
+4. **One floor.** §6.7's, anchored on generator (ii), in all three outcomes. The (v) threshold stays what it was: the detection scale the §6.8(v) control reports. Where the floor cannot exist, because Phase 5 never reaches 0.80 on the final curve, Phase 5 has no clean-rejection zone, and Outcome 8 is not reached, as Outcomes 1 and 4 are not. §6.8 said such a curve "demotes the floor's only consumers, Outcomes 1, 4 and 6". The curve still demotes those three by §10's row. The floor's consumers are now Outcomes 1, 4 and 8, and §6.8 says what follows for Outcome 8.
+5. **§8's arms are reported and decide nothing.** Test D is the exception, and gates through §7.2 by §6.4's rule. No other arm changes a zone, a verdict or an outcome, whichever way it differs from the headline. An arm that rejects where the headline does not is not a rejection and is stated not to be evidence for the hypothesis. An arm that fails to reject where the headline does is reported beside the outcome, which stands. Every arm result is reported with its statistic and permutation p, in one table that states how many it holds.
+
+**Why the strict reading.** The reasons are from the text, since both rates had been seen.
+- The floor would otherwise do nothing. It separates the clean-rejection zone from the marginal one and nothing else, and §6.8 spoke of "the floor's only consumers" among the outcomes. If a marginal Phase 5 counted as a rejection, no routing would ever read it.
+- The protocol's own words keep the two apart: Outcome 3 says "marginal/rejection" where it means either, and Outcome 11 says "no primary test in the clean-rejection zone".
+- A marginal Test A alone gives no rejection outcome, and on Outcome 8's route Phase 5 has no corroborating test at all.
+- It was the reading fixed as the 2026-10-10 measurement's headline before any replicate ran.
+
+**Chosen over:**
+- a rejection in the clean or the marginal zone, for the reasons above;
+- "null" as any zone short of a clean rejection, which would assert "not inter-egg correlation" on a Phase 5 at p = 0.006;
+- "null" as the indeterminate or the clean-null zone, which would assert it at p = 0.06. Outcome 2 and Outcome 8 each claim a null on the clean-null zone only;
+- a second floor for Outcome 8, drawn on generator (v). It is unmeasured, and it would zone one statistic twice;
+- for §8, counting the arms in the §12.1 ledger. The ledger is for analyses the protocol labels exploratory, and these are pre-specified.
+
+**The cost, stated.**
+- Outcome 6 reads fewer true cases. Phase 5's p is close to uniform on an effect carried by individual-egg variance, which is what its 0.10 separation bar on generator (iii) presumes. Then at most 80% of such rejections read Outcome 6, and the rest, with a p below 0.20, go to §7.5 with Phase 5's reading stated.
+- Outcomes 1 and 4 need a clean Phase 5. How often a true inter-egg correlation at ρ_w gives one is not measured. Phase 5's 80% crossing sits at half of ρ_w, so the rate is expected to be high.
+
+**What does not move.** §7.1's zones, the floor's derivation and its provisional value, and every §7.2 verdict. The §6.8 controls' criteria: they read Phase 5's rejection rate at α = 0.05 as power and separation criteria, and stay as written. The 1.6% headline, which was computed on this reading.
+
+**Left open, for the owner:**
+- A clean Phase 5 beside a Test A that is marginal or indeterminate, with no §7.2 rejection, reads Outcome 11 as the assembly stands. Amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to §7.5 and did not name this cell.
+- Whether the routing of generators (ii), (iii) and (v) at the zones is measured at the §6.8.7 re-run before lock, as a reported figure that gates nothing.
+- Which tests each §8 arm re-runs. "Primary analysis" is not defined there, and the count the table states follows from it.
+- The lock-in gate lists Outcome 8 as reachable whatever the floor: it does not yet read that an undefined floor leaves Outcome 8 without a zone (decision 4).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **basis**. Both readings under the complete null. Its headline, 1.6%, is the adopted one.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unmeasured**, in two of its subsections. The §9 re-run's routing of generator (ii) at ρ_w and the set-scale Outcome-8 control's routing table count a rejection at α = 0.05 on each test. What each generator routes to at the zones is not recorded. The control's criteria are stated at α and are not disturbed.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The Phase-5 floor's derivation and provisional value are as recorded; this entry changes only which routing reads the floor.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-10 (seventh entry) — §11's "reproduced" is two checks: GCP's published per-event values compose to its total, and the pipeline matches them, within 0.05, on the events it can compute
+
+**Status of analysis at time of amendment:** none on the real archive. The reproduction has never run: no archive file has been read but the format fixture.
+- **Found by:** the `acquisition/` round, chunk 1 (2026-09-08), which filed that §11 fixes no number (registry `s1-phase1-reproduction-tolerance`) and left the value with the owner; and the model of 2026-11-10, which found the target, not the number, to be what fails.
+- **Decided:** by the owner on 2026-11-10, the recommendation taken as put, with one figure changed after it. The first check's band is 0.002, where the recommendation said about 0.001: the model's rounding part, run when its script was committed, put a correct record outside 0.001 in 1% of draws and outside 0.002 in none.
+
+**Sections affected:**
+- `pre_registration.md` §11 (the Phase 1 integrity check), §7.4 Outcome 2 (a pointer) and Appendix A (two rows).
+- `proposal_v2.tex` §5.1 (Phase 1's gate) and §7.2 (Outcome 2's clause on the reproduction). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding** (`docs/phase1_diagnostics.md` 2026-11-10).
+- §11 said the published Z = 7.31 "must be reproduced from the cleaned archive within rounding tolerance" and fixed no number. The code compares the composite over the events it can compute with 7.31, at a band of 0.05 taken from the acquisition spec of 2026-05-04.
+- GCP's total, 7.310, covers 500 events. The pipeline can compute about 475: it routes 21 to recipes it does not implement, and two fall in permanent gaps of the archive.
+- In the model, a pipeline that computes 477 of the 500 with no error lands near 7.14 and is inside 0.05 of 7.31 about one time in seven. At 0.005, the literal reading of "rounding tolerance" for a figure printed as 7.31, it passes about one time in a hundred.
+- GCP prints each event's own Z-score to three decimals, so the published record can be compared like for like, on the same events.
+- How GCP composes the events is not stated. The code sums χ² values on 600 df, as `recipe.html` describes, and the table calls its total a Stouffer Z. On the same 500 events the two differ with a standard deviation of 0.027.
+
+**Decision** (the owner, 2026-11-10). "Reproduced" means that two checks both pass.
+1. **GCP's published record composes to its published total.** Over the events the registry's Include column does not reject, GCP's published per-event Z-scores must number 500 and compose to 7.310 within 0.002, as ΣZ/√n or as the recipe's χ² composite. The composition that returns the total is used on both sides of check 2; if both return it, ΣZ/√n. The check reads GCP's published results and no RNG data, is run before the document is registered, and reads a snapshot of the table fixed by its sha256. A failure means the event list or the composition is not GCP's, and is resolved by amendment before registration.
+2. **The pipeline matches the published record on the events it can compute.** On the events of check 1 whose recipe the pipeline implements at registration, and for every day of whose window the archive holds data, the pipeline's composite must lie within 0.05 of the composite of GCP's published values for the same events.
+3. **The per-event comparison is part of the report.** The events left out, each with its reason, and every computed event's difference from its published value are reported whatever the result. No event enters or leaves the comparison on its value.
+4. **A failure is diagnosed event by event before anything is changed.** It is still a Phase 1 hold and an amendment.
+
+**Why these two numbers.**
+- 0.002 is the rounding. Three-decimal inputs move a 500-event composite by a standard deviation of 0.0003 under either composition, and the total's own rounding adds at most 0.0005.
+- 0.05 has stood in the acquisition spec since 2026-05-04, before any data. It is about what one event's Z moving by one unit does to a 475-event composite. It is not derived from a run of this pipeline, and could not be before the archive is read.
+
+**Chosen over:**
+- a band on 7.31 itself, at 0.05 or at 0.005, which a correct pipeline fails;
+- holding the gate until the pipeline computes all 500 events. Two of them fall in gaps of the archive that are permanent;
+- a tolerance on each event as the gate. How closely a correct pipeline matches one event is not known before the archive is read, so the per-event differences are reported and the composite decides;
+- setting the band from the first run. Measuring a cut and setting it are two acts.
+
+**Limits, stated.**
+- A band on a composite does not see one wrong event reliably. In the model, one wrong event in 475 leaves the band 43% of the time, and five do 73% of the time. The per-event table is what shows a single error.
+- Data that reached the archive after GCP computed an event's Z can fail a correct pipeline, and GCP says such data exist (`docs/phase1_diagnostics.md` 2026-11-05). That is diagnosed by event, and not tuned.
+- The model's events are independent normal draws and its missing events a random subset. Neither is true of the archive.
+
+**What does not move.** GCP's own procedure for the reproduction: the Include column honoured, out-of-bound trials removed, the unsynchronised eggs kept (§1.3, §4.2). The hold and the amendment on failure. The acquisition spec's 2004 waypoint, which is not protocol.
+
+**Left open, for the owner:**
+- running check 1. It reads GCP's per-event results table, of which this project has seen two example rows, returned by a page fetch on 2026-11-10;
+- the registry's accepted events numbered 498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an event-list difference to resolve;
+- the code. The gate still compares with 7.31, and its composition follows check 1's finding (registry `s1-phase1-reproduction-tolerance`).
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-10 — **basis**. The model, and what GCP publishes.
+- `docs/phase1_diagnostics.md` 2026-09-09 — **unaffected**. Its priced shifts are differences between two composites on the same events, and a band of the same width, now centred on the published composite of those events, reads them as before. They are priced under χ² additivity; if check 1 finds GCP's composition is ΣZ/√n, they are priced again then.
+- `docs/phase1_diagnostics.md` 2026-11-05 — **unaffected**. Its candidate cause of a mismatch, data accumulated after an event's analysis, stands, and check 2's per-event report is where it would show.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.

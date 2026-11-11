@@ -67,11 +67,22 @@ What it deliberately does not do
   Outcome 2 as written and makes Outcome 11 the residual short of a clean rejection and of Phase-4
   enrichment; a clean B or C with no combination satisfied, and enrichment beside a marginal
   Test A, go to §7.5. A true null now reads Outcome 11 about 45 % of the time rather than 24 %
-  (``docs/phase6_diagnostics.md`` 2026-11-06). The two zones make the enumerated space 180,000
+  (``docs/phase6_diagnostics.md`` 2026-11-06), and about 37 % since amendment 2026-11-09 read
+  Test C's tension cell on one side. The two zones make the enumerated space 180,000
   cells; the counts above are of the 7,200 before them.
+
+  *Phase 5's verdict is its zone, decided (2026-11-10).* :class:`Phase5Resolution` had no producer:
+  nothing said which §7.1 zones of the joint-RBF test "rejects", "confirms", "relational" and
+  "null" name. ``docs/amendments.md`` 2026-11-10 (sixth entry) reads the first three as the
+  clean-rejection zone and "null" as the clean-null zone; any other zone gives no Phase-5 verdict.
+  :func:`read_phase5` zones the test on its p and §6.7's floor and :func:`phase5_resolution` is the
+  map. A Phase 5 with no verdict routes as one that was not run, which §7.4 already wrote, so no
+  cell moved; :class:`Phase5Reading` keeps the two apart for the report.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
-  Phase-5, §6.8.6 and §11 readings from their own runners.
+  §6.8.6 and §11 readings from their own runners. Phase 5's zone is read here from its own
+  runner's p and statistic (:func:`read_phase5_result`); the floor and the interval reading are
+  the caller's, from §9 and the §6.9.5 bootstrap.
 
 References
 ----------
@@ -81,19 +92,26 @@ References
 - ``docs/amendments.md`` 2026-07-08 (§7.4 declared normative over the proposal's decision tree;
   §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13),
   2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf), 2026-09-26 fourth entry
-  (Outcome 3's Phase-4 arm removed), 2026-11-06 (Outcome 11 made the residual).
+  (Outcome 3's Phase-4 arm removed), 2026-11-06 (Outcome 11 made the residual), 2026-11-10 sixth
+  entry (which zones of Phase 5's joint test the outcomes' words name).
 - ``docs/phase6_diagnostics.md`` 2026-11-06 (what the routing does to a true null).
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
-from gcpsig.supervised.combination import Verdict, Zone, combined_verdict
+import numpy as np
+
+from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
 from gcpsig.supervised.test_b import TestBResult
+
+if TYPE_CHECKING:
+    from gcpsig.network.phase5 import Phase5Result
 
 
 class BaseOutcome(int, Enum):
@@ -116,14 +134,23 @@ class BaseOutcome(int, Enum):
 
 
 class Phase5Resolution(str, Enum):
-    """What Phase 5 says about the pairwise structure (§6.7, §7.4 Outcomes 1, 6 and 8)."""
+    """What §7.4's outcomes read from Phase 5 (§6.7; Outcomes 1, 4, 6 and 8).
 
-    #: The pairwise matrix tests reject — genuine inter-egg correlation.
+    Each value is a §7.1 zone of the joint-RBF test, by amendment 2026-11-10 (sixth entry), and
+    :func:`phase5_resolution` is the map. Build one with :func:`read_phase5` and not by hand.
+    """
+
+    #: The joint-RBF test is in the clean-rejection zone: genuine inter-egg correlation. What
+    #: Outcomes 1, 4 and 8 mean by "confirms", "relational" and "rejects".
     RELATIONAL = "relational"
-    #: The pairwise matrix tests are null — an aggregate rise carried by individual-egg variance.
+    #: It is in the clean-null zone: an aggregate rise carried by individual-egg variance. What
+    #: Outcome 6 means by "null".
     NULL = "null"
-    #: Not run or not reportable; the 1 / 6 / 8 split cannot be made.
-    NOT_RUN = "not_run"
+    #: Phase 5 gives no verdict, and the 1 / 4 / 6 / 8 split cannot be made: its joint test is in
+    #: the marginal or indeterminate zone or the §7.1 tension cell, or it was not run. §7.4 routes
+    #: the two alike; :class:`Phase5Reading` says which it was. Named ``NOT_RUN`` until amendment
+    #: 2026-11-10 (sixth entry), when a Phase 5 that ran could first have no verdict.
+    NO_VERDICT = "no_verdict"
 
 
 class GenuinenessGate(str, Enum):
@@ -159,7 +186,7 @@ class OutcomeInputs:
     phase4_enrichment: bool
     #: §6.6/§7.4 Outcome 5: Phase 4 found anomalous periods that do not enrich for events.
     phase4_event_independent_anomalies: bool
-    #: §6.7.
+    #: §6.7, as §7.4 reads it: :attr:`Phase5Reading.resolution` of :func:`read_phase5`.
     phase5: Phase5Resolution
     #: §6.8.6.
     genuineness_gate: GenuinenessGate
@@ -319,6 +346,230 @@ UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
 )
 
 
+def phase5_resolution(zone: Zone | None) -> Phase5Resolution:
+    """Return what §7.4 reads from Phase 5's §7.1 zone (amendment 2026-11-10, sixth entry).
+
+    Clean rejection is relational, clean null is null, and every other zone is no verdict: the
+    marginal and indeterminate zones and the §7.1 tension cell. ``None``, a Phase 5 that was not
+    run, is no verdict too.
+
+    Raises
+    ------
+    TypeError
+        If ``zone`` is neither a :class:`~gcpsig.supervised.combination.Zone` nor ``None``.
+    """
+    if zone is None:
+        return Phase5Resolution.NO_VERDICT
+    if not isinstance(zone, Zone):
+        raise TypeError(f"zone must be a Zone or None; got {zone!r}")
+    if zone is Zone.CLEAN_REJECTION:
+        return Phase5Resolution.RELATIONAL
+    if zone is Zone.CLEAN_NULL:
+        return Phase5Resolution.NULL
+    return Phase5Resolution.NO_VERDICT
+
+
+def _finite_number(name: str, value: object) -> float:
+    """Return ``value`` as a float, refusing a non-number, a NaN and an infinity."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
+        raise TypeError(f"{name} must be a number; got {value!r}")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be finite; got {value!r}")
+    return number
+
+
+@dataclass(frozen=True)
+class Phase5Reading:
+    """Phase 5's joint-RBF test as §7.4 reads it, with what the report states beside it.
+
+    §7.4's preamble has Phase 5's zone, p and joint-RBF MMD² reported whichever zone it is. The
+    fields are those three, the floor the MMD² was read against, and the resolution the outcomes
+    route on. A Phase 5 that was not run has ``zone``, ``p_value`` and ``joint_mmd2`` all ``None``,
+    which is how a report tells it from one that ran and gave no verdict.
+    """
+
+    #: §7.1 zone of the joint-RBF test; ``None`` when Phase 5 was not run.
+    zone: Zone | None
+    #: Its permutation p; ``None`` when Phase 5 was not run.
+    p_value: float | None
+    #: The joint-RBF MMD² on the coordinate-standardised M_b triples; ``None`` when not run.
+    joint_mmd2: float | None
+    #: §6.7's effect-size floor, or ``None`` where it does not exist: Phase 5 then has no
+    #: clean-rejection zone (§6.8, "Replicate counts") and cannot be relational.
+    effect_floor: float | None
+    #: What the outcomes read: :func:`phase5_resolution` of ``zone``.
+    resolution: Phase5Resolution
+
+    def __post_init__(self) -> None:
+        """Refuse a reading whose fields disagree with one another.
+
+        Raises
+        ------
+        TypeError
+            If ``resolution`` is not a :class:`Phase5Resolution`, or ``zone`` not a ``Zone`` or
+            ``None``.
+        ValueError
+            If ``resolution`` is not the one ``zone`` maps to, if ``p_value`` and ``joint_mmd2``
+            are not both set exactly when ``zone`` is, or if ``zone`` is not the §7.1 zone of
+            ``p_value`` and ``joint_mmd2`` against ``effect_floor``: a clean rejection with no
+            floor, or with a statistic at or under it, is refused here.
+        """
+        if not isinstance(self.resolution, Phase5Resolution):
+            raise TypeError(f"resolution must be a Phase5Resolution; got {self.resolution!r}")
+        if self.resolution is not phase5_resolution(self.zone):
+            raise ValueError(
+                f"a Phase 5 in zone {self.zone!r} reads {phase5_resolution(self.zone).value}, not "
+                f"{self.resolution.value} (§7.4 preamble, amendment 2026-11-10, sixth entry)"
+            )
+        if self.zone is None or self.p_value is None or self.joint_mmd2 is None:
+            if not (self.zone is None and self.p_value is None and self.joint_mmd2 is None):
+                raise ValueError(
+                    "zone, p_value and joint_mmd2 are all set for a Phase 5 that ran and all "
+                    f"None for one that did not; got {self.zone!r}, {self.p_value!r}, "
+                    f"{self.joint_mmd2!r}"
+                )
+            return
+        # The zone is re-read from the numbers, so a reading typed by hand cannot carry a zone its
+        # p and statistic do not give. The interval flag is not stored: at p >= 0.20 it is the one
+        # thing that separates the clean null from the tension cell, so it is read off the zone.
+        expected = zone_of(
+            self.p_value,
+            effect_exceeds_threshold=(
+                self.effect_floor is not None and self.joint_mmd2 > self.effect_floor
+            ),
+            effect_ci_excludes_null=self.zone is Zone.POWER_ESTIMATION_TENSION,
+        )
+        if expected is not self.zone:
+            raise ValueError(
+                f"p = {self.p_value!r} and MMD² = {self.joint_mmd2!r} against the floor "
+                f"{self.effect_floor!r} are the {expected.value} zone, not {self.zone.value}"
+            )
+
+    @property
+    def was_run(self) -> bool:
+        """Whether Phase 5 ran. ``False`` only for :data:`PHASE5_NOT_RUN`'s pattern."""
+        return self.zone is not None
+
+
+#: The reading of a Phase 5 that was not run: no zone, no verdict.
+PHASE5_NOT_RUN: Final[Phase5Reading] = Phase5Reading(
+    zone=None,
+    p_value=None,
+    joint_mmd2=None,
+    effect_floor=None,
+    resolution=Phase5Resolution.NO_VERDICT,
+)
+
+
+def read_phase5(
+    p_value: float,
+    joint_mmd2: float,
+    *,
+    effect_floor: float | None,
+    effect_ci_excludes_null: bool | np.bool_,
+) -> Phase5Reading:
+    """Zone Phase 5's joint-RBF test and return what §7.4 reads from it.
+
+    Implements §7.4's preamble as amended 2026-11-10 (sixth entry): Phase 5's verdict is the §7.1
+    zone of its joint-RBF test, read on its permutation p and its effect-size floor. A clean
+    rejection is relational (Outcomes 1, 4 and 8), a clean null is null (Outcome 6), and any other
+    zone is no verdict.
+
+    Parameters
+    ----------
+    p_value
+        The joint-RBF test's permutation p (§6.7).
+    joint_mmd2
+        Its statistic, the RBF MMD² on the coordinate-standardised M_b triples. The unbiased
+        estimator can be negative.
+    effect_floor
+        §6.7's effect-size floor, the one floor every outcome reads. ``None`` says it does not
+        exist (§6.8, "Replicate counts"): Phase 5 then has no clean-rejection zone, and
+        ``p < 0.005`` is the marginal zone whatever the statistic. Required, with no default: a
+        missing floor is a statement the caller makes. The value is §9's and is read from the
+        lock record, never typed here.
+    effect_ci_excludes_null
+        Whether the event-bootstrap 95% interval of the MMD² (the §6.9.5 convention) excludes 0.
+        Read only at ``p ≥ 0.20``, where it separates the clean null from the tension cell.
+
+    Returns
+    -------
+    Phase5Reading
+        The zone, the two numbers, the floor and the resolution.
+
+    Raises
+    ------
+    TypeError
+        If ``p_value``, ``joint_mmd2`` or ``effect_floor`` is not a number (or ``None`` for the
+        floor), or the flag is not a ``bool``.
+    ValueError
+        If ``p_value`` is not a probability, ``joint_mmd2`` is not finite, or ``effect_floor`` is
+        not finite and positive.
+
+    Notes
+    -----
+    The statistic exceeds the floor when it is strictly greater, §7.1's "exceeds".
+
+    The complete-null rate of 1.6% (``docs/phase6_diagnostics.md`` 2026-10-10) was measured under
+    this reading through its own script, which predates this function.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.4 (preamble), §7.1, §6.7 (the floor), §6.8 ("Replicate
+      counts").
+    - ``docs/amendments.md`` 2026-11-10 (sixth entry).
+    """
+    statistic = _finite_number("joint_mmd2", joint_mmd2)
+    floor: float | None = None
+    if effect_floor is not None:
+        floor = _finite_number("effect_floor", effect_floor)
+        if floor <= 0.0:
+            raise ValueError(f"effect_floor must be positive; got {effect_floor!r}")
+    zone = zone_of(
+        p_value,
+        effect_exceeds_threshold=floor is not None and statistic > floor,
+        effect_ci_excludes_null=effect_ci_excludes_null,
+    )
+    return Phase5Reading(
+        zone=zone,
+        p_value=float(p_value),
+        joint_mmd2=statistic,
+        effect_floor=floor,
+        resolution=phase5_resolution(zone),
+    )
+
+
+def read_phase5_result(
+    result: Phase5Result,
+    *,
+    effect_floor: float | None,
+    effect_ci_excludes_null: bool | np.bool_,
+) -> Phase5Reading:
+    """Read a :func:`gcpsig.network.phase5.run_phase5` result as §7.4 does.
+
+    The test zoned is the **joint RBF headline** on the M_b triple (§6.7), not its linear
+    companion and not a per-summary test.
+
+    Parameters
+    ----------
+    result
+        Phase 5's result on the set being read.
+    effect_floor, effect_ci_excludes_null
+        As for :func:`read_phase5`.
+
+    Returns
+    -------
+    Phase5Reading
+    """
+    return read_phase5(
+        result.joint_headline.p_value,
+        result.joint_headline.observed,
+        effect_floor=effect_floor,
+        effect_ci_excludes_null=effect_ci_excludes_null,
+    )
+
+
 def locus_for(test_b: TestBResult | None, *, test_a_rejected: bool) -> LevelLocus | None:
     """Return the §7.6 locus of a Test-B result, or ``None`` when §7.6 is not read.
 
@@ -397,7 +648,7 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
         )
     # Correlation locus: §7.7 hands the 1 / 4 / 6 split to Phase 5; the unenriched relational cell
     # (Outcome 4) is taken above.
-    if inputs.phase5 is Phase5Resolution.NOT_RUN:
+    if inputs.phase5 is Phase5Resolution.NO_VERDICT:
         return BaseOutcomeResult(
             outcome=None,
             undetermined=None,

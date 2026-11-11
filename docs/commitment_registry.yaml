@@ -193,6 +193,8 @@ coverage:
                  #   B = 10,000                                          s1-permutation-count
                  #   exploratory D2 + 1/IPR (§7.8 B1, §12.1)             s1-phase5-exploratory-arm
                  #   joint-RBF effect-size floor (§7.1 zoning)           s1-phase5-joint-rbf-es-floor
+                 #   how that zone is read in §7.4 (amendment 2026-11-10,  s1-phase5-reading-in-the-outcomes
+                 #     sixth entry); one floor for Outcomes 1, 4 and 8     (built 2026-11-11, unwired)
                  #   exact-active-egg-set baseline preference (def-4)    s1-phase5-exact-active-set-baseline
                  #   coverage matching for the spectral summaries        s1-phase5-coverage-matching
                  #   D2 estimator convention                             s1-phase5-d2-estimator-convention
@@ -231,8 +233,8 @@ coverage:
                  # any count over the floor, not its curve's (V2). One E4: the five generators had no
                  # entry (V3). Its separable commitments and where each landed:
                  #   Phase-3 calibrations block; the rest demote by §10  s1-lock-in-gate
-                 #   §6.8.1 Test A on the pseudorandom data, tuning     s1-null-control-test-a-construction,
-                 #                                                      s1-pseudorandom-archive-substrate (absent)
+                 #   §6.8.1 Test A on the pseudorandom clone, tuning    s1-null-control-test-a-construction,
+                 #     (GCP's dataset until amendment 2026-11-10, 5th)  s1-pseudorandom-archive-substrate (absent)
                  #   §6.8.1/§6.8.2 K-S >= 200 and the rate conjunct     s1-null-control-ks-criterion
                  #   a synthetic stand-in certifies nothing             s1-lock-in-gate
                  #   their Phase-5 arm; D2 reported                     s1-null-control-phase5-arm
@@ -255,8 +257,9 @@ coverage:
                  #                                                      s1-outcome-5-criterion
                  #   replicate counts: the rules, every floor, refusal  s1-lock-in-gate
                  #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
-                 # The absences are the real substrates (pseudorandom data, permuted real dates), which
-                 # are archive-gated, (i)'s power curve, and the exact-M re-run, which waits on Phase 1.
+                 # The absences are the real substrates (the pseudorandom clone of the tuning files,
+                 # permuted real dates), which are archive-gated, (i)'s power curve, and the exact-M
+                 # re-run, which waits on Phase 1.
                  # RESOLVED 2026-10-10 by amendment, decided by the owner: weekday
                  # profiles of other shapes than (a-ii)'s weekly model inflated the §6.6 headline past
                  # (a)'s line, since the whole-day shift null did not keep day of week
@@ -344,7 +347,8 @@ coverage:
                  #   the five rows and their p cut-offs                 s1-combination-rule (zone_of)
                  #   the effect conjunct at p < 0.005, per test floor   s1-zone-effect-inputs (absent);
                  #                                                      floors: s1-effect-size-threshold,
-                 #                                                      s1-phase5-joint-rbf-es-floor (absent)
+                 #                                                      s1-phase5-joint-rbf-es-floor (its
+                 #                                                      consumer built 2026-11-11, unwired)
                  #   the CI split at p >= 0.20, each test's null value  s1-zone-effect-inputs (absent)
                  #   the tension cell: reported, indeterminate for §7.2 s1-combination-rule (zone_for_combination)
                  "7.1",
@@ -406,7 +410,8 @@ coverage:
                  #     measurements; echoed, audited (2026-10-21)
                  #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
-                 #                                                       s1-phase1-reproduction-tolerance (absent)
+                 #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (both
+                 #     2026-11-10, seventh entry                           built 2026-11-11, unwired, neither run)
                  #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster done)
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
                  #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
@@ -450,6 +455,8 @@ coverage:
                  #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity (absent)
                  # "Reported as standard alongside primary results": every arm reaches the report
                  # through the Phase-3 run, which is post-lock; none is wired yet.
+                 # How the arms are read (amendment 2026-11-10, sixth entry): none decides but
+                 # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading (absent)
                  "8",
                  # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
                  # decided by the owner (amendments.md 2026-10-08, fifth entry): §9.4's power gate
@@ -786,7 +793,7 @@ coverage:
       # --- phase gates that emit a verdict of their own.
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
       # triggered, survived, not_applicable (amendment 2026-10-30, seventh entry).
-      - {id: genuineness-gate,         source: "6.8.6", alphabet: 3, pinned: false}
+      - {id: genuineness-gate,         source: "6.8.6", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       - {id: phase1-integrity,         source: "11", alphabet: 2, pinned: false}
       # --- §6.8 controls that DEMOTE: each is a key in aggregator._OUTCOMES_DEPENDING_ON, and
       # a wrong one demotes named §7.4 outcomes, which is a reported verdict moving.
@@ -795,24 +802,24 @@ coverage:
       # entries created were added (control-generator-iii, control-outcome8-set).
       - {id: control-pseudorandom-phase5, source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-phase5,     source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-generator-iii,       source: "6.8", alphabet: 3, pinned: false}
-      - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-generator-iii,       source: "6.8", alphabet: 3, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- gates that BLOCK lock-in rather than demote, so a wrong one moves every downstream
       # verdict at once: the Phase-3 calibrations (§6.8.1/§6.8.2's Test-A arm, §6.8.3's
       # set-level power gate; amendment 2026-09-25, fourth entry), §9.1 and §9.2.
       - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: false}
       - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
-      - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
-      - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
+      - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
+      - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- a pre-headline selection: §7.8-D2's era check, whose verdict chooses the §4.5 match
       # every headline test runs under (amendment 2026-10-01, second entry). It neither blocks
       # lock-in nor demotes, but a false pass leaves the pooled null era-biased for all of them
       # at once (Type-I 0.41 under planted imbalance), as a wrong gate-phi-selection would.
-      - {id: era-check,                source: "7.8", alphabet: 2, pinned: false}
+      - {id: era-check,                source: "7.8", alphabet: 2, pinned: true, evidence: "docs/verdict_surface_audit_2026-11-09.md, Pins"}
       # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
       # §6.9.9 is two-tier but still 3-valued.
       - {id: battery-device-family,    source: "6.9.1", alphabet: 3, pinned: false}
@@ -851,7 +858,15 @@ coverage:
     # was not added with it: the surface counted C2's label and missed D2's verdict, which
     # selects the match every headline test runs under. Found by the chunk-5 seams lens (S5);
     # no new protocol, an omission in this list.
-    remaining: 33
+    # ------------------------------------------------------------ lowered 33 -> 24, 2026-11-10
+    # The first pins since the ceiling was written (2026-09-09): genuineness-gate, the five event-set
+    # slots, control-xor-ablation, control-phase4-enrichment and era-check, each with an oracle, a
+    # demonstrated mutation kill on the lines that decide it, and a degenerate-input battery. 139
+    # campaign mutants not killed in those functions were replayed at HEAD and each classed, and 9
+    # targeted mutants covered the lines no campaign reached
+    # (docs/verdict_surface_audit_2026-11-09.md, Pins; docs/verdict_surface_pins_2026-11-10.tsv).
+    # Pinned is not wired: genuineness-gate and era-check stay implemented_unwired.
+    remaining: 24
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2195,8 +2210,9 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
-      docs/amendments.md 2026-06-15 (twelve perturbations) and 2026-10-07 (third entry: the
-      p-value bands; the durations about the window's centre)
+      docs/amendments.md 2026-06-15 (twelve perturbations), 2026-10-07 (third entry: the
+      p-value bands; the durations about the window's centre) and 2026-11-10 (second and third
+      entries: the admission of a perturbed window)
     statement: >
       Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
       window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
@@ -2204,13 +2220,24 @@ commitments:
       later), each with freshly matched baselines. The result is window-robust if the p-value stays
       in the same §7.1 p-value band (p < 0.005, < 0.05, < 0.20, >= 0.20) under all twelve; the
       effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. MMD^2 and
-      p are reported as functions of the perturbation.
+      p are reported as functions of the perturbation. Each perturbed window is admitted by the
+      rules a registered window meets, in order: it reads no day of a §4.3 set its unperturbed
+      window does not read, and no day outside all three sets unless its unperturbed window does
+      too, checked before it is read; no more than 30% of its cells are null
+      (§4.2); at least one baseline matches it (§4.5, fewer than 10 used). An event a perturbed
+      window would not admit leaves that perturbation only; the unperturbed run keeps every event;
+      the excluded events with their rules and each perturbed window's matched-baseline count are
+      reported per perturbation; a perturbation admitting no event stops the run.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.test_d.run_test_d
       - gcpsig.supervised.test_d.PERTURBATION_LABELS
       - gcpsig.supervised.test_d.PValueBand
       - gcpsig.paths.window.Window.with_duration_scale
+      - gcpsig.paths.window.Window.start_offset_span
+      - gcpsig.paths.window.Window.duration_scale_span
+      - gcpsig.paths.window.exceeds_null_bar
+      - gcpsig.supervised.test_d.ExclusionReason
     exercised_by:
       - tests/supervised/test_test_d.py
       - tests/paths/test_window.py
@@ -2225,6 +2252,32 @@ commitments:
       bands read the combination rule's cut-offs (P_CLEAN, P_MARGINAL, P_INDETERMINATE), which
       were literals here. Power check: dropping the centre anchor at the call site, the
       odd-length rounding, and the < at two band cut-offs are each killed.
+      supervised/ round, chunk 1 (2026-11-10): K2, the unperturbed run took a child seed spawned
+      from the caller's, so at an explicit seed its p was a second draw beside the headline's
+      (0.4239 against 0.4364 at RNG_SEED in the review's probe, 12 events against 12, B = 400)
+      and could straddle a band cut-off the headline did not;
+      it now takes the seed itself and is the headline Test A at the headline's seed, pinned
+      against a direct Test A call. K4, a perturbation of a §8 out-of-bound exclusion run read the
+      retained trials; the re-slices now keep the arm (s1-out-of-bound-sensitivity). K3, an E1: no
+      rule said what happens to a perturbed window §4.5, §4.2 or §4.3 would not admit, and a
+      factory returning no baselines for one perturbed window raised and stopped Test D. DECIDED
+      by the owner 2026-11-10 (amendment 2026-11-10, second entry): the registered rules admit
+      each perturbed window, and an event one would not admit leaves that perturbation only. Built
+      the same day: §4.3 is checked on the span (Window.start_offset_span, duration_scale_span)
+      before the window is read, §4.2 by exceeds_null_bar in integers, §4.5 on the factory's
+      return; TestDResult.excluded_events and baseline_counts report them. Power check: each rule
+      dropped, the split check moved after reading or onto the unperturbed span, the null check
+      moved after matching, an unmatched window raising, the bar at >= or in float64, and a span
+      diverging from the window read are each killed.
+      Chunk 1, lens 3 (invariants): I1, Test D checked nothing of a baseline's duration or §8 arm,
+      and every test factory gave the duration perturbations the registered window's baselines
+      (a null at x0.5 rejected at p < 0.05 in 14% of draws, 4.7% matched); refused, and the test
+      factories re-slice each baseline with its window. I2, on §8's arm the null bar reads the
+      primary's cells (amendment 2026-11-10, fourth entry). I3, a registered window straddling a
+      §4.3 boundary would let perturbations read only the other set; measured UNREACHABLE on the
+      pinned registry snapshot (0 of 498 accepted events, at any T or perturbation;
+      docs/phase3_diagnostics.md 2026-11-10), so the owner recorded it and made no rule. A new
+      registry snapshot would need the count re-run.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -2244,6 +2297,11 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      UPDATED 2026-11-09 (amendment 2026-11-09): Test C's p >= 0.20 input is read on the side its p
+      tests, an interval wholly above 0.5, and gcpsig.supervised.test_c.auc_interval_above_chance
+      computes it (tests/supervised/test_test_c.py); the null-rate read-out is its one caller, so
+      it stays unwired here. Whether the MMD^2 tests' cell is read one-sided too is OWED when their
+      event bootstrap is built: for Test A it moves the §7.2 verdict and Outcome 8.
       FILED by the §7.1 reconciliation (2026-10-07). combination.zone_of takes both inputs as
       booleans, and nothing computes them: the comparison of each effect with its floor belongs to
       the Phase-3 run (s1-test-a-reporting-grid, absent), and the MMD^2 event bootstrap is
@@ -2967,16 +3025,38 @@ commitments:
   - id: s1-pseudorandom-archive-substrate
     study: 1
     source: >
-      pre_registration.md §6.8, control 1 ("Run Phase 3 Test A on the GCP's algorithmic
-      pseudorandom dataset over the tuning-set date range")
+      pre_registration.md §6.8, control 1 ("Run Phase 3 Test A on a pseudorandom clone of the
+      archive over the tuning-set date range"; "Each replicate draws a clone of its own"), as
+      amended by docs/amendments.md 2026-11-10 (fifth entry); Appendix A ("§6.8.1 substrate")
     statement: >
-      The substrate the §6.8 pseudorandom control runs on, and the disclosure of any
-      substitution for it.
+      The §6.8 pseudorandom control runs on a pseudorandom clone of the tuning-span archive that
+      the project builds: every daily file kept as the archive holds it, each egg, second and
+      missing sample in place, each trial value an independent Binomial(200, 1/2) draw from the
+      seeded generator, the clone passed through the §4.2 cleaning and §5.1 construction. Each
+      replicate draws a clone of its own and runs Test A on the tuning set's registered event
+      windows against their §4.5 baselines, drawn for that replicate. The generator is committed
+      before any archive file but the format fixture is read, is tested to depend on its input's
+      structure alone, and each replicate's clone is reported with its mean and its chi-square
+      against Binomial(200, 1/2).
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, fifth entry): GCP's dataset no longer
+      exists (docs/phase1_diagnostics.md 2026-11-10, second entry), and the substrate is a clone
+      the project builds by the construction GCP's pseudoeggs.html documents. NOTHING IS BUILT.
+      Owed, in order: (1) the clone generator, buildable now against the one format fixture, with
+      the structure-alone test (mutate the fixture's trial values, the clone's present cells and
+      its draws must not move); (2) the replicate driver, which needs the tuning span's real
+      files: registered tuning event windows, §4.5 baselines per replicate, the per-replicate
+      mean and chi-square; (3) run_pseudorandom_control's real-substrate path, writing
+      synthetic_stand_in=False. Until then every §6.8.1 verdict is the i.i.d. stand-in the gate
+      refuses. `download.download_archive(pseudorandom=True)` now names nothing that can be
+      downloaded; its removal waits for branch archive-download-route, which rewrites the
+      downloader. What follows is the entry as filed, kept for the history.
+
+
       THE PRE-REGISTERED SUBSTRATE CANNOT BE ACQUIRED, and the substitution actually used is
       disclosed only in a docstring — filed 2026-09-09 (review finding K3, chunk 2).
       `download.download_archive(pseudorandom=True)` raises NotImplementedError: the URL "has
@@ -3156,16 +3236,23 @@ commitments:
       docs/preregistration_design_notes.md 2026-09-26 (the open question, owner's decision on
       review finding K5)
     statement: >
-      On the real substrates — the pseudorandom dataset over the tuning range, and the tuning
-      events at permuted dates — the protocol states what a §6.8.1/§6.8.2 replicate is, how
-      dates are permuted and collisions with real event windows handled, how §4.5 baselines
-      are re-matched, and how the K-S verdict accounts for replicates that re-read one finite
-      span.
+      On §6.8.2's real substrate — the tuning events at permuted dates — the protocol states
+      what a replicate is, how dates are permuted and collisions with real event windows
+      handled, how §4.5 baselines are re-matched, and how the K-S verdict accounts for
+      replicates that re-read one finite span.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      §6.8.1'S HALF IS SETTLED (amendment 2026-11-10, fifth entry): each replicate draws a
+      pseudorandom clone of its own and reads the tuning set's registered event windows, so its
+      replicates are independent by construction and the study the owner asked for is not needed
+      there (s1-pseudorandom-archive-substrate). §6.8.2's half stays open: its values are the
+      archive's and cannot be redrawn. The statement read "the pseudorandom dataset over the
+      tuning range, and the tuning events at permuted dates" until then.
+
+
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K5, an E1). OPEN BY THE
       OWNER'S DECISION: registered as open and to be studied before it is specified. The 200
       comes from independent replicates (docs/phase6_diagnostics.md 2026-09-25 §3); on the
@@ -3407,6 +3494,29 @@ commitments:
       "partial" leaf, the only cell the tree ever gave it. Status left absent because the §7.7
       attribution half (the §6.9 battery rules) is still unbuilt.
 
+  - id: s1-test-c-calibrated-interval
+    study: 1
+    source: >
+      docs/amendments.md 2026-11-09 (decision 2); docs/pre_registration.md §6.3 (its dated note) and
+      §7.1
+    statement: >
+      Before lock, Test C's AUC interval is replaced by a calibrated construction, chosen by the
+      owner on a measured comparison under the complete null and under the §9.2 injection. The
+      candidates, the measurement and its cost go to the owner before it runs. Until then §6.3's
+      chance criterion reads the per-fold t-interval two-sided, and the report states its measured
+      null coverage beside it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-09 with the amendment. The per-fold t-interval (test_c._summary_ci) contained 0.5
+      on 83.5 % of 480 complete-null replicates (docs/phase6_diagnostics.md 2026-11-09). The
+      measurement's design, approved by the owner the same day, is
+      docs/preregistration_design_notes.md 2026-11-09, and its driver
+      scripts/study1_test_c_interval.py (tests/controls/runners/test_test_c_interval_driver.py).
+      Absent until a construction is chosen and built into test_c.
+
   - id: s1-test-c-label-permutation
     study: 1
     source: "docs/pre_registration.md §6.3 (as amended); §7.2 zone-mapping table; §Appendix A"
@@ -3506,13 +3616,19 @@ commitments:
     statement: >
       out-of-bound trials (|sum - 100| >= 45) are RETAINED in the primary analysis and the
       same analysis is additionally reported with them EXCLUDED — one of six sensitivity
-      analyses that accompany the primary results "whatever they show".
+      analyses that accompany the primary results "whatever they show". The excluded arm removes
+      trials, not events: §4.2's > 30% null bar, and with it which events and §6.4 perturbed
+      windows are admitted, reads the primary analysis's cells in both arms (amendment
+      2026-11-10, fourth entry).
     status: implemented_unwired
     symbols:
       - gcpsig.paths.window.Window.out_of_bound
       - gcpsig.paths.window.Window.without_out_of_bound
+      - gcpsig.paths.window.Window.with_start_offset
+      - gcpsig.paths.window.Window.with_duration_scale
     exercised_by:
       - tests/paths/test_window.py
+      - tests/supervised/test_test_d.py
     wired_into: []
     note: >
       NOT previously registered, and until 2026-08-25 NOT RUNNABLE: build_window read three
@@ -3531,6 +3647,17 @@ commitments:
       (This read "likewise unregistered" until the §8 reconciliation, 2026-10-08, which also
       corrected this entry's citation of the fixed set from proposal_v2.tex §8, the decision
       tree, to §9, where the set has been since it was written on 2026-08-16.)
+      A re-slice keeps the arm (2026-11-10, the supervised/ round's chunk 1, K4): build_window
+      reads the primary, so Window.with_start_offset and with_duration_scale returned an exclusion
+      run's perturbations with the out-of-bound trials back in, and Test D's twelve perturbations
+      of the arm read the primary. Pinned at the window and through run_test_d.
+      supervised/ round, chunk 1, I2 (2026-11-10): on the arm §4.2's bar counted the removed trials
+      as null, and an egg with every trial removed kept its column; the owner decided the bar reads
+      the primary's cells (amendment 2026-11-10, fourth entry). Test D re-reads a perturbed arm
+      window as the primary at the same span for the bar (test_d._primary_cells); pinned through
+      run_test_d at 50 and 60 of 60 s out of bound, and with an outage on the arm. The arm's own
+      Window.coverage and active-egg count still include an egg with no valid trial left, which
+      the unbuilt §4.5 factory would read (carried to the seams lens).
 
   - id: s1-baseline-matching
     study: 1
@@ -3728,6 +3855,31 @@ commitments:
       entry: only B = 10,000 (s1-permutation-count) did, so the registry could not have
       reported the estimator or its headline kernel going missing.
 
+  - id: s1-whole-window-echo-report
+    study: 1
+    source: >
+      docs/pre_registration.md §5.1 ("The whole-window (m = 1) signature ... is additionally
+      computed and reported as a descriptive supplementary echo with no confirmatory role"), as
+      amended 2026-07-11 and 2026-08-24 (second entry)
+    statement: >
+      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T, is computed
+      beside the confirmatory sub-path feature and reported as a descriptive echo with no
+      confirmatory role.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_a.run_test_a
+      - gcpsig.supervised.test_b.run_test_b
+    exercised_by:
+      - tests/supervised/test_test_a.py
+      - tests/supervised/test_test_b.py
+    wired_into: []
+    note: >
+      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K6). The path entries
+      compute the echo and are tested; run_test_a has no caller, and run_test_b's two are §6.8.4's
+      whole-window branch and a script, neither a report. Registered so that the docstrings'
+      "nothing confirmatory calls it" cannot read as "nothing needs it". Which statistic the echo
+      reports (Test A on m = 1 is the natural reading) and whether it belongs in §12.1's ledger,
+      being labelled descriptive rather than exploratory, are open; nothing reads it yet.
   - id: s1-test-a-rbf-robustness-arm
     study: 1
     source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); §Appendix A (\"MMD kernel — robustness\")"
@@ -3867,9 +4019,41 @@ commitments:
       level-n injections. Nothing implements the switch either; Bonferroni appears in test_b.py
       only as a docstring line. The risk is real by construction: Test B's max is over raw
       per-level MMD^2, which c^(2n) weights and the levels' own scales put on different scales,
-      so the level with the widest null sets the max distribution. Owed with the §9 lock run;
-      §10 is not yet reconciled.
+      so the level with the widest null sets the max distribution. Owed with the §9 lock run.
+      (This said "§10 is not yet reconciled"; it was, on 2026-10-08. The supervised/ round's
+      chunk 1, K7.)
 
+  - id: s1-test-b-zone-p
+    study: 1
+    source: >
+      docs/pre_registration.md §7.2, the zone-mapping table's row B ("max-statistic
+      (Westfall-Young) permutation p across levels"); §6.2 and §2.3 (the max-statistic); §7.4
+      Outcomes 2 and 11 as amended 2026-11-06, which read Test B's zone on every run
+    statement: >
+      Test B enters the §7.1 zones and the §7.2 combination as one p-value: the max-statistic
+      permutation p of the global null across levels, (1 + #{b : max_n T_perm[b, n] >= max_n
+      T_obs[n]}) / (B + 1), the smallest of the FWER-adjusted per-level p-values. It is zoned at the
+      headline L = 5, T = 900 s cell with Test B's effect inputs (s1-zone-effect-inputs).
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_b.TestBResult.max_statistic_p_value
+      - gcpsig.supervised.test_b.TestBResult.level_p_values
+      - gcpsig.supervised.test_b.TestBResult.permutation_distribution_max
+    exercised_by:
+      - tests/supervised/test_test_b.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K1).
+      TestBResult carried the per-level adjusted and unadjusted p-values and the permutation
+      maxima but no scalar, and nothing in src/ reduced them: the one reduction was
+      scripts/study1_protocol_null_rate.py's test_b_from_levels ("p_maxstat"), a dated
+      measurement's own, which recorded 1,350 Outcome-2 replicates under it against 1,379 under
+      Bonferroni (docs/phase6_diagnostics.md). combination.zone_of's docstring named the input and
+      no producer computed it. The property is pinned against a direct count of the permutation
+      maxima on fixtures where the largest adjusted p, the smallest unadjusted p and Bonferroni's
+      p all differ from it. UNWIRED: the Phase-3 run that zones Test B is post-lock
+      (s1-test-a-reporting-grid). Under §10's fallback the zone p is Bonferroni's
+      (s1-test-b-fwer-fallback, absent), which this does not build.
   - id: s1-test-b-dual-c-level-shares
     study: 1
     source: >
@@ -4992,11 +5176,28 @@ commitments:
       2.239e-3, at rho*_P5 = 2.714e-4, drawn at c = 1; this read 2.82e-3 until 2026-10-30, the
       controls/ round, chunk 1, lens 1, K6) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
       {A, B, C, D} combination.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.read_phase5
+    exercised_by:
+      - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      2026-11-11: THE CONSUMER IS BUILT. gcpsig.supervised.outcome.read_phase5 zones the joint-RBF
+      test on its p and this floor (strictly over the floor is "exceeds") and returns what §7.4
+      reads (s1-phase5-reading-in-the-outcomes). UNWIRED on two counts: nothing in production
+      calls it, and the floor reaches it as an argument that no code supplies. The value is §9's,
+      provisional until lock, and configs/registered.yaml is absent pre-lock by design; it is not
+      a constant in src/ and should not become one. What follows is the record as filed, whose
+      "absent" statements were true until this date.
+
+
+      2026-11-10 (amendment, sixth entry): what the zone means in the outcomes is now stated
+      (s1-phase5-reading-in-the-outcomes), and this one floor serves Outcomes 1, 4 and 8. The (v)
+      threshold named below is the §6.8(v) control's detection scale, a magnitude, and is no
+      second floor. The consumer is still absent.
+
+
       FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered. The
       MEASUREMENT half exists — event_set_calibration reports median_phase5_joint_mmd and
       scripts/study1_event_set_calibration.py prints it as "§6.7 floor (median joint-RBF
@@ -5027,6 +5228,82 @@ commitments:
       sentence in the same section. Appendix A's 2026-09-08 row-by-row pass is not impugned
       — it checked each row against the sections it cites, which this row does agree with,
       and never claimed implementation coverage.
+
+  - id: s1-phase5-reading-in-the-outcomes
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 preamble ("that test is in the clean-rejection zone"; "it is
+      in the clean-null zone"; "Phase 5 gives no verdict"), §6.7 ("Outcome 8 reads Phase 5 by the
+      same zone and this floor"), §6.8 ("With no floor Phase 5 has no clean-rejection zone") and
+      Appendix A ("Phase-5 reading in the outcomes"), as added by docs/amendments.md 2026-11-10
+      (sixth entry)
+    statement: >
+      In §7.4 Phase 5's verdict is the §7.1 zone of its joint-RBF test. Rejects, confirms and
+      relational (Outcomes 1, 4 and 8) mean the clean-rejection zone; null (Outcome 6) means the
+      clean-null zone; in the marginal or indeterminate zone, or the tension cell, Phase 5 gives
+      no verdict, a correlation-localised rejection goes to §7.5 and a null-zone Test A is not
+      Outcome 8. One floor, §6.7's, serves all three outcomes, and where it cannot exist Phase 5
+      has no clean-rejection zone. Phase 5's zone, p and joint-RBF MMD^2 are reported whichever
+      zone it is.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.read_phase5
+      - gcpsig.supervised.outcome.read_phase5_result
+      - gcpsig.supervised.outcome.phase5_resolution
+      - gcpsig.supervised.outcome.Phase5Reading
+    exercised_by:
+      - tests/supervised/test_outcome.py
+    wired_into: []
+    note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). BUILT 2026-11-11, at the
+      owner's instruction. read_phase5 zones the joint-RBF test on its p and the floor through
+      combination.zone_of; phase5_resolution is the map (clean rejection -> relational, clean null
+      -> null, any other zone -> no verdict); Phase5Reading carries the zone, p, MMD^2 and floor
+      for the report and refuses fields that disagree; read_phase5_result reads run_phase5's
+      joint RBF headline. Phase5Resolution.NOT_RUN is renamed NO_VERDICT: §7.4 routes a Phase 5
+      with no verdict and one that was not run alike, and the reading's zone (None when not run)
+      tells them apart. No routing cell of assemble_base_outcome moved. With no floor (None) the
+      test cannot be a clean rejection. A floor that is zero, negative or not finite is refused.
+
+
+      UNWIRED: no production module calls it. No runner produces Phase 5's result on the archive
+      and nothing assembles OutcomeInputs outside tests and scripts/study1_protocol_null_rate.py,
+      which keeps the inline map it was run with. Two inputs are the caller's and neither has a
+      source yet: the floor's value, from the lock record (s1-phase5-joint-rbf-es-floor), and the
+      interval flag at p >= 0.20, from the MMD^2 event bootstrap (s1-zone-effect-inputs, absent).
+      The reading reaches no report yet. The supervised/ round's chunk 2 reads this build. The
+      complete-null measurement of 2026-10-10 used this reading through its own script, so its
+      1.6% stands. A consequence the preamble states and the tests pin: a Phase 5 in the marginal
+      zone beside three clean-null tests reads Outcome 2, Full null, with Phase 5's zone, p and
+      MMD^2 reported beside it. Three things are open with the owner: (1) a clean Phase 5 beside a marginal or
+      indeterminate Test A, with no §7.2 rejection, reads Outcome 11 as the assembly stands,
+      where amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to
+      §7.5; (2) whether the routing of generators (ii), (iii) and (v) at the zones is measured
+      at the §6.8.7 re-run before lock (the recorded routings count rejections at alpha =
+      0.05); (3) the lock-in gate lists Outcome 8 as reachable whatever the floor.
+
+  - id: s1-robustness-arms-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §8 ("The arms are reported, and none of them decides"; "in one
+      table that states how many results it holds") and Appendix A ("§8 arms"), as added by
+      docs/amendments.md 2026-11-10 (sixth entry)
+    statement: >
+      No §8 arm but Test D changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome. An arm that
+      rejects where the headline does not is not a rejection and is stated not to be evidence
+      for the hypothesis; one that fails to reject where the headline does is reported beside
+      the outcome. Every arm result is reported with its statistic and permutation p, whatever
+      they are, in one table that states its count, beside the §12.1 ledger and not in it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). No arm reaches a
+      report yet (the §8 block of coverage.section_scope), so the table, its count and the two
+      stated sentences are owed with the Phase-3 report. Open with the owner: which tests each
+      arm re-runs. §8 says "primary analysis" without defining it, and the count follows from
+      that.
 
   - id: s1-direction-of-shift-disclosure
     study: 1
@@ -5291,7 +5568,37 @@ commitments:
       The seed is not the whole of a draw: the streams under it are s1-control-fresh-streams
       (amendment 2026-10-21), since a verdict at the registered seed had re-read the replicates its
       design was chosen on.
+      The §7.4 half, for the Phase-3 tests, is not wired: the aggregator reads no Phase-3 result
+      (s1-phase3-tests-draw-from-rng-seed; the supervised/ round's chunk 1, K5).
 
+  - id: s1-phase3-tests-draw-from-rng-seed
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the reproducibility seed), as amended by docs/amendments.md
+      2026-10-08: "Every test, control and calibration whose result the lock-in gate or a §7.4
+      outcome reads draws its randomness from it", the §7.4 half, for Tests A, B and D
+    statement: >
+      Tests A, B and D, whose results §7.4's outcomes read through §7.2, draw their permutation
+      streams from gcpsig.config.RNG_SEED, and the Phase-3 run records the seed each one drew from.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.config.RNG_SEED
+      - gcpsig.mmd.permutation._resolve_rng
+      - gcpsig.supervised.test_b._resolve_rng
+    exercised_by:
+      - tests/supervised/test_test_b.py
+      - tests/supervised/test_test_d.py
+    wired_into: []
+    note: >
+      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K5).
+      s1-rng-seed-scope is implemented for the half the lock-in gate reads, and its wired_into is
+      the aggregator, which reads no Phase-3 result. Here only seed=None derives from RNG_SEED (the
+      harness default, SeedSequence([RNG_SEED, n_e, n_b])); an explicit seed is any integer, and
+      TestAResult, TestBResult and TestDResult record no seed, so nothing downstream can show that
+      the headline drew from RNG_SEED, or drew once. TestAResult also records no τ_s, which Test B
+      has recorded since 2026-10-01. Owed with the Phase-3 runner (s1-test-a-reporting-grid). Test
+      D's unperturbed run takes the caller's seed itself, so at the headline's seed it is the
+      headline Test A (chunk 1, K2).
   - id: s1-control-fresh-streams
     study: 1
     source: >
@@ -5417,18 +5724,30 @@ commitments:
       docs/pre_registration.md §11 (Phase 1 data integrity check) and §1.3, which binds
       Phase 1 and Phase 2 to it; docs/phase1_acquisition_spec.md §9
     statement: >
-      the published Stouffer Z = 7.31 must be reproduced from the CLEANED archive within
-      rounding tolerance, and a failure to reproduce triggers a Phase 1 HOLD plus an
-      amendment — a gate with both a trigger and a consequence.
+      the published Stouffer Z = 7.31 must be reproduced from the CLEANED archive, in the sense
+      §11's two checks fix (amendment 2026-11-10, seventh entry; s1-phase1-reproduction-tolerance),
+      and a failure to reproduce triggers a Phase 1 HOLD plus an amendment — a gate with both a
+      trigger and a consequence.
     status: implemented_unwired
     symbols:
-      - gcpsig.acquisition.validate.reproduce_stouffer_z
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.Phase1Reproduction
       - gcpsig.acquisition.validate.composite_z
       - gcpsig.acquisition.validate.chi2_to_equivalent_chi2_600
     exercised_by:
+      - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_validate.py
     wired_into: []
     note: >
+      2026-11-11: THE TRIGGER IS REBUILT, at the owner's instruction.
+      gcpsig.acquisition.reproduction.reproduce_published_result runs §11's two checks and
+      Phase1Reproduction.reproduced is the verdict (s1-phase1-reproduction-tolerance).
+      validate.reproduce_stouffer_z, this entry's first symbol until now, still compares with
+      7.31; it is kept for the acquisition spec's 2004 waypoint and is not §11's check. STILL
+      UNWIRED ON BOTH HALVES below: no production module calls the new function, and nothing holds
+      Phases 3-5 on a failed reproduction. The record as filed follows.
+
+
       FILED 2026-09-08, `acquisition/` review round chunk 1, agent 1. NOT previously
       registered — and neither was anything else on this surface: 0 of the 64 entries in this
       file carried a `gcpsig.acquisition` symbol before it, so a registry-keyed sweep of
@@ -5451,16 +5770,67 @@ commitments:
   - id: s1-phase1-reproduction-tolerance
     study: 1
     source: >
-      docs/pre_registration.md §11 (Phase 1 data integrity check);
+      docs/pre_registration.md §11 ("Reproduced means that two checks both pass"; "must number
+      500 and compose to 7.310 within"; "the composite of GCP's published values for the same
+      events"), as amended by docs/amendments.md 2026-11-10 (seventh entry), and Appendix A
+      ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline");
       docs/phase1_acquisition_spec.md §8, §14
     statement: >
-      the Phase-1 reproduction passes only when the recomputed cumulative Z sits WITHIN
-      ROUNDING TOLERANCE of the published 7.31 — the decision cut on the §11 gate.
-    status: absent
-    symbols: []
-    exercised_by: []
+      the Phase-1 reproduction passes only when two checks both pass. (1) GCP's published
+      per-event Z-scores, over the events the registry's Include column does not reject, number
+      500 and compose to 7.310 within 0.002, as Sum Z / sqrt(n) or as the recipe's chi-square
+      composite; the check reads no RNG data, is run before registration, and reads a snapshot
+      pinned by its sha256. (2) On the events of check 1 whose recipe the pipeline implements at
+      registration and for every day of whose window the archive holds data, the pipeline's
+      composite lies within 0.05 of the composite of GCP's published values for the same events,
+      by the composition check 1 identifies; the events left out, each with its reason, and every
+      computed event's difference from its published value are reported whatever the result.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.reproduction.check_published_record
+      - gcpsig.acquisition.reproduction.check_pipeline_against_published
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.load_published_results
+      - gcpsig.acquisition.reproduction.parse_published_results_html
+      - gcpsig.acquisition.reproduction.reproduction_report
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
     wired_into: []
     note: >
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, seventh entry; the model is
+      docs/phase1_diagnostics.md 2026-11-10). BOTH CHECKS BUILT 2026-11-11, at the owner's
+      instruction, in gcpsig.acquisition.reproduction; NEITHER HAS RUN. (1) check_published_record:
+      the published values over the accepted events number 500 and compose to 7.310 within 0.002
+      as Sum Z / sqrt(n) or as the recipe's chi-square composite; it names the composition, Stouffer
+      if both return the total; it takes the table and the registry and has no archive argument.
+      load_published_results pins the snapshot by the sha256 of its bytes. (2)
+      check_pipeline_against_published: the events of check 1 whose recipe routes and for every
+      UTC day of whose windows the cleaned archive holds a row, the pipeline's composite within
+      0.05 of the published composite of the same events, by the composition check 1 named; every
+      event left out carries its reason and every compared event its difference. (3)
+      reproduction_report gives both as plain data, the same fields for a pass and a fail. The
+      three cuts are module constants and no function takes one. "Within" is strict, as the gate
+      and the model of 2026-11-10 had it.
+
+
+      WHAT IS NOT DONE, and why the status is not `implemented`. (a) THE READER OF GCP'S TABLE HAS
+      NEVER READ GCP'S TABLE. parse_published_results_html was written from the column headers and
+      two example rows a page fetch returned on 2026-11-10, and its tests read a table written in
+      that shape, which is not evidence the page has it (testing_instructions §2.8). It raises
+      unless exactly one header row names the Event and Z-score columns, and returns every row it
+      cannot read. RUNNING IT ON THE PAGE READS GCP'S PUBLISHED PER-EVENT RESULTS AND IS THE OWNER'S
+      CALL, not yet made. (b) Nothing in production calls either check, and nothing holds Phases
+      3-5 on a failure (s1-phase1-integrity-gate). (c) The snapshot's sha256 has no lock record to
+      sit in yet. (d) An accepted event with no published value is listed and not counted: §11
+      counts "the published values", so 500 values beside such an event pass the count. That
+      reading is stated in the function and is the owner's to confirm. (e) evaluate_event reads a
+      whole year's parquet into memory for each event, on the order of a billion rows for a late
+      year; the days-held reader streams, the event loader does not. The registry's accepted events numbered
+      498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an event-list
+      difference first. validate.reproduce_stouffer_z still compares with 7.31 at 0.05, kept for
+      the acquisition spec's 2004 waypoint. The entry as filed follows.
+
+
       FILED 2026-09-08, `acquisition/` chunk 1. §11 says "within rounding tolerance" and fixes
       no number. Appendix A has NO Phase-1 row — all 72 rows swept, zero hits (the four greps
       that look like hits are §7.1's "clean rejection"/"clean null" decision zones and
@@ -5523,6 +5893,10 @@ commitments:
       rather than the roster: whole-egg silence is §6.9.4's coordinate and must stay in the
       event set §6.9.4 reads. Still absent: nothing computes the per-event fraction, and the
       stratum's Test A needs the Phase-3 driver.
+      The bar itself is built (2026-11-10): gcpsig.paths.window.exceeds_null_bar, exact in
+      integers, which §6.4's perturbed windows read (amendment 2026-11-10, second entry). The
+      headline exclusion is still absent and should read the same function, on the primary
+      analysis's cells in both §8 arms (amendment 2026-11-10, fourth entry).
 
   - id: s1-recipe2-coverage-bias
     study: 1
@@ -6787,6 +7161,12 @@ commitments:
       disagrees with its root otherwise is refused as stale. Each bin status records the feed of
       the root it was built from (`gcpsig.bin_status.feed`); the combine refuses a table of the
       other feed, an already-combined one, and an output over either root's own table.
+
+
+      RUN 2026-11-07 on the full span, over both re-fetched roots (docs/study2_acquisition_diagnostics.md
+      2026-11-07): 377,156 of 389,856 bins present in all three streams, 0 mismatches in 1,169,568 rows
+      against a separate transcription of the rule; the table is on Vanda project storage. Still
+      unwired: the L2 reads one root.
 
   - id: s2-01c-impact-p95-arm
     study: 2
@@ -8316,11 +8696,24 @@ commitments:
       docs/*_diagnostics.md entry with CIs, with each arm's Test-A and Phase-5 80% crossing by the
       registered rho* rule beside the uniform control's. It gates nothing; it states what the
       disclosure's "uniform in time" condition costs, in either direction.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.synthetic.BurstInterEggCorrelationGenerator
+      - gcpsig.controls.synthetic.FluctuatingInterEggCorrelationGenerator
+    exercised_by:
+      - tests/controls/test_synthetic.py
+      - tests/controls/runners/test_burst_power_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/power_sweep.py
+      - scripts/study1_burst_power.py
     note: >
+      MEASURED 2026-11-10 (docs/phase6_diagnostics.md 2026-11-10): 44,000 replicates at 81c72d4,
+      2,194 tasks on Atlas 1037037[] and 6 on the workstation after the driver's end check refused
+      them (git read 'unknown'). 600-s and 60-s bursts change neither crossing (ratios 0.98-1.02);
+      a 3-s burst puts Test A's at 0.69x uniform's, Phase 5's unmoved; Test 3's fluctuation is
+      detected by Test A at 0.54 at the grid floor with no mean shift (crossing 0.29x), Phase 5
+      barely (0.068). It gates nothing. §6.8.7 and §7.8-D3(b) state the result in dated notes
+      (amendment 2026-11-10, the owner's decision).
       FILED 2026-10-30 by the controls/ round, chunk 1, conformance lens (F1), the owner's decision:
       disclose and measure, not gate. ABSENT because it is unmeasured: the driver
       (scripts/study1_burst_power.py) and its job are built, and the run follows the round's close. Every generator draws its seconds independently, so Test 3's
@@ -8548,13 +8941,21 @@ commitments:
       OSF-registered")
     statement: >
       No analysis runs on the main set before OSF registration; work before it is restricted to
-      Phase 1, Phase 2, Phase 6 controls on synthetic and pseudorandom data, and calibration on the
-      tuning set.
+      Phase 1, Phase 2, Phase 6 controls on synthetic data and on the pseudorandom clone, and
+      calibration on the tuning set.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      Amendment 2026-11-10 (fifth entry): the third item read "on synthetic and pseudorandom
+      data". The clone is built from the tuning span's real files, so where the archive is first
+      read after registration, §6.8.1, §6.8.2 and the tuning-set calibration run after it and
+      before the first main-set run. That leaves two commits, the registered document's and
+      configs/registered.yaml's, where the header and §9 speak of one moment of locking: which
+      each names is the owner's to state at registration.
+
+
       FILED by the §3.3 reconciliation (2026-10-08). One half is built: at lock-in a Phase-4 verdict
       that is not a declared synthetic stand-in is refused (_audit_main_set_before_lock,
       s1-lock-in-gate). Phases 3 and 5 have no runner whose verdict could be refused, so nothing
@@ -9052,11 +9453,11 @@ commitments:
   - id: s1-phase4-pseudorandom-arms
     study: 1
     source: >
-      docs/pre_registration.md §6.8 item 5 (a-iv) ("the pseudorandom stream, when wired, is read by
-      the same check against its single-replicate band, 18.42") and (c) ("pseudorandom when
-      wired"), as amended 2026-09-26
+      docs/pre_registration.md §6.8 item 5 (a-iv) ("when one is pushed through the scan, is read by
+      the same check against its single-replicate band, 18.42") and (c) ("a pseudorandom clone's
+      when one is run"), as amended 2026-09-26 and 2026-11-10 (fifth entry)
     statement: >
-      When the GCP pseudorandom stream is wired, it is pushed through the real scan and its single
+      When a pseudorandom clone built as §6.8.1's is pushed through the real scan, its single
       replicate's day-lag Box-Pierce Q is read against 18.42, and (c)'s diurnality is measured on
       it.
     status: deferred
@@ -9064,10 +9465,13 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
-      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). Conditional
-      on a substrate that cannot be acquired (s1-pseudorandom-archive-substrate, which covers
-      §6.8.1 only). FIDELITY_SINGLE_BAND is defined in phase4_enrichment_control and read by
-      nothing; scan_fidelity refuses any count but three. Deferred until the substrate exists.
+      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). It was
+      conditional on GCP's pseudorandom stream, which no longer exists; amendment 2026-11-10
+      (fourth entry) names the clone and leaves the clause conditional. OPEN WITH THE OWNER:
+      whether a clone is run through the scan at all, and over which span. §6.8.1's clone covers
+      the tuning set, while 18.42 is the band of a scan over the main set, so a tuning-span read
+      would need its own band. FIDELITY_SINGLE_BAND is defined in phase4_enrichment_control and
+      read by nothing; scan_fidelity refuses any count but three. Deferred until that is decided.
   - id: s1-phase4-control-span
     study: 1
     source: >

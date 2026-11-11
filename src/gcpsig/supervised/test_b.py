@@ -73,6 +73,7 @@ from gcpsig.paths.features import (
     sign_flip_odd_mask,
 )
 from gcpsig.paths.signature import LOCKED_DEPTHS, _level_offsets, signature_levels
+from gcpsig.supervised.test_a import _require_valid_c
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
 #: Appendix A. Same set as Test A; duplicated rather than imported
@@ -152,8 +153,10 @@ class TestBResult:
     persistence_share
         ``|p̂| / (|p̂| + |q̂|)``: the fraction of the level-2 second-moment excess that
         persists across seconds. In the population ``0`` for any effect that is fresh each second
-        (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of either
-        sign, ``1`` for within-egg temporal correlation. The plug-in is non-negative and almost
+        (inter-egg correlation, variance inflation), ``(τ_s − 1)/τ_s`` for a window-long shift
+        of either sign (``2/3`` at the headline τ_s = 3, ``14/15`` on the τ_s = 15 rung; this said
+        ``2/3`` at any τ_s, review, ``supervised/`` chunk 1, C8), ``1`` for within-egg temporal
+        correlation. The plug-in is non-negative and almost
         surely positive: recorded medians 0.12 at ρ_w, 0.17 at ρ*, 0.95 for within-egg AR 0.02
         (this said "exactly 0 in expectation"; amendment 2026-10-01, sixth entry). Read by the §7.6
         correlation conjunct (``docs/amendments.md`` 2026-09-18, second entry). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
@@ -197,7 +200,9 @@ class TestBResult:
     depth
         Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
     T_seconds
-        Window duration. One of ``LOCKED_WINDOW_SIZES_SECONDS``.
+        Window duration: one of ``LOCKED_WINDOW_SIZES_SECONDS`` from :func:`run_test_b`; from
+        :func:`run_test_b_on_features`, the caller's, unchecked (review, ``supervised/`` chunk 1,
+        C3).
     c_phi
         φ-scaling parameter ``c``.
     n_event_paths
@@ -237,6 +242,25 @@ class TestBResult:
     sub_window_tau: int | None = None
 
     __test__ = False
+
+    @property
+    def max_statistic_p_value(self) -> float:
+        """Test B's one p-value: the max-statistic permutation p of the global null across levels.
+
+        §7.2 zones Test B on this p ("max-statistic (Westfall–Young) permutation p across
+        levels"), and since amendment 2026-11-06 its zone is read on every run: Outcome 2 needs it
+        a clean null, and a clean B beside a Test A short of rejection reaches §7.5. It is
+        ``(1 + #{b : max_n T_perm[b, n] ≥ max_n T_obs[n]}) / (B + 1)``, which equals the smallest
+        of :attr:`level_p_values`: each adjusted p counts the same permutation maxima against one
+        level's observed statistic, and the count is smallest at the largest. Under §10's fallback
+        Test B's family-wise control is Bonferroni instead (``s1-test-b-fwer-fallback``, unbuilt).
+
+        Nothing in ``src/`` reduced the per-level p-values to this scalar; the one reduction was a
+        dated measurement's own (``scripts/study1_protocol_null_rate.py``'s ``p_maxstat``), which
+        that measurement found moves Outcome 2's count against Bonferroni's (review,
+        ``supervised/`` chunk 1, K1).
+        """
+        return min(self.level_p_values.values())
 
 
 def _stack_level_features(
@@ -363,7 +387,7 @@ def run_test_b(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
-    _require_finite_c(c_phi)
+    _require_valid_c(c_phi)
     if not event_paths:
         raise ValueError("event_paths must contain at least one path")
     if not baseline_paths:
@@ -435,7 +459,7 @@ def run_test_b_on_features(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
-    _require_finite_c(c_phi)
+    _require_valid_c(c_phi)
     event_levels = phi_weight_levels(event_features, c=c_phi, n_channels=n_channels, depth=depth)
     baseline_levels = phi_weight_levels(
         baseline_features, c=c_phi, n_channels=n_channels, depth=depth
@@ -486,17 +510,6 @@ def _persistence_words_for(*, n_channels: int) -> tuple[int, int] | None:
     if n_channels != N_CHANNELS:
         return None
     return level2_persistence_words(n_channels=n_channels)
-
-
-def _require_finite_c(c_phi: float) -> None:
-    """Refuse a non-finite φ-scaling c at entry, before it reaches any arithmetic.
-
-    A non-finite c makes every level's statistic non-finite and every p-value the floor
-    1/(B + 1) (review, controls/runners/ chunk 3, I1). The statistic guard below would catch
-    it too, but only after the permutations, and an infinite c first trips a NumPy warning.
-    """
-    if not np.isfinite(c_phi):
-        raise ValueError(f"c_phi must be finite; got {c_phi}")
 
 
 def _refuse_non_finite(values: npt.NDArray[np.float64], which: str) -> None:

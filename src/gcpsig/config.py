@@ -36,3 +36,4 @@ RNG_SEED: Final[int] = 20_260_506
 #: calendar builder), with no test tying the copies (review, controls/runners chunk 6, R1).
 TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
 MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))
+REPLICATION_SET: Final[tuple[date, date]] = (date(2015, 1, 1), date(2015, 12, 31))
