@@ -367,6 +367,11 @@ def _run_one_test_a(
         )
     if len({w.out_of_bound_excluded for w in (*event_windows, *baseline_windows)}) != 1:
         raise ValueError("event and baseline windows mix §8's out-of-bound arms")
+    # §4.2's egg exclusion is read wherever Phases 3–5 read a window (amendment 2026-11-05, third
+    # entry), so every window is read under one rule: a baseline built with `frozenset()`, Study
+    # 2's opt-out, carried an unsynchronised egg into the contrast (``supervised/`` chunk 1, S5).
+    if len({w.excluded_eggs for w in (*event_windows, *baseline_windows)}) != 1:
+        raise ValueError("event and baseline windows are read under different egg exclusions")
 
     if sub_window_tau is None:
         # Whole-window (m = 1) construction — the §5.1 descriptive echo.
@@ -401,10 +406,44 @@ def _run_one_test_a(
     )
 
 
+#: What Test D's unperturbed run must share with the headline Test A it reproduces.
+_HEADLINE_FIELDS: Final[tuple[str, ...]] = (
+    "mmd_squared",
+    "p_value",
+    "B",
+    "depth",
+    "T_seconds",
+    "c_phi",
+    "kernel",
+    "n_event_paths",
+    "n_baseline_paths",
+)
+
+
+def _require_headline(unperturbed: TestAResult, headline: TestAResult) -> None:
+    """Refuse an unperturbed run that is not the headline Test A §7.2 zones.
+
+    §6.4 compares each perturbation's band with "the Test A result". Recomputed here, the run is
+    that result only if the factory returns each registered window's baselines in the order the
+    headline stacked them, at the headline's seed: the same baselines in another order gave the
+    same statistic and p = 0.0420 against 0.0539, across the 0.05 cut, and a factory drawing at
+    random, as §4.5's "drawn at random" invites, a different set (review, ``supervised/`` chunk 1,
+    S2). Nothing stated that contract, so it is checked.
+    """
+    differs = [f for f in _HEADLINE_FIELDS if getattr(unperturbed, f) != getattr(headline, f)]
+    if differs:
+        raise ValueError(
+            f"Test D's unperturbed run is not the headline Test A: {differs} differ; the factory "
+            "must return each registered window's headline baselines, in the headline's order, "
+            "and the seed must be the headline's"
+        )
+
+
 def run_test_d(
     event_windows: Sequence[Window],
     baseline_windows_factory: Callable[[Window], Sequence[Window]],
     *,
+    headline: TestAResult,
     depth: int,
     c_phi: float,
     B: int,
@@ -425,7 +464,8 @@ def run_test_d(
         Callable taking one ``Window`` (an event window, possibly
         perturbed) and returning a sequence of matched baseline
         ``Window`` objects per the §4.5 matching criteria, at that window's own duration and in
-        its §8 arm; a baseline of another duration or arm is refused. Called
+        its §8 arm; a baseline of another duration or arm is refused. For a registered window it
+        must return the headline's baselines in the headline's order, which ``headline`` checks. Called
         once per registered event and once per admitted-so-far perturbed window (after §4.3
         and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
         return for a registered window is refused; for a perturbed window it leaves that event
@@ -441,11 +481,16 @@ def run_test_d(
     B
         Permutation count, identical at every perturbation.
         Production runs use ``gcpsig.mmd.B_PREREG = 10_000``.
+    headline
+        The headline Test A result §7.2 zones, on these event windows. The unperturbed run is
+        recomputed and must reproduce it field for field (statistic, p, B, depth, T, c, kernel,
+        sample sizes), or the run is refused: the band §6.4 compares against is then the one §7.2
+        zones, whatever the factory does (``supervised/`` chunk 1, S2).
     seed
         Optional integer seed: the headline Test A's. The unperturbed run uses it as a direct
         :func:`gcpsig.supervised.test_a.run_test_a_on_features` call does, so at the headline's
-        seed it reproduces the headline's p exactly and the band §6.4 compares against is the one
-        §7.2 zones. The 12 perturbations take child seeds derived deterministically from it.
+        seed it reproduces the headline's p exactly. The 12 perturbations take child seeds
+        derived deterministically from it.
         ``None`` defers every run's seeding to the harness default per
         :func:`gcpsig.mmd.permutation_test`, which is keyed on ``RNG_SEED``.
     sub_window_tau
@@ -462,8 +507,10 @@ def run_test_d(
     Raises
     ------
     ValueError
-        If ``event_windows`` is empty or does not share one duration, if the factory matches no
-        baseline to a registered window, or returns one of another duration or §8 arm, or if a perturbation admits fewer than two events, the
+        If ``event_windows`` is empty or does not share one duration, if the unperturbed run does
+        not reproduce ``headline``, if the factory matches no
+        baseline to a registered window, or returns one of another duration, §8 arm or §4.2 egg
+        exclusion, or if a perturbation admits fewer than two events, the
         fewest the unbiased MMD² compares (a perturbation admitting none has no contrast).
 
     Notes
@@ -514,6 +561,7 @@ def run_test_d(
         sub_window_tau=sub_window_tau,
         exploratory_reason=exploratory_reason,
     )
+    _require_headline(unperturbed_result, headline)
 
     perturbation_results: dict[str, TestAResult] = {}
     excluded_events: dict[str, dict[int, ExclusionReason]] = {}

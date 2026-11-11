@@ -226,6 +226,11 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   baseline whose duration or §8 arm differs from its window's, which every test factory had
   supplied (I1, measured 14 % Type-I at ×0.5). c ≤ 0 and a p outside [0, 1] are refused (I4,
   I5). 14 revert checks, all killed.
+- **Chunk 1, lens 4 (seams), 2026-11-11:** five findings, three E1s with the owner: S1, a
+  whole-second outage inside §4.5's coverage tolerance makes null data reject (40 of 40) and
+  read as CORRELATION; S3, §4.5's pool has no §4.3 bound; S4, §4.5's coverage on the §8 arm.
+  Test D now checks its unperturbed run against the headline it is given (S2) and refuses a
+  baseline under another egg rule (S5). 5 revert checks, all killed.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each
