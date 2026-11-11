@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -46,7 +47,11 @@ from gcpsig.supervised import (
     TestDResult,
     run_test_d,
 )
-from gcpsig.supervised.test_a import run_test_a_on_features
+from gcpsig.supervised.test_a import (
+    TestAResult,
+    _run_test_a_unchecked_window_size,
+    run_test_a_on_features,
+)
 from gcpsig.supervised.test_d import (
     _PERTURBATIONS,
     _p_value_band,
@@ -145,6 +150,76 @@ def _matched_like(baseline: Window, event: Window, window: Window) -> Window:
     return moved.without_out_of_bound() if window.out_of_bound_excluded else moved
 
 
+def _headline(
+    events: list[Window],
+    factory: Callable[[Window], list[Window]],
+    *,
+    depth: int,
+    c_phi: float,
+    B: int,
+    seed: int | None = None,
+    exploratory_reason: str | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+) -> TestAResult:
+    """The headline Test A as the Phase-3 run makes it: each event's baselines, in event order."""
+    baselines = [b for e in events for b in factory(e)]
+    T = events[0].duration_seconds
+    if sub_window_tau is None:
+        return _run_test_a_unchecked_window_size(
+            [w.network_path() for w in events],
+            [w.network_path() for w in baselines],
+            depth=depth,
+            T_seconds=T,
+            c_phi=c_phi,
+            kernel="linear",
+            B=B,
+            seed=seed,
+        )
+    return run_test_a_on_features(
+        stack_window_features(events, tau=sub_window_tau, depth=depth),
+        stack_window_features(baselines, tau=sub_window_tau, depth=depth),
+        depth=depth,
+        T_seconds=T,
+        c_phi=c_phi,
+        kernel="linear",
+        B=B,
+        seed=seed,
+        exploratory_reason=exploratory_reason,
+    )
+
+
+def _run_d(
+    events: list[Window],
+    factory: Callable[[Window], list[Window]],
+    *,
+    headline_factory: Callable[[Window], list[Window]] | None = None,
+    **kw: Any,
+) -> TestDResult:
+    """``run_test_d`` given the headline it must reproduce (chunk 1, S2).
+
+    ``headline_factory`` computes the headline when the factory under test is a spy whose calls
+    are counted.
+    """
+    headline = _headline(events, headline_factory or factory, **kw)
+    return run_test_d(events, factory, headline=headline, **kw)
+
+
+def _any_headline() -> TestAResult:
+    """A valid TestAResult, for tests whose refusal comes before the headline is compared."""
+    rng = np.random.default_rng(0)
+    return run_test_a_on_features(
+        rng.standard_normal((3, 340)),
+        rng.standard_normal((3, 340)),
+        depth=4,
+        T_seconds=60,
+        c_phi=0.5,
+        kernel="linear",
+        B=10,
+        seed=0,
+        exploratory_reason=SUB_FLOOR_TEST,
+    )
+
+
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
@@ -166,7 +241,7 @@ class TestApi:
         )
         events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=4)
         baselines = _windows(ba_archive, hour=6, duration_seconds=60, n_days=4)
-        res = run_test_d(
+        res = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -204,7 +279,7 @@ class TestApi:
         )
         events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=4)
         baselines = _windows(ba_archive, hour=6, duration_seconds=60, n_days=4)
-        res = run_test_d(
+        res = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -235,6 +310,7 @@ class TestApi:
             run_test_d(
                 events,
                 empty_factory,
+                headline=_any_headline(),
                 depth=4,
                 c_phi=0.05,
                 B=10,
@@ -250,6 +326,7 @@ class TestApi:
             run_test_d(
                 [],
                 factory,
+                headline=_any_headline(),
                 depth=4,
                 c_phi=0.05,
                 B=10,
@@ -274,7 +351,7 @@ class TestReproducibility:
         )
         events = _windows(ev, hour=12, duration_seconds=60, n_days=8)
         baselines = _windows(ba, hour=6, duration_seconds=60, n_days=8)
-        r1 = run_test_d(
+        r1 = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -283,7 +360,7 @@ class TestReproducibility:
             exploratory_reason=SUB_FLOOR_TEST,
             seed=999,
         )
-        r2 = run_test_d(
+        r2 = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -325,7 +402,7 @@ class TestRobustnessUnderSignal:
         )
         events = _windows(ev, hour=12, duration_seconds=900, n_days=12)
         baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
-        res = run_test_d(
+        res = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -368,7 +445,7 @@ class TestRobustnessUnderNull:
         )
         events = _windows(ev, hour=12, duration_seconds=900, n_days=10)
         baselines = _windows(ba, hour=6, duration_seconds=900, n_days=10)
-        res = run_test_d(
+        res = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -445,7 +522,7 @@ class TestFragilityDetection:
         # comfortably outside the signal band on the event archive
         # (and irrelevant on the null baseline archive anyway).
         baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
-        res = run_test_d(
+        res = _run_d(
             events,
             _make_factory(events, baselines),
             depth=4,
@@ -499,7 +576,16 @@ class TestTheDurationPerturbationsAreCentred:
             seen[i].add((offset, window.duration_seconds))
             return factory(window)
 
-        run_test_d(events, spy, depth=4, c_phi=0.5, B=20, exploratory_reason=SUB_FLOOR_TEST, seed=1)
+        _run_d(
+            events,
+            spy,
+            headline_factory=factory,
+            depth=4,
+            c_phi=0.5,
+            B=20,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=1,
+        )
         shifts = {(60 * m, 900) for m in (-30, -15, -5, -1, 1, 5, 15, 30)}
         durations = {(900 // 2 - d // 2, d) for d in (450, 675, 1125, 1350)}
         assert seen[0] == seen[1] == {(0, 900)} | shifts | durations
@@ -605,13 +691,13 @@ class TestSeedAndConstructionBranches:
             "B": 20,
             "exploratory_reason": SUB_FLOOR_TEST,
         }
-        default_a = run_test_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
-        default_b = run_test_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
+        default_a = _run_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
+        default_b = _run_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
         assert self._signature(default_a) == self._signature(default_b), (
             "the default seed path must be reproducible; SeedSequence(None) is not"
         )
-        at_7 = self._signature(run_test_d(events, factory, seed=7, **kw))  # type: ignore[arg-type]
-        at_8 = self._signature(run_test_d(events, factory, seed=8, **kw))  # type: ignore[arg-type]
+        at_7 = self._signature(_run_d(events, factory, seed=7, **kw))  # type: ignore[arg-type]
+        at_8 = self._signature(_run_d(events, factory, seed=8, **kw))  # type: ignore[arg-type]
         assert at_7[1] != at_8[1], "a supplied seed must reach the perturbations' streams"
 
     @pytest.mark.parametrize("seed", [None, RNG_SEED, 7])
@@ -643,10 +729,47 @@ class TestSeedAndConstructionBranches:
             seed=seed,
             **kw,
         )
-        result = run_test_d(events, factory, seed=seed, **kw)
+        result = run_test_d(events, factory, headline=headline, seed=seed, **kw)
         assert result.unperturbed_result.mmd_squared == headline.mmd_squared
         assert result.unperturbed_result.p_value == headline.p_value
         assert result.band_unperturbed == _p_value_band(headline.p_value)
+
+    @pytest.mark.parametrize("how", ["baselines reordered", "another seed"])
+    def test_a_headline_the_unperturbed_run_does_not_reproduce_is_refused(
+        self, tmp_path: Path, how: str
+    ) -> None:
+        """The band §6.4 compares against is the headline's, whatever the factory does (S2).
+
+        The same baselines in another order give the same statistic and a different p: the
+        review's probe moved p from 0.0539 to 0.0420, across the 0.05 cut. A factory faithful to
+        §4.5's "drawn at random" draws a different set. Test D now checks its unperturbed run
+        against the headline it is given, field for field.
+        """
+        events, factory = self._fixture(tmp_path)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.5,
+            "B": 200,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 7,
+        }
+        right = _headline(events, factory, **kw)
+        if how == "baselines reordered":
+            baselines = [b for e in events for b in factory(e)][::-1]
+            wrong = run_test_a_on_features(
+                stack_window_features(events, tau=SUBPATH_TAU_HEADLINE, depth=4),
+                stack_window_features(baselines, tau=SUBPATH_TAU_HEADLINE, depth=4),
+                T_seconds=60,
+                kernel="linear",
+                **kw,
+            )
+            assert wrong.mmd_squared == pytest.approx(right.mmd_squared, rel=1e-12)
+        else:
+            wrong = _headline(events, factory, **{**kw, "seed": 8})
+        assert wrong.p_value != right.p_value  # the fixture separates them
+        run_test_d(events, factory, headline=right, **kw)
+        with pytest.raises(ValueError):
+            run_test_d(events, factory, headline=wrong, **kw)
 
     @pytest.mark.parametrize("excluded_arm", [True, False])
     def test_every_perturbed_window_stays_in_the_runs_out_of_bound_arm(
@@ -667,7 +790,16 @@ class TestSeedAndConstructionBranches:
             seen.append(window.out_of_bound_excluded)
             return factory(window)
 
-        run_test_d(events, spy, depth=4, c_phi=0.5, B=20, exploratory_reason=SUB_FLOOR_TEST, seed=3)
+        _run_d(
+            events,
+            spy,
+            headline_factory=factory,
+            depth=4,
+            c_phi=0.5,
+            B=20,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=3,
+        )
         assert len(seen) == len(events) * (1 + len(PERTURBATION_LABELS))
         assert set(seen) == {excluded_arm}
 
@@ -688,8 +820,8 @@ class TestSeedAndConstructionBranches:
             "exploratory_reason": SUB_FLOOR_TEST,
             "seed": 42,
         }
-        whole = run_test_d(events, factory, sub_window_tau=None, **kw)  # type: ignore[arg-type]
-        subpath = run_test_d(events, factory, **kw)  # type: ignore[arg-type]
+        whole = _run_d(events, factory, sub_window_tau=None, **kw)  # type: ignore[arg-type]
+        subpath = _run_d(events, factory, **kw)  # type: ignore[arg-type]
         # Both are legal runs over the same 60 s windows…
         assert whole.unperturbed_result.T_seconds == 60
         assert subpath.unperturbed_result.T_seconds == 60
@@ -776,7 +908,7 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         def sparse(window: Window) -> list[Window]:
             return [] if window.t_start == unmatched else factory(window)
 
-        res = run_test_d(events, sparse, **self.KW)
+        res = _run_d(events, sparse, **self.KW)
         assert res.excluded_events["start+60s"] == {0: "no_baseline_match"}
         assert res.baseline_counts["start+60s"] == {0: 0, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
         assert res.perturbation_results["start+60s"].n_event_paths == 5
@@ -810,7 +942,7 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
             asked.append(window.t_start)
             return factory(window)
 
-        res = run_test_d(events, spy, **self.KW)
+        res = _run_d(events, spy, headline_factory=factory, **self.KW)
         assert res.excluded_events["start+1800s"] == {0: "null_fraction"}
         assert 0 not in res.baseline_counts["start+1800s"]
         assert events[0].t_start + shifted not in asked
@@ -847,7 +979,7 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
             build_window(tmp_path / "baselines", datetime(year, 12, d, 6, tzinfo=timezone.utc), 60)
             for d in range(26, 32)
         ]
-        res = run_test_d(events, _nearest_event_factory(events, baselines), **self.KW)
+        res = _run_d(events, _nearest_event_factory(events, baselines), **self.KW)
         assert res.excluded_events["start+1800s"] == {5: "split_boundary"}
         assert 5 not in res.baseline_counts["start+1800s"]
         # The other five cross midnight inside their own set, and stay.
@@ -875,15 +1007,15 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         assert not exceeds_null_bar(events[0].with_start_offset(1800))
         factory = _make_factory(events, baselines)
         for run in (events, arm):
-            res = run_test_d(run, factory, **self.KW)
+            res = _run_d(run, factory, **self.KW)
             assert res.excluded_events["start+1800s"] == {}
             assert res.perturbation_results["start+1800s"].n_event_paths == 6
 
-    @pytest.mark.parametrize("mismatch", ["duration", "arm"])
-    def test_a_baseline_of_another_duration_or_arm_is_refused(
+    @pytest.mark.parametrize("mismatch", ["duration", "arm", "excluded_eggs"])
+    def test_a_baseline_of_another_duration_arm_or_egg_rule_is_refused(
         self, tmp_path: Path, mismatch: str
     ) -> None:
-        """Each window is compared with baselines of its own duration and §8 arm (chunk 1, I1).
+        """Each window is compared with baselines of its duration, §8 arm and egg rule (I1, S5).
 
         The registered window's baseline for every perturbation put 450-s windows beside 900-s
         baselines at ×0.5, where a null rejected at p < 0.05 in 14% of draws; an exclusion-arm
@@ -907,13 +1039,29 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
                 )
             ]
 
+        def unexcluded(window: Window) -> list[Window]:
+            """A baseline at the window's duration and arm, read with no §4.2 egg exclusion."""
+            event, baseline = by_date[window.t_start.date()]
+            assert baseline.parquet_dir is not None
+            offset = window.t_start - event.t_start
+            return [
+                build_window(
+                    baseline.parquet_dir,
+                    baseline.t_start + offset,
+                    window.duration_seconds,
+                    excluded_eggs=frozenset(),
+                )
+            ]
+
         if mismatch == "duration":
             factory = registered
-        else:
+        elif mismatch == "arm":
             events = [w.without_out_of_bound() for w in events]
             factory = primary
+        else:
+            factory = unexcluded
         with pytest.raises(ValueError):
-            run_test_d(events, factory, **self.KW)
+            _run_d(events, factory, **self.KW)
 
     def test_a_perturbation_that_admits_no_event_stops_the_run(self, tmp_path: Path) -> None:
         _ev, events, baselines = self._pair(tmp_path, n_days=4)
@@ -925,7 +1073,7 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
             return [] if shift == timedelta(seconds=-60) else factory(window)
 
         with pytest.raises(ValueError):
-            run_test_d(events, only_registered, **self.KW)
+            _run_d(events, only_registered, **self.KW)
 
     def test_the_split_check_reads_the_span_the_perturbation_reads(self, tmp_path: Path) -> None:
         """§4.3 is checked on a span derived without reading; it must be the window then read."""

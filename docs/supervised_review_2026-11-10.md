@@ -218,3 +218,39 @@ perturbed one).
 
 **For the seams lens:** on the §8 arm, `Window.coverage` and the active-egg count both include
 eggs with no valid trial left. The unbuilt §4.5 factory reads both.
+
+## Chunk 1, lens 4: seams (2026-11-11, at `c45118f`, re-checked at `84d33c6`)
+
+The contracts at chunk 1's edges, traced both ways. Upstream are `paths.window`, `paths.features`,
+`mmd`, `combination`'s cut-offs and `config`. Downstream are chunk 2's consumers, seven controls
+runners, five scripts and 16 registry entries. The other session's commits since `c45118f`
+(`442577e`, `da96fe8`, `84d33c6`) change none of chunk 1's files or the producers it reads.
+
+Five findings. Three are E1s, for the owner. Every probe was re-run before adoption.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | **§4.5's "coverage costs precision, not scale" fails for a whole-second outage.** A second no egg reports is imputed to z = 0, so every sub-path holding one has a shrunken second moment. Null baselines at coverage 0.92 (inside ±0.10) with the 8 % as one block of whole seconds made Test A reject 40 of 40 null replicates at p < 0.05 (37 below 0.005). The same 8 % scattered over eggs gave 2 of 40, and the outage in both arms 2 of 40. §7.6 reads the artefact as CORRELATION: level 2 at 0.67, sign-blind, fresh (one replicate). On the one real day in the repository there are no such seconds; its nulls are per-egg | `E1 · number · latent` [M] | **with the owner.** Remedy (a), measured independently: averaging only the sub-paths in which every second has a reporting egg takes the outage arm to 2 of 40 and the scattered arm to 1 of 40. It is byte-identical wherever no second is empty, which covers every synthetic measurement recorded |
+| S2 | **Test D's "the headline Test A at the headline's seed" held only if the factory replayed the headline's baselines in the headline's order.** The same baselines in another order gave the same statistic and p = 0.0420 against 0.0539, across the 0.05 cut. A factory drawing at random, as §4.5's "drawn at random" invites, gave a different set. K2's oracle built the headline in Test D's own order, so it could not see this | `E2 · verdict · latent` [M] | `run_test_d` takes the headline Test A result (`headline=`, required) and refuses an unperturbed run that differs from it in statistic, p, B, depth, T, c, kernel or sample sizes. The tests compute the headline as the Phase-3 run would, and the refusal tests keep a direct call |
+| S3 | **Test D holds the replication set out for the event windows it reads, but not for the baselines the factory returns.** §4.5's ±45-day season has no stated §4.3 bound. A main-set event's same-weekday baseline 35 days later in 2015 was accepted. On the pinned registry snapshot (564 events, the Include column ignored), 6 main-set events reach the replication set within ±45 days under a same-year reading, and every event does under §7.8-D2's cross-year one | `E1 · verdict · latent` [M] | **with the owner** |
+| S4 | **On §8's exclusion arm, §4.5's coverage criterion reads the arm's cells.** The out-of-bound flag then changes which events are matched: two eggs out of bound for 20 of 60 s left the arm with no baseline within ±0.10 for one event, excluded under a perturbation and refused when registered, where the primary matched both. Amendment 2026-11-10 (fourth entry) said the flag "never changes which events are analysed"; it routed only §4.2's bar to the primary | `E1 · number · latent` [M] | **with the owner** |
+| S5 | **Test D refused a baseline of another duration or §8 arm, but not one read under another §4.2 egg exclusion.** A baseline built with Study 2's `frozenset()` opt-out carried egg 100 into the contrast | `E3 · number · latent` [M] | refused, beside I1's two checks |
+
+**Revert checks: 5, all killed.** These are the headline check not called, the check reduced to
+the statistic alone, and the egg-rule check, with I1's arm check re-checked through the new
+wrapper.
+
+**The carried questions:**
+- **§8's arm and §4.5's inputs.** The active-egg count is already the primary's on the arm, but
+  coverage is not; that is S4. Nothing in `src/` reads the arm's coverage today.
+- **The permutation-floor gate's roster** is still right: Test D reaches the engine through both
+  entries, and both are guarded. Only its comments name the narrower route. That is `E5 · none`,
+  outside the surface, and cut.
+- **The two `LOCKED_WINDOW_SIZES_SECONDS` copies** are read by disjoint consumers. Test B's copy is
+  read only by §6.8.4's whole-window arm. Divergence would move only a verdict the lock-in gate
+  refuses. Stake: none.
+
+**Cut:** Phase 5 on §8's arm raises in D² (`network/`); `TestDResult` is unhashable and compares
+by identity (nothing compares them); the floor gate's stale line reference. Also §7.6's c = 0.5
+beside Test B's zone at the locked c, and `outcome`'s routing of an S1 artefact to Outcome 4,
+both for chunk 2.
