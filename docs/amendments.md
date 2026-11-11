@@ -9717,3 +9717,36 @@ The reading not taken: that removed trials are §4.2 nulls, matching GCP's handl
 - `docs/phase1_diagnostics.md` 2026-11-05 — **unaffected**. Its candidate cause of a mismatch, data accumulated after an event's analysis, stands, and check 2's per-event report is where it would show.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-10.
+
+## 2026-11-11 — Study 2 adopts a per-egg data-quality rule of its own, with a 28-day mean test; the seven unsynchronised eggs leave Study 2
+
+**Status of analysis at time of amendment:** none on the real archive. The project holds no RNG data from Study 2's span; the one-day format fixture is from 1998 (`docs/freeze_provenance.md` §3).
+- **Found by:** the 2026-11-05 (third entry) amendment, which left Study 2's own rule and the seven eggs undecided in `proposal_study2.tex` `sec:data-gcp`. The owner asked for the candidate rule to be measured before it was pinned, and then for two follow-ups.
+- **Decided:** by the owner on 2026-11-11, on the measurement's six recommendations.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:data-gcp`: the two sentences recording the rule and the seven eggs as undecided are replaced by the rule, its reporting, and the limit the measurement found. `sec:boundary-commit`'s ledger of pre-committed items gains the rule. The PDF is rebuilt.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade. Study 1's cleaning, its error-list exclusion and its own exclusion of the seven eggs are unchanged, and nothing in this rule reaches a Study 1 window.
+
+**The finding.** GCP's error list covers little of Study 2's span. It says of itself that it "has not been maintained during 2016-2020", and after 2014 it holds three bounded rows. The candidate rule was measured at production scale before any data (`docs/study2_sweep_diagnostics.md` 2026-11-06): the defects the list catalogues, left in, gave a chance claim in 0.995 of replicates, and the rule caught every whole-day defect at both candidate cuts. One gap remained: a persistent mean shift of +0.012 SD in one egg for two years, which no day test sees, inflated the sweep. The follow-up (`docs/study2_sweep_diagnostics.md` 2026-11-09) measured a 28-day mean test's residual, the shift it flags only 95% of the time: at 30 eggs it does no measurable harm (+0.007, both intervals spanning zero). At 12 eggs, about the late span's size, that residual and a +1.5% variance bias in three eggs both inflate the whole-span rate of a family's curve, while no scenario raised the rate of a claim. The defects that decided the cut did not inflate at 12 eggs either.
+
+**Decision** (the owner, 2026-11-11):
+
+1. **The rule is adopted** (`src/gcpsig/study2/gdelt/sweep/egg_quality.py`). It reads each egg alone. One egg's UTC day is masked on an out-of-bound trial (a trial sum of 55 or less or 145 or more), a value outside 0–200 that cleaning nulled, or a mean or second moment of its z beyond the cut.
+2. **The cut is the family-wise one**, 0.01 over the two daily tests on every egg-day of the span at 65 eggs: 1.9 × 10⁻⁸ two-sided, z = 5.62. GCP's own rate, 10⁻⁴ a test, lost about fifteen times the healthy data and scrubbed more of a planted effect.
+3. **A 28-day mean test is added at the same cut.** Its blocks are counted from the span's first day, 2015-02-19, and the last holds one day. It reads the egg's mean over the block's days the daily triggers kept, so a day the daily rule took cannot take its block with it, and a failure masks the egg for the whole block. XOR fixes a healthy egg's long-run mean, so it spares benign devices. Run at the cut that was measured, it raises the family-wise level over all three tests to about 0.0102 (65 × 146 egg-blocks beside 2 × 263,965 egg-day tests). Real egg-days are fewer, so the realised level is lower.
+4. **The seven eggs GCP names as unsynchronised leave Study 2**, as they leave Phases 3–5. `docs/phase2_diagnostics.md` 2026-11-05 measured what that costs and buys on Study 2's own object (T = 900 s, τ = 3, L = 5).
+5. **Both reports.** The sweep is reported with the rule as its headline and without it as a sensitivity analysis. The number of eggs the rule masks on each day is reported and acts on nothing.
+6. **The limit is disclosed, not chased.** Late in the span a single slightly faulty egg can push a family's whole-span result to reject; it did not produce a claim in any scenario, because the calendar-block reading holds claims against slow defects (`docs/study2_sweep_diagnostics.md` 2026-10-09). The variance half of the gap cannot be closed by a rule that spares healthy devices: +0.25%, the top of the stable device biases `gcpdata.html` shows, is about 7σ over six months. A 365-day mean test was considered and not adopted, since it would narrow only the mean half and is unmeasured.
+
+**What does not move.** A masked egg is absent from every bin of its masked days, as a dropout is: `ArchiveSubpathSignatureProvider` now takes the mask as a required argument, `None` for the sensitivity report. The roster epochs are fixed from egg metadata, and nothing in the rule reaches them. The `N_min` scorable-bin rule (`s2-l2-07`) is still owed; a bin the mask leaves with no egg is refused loudly, as a bin with no data already was. The correlation-structure arm's real provider is not built, and when it is it reads the same eggs (registry `s2-egg-quality-rule`).
+
+**Measurements affected:**
+- `docs/study2_sweep_diagnostics.md` 2026-11-06 — **basis**. The rule measured at both cuts, the defect catalogue, and the gap.
+- `docs/study2_sweep_diagnostics.md` 2026-11-09 — **basis**. The 28-day test's residual at 30 eggs, and 12 eggs.
+- `docs/study2_sweep_diagnostics.md` 2026-10-09 — **basis**. The calendar-block conjunct the disclosure relies on.
+- `docs/phase2_diagnostics.md` 2026-11-05 — **basis**. The seven-egg exclusion, measured on Study 2's object.
+
+No earlier measurement is disturbed. Every recorded Study 2 calibration builds its signatures from synthetic per-second trials or synthetic providers, never through the archive provider's choice of eggs, and the synthetic archives number their eggs 1 to 30, none of them among the seven.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.

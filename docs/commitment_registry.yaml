@@ -2921,8 +2921,8 @@ commitments:
       The exclusion is build_window's default, so a Study 1 caller cannot forget it, and Window
       carries the rule so that Test D's re-slices keep it. Phase 4 is the composition that exists
       today. Phases 3 and 5 take windows from a driver not yet built, and inherit it from the same
-      default. Study 2's sweep opts out explicitly (provider.py); proposal_study2.tex records that
-      as undecided. The two synthetic archives number their eggs 1-30, and the other controls build
+      default. Study 2 excludes them too since amendments.md 2026-11-11, stated in its provider rather
+      than taken from this default (s2-unsynchronised-egg-exclusion). The two synthetic archives number their eggs 1-30, and the other controls build
       their windows by hand, so no recorded calibration moved. The cost and benefit: docs/phase2_diagnostics.md 2026-11-05.
 
   - id: s1-rotten-egg-prose-arm
@@ -9632,3 +9632,85 @@ commitments:
       M = 20 events, B = 199, 20 replicates (docs/phase6_diagnostics.md 2026-09-28 second and third
       entries): the joint rejected (iv) at 1.00 at omega 0.4 and 0.30 at 0.2, and at omega 0.05 and 0.1
       D2 rejected at 0.70-1.00 where the joint read 0.00-0.15.
+
+  - id: s2-egg-quality-rule
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-gcp and the sec:boundary-commit ledger (amendments.md 2026-11-11);
+      measured in docs/study2_sweep_diagnostics.md 2026-11-06 and 2026-11-09
+    statement: >
+      Each egg is read alone. One egg's UTC day is masked on an out-of-bound trial (55 or less, 145
+      or more), a value outside 0-200 that cleaning nulled, or a mean or second moment of its z
+      beyond the family-wise cut, 0.01 over two tests on 65 x 4,061 egg-days; and the egg is masked
+      for a whole 28-day block, the blocks counted from 2015-02-19, when its mean over the block's
+      days the daily triggers kept fails the same cut. A masked egg is absent from every bin of its
+      masked days, and the roster epochs do not move.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.egg_quality.P_CUT
+      - gcpsig.study2.gdelt.sweep.egg_quality.LONG_WINDOW_DAYS
+      - gcpsig.study2.gdelt.sweep.egg_quality.egg_day_flags
+      - gcpsig.study2.gdelt.sweep.egg_quality.long_window_mean_flags
+      - gcpsig.study2.gdelt.sweep.egg_quality.quality_mask
+      - gcpsig.study2.gdelt.sweep.egg_quality.egg_day_table
+      - gcpsig.study2.gdelt.sweep.egg_quality.QualityMask
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_egg_quality.py
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+    wired_into: []
+    note: >
+      FILED 2026-11-11 with the amendment. The mask's consumer is built: ArchiveSubpathSignatureProvider
+      takes it as a required argument and leaves a masked egg out of every bin of its day, and
+      test_archive_provider.py runs the chain archive -> egg_day_table -> quality_mask -> provider
+      on an emitted archive. What has no production caller is the run that computes the mask from
+      the real cleaned archive and passes it in: the real-data sweep driver is archive-gated and not
+      built, as the provider's own construction is not. Also owed: the correlation-structure arm's
+      real provider (ArchiveGatedCorrelationProvider, still a stub) must read the same eggs, which
+      its docstring records. Salience-blindness is pinned by the module's import closure in
+      test_egg_quality.py, with a planted import the walk catches. Thirteen call-site mutants of the
+      rule and the provider were all killed on 2026-11-11.
+
+  - id: s2-unsynchronised-egg-exclusion
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-gcp (amendments.md 2026-11-11); errors.html, "Synchronization"
+    statement: >
+      Eggs 100, 103, 107, 108, 114, 1025 and 1026 are absent from every Study 2 bin, with the
+      data-quality rule on or off.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition._gcp_format.UNSYNCHRONISED_EGGS
+      - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/provider.py
+    note: >
+      The provider states the exclusion rather than taking build_window's default, so the two
+      studies' rules are each visible where they are applied. What it costs and buys on Study 2's
+      own object (T = 900 s, tau = 3, L = 5): docs/phase2_diagnostics.md 2026-11-05. The
+      correlation-structure arm's real provider is not built and owes the same exclusion
+      (s2-egg-quality-rule).
+
+  - id: s2-egg-quality-reporting
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-gcp ("The sweep is reported with the rule as its headline and
+      without it as a sensitivity analysis, and the number of eggs the rule masks on each day is
+      reported and acts on nothing"; amendments.md 2026-11-11)
+    statement: >
+      The sweep is reported twice, with the data-quality rule as the headline and without it as a
+      sensitivity analysis, and the count of eggs the rule masks on each day of the span is
+      reported and decides nothing.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.egg_quality.QualityMask.flagged_per_day
+      - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_egg_quality.py
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+    wired_into: []
+    note: >
+      FILED 2026-11-11. The pieces exist: the provider's quality=None reads the sensitivity arm's
+      eggs, and QualityMask.flagged_per_day gives the counts. The run that produces both reports and
+      the counts is the real-data sweep driver, archive-gated and not built (s2-egg-quality-rule).
