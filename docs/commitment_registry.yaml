@@ -234,7 +234,9 @@ coverage:
                  # entry (V3). Its separable commitments and where each landed:
                  #   Phase-3 calibrations block; the rest demote by §10  s1-lock-in-gate
                  #   §6.8.1 Test A on the pseudorandom clone, tuning    s1-null-control-test-a-construction,
-                 #     (GCP's dataset until amendment 2026-11-10, 5th)  s1-pseudorandom-archive-substrate (absent)
+                 #     (GCP's dataset until amendment 2026-11-10, 5th)  s1-pseudorandom-archive-substrate (the
+                 #                                                      generator built 2026-11-11; the control
+                 #                                                      on it absent)
                  #   §6.8.1/§6.8.2 K-S >= 200 and the rate conjunct     s1-null-control-ks-criterion
                  #   a synthetic stand-in certifies nothing             s1-lock-in-gate
                  #   their Phase-5 arm; D2 reported                     s1-null-control-phase5-arm
@@ -3044,23 +3046,52 @@ commitments:
       before any archive file but the format fixture is read, is tested to depend on its input's
       structure alone, and each replicate's clone is reported with its mean and its chi-square
       against Binomial(200, 1/2).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.pseudorandom_clone.clone_archive
+      - gcpsig.controls.pseudorandom_clone.clone_draws
+      - gcpsig.controls.pseudorandom_clone.CloneReport
+    exercised_by:
+      - tests/controls/test_pseudorandom_clone.py
     wired_into: []
     note: >
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, fifth entry): GCP's dataset no longer
       exists (docs/phase1_diagnostics.md 2026-11-10, second entry), and the substrate is a clone
-      the project builds by the construction GCP's pseudoeggs.html documents. NOTHING IS BUILT.
-      Owed, in order: (1) the clone generator, buildable now against the one format fixture, with
-      the structure-alone test (mutate the fixture's trial values, the clone's present cells and
-      its draws must not move); (2) the replicate driver, which needs the tuning span's real
-      files: registered tuning event windows, §4.5 baselines per replicate, the per-replicate
-      mean and chi-square; (3) run_pseudorandom_control's real-substrate path, writing
+      the project builds by the construction GCP's pseudoeggs.html documents.
+
+
+      THE GENERATOR IS BUILT (2026-11-11, at the owner's instruction); THE CONTROL ON IT IS NOT.
+      gcpsig.controls.pseudorandom_clone.clone_archive copies each daily file of a date range to a
+      new directory under its own name and compression, rewriting every trial field that holds a
+      value and nothing else; the clone directory is then cleaned by clean_archive as the archive
+      is, with no hook in the cleaning. Each value is the bit count of 25 bytes of PCG64 seeded by
+      [RNG_SEED, the stream's name, the replicate, the day], so each replicate draws a clone of its
+      own and a day's clone is the same alone or with the span. The three conditions: (a) written
+      against the one format fixture, before any other archive file is read
+      (docs/freeze_provenance.md §3); (b) structure alone: a draw is made for every field, the
+      clone of the fixture with every present value changed is the same bytes, and a sample gone
+      missing moves no other value; (c) CloneReport carries each file's and the clone's mean and
+      chi-square, from the clone as the parser reads it back, and the clone directory's label
+      holds them. Every file is read back through load_raw_day and compared with its source's
+      eggs, epochs and missing samples and with the draws before it is put in place. The clone is
+      never written into a directory that holds anything.
+
+
+      STILL OWED, and why the status is not `implemented`: (2) the replicate driver, which needs
+      the tuning span's real files: the registered tuning event windows, §4.5 baselines for each
+      replicate, Test A and the Phase-5 arm, and the per-replicate mean and chi-square in the
+      verdict; (3) run_pseudorandom_control's real-substrate path, writing
       synthetic_stand_in=False. Until then every §6.8.1 verdict is the i.i.d. stand-in the gate
-      refuses. `download.download_archive(pseudorandom=True)` now names nothing that can be
-      downloaded; its removal waits for branch archive-download-route, which rewrites the
-      downloader. What follows is the entry as filed, kept for the history.
+      refuses, and nothing in production calls the generator. What the fixture cannot show: it is
+      one day of 1998 with four eggs. The generator has not seen a gzipped archive file, a file
+      with a human-readable timestamp column, or 1998-12-31's leap second as the archive writes
+      it; each is tested on a file written here in the fixture's format, and a file the generator
+      misreads fails its read-back and is not written. One thing GCP's clone did and this does
+      not: its files' `11,1` header was altered to say they were pseudorandom. Here every file is
+      kept as the archive holds it, as §6.8 item 1 says, and the directory carries the label.
+      `download.download_archive(pseudorandom=True)` names nothing that can be downloaded; its
+      removal waits for branch archive-download-route, which rewrites the downloader. What follows
+      is the entry as filed, kept for the history.
 
 
       THE PRE-REGISTERED SUBSTRATE CANNOT BE ACQUIRED, and the substitution actually used is

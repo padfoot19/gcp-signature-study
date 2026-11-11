@@ -1,6 +1,7 @@
 """Phase 6 controls: synthetic-data generators, calibration utilities, runners.
 
-Substrate (generators + primitives) lives here today. End-to-end runners
+Substrate (generators + primitives) lives here today, with the generator of §6.8.1's
+pseudorandom clone (:mod:`gcpsig.controls.pseudorandom_clone`, 2026-11-11). End-to-end runners
 that compose them into a single calibration step
 live under :mod:`gcpsig.controls.runners` — the §6.8 controls
 (pseudorandom, shuffled-event, the §6.8.7 event-set calibration, XOR-ablation, the §6.8.5
@@ -35,6 +36,13 @@ if TYPE_CHECKING:
         integrity_subsets,
         leverage_decile,
     )
+    from gcpsig.controls.pseudorandom_clone import (
+        CloneFileReport,
+        CloneReport,
+        CloneVerificationError,
+        clone_archive,
+        clone_draws,
+    )
     from gcpsig.controls.runners import (
         LockInVerdict,
         PowerSweepResult,
@@ -67,6 +75,9 @@ if TYPE_CHECKING:
 _EXPORTS: dict[str, tuple[str, str]] = {
     "Axis": ("genuineness", "Axis"),
     "BinomialNullGenerator": ("synthetic", "BinomialNullGenerator"),
+    "CloneFileReport": ("pseudorandom_clone", "CloneFileReport"),
+    "CloneReport": ("pseudorandom_clone", "CloneReport"),
+    "CloneVerificationError": ("pseudorandom_clone", "CloneVerificationError"),
     "EmittedArchive": ("synthetic", "EmittedArchive"),
     "EmittedYear": ("synthetic", "EmittedYear"),
     "GateVerdict": ("genuineness", "GateVerdict"),
@@ -86,6 +97,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "VerdictPayload": ("runners", "VerdictPayload"),
     "XorAblationResult": ("runners", "XorAblationResult"),
     "aggregate_verdicts": ("runners", "aggregate_verdicts"),
+    "clone_archive": ("pseudorandom_clone", "clone_archive"),
+    "clone_draws": ("pseudorandom_clone", "clone_draws"),
     "genuineness_gate": ("genuineness", "genuineness_gate"),
     "integrity_subsets": ("genuineness", "integrity_subsets"),
     "ks_uniformity_test": ("calibration_utils", "ks_uniformity_test"),
@@ -121,6 +134,9 @@ def __dir__() -> list[str]:
 __all__ = [
     "Axis",
     "BinomialNullGenerator",
+    "CloneFileReport",
+    "CloneReport",
+    "CloneVerificationError",
     "EmittedArchive",
     "EmittedYear",
     "GateVerdict",
@@ -140,6 +156,8 @@ __all__ = [
     "VerdictPayload",
     "XorAblationResult",
     "aggregate_verdicts",
+    "clone_archive",
+    "clone_draws",
     "genuineness_gate",
     "integrity_subsets",
     "ks_uniformity_test",

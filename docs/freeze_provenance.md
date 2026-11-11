@@ -120,6 +120,16 @@ file. What it does and does not touch:
   is added without the same written treatment. Recorded because an unreconciled rule is
   worse than either option: it makes every *other* rule look decorative.
 
+**A further reader of the same file (added 2026-11-11).** §6.8 item 1 requires that the
+generator of its pseudorandom clone be "committed before any archive file but the disclosed format
+fixture" is read. That generator, `gcpsig.controls.pseudorandom_clone`, was written and tested
+against this one file (`tests/controls/test_pseudorandom_clone.py`). What it takes from the file is
+its format and which samples the day holds. It reads the day's values only through the parser's
+check that the file is well formed, and its tests show the clone is the same, byte for byte, when
+every one of those values is changed. No other archive file had been read when it was committed.
+`CLAUDE.md` names the file's earlier readers, `tests/conftest.py` and the Phase-1 parser and
+pipeline tests.
+
 **A second file from GCP, and why it is not a second exception (added 2026-11-05).**
 `configs/rotten_eggs_source.txt` is a verbatim copy of `global-mind.org/rotteneggs/`, GCP's
 published list of faulty egg-periods. It holds egg IDs and date ranges and no trial value, so it

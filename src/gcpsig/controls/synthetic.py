@@ -138,9 +138,9 @@ class BinomialNullGenerator:
     one. ``BinomialNullGenerator`` stands in for the hardware null with
     the *same first two moments and the same independence structure*; it
     has none of the archive's roster churn, outages or diurnal structure.
-    §6.8.1's clone has this generator's law in the archive's own structure,
-    and is unbuilt (registry ``s1-pseudorandom-archive-substrate``); GCP's
-    pseudorandom dataset, which §6.8.1 named until then, no longer exists.
+    §6.8.1's clone has this law in the archive's own structure: its generator is
+    ``controls.pseudorandom_clone``, the control on it unbuilt (registry
+    ``s1-pseudorandom-archive-substrate``); GCP's own dataset no longer exists.
     *(This said it was "the substrate" of both controls, and that the
     dataset could be substituted by writing another generator, until
     2026-10-30: the ``controls/`` round, chunk 1, lens 1, K3.)*
