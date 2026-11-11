@@ -247,6 +247,11 @@ seconds having computed nothing. Blocked-by-data is honestly disclosed. The
 untested predicate is not — and it could have been tested on a synthetic report
 with a known Z at any time, needing no archive.
 
+*(2026-11-11: that test is now `test_section_11_reproduction_on_the_full_archive` and runs
+§11's two checks, which amendment 2026-11-10 (seventh entry) put in place of a band on 7.31
+(`gcpsig.acquisition.reproduction`). The predicate above is still `reproduce_stouffer_z`'s
+and is still pinned by `TestToleranceGateDecides`.)*
+
 This is the review's signature case: **the line has coverage.** `pytest --cov`
 with `fail_under = 80` reports it green. Only mutation testing separates
 "executed" from "checked".

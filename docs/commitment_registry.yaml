@@ -410,8 +410,8 @@ coverage:
                  #     measurements; echoed, audited (2026-10-21)
                  #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
                  #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
-                 #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (absent:
-                 #     2026-11-10, seventh entry                           decided, neither check built)
+                 #     "reproduced" is two checks since amendment        s1-phase1-reproduction-tolerance (both
+                 #     2026-11-10, seventh entry                           built 2026-11-11, unwired, neither run)
                  #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster done)
                  #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
                  #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
@@ -5730,13 +5730,24 @@ commitments:
       trigger and a consequence.
     status: implemented_unwired
     symbols:
-      - gcpsig.acquisition.validate.reproduce_stouffer_z
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.Phase1Reproduction
       - gcpsig.acquisition.validate.composite_z
       - gcpsig.acquisition.validate.chi2_to_equivalent_chi2_600
     exercised_by:
+      - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_validate.py
     wired_into: []
     note: >
+      2026-11-11: THE TRIGGER IS REBUILT, at the owner's instruction.
+      gcpsig.acquisition.reproduction.reproduce_published_result runs §11's two checks and
+      Phase1Reproduction.reproduced is the verdict (s1-phase1-reproduction-tolerance).
+      validate.reproduce_stouffer_z, this entry's first symbol until now, still compares with
+      7.31; it is kept for the acquisition spec's 2004 waypoint and is not §11's check. STILL
+      UNWIRED ON BOTH HALVES below: no production module calls the new function, and nothing holds
+      Phases 3-5 on a failed reproduction. The record as filed follows.
+
+
       FILED 2026-09-08, `acquisition/` review round chunk 1, agent 1. NOT previously
       registered — and neither was anything else on this surface: 0 of the 64 entries in this
       file carried a `gcpsig.acquisition` symbol before it, so a registry-keyed sweep of
@@ -5774,22 +5785,50 @@ commitments:
       composite lies within 0.05 of the composite of GCP's published values for the same events,
       by the composition check 1 identifies; the events left out, each with its reason, and every
       computed event's difference from its published value are reported whatever the result.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.reproduction.check_published_record
+      - gcpsig.acquisition.reproduction.check_pipeline_against_published
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.load_published_results
+      - gcpsig.acquisition.reproduction.parse_published_results_html
+      - gcpsig.acquisition.reproduction.reproduction_report
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
     wired_into: []
     note: >
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, seventh entry; the model is
-      docs/phase1_diagnostics.md 2026-11-10). NEITHER CHECK IS BUILT. As built,
-      reproduce_stouffer_z compares the composite over the events it can compute with 7.31 at
-      0.05, which a pipeline with no error fails about six times in seven. Owed: (1) check 1, a
-      reader of GCP's per-event results table with the snapshot's sha256 — RUNNING IT READS
-      GCP'S PUBLISHED PER-EVENT RESULTS AND IS THE OWNER'S CALL; (2) the composition check 1
-      identifies, in composite_z, which sums chi-square values today; (3) the same-events
-      comparison and the per-event difference table in the report; (4) the compared set's rule
-      (recipe implemented at registration, every day of the window held). The registry's accepted
-      events numbered 498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an
-      event-list difference first. The entry as filed follows.
+      docs/phase1_diagnostics.md 2026-11-10). BOTH CHECKS BUILT 2026-11-11, at the owner's
+      instruction, in gcpsig.acquisition.reproduction; NEITHER HAS RUN. (1) check_published_record:
+      the published values over the accepted events number 500 and compose to 7.310 within 0.002
+      as Sum Z / sqrt(n) or as the recipe's chi-square composite; it names the composition, Stouffer
+      if both return the total; it takes the table and the registry and has no archive argument.
+      load_published_results pins the snapshot by the sha256 of its bytes. (2)
+      check_pipeline_against_published: the events of check 1 whose recipe routes and for every
+      UTC day of whose windows the cleaned archive holds a row, the pipeline's composite within
+      0.05 of the published composite of the same events, by the composition check 1 named; every
+      event left out carries its reason and every compared event its difference. (3)
+      reproduction_report gives both as plain data, the same fields for a pass and a fail. The
+      three cuts are module constants and no function takes one. "Within" is strict, as the gate
+      and the model of 2026-11-10 had it.
+
+
+      WHAT IS NOT DONE, and why the status is not `implemented`. (a) THE READER OF GCP'S TABLE HAS
+      NEVER READ GCP'S TABLE. parse_published_results_html was written from the column headers and
+      two example rows a page fetch returned on 2026-11-10, and its tests read a table written in
+      that shape, which is not evidence the page has it (testing_instructions §2.8). It raises
+      unless exactly one header row names the Event and Z-score columns, and returns every row it
+      cannot read. RUNNING IT ON THE PAGE READS GCP'S PUBLISHED PER-EVENT RESULTS AND IS THE OWNER'S
+      CALL, not yet made. (b) Nothing in production calls either check, and nothing holds Phases
+      3-5 on a failure (s1-phase1-integrity-gate). (c) The snapshot's sha256 has no lock record to
+      sit in yet. (d) An accepted event with no published value is listed and not counted: §11
+      counts "the published values", so 500 values beside such an event pass the count. That
+      reading is stated in the function and is the owner's to confirm. (e) evaluate_event reads a
+      whole year's parquet into memory for each event, on the order of a billion rows for a late
+      year; the days-held reader streams, the event loader does not. The registry's accepted events numbered
+      498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an event-list
+      difference first. validate.reproduce_stouffer_z still compares with 7.31 at 0.05, kept for
+      the acquisition spec's 2004 waypoint. The entry as filed follows.
 
 
       FILED 2026-09-08, `acquisition/` chunk 1. §11 says "within rounding tolerance" and fixes

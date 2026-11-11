@@ -1,0 +1,1055 @@
+"""Tests for ``gcpsig.acquisition.reproduction`` — §11's two checks.
+
+Oracle: ``docs/pre_registration.md`` §11 as amended 2026-11-10 (seventh entry), quoted in the tests
+that turn on a clause. The compositions are checked against their definitions written out here with
+``scipy``, not against the module's own helpers, and each event's pipeline Z against Recipe #1
+computed by hand from the trial values the test wrote.
+
+**What the parser's tests are not.** The HTML here is written in the shape GCP's results table was
+described to have (its column headers and two example rows, 2026-11-10). No test reads the page, so
+none of them shows the page has that shape (``docs/testing_instructions.md`` §2.8). The values are
+invented; none is GCP's.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import math
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from scipy import optimize, stats
+
+from gcpsig.acquisition import reproduction
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus, ParseError
+from gcpsig.acquisition.reproduction import (
+    PIPELINE_BAND,
+    PUBLISHED_EVENT_COUNT,
+    PUBLISHED_RECORD_BAND,
+    PUBLISHED_TOTAL_Z,
+    Composition,
+    Phase1Reproduction,
+    PublishedResults,
+    archive_days_held,
+    check_pipeline_against_published,
+    check_published_record,
+    chi2_600_composite,
+    compose,
+    event_days,
+    load_published_results,
+    parse_published_results_html,
+    reproduce_published_result,
+    reproduction_report,
+    stouffer_composite,
+    z_to_equivalent_chi2_600,
+)
+from gcpsig.acquisition.validate import (
+    PHASE1_REPRODUCTION_TOLERANCE,
+    PHASE1_TARGET_Z,
+    RecipeKind,
+    reproduce_stouffer_z,
+)
+
+UTC = timezone.utc
+RECIPE_1 = "Stouffer Z Meanshift"
+UNSUPPORTED_RECIPE = "Device Variance"
+
+
+# ---------------------------------------------------------------------------
+# Builders
+# ---------------------------------------------------------------------------
+
+
+def _event(
+    event_id: int,
+    *,
+    recipe: str = RECIPE_1,
+    windows: tuple[tuple[datetime, datetime], ...] | None = None,
+    include_status: IncludeStatus = "accepted",
+) -> EventRecord:
+    if windows is None:
+        start = datetime(2001, 1, 1, tzinfo=UTC) + timedelta(days=event_id)
+        windows = ((start, start + timedelta(seconds=59)),)
+    return EventRecord(
+        id=event_id,
+        asterisk=False,
+        description=f"synthetic-{event_id}",
+        windows=windows,
+        resolution="1-sec",
+        recipe=recipe,
+        statistic="Chisquare 600 df weight",
+        include_status=include_status,
+        include_note=None,
+        include_hedged=False,
+        is_excluded=include_status == "rejected",
+    )
+
+
+def _published(z_by_event: dict[int, float]) -> PublishedResults:
+    return PublishedResults(z_by_event=dict(z_by_event), events_without_z=(), unreadable_rows=())
+
+
+def _stouffer_by_definition(values: np.ndarray) -> float:
+    return float(values.sum() / math.sqrt(values.size))
+
+
+def _chi2_composite_by_definition(values: np.ndarray) -> float:
+    """``recipe.html`` steps 6 and 7 written out: each Z's p as a χ² on 600 df, summed."""
+    chi2 = stats.chi2.isf(stats.norm.sf(values), 600)
+    return float(stats.norm.isf(stats.chi2.sf(chi2.sum(), 600 * values.size)))
+
+
+def _draws(seed: int, n: int = PUBLISHED_EVENT_COUNT) -> np.ndarray:
+    """Per-event Z-scores with unit spread and a mean near the published total's."""
+    rng = np.random.default_rng(seed)
+    return rng.standard_normal(n) + PUBLISHED_TOTAL_Z / math.sqrt(n)
+
+
+def _with_stouffer(values: np.ndarray, total: float) -> np.ndarray:
+    """Shift ``values`` so that ΣZ/√n is ``total``."""
+    return values + (total - _stouffer_by_definition(values)) / math.sqrt(values.size)
+
+
+def _with_chi2_composite(values: np.ndarray, total: float) -> np.ndarray:
+    """Shift ``values`` so that the χ² composite is ``total``."""
+    shift = float(
+        optimize.brentq(
+            lambda s: _chi2_composite_by_definition(values + s) - total, -1.0, 1.0, xtol=1e-13
+        )
+    )
+    return values + shift
+
+
+def _record_inputs(values: np.ndarray) -> tuple[PublishedResults, EventRegistry]:
+    ids = range(1, values.size + 1)
+    registry = EventRegistry(events=tuple(_event(i) for i in ids))
+    return _published(dict(zip(ids, values.tolist(), strict=True))), registry
+
+
+# ---------------------------------------------------------------------------
+# The cuts
+# ---------------------------------------------------------------------------
+
+
+class TestTheCutsArePinned:
+    """§11's three numbers, and that no call can move one."""
+
+    def test_the_three_cuts_are_the_ones_section_11_states(self) -> None:
+        """§11: "must number 500 and compose to 7.310 within **0.002**"; "within **0.05**"."""
+        assert PUBLISHED_EVENT_COUNT == 500
+        assert PUBLISHED_TOTAL_Z == 7.310
+        assert PUBLISHED_RECORD_BAND == 0.002
+        assert PIPELINE_BAND == 0.05
+
+    def test_the_total_and_the_pipeline_band_are_bound_to_the_validators_constants(self) -> None:
+        """Asserted on the source: equal floats cannot show a binding
+        (``TestPhase1ToleranceIsPinned`` in ``test_validate.py``)."""
+        source = inspect.getsource(reproduction)
+        assert "PUBLISHED_TOTAL_Z: Final[float] = PHASE1_TARGET_Z" in source
+        assert "PIPELINE_BAND: Final[float] = PHASE1_REPRODUCTION_TOLERANCE" in source
+        assert PUBLISHED_TOTAL_Z == PHASE1_TARGET_Z
+        assert PIPELINE_BAND == PHASE1_REPRODUCTION_TOLERANCE
+
+    @pytest.mark.parametrize(
+        "function",
+        [check_published_record, check_pipeline_against_published, reproduce_published_result],
+    )
+    def test_no_check_takes_a_cut_as_an_argument(self, function: object) -> None:
+        """``reproduce_stouffer_z`` takes ``target_z`` and ``tolerance``; these take neither, so
+        §11's cuts cannot be moved at a call site."""
+        allowed = {"processed_dir", "registry", "published", "record"}
+        assert set(inspect.signature(function).parameters) <= allowed  # type: ignore[arg-type]
+
+    def test_the_first_check_has_no_archive_argument(self) -> None:
+        """§11: "This check reads GCP's published results and no RNG data"."""
+        assert list(inspect.signature(check_published_record).parameters) == [
+            "published",
+            "registry",
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Compositions
+# ---------------------------------------------------------------------------
+
+
+class TestCompositions:
+    def test_stouffer_is_the_sum_over_root_n(self) -> None:
+        assert stouffer_composite([1.0, 2.0, 3.0]) == pytest.approx(6.0 / math.sqrt(3.0), rel=1e-15)
+
+    @pytest.mark.parametrize("z", [0.0, 0.5, 1.96, 3.209, 5.0, 8.0])
+    def test_the_equivalent_chi2_has_the_z_scores_upper_tail_p(self, z: float) -> None:
+        """``recipe.html`` step 6: "an equivalent chi^2 on 600df (p-values are identical)"."""
+        chi2 = z_to_equivalent_chi2_600(z)
+        # abs=0: at z = 8 the p is 6e-16, under approx's default absolute tolerance of 1e-12.
+        assert float(stats.chi2.sf(chi2, 600)) == pytest.approx(
+            float(stats.norm.sf(z)), rel=1e-9, abs=0.0
+        )
+
+    @pytest.mark.parametrize("z", [-0.5, -2.06, -4.0, -9.0])
+    def test_a_negative_z_keeps_its_lower_tail_p(self, z: float) -> None:
+        """Read through the cdf: at z = -9 the upper-tail p is 1 to sixteen digits and carries
+        nothing of the score."""
+        chi2 = z_to_equivalent_chi2_600(z)
+        # abs=0, or a χ² of 0 would pass at z = -9, where the p is 1e-19.
+        assert float(stats.chi2.cdf(chi2, 600)) == pytest.approx(
+            float(stats.norm.cdf(z)), rel=1e-9, abs=0.0
+        )
+
+    @pytest.mark.parametrize("z", [-4.0, -2.06, -0.3, 0.0, 0.421, 3.209, 5.0])
+    def test_one_events_chi2_composite_is_its_own_z(self, z: float) -> None:
+        assert chi2_600_composite([z]) == pytest.approx(z, abs=1e-8)
+
+    def test_the_chi2_composite_is_the_recipes_on_several_events(self) -> None:
+        values = _draws(seed=5, n=40)
+        expected = _chi2_composite_by_definition(values)
+        assert chi2_600_composite(values.tolist()) == pytest.approx(expected, abs=1e-10)
+
+    def test_the_two_compositions_are_different_statistics(self) -> None:
+        """Without this, a check that picked the wrong one could not be told from one that
+        picked the right one. On two opposite scores Stouffer cancels and the χ² route does not."""
+        assert stouffer_composite([3.0, -3.0]) == 0.0
+        assert chi2_600_composite([3.0, -3.0]) != pytest.approx(0.0, abs=0.05)
+
+    def test_compose_dispatches_on_the_composition(self) -> None:
+        values = _draws(seed=6, n=25).tolist()
+        assert compose(values, Composition.STOUFFER) == stouffer_composite(values)
+        assert compose(values, Composition.CHI2_600) == chi2_600_composite(values)
+
+    def test_no_events_compose_to_nan(self) -> None:
+        assert math.isnan(stouffer_composite([]))
+        assert math.isnan(chi2_600_composite([]))
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+    @pytest.mark.parametrize("function", [stouffer_composite, chi2_600_composite])
+    def test_a_value_that_is_not_finite_is_refused(self, function: object, bad: float) -> None:
+        with pytest.raises(ValueError):
+            function([1.0, bad])  # type: ignore[operator]
+
+    @pytest.mark.parametrize("composition", ["stouffer", None, 0])
+    def test_a_composition_that_is_not_one_is_refused(self, composition: object) -> None:
+        """``Composition`` is a ``str`` enum: the string compares equal to the member."""
+        with pytest.raises(TypeError):
+            compose([1.0], composition)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# Check 1
+# ---------------------------------------------------------------------------
+
+
+class TestThePublishedRecordCheck:
+    """§11, check 1: the published values "must number 500 and compose to 7.310 within 0.002,
+    either as ΣZ/√n or as the recipe's composite"."""
+
+    def test_a_record_that_composes_by_stouffer_passes_and_names_stouffer(self) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        # The χ² route must miss here, or this could not show which composition was chosen.
+        assert abs(_chi2_composite_by_definition(values) - PUBLISHED_TOTAL_Z) > 0.004
+        check = check_published_record(*_record_inputs(values))
+        assert check.passed and check.count_matches
+        assert check.composition is Composition.STOUFFER
+        assert check.returns_total == {Composition.STOUFFER: True, Composition.CHI2_600: False}
+        assert check.composites[Composition.STOUFFER] == pytest.approx(PUBLISHED_TOTAL_Z, abs=1e-9)
+        assert check.composites[Composition.CHI2_600] == pytest.approx(
+            _chi2_composite_by_definition(values), abs=1e-9
+        )
+        assert check.event_ids == tuple(range(1, 501))
+
+    def test_a_record_that_composes_by_the_recipe_alone_names_the_recipe(self) -> None:
+        """§11: "The composition that returns the total is the one check 2 uses"."""
+        values = _with_chi2_composite(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        assert abs(_stouffer_by_definition(values) - PUBLISHED_TOTAL_Z) > 0.004
+        check = check_published_record(*_record_inputs(values))
+        assert check.passed
+        assert check.composition is Composition.CHI2_600
+        assert check.returns_total == {Composition.STOUFFER: False, Composition.CHI2_600: True}
+
+    def test_when_both_return_the_total_it_is_stouffer(self) -> None:
+        """§11: "if both return it, ΣZ/√n, the name the table gives its total"."""
+        # The first seed whose χ² composite also lands inside the band once ΣZ/√n is exact.
+        values = next(
+            v
+            for v in (_with_stouffer(_draws(seed), PUBLISHED_TOTAL_Z) for seed in range(200))
+            if abs(_chi2_composite_by_definition(v) - PUBLISHED_TOTAL_Z) < 0.0015
+        )
+        check = check_published_record(*_record_inputs(values))
+        assert check.returns_total == {Composition.STOUFFER: True, Composition.CHI2_600: True}
+        assert check.passed and check.composition is Composition.STOUFFER
+
+    def test_a_record_neither_composition_returns_fails_and_names_none(self) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z + 0.01)
+        assert abs(_chi2_composite_by_definition(values) - PUBLISHED_TOTAL_Z) > 0.004
+        check = check_published_record(*_record_inputs(values))
+        assert not check.passed
+        assert check.composition is None
+        assert check.count_matches, "the count is right; it is the composition that fails"
+
+    @pytest.mark.parametrize(
+        ("offset", "returns"),
+        [(0.0019, True), (-0.0019, True), (0.0021, False), (-0.0021, False)],
+    )
+    def test_the_band_is_0_002_either_side(self, offset: float, returns: bool) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z + offset)
+        check = check_published_record(*_record_inputs(values))
+        assert check.returns_total[Composition.STOUFFER] is returns
+        assert check.passed is returns
+
+    @pytest.mark.parametrize("n", [498, 499, 501])
+    def test_a_record_of_another_count_fails_though_it_composes(self, n: int) -> None:
+        """The registry's accepted events numbered 498 on the 2026-05-05 snapshot. The
+        composition is still named, so the second check can be computed for the diagnosis."""
+        values = _with_stouffer(_draws(seed=2, n=n), PUBLISHED_TOTAL_Z)
+        check = check_published_record(*_record_inputs(values))
+        assert check.returns_total[Composition.STOUFFER]
+        assert not check.count_matches and not check.passed
+        assert check.composition is Composition.STOUFFER
+        assert len(check.event_ids) == n
+
+    def test_a_rejected_events_published_value_is_not_composed(self) -> None:
+        """§11: "Over the events the registry's Include column does not reject"."""
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        published, registry = _record_inputs(values)
+        rejected = _event(900, include_status="rejected")
+        check = check_published_record(
+            _published(dict(published.z_by_event) | {900: 25.0, 901: -25.0}),
+            EventRegistry(events=(*registry.events, rejected)),
+        )
+        assert check.passed
+        assert check.composites[Composition.STOUFFER] == pytest.approx(PUBLISHED_TOTAL_Z, abs=1e-9)
+        # 900 is rejected by the registry and 901 is not in it at all.
+        assert check.published_not_accepted == (900, 901)
+        assert 900 not in check.event_ids
+
+    def test_an_accepted_event_with_no_published_value_is_listed_not_counted(self) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        published, registry = _record_inputs(values)
+        check = check_published_record(
+            published, EventRegistry(events=(*registry.events, _event(700), _event(600)))
+        )
+        assert check.accepted_without_published_z == (600, 700)
+        assert check.passed and len(check.event_ids) == 500
+
+    def test_the_composite_does_not_depend_on_the_registrys_order(self) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        published, registry = _record_inputs(values)
+        reordered = EventRegistry(events=tuple(reversed(registry.events)))
+        check = check_published_record(published, reordered)
+        assert check.event_ids == tuple(range(1, 501))
+        assert check.composites == check_published_record(published, registry).composites
+
+    def test_no_published_values_at_all_fail_without_raising(self) -> None:
+        check = check_published_record(_published({}), EventRegistry(events=(_event(1),)))
+        assert not check.passed and check.composition is None
+        assert math.isnan(check.composites[Composition.STOUFFER])
+        assert check.accepted_without_published_z == (1,)
+
+    def test_two_accepted_events_with_one_number_are_refused(self) -> None:
+        registry = EventRegistry(events=(_event(1), _event(1)))
+        with pytest.raises(ValueError):
+            check_published_record(_published({1: 0.5}), registry)
+
+    def test_a_record_whose_include_fields_disagree_is_refused(self) -> None:
+        inconsistent = replace(_event(1), is_excluded=True)
+        with pytest.raises(ValueError):
+            check_published_record(_published({1: 0.5}), EventRegistry(events=(inconsistent,)))
+
+    def test_rows_neither_reader_could_read_reach_the_result(self) -> None:
+        published = PublishedResults(
+            z_by_event={1: 0.5},
+            events_without_z=(),
+            unreadable_rows=((7, "x", "the event cell is not a number"),),
+            sha256="ab" * 32,
+        )
+        registry = EventRegistry(
+            events=(_event(1),), parse_errors=(ParseError(row_index=3, raw_num="12", message="m"),)
+        )
+        check = check_published_record(published, registry)
+        assert check.unreadable_published_rows == ((7, "x", "the event cell is not a number"),)
+        assert check.registry_parse_errors == ((3, "12", "m"),)
+        assert check.snapshot_sha256 == "ab" * 32
+
+
+# ---------------------------------------------------------------------------
+# The reader of GCP's table
+# ---------------------------------------------------------------------------
+
+_HEADER = (
+    "Event",
+    "Description",
+    "Timeframe",
+    "Hypothesis Source",
+    "REGs",
+    "Resolution",
+    "Z-score",
+    "Probability",
+)
+
+
+def _row(event: str, z: str, *, tag: str = "td") -> str:
+    cells = (event, "an invented event", "20010101", "nobody", "30", "1-sec", z, "0.500")
+    return "<tr>" + "".join(f"<{tag}>{cell}</{tag}>" for cell in cells) + "</tr>"
+
+
+def _table(*rows: str, header_tag: str = "th", header: tuple[str, ...] = _HEADER) -> str:
+    head = "<tr>" + "".join(f"<{header_tag}>{name}</{header_tag}>" for name in header) + "</tr>"
+    return "<table>" + head + "".join(rows) + "</table>"
+
+
+def _page(*tables: str) -> str:
+    summary = (
+        "<table><tr><th>Category</th><th>Number of Events</th><th>Stouffer Z</th></tr>"
+        "<tr><td>Rigorously Defined Events</td><td>3</td><td>1.234</td></tr></table>"
+    )
+    return "<html><body><h2>Table 1</h2>" + summary + "".join(tables) + "</body></html>"
+
+
+class TestTheResultsTableReader:
+    def test_it_reads_each_events_z_score_from_the_named_columns(self) -> None:
+        html = _page(_table(_row("1", "1.250"), _row("2", "-2.060"), _row("3", "0.4210")))
+        results = parse_published_results_html(html)
+        assert dict(results.z_by_event) == {1: 1.25, 2: -2.06, 3: 0.421}
+        assert results.events_without_z == () and results.unreadable_rows == ()
+        assert results.sha256 is None and results.source is None
+
+    def test_the_summary_table_beside_it_is_not_read(self) -> None:
+        """The page's first table carries the total under "Stouffer Z", which is not the
+        per-event column's name; its 1.234 must not appear."""
+        results = parse_published_results_html(_page(_table(_row("1", "0.100"))))
+        assert list(results.z_by_event.values()) == [0.1]
+
+    def test_the_columns_are_found_by_name_not_by_position(self) -> None:
+        header = ("Z-score", "Description", "Event")
+        rows = "<tr><td>2.500</td><td>d</td><td>41</td></tr>"
+        results = parse_published_results_html(_page(_table(rows, header=header)))
+        assert dict(results.z_by_event) == {41: 2.5}
+
+    @pytest.mark.parametrize("header_tag", ["th", "td"])
+    def test_a_header_in_either_kind_of_cell_is_found(self, header_tag: str) -> None:
+        html = _page(_table(_row("5", "1.000"), header_tag=header_tag))
+        assert dict(parse_published_results_html(html).z_by_event) == {5: 1.0}
+
+    def test_the_header_is_matched_whatever_its_case_and_spacing(self) -> None:
+        header = tuple(f"  {name.upper()} " for name in _HEADER)
+        html = _page(_table(_row("5", "1.000"), header=header))
+        assert dict(parse_published_results_html(html).z_by_event) == {5: 1.0}
+
+    def test_a_table_laid_out_inside_another_is_still_one_table(self) -> None:
+        inner = _table(_row("5", "1.000"), _row("6", "2.000"))
+        html = f"<html><body><table><tr><td>{inner}</td><td>side</td></tr></table></body></html>"
+        assert dict(parse_published_results_html(html).z_by_event) == {5: 1.0, 6: 2.0}
+
+    def test_a_typographic_minus_and_a_plus_sign_are_read(self) -> None:
+        html = _page(_table(_row("1", "\u22122.060"), _row("2", "+0.500")))
+        assert dict(parse_published_results_html(html).z_by_event) == {1: -2.06, 2: 0.5}
+
+    def test_an_asterisk_on_the_event_number_is_dropped(self) -> None:
+        html = _page(_table(_row("12*", "0.250")))
+        assert dict(parse_published_results_html(html).z_by_event) == {12: 0.25}
+
+    def test_an_event_with_an_empty_z_cell_has_no_published_value(self) -> None:
+        results = parse_published_results_html(_page(_table(_row("1", ""), _row("2", "0.5"))))
+        assert results.events_without_z == (1,)
+        assert dict(results.z_by_event) == {2: 0.5}
+
+    def test_a_row_that_cannot_be_read_is_returned_not_guessed(self) -> None:
+        html = _page(
+            _table(
+                _row("1", "0.500"),
+                "<tr><td>2</td><td>short row</td></tr>",
+                _row("three", "0.500"),
+                _row("4", "n/a"),
+                "<tr>" + "<td></td>" * 8 + "</tr>",
+                _row("6", "0.750"),
+            )
+        )
+        results = parse_published_results_html(html)
+        assert dict(results.z_by_event) == {1: 0.5, 6: 0.75}
+        assert results.unreadable_rows == (
+            (2, "2", "expected 8 cells, got 2"),
+            (3, "three", "the event cell is not a number"),
+            (4, "4", "the Z-score cell 'n/a' is not a decimal"),
+        )
+
+    @pytest.mark.parametrize("n_cells", [7, 9])
+    def test_a_row_one_cell_short_or_long_is_not_read(self, n_cells: int) -> None:
+        """Its Z-score column still holds something: on a row one cell short it is the
+        probability, 0.500 here, which would be read as the event's Z."""
+        cells = ["2", "an invented event", "20010101", "nobody", "30", "1-sec", "1.750", "0.500"]
+        cells = cells[:5] + cells[6:] if n_cells == 7 else [*cells, "extra"]
+        odd = "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+        results = parse_published_results_html(_page(_table(_row("1", "0.250"), odd)))
+        assert dict(results.z_by_event) == {1: 0.25}
+        assert results.unreadable_rows == ((2, "2", f"expected 8 cells, got {n_cells}"),)
+
+    def test_a_table_inside_a_cell_gives_no_event(self) -> None:
+        """A table nested in a description cell has rows of its own, and one of eight cells
+        there would otherwise be read as event 99."""
+        nested = "<table>" + _row("99", "9.999") + "</table>"
+        outer = (
+            f"<tr><td>1</td><td>{nested}</td><td>20010101</td><td>nobody</td><td>30</td>"
+            "<td>1-sec</td><td>0.250</td><td>0.500</td></tr>"
+        )
+        results = parse_published_results_html(_page(_table(outer, _row("2", "0.500"))))
+        assert dict(results.z_by_event) == {1: 0.25, 2: 0.5}
+        assert results.unreadable_rows == ()
+
+    @pytest.mark.parametrize("twice", ["Event", "Z-score"])
+    def test_a_header_naming_a_column_twice_is_not_the_table(self, twice: str) -> None:
+        """Which of the two columns holds the value would be a guess."""
+        header = (*_HEADER, twice)
+        row = "<tr>" + "<td>1</td>" * 9 + "</tr>"
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page(_table(row, header=header)))
+
+    def test_an_event_given_twice_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page(_table(_row("1", "0.5"), _row("1", "0.6"))))
+
+    def test_an_event_given_once_with_and_once_without_a_value_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page(_table(_row("1", ""), _row("1", "0.6"))))
+
+    def test_a_page_without_the_table_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page())
+
+    def test_a_page_with_two_such_tables_is_refused(self) -> None:
+        """Which of the two is the record would be a guess."""
+        html = _page(_table(_row("1", "0.5")), _table(_row("2", "0.6")))
+        with pytest.raises(ValueError):
+            parse_published_results_html(html)
+
+    def test_a_header_repeated_inside_the_table_is_refused(self) -> None:
+        repeated = "<tr>" + "".join(f"<th>{name}</th>" for name in _HEADER) + "</tr>"
+        with pytest.raises(ValueError):
+            parse_published_results_html(_page(_table(_row("1", "0.5"), repeated)))
+
+    def test_bytes_are_read_as_text_is(self) -> None:
+        html = _page(_table(_row("1", "1.250"), _row("2", "\u22122.060")))
+        from_bytes = parse_published_results_html(html.encode("utf-8"))
+        assert dict(from_bytes.z_by_event) == {1: 1.25, 2: -2.06}
+
+
+class TestTheSnapshotIsPinned:
+    """§11: "the snapshot of the table it reads is fixed by its sha256"."""
+
+    @staticmethod
+    def _snapshot(tmp_path: Path) -> tuple[Path, str]:
+        content = _page(_table(_row("1", "1.250"), _row("2", "0.500"))).encode("utf-8")
+        path = tmp_path / "results.html"
+        path.write_bytes(content)
+        return path, hashlib.sha256(content).hexdigest()
+
+    def test_the_digest_is_of_the_files_bytes(self, tmp_path: Path) -> None:
+        path, digest = self._snapshot(tmp_path)
+        results = load_published_results(path, expected_sha256=None)
+        assert results.sha256 == digest
+        assert results.source == path
+        assert dict(results.z_by_event) == {1: 1.25, 2: 0.5}
+
+    def test_the_recorded_digest_is_accepted_in_either_case(self, tmp_path: Path) -> None:
+        path, digest = self._snapshot(tmp_path)
+        assert load_published_results(path, expected_sha256=digest).sha256 == digest
+        assert load_published_results(path, expected_sha256=f" {digest.upper()}\n").sha256 == digest
+
+    def test_a_snapshot_that_is_not_the_recorded_one_is_refused(self, tmp_path: Path) -> None:
+        path, digest = self._snapshot(tmp_path)
+        path.write_bytes(path.read_bytes() + b"\n")
+        with pytest.raises(ValueError):
+            load_published_results(path, expected_sha256=digest)
+
+    def test_the_pin_has_no_default(self, tmp_path: Path) -> None:
+        """Reading an unpinned snapshot is stated by the caller, with ``None``."""
+        path, _ = self._snapshot(tmp_path)
+        with pytest.raises(TypeError):
+            load_published_results(path)  # type: ignore[call-arg]
+
+    def test_a_missing_snapshot_is_a_missing_file(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError):
+            load_published_results(tmp_path / "absent.html", expected_sha256=None)
+
+
+# ---------------------------------------------------------------------------
+# Check 2
+# ---------------------------------------------------------------------------
+
+_DAY = datetime(2003, 6, 10, tzinfo=UTC)
+
+
+def _trial_rows(
+    start: datetime, values: np.ndarray, eggs: tuple[int, ...] = (1, 28, 37)
+) -> list[dict[str, object]]:
+    """Parquet rows for ``values`` of shape (seconds, eggs), one second apart from ``start``."""
+    rows: list[dict[str, object]] = []
+    for second in range(values.shape[0]):
+        for column, egg in enumerate(eggs):
+            rows.append(
+                {
+                    "timestamp": start + timedelta(seconds=second),
+                    "egg_id": egg,
+                    "trial_sum": float(values[second, column]),
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+            )
+    return rows
+
+
+def _write_year(
+    out_dir: Path, year: int, rows: list[dict[str, object]], *, row_group_size: int | None = None
+) -> None:
+    frame = pd.DataFrame(rows)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True)
+    frame["egg_id"] = frame["egg_id"].astype("int32")
+    frame["trial_sum"] = frame["trial_sum"].astype("float32")
+    table = pa.Table.from_pandas(frame, schema=PARQUET_SCHEMA, preserve_index=False)
+    pq.write_table(table, out_dir / f"{year}.parquet", row_group_size=row_group_size)
+
+
+def _recipe_1_z_by_hand(values: np.ndarray) -> float:
+    """Recipe #1 from ``recipe.html``, written out: per-second Stouffer Z across eggs, χ² the sum
+    of its squares on one df a second, and the event's Z the normal score of that χ²'s p."""
+    z = (values - 100.0) / math.sqrt(50.0)
+    per_second = z.sum(axis=1) / math.sqrt(values.shape[1])
+    chi2 = float((per_second**2).sum())
+    return float(stats.norm.isf(stats.chi2.sf(chi2, values.shape[0])))
+
+
+class _Archive:
+    """Four computable events of 40 seconds each, on four days of 2003, with their hand Z."""
+
+    def __init__(self, tmp_path: Path, *, seed: int = 11, n_events: int = 4) -> None:
+        rng = np.random.default_rng(seed)
+        self.dir = tmp_path
+        self.events: list[EventRecord] = []
+        self.hand_z: dict[int, float] = {}
+        rows: list[dict[str, object]] = []
+        for k in range(n_events):
+            start = _DAY + timedelta(days=k, hours=3)
+            values = rng.binomial(200, 0.5, size=(40, 3)).astype(np.float64)
+            rows += _trial_rows(start, values)
+            event = _event(k + 1, windows=((start, start + timedelta(seconds=39)),))
+            self.events.append(event)
+            self.hand_z[event.id] = _recipe_1_z_by_hand(values)
+        self.rows = rows
+        _write_year(tmp_path, 2003, rows)
+
+    def registry(self, *extra: EventRecord) -> EventRegistry:
+        return EventRegistry(events=(*self.events, *extra))
+
+
+def _second_check(
+    archive: _Archive,
+    published: dict[int, float],
+    *extra: EventRecord,
+    composition: Composition = Composition.STOUFFER,
+) -> reproduction.PipelineCheck:
+    """Check 2 on ``archive`` with ``composition`` named.
+
+    Four events do not compose to 7.310, so check 1 names no composition for them. Check 2 reads
+    two things from check 1's result, the composition and the events, and the first is set here.
+    """
+    registry = archive.registry(*extra)
+    table = _published(published)
+    record = replace(check_published_record(table, registry), composition=composition)
+    return check_pipeline_against_published(archive.dir, registry, table, record)
+
+
+class TestThePipelineCheck:
+    """§11, check 2: "the pipeline's composite must lie within **0.05** of the composite of GCP's
+    published values for the same events"."""
+
+    def test_each_events_pipeline_z_is_recipe_1_by_hand(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        check = _second_check(archive, dict(archive.hand_z))
+        assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
+        for comparison in check.compared:
+            assert comparison.pipeline_z == pytest.approx(
+                archive.hand_z[comparison.event_id], abs=1e-9
+            )
+            assert comparison.recipe_kind is RecipeKind.RECIPE_1
+        assert check.left_out == ()
+
+    def test_every_computed_events_difference_is_reported(self, tmp_path: Path) -> None:
+        """§11: "every computed event's difference from its published value" is reported."""
+        archive = _Archive(tmp_path)
+        offsets = {1: 0.4, 2: -0.25, 3: 0.0, 4: 1.5}
+        published = {i: archive.hand_z[i] - offsets[i] for i in offsets}
+        check = _second_check(archive, published)
+        for comparison in check.compared:
+            assert comparison.published_z == published[comparison.event_id]
+            assert comparison.difference == pytest.approx(offsets[comparison.event_id], abs=1e-9)
+
+    @pytest.mark.parametrize(
+        ("per_event_offset", "passes"),
+        # Four events: ΣZ/√4 moves by twice the per-event offset.
+        [(0.0, True), (0.024, True), (-0.024, True), (0.026, False), (-0.026, False)],
+    )
+    def test_the_band_is_0_05_on_the_stouffer_composite(
+        self, tmp_path: Path, per_event_offset: float, passes: bool
+    ) -> None:
+        archive = _Archive(tmp_path)
+        published = {i: z - per_event_offset for i, z in archive.hand_z.items()}
+        check = _second_check(archive, published)
+        hand = np.array([archive.hand_z[i] for i in (1, 2, 3, 4)])
+        assert check.pipeline_composite == pytest.approx(_stouffer_by_definition(hand), abs=1e-9)
+        assert check.published_composite == pytest.approx(
+            _stouffer_by_definition(hand - per_event_offset), abs=1e-12
+        )
+        assert check.difference == pytest.approx(2 * per_event_offset, abs=1e-9)
+        assert check.passed is passes
+        assert check.composition is Composition.STOUFFER and check.band == 0.05
+
+    @pytest.mark.parametrize(("per_event_offset", "passes"), [(0.0, True), (0.3, False)])
+    def test_the_recipes_composition_is_used_on_both_sides_when_check_1_names_it(
+        self, tmp_path: Path, per_event_offset: float, passes: bool
+    ) -> None:
+        """§11: the composition check 1 identifies "is the one check 2 uses on both sides"."""
+        archive = _Archive(tmp_path)
+        published = {i: z - per_event_offset for i, z in archive.hand_z.items()}
+        check = _second_check(archive, published, composition=Composition.CHI2_600)
+        hand = np.array([archive.hand_z[i] for i in (1, 2, 3, 4)])
+        expected_pipeline = _chi2_composite_by_definition(hand)
+        expected_published = _chi2_composite_by_definition(hand - per_event_offset)
+        # The two compositions must differ on these events, or this would pass with either.
+        assert abs(expected_pipeline - _stouffer_by_definition(hand)) > 1e-3
+        assert check.pipeline_composite == pytest.approx(expected_pipeline, abs=1e-8)
+        assert check.published_composite == pytest.approx(expected_published, abs=1e-8)
+        assert check.passed is passes
+        assert check.composition is Composition.CHI2_600
+
+    def test_an_event_does_not_leave_the_comparison_on_its_value(self, tmp_path: Path) -> None:
+        """§11: "No event enters or leaves the comparison on its value". One event 20 units from
+        its published value stays compared, and the check fails."""
+        archive = _Archive(tmp_path)
+        published = dict(archive.hand_z) | {2: archive.hand_z[2] - 20.0}
+        check = _second_check(archive, published)
+        assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
+        assert not check.passed
+
+    def test_an_unimplemented_recipe_is_left_out_with_its_reason(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        other = _event(9, recipe=UNSUPPORTED_RECIPE, windows=archive.events[0].windows)
+        check = _second_check(archive, dict(archive.hand_z) | {9: 4.0}, other)
+        assert check.left_out == ((9, f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"),)
+        assert [c.event_id for c in check.compared] == [1, 2, 3, 4]
+        assert check.passed, "the event left out does not enter either composite"
+
+    def test_an_event_on_a_day_the_archive_does_not_hold_is_left_out(self, tmp_path: Path) -> None:
+        """§11: compared are the events "for every day of whose window the archive holds data"."""
+        archive = _Archive(tmp_path)
+        absent = _DAY + timedelta(days=30)
+        other = _event(9, windows=((absent, absent + timedelta(seconds=59)),))
+        check = _second_check(archive, dict(archive.hand_z) | {9: 4.0}, other)
+        assert check.left_out == ((9, "the archive holds no data for 2003-07-10"),)
+
+    def test_a_window_reaching_into_a_day_not_held_is_left_out_whole(self, tmp_path: Path) -> None:
+        """The first day has data, so the event has a statistic; without this rule it would be
+        computed on the part of its window the archive holds."""
+        archive = _Archive(tmp_path, n_events=1)
+        start = archive.events[0].windows[0][0]
+        long = _event(9, windows=((start, start + timedelta(days=2)),))
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, long)
+        assert check.left_out == ((9, "the archive holds no data for 2003-06-11, 2003-06-12"),)
+
+    def test_an_event_in_a_year_with_no_file_is_left_out(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        start = datetime(2007, 3, 1, tzinfo=UTC)
+        other = _event(9, windows=((start, start + timedelta(seconds=59)),))
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other)
+        assert check.left_out == ((9, "the archive holds no data for 2007-03-01"),)
+
+    def test_an_event_without_windows_is_left_out(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, _event(9, windows=()))
+        assert check.left_out == ((9, "event has no time windows"),)
+
+    def test_an_event_whose_trials_are_all_masked_is_left_out_with_that_reason(
+        self, tmp_path: Path
+    ) -> None:
+        """The day is held, so this is not an absent day: the values are unusable."""
+        start = _DAY + timedelta(hours=1)
+        rows = _trial_rows(start, np.full((30, 3), np.nan))
+        _write_year(tmp_path, 2003, rows)
+        event = _event(1, windows=((start, start + timedelta(seconds=29)),))
+        registry = EventRegistry(events=(event,))
+        table = _published({1: 0.5})
+        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        check = check_pipeline_against_published(tmp_path, registry, table, record)
+        assert [event_id for event_id, _ in check.left_out] == [1]
+        assert "carry no usable trial value" in check.left_out[0][1]
+        assert check.compared == () and not check.passed
+        assert math.isnan(check.pipeline_composite)
+
+    def test_the_recipe_is_read_before_the_days(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        absent = _DAY + timedelta(days=30)
+        other = _event(
+            9, recipe=UNSUPPORTED_RECIPE, windows=((absent, absent + timedelta(seconds=9)),)
+        )
+        check = _second_check(archive, dict(archive.hand_z) | {9: 0.0}, other)
+        assert check.left_out == ((9, f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"),)
+
+    def test_out_of_bound_trials_are_removed_as_gcp_removes_them(self, tmp_path: Path) -> None:
+        """§11's reproduction follows GCP's procedure, which nulls a trial 45 or more from the
+        mean; the analysis retains it (§4.2)."""
+        start = _DAY + timedelta(hours=1)
+        values = np.random.default_rng(3).binomial(200, 0.5, size=(40, 3)).astype(np.float64)
+        rows = _trial_rows(start, values)
+        rows[0]["trial_sum"] = 150.0
+        rows[0]["out_of_bound"] = True
+        _write_year(tmp_path, 2003, rows)
+        event = _event(1, windows=((start, start + timedelta(seconds=39)),))
+        registry, table = EventRegistry(events=(event,)), _published({1: 0.0})
+        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        check = check_pipeline_against_published(tmp_path, registry, table, record)
+        removed = values.copy()
+        removed[0, 0] = np.nan
+        z = (removed - 100.0) / math.sqrt(50.0)
+        per_second = np.nansum(z, axis=1) / np.sqrt(np.sum(~np.isnan(z), axis=1))
+        expected = float(stats.norm.isf(stats.chi2.sf(float((per_second**2).sum()), 40)))
+        retained = values.copy()
+        retained[0, 0] = 150.0
+        assert abs(expected - _recipe_1_z_by_hand(retained)) > 0.5, "the arms must differ here"
+        assert check.compared[0].pipeline_z == pytest.approx(expected, abs=1e-9)
+
+    def test_a_record_with_no_composition_cannot_be_compared_by(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        registry, table = archive.registry(), _published(dict(archive.hand_z))
+        record = check_published_record(table, registry)
+        assert record.composition is None
+        with pytest.raises(ValueError):
+            check_pipeline_against_published(archive.dir, registry, table, record)
+
+    def test_a_record_from_another_registry_or_table_is_refused(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        registry, table = archive.registry(), _published(dict(archive.hand_z))
+        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        fewer = EventRegistry(events=tuple(archive.events[:3]))
+        with pytest.raises(ValueError):
+            check_pipeline_against_published(archive.dir, fewer, table, record)
+        with pytest.raises(ValueError):
+            check_pipeline_against_published(archive.dir, registry, _published({1: 0.0}), record)
+
+
+class TestTheDaysAnEventTouches:
+    def test_a_window_inside_one_day_touches_that_day(self) -> None:
+        event = _event(1, windows=((_DAY, _DAY + timedelta(hours=23, minutes=59, seconds=59)),))
+        assert event_days(event) == {date(2003, 6, 10)}
+
+    def test_both_ends_are_included(self) -> None:
+        """The loader reads a window's last second, so a window ending at midnight reads the
+        first second of the next day."""
+        event = _event(1, windows=((_DAY, _DAY + timedelta(days=1)),))
+        assert event_days(event) == {date(2003, 6, 10), date(2003, 6, 11)}
+
+    def test_every_day_between_the_ends_is_touched(self) -> None:
+        event = _event(1, windows=((_DAY + timedelta(hours=22), _DAY + timedelta(days=3)),))
+        assert event_days(event) == {date(2003, 6, 10 + k) for k in range(4)}
+
+    def test_the_days_of_every_window_are_united(self) -> None:
+        later = _DAY + timedelta(days=5)
+        event = _event(
+            1, windows=((_DAY, _DAY + timedelta(seconds=9)), (later, later + timedelta(seconds=9)))
+        )
+        assert event_days(event) == {date(2003, 6, 10), date(2003, 6, 15)}
+
+    def test_the_day_is_the_utc_day_whatever_zone_the_window_is_written_in(self) -> None:
+        plus_five = timezone(timedelta(hours=5))
+        start = datetime(2003, 6, 11, 2, 0, tzinfo=plus_five)  # 21:00 UTC on the 10th
+        event = _event(1, windows=((start, start + timedelta(minutes=10)),))
+        assert event_days(event) == {date(2003, 6, 10)}
+
+    def test_an_event_without_windows_touches_no_day(self) -> None:
+        assert event_days(_event(1, windows=())) == frozenset()
+
+
+class TestTheDaysTheArchiveHolds:
+    def test_a_day_is_held_when_it_has_a_row(self, tmp_path: Path) -> None:
+        rows = _trial_rows(
+            _DAY + timedelta(hours=23, minutes=59, seconds=58), np.full((4, 1), 100.0), (1,)
+        )
+        rows += _trial_rows(_DAY + timedelta(days=5), np.full((1, 1), 100.0), (1,))
+        _write_year(tmp_path, 2003, rows)
+        # Four seconds from 23:59:58 run into the 11th; the 12th to the 14th have no row.
+        assert archive_days_held(tmp_path, [2003]) == {
+            date(2003, 6, 10),
+            date(2003, 6, 11),
+            date(2003, 6, 15),
+        }
+
+    def test_a_day_of_null_rows_is_held(self, tmp_path: Path) -> None:
+        _write_year(tmp_path, 2003, _trial_rows(_DAY, np.full((3, 2), np.nan), (1, 28)))
+        assert archive_days_held(tmp_path, [2003]) == {date(2003, 6, 10)}
+
+    def test_a_year_with_no_file_holds_nothing(self, tmp_path: Path) -> None:
+        _write_year(tmp_path, 2003, _trial_rows(_DAY, np.full((1, 1), 100.0), (1,)))
+        assert archive_days_held(tmp_path, [2004]) == frozenset()
+        assert archive_days_held(tmp_path, [2003, 2004]) == {date(2003, 6, 10)}
+
+    def test_only_the_years_asked_for_are_read(self, tmp_path: Path) -> None:
+        _write_year(tmp_path, 2003, _trial_rows(_DAY, np.full((1, 1), 100.0), (1,)))
+        other = datetime(2004, 2, 2, tzinfo=UTC)
+        _write_year(tmp_path, 2004, _trial_rows(other, np.full((1, 1), 100.0), (1,)))
+        assert archive_days_held(tmp_path, [2004]) == {date(2004, 2, 2)}
+
+    def test_every_row_group_is_read(self, tmp_path: Path) -> None:
+        """A file the cleaner writes has a row group or more a day; reading only the first would
+        hold one day."""
+        rows: list[dict[str, object]] = []
+        for k in range(6):
+            rows += _trial_rows(_DAY + timedelta(days=k), np.full((5, 2), 100.0), (1, 28))
+        _write_year(tmp_path, 2003, rows, row_group_size=7)
+        assert pq.ParquetFile(tmp_path / "2003.parquet").num_row_groups > 6
+        assert archive_days_held(tmp_path, [2003]) == {date(2003, 6, 10 + k) for k in range(6)}
+
+
+# ---------------------------------------------------------------------------
+# Both checks
+# ---------------------------------------------------------------------------
+
+
+def _full_scenario(
+    tmp_path: Path, *, total: float = PUBLISHED_TOTAL_Z, pipeline_offset: float = 0.0
+) -> tuple[_Archive, EventRegistry, PublishedResults]:
+    """500 accepted events whose published values compose to ``total`` by ΣZ/√n.
+
+    Events 1-4 are in the archive, their published values the hand Z less ``pipeline_offset``.
+    Events 5-490 fall on days the archive does not hold and 491-500 use a recipe the pipeline does
+    not implement. The 496 values the pipeline never sees are shifted to set the total.
+    """
+    archive = _Archive(tmp_path)
+    others = [_event(i) for i in range(5, 491)]
+    others += [_event(i, recipe=UNSUPPORTED_RECIPE) for i in range(491, 501)]
+    published = {i: z - pipeline_offset for i, z in archive.hand_z.items()}
+    rest = np.random.default_rng(21).standard_normal(496)
+    shortfall = total * math.sqrt(500) - sum(published.values()) - float(rest.sum())
+    rest = rest + shortfall / rest.size
+    published |= dict(zip(range(5, 501), rest.tolist(), strict=True))
+    return archive, archive.registry(*others), _published(published)
+
+
+class TestBothChecks:
+    """§11: "Reproduced means that two checks both pass"."""
+
+    def test_reproduced_when_both_pass(self, tmp_path: Path) -> None:
+        archive, registry, table = _full_scenario(tmp_path)
+        result = reproduce_published_result(archive.dir, registry, table)
+        assert result.published_record.passed
+        assert result.pipeline is not None and result.pipeline.passed
+        assert result.reproduced
+        assert [c.event_id for c in result.pipeline.compared] == [1, 2, 3, 4]
+        assert len(result.pipeline.left_out) == 496
+        reasons = dict(result.pipeline.left_out)
+        assert reasons[5].startswith("the archive holds no data for ")
+        assert reasons[500] == f"recipe not implemented: {UNSUPPORTED_RECIPE!r}"
+
+    def test_not_reproduced_when_the_pipeline_misses_the_published_composite(
+        self, tmp_path: Path
+    ) -> None:
+        archive, registry, table = _full_scenario(tmp_path, pipeline_offset=0.05)
+        result = reproduce_published_result(archive.dir, registry, table)
+        assert result.published_record.passed
+        assert result.pipeline is not None and not result.pipeline.passed
+        assert not result.reproduced
+
+    def test_not_reproduced_when_the_published_record_does_not_compose(
+        self, tmp_path: Path
+    ) -> None:
+        """The pipeline matches every event it computes and the record still fails: no
+        composition is named, so the second check is not computed at all."""
+        archive, registry, table = _full_scenario(tmp_path, total=PUBLISHED_TOTAL_Z + 0.2)
+        result = reproduce_published_result(archive.dir, registry, table)
+        assert not result.published_record.passed
+        assert result.pipeline is None
+        assert not result.reproduced
+
+    def test_not_reproduced_on_a_wrong_count_though_the_pipeline_matches(
+        self, tmp_path: Path
+    ) -> None:
+        """Check 2 is computed, for the diagnosis, and passes; check 1's count decides."""
+        archive, registry, table = _full_scenario(tmp_path)
+        fewer = EventRegistry(events=tuple(e for e in registry.events if e.id != 500))
+        # Without event 500 the 499 values must still compose, so its value is put on event 499.
+        values = dict(table.z_by_event)
+        moved = PUBLISHED_TOTAL_Z * math.sqrt(499) - sum(
+            v for i, v in values.items() if i not in (499, 500)
+        )
+        result = reproduce_published_result(
+            archive.dir,
+            fewer,
+            _published({i: v for i, v in values.items() if i != 500} | {499: moved}),
+        )
+        assert result.published_record.returns_total[Composition.STOUFFER]
+        assert not result.published_record.count_matches
+        assert result.pipeline is not None and result.pipeline.passed
+        assert not result.reproduced
+
+    def test_the_old_gate_fails_the_same_archive_the_two_checks_pass(self, tmp_path: Path) -> None:
+        """Why §11 was amended: a band on 7.31 itself is read against the events the pipeline can
+        compute, four here, and fails a pipeline with no error."""
+        archive, registry, table = _full_scenario(tmp_path)
+        assert reproduce_published_result(archive.dir, registry, table).reproduced
+        old = reproduce_stouffer_z(processed_dir=archive.dir, registry=registry)
+        assert not old.tolerance_passed
+
+
+class TestTheReport:
+    """§11: the events left out and every difference "are reported whatever the result"."""
+
+    def test_the_report_is_plain_data_and_carries_both_checks(self, tmp_path: Path) -> None:
+        archive, registry, table = _full_scenario(tmp_path)
+        result = reproduce_published_result(archive.dir, registry, table)
+        report = json.loads(json.dumps(reproduction_report(result)))
+        assert report["reproduced"] is True
+        record = report["published_record"]
+        assert record["count"] == 500 and record["expected_count"] == 500
+        assert record["total"] == 7.31 and record["band"] == 0.002
+        assert record["composition"] == "stouffer"
+        assert record["returns_total"]["stouffer"] is True
+        assert record["composites"]["stouffer"] == pytest.approx(7.31, abs=1e-9)
+        pipeline = report["pipeline"]
+        assert pipeline["band"] == 0.05 and pipeline["n_compared"] == 4
+        assert [row["event_id"] for row in pipeline["compared"]] == [1, 2, 3, 4]
+        assert pipeline["compared"][0]["pipeline_z"] == pytest.approx(archive.hand_z[1], abs=1e-9)
+        assert pipeline["compared"][0]["recipe_kind"] == "RECIPE_1"
+        assert len(pipeline["left_out"]) == 496
+        assert pipeline["left_out"][-1] == {
+            "event_id": 500,
+            "reason": f"recipe not implemented: {UNSUPPORTED_RECIPE!r}",
+        }
+
+    def test_a_failing_result_reports_the_same_fields(self, tmp_path: Path) -> None:
+        archive, registry, table = _full_scenario(tmp_path)
+        passing = reproduction_report(reproduce_published_result(archive.dir, registry, table))
+        _, registry_b, table_b = _full_scenario(tmp_path, pipeline_offset=0.05)
+        failing = reproduction_report(reproduce_published_result(archive.dir, registry_b, table_b))
+        assert failing["reproduced"] is False
+        assert passing.keys() == failing.keys()
+        for key in ("published_record", "pipeline"):
+            a, b = passing[key], failing[key]
+            assert isinstance(a, dict) and isinstance(b, dict)
+            assert a.keys() == b.keys()
+        pipeline = failing["pipeline"]
+        assert isinstance(pipeline, dict)
+        assert len(pipeline["compared"]) == 4 and len(pipeline["left_out"]) == 496
+
+    def test_a_result_with_no_second_check_says_so_and_still_serialises(self) -> None:
+        record = check_published_record(_published({}), EventRegistry(events=(_event(1),)))
+        report = reproduction_report(Phase1Reproduction(published_record=record, pipeline=None))
+        assert report["pipeline"] is None and report["reproduced"] is False
+        published_record = report["published_record"]
+        assert isinstance(published_record, dict)
+        # A composite of no events is NaN, which JSON has no word for.
+        assert published_record["composites"] == {"stouffer": None, "chi2_600": None}
+        json.dumps(report, allow_nan=False)

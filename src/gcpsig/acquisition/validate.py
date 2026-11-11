@@ -104,7 +104,7 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 #:
 #: **Pre-registered verbatim**: §11 says "the published Stouffer Z = 7.31 must be
 #: reproduced from the cleaned archive". Since amendment 2026-11-10 (seventh entry) §11 also
-#: says what "reproduced" means, which this gate does not yet do: see the tolerance below.
+#: says what "reproduced" means; ``reproduction.py`` does that and this gate does not.
 #:
 #: Named for the reason the tolerance was (review finding S3, 2026-09-09). The gate's
 #: predicate is ``abs(z_value - target_z) < tolerance`` — a **two**-endpoint cut, and
@@ -116,14 +116,14 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 #: now a diff, not a keyword.
 PHASE1_TARGET_Z: Final[float] = 7.31
 
-#: Pass band for §11's Phase-1 integrity gate, ``|Z − 7.31| < tolerance``.
+#: Band of §11's second check, and of this module's own gate, ``|Z − 7.31| < tolerance``.
 #:
 #: **§11 fixes 0.05 since amendment 2026-11-10 (seventh entry), on another comparison.**
 #: There the pipeline's composite is read against the composite of GCP's published per-event
-#: values *for the same events*, once those values are shown to compose to 7.310. This gate
-#: still reads the events it can compute against 7.31 itself, which a pipeline with no error
-#: fails about six times in seven (``docs/phase1_diagnostics.md`` 2026-11-10). Until it is
-#: rebuilt (registry ``s1-phase1-reproduction-tolerance``) a pass or a fail here is not §11's.
+#: values *for the same events*, once those values are shown to compose to 7.310: built in
+#: ``gcpsig.acquisition.reproduction`` (2026-11-11), which reads its band from here. The gate
+#: below reads the events it can compute against 7.31 itself, which a pipeline with no error
+#: fails about six in seven times (``docs/phase1_diagnostics.md`` 2026-11-10): not §11's.
 #:
 #: Named rather than left as a bare keyword default so the gate's decision cut cannot be
 #: widened at a call site without an amendment — the analytical-flexibility hazard this
@@ -811,7 +811,7 @@ def reproduce_stouffer_z(
     exclude_out_of_bound: bool = True,
     registry_path: Path | str = Path("data/raw/registry.json"),
 ) -> StoufferReport:
-    """Reproduce GCP's cumulative Stouffer Z on the cleaned archive.
+    """Compose the events the pipeline computes into one Z and read it against a target.
 
     Parameters
     ----------
@@ -858,10 +858,10 @@ def reproduce_stouffer_z(
 
     Notes
     -----
-    Recipe-level decisions are documented in
-    ``docs/phase1_diagnostics.md`` (theoretical-variance lock-in,
-    routing table, Recipe #1.5 sign-invariance, partial-block handling
-    in Recipe #2). The function does *not* parallelise the validation
+    **Not §11's check since amendment 2026-11-10 (seventh entry)**: that is
+    :func:`gcpsig.acquisition.reproduction.reproduce_published_result`. Recipe-level
+    decisions are in ``docs/phase1_diagnostics.md`` (theoretical variance, routing, Recipe
+    #1.5 sign-invariance, Recipe #2 partial blocks). The function does *not* parallelise the validation
     (``docs/phase1_acquisition_spec.md`` §13: "Do not parallelise the validation. It
     runs once per Phase 1 attempt; correctness matters more than speed." — attributed
     to ``CLAUDE.md`` until 2026-09-09, where it has never appeared at any commit); a

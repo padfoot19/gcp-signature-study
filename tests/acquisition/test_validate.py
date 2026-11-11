@@ -34,7 +34,11 @@ from gcpsig.acquisition import (
     chi2_to_equivalent_chi2_600,
     composite_z,
     evaluate_event,
+    load_event_registry,
+    load_published_results,
+    reproduce_published_result,
     reproduce_stouffer_z,
+    reproduction_report,
     route_recipe,
 )
 from gcpsig.acquisition._gcp_format import (
@@ -595,7 +599,8 @@ class TestToleranceGateDecides:
     of this file, which states the same position and which this class contradicted.
 
     Why this class exists. The only tests that exercised the Phase-1 gate were
-    ``test_reproduce_stouffer_z_full_archive_target_7_31`` and its 2004 sibling,
+    ``test_reproduce_stouffer_z_full_archive_target_7_31`` (since 2026-11-11
+    ``test_section_11_reproduction_on_the_full_archive``, on §11's own checks) and its 2004 sibling,
     both ``xfail(strict=False)`` against a ``data/processed`` that does not exist:
     they XFAIL in under two seconds having computed nothing. The archive being
     unavailable is disclosed and legitimate. The consequence was not — the
@@ -834,22 +839,26 @@ def test_reproduce_stouffer_z_skips_registry_excluded_events(tmp_path: Path) -> 
 
 @pytest.mark.integration
 @pytest.mark.xfail(
-    reason="GCP archive under repair as of 2026-05-05; pending bulk download.",
+    reason="No cleaned archive and no snapshot of GCP's results table yet; reading that table "
+    "is the owner's call (docs/phase1_diagnostics.md 2026-11-10).",
     strict=False,
 )
-def test_reproduce_stouffer_z_full_archive_target_7_31() -> None:
-    """Full-archive reproduction against §11's cut, read from the constants.
+def test_section_11_reproduction_on_the_full_archive() -> None:
+    """§11's two checks on the real registry, results snapshot and cleaned archive.
 
-    Both endpoints come from the module, not from literals here. Until 2026-09-09 this
-    line re-typed `7.31` and `0.05`, so it bypassed the two `Final` constants whose stated
-    purpose is that "the gate's decision cut cannot be widened at a call site without an
-    amendment" — and the pins added in rounds 3-4 assert the *signature default*, which an
-    override does not reach. Since this test is `xfail(strict=False)` while the archive is
-    down, it also could not fail; on the day `s1-phase1-reproduction-tolerance` is settled
-    and the archive returns, it would have checked the superseded band (review finding R1).
+    Until 2026-11-11 this was `test_reproduce_stouffer_z_full_archive_target_7_31` and ran
+    `reproduce_stouffer_z` against the published total at the spec's band, the comparison
+    amendment 2026-11-10 (seventh entry) replaced: the total covers 500 events and the pipeline
+    computes about 475, so a pipeline with no error fails it about six times in seven. Review
+    finding R1 (2026-09-09) had warned that on the day the tolerance was settled this test would
+    check the superseded band. The call below passes no cut: `reproduction` takes none.
+
+    The snapshot is read unpinned here. At lock its digest is in the lock record and is passed.
     """
-    report = reproduce_stouffer_z(target_z=PHASE1_TARGET_Z, tolerance=PHASE1_REPRODUCTION_TOLERANCE)
-    assert report.tolerance_passed, report
+    registry = load_event_registry(Path("data/raw/registry.json"))
+    published = load_published_results(Path("data/raw/results.html"), expected_sha256=None)
+    result = reproduce_published_result(Path("data/processed"), registry, published)
+    assert result.reproduced, reproduction_report(result)
 
 
 @pytest.mark.integration
@@ -1129,12 +1138,12 @@ def test_evaluate_event_window_spanning_a_year_boundary_reads_both_years(
 class TestPhase1ToleranceIsPinned:
     """§11's decision cut must not be movable at a call site.
 
-    §11 says the published Z must be reproduced "within rounding tolerance" and fixes no
-    number; Appendix A has no Phase-1 row and ``amendments.md`` never sets one. The value
-    0.05 comes from ``phase1_acquisition_spec.md`` §8, a non-binding document, and is ten
-    times the natural reading of a three-significant-figure published value. Setting it is
-    owed to §11 (``s1-phase1-reproduction-tolerance``); until then, the cut is at least
-    named, so widening it is a diff rather than a keyword at one call site.
+    When this class was written §11 said "within rounding tolerance" and fixed no number, and
+    0.05 came from ``phase1_acquisition_spec.md`` §8, a non-binding document. Amendment
+    2026-11-10 (seventh entry) fixes it: 0.05 is the band of §11's second check, the pipeline
+    against GCP's published values for the same events, and
+    ``gcpsig.acquisition.reproduction`` reads it from this constant. The rounding has its own
+    band there, 0.002. The cut stays named, so widening it is a diff rather than a keyword.
     """
 
     def test_the_gate_signature_names_the_constant(self) -> None:
@@ -1156,11 +1165,12 @@ class TestPhase1ToleranceIsPinned:
         )
 
     def test_the_constant_still_records_the_value_the_spec_supplied(self) -> None:
-        # Not a claim that 0.05 is right — a claim that changing it is a visible act.
+        # The value §11 fixes for its second check (amendment 2026-11-10, seventh entry).
         assert PHASE1_REPRODUCTION_TOLERANCE == 0.05
 
     def test_the_stated_band_is_wider_than_rounding_tolerance_on_three_sig_figs(self) -> None:
-        """Pins the discrepancy itself, so closing it fails this test and prompts the entry."""
+        """It is not the rounding, and §11 no longer says it is: the rounding is the first
+        check's 0.002. This pinned the discrepancy until the amendment's entry closed it."""
         rounding_tolerance_on_7_31 = 0.005
         assert PHASE1_REPRODUCTION_TOLERANCE > rounding_tolerance_on_7_31
 
@@ -1188,10 +1198,11 @@ class TestTheGateCallSiteUsesTheConstants:
         source = Path(__file__).read_text()
         cases = [
             (
-                "def test_reproduce_stouffer_z_full_archive_target_7_31",
+                # §11's checks since 2026-11-11. They take no cut, so the call can name none.
+                "def test_section_11_reproduction_on_the_full_archive",
                 "def test_reproduce_stouffer_z_2004_cutoff",
-                ("target_z=PHASE1_TARGET_Z", "tolerance=PHASE1_REPRODUCTION_TOLERANCE"),
-                ("7.31", "0.05"),
+                ("reproduce_published_result(",),
+                ("7.31", "0.05", "0.002", "500", "target_z", "tolerance"),
             ),
             (
                 "def test_reproduce_stouffer_z_2004_cutoff_target_4_02",
