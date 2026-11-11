@@ -9796,3 +9796,47 @@ The reading not taken: matching on the arm's own cells, with the fourth entry's 
 **Measurements affected:** none. No recorded measurement ran the out-of-bound arm.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.
+
+## 2026-11-11 (fourth entry) — §5.1's feature is the mean over the sub-paths with a reporting egg in every second; a second no egg reports is left out, not read as a zero
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, seams lens, finding S1 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-11: the feature is changed, and for the whole project.
+
+**Sections affected:**
+- `pre_registration.md` §5.1 (the feature paragraph: the complete sub-window, the window with none, the echo), §4.2 (the null-trial bullet), §4.5 (a candidate with no complete sub-path, and a dated note on the coverage rationale), §6.1 (step 1), §6.4 (the admission order), §6.6 (item 1) and §8 (the out-of-bound bullet).
+- `proposal_v2.tex`: the per-window feature paragraph, the exclusion rules, the baseline-matching paragraph and the anomaly-scan paragraph say the same. Rebuilt in the same commit.
+- `proposal_study2.tex`: the signature-representation paragraph records that the reused object carries the rule, and that the rule changes no scorable bin's object. Rebuilt in the same commit.
+
+**The defect.** The network series is Z_net(t) = N(t)^(-1/2) Σ z_i(t) over the eggs that reported at second t. Where no egg reported, N(t) = 0 and the series has no value; the code carried 0.0 there, as its imputation convention (`paths.transforms.network_average`). The §5.1 feature then read that 0.0 as an increment. A zero is not a draw of the network: it shrinks the second moment of the sub-path that holds it, and the level-2 and level-4 coordinates with it. §4.5 knew the mechanism and concluded that coverage costs "precision, not scale", because the fall only appears once whole seconds are empty. But a network outage is exactly that, and it fits inside §4.5's ±0.10 coverage tolerance.
+
+Measured (`docs/phase3_diagnostics.md` 2026-11-11): with 8% of each baseline window's seconds unreported in one block, against complete event windows, a null Test A (linear, L = 5, τ_s = 3, c = 0.5) rejected at p < 0.05 in every one of 400 replicates. The same 8% missing as scattered cells, which empties no second, gave 0.062, the rate with nothing missing. The same outage in both arms gave 0.055.
+
+**The change.** *Original:* the feature is the mean truncated signature over all m = T/τ_s sub-paths of the window. *Amended:* it is the mean over the **complete** sub-paths, those in which at least one egg reports in every second. A sub-path holding a second no egg reports is left out. With every second reported the feature is unchanged to the byte.
+
+Every case, stated:
+
+- **Some sub-windows incomplete.** The mean is over the m′ < m complete ones. One reporting egg makes a second reported, since the average already divides by the count that reported.
+- **None complete.** The window has no feature at that scale.
+  - *An event's registered window.* At τ_s\* = 3 s this cannot happen to a window §4.2 admits: emptying all T/3 sub-windows takes a third of the seconds, and §4.2 stops at 30% of the cells, so at least a tenth of the sub-paths remain. At τ_s = 15 s a fifteenth of the seconds can do it; the event then leaves that scale's analysis and is reported.
+  - *A §6.4 perturbed window.* Its event leaves that perturbation only, with the reason reported, after §4.3 and §4.2 and before §4.5's matching.
+  - *A §4.5 candidate baseline.* It is passed over, as a candidate failing a criterion is. Test D refuses a baseline with no feature.
+  - *A §6.6 scan window.* It is not scored and does not enter the holdout corpus, as a window with no reporting egg already was not; the count is reported.
+  - *On §8's out-of-bound arm.* The check reads the primary analysis's cells, as §4.2's bar and §4.5's inputs do (2026-11-10, fourth entry; 2026-11-11, third entry). A window the arm's removal leaves with no complete sub-path is refused, not dropped: dropping it would let the flag change which events are analysed.
+- **The whole-window echo.** It has no sub-window to leave out, and is not changed: it keeps the zero increments. It equals the feature at τ_s = T for a window with every second reported, and the number of windows holding an unreported second is reported beside it.
+- **Study 2.** Its per-bin object is this one, reused, so it carries the rule. No scorable bin's object changes: `proposal_study2.tex` already excludes a bin short of a complete 900-second grid, so every sub-path of a scorable bin is complete. That exclusion is not built (`s2-l2-07`); asked for a bin with an outage, the provider now returns the mean over its complete sub-paths, and refuses a bin with none.
+
+**What it buys, measured.** Same run, same draws, new feature: the block in baselines reads 0.062 against the old feature's 1.000, and every statistic with the seconds in one block reads 0.045 to 0.065, against 0.050 to 0.068 with nothing missing, on both kernels and at both sub-path scales. The level-2 energy that amendment 2026-08-25 measured at 0.61× of full coverage where a fifth of the seconds are empty reads 0.99×. The linear headline at τ_s\* = 3 s holds its level in every arm.
+
+**What it does not buy.** Precision. A window with fewer complete sub-paths is a noisier estimate at the same scale, and §4.5's coverage criterion bounds the cell fraction, not the share of complete sub-paths. With 8% of one arm's seconds unreported one at a time, 28% of its 15-second sub-paths survive and 78% of its 3-second ones. The RBF report, which reads dispersion, then rejected a null in 0.855 to 0.980 of replicates at τ_s = 15 s and in 0.085 to 0.095 at τ_s\* = 3 s. The linear statistic at τ_s = 15 s read 0.080 to 0.083 when the events were the thinner arm, and 0.043 to 0.048 when the baselines were. With the seconds scattered through both arms, every cell held its level. Whether §4.5 should also match the share of complete sub-paths is not decided by this entry. Nor is §6.6 measured: a scan window with few complete sub-paths is a noisier feature, which a nearest-neighbour score may rank high.
+
+The readings not taken: leaving the feature and matching the share of empty seconds in §4.5, which protects the Phase 3 contrast alone and leaves the bias in the feature; and changing the feature for Study 1 only, or for Phase 3 only, either of which needs a second construction in the code and a sentence withdrawn from §6.6 or from `proposal_study2.tex`.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-11 — **basis**. Both constructions on the same draws, and the level-2 scale against coverage.
+- `docs/phase3_diagnostics.md` 2026-11-10 — **unaffected**. Its null series have every second reported.
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its synthetic archives are complete.
+
+No earlier measurement is disturbed. The census: every synthetic control builds its windows through one constructor with every cell valid (`controls.runners.power_sweep._windows_from_trial_sums`); the synthetic archives carry no null trial, and the one mask that silences eggs keeps two in three reporting at every second (`controls.phase4_fields.diurnal_offline_mask`); Study 2's contaminated bins silence one egg of 12 or 30; every other caller passes a series with no missing second. The level-2 figures of amendment 2026-08-25, which are not a diagnostics entry, are re-measured in the basis entry: the old feature reproduces them.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.

@@ -69,7 +69,11 @@ from typing import Final, Literal
 
 from gcpsig.config import MAIN_SET, REPLICATION_SET, TUNING_SET
 from gcpsig.mmd.permutation import require_prereg_permutations
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import (
+    SUBPATH_TAU_HEADLINE,
+    complete_subpaths,
+    stack_window_features,
+)
 from gcpsig.paths.window import Window, build_window, exceeds_null_bar
 from gcpsig.supervised.combination import P_CLEAN, P_INDETERMINATE, P_MARGINAL
 from gcpsig.supervised.test_a import (
@@ -136,9 +140,15 @@ PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 
 #: Why an event leaves one perturbation's contrast (amendment 2026-11-10, second entry), by the rule
 #: that would not admit the perturbed window, in the order the rules are read: §4.3's sets, §4.2's
-#: null fraction, §4.5's matching. ``split_boundary`` covers a day of another set and a day outside
-#: all three (third entry).
-ExclusionReason = Literal["split_boundary", "null_fraction", "no_baseline_match"]
+#: null fraction, §5.1's complete sub-path, §4.5's matching. ``split_boundary`` covers a day of
+#: another set and a day outside all three (third entry). ``no_complete_subpath`` is a window
+#: every one of whose τ_s-second sub-windows holds a second no egg reports, so it has no feature
+#: (amendment 2026-11-11, fourth entry). At τ_s = 3 the null bar excludes such a window first:
+#: emptying all T/3 sub-windows takes a third of the seconds, and the bar stops at 30%. At
+#: τ_s = 15 a fifteenth of them is enough.
+ExclusionReason = Literal[
+    "split_boundary", "null_fraction", "no_complete_subpath", "no_baseline_match"
+]
 
 #: §4.3's three sets, first and last day inclusive, from :mod:`gcpsig.config`.
 _SPLIT_SETS: Final[tuple[tuple[str, tuple[date, date]], ...]] = (
@@ -184,13 +194,14 @@ class TestDResult:
         Number of registered event windows consumed.
     excluded_events
         ``{label: {event index: reason}}`` for each perturbation: the events whose perturbed
-        window §4.3, §4.2 or §4.5 would not admit, so left out of that perturbation's contrast
-        (amendment 2026-11-10, second entry). Empty when every event is admitted. Indices are
-        positions in ``event_windows``.
+        window §4.3, §4.2, §5.1's complete sub-path or §4.5 would not admit, so left out of that
+        perturbation's contrast (amendments 2026-11-10, second entry, and 2026-11-11, fourth).
+        Empty when every event is admitted. Indices are positions in ``event_windows``.
     baseline_counts
         ``{label: {event index: n}}``: the number of baselines matched to each perturbed window
-        the factory was asked about, ``0`` for one excluded as unmatched. A window §4.3 or §4.2
-        excluded is not matched, so has no entry. §4.5's fewer-than-10 stratum is read from these.
+        the factory was asked about, ``0`` for one excluded as unmatched. A window §4.3, §4.2 or
+        §5.1 excluded is not matched, so has no entry. §4.5's fewer-than-10 stratum is read from
+        these.
     """
 
     unperturbed_result: TestAResult
@@ -246,12 +257,16 @@ def _admit_perturbed(
     baseline_windows_factory: Callable[[Window], Sequence[Window]],
     kind: Literal["start_offset", "duration_scale"],
     magnitude: float,
+    sub_window_tau: int | None,
 ) -> tuple[list[Window], list[Window], dict[int, ExclusionReason], dict[int, int]]:
     """Perturb every event window and admit each by the rules a registered window meets.
 
     Amendment 2026-11-10, second and third entries, in order: §4.3 on the span, before the window
     is read, since the replication set is held out completely, and a day outside all three sets is
-    outside Study 1; §4.2's null fraction; §4.5's matching. An
+    outside Study 1; §4.2's null fraction; §5.1's complete sub-path at ``sub_window_tau``, without
+    which the window has no feature (amendment 2026-11-11, fourth entry; read on the primary
+    analysis's cells, as the null bar is, and not at all for the whole-window echo, which has no
+    sub-paths); §4.5's matching. An
     event a perturbed window would not admit leaves this perturbation only. Until then a factory
     with no baselines for one perturbed window of one event raised, and Test D, and with it §7.2's
     combined verdict, had no value (review, ``supervised/`` chunk 1, K3).
@@ -272,6 +287,12 @@ def _admit_perturbed(
         primary = _primary_of(window)
         if exceeds_null_bar(primary):
             excluded[i] = "null_fraction"
+            continue
+        if (
+            sub_window_tau is not None
+            and not complete_subpaths(primary.reported_seconds(), tau=sub_window_tau).any()
+        ):
+            excluded[i] = "no_complete_subpath"
             continue
         matched = _matched_baselines(event, window, primary, baseline_windows_factory)
         counts[i] = len(matched)
@@ -504,7 +525,9 @@ def run_test_d(
         arms, and on the exclusion arm Test D removes the out-of-bound trials from the baselines
         it returns (amendment 2026-11-11, third entry). A baseline of another duration, arm or
         §4.2 egg exclusion, or reading a §4.3 set its event's registered window does not (second
-        entry), is refused. For a registered window it must return the headline's baselines in
+        entry), is refused, and so is one with no complete sub-path at ``sub_window_tau``, which
+        §4.5 passes over as it does a candidate failing a criterion (fourth entry). For a
+        registered window it must return the headline's baselines in
         the headline's order, which ``headline`` checks. Called
         once per registered event and once per admitted-so-far perturbed window (after §4.3
         and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
@@ -552,6 +575,9 @@ def run_test_d(
         baseline to a registered window, or returns one of another duration, §8 arm or §4.2 egg
         exclusion, or if a perturbation admits fewer than two events, the
         fewest the unbiased MMD² compares (a perturbation admitting none has no contrast).
+    gcpsig.paths.features.NoCompleteSubpathError
+        A :class:`ValueError`: a registered event window, a baseline, or on §8's arm an admitted
+        window, has no complete sub-path at ``sub_window_tau``, so no feature.
 
     Notes
     -----
@@ -608,7 +634,7 @@ def run_test_d(
     baseline_counts: dict[str, dict[int, int]] = {}
     for label, (kind, magnitude) in _PERTURBATIONS.items():
         admitted, baselines, excluded_events[label], baseline_counts[label] = _admit_perturbed(
-            event_windows, baseline_windows_factory, kind, magnitude
+            event_windows, baseline_windows_factory, kind, magnitude, sub_window_tau
         )
         # A perturbation that admits no event has no contrast to run, as a headline with no
         # admitted event has none (amendment 2026-11-10, second entry): _run_one_test_a refuses

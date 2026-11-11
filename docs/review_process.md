@@ -226,13 +226,16 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   baseline whose duration or §8 arm differs from its window's, which every test factory had
   supplied (I1, measured 14 % Type-I at ×0.5). c ≤ 0 and a p outside [0, 1] are refused (I4,
   I5). 14 revert checks, all killed.
-- **Chunk 1, lens 4 (seams), 2026-11-11:** five findings, three E1s with the owner: S1, a
-  whole-second outage inside §4.5's coverage tolerance makes null data reject (40 of 40) and
-  read as CORRELATION (remedy chosen; its scope across Phase 4 and Study 2 back with the
-  owner); S3, §4.5's pool confined to the event's §4.3 set, and S4, §4.5 reads the primary on
-  the §8 arm (amendment 2026-11-11, second and third entries).
+- **Chunk 1, lens 4 (seams), 2026-11-11:** five findings, three E1s decided by the owner: S1, a
+  whole-second outage inside §4.5's coverage tolerance makes null data reject and read as
+  CORRELATION, so §5.1's feature now leaves out a sub-path holding a second no egg reports,
+  for the whole project (amendment 2026-11-11, fourth entry; 0.062 against 1.000 in 400
+  replicates, `docs/phase3_diagnostics.md` 2026-11-11); S3, §4.5's pool confined to the event's
+  §4.3 set, and S4, §4.5 reads the primary on the §8 arm (second and third entries).
   Test D now checks its unperturbed run against the headline it is given (S2) and refuses a
-  baseline under another egg rule (S5). 5 revert checks, all killed.
+  baseline under another egg rule (S5). 21 revert checks, all killed. One question S1 leaves
+  with the owner: §4.5's coverage does not bound the share of complete sub-paths, and the RBF
+  report at τ_s = 15 reads that imbalance when the empty seconds are scattered.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

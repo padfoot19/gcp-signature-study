@@ -97,7 +97,11 @@ from gcpsig.anomaly._holdout_cache import (
 from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.features import (
+    SUBPATH_TAU_HEADLINE,
+    NoCompleteSubpathError,
+    window_feature,
+)
 from gcpsig.paths.window import build_window
 
 __all__ = [
@@ -207,8 +211,8 @@ class HoldoutFit:
     n_holdout_signatures_fit
         Number of windows whose signatures actually entered the SVD
         fit. Equal to ``len(holdout_window_starts)`` in the common
-        case; smaller if some holdout windows had zero active eggs
-        (their signatures are silently skipped, the rest of the
+        case; smaller if some holdout windows had no feature — zero active eggs, or
+        no complete 3-second sub-path (they are silently skipped, the rest of the
         corpus is used).
     """
 
@@ -233,8 +237,8 @@ class ScanResult:
         ``+∞`` scores are allowed (chunk-2's out-of-subspace
         saturation propagates here); ``NaN`` is not produced.
     n_skipped_windows
-        Number of scoring-set windows skipped because they had zero
-        active eggs. Recorded so a downstream sanity check can flag
+        Number of scoring-set windows skipped because they had no feature: zero
+        active eggs, or no complete sub-path. Recorded so a downstream sanity check can flag
         unexpectedly many skipped windows.
     """
 
@@ -269,8 +273,8 @@ def fit_holdout_scorer(
        of ``1`` so a non-empty date range always produces a non-empty
        holdout), sort them, and write to cache.
     4. Compute the §5.1 sub-path expected signature (L = 5,
-       τ_s = 3 s) of each holdout window's network z-series. Windows with zero active eggs are
-       silently skipped (no contribution to the fit).
+       τ_s = 3 s) of each holdout window's network z-series. Windows with no feature (zero
+       active eggs, or no complete sub-path) are silently skipped (no contribution to the fit).
     5. Stack into a corpus matrix, fit :func:`fit_variance_norm`,
        wrap in :class:`KNNAnomalyScorer`.
 
@@ -299,7 +303,7 @@ def fit_holdout_scorer(
     ------
     ValueError
         If the date range is empty or shorter than one window, or if
-        every holdout window had zero active eggs (so the corpus
+        every holdout window had no feature (so the corpus
         matrix is empty and the SVD has nothing to fit).
     """
     archive_path = Path(archive_dir)
@@ -361,8 +365,8 @@ def fit_holdout_scorer(
             corpus_rows.append(sig)
     if not corpus_rows:
         raise ValueError(
-            f"all {len(holdout_starts)} holdout windows had zero active "
-            f"eggs; variance-norm fit has no corpus to consume"
+            f"none of the {len(holdout_starts)} holdout windows has a feature (no active "
+            f"egg, or no complete sub-path); variance-norm fit has no corpus to consume"
         )
     corpus = np.stack(corpus_rows, axis=0)
 
@@ -402,10 +406,10 @@ def run_scan(
     4. Score against the fitted ``scorer``.
 
     No intermediate ``(n_windows, signature_dim)`` matrix is ever
-    materialised. Holdout windows are skipped entirely. Windows with
-    zero active eggs (no surviving egg has any non-null reading in
-    the window) are skipped and counted in
-    :attr:`ScanResult.n_skipped_windows`.
+    materialised. Holdout windows are skipped entirely. Windows with no feature — zero
+    active eggs (no surviving egg has any non-null reading in the window), or every
+    3-second sub-window holding a second no egg reports (amendment 2026-11-11, fourth
+    entry) — are skipped and counted in :attr:`ScanResult.n_skipped_windows`.
 
     Parameters
     ----------
@@ -487,23 +491,23 @@ def _signature_for_window(
     real-archive scan has never run (archive-gated), so no scores
     predate this construction.
 
-    Returns ``None`` for windows with zero active eggs (no surviving
-    non-null measurement anywhere in the window). The scan loop treats
+    Returns ``None`` for a window with no feature: one with zero active eggs (no surviving
+    non-null measurement anywhere in the window), or one in which every 3-second sub-window
+    holds a second no egg reports (amendment 2026-11-11, fourth entry). The scan loop treats
     ``None`` as "skip silently and count" — the holdout fit drops
     these from the corpus, and :func:`run_scan` records them in
     :attr:`ScanResult.n_skipped_windows`.
 
     Notes
     -----
-    Reuses :func:`gcpsig.paths.window.build_window` —
-    :meth:`Window.network_z_series` —
-    :func:`gcpsig.paths.features.subpath_expected_signature`
+    Reuses :func:`gcpsig.paths.window.build_window` and
+    :func:`gcpsig.paths.features.window_feature`
     end-to-end; the scan does not reimplement any of these. If §5.1
     changes the feature construction, the scan inherits the change.
     """
     window = build_window(archive_path, t_start, window_seconds)
-    if len(window.egg_ids) == 0:
+    try:
+        return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
+    except NoCompleteSubpathError:
+        # Covers the window with no active egg too: none of its seconds is reported.
         return None
-    return subpath_expected_signature(
-        window.network_z_series(), tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH
-    )

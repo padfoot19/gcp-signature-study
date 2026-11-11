@@ -67,7 +67,23 @@ _STD = float(np.sqrt(TRIAL_THEORETICAL_VARIANCE))
 TAUS = (2, 3, 5, 15, 60)
 
 
-def current_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) -> Array:
+def _require_every_second_reported(reported: npt.NDArray[np.bool_] | None) -> None:
+    """Refuse a window with a second no egg reports: neither arm knows what to do with one.
+
+    Since amendment 2026-11-11 (fourth entry) the engine reaches the feature through
+    ``gcpsig.paths.features.window_feature``, which passes each window's reported seconds, and
+    the feature leaves out a sub-path holding an unreported one. Both arms here predate that
+    rule and read every sub-path. The harness's synthetic windows report every second, so the
+    arms compute what they computed; handed a window that does not, they would compute a
+    construction neither name describes.
+    """
+    if reported is not None and not bool(np.all(reported)):
+        raise ValueError("this harness's arms predate the complete-sub-path rule (2026-11-11)")
+
+
+def current_subpath_expected_signature(
+    net_z: Array, *, tau: int, depth: int, reported: npt.NDArray[np.bool_] | None = None
+) -> Array:
     """Return the **pre-amendment** construction — this script's frozen "current" arm.
 
     The sub-path is ``[z_1, z_1+z_2, …]``: ``tau`` points, ``tau − 1`` increments, so a
@@ -90,6 +106,7 @@ def current_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) ->
     2026-08-25, and for the same reason: a harness whose recorded output is cited by a
     binding document must keep computing what it computed, or the citation is to nothing.
     """
+    _require_every_second_reported(reported)
     n_seconds = int(net_z.shape[0])
     m = n_seconds // tau
     total: Array | None = None
@@ -102,7 +119,9 @@ def current_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) ->
     return np.asarray(total / m, dtype=np.float64)
 
 
-def fixed_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) -> Array:
+def fixed_subpath_expected_signature(
+    net_z: Array, *, tau: int, depth: int, reported: npt.NDArray[np.bool_] | None = None
+) -> Array:
     """Restart each sub-window's cumulative sum at the **origin** — the candidate fix.
 
     Identical to :func:`current_subpath_expected_signature` except that the sub-path is
@@ -112,6 +131,7 @@ def fixed_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) -> A
     2026-08-19; it is kept inline so the comparison this script exists to make does not
     depend on the library staying still.
     """
+    _require_every_second_reported(reported)
     n_seconds = int(net_z.shape[0])
     m = n_seconds // tau
     total: Array | None = None

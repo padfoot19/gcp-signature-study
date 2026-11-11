@@ -15,6 +15,12 @@ a sub-path beginning at z₁ carries only its τ_s − 1 later increments
 whole-window construction is the m = 1 case (retained by §5.1 only as a
 descriptive supplementary echo).
 
+Only a **complete** sub-window contributes: one in which at least one egg reports in every
+second (amendment 2026-11-11, fourth entry). A second no egg reports has no network value;
+the series carries ``0.0`` there, and a sub-path holding one had a shrunken second moment,
+so a network outage in one arm of a contrast read as an effect. The feature is the mean over
+the complete sub-paths, so missing seconds cost replication and leave the scale alone.
+
 This module is the **single canonical implementation**: the §9
 event-set calibration engine
 (``gcpsig.controls.runners.event_set_calibration``), the Phase-4
@@ -83,13 +89,56 @@ SUBPATH_TAU_HEADLINE: Final[int] = 3
 SUBPATH_TAU_ROBUSTNESS: Final[int] = 15
 
 
+class NoCompleteSubpathError(ValueError):
+    """No ``tau``-second sub-window has a reporting egg in every second: the feature has no value.
+
+    A :class:`ValueError`, so a caller that refuses bad input refuses this too. It is its own
+    type because two consumers act on it instead: §6.4 leaves the event out of that run, and
+    §6.6's scan leaves the window unscored (amendment 2026-11-11, fourth entry).
+    """
+
+
+def complete_subpaths(reported: npt.NDArray[np.bool_], *, tau: int) -> npt.NDArray[np.bool_]:
+    """Flag each disjoint ``tau``-second sub-window in which every second is reported.
+
+    Parameters
+    ----------
+    reported
+        Per-second flags, shape ``(T,)``: ``True`` where at least one egg reported
+        (:meth:`gcpsig.paths.window.Window.reported_seconds`).
+    tau
+        Sub-path scale τ_s in seconds, ≥ 2.
+
+    Returns
+    -------
+    np.ndarray of bool, shape ``(T // tau,)``
+        ``True`` for a complete sub-window. The trailing ``T mod tau`` seconds belong to none,
+        as in :func:`subpath_expected_signature`.
+
+    Raises
+    ------
+    ValueError
+        If ``reported`` is not a one-dimensional boolean array, or ``tau < 2``.
+    """
+    flags = np.asarray(reported)
+    if flags.ndim != 1 or flags.dtype != np.bool_:
+        raise ValueError(
+            f"reported must be a 1-D boolean array; got ndim={flags.ndim}, dtype={flags.dtype}"
+        )
+    if tau < 2:
+        raise ValueError(f"tau must be ≥ 2 (a 1-second slice is not a path); got {tau}")
+    m = int(flags.shape[0]) // tau
+    return np.asarray(flags[: m * tau].reshape(m, tau).all(axis=1), dtype=np.bool_)
+
+
 def subpath_expected_signature(
     net_z: npt.NDArray[np.float64],
     *,
     tau: int,
     depth: int,
+    reported: npt.NDArray[np.bool_] | None = None,
 ) -> npt.NDArray[np.float64]:
-    """Mean truncated signature over disjoint ``tau``-second sub-paths.
+    """Mean truncated signature over the complete disjoint ``tau``-second sub-paths.
 
     Parameters
     ----------
@@ -106,12 +155,19 @@ def subpath_expected_signature(
     depth
         Truncation depth ``L`` (locked set {4, 5, 6}; validated by
         :func:`gcpsig.paths.signature.truncated_signature`).
+    reported
+        Per-second flags, shape ``(T,)``: ``True`` where at least one egg reported. A
+        sub-window holding an unreported second is left out of the mean (amendment 2026-11-11,
+        fourth entry). ``None`` reads every second as reported, which is what a series with no
+        missing second is; a :class:`~gcpsig.paths.window.Window` goes through
+        :func:`window_feature`, which passes its own.
 
     Returns
     -------
     np.ndarray of float64, shape ``(Σ_{n=1}^{L} 4ⁿ,)``
-        The mean sub-path signature — same dimension as the
-        whole-window signature (1364 at L = 5).
+        The mean signature of the complete sub-paths — same dimension as the
+        whole-window signature (1364 at L = 5). With every second reported it is the mean over
+        all ``m``, to the byte what it was before ``reported`` existed.
 
     Notes
     -----
@@ -121,10 +177,20 @@ def subpath_expected_signature(
     instead (the pre-2026-08-19 form) left ``tau − 1`` increments and made
     the feature exactly invariant to the sub-window's first second.
 
+    The mean is over the complete sub-paths and not over all ``m`` with the unreported seconds
+    at zero, because a zero is not a draw of the network increment: with 8% of each baseline's
+    seconds unreported in one block, a null Test A rejected at p < 0.05 in every one of 400
+    replicates, against 0.062 with every second reported. Left out, the block gave 0.062
+    (``docs/phase3_diagnostics.md`` 2026-11-11). What is left is precision: a window with
+    fewer complete sub-paths is a noisier estimate at the same scale.
+
     Raises
     ------
     ValueError
-        If ``tau < 2`` or no complete sub-window fits (``tau > T``).
+        If ``tau < 2``, no sub-window fits (``tau > T``), or ``reported`` is not a boolean
+        array of ``net_z``'s shape.
+    NoCompleteSubpathError
+        If every sub-window holds an unreported second.
     """
     n_seconds = int(net_z.shape[0])
     if tau < 2:
@@ -132,8 +198,19 @@ def subpath_expected_signature(
     m = n_seconds // tau
     if m < 1:
         raise ValueError(f"no complete sub-window fits: tau={tau} > T={n_seconds}")
+    keep: npt.NDArray[np.bool_] | None = None
+    if reported is not None:
+        if np.shape(reported) != (n_seconds,):
+            raise ValueError(
+                f"reported has shape {np.shape(reported)}; the series has {n_seconds} seconds"
+            )
+        keep = complete_subpaths(reported, tau=tau)
     total: npt.NDArray[np.float64] | None = None
+    kept = 0
     for j in range(m):
+        if keep is not None and not keep[j]:
+            continue
+        kept += 1
         segment = net_z[j * tau : (j + 1) * tau]
         # Cumulative sum restarted **at the origin**, not at the segment's first value:
         # a signature is translation-invariant, so starting at z_1 would make the
@@ -145,8 +222,37 @@ def subpath_expected_signature(
         path = lift_to_path(segment, T=float(tau))
         sig = truncated_signature(path, depth)
         total = sig if total is None else total + sig
-    assert total is not None
-    return np.asarray(total / m, dtype=np.float64)
+    if total is None:
+        raise NoCompleteSubpathError(
+            f"none of the {m} sub-windows of {tau} s has a reporting egg in every second"
+        )
+    return np.asarray(total / kept, dtype=np.float64)
+
+
+def window_feature(window: Window, *, tau: int, depth: int) -> npt.NDArray[np.float64]:
+    """Return one window's §5.1 feature: the mean signature of its complete sub-paths.
+
+    The one route from a :class:`~gcpsig.paths.window.Window` to its feature. Phase 3
+    (:func:`stack_window_features`), §6.6's scan and Study 2's per-bin provider all take it, so
+    the window's unreported seconds reach the feature in every one of them (amendment
+    2026-11-11, fourth entry).
+
+    Raises
+    ------
+    NoCompleteSubpathError
+        If no sub-window of ``window`` has a reporting egg in every second.
+    """
+    try:
+        return subpath_expected_signature(
+            window.network_z_series(),
+            tau=tau,
+            depth=depth,
+            reported=window.reported_seconds(),
+        )
+    except NoCompleteSubpathError as exc:
+        raise NoCompleteSubpathError(
+            f"window at {window.t_start.isoformat()} ({window.duration_seconds} s): {exc}"
+        ) from exc
 
 
 def stack_window_features(
@@ -159,8 +265,8 @@ def stack_window_features(
 
     The ``Window`` → feature-matrix bridge for the supervised Phase-3
     tests (amendment 2026-07-11): one **raw (c = 1)** feature row per
-    window, ``feature(w) = subpath_expected_signature(w.network_z_series(),
-    tau, depth)``. The φ level-weighting is applied downstream by the
+    window, ``feature(w) = window_feature(w, tau, depth)``, the mean over the
+    window's complete sub-paths. The φ level-weighting is applied downstream by the
     consuming test (via :func:`phi_weight` / :func:`phi_weight_levels`),
     so this returns the unscaled features and every test shares one
     construction.
@@ -180,9 +286,7 @@ def stack_window_features(
     """
     if not windows:
         raise ValueError("windows must contain at least one window")
-    feats = [
-        subpath_expected_signature(w.network_z_series(), tau=tau, depth=depth) for w in windows
-    ]
+    feats = [window_feature(w, tau=tau, depth=depth) for w in windows]
     return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
 
 

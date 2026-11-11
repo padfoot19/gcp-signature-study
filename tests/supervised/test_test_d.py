@@ -40,7 +40,12 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     PseudoArchiveEmitter,
 )
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import (
+    SUBPATH_TAU_HEADLINE,
+    SUBPATH_TAU_ROBUSTNESS,
+    NoCompleteSubpathError,
+    stack_window_features,
+)
 from gcpsig.paths.window import Window, build_window, exceeds_null_bar
 from gcpsig.supervised import (
     PERTURBATION_LABELS,
@@ -1175,3 +1180,129 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
                 window.t_start,
                 window.duration_seconds,
             )
+
+
+class TestAWindowWithNoCompleteSubPathHasNoFeature:
+    """§5.1's feature is the mean over the sub-paths with a reporting egg in every second.
+
+    Amendment 2026-11-11, fourth entry (chunk 1, S1). A perturbed window none of whose sub-windows
+    is complete has no feature, so its event leaves that perturbation only, as under §4.3, §4.2
+    and §4.5. The check reads the primary analysis's cells, as §4.2's bar does. A registered
+    window, a baseline, or an arm window in that state is refused: §4.5 passes such a baseline
+    over, and the headline does not hold such an event. At τ_s = 3 the 30% bar excludes the window
+    first, so the cases run at the τ_s = 15 rung, where one second in fifteen is enough.
+    """
+
+    KW: dict[str, Any] = {  # noqa: RUF012 — read-only settings
+        "depth": 4,
+        "c_phi": 0.5,
+        "B": 20,
+        "exploratory_reason": SUB_FLOOR_TEST,
+        "seed": 5,
+    }
+    SHIFT = timedelta(seconds=1800)
+
+    @staticmethod
+    def _pair(tmp_path: Path, n_days: int = 6) -> tuple[Path, Path, list[Window], list[Window]]:
+        ev = _emit(tmp_path / "events", generator=BinomialNullGenerator(), seed=1, n_days=n_days)
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=2, n_days=n_days)
+        events = _windows(ev, hour=12, duration_seconds=60, n_days=n_days)
+        baselines = _windows(ba, hour=6, duration_seconds=60, n_days=n_days)
+        return ev, ba, events, baselines
+
+    @staticmethod
+    def _one_second_in_each_rung_sub_window(archive: Path, start: datetime, n: int = 4) -> None:
+        """Empty one second in each of the first ``n`` 15-second sub-windows from ``start``."""
+        for k in range(n):
+            _drop_seconds(archive, 2020, start + timedelta(seconds=15 * k + 7), 1)
+
+    @pytest.mark.parametrize("arm", [False, True])
+    def test_at_the_rung_its_event_leaves_that_perturbation_only(
+        self, tmp_path: Path, arm: bool
+    ) -> None:
+        """4 empty seconds of 60, far under §4.2's bar, and no 15-second sub-window is whole."""
+        ev, _ba, events, baselines = self._pair(tmp_path)
+        self._one_second_in_each_rung_sub_window(ev, events[0].t_start + self.SHIFT)
+        # Three of event 1's four sub-windows hit: one complete sub-path is a feature.
+        self._one_second_in_each_rung_sub_window(ev, events[1].t_start + self.SHIFT, n=3)
+        if arm:
+            events = [w.without_out_of_bound() for w in events]
+        asked: list[datetime] = []
+        factory = _make_factory(events, baselines)
+
+        def spy(window: Window) -> list[Window]:
+            asked.append(window.t_start)
+            return factory(window)
+
+        res = _run_d(
+            events, spy, headline_factory=factory, sub_window_tau=SUBPATH_TAU_ROBUSTNESS, **self.KW
+        )
+        assert res.excluded_events["start+1800s"] == {0: "no_complete_subpath"}
+        assert 0 not in res.baseline_counts["start+1800s"]
+        assert events[0].t_start + self.SHIFT not in asked
+        assert res.baseline_counts["start+1800s"][1] == 1
+        assert res.perturbation_results["start+1800s"].n_event_paths == 5
+        for label in PERTURBATION_LABELS:
+            if label != "start+1800s":
+                assert res.excluded_events[label] == {}
+                assert res.perturbation_results[label].n_event_paths == 6
+        assert res.unperturbed_result.n_event_paths == 6
+
+    def test_at_the_headline_scale_the_same_window_keeps_its_event(self, tmp_path: Path) -> None:
+        """The four empty seconds cost 4 of the window's 20 three-second sub-paths, not the event."""
+        ev, _ba, events, baselines = self._pair(tmp_path)
+        self._one_second_in_each_rung_sub_window(ev, events[0].t_start + self.SHIFT)
+        res = _run_d(events, _make_factory(events, baselines), **self.KW)
+        assert res.excluded_events["start+1800s"] == {}
+        assert res.perturbation_results["start+1800s"].n_event_paths == 6
+
+    def test_a_baseline_with_none_is_refused(self, tmp_path: Path) -> None:
+        _ev, ba, events, baselines = self._pair(tmp_path)
+        self._one_second_in_each_rung_sub_window(ba, baselines[0].t_start + self.SHIFT)
+        with pytest.raises(NoCompleteSubpathError):
+            _run_d(
+                events,
+                _make_factory(events, baselines),
+                sub_window_tau=SUBPATH_TAU_ROBUSTNESS,
+                **self.KW,
+            )
+
+    def test_a_registered_window_with_none_is_refused(self, tmp_path: Path) -> None:
+        ev, _ba, events, baselines = self._pair(tmp_path)
+        self._one_second_in_each_rung_sub_window(ev, events[0].t_start)
+        events = _windows(ev, hour=12, duration_seconds=60, n_days=6)
+        with pytest.raises(NoCompleteSubpathError):
+            run_test_d(
+                events,
+                _make_factory(events, baselines),
+                headline=_any_headline(),
+                sub_window_tau=SUBPATH_TAU_ROBUSTNESS,
+                **self.KW,
+            )
+
+    def test_on_the_out_of_bound_arm_the_check_reads_the_primary_s_cells(
+        self, tmp_path: Path
+    ) -> None:
+        """§8's arm removes trials, not events (amendment 2026-11-10, fourth entry).
+
+        Every egg out of bound for one second in each 15-second sub-window of one event's +30 min
+        window. The primary keeps every second, so it admits the event and analyses it. The arm's
+        window has no complete sub-path: read on its own cells the event would leave the arm
+        alone, so the run is refused instead.
+        """
+        ev, _ba, events, baselines = self._pair(tmp_path)
+        for k in range(4):
+            _flag_out_of_bound(
+                ev,
+                2020,
+                events[0].t_start + self.SHIFT + timedelta(seconds=15 * k + 7),
+                1,
+                eggs=(1, 2, 3, 4, 5),
+            )
+        factory = _make_factory(events, baselines)
+        res = _run_d(events, factory, sub_window_tau=SUBPATH_TAU_ROBUSTNESS, **self.KW)
+        assert res.excluded_events["start+1800s"] == {}
+        assert res.perturbation_results["start+1800s"].n_event_paths == 6
+        arm = [w.without_out_of_bound() for w in events]
+        with pytest.raises(NoCompleteSubpathError):
+            _run_d(arm, factory, sub_window_tau=SUBPATH_TAU_ROBUSTNESS, **self.KW)

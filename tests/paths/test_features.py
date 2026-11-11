@@ -10,6 +10,8 @@ import pytest
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
+    NoCompleteSubpathError,
+    complete_subpaths,
     lag_moment_readout,
     level2_persistence_words,
     pair_moment_readout,
@@ -78,6 +80,168 @@ class TestSubpathExpectedSignature:
         sub = subpath_expected_signature(net, tau=3, depth=5)
         whole = truncated_signature(lead_lag(time_augment(cumulative_sum(net), T=60.0)), 5)
         assert sub.shape == whole.shape == (1364,)
+
+
+class TestOnlyCompleteSubPathsEnterTheFeature:
+    """A sub-window holding a second no egg reports is left out of the mean (§5.1).
+
+    Amendment 2026-11-11, fourth entry. The series carries ``0.0`` at such a second, which is a
+    placeholder and not a draw of the network: read as an increment it shrank the sub-path's
+    second moment, and a network outage in one arm of a contrast read as an effect. Oracles: the
+    explicit construction over the complete sub-windows, the same series with those sub-windows
+    cut out, and a series whose sub-paths are all alike, where the mean is any one of them.
+    """
+
+    @staticmethod
+    def _reported(n_seconds: int, unreported: tuple[int, ...]) -> np.ndarray:
+        flags = np.ones(n_seconds, dtype=bool)
+        flags[list(unreported)] = False
+        return flags
+
+    def test_with_every_second_reported_it_is_the_feature_to_the_byte(self) -> None:
+        net = _RNG.standard_normal(60)
+        for tau in (SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS):
+            masked = subpath_expected_signature(
+                net, tau=tau, depth=4, reported=np.ones(60, dtype=bool)
+            )
+            assert np.array_equal(masked, subpath_expected_signature(net, tau=tau, depth=4))
+
+    def test_it_is_the_mean_over_the_complete_sub_windows(self) -> None:
+        # Seconds 4, 30-32 and 59 unreported: sub-windows 1, 10 and 19 of 20 are incomplete.
+        net = _RNG.standard_normal(60)
+        reported = self._reported(60, (4, 30, 31, 32, 59))
+        kept = [j for j in range(20) if j not in (1, 10, 19)]
+        expected = np.mean(
+            [_explicit(net[j * 3 : (j + 1) * 3], 3, 4, 1) for j in kept],
+            axis=0,
+        )
+        got = subpath_expected_signature(net, tau=3, depth=4, reported=reported)
+        np.testing.assert_allclose(got, expected, rtol=1e-12)
+        # And it is not the mean over all 20 with the unreported seconds read as they stand.
+        assert not np.allclose(got, subpath_expected_signature(net, tau=3, depth=4), rtol=1e-6)
+
+    def test_it_is_the_feature_of_the_series_with_those_sub_windows_cut_out(self) -> None:
+        net = _RNG.standard_normal(60)
+        reported = self._reported(60, (4, 30, 31, 32, 59))
+        cut = np.concatenate([net[j * 3 : (j + 1) * 3] for j in range(20) if j not in (1, 10, 19)])
+        assert np.array_equal(
+            subpath_expected_signature(net, tau=3, depth=4, reported=reported),
+            subpath_expected_signature(cut, tau=3, depth=4),
+        )
+
+    def test_an_unreported_second_takes_its_whole_sub_window_and_no_other(self) -> None:
+        net = _RNG.standard_normal(60)
+        reported = self._reported(60, (4,))
+        base = subpath_expected_signature(net, tau=3, depth=4, reported=reported)
+        # Second 4 is in sub-window 1 (seconds 3-5): none of its three values is read.
+        for second in (3, 4, 5):
+            moved = net.copy()
+            moved[second] += 1.0
+            assert np.array_equal(
+                subpath_expected_signature(moved, tau=3, depth=4, reported=reported), base
+            )
+        # Its neighbours on either side still are.
+        for second in (2, 6):
+            moved = net.copy()
+            moved[second] += 1.0
+            assert not np.array_equal(
+                subpath_expected_signature(moved, tau=3, depth=4, reported=reported), base
+            )
+
+    @pytest.mark.parametrize("tau", [SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS])
+    def test_an_outage_leaves_the_scale_alone(self, tau: int) -> None:
+        """Every sub-path of a ``tau``-periodic series is the same path, so the mean is that path.
+
+        With a third of the series unreported and carried as zeros, the mean over the complete
+        sub-paths is still that one signature. Read as increments, the zeros pull the level-2
+        energy down, which is the artefact §4.5 said coverage does not cost.
+        """
+        period = _RNG.standard_normal(tau)
+        net = np.tile(period, 12)
+        one = subpath_expected_signature(period, tau=tau, depth=4)
+        reported = np.ones(net.size, dtype=bool)
+        reported[4 * tau : 8 * tau] = False
+        outage = net.copy()
+        outage[~reported] = 0.0  # what Window.network_z_series carries there
+        np.testing.assert_allclose(
+            subpath_expected_signature(outage, tau=tau, depth=4, reported=reported),
+            one,
+            rtol=1e-12,
+            atol=1e-12,
+        )
+        start, end = _level_offsets(4, 4)[1]
+        imputed = subpath_expected_signature(outage, tau=tau, depth=4)
+        ratio = np.linalg.norm(imputed[start:end]) / np.linalg.norm(one[start:end])
+        assert ratio < 0.9
+
+    def test_a_series_with_no_complete_sub_window_has_no_feature(self) -> None:
+        net = _RNG.standard_normal(60)
+        every_third = self._reported(60, tuple(range(0, 60, 3)))
+        with pytest.raises(NoCompleteSubpathError):
+            subpath_expected_signature(net, tau=3, depth=4, reported=every_third)
+        # One complete sub-window is enough.
+        every_third[0] = True
+        np.testing.assert_allclose(
+            subpath_expected_signature(net, tau=3, depth=4, reported=every_third),
+            _explicit(net[:3], 3, 4, 1),
+            rtol=1e-12,
+        )
+
+    def test_no_feature_is_a_value_error_a_caller_can_tell_apart(self) -> None:
+        assert issubclass(NoCompleteSubpathError, ValueError)
+
+    def test_the_dropped_remainder_is_not_read(self) -> None:
+        # tau = 7 leaves seconds 56-59 outside every sub-window; unreported, they change nothing.
+        net = _RNG.standard_normal(60)
+        reported = self._reported(60, (56, 57, 58, 59))
+        assert np.array_equal(
+            subpath_expected_signature(net, tau=7, depth=4, reported=reported),
+            subpath_expected_signature(net, tau=7, depth=4),
+        )
+
+    @pytest.mark.parametrize(
+        "reported",
+        [
+            np.ones(59, dtype=bool),
+            np.ones((60, 1), dtype=bool),
+            np.ones(60, dtype=np.float64),
+        ],
+        ids=["short", "two-dimensional", "not-boolean"],
+    )
+    def test_reported_is_one_boolean_per_second(self, reported: np.ndarray) -> None:
+        with pytest.raises(ValueError):
+            subpath_expected_signature(_RNG.standard_normal(60), tau=3, depth=4, reported=reported)
+
+
+class TestCompleteSubpaths:
+    """Which sub-windows are complete, read from the per-second flags."""
+
+    def test_a_sub_window_is_complete_when_every_second_is_reported(self) -> None:
+        reported = np.ones(12, dtype=bool)
+        reported[[4, 9, 10]] = False
+        assert complete_subpaths(reported, tau=3).tolist() == [True, False, True, False]
+        assert complete_subpaths(reported, tau=4).tolist() == [True, False, False]
+
+    def test_the_trailing_remainder_belongs_to_no_sub_window(self) -> None:
+        reported = np.ones(11, dtype=bool)
+        reported[10] = False
+        assert complete_subpaths(reported, tau=5).tolist() == [True, True]
+
+    def test_a_series_shorter_than_tau_has_none(self) -> None:
+        assert complete_subpaths(np.ones(2, dtype=bool), tau=3).tolist() == []
+
+    @pytest.mark.parametrize(
+        ("reported", "tau"),
+        [
+            (np.ones(6, dtype=bool), 1),
+            (np.ones((6, 2), dtype=bool), 3),
+            (np.ones(6, dtype=np.int64), 3),
+        ],
+        ids=["tau-below-two", "two-dimensional", "not-boolean"],
+    )
+    def test_malformed_input_is_refused(self, reported: np.ndarray, tau: int) -> None:
+        with pytest.raises(ValueError):
+            complete_subpaths(reported, tau=tau)
 
 
 class TestLevelOneIsTheWindowIncrementOverM:

@@ -699,8 +699,10 @@ class TestTheTestAArmRunsSection61sFeature:
         real_builder = subpath_expected_signature
         real_test_a = run_test_a_on_features
 
-        def builder(net_z: Any, *, tau: int, depth: int) -> npt.NDArray[np.float64]:
-            out = real_builder(net_z, tau=tau, depth=depth)
+        def builder(
+            net_z: Any, *, tau: int, depth: int, reported: Any = None
+        ) -> npt.NDArray[np.float64]:
+            out = real_builder(net_z, tau=tau, depth=depth, reported=reported)
             taus.append(tau)
             built.append(out)
             return out

@@ -22,6 +22,12 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     PseudoArchiveEmitter,
 )
+from gcpsig.paths.features import (
+    NoCompleteSubpathError,
+    stack_window_features,
+    subpath_expected_signature,
+    window_feature,
+)
 from gcpsig.paths.window import Window, build_window, centred_window_start
 
 
@@ -553,6 +559,99 @@ class TestNetworkZSeries:
         assert net.shape == (60,)
         rebuilt = lift_to_path(net, T=float(w.duration_seconds))
         np.testing.assert_allclose(rebuilt, w.network_path(), rtol=0.0, atol=0.0)
+
+
+class TestASecondNoEggReportsIsLeftOutOfTheFeature:
+    """The window's unreported seconds reach its §5.1 feature (amendment 2026-11-11, fourth entry).
+
+    A second no egg reports is ``0.0`` in ``network_z_series``. The feature is the mean over the
+    sub-paths that hold none, and the bridge every consumer takes passes the window's own flags.
+    Oracle: the same window read before the outage, with the incomplete sub-windows cut out of
+    its series.
+    """
+
+    T0 = datetime(2020, 1, 1, 6, 0, tzinfo=timezone.utc)
+
+    @staticmethod
+    def _drop(archive_dir: Path, start: datetime, n_seconds: int, egg: int | None = None) -> None:
+        """Remove ``n_seconds`` of rows from ``start``: one egg's, or every egg's."""
+        path = archive_dir / "2020.parquet"
+        df = pq.read_table(path).to_pandas()
+        gap = (df["timestamp"] >= start) & (df["timestamp"] < start + timedelta(seconds=n_seconds))
+        if egg is not None:
+            gap &= df["egg_id"] == egg
+        assert int(gap.sum()) > 0
+        pq.write_table(
+            pa.Table.from_pandas(df.loc[~gap], schema=PARQUET_SCHEMA, preserve_index=False), path
+        )
+
+    def test_a_second_is_reported_when_any_egg_reports(self, null_archive_dir: Path) -> None:
+        # One egg silent for seconds 10-19: still reported. Every egg silent for 31-35: not.
+        self._drop(null_archive_dir, self.T0 + timedelta(seconds=10), 10, egg=2)
+        self._drop(null_archive_dir, self.T0 + timedelta(seconds=31), 5)
+        w = build_window(null_archive_dir, self.T0, 60)
+        reported = w.reported_seconds()
+        assert reported.shape == (60,)
+        assert reported.dtype == np.bool_
+        assert np.flatnonzero(~reported).tolist() == [31, 32, 33, 34, 35]
+
+    def test_a_window_with_no_active_egg_reports_no_second(self) -> None:
+        w = Window(
+            t_start=self.T0,
+            duration_seconds=6,
+            egg_ids=(),
+            trial_sums=np.zeros((6, 0), dtype=np.float32),
+            valid_mask=np.zeros((6, 0), dtype=bool),
+        )
+        assert w.reported_seconds().tolist() == [False] * 6
+        with pytest.raises(NoCompleteSubpathError):
+            window_feature(w, tau=3, depth=4)
+
+    @pytest.mark.parametrize("tau", [3, 15])
+    def test_the_feature_is_the_mean_over_the_windows_complete_sub_paths(
+        self, null_archive_dir: Path, tau: int
+    ) -> None:
+        """Seconds 31-35 unreported: at τ = 3 sub-windows 30-32 and 33-35 go, at τ = 15 30-44."""
+        clean = build_window(null_archive_dir, self.T0, 60).network_z_series()
+        self._drop(null_archive_dir, self.T0 + timedelta(seconds=31), 5)
+        w = build_window(null_archive_dir, self.T0, 60)
+        assert len(w.egg_ids) == 3  # the eggs are active; it is the seconds that are missing
+        gone = range(30, 36) if tau == 3 else range(30, 45)
+        cut = np.delete(clean, list(gone))
+        expected = subpath_expected_signature(cut, tau=tau, depth=4)
+        assert np.array_equal(window_feature(w, tau=tau, depth=4), expected)
+        assert np.array_equal(stack_window_features([w], tau=tau, depth=4)[0], expected)
+        # Read as zero increments, the five seconds gave another vector.
+        imputed = subpath_expected_signature(w.network_z_series(), tau=tau, depth=4)
+        assert not np.allclose(imputed, expected, rtol=1e-6)
+
+    def test_with_every_second_reported_the_feature_is_unchanged(
+        self, null_archive_dir: Path
+    ) -> None:
+        self._drop(null_archive_dir, self.T0 + timedelta(seconds=10), 10, egg=2)
+        w = build_window(null_archive_dir, self.T0, 60)
+        assert w.coverage < 1.0  # cells are missing, but no second is
+        assert np.array_equal(
+            window_feature(w, tau=3, depth=4),
+            subpath_expected_signature(w.network_z_series(), tau=3, depth=4),
+        )
+
+    def test_on_the_exclusion_arm_a_second_left_with_no_trial_is_unreported(
+        self, null_archive_dir: Path
+    ) -> None:
+        """§8's arm removes out-of-bound trials: a second it empties leaves with its sub-path."""
+        path = null_archive_dir / "2020.parquet"
+        df = pq.read_table(path).to_pandas()
+        df.loc[df["timestamp"] == self.T0 + timedelta(seconds=12), "out_of_bound"] = True
+        pq.write_table(pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False), path)
+        primary = build_window(null_archive_dir, self.T0, 60)
+        arm = primary.without_out_of_bound()
+        assert primary.reported_seconds().all()
+        assert np.flatnonzero(~arm.reported_seconds()).tolist() == [12]
+        cut = np.delete(arm.network_z_series(), [12, 13, 14])
+        assert np.array_equal(
+            window_feature(arm, tau=3, depth=4), subpath_expected_signature(cut, tau=3, depth=4)
+        )
 
 
 # ---------------------------------------------------------------------------

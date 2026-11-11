@@ -1403,3 +1403,140 @@ registered window's set or sets, and no registered window reads two.
 
 **Decision it steered.** The owner recorded the straddling case as unreachable and made no rule
 (I3). The count holds for this snapshot only. A different snapshot would need it re-run.
+
+## 2026-11-11 — A second no egg reports: read as a zero increment it makes an outage look like an effect; left out, it costs precision alone
+
+One measurement, run for the `supervised/` round's chunk 1 seams lens
+(`docs/supervised_review_2026-11-10.md`, S1) and the amendment that answers it
+(`docs/amendments.md` 2026-11-11, fourth entry). Script
+`scripts/study1_empty_second_feature.py`, seed 20261111, fixed in the script before any
+replicate. Local workstation, 11 processes, 107 minutes.
+
+**What is compared.** Two constructions of the §5.1 feature on the same draws:
+
+- **old:** every sub-path, a second no egg reports read as a zero increment
+  (`subpath_expected_signature(window.network_z_series())`). The feature until the amendment.
+- **new:** the complete sub-paths only (`paths.features.window_feature`). The feature since.
+
+### 1. Test A under the null, with data missing from one arm
+
+**Model.** Each replicate draws 40 event and 80 baseline windows of Binomial(200, ½) trials,
+20 eggs, T = 900 s, nothing planted. An arm removes 8% of each affected window's data in one
+shape: `cells`, 8% of the (second, egg) cells at random, which empties no second; `block`, 72
+consecutive seconds of every egg; `scattered`, 72 single seconds of every egg at random. The
+same draws serve every arm. Test A at L = 5 through `run_test_a_on_features`, B = 200, 400
+replicates. Each cell is the share of replicates with p < 0.05; the nominal rate is 0.05 and
+its standard error 0.011.
+
+Linear kernel, c = 0.5:
+
+| missing data | old, τ_s = 3 | new, τ_s = 3 | old, τ_s = 15 | new, τ_s = 15 |
+|---|---|---|---|---|
+| none | 0.062 | 0.062 | 0.062 | 0.062 |
+| cells, baselines | 0.062 | 0.062 | 0.052 | 0.052 |
+| **block, baselines** | **1.000** | 0.062 | 0.152 | 0.050 |
+| **scattered, baselines** | **1.000** | 0.062 | 0.480 | 0.043 |
+| **block, events** | **1.000** | 0.055 | 0.147 | 0.060 |
+| block, both | 0.055 | 0.055 | 0.055 | 0.058 |
+| **scattered, events** | **1.000** | 0.058 | 0.395 | 0.083 |
+| scattered, both | 0.050 | 0.050 | 0.072 | 0.065 |
+
+Linear kernel, c = 1.0:
+
+| missing data | old, τ_s = 3 | new, τ_s = 3 | old, τ_s = 15 | new, τ_s = 15 |
+|---|---|---|---|---|
+| none | 0.065 | 0.065 | 0.068 | 0.068 |
+| cells, baselines | 0.068 | 0.068 | 0.060 | 0.060 |
+| block, baselines | 0.720 | 0.065 | 0.075 | 0.052 |
+| scattered, baselines | 0.988 | 0.052 | 0.142 | 0.048 |
+| block, events | 0.690 | 0.065 | 0.072 | 0.065 |
+| block, both | 0.055 | 0.058 | 0.055 | 0.055 |
+| scattered, events | 0.988 | 0.062 | 0.098 | 0.080 |
+| scattered, both | 0.060 | 0.058 | 0.062 | 0.055 |
+
+RBF kernel, c = 0.5:
+
+| missing data | old, τ_s = 3 | new, τ_s = 3 | old, τ_s = 15 | new, τ_s = 15 |
+|---|---|---|---|---|
+| none | 0.050 | 0.050 | 0.052 | 0.052 |
+| cells, baselines | 0.048 | 0.048 | 0.055 | 0.055 |
+| block, baselines | 1.000 | 0.060 | 0.200 | 0.060 |
+| **scattered, baselines** | 1.000 | 0.085 | 0.733 | **0.973** |
+| block, events | 1.000 | 0.058 | 0.182 | 0.065 |
+| block, both | 0.048 | 0.050 | 0.055 | 0.048 |
+| **scattered, events** | 1.000 | 0.087 | 0.672 | **0.980** |
+| scattered, both | 0.055 | 0.040 | 0.045 | 0.052 |
+
+RBF kernel, c = 1.0:
+
+| missing data | old, τ_s = 3 | new, τ_s = 3 | old, τ_s = 15 | new, τ_s = 15 |
+|---|---|---|---|---|
+| none | 0.055 | 0.055 | 0.050 | 0.050 |
+| cells, baselines | 0.048 | 0.048 | 0.052 | 0.052 |
+| block, baselines | 0.805 | 0.052 | 0.115 | 0.050 |
+| **scattered, baselines** | 0.995 | 0.092 | 0.420 | **0.855** |
+| block, events | 0.818 | 0.052 | 0.090 | 0.050 |
+| block, both | 0.045 | 0.050 | 0.055 | 0.045 |
+| **scattered, events** | 0.995 | 0.095 | 0.362 | **0.892** |
+| scattered, both | 0.060 | 0.058 | 0.050 | 0.055 |
+
+**Reading.**
+
+- **The old feature rejects a null when one arm holds empty seconds and the other does not.**
+  It does so in every replicate at τ_s = 3 and c = 0.5, and less at τ_s = 15 and at c = 1.0,
+  down to 0.072 against a reference of 0.068 for a block on the linear kernel. Both arms sit
+  inside §4.5's ±0.10 coverage tolerance, at 0.92 against 1.00. With the same seconds missing
+  from both arms, or with the same 8% missing as scattered cells, it holds its level. So the
+  fault is the empty second, not the missing data: a zero is not a draw of the network
+  increment, and it shrinks the second moment of the sub-path that holds it.
+- **The new feature holds its level for an outage.** With the seconds in one block, every cell
+  reads 0.045 to 0.065, against 0.050 to 0.068 with nothing missing.
+- **The linear headline at τ_s = 3 holds its level in every arm,** 0.050 to 0.068.
+- **What is left is precision, and it shows when the empty seconds are scattered.** 72 single
+  seconds leave 78% of a window's 3-second sub-paths and 28% of its 15-second ones, so the
+  affected arm's features are noisier. The RBF kernel reads dispersion: it rejects in 0.085 to
+  0.095 at τ_s = 3 and in 0.855 to 0.980 at τ_s = 15. The linear statistic at τ_s = 15 reads
+  0.080 to 0.083 when the events are the thinner and smaller arm and 0.043 to 0.048 when the
+  baselines are. With the scattered seconds in both arms every cell is at its level.
+- **The reference rows sit above 0.05 on the linear kernel,** 0.062 to 0.068, one to two
+  standard errors. Every arm shares their draws, so the arms are compared with these rows and
+  not with 0.05.
+
+### 2. The level-2 scale against coverage
+
+**Model.** 30 eggs, T = 900 s, cells missing independently, 200 windows a cell, τ_s = 3, L = 5.
+The quantity is the squared norm of the mean level-2 coordinates on the two path channels,
+relative to full coverage. Amendment 2026-08-25 recorded 1.05×, 1.01×, 1.01× and 0.61× at
+coverage 0.80, 0.50, 0.20 and 0.05, and §4.5 quotes the last two. That measurement's script is
+not in the repository, so the model here is this entry's own.
+
+| coverage | seconds with no egg | complete 3-s sub-paths | old | new | windows with no feature |
+|---|---|---|---|---|---|
+| 1.00 | 0.000 | 1.000 | 1.00 | 1.00 | 0 |
+| 0.80 | 0.000 | 1.000 | 1.01 | 1.01 | 0 |
+| 0.50 | 0.000 | 1.000 | 1.01 | 1.01 | 0 |
+| 0.20 | 0.001 | 0.996 | 1.02 | 1.02 | 0 |
+| 0.05 | 0.214 | 0.486 | 0.61 | 0.99 | 0 |
+
+**Reading.** The old column reproduces the 2026-08-25 figures: flat until seconds empty, then
+0.61× where 21% of them are. The new column stays at 0.99×. §4.5's "precision, not scale" now
+holds for whole seconds too.
+
+### What it steered, and what it does not establish
+
+**Decision.** The owner chose to leave the empty second out of the feature, project-wide
+(amendment 2026-11-11, fourth entry). The seams lens's own probe, 40 replicates at depth 4, read
+40 of 40 for the block in baselines and 2 of 40 scattered over cells; this entry supersedes it.
+
+**Not established.**
+
+- **How often the archive holds an empty second, and in what shape.** The archive is unread.
+  An outage is a block. A single empty second needs every egg silent at once, which independent
+  dropouts rarely give in a network of tens of eggs: 0.1% of seconds at coverage 0.20 with 30
+  eggs, in the table above.
+- **Whether §4.5 should match the share of complete sub-paths.** Its coverage criterion bounds
+  the cell fraction, and the scattered rows show that this does not bound precision. Not decided
+  by the amendment.
+- **§6.6's scan.** A window with fewer complete sub-paths is a noisier feature, and a
+  nearest-neighbour score may rank it high. Not measured.
+- **Other sizes.** One geometry: 40 against 80 windows, 20 eggs, T = 900 s, 8% missing.

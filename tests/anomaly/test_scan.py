@@ -42,8 +42,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.anomaly import (
     HOLDOUT_FRACTION,
     STRIDE_SECONDS,
@@ -58,6 +61,8 @@ from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     PseudoArchiveEmitter,
 )
+from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.window import build_window
 
 # ---------------------------------------------------------------------------
 # Local helpers (for tests that need a *fresh* archive)
@@ -553,6 +558,107 @@ class TestEndToEndDeterminism:
         )
         pd.testing.assert_frame_equal(synthetic_null_scan_result.scores, result_b.scores)
         assert synthetic_null_scan_result.n_skipped_windows == result_b.n_skipped_windows
+
+
+# ---------------------------------------------------------------------------
+# A window with no feature is not scored
+# ---------------------------------------------------------------------------
+
+
+class TestAWindowWithNoFeatureIsNotScored:
+    """§6.6 scores a window on its complete sub-paths, and leaves one with none unscored.
+
+    Amendment 2026-11-11, fourth entry: the scan takes §5.1's feature, the mean over the
+    3-second sub-paths with a reporting egg in every second. A window with no active egg, or
+    with eggs and no complete sub-path, has no feature: it is skipped and counted. Until this
+    class no test reached a skipped window; the null fixture has none. Oracle for the scored
+    window: the same window read before the outage, with the outage cut out of its series.
+    """
+
+    DAY = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    W = 900
+
+    @classmethod
+    def _archive(cls, root: Path) -> tuple[Path, np.ndarray]:
+        """One null day with three damaged windows; returns it and window 3's clean series.
+
+        Window 1 (00:15) loses every third second of every egg, window 2 (00:30) every row, and
+        window 3 (00:45) the 300 seconds from its 300th.
+        """
+        emitter = PseudoArchiveEmitter(out_dir=root, egg_ids=(1, 2, 3))
+        emitter.emit(cls.DAY.date(), cls.DAY.date(), BinomialNullGenerator(), seed=7)
+        clean = build_window(root, cls.DAY + timedelta(seconds=3 * cls.W), cls.W)
+        path = root / "2000.parquet"
+        df = pq.read_table(path).to_pandas()
+        second = (df["timestamp"] - pd.Timestamp(cls.DAY)).dt.total_seconds().astype(int)
+        gone = (
+            ((second // cls.W == 1) & (second % 3 == 0))
+            | (second // cls.W == 2)
+            | ((second >= 3 * cls.W + 300) & (second < 3 * cls.W + 600))
+        )
+        pq.write_table(
+            pa.Table.from_pandas(df.loc[~gone], schema=PARQUET_SCHEMA, preserve_index=False), path
+        )
+        return root, clean.network_z_series()
+
+    def test_the_scan_skips_and_counts_it(
+        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
+    ) -> None:
+        archive, _clean = self._archive(tmp_path)
+        # The case is live: window 1 has its eggs and 600 of its 900 seconds.
+        damaged = build_window(archive, self.DAY + timedelta(seconds=self.W), self.W)
+        assert len(damaged.egg_ids) == 3
+        assert int(damaged.reported_seconds().sum()) == 600
+        result = run_scan(
+            archive,
+            self.DAY,
+            self.DAY + timedelta(hours=2),
+            synthetic_null_holdout_fit.scorer,
+            window_seconds=self.W,
+            stride_seconds=self.W,
+        )
+        assert result.n_skipped_windows == 2
+        scored = [t.to_pydatetime() for t in result.scores["window_start"]]
+        assert scored == [self.DAY + timedelta(seconds=self.W * k) for k in (0, 3, 4, 5, 6, 7)]
+
+    def test_a_window_with_an_outage_is_scored_on_its_complete_sub_paths(
+        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
+    ) -> None:
+        archive, clean = self._archive(tmp_path)
+        scorer = synthetic_null_holdout_fit.scorer
+        result = run_scan(
+            archive,
+            self.DAY,
+            self.DAY + timedelta(hours=2),
+            scorer,
+            window_seconds=self.W,
+            stride_seconds=self.W,
+        )
+        start = pd.Timestamp(self.DAY + timedelta(seconds=3 * self.W))
+        got = float(result.scores.loc[result.scores["window_start"] == start, "score"].iloc[0])
+        cut = np.delete(clean, np.arange(300, 600))
+        assert got == scorer.score(subpath_expected_signature(cut, tau=3, depth=5))
+        # Read as zero increments, the outage scored otherwise.
+        window = build_window(archive, start.to_pydatetime(), self.W)
+        imputed = subpath_expected_signature(window.network_z_series(), tau=3, depth=5)
+        assert got != scorer.score(imputed)
+
+    def test_the_holdout_fit_leaves_it_out_of_the_corpus(
+        self, tmp_path: Path, test_k_neighbors: int
+    ) -> None:
+        archive, _clean = self._archive(tmp_path / "archive")
+        fit = fit_holdout_scorer(
+            archive,
+            self.DAY,
+            self.DAY + timedelta(days=1),
+            holdout_cache_dir=tmp_path / "cache",
+            window_seconds=self.W,
+            stride_seconds=self.W,
+            holdout_fraction=1.0,
+            k_neighbors=test_k_neighbors,
+        )
+        assert len(fit.holdout_window_starts) == 96
+        assert fit.n_holdout_signatures_fit == 94
 
 
 # ---------------------------------------------------------------------------

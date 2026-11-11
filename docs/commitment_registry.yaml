@@ -2213,8 +2213,9 @@ commitments:
     source: >
       docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
       docs/amendments.md 2026-06-15 (twelve perturbations), 2026-10-07 (third entry: the
-      p-value bands; the durations about the window's centre) and 2026-11-10 (second and third
-      entries: the admission of a perturbed window)
+      p-value bands; the durations about the window's centre), 2026-11-10 (second and third
+      entries: the admission of a perturbed window) and 2026-11-11 (fourth entry: the complete
+      sub-path)
     statement: >
       Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
       window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
@@ -2226,7 +2227,8 @@ commitments:
       rules a registered window meets, in order: it reads no day of a §4.3 set its unperturbed
       window does not read, and no day outside all three sets unless its unperturbed window does
       too, checked before it is read; no more than 30% of its cells are null
-      (§4.2); at least one baseline matches it (§4.5, fewer than 10 used). An event a perturbed
+      (§4.2); it has a complete sub-path (§5.1); at least one baseline matches it (§4.5, fewer
+      than 10 used). An event a perturbed
       window would not admit leaves that perturbation only; the unperturbed run keeps every event;
       the excluded events with their rules and each perturbed window's matched-baseline count are
       reported per perturbation; a perturbation admitting no event stops the run.
@@ -2286,6 +2288,12 @@ commitments:
       refused (amendment 2026-11-11, second entry); S4, the factory matches on the primary
       analysis in both §8 arms (third entry); S5, a baseline under another §4.2 egg exclusion is
       refused.
+      S1 (2026-11-11, amendment fourth entry): a perturbed window with no complete sub-path at the
+      run's tau_s has no §5.1 feature, and its event leaves that perturbation with the reason
+      no_complete_subpath, read on the primary analysis's cells and before the factory is asked.
+      At tau_s = 3 the null bar excludes such a window first, so the cases are pinned at the
+      tau_s = 15 rung. A registered window, a baseline, or an arm window with none is refused
+      through the feature's own error. See s1-feature-complete-subpaths.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -3591,6 +3599,61 @@ commitments:
       protocol says is set by the §9.2 calibration run. Must land before OSF lock-in and
       before any Phase 3-5 run on the real archive.
 
+  - id: s1-feature-complete-subpaths
+    study: 1
+    source: >
+      docs/pre_registration.md §5.1 ("Only a complete sub-window enters the mean"), with §4.2,
+      §4.5, §6.4, §6.6 and §8, AS AMENDED by docs/amendments.md 2026-11-11 (fourth entry)
+    statement: >
+      The §5.1 feature is the mean truncated signature over the window's complete sub-paths,
+      those with at least one egg reporting in every second; a sub-path holding a second no egg
+      reports is left out, not read as a zero increment. A window with none has no feature at
+      that scale: an event's window leaves that scale's analysis and is reported, a §6.4
+      perturbed window leaves its perturbation, a §4.5 candidate is passed over, a §6.6 scan
+      window is not scored and is counted. On §8's arm the check reads the primary analysis's
+      cells, and an arm window left with none is refused. The whole-window echo keeps the zero
+      increments, and the number of windows holding an unreported second is reported beside it.
+    status: implemented
+    symbols:
+      - gcpsig.paths.features.window_feature
+      - gcpsig.paths.features.complete_subpaths
+      - gcpsig.paths.features.NoCompleteSubpathError
+      - gcpsig.paths.features.subpath_expected_signature
+      - gcpsig.paths.window.Window.reported_seconds
+    exercised_by:
+      - tests/paths/test_features.py
+      - tests/paths/test_window.py
+      - tests/supervised/test_test_d.py
+      - tests/anomaly/test_scan.py
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+    wired_into:
+      - src/gcpsig/paths/features.py
+      - src/gcpsig/anomaly/scan.py
+      - src/gcpsig/supervised/test_d.py
+    note: >
+      FILED 2026-11-11 by the supervised/ round, chunk 1, seams lens (S1); the owner chose the
+      feature change, project-wide. One route from a Window to its feature, window_feature, taken
+      by stack_window_features (Phase 3, every control, Study 2's provider) and by §6.6's scan,
+      so the window's unreported seconds reach the feature in each. Power check: twelve mutants,
+      each killed through a consumer's own entry point (the bridge dropping the flags, in the
+      window, scan and provider tests; an incomplete sub-path kept; the mean over m; any for all;
+      the scan re-raising; Test D's check removed, moved after matching, or read on the arm's
+      cells; the wrong exception type; a second needing every egg).
+      .
+      BUILT AND NOT WIRED TO A REPORT: the headline's own exclusion at tau_s = 15 (an event
+      whose registered window has no complete 15-second sub-path leaves that scale's run and is
+      reported) needs the Phase-3 driver, as s1-high-null-event-exclusion does; until then Test
+      D refuses such a registered window. The §4.5 matcher is unbuilt (s1-baseline-matching)
+      and must pass over a candidate with none. The echo's count is owed with the echo's report
+      (s1-whole-window-echo-report).
+      .
+      NOT DECIDED (docs/phase3_diagnostics.md 2026-11-11): the rule removes the scale artefact
+      and leaves precision. §4.5's coverage criterion bounds the cell fraction, not the share
+      of complete sub-paths: with 8% of one arm's seconds unreported one at a time the RBF
+      report rejected a null in 0.855 to 0.980 of replicates at tau_s = 15, and the linear
+      statistic at tau_s = 15 in 0.080 to 0.083. Whether §4.5 should match that share is the
+      owner's. §6.6's scan on windows with few complete sub-paths is unmeasured.
+
   - id: s1-path-lift-single-implementation
     study: 1
     source: >
@@ -3643,6 +3706,11 @@ commitments:
       .
       Each backs a dated measurement a binding document cites; changing them would
       invalidate the citation rather than re-derive it.
+      .
+      2026-11-11: study1_subpath_origin_defect.py's two arms take the `reported` argument the
+      engine now passes (s1-feature-complete-subpaths) and refuse a window with an unreported
+      second. Their lifts are untouched, and on the harness's own windows, which report every
+      second, they compute what they computed (checked: the fixed arm equals the library).
 
   - id: s1-out-of-bound-sensitivity
     study: 1
@@ -3733,6 +3801,11 @@ commitments:
       trials, filed as s1-high-null-event-exclusion), and the count of
       events dropping below 10 matches BECAUSE OF criterion 5 specifically is a reported
       quantity, not a diagnostic to be discovered later.
+      2026-11-11 (amendment fourth entry): a candidate with no complete sub-path at the sub-path
+      scale being run has no §5.1 feature and is passed over, read on the primary analysis's
+      cells. The matcher, when built, applies it; Test D refuses a baseline with none. OPEN, for
+      the owner: criterion 5 bounds the cell fraction, not the share of complete sub-paths, and
+      that share is what the feature's precision follows (s1-feature-complete-subpaths).
 
   - id: s1-permutation-count
     study: 1
@@ -3904,11 +3977,12 @@ commitments:
     source: >
       docs/pre_registration.md §5.1 ("The whole-window (m = 1) signature ... is additionally
       computed and reported as a descriptive supplementary echo with no confirmatory role"), as
-      amended 2026-07-11 and 2026-08-24 (second entry)
+      amended 2026-07-11, 2026-08-24 (second entry) and 2026-11-11 (fourth entry)
     statement: >
-      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T, is computed
-      beside the confirmatory sub-path feature and reported as a descriptive echo with no
-      confirmatory role.
+      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T for a
+      window with every second reported, is computed beside the confirmatory sub-path feature and
+      reported as a descriptive echo with no confirmatory role. It keeps a second no egg reports
+      as a zero increment, and the number of windows holding one is reported beside it.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.test_a.run_test_a
@@ -3924,6 +3998,11 @@ commitments:
       "nothing confirmatory calls it" cannot read as "nothing needs it". Which statistic the echo
       reports (Test A on m = 1 is the natural reading) and whether it belongs in §12.1's ledger,
       being labelled descriptive rather than exploratory, are open; nothing reads it yet.
+      2026-11-11 (amendment fourth entry): the feature now leaves out a second no egg reports; the
+      echo, which has no sub-window to leave out, does not, so it carries the outage artefact the
+      feature lost (docs/phase3_diagnostics.md 2026-11-11). Disclosed with a count that is owed
+      with the report. Whether the echo should read only windows with every second reported is
+      open, with the rest of this entry.
   - id: s1-test-a-rbf-robustness-arm
     study: 1
     source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); §Appendix A (\"MMD kernel — robustness\")"
@@ -7155,6 +7234,12 @@ commitments:
       belongs on the L2 spine (a `status_rng` / `n_eggs` column pair, which is what would make
       `bin_status_distribution` symmetric) or in the sweep's own envelope — the same carrier
       question s2-l2-06 is now blocked on.
+      2026-11-11 (amendments.md, fourth entry): the per-bin object, reused from the retrospective
+      study, now averages the sub-paths with a reporting egg in every second. A scorable bin has
+      a complete grid, so its object is unchanged; what changed is what the provider returns for
+      a bin THIS rule would exclude and nothing yet does: the mean over the bin's complete
+      sub-paths where it used to read the outage as zero increments, and a refusal
+      (NoCompleteSubpathError) for a bin with none. The rule is still unbuilt.
 
   - id: s2-l2-08-two-feed-bin-file
     study: 2
