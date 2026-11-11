@@ -194,7 +194,7 @@ coverage:
                  #   exploratory D2 + 1/IPR (§7.8 B1, §12.1)             s1-phase5-exploratory-arm
                  #   joint-RBF effect-size floor (§7.1 zoning)           s1-phase5-joint-rbf-es-floor
                  #   how that zone is read in §7.4 (amendment 2026-11-10,  s1-phase5-reading-in-the-outcomes
-                 #     sixth entry); one floor for Outcomes 1, 4 and 8     (absent)
+                 #     sixth entry); one floor for Outcomes 1, 4 and 8     (built 2026-11-11, unwired)
                  #   exact-active-egg-set baseline preference (def-4)    s1-phase5-exact-active-set-baseline
                  #   coverage matching for the spectral summaries        s1-phase5-coverage-matching
                  #   D2 estimator convention                             s1-phase5-d2-estimator-convention
@@ -347,7 +347,8 @@ coverage:
                  #   the five rows and their p cut-offs                 s1-combination-rule (zone_of)
                  #   the effect conjunct at p < 0.005, per test floor   s1-zone-effect-inputs (absent);
                  #                                                      floors: s1-effect-size-threshold,
-                 #                                                      s1-phase5-joint-rbf-es-floor (absent)
+                 #                                                      s1-phase5-joint-rbf-es-floor (its
+                 #                                                      consumer built 2026-11-11, unwired)
                  #   the CI split at p >= 0.20, each test's null value  s1-zone-effect-inputs (absent)
                  #   the tension cell: reported, indeterminate for §7.2 s1-combination-rule (zone_for_combination)
                  "7.1",
@@ -5175,11 +5176,22 @@ commitments:
       2.239e-3, at rho*_P5 = 2.714e-4, drawn at c = 1; this read 2.82e-3 until 2026-10-30, the
       controls/ round, chunk 1, lens 1, K6) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
       {A, B, C, D} combination.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.read_phase5
+    exercised_by:
+      - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      2026-11-11: THE CONSUMER IS BUILT. gcpsig.supervised.outcome.read_phase5 zones the joint-RBF
+      test on its p and this floor (strictly over the floor is "exceeds") and returns what §7.4
+      reads (s1-phase5-reading-in-the-outcomes). UNWIRED on two counts: nothing in production
+      calls it, and the floor reaches it as an argument that no code supplies. The value is §9's,
+      provisional until lock, and configs/registered.yaml is absent pre-lock by design; it is not
+      a constant in src/ and should not become one. What follows is the record as filed, whose
+      "absent" statements were true until this date.
+
+
       2026-11-10 (amendment, sixth entry): what the zone means in the outcomes is now stated
       (s1-phase5-reading-in-the-outcomes), and this one floor serves Outcomes 1, 4 and 8. The (v)
       threshold named below is the §6.8(v) control's detection scale, a magnitude, and is no
@@ -5233,20 +5245,37 @@ commitments:
       Outcome 8. One floor, §6.7's, serves all three outcomes, and where it cannot exist Phase 5
       has no clean-rejection zone. Phase 5's zone, p and joint-RBF MMD^2 are reported whichever
       zone it is.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.read_phase5
+      - gcpsig.supervised.outcome.read_phase5_result
+      - gcpsig.supervised.outcome.phase5_resolution
+      - gcpsig.supervised.outcome.Phase5Reading
+    exercised_by:
+      - tests/supervised/test_outcome.py
     wired_into: []
     note: >
-      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). NOTHING IS BUILT.
-      supervised/outcome.py's Phase5Resolution is a ternary input (relational / null / not run)
-      with no producer: nothing zones Phase 5's joint test (s1-phase5-joint-rbf-es-floor) and
-      nothing maps a zone to that input. Owed: the zoning of the joint-RBF result on its p and
-      the floor; the map clean rejection -> relational, clean null -> null, any other zone ->
-      no verdict, told apart from "not run" in what is reported; and the report of zone, p and
-      MMD^2. Left to the supervised/ round, chunk 2, whose surface outcome.py is. The complete
-      -null measurement of 2026-10-10 used this reading through its own script, so its 1.6%
-      stands. Three things are open with the owner: (1) a clean Phase 5 beside a marginal or
+      DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). BUILT 2026-11-11, at the
+      owner's instruction. read_phase5 zones the joint-RBF test on its p and the floor through
+      combination.zone_of; phase5_resolution is the map (clean rejection -> relational, clean null
+      -> null, any other zone -> no verdict); Phase5Reading carries the zone, p, MMD^2 and floor
+      for the report and refuses fields that disagree; read_phase5_result reads run_phase5's
+      joint RBF headline. Phase5Resolution.NOT_RUN is renamed NO_VERDICT: §7.4 routes a Phase 5
+      with no verdict and one that was not run alike, and the reading's zone (None when not run)
+      tells them apart. No routing cell of assemble_base_outcome moved. With no floor (None) the
+      test cannot be a clean rejection. A floor that is zero, negative or not finite is refused.
+
+
+      UNWIRED: no production module calls it. No runner produces Phase 5's result on the archive
+      and nothing assembles OutcomeInputs outside tests and scripts/study1_protocol_null_rate.py,
+      which keeps the inline map it was run with. Two inputs are the caller's and neither has a
+      source yet: the floor's value, from the lock record (s1-phase5-joint-rbf-es-floor), and the
+      interval flag at p >= 0.20, from the MMD^2 event bootstrap (s1-zone-effect-inputs, absent).
+      The reading reaches no report yet. The supervised/ round's chunk 2 reads this build. The
+      complete-null measurement of 2026-10-10 used this reading through its own script, so its
+      1.6% stands. A consequence the preamble states and the tests pin: a Phase 5 in the marginal
+      zone beside three clean-null tests reads Outcome 2, Full null, with Phase 5's zone, p and
+      MMD^2 reported beside it. Three things are open with the owner: (1) a clean Phase 5 beside a marginal or
       indeterminate Test A, with no §7.2 rejection, reads Outcome 11 as the assembly stands,
       where amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to
       §7.5; (2) whether the routing of generators (ii), (iii) and (v) at the zones is measured

@@ -17,16 +17,21 @@ from __future__ import annotations
 import itertools
 from collections import Counter
 from collections.abc import Iterator
+from datetime import datetime, timezone
 
 import numpy as np
 import pytest
 
 from gcpsig.controls.genuineness import GateVerdict
+from gcpsig.controls.synthetic import BinomialNullGenerator
+from gcpsig.network.phase5 import Phase5Result, run_phase5
 from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.window import Window
 from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
+    PHASE5_NOT_RUN,
     REJECTION_VERDICTS,
     SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A,
     SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A,
@@ -38,9 +43,13 @@ from gcpsig.supervised.outcome import (
     BaseOutcome,
     GenuinenessGate,
     OutcomeInputs,
+    Phase5Reading,
     Phase5Resolution,
     assemble_base_outcome,
     locus_for,
+    phase5_resolution,
+    read_phase5,
+    read_phase5_result,
 )
 from gcpsig.supervised.test_b import run_test_b_on_features
 
@@ -388,7 +397,7 @@ class TestARejectionTheGateHasNoVerdictOn:
 
     @pytest.mark.parametrize(
         "overrides",
-        [{"phase5": Phase5Resolution.NOT_RUN}],
+        [{"phase5": Phase5Resolution.NO_VERDICT}],
         ids=["no-phase-5-verdict"],
     )
     def test_a_pattern_with_no_base_pattern_takes_the_gate_s_route_too(
@@ -708,7 +717,7 @@ class TestRefusals:
         """§7.4 as amended: 'With no Phase-5 verdict none of the three is satisfied, and the
         result is reported under whatever other named outcome it satisfies or, failing that,
         under §7.5, with its Phase-3 localisation stated.' Settled — not a refusal."""
-        result = assemble_base_outcome(_inputs(phase5=Phase5Resolution.NOT_RUN))
+        result = assemble_base_outcome(_inputs(phase5=Phase5Resolution.NO_VERDICT))
         assert result.outcome is None and result.undetermined is None
         assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
         assert "localisation" in result.section_7_5
@@ -716,7 +725,7 @@ class TestRefusals:
         assert result.section_7_5_label == "mixed patterns"
         # Without enrichment as well it goes to §7.5, reported as not corroborated (2026-09-26).
         both = assemble_base_outcome(
-            _inputs(phase5=Phase5Resolution.NOT_RUN, phase4_enrichment=False)
+            _inputs(phase5=Phase5Resolution.NO_VERDICT, phase4_enrichment=False)
         )
         assert both.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
         assert both.phase4_corroborated is False
@@ -1030,3 +1039,314 @@ class TestExhaustiveEnumeration:
                 and not inputs.phase4_enrichment
                 and not inputs.phase4_event_independent_anomalies
             )
+
+
+#: A floor for the reading's tests. The value is §6.7's provisional one; any positive number serves.
+_P5_FLOOR = 2.239e-3
+
+
+def _phase5_result_on_null_windows() -> Phase5Result:
+    """A real ``run_phase5`` result, on null windows at a sub-floor B."""
+    generator = BinomialNullGenerator()
+
+    def windows(n: int, seed0: int) -> list[Window]:
+        return [
+            Window(
+                t_start=datetime(2000, 1, 1, tzinfo=timezone.utc),
+                duration_seconds=200,
+                egg_ids=tuple(range(1, 7)),
+                trial_sums=generator.generate(200, 6, seed=seed0 + k),
+                valid_mask=np.ones((200, 6), dtype=bool),
+            )
+            for k in range(n)
+        ]
+
+    return run_phase5(
+        windows(5, 10),
+        windows(5, 900),
+        B=100,
+        seed=3,
+        exploratory_reason="unit test: which field of the result the reading zones",
+    )
+
+
+class TestPhase5Reading:
+    """Amendment 2026-11-10 (sixth entry): Phase 5's verdict is the §7.1 zone of its joint test.
+
+    Oracle: §7.4's preamble, quoted in each test, and §7.1's zone table. The expected values are
+    typed here from that text and not read from the function.
+    """
+
+    #: §7.4 preamble: "Where an outcome says Phase 5 *rejects*, *confirms* or is *relational* ...
+    #: that test is in the **clean-rejection** zone. Where it says the Phase 5 pairwise tests are
+    #: *null* ... it is in the **clean-null** zone. In the marginal or indeterminate zone, or the
+    #: §7.1 tension cell, Phase 5 gives no verdict".
+    _MAP = (
+        (Zone.CLEAN_REJECTION, Phase5Resolution.RELATIONAL),
+        (Zone.CLEAN_NULL, Phase5Resolution.NULL),
+        (Zone.MARGINAL, Phase5Resolution.NO_VERDICT),
+        (Zone.INDETERMINATE, Phase5Resolution.NO_VERDICT),
+        (Zone.POWER_ESTIMATION_TENSION, Phase5Resolution.NO_VERDICT),
+    )
+
+    @pytest.mark.parametrize(("zone", "expected"), _MAP)
+    def test_each_zone_reads_as_the_preamble_says(
+        self, zone: Zone, expected: Phase5Resolution
+    ) -> None:
+        assert phase5_resolution(zone) is expected
+
+    def test_the_table_above_names_every_zone(self) -> None:
+        """A sixth zone would be read by the map's last line without this noticing."""
+        assert {zone for zone, _ in self._MAP} == set(Zone)
+
+    def test_a_phase_5_that_was_not_run_has_no_verdict(self) -> None:
+        assert phase5_resolution(None) is Phase5Resolution.NO_VERDICT
+
+    @pytest.mark.parametrize("value", ["clean_rejection", "clean_null", 1, True])
+    def test_a_zone_that_is_not_a_zone_is_refused(self, value: object) -> None:
+        """``Zone`` is a ``str`` enum, so the string compares equal to the member and would
+        otherwise fall to "no verdict" by identity."""
+        with pytest.raises(TypeError):
+            phase5_resolution(value)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("p_value", "statistic", "zone", "resolution"),
+        [
+            # §7.1: "p < 0.005 and effect size exceeds the ... threshold".
+            (0.004, 2 * _P5_FLOOR, Zone.CLEAN_REJECTION, Phase5Resolution.RELATIONAL),
+            # At the floor is not over it, and p = 0.005 is not under 0.005.
+            (0.004, _P5_FLOOR, Zone.MARGINAL, Phase5Resolution.NO_VERDICT),
+            (0.004, _P5_FLOOR / 2, Zone.MARGINAL, Phase5Resolution.NO_VERDICT),
+            (0.005, 2 * _P5_FLOOR, Zone.MARGINAL, Phase5Resolution.NO_VERDICT),
+            (0.0499, 2 * _P5_FLOOR, Zone.MARGINAL, Phase5Resolution.NO_VERDICT),
+            (0.05, 2 * _P5_FLOOR, Zone.INDETERMINATE, Phase5Resolution.NO_VERDICT),
+            (0.1999, 2 * _P5_FLOOR, Zone.INDETERMINATE, Phase5Resolution.NO_VERDICT),
+            (0.2, 2 * _P5_FLOOR, Zone.CLEAN_NULL, Phase5Resolution.NULL),
+            # The unbiased MMD² can be negative, and a null often is.
+            (0.9, -1e-4, Zone.CLEAN_NULL, Phase5Resolution.NULL),
+        ],
+    )
+    def test_the_test_is_zoned_on_its_p_and_the_floor(
+        self, p_value: float, statistic: float, zone: Zone, resolution: Phase5Resolution
+    ) -> None:
+        reading = read_phase5(
+            p_value, statistic, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False
+        )
+        assert reading.zone is zone
+        assert reading.resolution is resolution
+
+    def test_the_tension_cell_is_not_a_null(self) -> None:
+        """§7.1: p ≥ 0.20 with an interval that excludes 0 is the tension cell, and §7.4 gives
+        "null" to the clean-null zone alone."""
+        reading = read_phase5(0.5, 1e-3, effect_floor=_P5_FLOOR, effect_ci_excludes_null=True)
+        assert reading.zone is Zone.POWER_ESTIMATION_TENSION
+        assert reading.resolution is Phase5Resolution.NO_VERDICT
+
+    def test_with_no_floor_phase_5_cannot_be_relational(self) -> None:
+        """§7.4 preamble: "where it cannot exist (§6.8, "Replicate counts"), Phase 5 has no
+        clean-rejection zone"."""
+        reading = read_phase5(1e-4, 1.0, effect_floor=None, effect_ci_excludes_null=False)
+        assert reading.zone is Zone.MARGINAL
+        assert reading.resolution is Phase5Resolution.NO_VERDICT
+        assert reading.effect_floor is None
+
+    @pytest.mark.parametrize("p_value", [0.001, 0.03, 0.1, 0.6])
+    def test_zone_p_and_statistic_are_reported_whichever_zone_it_is(self, p_value: float) -> None:
+        """§7.4 preamble: "Phase 5's zone, p and joint-RBF MMD² are reported whichever zone it
+        is"."""
+        reading = read_phase5(
+            p_value, 0.0125, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False
+        )
+        assert reading.was_run
+        assert reading.zone is not None
+        assert reading.p_value == p_value
+        assert reading.joint_mmd2 == 0.0125
+        assert reading.effect_floor == _P5_FLOOR
+
+    def test_a_phase_5_not_run_is_told_apart_from_one_with_no_verdict(self) -> None:
+        """Both route alike, and the report must still say which it was."""
+        marginal = read_phase5(0.03, 0.01, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
+        assert marginal.resolution is PHASE5_NOT_RUN.resolution is Phase5Resolution.NO_VERDICT
+        assert marginal.was_run and not PHASE5_NOT_RUN.was_run
+        assert marginal.zone is Zone.MARGINAL and PHASE5_NOT_RUN.zone is None
+        assert PHASE5_NOT_RUN.p_value is None and PHASE5_NOT_RUN.joint_mmd2 is None
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            # A resolution its zone does not give.
+            {"zone": Zone.MARGINAL, "p_value": 0.03, "resolution": Phase5Resolution.RELATIONAL},
+            {"zone": Zone.CLEAN_NULL, "p_value": 0.5, "resolution": Phase5Resolution.NO_VERDICT},
+            {
+                "zone": None,
+                "p_value": None,
+                "joint_mmd2": None,
+                "resolution": Phase5Resolution.NULL,
+            },
+            # A zone its numbers do not give: the p, the statistic at the floor, and no floor.
+            {"zone": Zone.CLEAN_REJECTION, "p_value": 0.03},
+            {"zone": Zone.CLEAN_REJECTION, "p_value": 0.001, "joint_mmd2": _P5_FLOOR},
+            {"zone": Zone.CLEAN_REJECTION, "p_value": 0.001, "effect_floor": None},
+            {"zone": Zone.CLEAN_NULL, "p_value": 0.1, "resolution": Phase5Resolution.NULL},
+            # Half a reading.
+            {"zone": None, "p_value": 0.5, "joint_mmd2": None},
+            {"zone": None, "p_value": None, "joint_mmd2": 0.01},
+            {"zone": Zone.MARGINAL, "p_value": None, "resolution": Phase5Resolution.NO_VERDICT},
+            {"zone": Zone.MARGINAL, "p_value": 0.03, "joint_mmd2": None},
+        ],
+    )
+    def test_a_reading_whose_fields_disagree_is_refused(self, fields: dict[str, object]) -> None:
+        """A reading typed by hand could otherwise carry "relational" beside a marginal zone."""
+        base: dict[str, object] = {
+            "zone": Zone.CLEAN_REJECTION,
+            "p_value": 0.001,
+            "joint_mmd2": 2 * _P5_FLOOR,
+            "effect_floor": _P5_FLOOR,
+        }
+        merged = base | fields
+        merged.setdefault(
+            "resolution",
+            Phase5Resolution.RELATIONAL
+            if merged["zone"] is Zone.CLEAN_REJECTION
+            else Phase5Resolution.NO_VERDICT,
+        )
+        with pytest.raises(ValueError):
+            Phase5Reading(**merged)  # type: ignore[arg-type]
+
+    def test_the_base_of_the_refusal_cases_is_itself_accepted(self) -> None:
+        """Control for the test above: its unmodified pattern is a valid reading."""
+        reading = Phase5Reading(
+            zone=Zone.CLEAN_REJECTION,
+            p_value=0.001,
+            joint_mmd2=2 * _P5_FLOOR,
+            effect_floor=_P5_FLOOR,
+            resolution=Phase5Resolution.RELATIONAL,
+        )
+        assert reading == read_phase5(
+            0.001, 2 * _P5_FLOOR, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False
+        )
+
+    @pytest.mark.parametrize("floor", [0.0, -1e-3, float("nan"), float("inf")])
+    def test_a_floor_that_is_not_a_positive_number_is_refused(self, floor: float) -> None:
+        """A NaN floor compares False with every statistic and would read as no floor at all."""
+        with pytest.raises(ValueError):
+            read_phase5(0.001, 1.0, effect_floor=floor, effect_ci_excludes_null=False)
+
+    @pytest.mark.parametrize("statistic", [float("nan"), float("inf"), -float("inf")])
+    def test_a_statistic_that_is_not_finite_is_refused(self, statistic: float) -> None:
+        with pytest.raises(ValueError):
+            read_phase5(0.001, statistic, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"joint_mmd2": None},
+            {"joint_mmd2": "0.01"},
+            {"joint_mmd2": True},
+            {"effect_floor": "0.002"},
+            {"effect_floor": True},
+            {"effect_ci_excludes_null": None},
+            {"effect_ci_excludes_null": "False"},
+            {"p_value": None},
+        ],
+    )
+    def test_an_input_of_the_wrong_type_is_refused(self, kwargs: dict[str, object]) -> None:
+        call: dict[str, object] = {
+            "p_value": 0.001,
+            "joint_mmd2": 1.0,
+            "effect_floor": _P5_FLOOR,
+            "effect_ci_excludes_null": False,
+        } | kwargs
+        with pytest.raises(TypeError):
+            read_phase5(**call)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("p_value", [-0.01, 1.01, float("nan")])
+    def test_a_p_that_is_not_a_probability_is_refused(self, p_value: float) -> None:
+        with pytest.raises(ValueError):
+            read_phase5(p_value, 1.0, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
+
+    def test_the_result_reader_zones_the_joint_rbf_headline(self) -> None:
+        """§6.7: the joint RBF test on the triple is the headline §7.1 zones, with the linear
+        kernel alongside."""
+        result = _phase5_result_on_null_windows()
+        # Without these the assertions below could not tell the headline from its companion.
+        assert result.joint_headline.observed != pytest.approx(result.joint_robustness.observed)
+        assert result.joint_headline.p_value != result.joint_robustness.p_value
+        reading = read_phase5_result(result, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
+        assert reading.p_value == result.joint_headline.p_value
+        assert reading.joint_mmd2 == result.joint_headline.observed
+        assert reading == read_phase5(
+            result.joint_headline.p_value,
+            result.joint_headline.observed,
+            effect_floor=_P5_FLOOR,
+            effect_ci_excludes_null=False,
+        )
+
+
+class TestPhase5ReadingRoutesTheOutcomes:
+    """The reading through ``assemble_base_outcome``, the path a report takes.
+
+    Oracle: §7.4's preamble and Outcomes 1, 4, 6 and 8 as amended 2026-11-10 (sixth entry).
+    """
+
+    _CLEAN = (0.001, 2 * _P5_FLOOR)
+    _MARGINAL_BY_P = (0.03, 2 * _P5_FLOOR)
+    _MARGINAL_BY_FLOOR = (0.001, _P5_FLOOR / 2)
+    _INDETERMINATE = (0.1, 2 * _P5_FLOOR)
+    _NULL = (0.6, 1e-5)
+
+    @staticmethod
+    def _phase5(p_and_statistic: tuple[float, float], *, tension: bool = False) -> Phase5Resolution:
+        return read_phase5(
+            *p_and_statistic, effect_floor=_P5_FLOOR, effect_ci_excludes_null=tension
+        ).resolution
+
+    def test_a_clean_rejection_makes_outcome_1_and_without_enrichment_outcome_4(self) -> None:
+        """Outcomes 1 and 4: "Phase 5 confirms the level-2 elevation is genuine inter-egg
+        correlation", which the preamble reads as the clean-rejection zone."""
+        p5 = self._phase5(self._CLEAN)
+        assert assemble_base_outcome(_inputs(phase5=p5)).outcome is BaseOutcome.STRONG_CONFIRMATION
+        assert (
+            assemble_base_outcome(_inputs(phase5=p5, phase4_enrichment=False)).outcome
+            is BaseOutcome.LOCALISED_TO_CORRELATION
+        )
+
+    def test_a_clean_null_makes_outcome_6(self) -> None:
+        """Outcome 6: "yet the Phase 5 pairwise tests are null", the clean-null zone."""
+        result = assemble_base_outcome(_inputs(phase5=self._phase5(self._NULL)))
+        assert result.outcome is BaseOutcome.AGGREGATE_WITHOUT_COORDINATION
+
+    @pytest.mark.parametrize(
+        ("p_and_statistic", "tension"),
+        [
+            (_MARGINAL_BY_P, False),
+            (_MARGINAL_BY_FLOOR, False),
+            (_INDETERMINATE, False),
+            (_NULL, True),
+        ],
+        ids=["marginal-by-p", "marginal-by-floor", "indeterminate", "tension-cell"],
+    )
+    def test_any_other_zone_sends_a_correlation_rejection_to_section_7_5(
+        self, p_and_statistic: tuple[float, float], tension: bool
+    ) -> None:
+        """Preamble: "a correlation-localised rejection is then reported as Outcome 4's paragraph
+        states for one with no Phase-5 verdict". A p of 0.03, or of 0.001 under the floor, made
+        Outcome 1 under the reading not taken."""
+        result = assemble_base_outcome(
+            _inputs(phase5=self._phase5(p_and_statistic, tension=tension))
+        )
+        assert result.outcome is None
+        assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
+
+    def test_only_a_clean_rejection_beside_a_null_test_a_is_outcome_8(self) -> None:
+        """Preamble: "a Test A in the null zone is read by the other outcomes' own conditions, not
+        as Outcome 8". Here those conditions are Outcome 2's, every test clean null."""
+        clean = assemble_base_outcome(
+            _inputs(**(_ALL_CLEAN_NULL | {"phase5": self._phase5(self._CLEAN)}))
+        )
+        assert clean.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+        for p_and_statistic in (self._MARGINAL_BY_P, self._MARGINAL_BY_FLOOR, self._INDETERMINATE):
+            other = assemble_base_outcome(
+                _inputs(**(_ALL_CLEAN_NULL | {"phase5": self._phase5(p_and_statistic)}))
+            )
+            assert other.outcome is BaseOutcome.FULL_NULL
