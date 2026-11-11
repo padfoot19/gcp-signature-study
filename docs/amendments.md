@@ -9750,3 +9750,49 @@ The reading not taken: that removed trials are §4.2 nulls, matching GCP's handl
 No earlier measurement is disturbed. Every recorded Study 2 calibration builds its signatures from synthetic per-second trials or synthetic providers, never through the archive provider's choice of eggs, and the synthetic archives number their eggs 1 to 30, none of them among the seven.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.
+
+## 2026-11-11 (second entry) — §4.5's baseline pool is the event's own §4.3 set, and its season is the day of the year
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, seams lens, finding S3 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-11, the recommended reading.
+
+**Sections affected:**
+- `pre_registration.md` §4.5 (criterion 4, and a paragraph on the pool), and §7.8-D2 (the span an event and its baselines may sit across).
+- `proposal_v2.tex`: the baseline-matching paragraph's season criterion now names the day of year and the event's own sample set. Rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §4.5's fourth criterion read "Calendar season (within ±45 days)", with no §4.3 bound and no reference date. §4.3 holds the replication set out "completely" and never adds the tuning set to the main set. Yet a December main-set event's window ±45 days later lies in 2015. Test D read such a baseline without complaint (a same-weekday window 35 days on). On the pinned registry snapshot, six main-set events reach 2015 within ±45 days under a same-year reading, and every event reaches another set under the cross-year reading §7.8-D2's sentence implies.
+
+Now:
+- **The pool is confined to the event's own set.** Every baseline window lies wholly in the set its event belongs to.
+- **The season is the day of the year.** It is within ±45 days of the event's day of the year, read across the year's end, in any year of that set.
+- **§7.8-D2's span** is that set's span, 2000–2014 for the main set.
+- **Test D refuses** a baseline that reads a set its event's registered window does not.
+
+The reading not taken: leaving the pool open across sets and disclosing it.
+
+**Measurements affected:** none. No recorded measurement drew baselines from a §4.5 pool, which is unbuilt (`s1-baseline-matching`); the synthetic fixtures lie outside every set.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.
+
+## 2026-11-11 (third entry) — on §8's out-of-bound arm, §4.5's matching inputs read the primary analysis's cells too
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, seams lens, finding S4 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-11, the recommended reading.
+
+**Sections affected:**
+- `pre_registration.md` §8 (the out-of-bound trial sensitivity bullet, and its dated note).
+- `proposal_v2.tex` is not affected: its §9 fixed robustness set says nothing of matching on the arm.
+- `proposal_study2.tex` is not affected.
+
+**The change.** The 2026-11-10 (fourth entry) routed §4.2's null bar to the primary analysis's cells in both arms, and said the out-of-bound flag "never changes which events are analysed". §4.5's matching still read the arm's cells. Its coverage criterion is the fraction of cells with a valid trial, and the arm removes trials. So two eggs out of bound for 20 of 60 s put an event's arm window at coverage 0.867 against its baselines' 1.000, outside ±0.10. The arm found no baseline for that window, registered or 30 minutes on, while the primary did.
+
+Now §4.5's matching inputs read the primary analysis in both arms. The arm's events and perturbed windows are matched on the primary analysis, and the arm then removes the out-of-bound trials from the windows and their baselines alike. The fourth entry's sentence is now true of matching as well as of the bar. The active-egg count already read the primary, since the arm keeps its columns. Test D asks the factory about the primary analysis's window, and applies the arm itself.
+
+The reading not taken: matching on the arm's own cells, with the fourth entry's sentence corrected.
+
+**Measurements affected:** none. No recorded measurement ran the out-of-bound arm.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.

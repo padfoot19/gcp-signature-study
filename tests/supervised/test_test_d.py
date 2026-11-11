@@ -773,14 +773,39 @@ class TestSeedAndConstructionBranches:
 
     @pytest.mark.parametrize("excluded_arm", [True, False])
     def test_every_perturbed_window_stays_in_the_runs_out_of_bound_arm(
-        self, tmp_path: Path, excluded_arm: bool
+        self, tmp_path: Path, excluded_arm: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """§8's out-of-bound arm reaches all twelve perturbations, through ``run_test_d`` (K4).
 
-        The factory sees every window Test D builds, so it records the arm each one is in. A
-        re-slice came back as the primary analysis, out-of-bound trials retained, so on the
-        exclusion arm the perturbations read trials the unperturbed run had removed.
+        Every Test A run Test D makes is recorded with the arms of its windows. A re-slice came
+        back as the primary analysis, out-of-bound trials retained, so on the exclusion arm the
+        perturbations read trials the unperturbed run had removed. The factory sees the primary
+        analysis in both arms (2026-11-11, third entry; S4), so the arm is read off the runs.
         """
+        import gcpsig.supervised.test_d as td
+
+        events, factory = self._fixture(tmp_path)
+        if excluded_arm:
+            events = [w.without_out_of_bound() for w in events]
+        arms: list[set[bool]] = []
+        real = td._run_one_test_a
+
+        def recording(
+            event_windows: list[Window], baseline_windows: list[Window], **kw: Any
+        ) -> TestAResult:
+            arms.append({w.out_of_bound_excluded for w in (*event_windows, *baseline_windows)})
+            return real(event_windows, baseline_windows, **kw)
+
+        monkeypatch.setattr(td, "_run_one_test_a", recording)
+        _run_d(events, factory, depth=4, c_phi=0.5, B=20, exploratory_reason=SUB_FLOOR_TEST, seed=3)
+        assert len(arms) == 1 + len(PERTURBATION_LABELS)
+        assert all(a == {excluded_arm} for a in arms)
+
+    @pytest.mark.parametrize("excluded_arm", [True, False])
+    def test_the_factory_matches_on_the_primary_analysis_in_both_arms(
+        self, tmp_path: Path, excluded_arm: bool
+    ) -> None:
+        """§4.5's matching inputs read the primary's cells on §8's arm (2026-11-11, third; S4)."""
         events, factory = self._fixture(tmp_path)
         if excluded_arm:
             events = [w.without_out_of_bound() for w in events]
@@ -801,7 +826,7 @@ class TestSeedAndConstructionBranches:
             seed=3,
         )
         assert len(seen) == len(events) * (1 + len(PERTURBATION_LABELS))
-        assert set(seen) == {excluded_arm}
+        assert set(seen) == {False}
 
     def test_whole_window_construction_is_selected_by_tau_none(self, tmp_path: Path) -> None:
         """``if sub_window_tau is None`` picks the m = 1 §5.1 descriptive echo.
@@ -1028,15 +1053,15 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
             """The registered window's baseline, whatever the window's duration."""
             return [by_date[window.t_start.date()][1]]
 
-        def primary(window: Window) -> list[Window]:
-            """A baseline at the window's own duration, but always in the primary arm."""
+        def arm(window: Window) -> list[Window]:
+            """A baseline at the window's own duration, but always in §8's exclusion arm."""
             event, baseline = by_date[window.t_start.date()]
             assert baseline.parquet_dir is not None
             offset = window.t_start - event.t_start
             return [
                 build_window(
                     baseline.parquet_dir, baseline.t_start + offset, window.duration_seconds
-                )
+                ).without_out_of_bound()
             ]
 
         def unexcluded(window: Window) -> list[Window]:
@@ -1056,12 +1081,78 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         if mismatch == "duration":
             factory = registered
         elif mismatch == "arm":
-            events = [w.without_out_of_bound() for w in events]
-            factory = primary
+            # Test D applies the arm to an arm run's baselines itself (S4), so the mismatch a
+            # factory can still make is an arm baseline beside a primary run.
+            factory = arm
         else:
             factory = unexcluded
         with pytest.raises(ValueError):
             _run_d(events, factory, **self.KW)
+
+    @pytest.mark.parametrize("days_later", [0, 35])
+    def test_a_baseline_from_another_section_4_3_set_is_refused(
+        self, tmp_path: Path, days_later: int
+    ) -> None:
+        """§4.5's pool is the event's own §4.3 set (2026-11-11, second entry; chunk 1, S3).
+
+        A December main-set event's same-weekday window 35 days on is inside §4.5's ±45 days and
+        in 2015, the held-out replication set; Test D read it. The same day is the control.
+        """
+        for name, seed in (("events", 1), ("baselines", 2)):
+            emitter = PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5))
+            emitter.emit(
+                start_date=date(2014, 12, 1),
+                end_date=date(2014, 12, 6),
+                generator=BinomialNullGenerator(),
+                seed=seed,
+            )
+        PseudoArchiveEmitter(out_dir=tmp_path / "baselines", egg_ids=(1, 2, 3, 4, 5)).emit(
+            start_date=date(2015, 1, 5),
+            end_date=date(2015, 1, 10),
+            generator=BinomialNullGenerator(),
+            seed=3,
+        )
+        events = [
+            build_window(tmp_path / "events", datetime(2014, 12, d, 12, tzinfo=timezone.utc), 60)
+            for d in range(1, 7)
+        ]
+
+        def factory(window: Window) -> list[Window]:
+            later = window.t_start - timedelta(hours=6) + timedelta(days=days_later)
+            return [build_window(tmp_path / "baselines", later, window.duration_seconds)]
+
+        if days_later == 0:
+            res = _run_d(events, factory, **self.KW)
+            assert all(not e for e in res.excluded_events.values())
+        else:
+            with pytest.raises(ValueError):
+                _run_d(events, factory, **self.KW)
+
+    def test_on_the_out_of_bound_arm_section_4_5_coverage_reads_the_primary(
+        self, tmp_path: Path
+    ) -> None:
+        """§4.5's coverage match reads the primary's cells on §8's arm (2026-11-11, third; S4).
+
+        Two of five eggs out of bound for 20 of 60 s put event 0's arm window at coverage
+        0.867 against its baselines' 1.000, outside ±0.10, where the primary is at 1.000: the
+        arm found no baseline for it, registered or 30 min on, while the primary did.
+        """
+        ev, _events, baselines = self._pair(tmp_path)
+        first = datetime(2020, 1, 1, 12, tzinfo=timezone.utc)
+        for start in (first, first + timedelta(seconds=1800)):
+            _flag_out_of_bound(ev, 2020, start, 20, eggs=(3, 4))
+        primary = _windows(ev, hour=12, duration_seconds=60, n_days=6)
+        arm = [w.without_out_of_bound() for w in primary]
+        assert arm[0].coverage < 0.9 and primary[0].coverage == 1.0  # the case is live
+        base = _make_factory(primary, baselines)
+
+        def coverage_matched(window: Window) -> list[Window]:
+            return [b for b in base(window) if abs(b.coverage - window.coverage) <= 0.10]
+
+        for run in (primary, arm):
+            res = _run_d(run, coverage_matched, headline_factory=base, **self.KW)
+            assert all(not e for e in res.excluded_events.values())
+            assert res.unperturbed_result.n_event_paths == 6
 
     def test_a_perturbation_that_admits_no_event_stops_the_run(self, tmp_path: Path) -> None:
         _ev, events, baselines = self._pair(tmp_path, n_days=4)

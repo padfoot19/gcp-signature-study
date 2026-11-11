@@ -22,8 +22,9 @@ Pipeline (per pre-registration §6.4):
      window does too, checked on its span before it is read, since the replication
      set is held out completely; no more than 30% of its cells are null (§4.2), read on the
      primary analysis's cells on §8's out-of-bound arm too (fourth entry); and
-     ``baseline_windows_factory(perturbed_event)`` returns at least one **freshly matched**
-     baseline for it. The pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
+     ``baseline_windows_factory`` returns at least one **freshly matched** baseline for it,
+     asked about the primary analysis's window in both §8 arms (2026-11-11, third entry) and
+     confined to its event's §4.3 set (second entry). The pre-reg's five §4.5 matching criteria (time-of-day, day-of-week,
      active-egg count, season, window coverage) are read on *the actual window*, its time
      and its data, so re-matching is required at every perturbation; fewer than 10 are used,
      as §4.5 says. An event a perturbed window would not admit leaves that perturbation's
@@ -268,10 +269,11 @@ def _admit_perturbed(
             excluded[i] = "split_boundary"
             continue
         window = _perturb_one(event, kind, magnitude)
-        if exceeds_null_bar(_primary_cells(event, window, kind, magnitude)):
+        primary = _primary_of(window)
+        if exceeds_null_bar(primary):
             excluded[i] = "null_fraction"
             continue
-        matched = list(baseline_windows_factory(window))
+        matched = _matched_baselines(event, window, primary, baseline_windows_factory)
         counts[i] = len(matched)
         if not matched:
             excluded[i] = "no_baseline_match"
@@ -281,26 +283,59 @@ def _admit_perturbed(
     return admitted, baselines, excluded, counts
 
 
-def _primary_cells(
-    event: Window,
-    window: Window,
-    kind: Literal["start_offset", "duration_scale"],
-    magnitude: float,
-) -> Window:
-    """Return the cells §4.2's bar reads for ``window``: the primary analysis's, on §8's arm too.
+def _primary_of(window: Window) -> Window:
+    """Return ``window`` read as the primary analysis: itself, or on §8's arm re-read at its span.
 
-    §4.2's null trials are network outages, and §8's exclusion arm removes out-of-bound trials
-    only, so which windows the bar admits is read on the primary analysis whichever arm runs
-    (amendment 2026-11-10, fourth entry). On the arm the removed trials read as null cells, and
-    an egg with every trial removed kept its column: two eggs out of bound for 50 of 60 s
-    excluded a window the primary admits (review, ``supervised/`` chunk 1, I2). The arm's window
-    is re-read as the primary at the same span, the derivation ``window`` was read at.
+    §8's exclusion arm removes trials, not events: §4.2's null bar (amendment 2026-11-10, fourth
+    entry) and §4.5's matching inputs (2026-11-11, third entry) read the primary analysis's
+    cells in both arms. On the arm the removed trials read as null cells, and an egg with every
+    trial removed kept its column: two eggs out of bound for 50 of 60 s excluded a window the
+    primary admits (review, ``supervised/`` chunk 1, I2), and for 20 of 60 s left §4.5's coverage
+    match with no baseline (S4).
     """
     if not window.out_of_bound_excluded:
         return window
-    assert event.parquet_dir is not None  # _perturb_one has already re-sliced from it
-    start, duration = _perturbed_span(event, kind, magnitude)
-    return build_window(event.parquet_dir, start, duration, excluded_eggs=event.excluded_eggs)
+    assert window.parquet_dir is not None  # every window here was read by build_window
+    return build_window(
+        window.parquet_dir,
+        window.t_start,
+        window.duration_seconds,
+        excluded_eggs=window.excluded_eggs,
+    )
+
+
+def _matched_baselines(
+    event: Window,
+    window: Window,
+    primary: Window,
+    baseline_windows_factory: Callable[[Window], Sequence[Window]],
+) -> list[Window]:
+    """Match ``window``'s baselines on the primary analysis; return them in its arm and set.
+
+    The factory is asked about ``primary``, so §4.5's coverage and active-egg count read the
+    primary's cells in both §8 arms (2026-11-11, third entry; chunk 1, S4); on the exclusion arm
+    the out-of-bound trials are then removed from the baselines as from the window. A baseline
+    reading a day of a §4.3 set ``event``'s registered window does not read is refused: §4.5's
+    pool is confined to the event's own set (2026-11-11, second entry; chunk 1, S3), and a
+    baseline 35 days after a December main-set event read the held-out replication set.
+
+    Raises
+    ------
+    ValueError
+        If a returned baseline reads a §4.3 set the registered event window does not.
+    """
+    matched = list(baseline_windows_factory(primary))
+    if window.out_of_bound_excluded:
+        matched = [b.without_out_of_bound() for b in matched]
+    sets = _sets_read(event.t_start, event.duration_seconds)
+    for b in matched:
+        stray = _sets_read(b.t_start, b.duration_seconds) - sets
+        if stray:
+            raise ValueError(
+                f"a baseline at {b.t_start.isoformat()} reads {sorted(stray)}, a §4.3 set its "
+                f"event's window does not ({sorted(sets)}); §4.5's pool is the event's own set"
+            )
+    return matched
 
 
 def _match_registered(
@@ -317,7 +352,8 @@ def _match_registered(
     """
     baseline_windows: list[Window] = []
     for event_window in event_windows:
-        matched = list(baseline_windows_factory(event_window))
+        primary = _primary_of(event_window)
+        matched = _matched_baselines(event_window, event_window, primary, baseline_windows_factory)
         if not matched:
             raise ValueError(
                 f"baseline_windows_factory returned no baselines for event window "
@@ -463,9 +499,13 @@ def run_test_d(
     baseline_windows_factory
         Callable taking one ``Window`` (an event window, possibly
         perturbed) and returning a sequence of matched baseline
-        ``Window`` objects per the §4.5 matching criteria, at that window's own duration and in
-        its §8 arm; a baseline of another duration or arm is refused. For a registered window it
-        must return the headline's baselines in the headline's order, which ``headline`` checks. Called
+        ``Window`` objects per the §4.5 matching criteria, at that window's own duration. It is
+        always given the primary analysis's window, so §4.5 reads the primary's cells in both §8
+        arms, and on the exclusion arm Test D removes the out-of-bound trials from the baselines
+        it returns (amendment 2026-11-11, third entry). A baseline of another duration, arm or
+        §4.2 egg exclusion, or reading a §4.3 set its event's registered window does not (second
+        entry), is refused. For a registered window it must return the headline's baselines in
+        the headline's order, which ``headline`` checks. Called
         once per registered event and once per admitted-so-far perturbed window (after §4.3
         and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
         return for a registered window is refused; for a perturbed window it leaves that event

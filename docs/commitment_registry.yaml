@@ -2278,6 +2278,12 @@ commitments:
       pinned registry snapshot (0 of 498 accepted events, at any T or perturbation;
       docs/phase3_diagnostics.md 2026-11-10), so the owner recorded it and made no rule. A new
       registry snapshot would need the count re-run.
+      Chunk 1, lens 4 (seams): S2, run_test_d takes the headline TestAResult (required) and refuses
+      an unperturbed run that differs from it, since the same baselines in another order moved p
+      across the 0.05 cut; S3, a baseline reading a §4.3 set its event's window does not is
+      refused (amendment 2026-11-11, second entry); S4, the factory matches on the primary
+      analysis in both §8 arms (third entry); S5, a baseline under another §4.2 egg exclusion is
+      refused.
 
   - id: s1-zone-effect-inputs
     study: 1
@@ -3619,7 +3625,7 @@ commitments:
       analyses that accompany the primary results "whatever they show". The excluded arm removes
       trials, not events: §4.2's > 30% null bar, and with it which events and §6.4 perturbed
       windows are admitted, reads the primary analysis's cells in both arms (amendment
-      2026-11-10, fourth entry).
+      2026-11-10, fourth entry), and so do §4.5's matching inputs (2026-11-11, third entry).
     status: implemented_unwired
     symbols:
       - gcpsig.paths.window.Window.out_of_bound
@@ -3657,7 +3663,10 @@ commitments:
       window as the primary at the same span for the bar (test_d._primary_cells); pinned through
       run_test_d at 50 and 60 of 60 s out of bound, and with an outage on the arm. The arm's own
       Window.coverage and active-egg count still include an egg with no valid trial left, which
-      the unbuilt §4.5 factory would read (carried to the seams lens).
+      the unbuilt §4.5 factory would read (carried to the seams lens). Settled 2026-11-11 (seams
+      lens, S4; amendment 2026-11-11, third entry): the factory is asked about the primary
+      analysis's window in both arms, and Test D removes the out-of-bound trials from the window
+      and its baselines; pinned through run_test_d with a coverage-matching factory.
 
   - id: s1-baseline-matching
     study: 1
@@ -3667,8 +3676,12 @@ commitments:
     statement: >
       each event's N_baseline = 10 baselines are drawn from non-event periods matching on
       ALL FIVE of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
-      (±45 d) and window coverage (±0.10) — with fewer-than-10 flagging a sensitivity
-      stratum and zero matches excluding the event from the headline contrast.
+      (±45 d of the event's day of the year, read across the year's end, in any year of the
+      event's set) and window coverage (±0.10) — with fewer-than-10 flagging a sensitivity
+      stratum and zero matches excluding the event from the headline contrast. The pool is the
+      event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
+      entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
+      (2026-11-11, third entry).
     status: absent
     symbols: []
     exercised_by: []

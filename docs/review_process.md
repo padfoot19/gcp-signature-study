@@ -228,7 +228,9 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   I5). 14 revert checks, all killed.
 - **Chunk 1, lens 4 (seams), 2026-11-11:** five findings, three E1s with the owner: S1, a
   whole-second outage inside §4.5's coverage tolerance makes null data reject (40 of 40) and
-  read as CORRELATION; S3, §4.5's pool has no §4.3 bound; S4, §4.5's coverage on the §8 arm.
+  read as CORRELATION (remedy chosen; its scope across Phase 4 and Study 2 back with the
+  owner); S3, §4.5's pool confined to the event's §4.3 set, and S4, §4.5 reads the primary on
+  the §8 arm (amendment 2026-11-11, second and third entries).
   Test D now checks its unperturbed run against the headline it is given (S2) and refuses a
   baseline under another egg rule (S5). 5 revert checks, all killed.
 
