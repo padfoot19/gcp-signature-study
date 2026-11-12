@@ -4189,6 +4189,10 @@ commitments:
       independence assumption Bonferroni does not have. The trigger is now a measurable §9
       condition. §10 has also moved out of `e1_surface.no_rules` — being there is what let it
       go unswept.
+      2026-11-12 (amendment 2026-11-12, second entry; the supervised/ round's chunk 1, lens 6,
+      F3): §6.2 now names the adjustment single-step, as the code always computed it, and cites
+      Westfall and Young (1993). The scale of the maximum (raw c-weighted MMD^2_n against a
+      c-invariant form) is with the owner pending a measurement (lens 6, F1).
 
   - id: s1-test-b-fwer-fallback
     study: 1

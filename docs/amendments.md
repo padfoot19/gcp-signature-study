@@ -9875,3 +9875,22 @@ No earlier measurement is disturbed. The census: every synthetic control builds 
 - `docs/phase6_diagnostics.md` 2026-07-10 — **unmeasured**. Its routings of generator (ii) count a rejection at α = 0.05. What each generator routes to at the zones is owed by decision 4, before lock.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.
+
+## 2026-11-12 (second entry) — §6.2's max-statistic adjustment is single-step
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `supervised/` review round, chunk 1, conformance lens, finding F3 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-12, the recommended reading.
+
+**Sections affected:**
+- `pre_registration.md` §6.2 (a dated note on the family-wise sentence).
+- `proposal_v2.tex` is not affected. Its contingencies item on Test B names the max-statistic and defers to §6.2, which is normative.
+- `proposal_study2.tex` is not affected.
+
+**The change.** §6.2 said family-wise control "uses the max-statistic permutation across levels" and did not say whether single-step or step-down, two procedures of Westfall and Young (1993) that are valid under the same condition. Test B has always computed the single-step form: each level's adjusted p is held to the maximum over all levels. Step-down holds a level only to the maximum over the levels not yet stepped past, so it is uniformly at least as powerful per level. The two give the same smallest adjusted p, which is §7.2's zone p. On a constructed sample with effects at levels 1 and 3, level 1 reads 0.529 single-step and 0.0975 step-down, and the zone p is 0.0005 under both. Nothing in `src/` reads a per-level adjusted p for a verdict.
+
+Now §6.2 names single-step and cites Westfall and Young. The reading not taken is step-down. It would have made the reported per-level p's less conservative and moved no zone or verdict, and it would not have resolved finding F1, the scale the maximum is taken over: in that sample, level 1 stays above 0.05 under step-down. F1 is with the owner, pending a measurement.
+
+**Measurements affected:** none. No number moves: the code already computes the single-step form.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.

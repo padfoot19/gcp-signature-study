@@ -231,7 +231,7 @@ The truncated MMD² with linear kernel decomposes additively across signature le
 
 MMD²_{≤L}(P, Q) = Σ_{n=1}^{L} MMD²_{(n)}(P, Q)
 
-For each level n ∈ {1, ..., L}, the contribution MMD²_{(n)} and its permutation p-value are computed. Family-wise error control across levels uses the **max-statistic permutation** across levels (not Bonferroni).
+For each level n ∈ {1, ..., L}, the contribution MMD²_{(n)} and its permutation p-value are computed. Family-wise error control across levels uses the **max-statistic permutation** across levels (not Bonferroni). *(Amendment 2026-11-12, second entry: the adjustment is Westfall and Young's (1993) **single-step** max-statistic. Each level's adjusted p is the share of permutations whose maximum over all levels reaches that level's observed statistic, counted as §6.1 counts; the §7.2 zone p is the smallest of them. The step-down form holds each level only to the maximum over the levels not yet stepped past. It would make the reported per-level p's less conservative and move no zone or verdict. The scale the maximum is taken over is with the owner, pending a measurement (`supervised/` round, chunk 1, lens 6, F1). The owner's decision on F3.)*
 
 The relative share of each level — MMD²_{(n)} / MMD²_{≤L} — is reported for the headline (L = 5, T = 900 s) result.
 
