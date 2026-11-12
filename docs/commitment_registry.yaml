@@ -1804,7 +1804,8 @@ commitments:
       real archive. MEASUREMENT SUBMITTED 2026-11-12 at the owner's request: the three options put
       to them (A complete-case, B pairwise-complete zero-filled, C B within each roster epoch),
       scripts/study2_structure_roster_measurement.py at 2302e8b, Atlas jobs 1040435 (setup and
-      full-scale profile) and 1040436[] (sweeps). Its reading is fixed in that docstring; the
+      full-scale profile; exit 0) and 1040493[] (sweeps; it replaces 1040436[], whose job file did
+      not parse, fixed e78fe36, no record written). Its reading is fixed in that docstring; the
       result goes in docs/study2_sweep_diagnostics.md, and the choice stays the owner's.
 
   - id: s2-07f-n-egg-reported
