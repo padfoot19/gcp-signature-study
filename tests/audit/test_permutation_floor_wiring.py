@@ -126,6 +126,12 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "The time-split replication verdict, same shape as `phi.py` — permutations inside "
         "`run_sweep`, floor asserted where the verdict is formed."
     ),
+    "study2/gdelt/sweep/quality_runs.py": (
+        "The data-quality rule's two readings (`sec:data-gcp`, amendment 2026-11-11), same shape "
+        "as `split.py` — `run_sweep_under_both_rules` calls `run_sweep` for the headline and the "
+        "sensitivity curve and asserts the floor before either; its time-split twin reaches the "
+        "floor through `run_time_split`."
+    ),
     "study2/gdelt/sweep/contrasts.py": (
         "The contrasts' shared-draw joint null (`sec:families-contrasts`, added 2026-09-16), same "
         "shape again — `contrast_null` draws through the engine's `run_joint_sweep_draws`, whose "

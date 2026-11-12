@@ -1775,6 +1775,75 @@ commitments:
       gcp3_exploratory_design_notes.md §16 (Wayback of the egg-status page, published
       per-paper network statements, asking the GCP team).
 
+  - id: s2-07e-varying-roster-estimator
+    study: 2
+    source: >
+      proposal_study2.tex sec:pipeline-structure ("The frozen response is pairwise-complete
+      estimation with the identical estimator applied to observed and permuted selections (which
+      preserves calibration even where the pooled matrix loses positive semidefiniteness)"; and
+      N_egg(k), "the number of eggs contributing a valid series in every bin of the selection, so
+      that the correlation matrix is a fixed-size object across that selection");
+      gcp3_exploratory_design_notes.md §15, "Roster drift"; amendments.md 2026-08-07, third entry,
+      item 6
+    statement: >
+      The pooled matrix the arm's three summaries, its equicorrelation residual and its
+      delocalisation are read from when the egg roster changes inside a selection.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-12, when the arm's real provider was built; an open protocol question for the
+      owner. The text names two different matrices once any egg drops out of any selected bin:
+      pairwise-complete pooling over every egg that appears (the PSD clause only makes sense for
+      this one), and a matrix on the N_egg(k) eggs in every selected bin (the fixed-size clause,
+      and the residual's N_egg(k) - 1, only fit this one). Built and indifferent to the answer:
+      ArchiveCorrelationProvider's (VALUE, COUNT) object, from which either matrix follows, and
+      pooling.pairwise_complete_mean and pooling.complete_eggs. Until it is decided the dense
+      reducers refuse that object (reducers.running_mean_matrices), so the arm cannot run on the
+      real archive.
+
+  - id: s2-07f-n-egg-reported
+    study: 2
+    source: >
+      proposal_study2.tex sec:pipeline-structure ("the effective egg count N_egg(k) reported
+      alongside every curve"); amendments.md 2026-08-07, third entry, item 6
+    statement: >
+      N_egg(k), the number of eggs contributing a valid series in every bin of the top-k
+      selection, is reported alongside every curve of the correlation-structure arm.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.structure.pooling.EggCountReducer
+      - gcpsig.study2.gdelt.sweep.structure.pooling.complete_eggs
+    exercised_by:
+      - tests/study2/gdelt/sweep/structure/test_pooling.py
+      - tests/study2/gdelt/sweep/structure/test_archive_correlation_provider.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-12 on the archive provider's COUNT channel: an egg counts at k when every
+      selected bin retains it, a bin retaining an egg that delivers all 900 seconds. Run through
+      the engine its null is the same count over permuted selections. Unwired because the arm has
+      no real-data run (s2-07e-varying-roster-estimator).
+
+  - id: s2-07g-core-roster-rerun
+    study: 2
+    source: >
+      proposal_study2.tex sec:pipeline-structure ("a core-roster re-run as the robustness arm");
+      gcp3_exploratory_design_notes.md §15 ("core-roster re-run (eggs alive across the whole
+      span)")
+    statement: >
+      The correlation-structure arm is re-run on the core roster, the eggs alive across the whole
+      span, as its robustness arm.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-12. Not built. The core roster is a fact about egg up/down, so it comes from
+      the same metadata as the epochs (s2-07c-roster-epoch-boundaries) and must be fixed before
+      any RNG value is read. The provider takes it as a narrower egg index
+      (QualityRuns.correlation_providers(egg_ids=...)).
+
   # ------------------------------------------- ledger item 14 (item 8 of the 2026-07-29 ledger)
   # ledger item 8 — the five build-deferred artifacts, audited individually 2026-07-29.
   # All five are recorded as deferred in gcp3_exploratory_design_notes.md §16, and the
@@ -9774,7 +9843,7 @@ commitments:
       for a whole 28-day block, the blocks counted from 2015-02-19, when its mean over the block's
       days the daily triggers kept fails the same cut. A masked egg is absent from every bin of its
       masked days, and the roster epochs do not move.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.study2.gdelt.sweep.egg_quality.P_CUT
       - gcpsig.study2.gdelt.sweep.egg_quality.LONG_WINDOW_DAYS
@@ -9783,11 +9852,29 @@ commitments:
       - gcpsig.study2.gdelt.sweep.egg_quality.quality_mask
       - gcpsig.study2.gdelt.sweep.egg_quality.egg_day_table
       - gcpsig.study2.gdelt.sweep.egg_quality.QualityMask
+      - gcpsig.study2.gdelt.sweep.provider.bin_excluded_eggs
+      - gcpsig.study2.gdelt.sweep.quality_runs.quality_runs
     exercised_by:
       - tests/study2/gdelt/sweep/test_egg_quality.py
       - tests/study2/gdelt/sweep/test_archive_provider.py
-    wired_into: []
+      - tests/study2/gdelt/sweep/test_quality_runs.py
+      - tests/study2/gdelt/sweep/structure/test_archive_correlation_provider.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/quality_runs.py
+      - src/gcpsig/study2/gdelt/sweep/structure/provider.py
     note: >
+      WIRED 2026-11-12. quality_runs reads the cleaned archive into the egg-day table, applies the
+      rule, and hands both arms their providers with the mask (headline) and without it
+      (sensitivity). Both arms' archive providers take the eggs a bin is read without from one
+      function, provider.bin_excluded_eggs, so the aggregate sweep and the correlation-structure
+      arm cannot read different eggs; ArchiveCorrelationProvider replaced the arm's stub as the
+      real provider the same day. Nothing has run on the real archive, which is not fetched. 24 of
+      25 call-site mutants of the 2026-11-12 build were killed; the survivor, deleting the
+      correlation provider's no-retained-egg refusal, is equivalent, because correlation_matrix
+      then refuses the empty series with the same ValueError. The paragraph below is the 2026-11-11
+      record.
+
+
       FILED 2026-11-11 with the amendment. The mask's consumer is built: ArchiveSubpathSignatureProvider
       takes it as a required argument and leaves a masked egg out of every bin of its day, and
       test_archive_provider.py runs the chain archive -> egg_day_table -> quality_mask -> provider
@@ -9809,17 +9896,21 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.acquisition._gcp_format.UNSYNCHRONISED_EGGS
+      - gcpsig.study2.gdelt.sweep.provider.bin_excluded_eggs
       - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
+      - gcpsig.study2.gdelt.sweep.structure.provider.ArchiveCorrelationProvider
     exercised_by:
       - tests/study2/gdelt/sweep/test_archive_provider.py
+      - tests/study2/gdelt/sweep/structure/test_archive_correlation_provider.py
     wired_into:
       - src/gcpsig/study2/gdelt/sweep/provider.py
+      - src/gcpsig/study2/gdelt/sweep/structure/provider.py
     note: >
-      The provider states the exclusion rather than taking build_window's default, so the two
+      The providers state the exclusion rather than taking build_window's default, so the two
       studies' rules are each visible where they are applied. What it costs and buys on Study 2's
-      own object (T = 900 s, tau = 3, L = 5): docs/phase2_diagnostics.md 2026-11-05. The
-      correlation-structure arm's real provider is not built and owes the same exclusion
-      (s2-egg-quality-rule).
+      own object (T = 900 s, tau = 3, L = 5): docs/phase2_diagnostics.md 2026-11-05. Since
+      2026-11-12 both of Study 2's archive providers take it from bin_excluded_eggs, and the
+      correlation arm's provider refuses an egg index holding one of the seven.
 
   - id: s2-egg-quality-reporting
     study: 2
@@ -9834,12 +9925,22 @@ commitments:
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.sweep.egg_quality.QualityMask.flagged_per_day
-      - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
+      - gcpsig.study2.gdelt.sweep.quality_runs.QualityRuns.flagged_per_day
+      - gcpsig.study2.gdelt.sweep.quality_runs.run_sweep_under_both_rules
+      - gcpsig.study2.gdelt.sweep.quality_runs.run_time_split_under_both_rules
     exercised_by:
       - tests/study2/gdelt/sweep/test_egg_quality.py
-      - tests/study2/gdelt/sweep/test_archive_provider.py
+      - tests/study2/gdelt/sweep/test_quality_runs.py
     wired_into: []
     note: >
+      DRIVER BUILT 2026-11-12 (quality_runs.py): the two readings of a family's curve or of its
+      time-split verdict, each the engine on its own provider at one seed, so the two share every
+      permutation and differ only in the eggs read; and the masked-egg count for every day of the
+      span, keyed by date. Still unwired for one reason: no entry point runs Study 2's sweep on the
+      real archive, for this or for any other part of it, and the archive is not fetched. The
+      paragraph below is the 2026-11-11 record.
+
+
       FILED 2026-11-11. The pieces exist: the provider's quality=None reads the sensitivity arm's
       eggs, and QualityMask.flagged_per_day gives the counts. The run that produces both reports and
       the counts is the real-data sweep driver, archive-gated and not built (s2-egg-quality-rule).
