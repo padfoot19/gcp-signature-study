@@ -246,6 +246,14 @@ def _key_to_str(k: Any) -> str:
 _CODE_ROOT: Final[Path] = Path(__file__).resolve().parent
 
 
+#: How long one git call may take. The commit read had 5 s, and on Atlas, with 24 tasks of a pack
+#: ending together on one shared clone, it did not always answer in time: eight tasks of about
+#: 2,400 computed their replicates and were then refused for a commit read as unknown. The two
+#: whose records show it had their tree read clean by the status call, which had 30 s
+#: (``docs/phase6_diagnostics.md`` 2026-11-10 and 2026-11-12).
+_GIT_TIMEOUT_SECONDS: Final[float] = 30.0
+
+
 def _resolve_git_commit(repo_root: Path) -> str:
     """Return the HEAD commit hash of the repo containing ``repo_root``.
 
@@ -266,7 +274,7 @@ def _resolve_git_commit(repo_root: Path) -> str:
             capture_output=True,
             text=True,
             check=True,
-            timeout=5,
+            timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (
         subprocess.CalledProcessError,
@@ -315,7 +323,12 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
     """Run git in ``cwd`` (no ``-C``: Atlas has git 1.8.3); ``None`` if it cannot run or fails."""
     try:
         completed = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=30
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

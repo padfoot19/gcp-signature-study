@@ -399,6 +399,31 @@ def _git_repo(root: Path) -> Path:
     return code
 
 
+class TestTheCommitReadIsGivenTime:
+    """A commit read that takes longer than five seconds is still read.
+
+    On Atlas, 24 tasks of a pack end together and each asks one shared clone for its commit.
+    ``git rev-parse HEAD`` had 5 s and did not always answer: eight tasks of about 2,400 were
+    refused after computing their replicates, the commit unknown, and where the record shows it
+    the tree clean, read by a status call that had 30 s (``docs/phase6_diagnostics.md``
+    2026-11-10, 2026-11-12).
+    Oracle: a git that answers after six seconds, simulated without the wait.
+    """
+
+    def test_a_six_second_answer_is_read(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        commit = "a" * 40
+
+        def slow_git(cmd: list[str], *, timeout: float, **_kw: Any) -> Any:
+            if timeout < 6:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return subprocess.CompletedProcess(cmd, 0, stdout=commit + "\n", stderr="")
+
+        monkeypatch.setattr(subprocess, "run", slow_git)
+        assert _verdict._resolve_git_commit(tmp_path) == commit
+
+
 class TestTheSourceState:
     """I6 (chunk 4, 2026-09-28): a driver's provenance named the wrong code, or a dirty tree clean.
 

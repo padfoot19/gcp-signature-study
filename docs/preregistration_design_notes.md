@@ -1621,3 +1621,49 @@ One replicate at this geometry took 176 core-seconds and 0.45 GB peak on the wor
 - The real archive's AUC distribution.
 - For candidate 4, the difference between each replicate's own permutation null and the across-replicate null standing in for it, which tier 2 measures.
 
+## 2026-11-12 — §4.5's sixth criterion: the tolerance on the share of complete sub-paths, the measurement and the rule, fixed before any replicate
+
+**Why.** Amendment 2026-11-11 (fourth entry) took the scale artefact of a second no egg reports out of the §5.1 feature and left precision: a window with fewer complete sub-paths is a noisier estimate, and §4.5's coverage criterion bounds cells, not that share. At 40 events against 80 baselines an imbalance of 0.08 to 0.10 in the share moved no statistic, 0.22 raised the RBF report to about 0.09, and 0.72 broke it (`docs/phase3_diagnostics.md` 2026-11-11). The owner decided on 2026-11-12 to add a sixth matching criterion on the share, with its tolerance checked at production size before the amendment is written. This note fixes that check.
+
+### The criterion under test
+
+A baseline's share of complete sub-paths is within ±t of its event window's, at τ_s = 3 s and at τ_s = 15 s, read on the primary analysis's cells. The proposed t is 0.10, criterion 5's.
+
+### The measurement
+
+- **Null.** Binomial(200, ½) trials, N = 30 eggs, T = 900 s, 450 event windows against 4,500 baselines, §9's geometry, nothing planted. L = 5, c = 0.5, B = 200, through `run_test_a_on_features`.
+- **Four statistics.** Test A on the linear and the RBF kernel, at τ_s = 3 and at τ_s = 15.
+- **A thinned window.** One block of δ · 900 seconds, on the 15-second grid at a random position, in which no egg reports. Its share of complete sub-paths is then 1 − δ at both scales exactly. δ is 1/60, 3/60 or 6/60: 15, 45 or 90 seconds. A window's three blocks are nested, and the same draws serve every arm.
+- **Nine arms.** The reference, nothing thinned. Total imbalance at each δ, in each direction: every event thinned against complete baselines, and every baseline thinned against complete events, six arms. Prevalence at δ = 6/60: the first 5% and the first 20% of the events thinned against complete baselines, two arms.
+- **Replicates.** 200, one a task, under the seed **2026111201**, fixed here before any replicate.
+- **Reported, each arm and statistic.** The share of replicates with p < 0.05, with its Wilson interval, and the share with p < 0.005.
+- **Driver.** `scripts/study1_share_tolerance.py`, 200 one-replicate tasks. A production-size Test A took 177 s on the linear kernel and 292 s on the RBF on the workstation, so a replicate is about 2.4 core-hours there and the run about 800 core-hours on Atlas.
+
+### The rule
+
+1. **A statistic holds in an arm** when its share of replicates with p < 0.05 is at most 0.08: the nominal 0.05 and two of its standard errors at 200 replicates.
+2. **The bound** is the largest δ of the grid at which all four statistics hold under total imbalance in both directions, and hold at every smaller δ.
+3. **The tolerance.** ±0.10 if the bound is 6/60, and ±0.05 if it is 3/60. If the bound is 1/60, or no δ holds, the choice goes back to the owner with the prevalence arms beside it: a tolerance that tight is close to exact matching, and buys the reports' protection with the events whose windows hold an outage.
+
+The composition reports what the rule reads. The choice is the owner's, as its own amendment, and a choice against the rule is stated as one.
+
+### What it will not establish
+
+- The bound at another T, N or number of events.
+- An arrangement of empty seconds that gives the two scales different shares. Under the null a window's feature depends on its missing seconds only through the two shares, and the criterion bounds each.
+- An effect's power under the criterion, or how many events it leaves with fewer than ten baselines, which needs the archive.
+- §6.6's scan, which matches nothing.
+
+## 2026-11-12 — Test C's interval, tier 2: the permutation shift on each replicate's own label permutations; the details, fixed before any replicate
+
+**Why.** The core tier's rule reads the permutation shift as the leader (`docs/phase6_diagnostics.md` 2026-11-12). There the null arm's AUCs stood in for each replicate's label permutations. The 2026-11-09 design's tier 2 checks the interval on each replicate's own permutations, and the owner approved its run on 2026-11-12. That design fixed the size, 100 effect replicates of 1,000 permutations. This note fixes the rest.
+
+- **Replicates.** The core tier's effect-arm replicates 0 to 99, redrawn from the same seeds. Each one's observed fold AUCs must be the core tier's record of it to within 10⁻³ a fold, or the composition is refused: one pair of scores changing order on another node moves a fold AUC by about 10⁻⁵, and another draw moves it by about 10⁻². The largest difference is reported.
+- **A permutation.** The 4,950 labels are permuted, 450 events and 4,500 baselines as before, and the full nested 5 × 5 CV is run again on the same features with the replicate's own CV seed. Its AUC is the mean of its five fold AUCs. These are the fits §6.3's label-permutation p will run. Permutation k of replicate r draws from `SeedSequence(2026110901, spawn_key=(2, r, k))`.
+- **The interval.** [AUC − (q₉₇.₅ − 0.5), AUC − (q₂.₅ − 0.5)], the quantiles those of the replicate's own 1,000 permutation AUCs.
+- **The target.** As in the core tier: the mean fold-mean AUC of the core tier's other 999 effect replicates.
+- **Reported.** Coverage of the target with its Wilson interval, misses below and above, the median half-width, and the share of intervals wholly above 0.5. Beside each, the stand-in interval's value on the same 100 replicates. Also the own-null half-width over the stand-in's (median, 5th and 95th percentiles), the share of replicates on which the two intervals agree about lying wholly above 0.5, and the mean of the own nulls' centres less 0.5.
+- **The reading.** Candidate 4 is confirmed when 0.95 lies in its own-null coverage's Wilson interval and the median half-width ratio lies in [0.90, 1.10]. Otherwise the entry says which failed. Either way the choice is the owner's, with Nadeau–Bengio the other eligible candidate.
+- **Driver and cost.** `scripts/study1_test_c_interval.py`, steps `tier2-plan`, `tier2-task` and `tier2-compose`: 1,000 tasks of 100 permutations. On the workstation one nested CV took 68 s, a permutation's 74 s and the features 72 s. Atlas ran the core tier at 277 s a replicate against about 140 s there, so a permutation is about 135 s on Atlas and the tier about 3,750 core-hours, under the 4,900 approved.
+
+**What it will not establish.** Coverage under the null with each replicate's own permutations, which exchangeability gives up to the CV's own randomness and which is not run. The quantiles at B = 10,000. With 100 replicates a coverage of 0.95 is read to within about ±0.05.

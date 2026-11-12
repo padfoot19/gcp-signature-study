@@ -29,11 +29,23 @@ The steps
 and ``compose`` reads the complete set. A task already recorded is skipped, so a failed pack is
 resubmitted as is.
 
+Tier 2
+------
+The core tier's rule read the permutation shift as the leader, with the null arm's AUCs standing
+in for each replicate's label permutations. Tier 2 reads the interval on each replicate's own
+(``docs/preregistration_design_notes.md`` 2026-11-12): the effect arm's replicates 0 to 99 are
+redrawn, and each has its 4,950 labels permuted 1,000 times, the full nested CV run again on each.
+``tier2-plan``, ``tier2-task`` and ``tier2-compose`` are its steps; the composition reads the core
+tier's records too, for the target and for the stand-in interval beside it.
+
 Usage::
 
     python scripts/study1_test_c_interval.py plan
     python scripts/study1_test_c_interval.py task --index 0 --out DIR/records
     python scripts/study1_test_c_interval.py compose --records DIR/records --out DIR/intervals.json
+    python scripts/study1_test_c_interval.py tier2-task --index 0 --out DIR/tier2
+    python scripts/study1_test_c_interval.py tier2-compose --records DIR/tier2 \
+        --core-records DIR/records --out DIR/tier2.json
 
 References
 ----------
@@ -104,6 +116,20 @@ NULL_BAND: Final[tuple[float, float]] = (0.94, 0.96)
 #: Two effect coverages this close are a tie, broken by the narrower interval (the design's rule).
 TIE: Final[float] = 0.005
 CANDIDATES: Final[tuple[str, ...]] = ("per_fold_t", "nadeau_bengio", "delong_pooled", "perm_shift")
+
+#: Tier 2 (design note 2026-11-12): which replicates, how many label permutations each, and how
+#: many a task. Permutation k of replicate r draws from ``SeedSequence(SEED, (TIER2_STREAM, r, k))``.
+TIER2_ARM: Final[str] = "effect"
+TIER2_REPLICATES: Final[int] = 100
+TIER2_PERMUTATIONS: Final[int] = 1_000
+TIER2_BLOCK: Final[int] = 100
+TIER2_STREAM: Final[int] = 2
+#: The reading's band for the own-null half-width over the stand-in's (the design's).
+TIER2_RATIO_BAND: Final[tuple[float, float]] = (0.90, 1.10)
+#: A redrawn replicate's fold AUCs against the core tier's record of it. One pair of scores
+#: changing order moves a fold AUC by about 10^-5 and another draw moves it by about 10^-2, so
+#: this separates the same replicate on another node from another replicate.
+TIER2_SAME_REPLICATE: Final[float] = 1e-3
 
 
 @dataclass(frozen=True)
@@ -207,9 +233,10 @@ def replicate_spec(arm: str, r: int, *, geometry: Geometry, seed: int) -> _Repli
     )
 
 
-def run_replicate(spec: _ReplicateSpec, *, geometry: Geometry) -> dict[str, Any]:
-    """Draw one replicate as ``run_test_c_auc_floor`` does and run Test C's nested CV on it."""
-    clock = time.perf_counter()
+def replicate_draws(
+    spec: _ReplicateSpec,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int_], int]:
+    """Draw one replicate as ``run_test_c_auc_floor`` does: its features, labels and CV seed."""
     ev_seq, bl_seq, tc_seq, _ = _replicate_seed_seq(spec).spawn(4)
     groups = []
     for rho, n_windows, seed_seq in (
@@ -233,12 +260,19 @@ def run_replicate(spec: _ReplicateSpec, *, geometry: Geometry) -> dict[str, Any]
         raise RuntimeError(f"feature width {events.shape[1]} is not depth {spec.depth}'s")
     features = np.vstack([events, baselines])
     y = np.asarray([1] * events.shape[0] + [0] * baselines.shape[0], dtype=np.int_)
+    return features, y, int(tc_seq.generate_state(1, dtype=np.uint32)[0])
+
+
+def run_replicate(spec: _ReplicateSpec, *, geometry: Geometry) -> dict[str, Any]:
+    """Draw one replicate as ``run_test_c_auc_floor`` does and run Test C's nested CV on it."""
+    clock = time.perf_counter()
+    features, y, cv_seed = replicate_draws(spec)
     folds = nested_cv_out_of_fold(
         features,
         y,
         n_outer_folds=geometry.n_outer_folds,
         n_inner_folds=geometry.n_inner_folds,
-        seed=int(tc_seq.generate_state(1, dtype=np.uint32)[0]),
+        seed=cv_seed,
     )
     pooled_auc, pooled_var = delong_variance(
         np.concatenate([labels for labels, _ in folds]),
@@ -440,10 +474,265 @@ def compose(
     }
 
 
+@dataclass(frozen=True)
+class Tier2Task:
+    """One block of label permutations of one effect replicate."""
+
+    replicate: int
+    first: int
+    count: int
+
+    @property
+    def name(self) -> str:
+        """The task's record's file stem."""
+        return f"tier2_{self.replicate:03d}_{self.first:04d}"
+
+
+def tier2_tasks(
+    n_replicates: int = TIER2_REPLICATES, n_permutations: int = TIER2_PERMUTATIONS
+) -> list[Tier2Task]:
+    """Return tier 2's task table, in the fixed order ``--index`` reads."""
+    return [
+        Tier2Task(r, first, min(TIER2_BLOCK, n_permutations - first))
+        for r in range(n_replicates)
+        for first in range(0, n_permutations, TIER2_BLOCK)
+    ]
+
+
+def tier2_design_record(
+    geometry: Geometry, n_replicates: int, n_permutations: int, *, seed: int = SEED
+) -> dict[str, Any]:
+    """Return what a tier-2 record ran under, which a composition refuses to mix."""
+    return {
+        "seed": seed,
+        "c_phi": C_PHI,
+        "arm": TIER2_ARM,
+        "rho": ARMS[TIER2_ARM],
+        "stream": TIER2_STREAM,
+        "n_replicates": n_replicates,
+        "n_permutations": n_permutations,
+        "geometry": asdict(geometry),
+    }
+
+
+def _fold_mean_auc(folds: list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]]) -> float:
+    return float(np.mean([roc_auc_score(labels, scores) for labels, scores in folds]))
+
+
+def run_tier2_task(
+    task: Tier2Task,
+    *,
+    geometry: Geometry,
+    n_replicates: int = TIER2_REPLICATES,
+    n_permutations: int = TIER2_PERMUTATIONS,
+    git_head: str | None = None,
+    seed: int = SEED,
+) -> dict[str, Any]:
+    """Redraw one effect replicate and run the nested CV on a block of its label permutations.
+
+    The labels are permuted with the counts kept, and the fits are Test C's own, on the same
+    features and with the replicate's own CV seed: what §6.3's label-permutation p will run. The
+    observed fold AUCs are recorded too, so the composition can check the redraw against the core
+    tier's record.
+    """
+    started = datetime.now(timezone.utc)
+    clock = time.perf_counter()
+    spec = replicate_spec(TIER2_ARM, task.replicate, geometry=geometry, seed=seed)
+    features, y, cv_seed = replicate_draws(spec)
+    cv = {
+        "n_outer_folds": geometry.n_outer_folds,
+        "n_inner_folds": geometry.n_inner_folds,
+        "seed": cv_seed,
+    }
+    observed = nested_cv_out_of_fold(features, y, **cv)
+    fits = time.perf_counter()
+    perm_aucs = []
+    for k in range(task.first, task.first + task.count):
+        stream = np.random.SeedSequence(seed, spawn_key=(TIER2_STREAM, task.replicate, k))
+        permuted = np.random.default_rng(stream).permutation(y)
+        perm_aucs.append(_fold_mean_auc(nested_cv_out_of_fold(features, permuted, **cv)))
+    return {
+        "task": asdict(task),
+        "design": tier2_design_record(geometry, n_replicates, n_permutations, seed=seed),
+        "observed_fold_aucs": [float(roc_auc_score(labels, scores)) for labels, scores in observed],
+        "perm_aucs": perm_aucs,
+        "seconds_per_permutation": (time.perf_counter() - fits) / task.count,
+        "provenance": run_provenance(
+            started=started, wall_s=time.perf_counter() - clock, workers=1, git_head=git_head
+        ),
+    }
+
+
+def read_tier2_records(
+    records: Path,
+    *,
+    geometry: Geometry,
+    n_replicates: int,
+    n_permutations: int,
+    seed: int = SEED,
+) -> tuple[list[dict[str, Any]], str]:
+    """Return each replicate's observed fold AUCs and permutation AUCs, and the records' commit.
+
+    Raises
+    ------
+    ValueError
+        If a task has no record, a record is off the table or holds another design, task or
+        count, a replicate's blocks disagree about its observed fold AUCs, or the records name
+        more than one commit.
+    """
+    expected = tier2_design_record(geometry, n_replicates, n_permutations, seed=seed)
+    table = tier2_tasks(n_replicates, n_permutations)
+    missing = [t.name for t in table if not (records / f"{t.name}.json").exists()]
+    if missing:
+        raise ValueError(f"{len(missing)} of {len(table)} tasks have no record: {missing[:5]}")
+    names = {t.name for t in table}
+    strays = sorted(p.stem for p in records.glob("*.json") if p.stem not in names)
+    if strays:
+        raise ValueError(f"records off the task table: {strays[:5]}")
+    rows: list[dict[str, Any]] = [{"r": r, "perm_aucs": []} for r in range(n_replicates)]
+    commits = set()
+    for task in table:
+        doc = json.loads((records / f"{task.name}.json").read_text(encoding="utf-8"))
+        if doc.get("task") != asdict(task) or doc.get("design") != expected:
+            raise ValueError(f"{task.name} ran under another task or design")
+        perms, observed = doc.get("perm_aucs"), doc.get("observed_fold_aucs")
+        if not (isinstance(perms, list) and len(perms) == task.count):
+            raise ValueError(f"{task.name} does not hold {task.count} permutations")
+        row = rows[task.replicate]
+        if row.setdefault("observed_fold_aucs", observed) != observed:
+            raise ValueError(f"{task.name} redrew another replicate than its other blocks")
+        row["perm_aucs"].extend(perms)
+        commits.add((doc.get("provenance") or {}).get("git_head"))
+    if len(commits) != 1 or None in commits:
+        raise ValueError(f"the records name commits {sorted(map(str, commits))}, not one")
+    return rows, str(commits.pop())
+
+
+def tier2_table(
+    rows: list[dict[str, Any]], core: dict[str, list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """Return the permutation shift on each replicate's own permutations, beside its stand-in.
+
+    The target is the core tier's: the mean fold-mean AUC of the core tier's other effect
+    replicates. The stand-in is the core tier's interval for the same replicate, its null the
+    null arm's AUCs.
+
+    Raises
+    ------
+    ValueError
+        If a redrawn replicate's fold AUCs are not the core tier's record of it, to within
+        :data:`TIER2_SAME_REPLICATE`.
+    """
+    effect = np.array([np.mean(row["fold_aucs"]) for row in core[TIER2_ARM]])
+    null = np.array([np.mean(row["fold_aucs"]) for row in core["null"]])
+    lo_q, hi_q = (1 - LEVEL) / 2, 1 - (1 - LEVEL) / 2
+    own = np.empty((len(rows), 2))
+    centres, worst = [], 0.0
+    for i, row in enumerate(rows):
+        recorded = np.asarray(core[TIER2_ARM][row["r"]]["fold_aucs"], dtype=np.float64)
+        redrawn = np.asarray(row["observed_fold_aucs"], dtype=np.float64)
+        gap = float(np.max(np.abs(redrawn - recorded))) if redrawn.shape == recorded.shape else 1.0
+        if gap > TIER2_SAME_REPLICATE:
+            raise ValueError(
+                f"replicate {row['r']} is not the core tier's: fold AUCs differ by {gap}"
+            )
+        worst = max(worst, gap)
+        perms = np.asarray(row["perm_aucs"], dtype=np.float64)
+        q_lo, q_hi = np.quantile(perms, [lo_q, hi_q])
+        auc = float(redrawn.mean())
+        own[i] = (auc - (q_hi - 0.5), auc - (q_lo - 0.5))
+        centres.append(float(perms.mean()) - 0.5)
+    index = [row["r"] for row in rows]
+    aucs = np.array([np.mean(row["observed_fold_aucs"]) for row in rows])
+    target = _leave_one_out_mean(effect)[index]
+    stand_in = perm_shift_interval(aucs, null, leave_one_out=False)
+    ratio = (own[:, 1] - own[:, 0]) / (stand_in[:, 1] - stand_in[:, 0])
+    out: dict[str, Any] = {
+        "own_null": _coverage(own, target),
+        "stand_in": _coverage(stand_in, target),
+        "half_width_ratio": {
+            "median": float(np.median(ratio)),
+            "p05": float(np.quantile(ratio, 0.05)),
+            "p95": float(np.quantile(ratio, 0.95)),
+        },
+        "agree_wholly_above_0_5": float(np.mean((own[:, 0] > 0.5) == (stand_in[:, 0] > 0.5))),
+        "own_null_centre_less_0_5": float(np.mean(centres)),
+        "largest_fold_auc_difference_from_core": worst,
+    }
+    lo, hi = out["own_null"]["wilson_95"]
+    covered = bool(lo <= LEVEL <= hi)
+    width = bool(TIER2_RATIO_BAND[0] <= out["half_width_ratio"]["median"] <= TIER2_RATIO_BAND[1])
+    out["reading"] = {
+        "coverage_holds": covered,
+        "width_holds": width,
+        "confirmed": covered and width,
+    }
+    return out
+
+
+def compose_tier2(
+    records: Path,
+    core_records: Path,
+    *,
+    geometry: Geometry = REGISTERED,
+    n_per_arm: int = N_PER_ARM,
+    n_replicates: int = TIER2_REPLICATES,
+    n_permutations: int = TIER2_PERMUTATIONS,
+) -> dict[str, Any]:
+    """Read tier 2's complete records, and the core tier's, into the design's table and reading."""
+    core, core_commit = read_records(core_records, geometry=geometry, n_per_arm=n_per_arm)
+    rows, commit = read_tier2_records(
+        records, geometry=geometry, n_replicates=n_replicates, n_permutations=n_permutations
+    )
+    return {
+        "commit": commit,
+        "core_commit": core_commit,
+        "design": tier2_design_record(geometry, n_replicates, n_permutations),
+        "tier2": tier2_table(rows, core),
+    }
+
+
 def _table(n_per_arm: int) -> list[IntervalTask]:
     if n_per_arm < 3:
         sys.exit(f"refused: --replicates must be at least 3; got {n_per_arm}")
     return tasks(n_per_arm)
+
+
+def _tier2_main(args: argparse.Namespace) -> int:
+    table = tier2_tasks()
+    if args.step == "tier2-plan":
+        for index, row in enumerate(table):
+            print(index, row.name, row.count)
+        print(f"{len(table)} tasks")
+        return 0
+    if args.step == "tier2-compose":
+        if args.out.exists():
+            sys.exit(f"refused before reading: {args.out} already exists")
+        try:
+            doc = compose_tier2(args.records, args.core_records)
+        except ValueError as refused:
+            sys.exit(f"refused: {refused}")
+        write_exclusive(args.out, json.dumps(doc, indent=2).encode("utf-8"))
+        print(f"composed tier 2 at {doc['commit']} -> {args.out}")
+        return 0
+    if not 0 <= args.index < len(table):
+        sys.exit(f"refused: --index {args.index} is outside the {len(table)} tasks")
+    target = table[args.index]
+    path = args.out / f"{target.name}.json"
+    if path.exists():
+        print(f"{target.name} is already recorded; skipped")
+        return 0
+    driver = Path(__file__)
+    try:
+        commit = start_state(driver)
+        record = run_tier2_task(target, geometry=REGISTERED, git_head=commit)
+        unmoved(commit, driver)
+    except RuntimeError as refused:
+        sys.exit(f"refused: {refused}")
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_exclusive(path, json.dumps(record).encode("utf-8"))
+    print(f"wrote {path}")
+    return 0
 
 
 def main() -> int:
@@ -460,8 +749,18 @@ def main() -> int:
     composed.add_argument("--records", type=Path, required=True)
     composed.add_argument("--out", type=Path, required=True)
     composed.add_argument("--replicates", type=int, default=N_PER_ARM)
+    steps.add_parser("tier2-plan")
+    tier2 = steps.add_parser("tier2-task")
+    tier2.add_argument("--index", type=int, required=True)
+    tier2.add_argument("--out", type=Path, required=True)
+    tier2_composed = steps.add_parser("tier2-compose")
+    tier2_composed.add_argument("--records", type=Path, required=True)
+    tier2_composed.add_argument("--core-records", type=Path, required=True)
+    tier2_composed.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
+    if args.step.startswith("tier2"):
+        return _tier2_main(args)
     if args.step == "plan":
         table = _table(args.replicates)
         for index, row in enumerate(table):

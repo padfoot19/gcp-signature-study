@@ -24,7 +24,7 @@ from sklearn.metrics import roc_auc_score
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.event_set_calibration import run_test_c_auc_floor
-from gcpsig.supervised.test_c import _summary_ci
+from gcpsig.supervised.test_c import _summary_ci, nested_cv_out_of_fold
 
 _PATH = Path(__file__).parents[3] / "scripts" / "study1_test_c_interval.py"
 
@@ -268,6 +268,193 @@ class TestTheTableAndTheRecords:
         path = tmp_path / "null_00000.json"
         path.write_text("kept")
         monkeypatch.setattr(sys, "argv", ["x", "task", "--index", "0", "--out", str(tmp_path)])
+        assert tc.main() == 0
+        assert path.read_text() == "kept"
+        assert "skipped" in capsys.readouterr().out
+
+
+def _write_tier2(
+    records: Path,
+    core: Path,
+    *,
+    n_replicates: int = 3,
+    n_permutations: int = 200,
+    commit: str = "abc1234",
+    spread: float = 0.04,
+) -> None:
+    """Write a tier-2 set whose replicates are ``core``'s first effect replicates.
+
+    Every replicate's permutation AUCs are evenly spaced over 0.5 ± ``spread``, in an order that
+    mixes the two blocks.
+    """
+    records.mkdir(parents=True, exist_ok=True)
+    perms = np.linspace(0.5 - spread, 0.5 + spread, n_permutations)
+    perms = np.concatenate([perms[::2], perms[1::2]])
+    for task in tc.tier2_tasks(n_replicates, n_permutations):
+        block = json.loads(
+            (core / f"effect_{task.replicate // tc.BLOCK * tc.BLOCK:05d}.json").read_text()
+        )
+        folds = block["replicates"][task.replicate % tc.BLOCK]["fold_aucs"]
+        doc = {
+            "task": asdict(task),
+            "design": tc.tier2_design_record(tc.REGISTERED, n_replicates, n_permutations),
+            "observed_fold_aucs": folds,
+            "perm_aucs": list(perms[task.first : task.first + task.count]),
+            "seconds_per_permutation": 1.0,
+            "provenance": {"git_head": commit},
+        }
+        (records / f"{task.name}.json").write_text(json.dumps(doc))
+
+
+class TestTier2:
+    """The permutation shift on each replicate's own label permutations.
+
+    ``docs/preregistration_design_notes.md`` 2026-11-12. Oracles: the core tier's own replicate
+    for the redraw, the design's stated stream for a permutation, and hand arithmetic for the
+    interval, the target and the reading.
+    """
+
+    def test_the_table_is_every_replicate_s_thousand_permutations_once(self) -> None:
+        table = tc.tier2_tasks()
+        assert len(table) == 1_000 == len({t.name for t in table})
+        for r in (0, 99):
+            blocks = [t for t in table if t.replicate == r]
+            covered = [k for t in blocks for k in range(t.first, t.first + t.count)]
+            assert covered == list(range(1_000))
+        assert table[-1].name == "tier2_099_0900"
+
+    def test_a_task_redraws_the_core_replicate_and_permutes_its_labels(self) -> None:
+        task = tc.Tier2Task(replicate=1, first=3, count=2)
+        record = tc.run_tier2_task(
+            task, geometry=TINY, n_replicates=2, n_permutations=5, seed=RNG_SEED
+        )
+        spec = tc.replicate_spec("effect", 1, geometry=TINY, seed=RNG_SEED)
+        # The redraw is the core tier's replicate: the same fold AUCs, to the bit.
+        assert record["observed_fold_aucs"] == tc.run_replicate(spec, geometry=TINY)["fold_aucs"]
+        # A permutation is the design's: its own stream, the counts kept, Test C's own fits.
+        features, y, cv_seed = tc.replicate_draws(spec)
+        expected = []
+        for k in (3, 4):
+            stream = np.random.SeedSequence(RNG_SEED, spawn_key=(2, 1, k))
+            permuted = np.random.default_rng(stream).permutation(y)
+            assert int(permuted.sum()) == TINY.m_events and not np.array_equal(permuted, y)
+            folds = nested_cv_out_of_fold(features, permuted, seed=cv_seed)
+            expected.append(float(np.mean([roc_auc_score(a, b) for a, b in folds])))
+        assert record["perm_aucs"] == expected
+        assert expected[0] != expected[1]
+        assert record["design"]["n_permutations"] == 5 and record["task"] == asdict(task)
+
+    def test_the_interval_the_target_and_the_stand_in_by_hand(self, tmp_path: Path) -> None:
+        """Permutation AUCs evenly spaced over 0.5 ± 0.006: their 2.5% and 97.5% quantiles are
+        0.5 ∓ 0.0057, so the interval is the AUC ± 0.0057. That is narrow enough for some of the
+        ten replicates to miss the target, so the target read is the one checked."""
+        _write_set(tmp_path / "core", 25)
+        _write_tier2(tmp_path / "tier2", tmp_path / "core", n_replicates=10, spread=0.006)
+        doc = tc.compose_tier2(
+            tmp_path / "tier2", tmp_path / "core", n_per_arm=25, n_replicates=10, n_permutations=200
+        )
+        table = doc["tier2"]
+        assert table["own_null"]["median_half_width"] == pytest.approx(0.0057)
+        assert table["own_null_centre_less_0_5"] == pytest.approx(0.0, abs=1e-12)
+        assert table["largest_fold_auc_difference_from_core"] == 0.0
+        # The target is the mean of the core tier's other effect replicates, as in the core tier.
+        core, _ = tc.read_records(tmp_path / "core", geometry=tc.REGISTERED, n_per_arm=25)
+        means = np.array([np.mean(row["fold_aucs"]) for row in core["effect"]])
+        off = [means[r] - (means.sum() - means[r]) / 24 for r in range(10)]
+        inside = sum(abs(d) <= 0.0057 for d in off)
+        assert 0 < inside < 10  # the case is live: against its own AUC every interval covers
+        assert table["own_null"]["coverage"] == pytest.approx(inside / 10)
+        # An interval wholly below its target is an AUC more than the half-width under it.
+        assert table["own_null"]["below"] == sum(d < -0.0057 for d in off)
+        assert table["own_null"]["above"] == sum(d > 0.0057 for d in off)
+        # The stand-in beside it is the core tier's interval for the same replicates.
+        null = np.array([np.mean(row["fold_aucs"]) for row in core["null"]])
+        stand_in = tc.perm_shift_interval(means[:10], null, leave_one_out=False)
+        assert table["stand_in"]["median_half_width"] == pytest.approx(
+            float(np.median((stand_in[:, 1] - stand_in[:, 0]) / 2))
+        )
+        assert doc["commit"] == doc["core_commit"] == "abc1234"
+
+    @pytest.mark.parametrize(("spread", "width_holds"), [(0.04, None), (0.2, False)])
+    def test_the_reading_needs_the_width_within_a_tenth_of_the_stand_in_s(
+        self, tmp_path: Path, spread: float, width_holds: bool | None
+    ) -> None:
+        _write_set(tmp_path / "core", 25)
+        _write_tier2(tmp_path / "tier2", tmp_path / "core", spread=spread)
+        table = tc.compose_tier2(
+            tmp_path / "tier2", tmp_path / "core", n_per_arm=25, n_replicates=3, n_permutations=200
+        )["tier2"]
+        ratio = table["half_width_ratio"]["median"]
+        reading = table["reading"]
+        assert reading["width_holds"] == (0.90 <= ratio <= 1.10)
+        lo, hi = table["own_null"]["wilson_95"]
+        assert reading["coverage_holds"] == (lo <= 0.95 <= hi)
+        assert reading["confirmed"] == (reading["width_holds"] and reading["coverage_holds"])
+        if width_holds is not None:
+            assert reading["width_holds"] is width_holds and not reading["confirmed"]
+
+    @pytest.mark.parametrize(("shift", "refused"), [(1e-5, False), (0.01, True)])
+    def test_a_redraw_that_is_not_the_core_replicate_is_refused(
+        self, tmp_path: Path, shift: float, refused: bool
+    ) -> None:
+        """A changed order of two scores moves a fold AUC by about 10⁻⁵; another draw by 10⁻²."""
+        _write_set(tmp_path / "core", 25)
+        _write_tier2(tmp_path / "tier2", tmp_path / "core")
+        for path in (tmp_path / "tier2").glob("tier2_001_*.json"):
+            doc = json.loads(path.read_text())
+            doc["observed_fold_aucs"][0] += shift
+            path.write_text(json.dumps(doc))
+        kwargs = {"n_per_arm": 25, "n_replicates": 3, "n_permutations": 200}
+        if refused:
+            with pytest.raises(ValueError):
+                tc.compose_tier2(tmp_path / "tier2", tmp_path / "core", **kwargs)
+        else:
+            table = tc.compose_tier2(tmp_path / "tier2", tmp_path / "core", **kwargs)["tier2"]
+            assert table["largest_fold_auc_difference_from_core"] == pytest.approx(shift)
+
+    @pytest.mark.parametrize("damage", ["missing", "stray", "design", "commit", "count", "blocks"])
+    def test_a_damaged_set_is_refused(self, tmp_path: Path, damage: str) -> None:
+        _write_set(tmp_path / "core", 25)
+        _write_tier2(tmp_path / "tier2", tmp_path / "core")
+        # "blocks" damages a replicate's second block: its first is the core tier's replicate, so
+        # only the blocks' agreement can refuse permutations run on another draw.
+        first = (
+            tmp_path
+            / "tier2"
+            / ("tier2_000_0100.json" if damage == "blocks" else "tier2_000_0000.json")
+        )
+        doc = json.loads(first.read_text())
+        if damage == "missing":
+            first.unlink()
+        elif damage == "stray":
+            (tmp_path / "tier2" / "tier2_999_0000.json").write_text("{}")
+        elif damage == "design":
+            doc["design"]["seed"] += 1
+        elif damage == "commit":
+            doc["provenance"]["git_head"] = "def5678"
+        elif damage == "count":
+            doc["perm_aucs"] = doc["perm_aucs"][:-1]
+        else:
+            doc["observed_fold_aucs"] = [0.5] * 5
+        if damage not in ("missing", "stray"):
+            first.write_text(json.dumps(doc))
+        with pytest.raises(ValueError):
+            tc.compose_tier2(
+                tmp_path / "tier2",
+                tmp_path / "core",
+                n_per_arm=25,
+                n_replicates=3,
+                n_permutations=200,
+            )
+
+    def test_a_recorded_task_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "tier2_000_0000.json"
+        path.write_text("kept")
+        monkeypatch.setattr(
+            sys, "argv", ["x", "tier2-task", "--index", "0", "--out", str(tmp_path)]
+        )
         assert tc.main() == 0
         assert path.read_text() == "kept"
         assert "skipped" in capsys.readouterr().out
