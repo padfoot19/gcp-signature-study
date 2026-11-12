@@ -30,7 +30,20 @@ Pipeline:
 5. Per-level *unadjusted* p-value:
    ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
 6. Per-level *FWER-adjusted* p-value (max-statistic):
-   ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
+   ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``. This is Westfall and Young's
+   single-step maxT on the raw c-weighted level statistics, not their step-down form and not
+   minP. Because level n carries c^{2n}, which level owns the null maximum depends on c. At the
+   §9 geometry the top 5% of the null maximum is shared across levels at c = 0.5 (level 3 0.50,
+   level 1 0.24) and is level 5's at c = 1 (0.96). Measured by the ``supervised/`` round, chunk 1,
+   lens 6, finding F1, which is with the owner.
+
+Both p-values count a permutation tying the observed statistic, so a sample whose permutations
+all tie reads p = 1 (Phipson and Smyth 2010). Each per-level p tests exchangeability of the
+windows, not equality of their level-n means. When events spread wider at a level whose mean is
+unchanged, and the groups are of unequal size, the unadjusted p is anti-conservative: generator
+(ii) at 92 ρ_w with 45 events against 450 baselines gave level 1 a rate of 0.110 at α = 0.05,
+against 0.040 at 1:1 (lens 6, F4). At GCP scale the variance factor is 1.012 and the effect is
+negligible.
 
 Linear kernel only — the additive level decomposition is a
 property of the linear inner product on the truncated
@@ -48,6 +61,11 @@ References
   max-statistic permutation across levels).
 - Alden, Horvath, Issa (2025), arXiv:2506.01718, §2.4.1
   (level-additive φ-MMD).
+- Westfall, P. H. and Young, S. S. (1993), *Resampling-Based Multiple Testing*, Wiley
+  (single-step maxT adjusted p-values).
+- Phipson, B. and Smyth, G. K. (2010), "Permutation p-values should never be zero", *Statistical
+  Applications in Genetics and Molecular Biology* 9(1), Article 39 (the observed statistic is
+  counted among the permutations).
 - ``docs/phase3_diagnostics.md`` (algebraic identity
   ``Σ_n MMD²_n = MMD²_total`` and its load-bearing role for
   Test B's correctness).
@@ -103,7 +121,10 @@ class TestBResult:
     level_p_values_unadjusted
         ``{n: p̂_n}``: per-level p-values before FWER adjustment;
         retained for diagnostics so a future reader can see how
-        much the max-statistic step inflated the null tail.
+        much the max-statistic step inflated the null tail. Each
+        tests exchangeability, not equal level-n means: with
+        unequal group sizes and a wider event spread at that level
+        it is anti-conservative (module docstring).
     total_mmd_squared
         Sum of per-level MMD². Algebraically identical to the
         full-feature linear MMD² that Test A reports at the same

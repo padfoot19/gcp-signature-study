@@ -528,6 +528,37 @@ class TestTheZonePIsTheMaxStatisticP:
         assert res.max_statistic_p_value == direct
 
 
+class TestAPermutationTyingTheObservedCountsAgainstIt:
+    """Phipson and Smyth (2010): the observed statistic is one of the permutation outcomes.
+
+    Test B runs its own loop, so the engine's tie-rule pin (``test_provenance_audit.md`` §12.2)
+    does not reach it. Counting ties strictly (``>``) passed every file that reads Test B
+    (review, ``supervised/`` chunk 1, lens 6, F2).
+
+    Oracle: §6.1 step 5, ``(1 + #{MMD²_perm ≥ MMD²_obs}) / (B + 1)``. Every window carries the
+    same feature vector, so every permutation's statistic equals the observed one exactly at every
+    level, and every p is ``(1 + B) / (B + 1) = 1``. The strict count gives ``1 / (B + 1)``.
+    """
+
+    def test_every_p_is_one_when_every_permutation_ties(self) -> None:
+        dim = sum(4**n for n in range(1, 5))
+        same = np.ones((6, dim))
+        res = run_test_b_on_features(
+            same,
+            same.copy(),
+            depth=4,
+            T_seconds=60,
+            c_phi=1.0,
+            B=99,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert set(res.level_mmd_squared.values()) == {0.0}, "the fixture must tie exactly"
+        assert set(res.level_p_values_unadjusted.values()) == {1.0}
+        assert set(res.level_p_values.values()) == {1.0}
+        assert res.max_statistic_p_value == 1.0
+
+
 class TestXorAblation:
     """Phase 6 §6.8.4 in synthetic form — directional claims only.
 

@@ -241,6 +241,13 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   compared with Test B only by a hand-run script. It agrees today, to 1.4e-11 against an 80-bit
   reference at production geometry, and is now pinned in CI (`optimization_ledger.md` row 18). R2:
   Test B's copy of the seed rule is gone. 4 revert checks, all killed.
+- **Chunk 1, lens 6 (conformance), 2026-11-12:** five findings, two E1s, with the owner. F1:
+  Test B's zone p is single-step maxT on the raw c-weighted level statistics, so c decides which
+  level it follows. At c = 1, level 5 owns the null maximum, and raw maxT reads Test B clean in
+  5 of 15 clean-Test-A replicates on generator (ii) (`phase3_diagnostics.md` 2026-11-12). F3:
+  single-step against step-down per-level p's. Test B's tie rule and Test A's RBF σ are now
+  pinned (F2, F5), and the exchangeability caveat is disclosed (F4). 3 revert checks, all
+  killed. Chunk 1's lenses 1–6 are done.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

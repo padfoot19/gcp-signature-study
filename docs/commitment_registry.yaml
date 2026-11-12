@@ -4214,6 +4214,14 @@ commitments:
       so the level with the widest null sets the max distribution. Owed with the §9 lock run.
       (This said "§10 is not yet reconciled"; it was, on 2026-10-08. The supervised/ round's
       chunk 1, K7.)
+      MEASURED IN PART 2026-11-12 (docs/phase3_diagnostics.md 2026-11-12; the supervised/
+      round, chunk 1, lens 6, F1). "The widest null sets the max" holds at c = 1, where level
+      5 owns 0.956 of the null maximum's top 5% at the §9 geometry, and not at c = 0.5, where
+      level 3 owns 0.497 and level 1 0.238. At c = 1 raw maxT reads Test B clean in 5 of 15
+      clean-Test-A replicates on generator (ii), where Bonferroni and minP read all 15. The
+      per-level trigger itself is still unmeasured. With the owner (lens 6, F1): whether the
+      max stays over raw c-weighted MMD^2_n, and whether the fallback is Bonferroni or
+      single-step minP, which the same run measured at least as powerful as Bonferroni.
 
   - id: s1-test-b-zone-p
     study: 1

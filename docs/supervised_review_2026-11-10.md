@@ -313,3 +313,28 @@ reproduce to the digit.
 - **`scripts/`:** `scripts/study1_level_share_directional.py:83–105` builds the §5.1 feature
   itself, bypassing `window_feature`. Its synthetic windows report every second, so the §7.6 cuts
   are unaffected, as the S1 amendment's census found.
+
+## Chunk 1, lens 6: conformance (2026-11-12, at `372bb6f`)
+
+The three src files were read in full, `test_test_a.py` and `test_test_b.py` in full, and `test_test_d.py` by structure. The lens relied on these §12.1 rows and did not re-derive them: the unbiased MMD², the median heuristic, the φ weight, level additivity, the engine's Phipson–Smyth rule, Welch/James, and the §5.1 feature.
+- **Its worklists:** three uncited published methods, all in `test_b.py`, and no cited method missing from §12.1. Five constructions are novel and each is pinned against an independent oracle, so they are not findings.
+- **Missing sources:** Westfall and Young (1993) and Phipson and Smyth (2010) are not on disk, so the lens worked from the standard definitions.
+- **Verification:** every probe was re-run and both measurements' records were re-read before adoption, and every figure reproduces.
+
+Five findings: two E1s, which go to the owner; one E3; two E4s.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | **Test B's zone p is single-step maxT on the raw c-weighted level statistics, so c decides which level it follows.** §6.2 says "max-statistic permutation across levels" and does not say over what scale. At the §9 geometry, at c = 0.5 the null maximum's top 5% is shared (level 3 0.50, level 1 0.24). At c = 1 it is level 5's (0.96), and on generator (ii) raw maxT reads Test B clean in 5 of 15 clean-Test-A replicates where minP and Bonferroni read 15. At c = 0.5, minP beats raw maxT by 0.150 on (ii) and loses by 0.067 on (i). One sample's zone p reads 0.0075, 0.0005, 0.0020 and 0.0055 at c = 0.25, 0.5, 1 and 2, with bit-identical unadjusted p's (`docs/phase3_diagnostics.md` 2026-11-12) | `E1 · verdict · latent` [M] | **with the owner.** Options: keep raw maxT and say so; make §10's fallback minP; make minP the default; standardised maxT. `test_b.py` now cites Westfall and Young and states the dependence on c |
+| F2 | **Test B's own loop counts a tie against the observed, and nothing pinned it.** The engine's tie-rule pin (§12.2) does not reach Test B, which runs its own loop. Strict `>` at both comparisons passed all six files that read Test B. Identical samples would then read p = 1/(B + 1), marginal | `E4 · none · latent` [M] | `TestAPermutationTyingTheObservedCountsAgainstIt` drives identical features through `run_test_b_on_features` and requires every p to be 1. Phipson and Smyth (2010) is cited |
+| F3 | **The per-level adjusted p's are single-step. §6.2 does not choose between single-step and step-down.** On a sample with effects at levels 1 and 3, level 1 reads 0.529 single-step and 0.0975 step-down. The zone p is 0.0005 under both. Nothing in `src/` reads the per-level adjusted p for a verdict | `E1 · number · latent` [M] | **with the owner.** Options: record single-step in §6.2, or adopt step-down. No verdict moves either way |
+| F4 | **A per-level p tests exchangeability, not equal means.** Generator (ii) leaves level 1's mean at zero and widens it in events. At 45 against 450, level 1's unadjusted rate at α = 0.05 is 0.065 at 18 ρ_w and 0.110 at 92 ρ_w; at 1:1 it is 0.020 and 0.040. The raw-maxT adjusted p is protected because levels 2 and 4 rise too. Bonferroni sits at 0.050. At GCP scale the effect is negligible | `E3 · number · latent` [A] | disclosed in `test_b.py`'s docstrings with the measurement, and carried to the fallback's registry note. §6.8.4's "level-1 null on (ii)" reading inherits it at strong ρ: that is cut to `controls/` |
+| F5 | **Test A's RBF σ is the median on the pooled φ-weighted features, as §6.1 says, and nothing pinned it.** σ taken on the raw features gives an MMD² 86 times smaller and passed every file that runs the RBF arm | `E4 · none · latent` [M] | `TestTheRbfBandwidthIsReadOnTheWeightedFeatures` pins it against SciPy's pooled-weighted median through the module's own `rbf_mmd_squared` |
+
+**Revert checks: 3, all killed.** Strict `>` in Test B's unadjusted count and in its adjusted count each fail the tie test. A σ off the weighted median fails the bandwidth test.
+
+**Cut, for other passes:**
+- **Chunk 2 (`combination`):** given a clean Test A at c = 0.5, Test B's zone p was below 0.005 in 31 of 31 (ii) and 30 of 32 (i) replicates. B's corroboration is nearly automatic there, as §7.2 concedes.
+- **Claims:** the registry's "the widest null sets the max", now corrected in the note. Also `phase6_diagnostics.md` 2026-10-10's sentence that §10's trigger "does not fire under the complete null": the trigger is defined under a level-n injection.
+- **Vacuity:** `TestFwerCalibration` runs at c = 0.05, where level 1 owns the maximum. It checks what is effectively a one-level test.
+- **`controls/`:** F4's reach into §6.8.4.

@@ -1540,3 +1540,51 @@ holds for whole seconds too.
 - **§6.6's scan.** A window with fewer complete sub-paths is a noisier feature, and a
   nearest-neighbour score may rank it high. Not measured.
 - **Other sizes.** One geometry: 40 against 80 windows, 20 eggs, T = 900 s, 8% missing.
+
+## 2026-11-12 — Test B's family-wise p: c decides which level owns the null maximum, and a per-level p tests exchangeability, not equal means
+
+**Why.** The `supervised/` round, chunk 1, lens 6 (conformance), findings F1 and F4 (`docs/supervised_review_2026-11-10.md`). §6.2 calls for "max-statistic permutation across levels", and §7.2 zones Test B on that p. Test B takes the maximum of the raw c-weighted MMD²ₙ, which is Westfall and Young's single-step maxT. Level n carries c^{2n}, so which level the maximum follows depends on c. §10's domination trigger (lock-in reminder 2) asks the same question and had not been measured. The lens wrote the designs, seeds and predictions in each script's header before any replicate. The orchestrator re-read both record sets and reproduced every figure below.
+
+**Run 1, the §9 geometry.**
+- 450 events against 4,500 baselines, N = 30, T = 900 s, L = 5, τ_s = 3, with features from `event_set_calibration._simulate_group`.
+- B = 10,000 permutations through `fast_linear_level_permutation_test`, which `TestTheFastPathIsProductionTestB` pins to Test B. One permutation pass serves every c.
+- Three arms on shared baselines: the null; generator (ii) at ρ* = 4.11×10⁻⁴; generator (i) at 0.0009 σ a egg.
+- Seed `SeedSequence([20261112, r])`.
+- R was planned at 120 and cut to 60 by count, on wall time, before any replicate past r = 0 was read. The cut is recorded with the script.
+- Workstation, 2026-11-12, code at `372bb6f`.
+
+| arm | rate at p < 0.005 | Test A, c = 0.5 | raw maxT, c = 0.5 | minP | standardised maxT | Bonferroni | raw maxT, c = 1 |
+|---|---|---|---|---|---|---|---|
+| null | (at p < 0.05) | 0.083 | 0.083 | 0.067 | 0.067 | 0.050 | 0.050 |
+| (ii) at ρ* | | 0.517 | 0.583 | 0.733 | 0.717 | 0.717 | 0.083 |
+| (i) at 0.0009 σ | | 0.533 | 0.517 | 0.450 | 0.500 | 0.433 | 0.150 |
+
+- **Who owns the top 5% of the null maximum.** At c = 0.5 it is shared: level 3 0.497, level 1 0.238, level 2 0.136, level 4 0.126, level 5 0.003. At c = 1 it is level 5's: 0.956.
+- **The null SDs, relative to level 1:** [1.00, 0.85, 1.24, 0.82, 0.56] at c = 0.5, and [1, 3.4, 19.9, 52.3, 143] at c = 1.
+- **Paired, raw maxT against minP at c = 0.5.** On (ii), −0.150 (SE 0.046): minP alone rejects in 9 replicates, raw maxT alone in none. On (i), +0.067 (SE 0.032).
+- **What reaches a verdict.** Given a clean Test A, §7.2 reads Test B clean exactly when its p < 0.005, since its effect measure is Test A's statistic.
+  - At c = 0.5, on (ii), raw maxT, minP and Bonferroni all read B clean in 31 of 31. On (i) they read 30, 27 and 26 of 32.
+  - At c = 1, with Test A at c = 1 as well, raw maxT reads B clean in 5 of 15 (ii) replicates and 9 of 11 (i). minP and Bonferroni read every one.
+- **The p moves with c alone.** On one constructed sample, at c = 0.25, 0.5, 1 and 2, the unadjusted p's are bit-identical and the max-statistic p reads 0.0075, 0.0005, 0.0020 and 0.0055.
+
+**Run 2, exchangeability at 10:1.**
+- Generator (ii) leaves level 1's mean at zero and widens its spread in events by 1 + 29ρ.
+- 45 events against 450 baselines, and against the first 45 of them. N = 30, T = 900 s, L = 5, τ_s = 3, B = 1,000, 200 replicates, seed `SeedSequence([20261113, r])`.
+- The table gives level 1's rate at α = 0.05. The adjusted column is raw maxT at c = 0.5; the Bonferroni column is 5 · p₁, §10's fallback.
+
+| ρ (× ρ_w) | design | unadjusted p₁ | adjusted p₁ | Bonferroni |
+|---|---|---|---|---|
+| 0.01 (18×) | 1:1 | 0.020 | 0 | 0.010 |
+| | 10:1 | 0.065 | 0 | 0.010 |
+| 0.05 (92×) | 1:1 | 0.040 | 0 | 0.005 |
+| | 10:1 | 0.110 | 0 | 0.050 |
+
+At α = 0.01 and 10:1, the ρ = 0.05 cell rejects at 0.050. The joint permutation itself is correct: one index stream, with c commuting with it. A per-level p tests exchangeability of the windows, and with unequal sizes and a wider event spread at that level it is anti-conservative. The adjusted p is protected only because levels 2 and 4 rise too and lift the maximum. At GCP scale the variance factor is 1.012 and the effect is negligible.
+
+**What this does not establish.**
+- **60 replicates, two injections, two values of c.** Rates carry an SE of about 0.06, and paired differences 0.03–0.05. Generators (iii), (iv) and (v), bursts, τ_s = 15 and L ∈ {4, 6} were not run.
+- **§10's trigger, which is per level.** The per-level adjusted p's at the §9 geometry were not recorded, so that the trigger fires at c = 1 is inferred from the global p, not measured.
+- **B's effect-size conjunct when Test A is marginal.** The observed total was not recorded, so it is unmeasured.
+- **The sources.** Westfall and Young (1993) and Phipson and Smyth (2010) are not on disk; minP, standardised maxT and step-down are their standard definitions.
+- **The scripts are not committed.** `measure.py`, `analyse.py`, `pivot.py` and both record sets are kept outside the repository with the session's job files. Each is stated above: geometry, seed, arms, B and R.
+- **No registered value moves.** The choice of procedure is with the owner.
