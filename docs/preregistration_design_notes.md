@@ -1667,3 +1667,54 @@ The composition reports what the rule reads. The choice is the owner's, as its o
 - **Driver and cost.** `scripts/study1_test_c_interval.py`, steps `tier2-plan`, `tier2-task` and `tier2-compose`: 1,000 tasks of 100 permutations. On the workstation one nested CV took 68 s, a permutation's 74 s and the features 72 s. Atlas ran the core tier at 277 s a replicate against about 140 s there, so a permutation is about 135 s on Atlas and the tier about 3,750 core-hours, under the 4,900 approved.
 
 **What it will not establish.** Coverage under the null with each replicate's own permutations, which exchangeability gives up to the CV's own randomness and which is not run. The quantiles at B = 10,000. With 100 replicates a coverage of 0.95 is read to within about ±0.05.
+
+## 2026-11-12 — Test B's family-wise p: the scale of the maximum, compared across generators and the c grid; the measurement and the rule, fixed before any replicate
+
+**Why.** Test B's zone p is single-step maxT on the raw c-weighted level statistics. Because level n carries c^{2n}, the c that §9.1 selects for Test A, on the tuning set after registration, also decides which level Test B follows. At c = 1 at the §9 geometry, raw maxT read Test B clean in 5 of 15 clean-Test-A replicates on generator (ii), where minP, standardised maxT and Bonferroni read all 15 (`docs/phase3_diagnostics.md` 2026-11-12; the `supervised/` round, chunk 1, lens 6, F1). That run had 60 replicates and two generators. The owner chose to measure across the generators and the c grid before choosing (2026-11-12). The procedure has to be fixed before c is known, so the comparison is read over every c the selection could return.
+
+### The measurement
+
+- **Geometry.** §9's: 450 events against 4,500 baselines, N = 30, T = 900 s, L = 5, τ_s = 3. The §5.1 feature comes from `event_set_calibration._simulate_group`.
+- **Arms.** The baselines are null and shared by every arm of a replicate, so the arms are paired.
+  - null;
+  - (i), a mean shift of 0.0009 σ an egg, whose expected MMD² the 2026-09-17 ratio puts near ρ*'s;
+  - (ii), inter-egg correlation at ρ* = 4.11×10⁻⁴;
+  - (iii), variance inflation at scale 1 + 29ρ* = 1.011919, the network variance of (ii) at ρ*;
+  - (v), sign-balanced correlation at 9ρ_w = 4.886×10⁻³, near where §7.4 Outcome 8's note puts the peak of its pattern.
+  - (iv) is not run: no magnitude for it is recorded at which Test A resolves anything.
+- **Permutations.** B = 10,000, through `fast_linear_level_permutation_test`, which `TestTheFastPathIsProductionTestB` pins to Test B. One pass serves every c and every procedure, so they are compared on identical permutations.
+- **c.** Every value of §9.1's grid: 0.25, 0.5, 1, 1.5, 2 and 3.
+- **The procedures.** Each p is (1 + #{permutations at least as extreme}) / (B + 1).
+  - **Raw maxT(c):** the maximum over levels of c^{2n}·MMD²ₙ. This is Test B's zone p as built.
+  - **Standardised maxT:** each level's statistic centred and scaled by the mean and SD (ddof = 1) of its B permuted values, then the maximum.
+  - **minP:** each level's p among its B + 1 values, observed included, then the minimum; calibrated by the permutations' own minima.
+  - **Bonferroni:** min(1, L · the smallest unadjusted p).
+  - **Test A(c):** the sum of the c-weighted levels.
+  - Standardised maxT, minP and Bonferroni are invariant to c. They are read at c = 1, and the driver checks on every replicate that every other c agrees to within one permutation count, since a rescaled near-tie can move one in floating point.
+- **Replicates and seed.** R = 200; replicate r draws from `SeedSequence(2026111202, spawn_key=(r,))`. The seed is this measurement's own, under the dated-measurement exception.
+- **Driver.** `scripts/study1_test_b_fwer.py`, one replicate a task, run on the workstation from a clean checkout of the pinned commit. Run 1 took about 170 s a replicate-arm, so this is about 50 core-hours.
+
+### Readouts
+
+For each arm, c and procedure, the driver reports:
+- the share of replicates with p < 0.005 and with p < 0.05;
+- the number with Test A(c) at p < 0.005, and among them the number with the procedure's p < 0.005. This is what moves §7.2's verdict, since Test B's effect measure is Test A's statistic;
+- for raw maxT, which level owns the top 5% of the null maximum at each c.
+
+### The rule
+
+1. **Eligibility.** A procedure is eligible if, under the null, its share of p < 0.05 is at most 0.080 at every c. That is 0.05 plus 1.96 standard errors at 200 replicates.
+2. **The criterion.** For each eligible procedure, take its worst conditional corroboration: the share of clean-Test-A replicates in which it reads Test B clean. The worst is over arms (i), (ii), (iii) and (v) and every c, counting only cells with at least 20 clean-Test-A replicates. The procedure must be chosen before c is known, so the worst cell over the grid is the right reading.
+3. **The reading.**
+   - The procedure with the highest worst cell leads.
+   - If standardised maxT is within 0.03 of the leader, it is the recommendation, because it keeps the "max-statistic" of §6.2 and §7.2.
+   - If raw maxT leads, the recommendation is to keep it, stated as §6.2 now reads.
+
+The composition reports what the rule reads. The choice is the owner's, as its own amendment.
+
+### What it will not establish
+
+- **Other geometries.** τ_s = 15, L ∈ {4, 6}, another T, and generator (iv).
+- **§10's per-level trigger.** It is reported per level, and the trigger is still read at §9.
+- **Test B's effect-size conjunct when Test A is marginal.** Not recorded.
+- **Clean Test A, defined by p alone.** At T = 900 the §9.2 threshold sits on the p = 0.005 cut (`docs/phase3_diagnostics.md` 2026-10-07).
