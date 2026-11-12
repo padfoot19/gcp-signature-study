@@ -1801,7 +1801,11 @@ commitments:
       ArchiveCorrelationProvider's (VALUE, COUNT) object, from which either matrix follows, and
       pooling.pairwise_complete_mean and pooling.complete_eggs. Until it is decided the dense
       reducers refuse that object (reducers.running_mean_matrices), so the arm cannot run on the
-      real archive.
+      real archive. MEASUREMENT SUBMITTED 2026-11-12 at the owner's request: the three options put
+      to them (A complete-case, B pairwise-complete zero-filled, C B within each roster epoch),
+      scripts/study2_structure_roster_measurement.py at 2302e8b, Atlas jobs 1040435 (setup and
+      full-scale profile) and 1040436[] (sweeps). Its reading is fixed in that docstring; the
+      result goes in docs/study2_sweep_diagnostics.md, and the choice stays the owner's.
 
   - id: s2-07f-n-egg-reported
     study: 2
