@@ -37,6 +37,7 @@ Usage::
 
 References
 ----------
+- ``docs/phase6_diagnostics.md`` 2026-11-12 (the core tier's result).
 - ``docs/preregistration_design_notes.md`` 2026-11-09; ``docs/amendments.md`` 2026-11-09;
   ``docs/pre_registration.md`` §6.3, §7.1.
 - Bengio, Y. and Grandvalet, Y. (2004). No unbiased estimator of the variance of K-fold

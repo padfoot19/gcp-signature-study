@@ -3931,3 +3931,40 @@ At ρ_w = 5.43×10⁻⁴ every arm's Test A is at 0.984 or above and its Phase 5
 - **Power under the RBF kernel, Test B or Phase 4,** or at another N or T.
 - **Anything about a gate.** None moves. ρ\*, c, the threshold and every gate stay as measured on generator (ii).
 
+## 2026-11-12 — Test C's AUC interval: two candidates hold 95% under the null, and the permutation-shift interval leads on the rule
+
+**Why.** Test C's per-fold t-interval contained 0.5 on 83.5% of 480 complete-null replicates (the 2026-11-09 entry), and amendment 2026-11-09 (decision 2) replaces it before lock, by a construction the owner chooses on a measured comparison. The four candidates, the two arms, the seed and the decision rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-09). This entry is that comparison's core tier. It moves no registered value.
+
+**Run.** `scripts/study1_test_c_interval.py` at `2ef4906` (pin `d5fae41`), seed 2026110901, 1,000 replicates an arm, 200 tasks of 10. §9's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, Test C's nested 5 × 5 CV once a replicate. Run on Atlas, Vanda's scheduler being down.
+- **`1038567[]`, 2026-11-10:** did not launch; the node failed before the script ran.
+- **`1039348[0–3]`, 2026-11-11:** 148 of the 200 tasks. Pack 0 died at launch on `cnode-33-43-20` again, exit −1 before the script ran, and took tasks 0–49 with it. Tasks 140 and 183 ran their replicates and were then refused by the driver's end check, which read git as `unknown`: the index-lock collision of concurrent `git status` calls in one clone that the 2026-11-10 entry describes.
+- **`1039553`, 2026-11-12:** those 52 tasks in one 24-core pack pinned to `cnode-33-43-28`, 1 h 56 min, exit 0.
+- **Composed on Atlas's login node:** 200 records at one commit, `intervals.json` md5 `fb34b257…`, on `/hpctmp/e1353371/s1_testc_interval`, outside the repository. 277 core-seconds a replicate, against the workstation's 176.
+
+**Result.** The target is 0.5 under the null; under the effect it is each estimator's mean over the other effect replicates. Coverage with its 95% Wilson interval; misses are intervals wholly below and wholly above the target.
+
+| candidate | null: covers 0.5 | misses below / above | effect: covers its target | misses below / above | median half-width, effect | wholly above 0.5, null | wholly above 0.5, effect |
+|---|---|---|---|---|---|---|---|
+| 1. per-fold t (Test C's own) | 0.845 (0.821–0.866) | 88 / 67 | 0.862 (0.839–0.882) | 75 / 63 | 0.0327 | 0.067 | 0.662 |
+| 2. Nadeau–Bengio | **0.955** (0.940–0.966) | 27 / 18 | 0.958 (0.944–0.969) | 26 / 16 | 0.0491 | 0.018 | 0.394 |
+| 3. DeLong on the pooled scores | 0.852 (0.829–0.873) | 79 / 69 | 0.855 (0.832–0.875) | 73 / 72 | 0.0279 | 0.069 | 0.767 |
+| 4. permutation shift | **0.948** (0.932–0.960) | 26 / 26 | 0.949 (0.934–0.961) | 30 / 21 | 0.0384 | 0.026 | 0.611 |
+
+The fold-mean AUC is 0.4997 under the null (SD 0.0198) and 0.5430 under the effect (SD 0.0195); the pooled AUC is 0.4991 and 0.5423. The effect arm's AUC SD is 0.983 of the null arm's, which candidate 4 assumes is near 1.
+
+**The rule's reading.**
+1. **Eligible** (null coverage within [0.94, 0.96]): Nadeau–Bengio at 0.955 and the permutation shift at 0.948. The per-fold t and DeLong are not: each covers 0.5 about 85% of the time, the under-coverage the 2026-11-09 entry found for the first.
+2. **The leader:** the permutation shift. Its effect coverage is 0.949, 0.001 from 0.95, against Nadeau–Bengio's 0.958, 0.008 from it.
+3. **No tie:** the two are not within 0.005, so width is not read.
+
+**Reading it honestly.**
+- **Coverage does not separate the two eligible candidates.** Their Wilson intervals overlap in both arms. The rule reads point estimates, as it was written to.
+- **Width does.** The permutation shift's interval is 22% narrower, and at ρ\* it lies wholly above 0.5 in 61.1% of replicates against Nadeau–Bengio's 39.4%. That is the share of true effects the §7.1 reading would call resolved.
+- **Candidate 4's null coverage is near 95% by construction here.** The null arm's AUCs stand in for each replicate's own label permutations. Its effect coverage is the informative number, and it holds.
+
+**What it sets in motion.** The design's tier 2 applies when candidate 4 leads: 100 effect replicates with 1,000 label permutations each, so that its interval reads each replicate's own null. That is about 4,900 core-hours and is budgeted before it runs. It has not run. The choice of interval is the owner's, as its own amendment, and a choice against the rule is stated as one.
+
+**What it does not establish.**
+- Coverage at any other ρ, geometry or depth.
+- The real archive's AUC distribution.
+- For candidate 4, the difference between each replicate's own permutation null and the across-replicate null standing in for it, which tier 2 measures.
