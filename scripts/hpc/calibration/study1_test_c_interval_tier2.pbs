@@ -42,7 +42,7 @@ set -euo pipefail
 : "${OUTDIR:?OUTDIR not set}"
 : "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
 CAL_VENV="${CAL_VENV:-$HOME/gcp-signature-reanalysis/.venv}"
-PRECOMMIT_SHA="UNSET"
+PRECOMMIT_SHA="1810238"
 SCRIPT=scripts/study1_test_c_interval.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
