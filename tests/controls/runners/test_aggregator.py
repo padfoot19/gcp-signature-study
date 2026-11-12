@@ -4292,8 +4292,9 @@ class TestAnUndefinedPhase5Floor:
     """I2 (amendment 2026-09-28, fourth entry): undefined is not missing.
 
     Oracle: §10's map and the amendment. A final curve whose Phase 5 never reaches 0.80 fails the
-    Phase-5 arm, which demotes Outcomes 1, 4 and 6, the floor's only consumers; it has no ρ*_P5, so
-    no floor exists to record. The gate refused lock-in there while a Phase 5 reaching 0.80 at one
+    Phase-5 arm, which demotes Outcomes 1, 4 and 6; it has no ρ*_P5, so no floor exists to record,
+    and Outcome 8, which reads Phase 5 on the floor, is not reached either (amendment 2026-11-10,
+    sixth entry: the floor's consumers are 1, 4 and 8, not "1, 4 and 6"). The gate refused lock-in there while a Phase 5 reaching 0.80 at one
     more grid point only demoted: it was not monotone in Phase-5 power.
     """
 
@@ -4308,6 +4309,24 @@ class TestAnUndefinedPhase5Floor:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         assert {1, 4, 6} <= set(verdict.unreachable_outcomes)
+
+    @pytest.mark.parametrize(("top", "undefined"), [(0.79, True), (0.3, True), (0.85, False)])
+    def test_an_undefined_floor_leaves_outcome_8_unreached(
+        self, verdict_dir: Path, config_path: Path, top: float, undefined: bool
+    ) -> None:
+        """Oracle: §6.8, "Replicate counts" (amendment 2026-11-10, sixth entry): "With no floor
+        Phase 5 has no clean-rejection zone, so Outcome 8, which reads Phase 5 on that floor, is
+        not reached either; that is reported, and blocks nothing." Lock-in reminder 19: the gate
+        listed Outcome 8 as reachable whatever the floor. The 0.85 curve crosses and has a floor."""
+        result = _event_set_result(phase5_powers=(0.1, 0.2, top))
+        if undefined:
+            result["phase5_floor"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        floor_key = EVENT_SET_CONTROL_ID + ".phase5_floor"
+        assert (floor_key in verdict.demoted_by.get(8, ())) is undefined
+        assert (8 in verdict.unreachable_outcomes) is undefined
 
     def test_a_floor_missing_where_phase5_crosses_is_still_refused(
         self, verdict_dir: Path, config_path: Path
@@ -5178,10 +5197,11 @@ class TestAllCalibrationFail:
             verdict_dir / "phase4_enrichment_control.json",
             _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)),
         )
-        _write(
-            verdict_dir / "event_set.json",
-            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))),
-        )
+        # A Phase 5 that never reaches 0.80 fails the arm and leaves no floor, so both of the
+        # event set's Phase-5 rows fail (the floor's row since amendment 2026-11-12).
+        event_set = _event_set_result(phase5_powers=(0.1, 0.3, 0.79))
+        event_set["phase5_floor"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),

@@ -4835,6 +4835,7 @@ commitments:
       - gcpsig.supervised.outcome.SECTION_7_5_NO_PHASE5_VERDICT
       - gcpsig.supervised.outcome.SECTION_7_5_GATE_NOT_APPLICABLE
       - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
+      - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A
       - gcpsig.supervised.outcome.SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
@@ -4886,6 +4887,9 @@ commitments:
       or inconclusive verdict §7.2's table does not give for the zones; the 7,200-cell counts below
       are from before it. Outcome 2 reads all three zones, and Outcome 11 is the residual short of a
       clean rejection and of enrichment. Every rejection's route is unchanged.
+      UPDATED 2026-11-12 (amendment 2026-11-12, decision 1): Outcome 11's clean rejection includes
+      Phase 5's, so a clean Phase 5 beside a weak Test A goes to §7.5
+      (SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A); 1,152 of Outcome 11's 4,176 cells moved there.
       BUILT 2026-09-18, and it is the caller §7.6 was missing. Two scope statements, both
       deliberate. (a) The §6.9 battery overlay - Outcomes 9, 10 and the rule-3 route to 7 - is NOT
       applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are
@@ -5467,12 +5471,15 @@ commitments:
       complete-null measurement of 2026-10-10 used this reading through its own script, so its
       1.6% stands. A consequence the preamble states and the tests pin: a Phase 5 in the marginal
       zone beside three clean-null tests reads Outcome 2, Full null, with Phase 5's zone, p and
-      MMD^2 reported beside it. Three things are open with the owner: (1) a clean Phase 5 beside a marginal or
-      indeterminate Test A, with no §7.2 rejection, reads Outcome 11 as the assembly stands,
-      where amendment 2026-11-06 sent a clean Test B or C beside a non-rejecting Test A to
-      §7.5; (2) whether the routing of generators (ii), (iii) and (v) at the zones is measured
-      at the §6.8.7 re-run before lock (the recorded routings count rejections at alpha =
-      0.05); (3) the lock-in gate lists Outcome 8 as reachable whatever the floor.
+      MMD^2 reported beside it; the owner kept that reading on 2026-11-12 and Outcome 2 now
+      states it (amendment 2026-11-12, decision 2). The three questions this note left open were
+      DECIDED 2026-11-12 (same amendment): (1) a clean Phase 5 beside a marginal, indeterminate
+      or tension-cell Test A, with no §7.2 rejection, goes to §7.5 as a mixed pattern, unless
+      Outcome 5 or 13 takes it (SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A; built the same day);
+      (2) the routing of generators (ii), (iii) and (v) at the zones is reported at the §9 and
+      §6.8(v) re-runs before lock (s1-generator-routing-at-zones, absent); (3) the lock-in gate
+      now lists Outcomes 1, 4 and 8 as not reached when the Phase-5 floor is undefined (the
+      aggregator's ".phase5_floor" key, a conformance fix to §6.8).
 
   - id: s1-robustness-arms-reading
     study: 1
@@ -5493,9 +5500,32 @@ commitments:
     note: >
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). No arm reaches a
       report yet (the §8 block of coverage.section_scope), so the table, its count and the two
-      stated sentences are owed with the Phase-3 report. Open with the owner: which tests each
-      arm re-runs. §8 says "primary analysis" without defining it, and the count follows from
-      that.
+      stated sentences are owed with the Phase-3 report. The scope was DECIDED 2026-11-12
+      (amendment 2026-11-12, decision 3): the out-of-bound and error-list arms each re-run Tests
+      A, B and C, Phase 5's joint-RBF test and Phase 4's §6.6 enrichment test with Outcome 5's
+      Q, at the headline's configuration; not Test D (its own arm), the §6.8.6 gate or the §6.9
+      battery. The Phase-4 re-scan is priced before it runs.
+
+  - id: s1-generator-routing-at-zones
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 Outcome 8 (its dated note: "they are measured before lock"),
+      as added by docs/amendments.md 2026-11-12 (decision 4)
+    statement: >
+      When the §9 calibration and the §6.8(v) control are re-run before lock, the routing of
+      generators (ii), (iii) and (v) at the §7.1 zones, through §7.4's outcomes and §7.5 cells,
+      is reported beside the alpha = 0.05 routings. It gates nothing.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-12 (lock-in reminder 17, decided by the owner). The recorded routings
+      (docs/phase6_diagnostics.md 2026-07-10) count a rejection at alpha = 0.05 on each test,
+      while the outcomes are read on the zones (amendment 2026-11-10, sixth entry). Owed: check
+      that the re-run's records hold each test's p and effect size for every replicate, then
+      price the read before it runs. It includes how often a true effect lands in the §7.5 cell
+      of decision 1.
 
   - id: s1-direction-of-shift-disclosure
     study: 1

@@ -3699,6 +3699,16 @@ route: every rate, 0.016 and 0.045 are unchanged across all four readings. The s
 side: strict, Outcome 2 1,350 and Outcome 11 520, every other count as above. Rates and the
 headline unchanged. The 2026-11-09 entry has the rate.)*
 
+*(Re-read again 2026-11-12 under amendment 2026-11-12, which sends a clean Phase 5 beside a Test A
+that neither rejects nor is null to §7.5. `summarise` was run on a scratch copy of the records, with
+the same two Phase-4 records, and nothing was written to `results/`. Strict reading: Outcome 11 520
+→ 517, §7.5 3 → 6, every other count as above. The three are r = 70 and 1801 (Test A
+indeterminate) and r = 1722 (Test A marginal), none enriched and none above Q's band. A fourth
+replicate with Test A weak and Phase 5 clean, r = 1551, is one of the suggestive confirmations
+(Test A marginal, Test C clean at p = 0.002), so this rule does not reach it. Lenient reading,
+which counts a marginal Phase 5 as a rejection and is not adopted: Outcome 11 516 → 490, §7.5 3 →
+29. Rates, 0.016 and 0.045 unchanged. Phase 5 beside Outcome 2, which a Phase 5 short of a clean rejection does not block (the same amendment, which keeps that reading): of the 1,350 strict Outcome-2 replicates, Phase 5 is in the clean-null zone on 1,103, indeterminate on 196 and marginal on 51, and on 235, 53 and 10 of the 298 among r = 0–479, where Test C ran on every replicate.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3818,6 +3828,8 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 
 **The re-read through production.** `scripts/study1_protocol_null_rate.py summarise` on a scratch directory holding a link to the records, with the 2026-10-10 entry's two Phase-4 records (md5 `cecf3d11…`, `38d94919…`), at the amendment's routing. Strict reading, max-statistic B: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8 6, §7.5 3, rejection 11. Under the lenient Phase 5 the same counts are 1,261, 554, 17, 12, 62, 3 and 11. With Bonferroni B, 1,341, 529, 18, 12, 6, 3 and 11 strict, and 1,290, 525, 17, 12, 62, 3 and 11 lenient. Every rate and combination row is equal to the recorded summary's across all four readings, and the headline stays 0.016.
 
+*(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. Three replicates here are that pattern: r = 70 and 1801 (Test A indeterminate) and r = 1722 (Test A marginal). In the table, r = 70 is the one in 0–479, so the amendment row reads 212 and 3. The all-1,920 amendment row reads 564 and 5. The production re-read at the current routing is in the 2026-10-10 entry's note of the same date.)*
+
 ### What this does not establish
 
 - **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
@@ -3875,6 +3887,8 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 | Bonferroni B, lenient | 1,328 | 487 | 17 | 12 | 62 | 3 | 11 |
 
 38 replicates move from Outcome 11 to Outcome 2 in each reading. Every rate and combination row equals the recorded summary's, and the headline stays 0.016.
+
+*(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. In the first table, r = 70 is that pattern (Test A and B indeterminate, Test C marginal, Phase 5 at p = 0.0033 above its floor). So each row reads one fewer Outcome 11 and 3 for §7.5: 212, 173 and 171. In the re-read, three replicates move, r = 70, 1722 and 1801. Strict: Outcome 11 517, §7.5 6 with max-statistic B, and 488 and 6 with Bonferroni. The lenient readings are not adopted; they move 26 replicates, giving 490 and 29, and 461 and 29. Every other count, every rate and the 0.016 headline are unchanged. Re-read with `summarise` on a scratch copy of the records, as above.)*
 
 ### What this does not establish
 

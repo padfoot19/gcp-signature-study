@@ -9840,3 +9840,38 @@ The readings not taken: leaving the feature and matching the share of empty seco
 No earlier measurement is disturbed. The census: every synthetic control builds its windows through one constructor with every cell valid (`controls.runners.power_sweep._windows_from_trial_sums`); the synthetic archives carry no null trial, and the one mask that silences eggs keeps two in three reporting at every second (`controls.phase4_fields.diurnal_offline_mask`); Study 2's contaminated bins silence one egg of 12 or 30; every other caller passes a series with no missing second. The level-2 figures of amendment 2026-08-25, which are not a diagnostics entry, are re-measured in the basis entry: the old feature reproduces them.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-11.
+
+## 2026-11-12 — a clean Phase 5 beside a weak Test A is a mixed pattern; §8's "primary analysis" is named; generator routing at the zones is reported before lock
+
+**Status of analysis at time of amendment:** none on the real archive. The outcome assembly is unwired, no §8 arm is wired to a report, and the one recorded run that comes through the assembly is re-read below.
+- **Found by:** amendment 2026-11-10 (sixth entry), which left four questions open; they are lock-in reminders 16–19. Reminder 21 is the same day's note on a marginal Phase 5 beside Outcome 2.
+- **Decided:** by the owner on 2026-11-12, the recommendation taken on each.
+
+**Sections affected:**
+- `pre_registration.md` §7.4: Outcome 2 (a note on Phase 5), Outcome 8 (its dated note on the routings), Outcome 11 (a dated note). Also §8 (a paragraph after "How the arms are read") and Appendix A (the §8 arms row).
+- `proposal_v2.tex` §7.2 (Named Outcomes): Outcome 2's Phase-5 clause, now the pre-registration's reading, and a sentence closing Outcome 11. Also §9 (the robustness item): a sentence naming the primary analysis. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The decisions** (the owner, 2026-11-12):
+1. **A clean Phase 5 beside a weak Test A is a mixed pattern** (reminder 16). Outcome 11's "no primary test in the clean-rejection zone" reads Phase 5's joint-RBF test too. This covers Phase 5 in the clean-rejection zone beside a Test A that is marginal, indeterminate or in the tension cell, with no §7.2 rejection. That is not Outcome 11, which the assembly had read, and not Outcome 8, which needs Test A in the null zone. Unless Outcome 5 or 13 takes it, it goes to §7.5 as a mixed pattern, as amendment 2026-11-06 sent a clean Test B or C. Outcome 8's margin caveat names this pattern: an aggregate-visible effect just below the detection margin, where Test A is still climbing and Phase 5 has saturated. Reading it as "insufficient resolution" would have stated that no test resolved anything beside a clean rejection.
+2. **A Phase 5 short of a clean rejection does not keep a result from Outcome 2** (reminder 21). This keeps the reading of amendments 2026-11-06 ("all tests" are the three §7.2 tests) and 2026-11-10 (sixth entry: a marginal or indeterminate Phase 5 gives no verdict). Outcome 2 now says so, and its Phase 5 zone is reported beside it. The proposal's Outcome 2 required "Phase 5 matrix-level tests" to be null and now carries the pre-registration's reading, which §7.4 governs.
+3. **§8's "primary analysis" is named** (reminder 18). The out-of-bound and error-list arms each re-run Tests A, B and C, Phase 5's joint-RBF test, and Phase 4's §6.6 enrichment test, with Outcome 5's Q from the same scan, at the headline's configuration. These are the tests that place a result in a §7.4 outcome. Test D is its own arm. The §6.8.6 gate and the §6.9 battery qualify an outcome rather than place it, and are not re-run on these arms. That is stated in §8. The Phase-4 re-scan is the costly part, and its cost is priced before it runs.
+4. **Generator routing at the zones is reported before lock** (reminder 17). The recorded routings of generators (ii) and (v) count a rejection at α = 0.05 on each test, and the outcomes are read on the §7.1 zones. When the §9 calibration and the §6.8(v) control are re-run before lock, the routing of (ii), (iii) and (v) at the zones is reported beside them, §7.5 cells included. It gates nothing.
+
+**A conformance fix, not a decision** (reminder 19). §6.8's "Replicate counts" says that with no Phase-5 floor "Outcome 8, which reads Phase 5 on that floor, is not reached either; that is reported, and blocks nothing". The lock-in gate listed Outcome 8 as reachable whatever the floor. It now lists Outcomes 1, 4 and 8 as not reached when the final curve never reaches 0.80, and lock-in still proceeds.
+
+**Chosen over:**
+- for decision 1, keeping Outcome 11 with Phase 5 read as outside its "primary test", or calling the pattern Outcome 8;
+- for decision 2, requiring Phase 5 not to be marginal, which would have moved 51 of the 1,350 Outcome-2 replicates of the recorded null run to Outcome 11 on a p the protocol says decides nothing;
+- for decision 3, re-running Test A alone, Tests A–C alone, or every outcome input including Test D, the gate and the battery;
+- for decision 4, leaving the zone routing unmeasured and disclosed.
+
+**The cost, stated.** Under the complete null, 3 of 1,920 replicates move from Outcome 11 to §7.5, r = 70, 1722 and 1801. A fourth replicate with the same two zones is a suggestive confirmation through a clean Test C. No rate moves, and neither does the 1.6% headline, which reads no route. On an effect the cell's frequency is what decision 4 measures. The two §8 arms now hold every outcome-placing test each, so the arms table is larger, and an arm that rejects where the headline does not is still not a rejection.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its production routing is re-read through the new route, on a scratch copy of the records: strict, Outcome 11 520 → 517 and §7.5 3 → 6, every rate and the headline unchanged. The entry carries a dated note, with Phase 5's zone beside Outcome 2.
+- `docs/phase6_diagnostics.md` 2026-11-06 — **re-measured**. One replicate in its 0–479 table, r = 70, moves from Outcome 11 to §7.5. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **re-measured**. The same replicate in its table, and its four production readings re-read. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unmeasured**. Its routings of generator (ii) count a rejection at α = 0.05. What each generator routes to at the zones is owed by decision 4, before lock.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.

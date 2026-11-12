@@ -78,6 +78,13 @@ What it deliberately does not do
   :func:`read_phase5` zones the test on its p and §6.7's floor and :func:`phase5_resolution` is the
   map. A Phase 5 with no verdict routes as one that was not run, which §7.4 already wrote, so no
   cell moved; :class:`Phase5Reading` keeps the two apart for the report.
+
+  *A clean Phase 5 beside a weak Test A is a mixed pattern, decided (2026-11-12).* With Test A
+  marginal, indeterminate or in the tension cell and no §7.2 rejection, a relational Phase 5 read
+  Outcome 11, "no primary test in the clean-rejection zone", though a clean rejection stood.
+  ``docs/amendments.md`` 2026-11-12 reads Outcome 11's "primary test" as Phase 5's joint test too,
+  so the cell goes to §7.5 unless Outcome 5 or 13 takes it, as a clean Test B or C does. A Phase 5
+  short of a clean rejection still does not keep a result from Outcome 2.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
   §6.8.6 and §11 readings from their own runners. Phase 5's zone is read here from its own
@@ -93,7 +100,8 @@ References
   §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13),
   2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf), 2026-09-26 fourth entry
   (Outcome 3's Phase-4 arm removed), 2026-11-06 (Outcome 11 made the residual), 2026-11-10 sixth
-  entry (which zones of Phase 5's joint test the outcomes' words name).
+  entry (which zones of Phase 5's joint test the outcomes' words name), 2026-11-12 (a clean
+  Phase 5 beside a weak Test A goes to §7.5).
 - ``docs/phase6_diagnostics.md`` 2026-11-06 (what the routing does to a true null).
 """
 
@@ -322,6 +330,15 @@ SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A: Final[str] = (
     "Test A is required for any rejection verdict. §7.4 Outcome 11 has no clean rejection "
     "(amendment 2026-11-06) and no other named outcome is satisfied, so per the §7.4 preamble it "
     "is reported under §7.5, with each test's zone stated."
+)
+#: A clean Phase 5 beside a Test A that is not in the null zone and does not reject, unless Outcome
+#: 5 or 13 takes it (amendment 2026-11-12). Outcome 8 needs Test A in the null zone.
+SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A: Final[str] = (
+    "Phase 5's joint test rejects cleanly while Test A is marginal, indeterminate or in the "
+    "tension cell, with no §7.2 rejection. Outcome 8 needs Test A in the null zone, and Outcome 11's "
+    "'no primary test in the clean-rejection zone' reads Phase 5 too (amendment 2026-11-12). No "
+    "other named outcome is satisfied, so per the §7.4 preamble it is reported under §7.5, with "
+    "each test's zone and Phase 5's p and MMD² stated."
 )
 #: Enrichment beside a marginal Test A. Outcome 13 takes only the null or indeterminate zone.
 SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: Final[str] = (
@@ -762,6 +779,18 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             "Outcome 11 has no clean rejection)",
             section_7_5=SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A,
             # Between a rejection and Outcome 11: a test rejects and the combination does not.
+            section_7_5_label="mixed patterns",
+        )
+    if inputs.phase5 is Phase5Resolution.RELATIONAL:
+        # Test A is not in the null zone here (Outcome 8 took that above) and does not reject.
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 preamble — no named outcome satisfied (Outcome 8 needs Test A in the null "
+            "zone; Outcome 11 has no clean rejection, Phase 5's included, amendment 2026-11-12)",
+            section_7_5=SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A,
+            # Between Outcome 8 and Outcome 11, as a clean B or C sits between a rejection and 11.
             section_7_5_label="mixed patterns",
         )
     return BaseOutcomeResult(

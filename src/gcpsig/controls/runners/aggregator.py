@@ -844,6 +844,12 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # aggregate also catches; 8's positive control is §6.8(v). Read off the event-set verdict since
     # 2026-09-25; it was the legacy sweep's phase5_injection_passed.
     EVENT_SET_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
+    # §6.7's Phase-5 floor undefined (Phase 5 never reaches 0.80 on the final curve): Phase 5 has no
+    # clean-rejection zone, so the outcomes that read it there are not reached (§6.8, "Replicate
+    # counts"; amendment 2026-11-10, sixth entry, decision 4). Reported; it blocks nothing. The
+    # same curve fails the arm above, which already takes 1 and 4; Outcome 8 was left reachable
+    # (lock-in reminder 19, built 2026-11-12).
+    EVENT_SET_CONTROL_ID + ".phase5_floor": frozenset({1, 4, 8}),
     # §6.8.3 generator (iii) at set level (the K4 build; amendment 2026-09-27, third entry). Either
     # curve not monotone demotes 6, as decided on 2026-09-25 (fourth entry): (iii) is what "confirms
     # Phase 5 separates (ii) from (iii) (Outcome 1 vs Outcome 6)" (§6.8 item 3). Phase 5 above its
@@ -1725,9 +1731,9 @@ def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     if not isinstance(floor, dict):
         # Undefined is not missing (amendment 2026-09-28, fourth entry; review, chunk 4, I2): where
         # Phase 5 never reaches the target on the final curve, ρ*_P5 does not exist and no floor
-        # can be measured. That same curve fails the Phase-5 arm, which demotes the floor's only
-        # consumers, Outcomes 1, 4 and 6; refusing lock-in as well made a weaker Phase 5 block
-        # where a slightly stronger one only demoted.
+        # can be measured. That same curve fails the Phase-5 arm, which demotes Outcomes 1, 4 and
+        # 6, and the missing floor leaves 1, 4 and 8 unreached (the ".phase5_floor" key); refusing
+        # lock-in as well made a weaker Phase 5 block where a slightly stronger one only demoted.
         if not _phase5_floor_undefined(result):
             failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
     else:
@@ -2397,6 +2403,14 @@ def _collect_pass_through_failures(
     event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
     if event_set_phase5 is not None:
         failures[EVENT_SET_CONTROL_ID + ".phase5"] = event_set_phase5
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    if event_set is not None and _phase5_floor_undefined(event_set["result"]):
+        failures[EVENT_SET_CONTROL_ID + ".phase5_floor"] = (
+            f"{EVENT_SET_CONTROL_ID}: §6.7's Phase-5 floor is undefined (Phase 5 never reaches "
+            "0.80 on the final curve), so Phase 5 has no clean-rejection zone and the outcomes "
+            "that read it there, 1, 4 and 8, are not reached (§6.8, 'Replicate counts'; "
+            "amendment 2026-11-10, sixth entry)"
+        )
 
     outcome8 = _outcome8_set_failure(verdicts.get(OUTCOME8_SET_CONTROL_ID))
     if outcome8 is not None:
