@@ -263,3 +263,53 @@ wrapper.
 by identity (nothing compares them); the floor gate's stale line reference. Also §7.6's c = 0.5
 beside Test B's zone at the locked c, and `outcome`'s routing of an S1 artefact to Outcome 4,
 both for chunk 2.
+
+## Chunk 1, lens 5: reuse (2026-11-12, at `f93ccc5`)
+
+The lens read all six files, 4,780 lines. The chunk has grown from 3,662 at opening with lenses
+1–4's fixes, and nothing was skipped. It also read the other copy of everything the surface
+duplicates. It examined 21 candidates and reported 2. No copy has diverged and no seed derivation
+collides today. Both probes were re-run before adoption: the production-geometry figures
+reproduce to the digit.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | **The §9 fast path recomputes Test B, and only a hand-run check compared the two.** `event_set_calibration.fast_linear_level_permutation_test` computes Test B's per-level statistic from sufficient sums. §9.2's shares, §7.6's lock check and the Test-B arm of the 2026-10-10 null rate read it as Test B. Its CI tests compare it with Test A's engine on the summed statistic, at depth 4 and c ≥ 1, on whole-window signatures; no test imports both it and Test B. Test B taking a fresh `rng.permutation` each draw, a natural tidy-up, passed all ten CI files that read Test B. Only `scripts/study1_protocol_null_rate.py check`, run by hand, failed. The two agree today. At 450 against 4,500, N = 30, T = 900, L = 5, both are within 1.4e-11 of an 80-bit reference at c = 1 and 0.5, with identical p-values. That also settles the controls round's open item on this form at 1,364 dimensions | `E4 · none · latent` [M] | `TestTheFastPathIsProductionTestB` in the fast path's test file pins levels, unadjusted and family-wise p, the max-statistic p, the shares and the §7.6 region bit against `run_test_b_on_features`. It uses sub-path features at c = 0.5 with an effect, an explicit seed and `seed=None`, and asserts its own no-near-tie precondition. `docs/optimization_ledger.md` row 18 records the fast path, which had no row |
+| R2 | **Test B kept a byte-identical copy of the shared seed rule, and its stated reason was refuted next door.** `test_b._resolve_rng` copied `mmd.permutation._resolve_rng` "because Test B owns its own permutation loop"; the §9 fast path runs its own loop too and imports the rule. A domain tag added to the shared rule's `seed=None` branch moved Test A and the fast path and left Test B behind, every test green. Test B's policy tests pinned the copy to a third restatement | `E3 · record · latent` [M] | Test B imports the rule. The policy tests moved to `tests/mmd/test_permutation.py`, where the rule lives, and Test B's tests assert it has no rule of its own. The registry entry `s1-phase3-tests-draw-from-rng-seed` lists one symbol, and `mmd/permutation.py`'s module note says the rule is the one thing the three loops share |
+
+**Revert checks: 4, all killed, beside an unmutated control that passes.**
+- Test B taking a fresh permutation each draw fails the new pin.
+- Test B's share read at c = 1 fails the pin.
+- Test B wrapping the rule in a function of its own fails the identity test.
+- A domain tag on the shared rule fails the moved policy tests. It no longer fails the pin's
+  `seed=None` case, as the fix intends: Test B and the fast path now move together.
+
+**Declined, with the reason** (from the lens's 19):
+- **The two `LOCKED_WINDOW_SIZES_SECONDS` copies.** Nothing pins them to each other or to §5.3.
+  Lens 4 already recorded the stake as none, because their readers are the echo's path entries
+  only.
+- **Test D's complete-sub-path admission and `window_feature`'s refusal.** Both read
+  `complete_subpaths`, and the existing tests catch `.any()` → `.all()` and a read of the arm's
+  cells.
+- **The §5.1 feature route inside the surface is clean.** Nothing builds a feature from a
+  `Window` except through `stack_window_features`.
+- **Test B's `_stack_level_features` against `phi_weight_levels`.** Byte-identical in 80 of 80
+  cases, and pinned.
+- **Test D's perturbation seeds.** Their first four share the low 32 bits of Phase 5's children
+  1–4, because both use one un-namespaced `SeedSequence(seed).spawn` tree. There is no cost
+  today. A warning for anyone who later deduplicates them through Phase 5's `_child_seeds`:
+  doing so would hand Test D's first start shifts the partitions of Phase 5's tests at equal pool
+  sizes. Namespace them instead, as `spectral_band` does.
+- **The rest:** `_HEADLINE_FIELDS`, the depth checks, `PValueBand`'s labels, the c-weight undoing,
+  `_level_offsets` imported privately across packages, `_primary_of` and `_sets_read`. Each is
+  pinned or carries no stake.
+
+**Cut, for other passes:**
+- **Vacuity:** §5.3's window-size set is pinned by nothing.
+- **Chunk 3's vacuity:** `tests/supervised/conftest.py`'s `make_paths_from_generator` claims to be
+  "byte-identical to what `Window.network_path()` would produce", and no test compares the two.
+- **Claims:** the identity sentence at `scripts/study1_protocol_null_rate.py:21–24`, which holds
+  at HEAD but is unpinned.
+- **`scripts/`:** `scripts/study1_level_share_directional.py:83–105` builds the §5.1 feature
+  itself, bypassing `window_feature`. Its synthetic windows report every second, so the §7.6 cuts
+  are unaffected, as the S1 amendment's census found.

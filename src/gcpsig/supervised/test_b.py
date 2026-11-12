@@ -62,8 +62,10 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.config import RNG_SEED
-from gcpsig.mmd.permutation import require_prereg_permutations
+# Test B runs its own loop, one index stream shared across levels, but draws that stream from the
+# shared seed rule: the §9 fast path imports it too, and a copy here could drift from both
+# (review, `supervised/` chunk 1, R2).
+from gcpsig.mmd.permutation import _resolve_rng, require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 from gcpsig.paths.features import (
     N_CHANNELS,
@@ -287,23 +289,6 @@ def _stack_level_features(
         )
         out.append(block * scale)
     return out
-
-
-def _resolve_rng(
-    seed: int | None,
-    n: int,
-    m: int,
-) -> np.random.Generator:
-    """Mirror of :func:`gcpsig.mmd.permutation._resolve_rng`.
-
-    Duplicated rather than imported because Test B owns its own
-    permutation loop (it shares the index stream across levels)
-    and so does not call ``permutation_test``.
-    """
-    if seed is None:
-        ss = np.random.SeedSequence(entropy=[RNG_SEED, n, m])
-        return np.random.default_rng(ss)
-    return np.random.default_rng(seed)
 
 
 def _level_mmd_from_pooled_gram(

@@ -30,18 +30,18 @@ import numpy.typing as npt
 import pytest
 from scipy import stats
 
-from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     MarginalBiasGenerator,
     MeanShiftGenerator,
     TemporalCorrelationGenerator,
 )
+from gcpsig.mmd import permutation as mmd_permutation
 from gcpsig.paths.features import sign_flip_odd_mask, subpath_expected_signature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.transforms import lift_to_path
 from gcpsig.supervised import TestBResult, run_test_a, run_test_b, run_test_b_on_features
-from gcpsig.supervised.test_b import _resolve_rng
+from gcpsig.supervised import test_b as test_b_module
 
 from .conftest import SUB_FLOOR_TEST, make_paths_from_generator
 
@@ -288,54 +288,20 @@ class TestPermutationCountFloor:
         assert set(res.level_p_values.values()) <= {0.5, 1.0}
 
 
-class TestResolveRngPolicy:
-    """The default-seed policy, which nothing asserted.
+class TestTestBDrawsFromTheSharedSeedRule:
+    """Test B's permutation stream comes from ``mmd.permutation``'s seed rule, not a copy.
 
-    ``_resolve_rng`` is a deliberate duplicate of ``mmd.permutation._resolve_rng``
-    (Test B owns its own permutation loop), and its whole content is the branch on
-    ``seed is None``. Inverting that branch makes an explicit seed silently ignored
-    *and* makes the ``seed=None`` default non-deterministic — the exact opposite of
-    both documented behaviours, and a direct breach of CLAUDE.md's single-seed rule.
-    Every existing test passes an explicit seed and compares a run against itself,
-    which cannot tell the two branches apart.
+    Test B kept a byte-identical copy of the rule until 2026-11-12. A change to the shared
+    rule then moved Test A and the §9 fast path and left Test B behind, with every test green
+    (review, ``supervised/`` chunk 1, R2). The rule's own policy is pinned where it lives,
+    ``tests/mmd/test_permutation.py::TestResolveRngPolicy``; that Test B and the fast path draw
+    the same stream at ``seed=None`` is pinned behaviourally in
+    ``tests/controls/runners/test_event_set_calibration.py::TestTheFastPathIsProductionTestB``.
     """
 
-    @staticmethod
-    def _draws(rng: np.random.Generator) -> npt.NDArray[np.float64]:
-        return rng.random(8)
-
-    def test_explicit_seed_is_honoured_and_sizes_do_not_enter(self) -> None:
-        # If the explicit branch were bypassed, (n, m) would key the stream and
-        # these two would differ; if it were taken with the sizes folded in, the
-        # first pair would differ too.
-        np.testing.assert_array_equal(
-            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(7, 40, 40))
-        )
-        assert not np.array_equal(
-            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(8, 5, 11))
-        )
-
-    def test_default_seed_is_deterministic_and_keyed_on_the_sample_sizes(self) -> None:
-        np.testing.assert_array_equal(
-            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 11))
-        )
-        assert not np.array_equal(
-            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 12))
-        )
-        assert not np.array_equal(
-            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 6, 11))
-        )
-
-    def test_the_default_stream_is_not_an_explicit_seed_stream(self) -> None:
-        """``seed=None`` derives from ``RNG_SEED``; it is not ``default_rng(None)``.
-
-        Two independent ``default_rng(None)`` generators agree with probability ~0,
-        so this assertion is what separates "deterministic default" from "fresh
-        entropy every call" — the failure mode that would make a permutation test
-        unreproducible while every same-seed test still passed.
-        """
-        expected = np.random.default_rng(np.random.SeedSequence(entropy=[RNG_SEED, 5, 11]))
-        np.testing.assert_array_equal(self._draws(_resolve_rng(None, 5, 11)), self._draws(expected))
+    def test_test_b_has_no_seed_rule_of_its_own(self) -> None:
+        # Read through the module's namespace: the name is an import there, not an export.
+        assert vars(test_b_module)["_resolve_rng"] is mmd_permutation._resolve_rng
 
 
 class TestReproducibility:

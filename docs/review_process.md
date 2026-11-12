@@ -236,6 +236,11 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   baseline under another egg rule (S5). 21 revert checks, all killed. One question S1 leaves
   with the owner: §4.5's coverage does not bound the share of complete sub-paths, and the RBF
   report at τ_s = 15 reads that imbalance when the empty seconds are scattered.
+- **Chunk 1, lens 5 (reuse), 2026-11-12:** two findings, no E1, 4,780 lines read in full. R1: the
+  §9 fast path that §9.2, §7.6's lock check and the 2026-10-10 null rate read as Test B was
+  compared with Test B only by a hand-run script. It agrees today, to 1.4e-11 against an 80-bit
+  reference at production geometry, and is now pinned in CI (`optimization_ledger.md` row 18). R2:
+  Test B's copy of the seed rule is gone. 4 revert checks, all killed.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

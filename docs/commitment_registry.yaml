@@ -5776,13 +5776,16 @@ commitments:
     symbols:
       - gcpsig.config.RNG_SEED
       - gcpsig.mmd.permutation._resolve_rng
-      - gcpsig.supervised.test_b._resolve_rng
     exercised_by:
+      - tests/mmd/test_permutation.py
       - tests/supervised/test_test_b.py
       - tests/supervised/test_test_d.py
     wired_into: []
     note: >
-      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K5).
+      FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K5). One rule since
+      2026-11-12: Test B kept a byte-identical copy of _resolve_rng, and a change to the shared rule
+      moved Test A and the §9 fast path and left Test B behind, every test green (reuse lens, R2).
+      Test B now imports it; the rule's policy tests moved to tests/mmd/test_permutation.py.
       s1-rng-seed-scope is implemented for the half the lock-in gate reads, and its wired_into is
       the aggregator, which reads no Phase-3 result. Here only seed=None derives from RNG_SEED (the
       harness default, SeedSequence([RNG_SEED, n_e, n_b])); an explicit seed is any integer, and

@@ -59,8 +59,11 @@ from gcpsig.controls.runners.power_sweep import _generate_windows
 from gcpsig.mmd import linear_mmd_squared, permutation_test, rbf_mmd_squared
 from gcpsig.network.phase5 import run_phase5
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.signature import _level_offsets, phi_scaled_signature, truncated_signature
 from gcpsig.paths.transforms import z_score
+from gcpsig.supervised.level_locus import in_level_share_region, level_share_region_rate
+from gcpsig.supervised.test_b import run_test_b_on_features
 
 _RNG = np.random.default_rng(20260710)
 
@@ -168,6 +171,95 @@ class TestFastLinearLevelPermutation:
         Y = _RNG.standard_normal((4, 6))
         with pytest.raises(ValueError):
             fast_linear_level_permutation_test(X, Y, offsets=[(0, 5)], B=10, seed=0)
+
+
+class TestTheFastPathIsProductionTestB:
+    """The linear fast path is production Test B, level by level and draw by draw.
+
+    §9.2's share distributions (``_median_shares``), §7.6's lock check
+    (``level_locus.level_share_region_rate`` over ``level_mmds_per_replicate``) and the Test-B
+    arm of the 2026-10-10 null-rate measurement all read this fast path as Test B. The tests
+    above pin it to Test A's engine on the summed statistic only, at depth 4 and c ≥ 1; until
+    2026-11-12 nothing in CI compared it with Test B, and a change to Test B's index stream
+    passed every file that reads Test B (review, ``supervised/`` chunk 1, R1).
+
+    **Oracle:** :func:`gcpsig.supervised.test_b.run_test_b_on_features`, the production Test B,
+    on the same features: the claim under test is that the fast path stands in for it. Sub-path
+    features (§5.1, τ_s = 3, L = 5), the c the §7.6 cuts are read at (0.5), unequal groups, an
+    effect so the level shares are not the zero-total convention, and both seed routes: an
+    explicit seed, and ``seed=None``, where both must take the shared rule's stream. At
+    production geometry (450 against 4,500, N = 30, T = 900) the per-level statistics agree with
+    an 80-bit reference to 1.4e-11 and the p-values are identical (``docs/optimization_ledger.md``
+    row 18).
+    """
+
+    _B = 300
+    _C = 0.5
+    _DEPTH = 5
+
+    @classmethod
+    def _features(cls) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        rng = np.random.default_rng(20_261_112)
+        X = np.vstack(
+            [
+                subpath_expected_signature(1.3 * rng.standard_normal(60), tau=3, depth=cls._DEPTH)
+                for _ in range(12)
+            ]
+        )
+        Y = np.vstack(
+            [
+                subpath_expected_signature(rng.standard_normal(60), tau=3, depth=cls._DEPTH)
+                for _ in range(36)
+            ]
+        )
+        return X, Y
+
+    @pytest.mark.parametrize("seed", [7, None])
+    def test_levels_p_values_and_shares_match(self, seed: int | None) -> None:
+        X, Y = self._features()
+        B, c = self._B, self._C
+        fast = fast_linear_level_permutation_test(
+            X, Y, offsets=_level_offsets(4, self._DEPTH), B=B, seed=seed
+        )
+        test_b = run_test_b_on_features(
+            X,
+            Y,
+            depth=self._DEPTH,
+            T_seconds=60,
+            c_phi=c,
+            B=B,
+            seed=seed,
+            tau=3,
+            exploratory_reason="unit test: the §9 fast path against production Test B",
+        )
+        levels = range(1, self._DEPTH + 1)
+        w = np.asarray([c ** (2 * n) for n in levels])
+        obs, perm = fast.level_observed * w, fast.level_permuted * w
+        np.testing.assert_allclose([test_b.level_mmd_squared[n] for n in levels], obs, rtol=1e-9)
+
+        # The p-values are compared exactly, so the fixture must hold no near-tie a rounding
+        # difference could flip; checked, not assumed.
+        gap = np.min(np.abs(perm - obs) / np.abs(obs))
+        assert gap > 1e-6, f"a permuted level statistic sits {gap:.1e} from the observed"
+        perm_max = perm.max(axis=1)
+        assert np.min(np.abs(perm_max[:, None] - obs) / np.abs(obs)) > 1e-6
+
+        unadjusted = (1 + (perm >= obs).sum(axis=0)) / (B + 1)
+        family_wise = (1 + (perm_max[:, None] >= obs).sum(axis=0)) / (B + 1)
+        assert [test_b.level_p_values_unadjusted[n] for n in levels] == unadjusted.tolist()
+        assert [test_b.level_p_values[n] for n in levels] == family_wise.tolist()
+        assert test_b.max_statistic_p_value == family_wise.min()
+        # Not a constant: the fixture must resolve the p-values, or equality says little.
+        assert len(set(unadjusted.tolist())) > 1
+
+        assert obs.sum() > 0.0
+        np.testing.assert_allclose(
+            [test_b.level_share[n] for n in levels], obs / obs.sum(), rtol=1e-9
+        )
+        assert level_share_region_rate([fast.level_observed.tolist()]) == (
+            int(in_level_share_region(test_b)),
+            1,
+        )
 
 
 class TestFastPathGuardBoundaries:
