@@ -7783,11 +7783,12 @@ commitments:
       seeded draw indexes into is fixed root by root, English then Translingual, each root's in
       its stored order (slices ascending, rows as written): the order the L2 hands a bin's records
       to the families. Oracle: the one-root input of a hand-merged root, and the order by hand
-      where a bin spans slices. UNWIRED: no driver runs the novelty composition (s2-r7). Not
-      runnable at full span as built: the loader accumulates through Python lists, ~215 GB at the
-      English-only span, and the union is ~2.5-2.7x that, past every Atlas node; the array-backed
-      accumulation novelty_io names as an open optimisation is owed first (an optimisation-ledger
-      entry, byte-identity on every output).
+      where a bin spans slices. UNWIRED: no driver runs the novelty composition (s2-r7). The
+      loader's Python-list accumulation (~215 GB at the English span; the union ~2.5-2.7x, past
+      every Atlas node) was replaced 2026-11-13 by an array-backed one, byte-identical (ledger row
+      19): ~149 B an article against ~466 B on a synthetic fold, so the union is ~170 GB by
+      extrapolation. A real sub-span old-vs-new comparison is owed before the full-span run
+      (docs/study2_translation_b_measure_diagnostics.md 2026-11-13).
 
 
       FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
