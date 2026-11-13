@@ -78,6 +78,8 @@ BIN_NAMES: Final[tuple[str, ...]] = (
 TOP_1: Final[float] = 2.3263478740408408
 TOP_01: Final[float] = 3.090232306167813
 SECONDS_PER_DAY: Final[int] = 86_400
+#: Scored windows a chunk; the archives' own chunk (``phase4_knn_archives._WINDOW_CHUNK``).
+_SCORE_CHUNK: Final[int] = 65_536
 
 F64 = npt.NDArray[np.float64]
 I64 = npt.NDArray[np.int64]
@@ -209,15 +211,21 @@ def run_archive(r: int, *, geometry: Geometry, seed: int = SEED) -> dict[str, An
     keep = production_keep_mask(grid.n_windows, rng)
     n_fit = grid.n_windows - (BLOCKS_PER_WINDOW - 1)
     fit = np.arange(n_fit, dtype=np.int64)
-    z_all, n_all = masked_window_z(block_z, counts, fit)
+    # Each window's complete sub-paths, from the block counts alone; its coordinates are computed
+    # only where read, the holdout's once and the scored windows a chunk at a time, so an archive
+    # holds no (windows × 44) array but the blocks' (the first run held three and was stopped for
+    # memory on the workstation, 2026-11-13).
+    n_all = sum((counts[fit + o] for o in range(1, BLOCKS_PER_WINDOW)), start=counts[fit].copy())
     has_feature = np.zeros(grid.n_windows, dtype=bool)
     has_feature[:n_fit] = n_all > 0
     holdout = fit[~keep[:n_fit] & has_feature[:n_fit]]
-    mu, w, corpus = whitener(z_all[holdout])
+    mu, w, corpus = whitener(masked_window_z(block_z, counts, holdout)[0])
     scored_mask = keep & has_feature
     scored = np.flatnonzero(scored_mask).astype(np.int64)
     scores = np.full(grid.n_windows, np.nan)
-    scores[scored] = knn_scores((z_all[scored] - mu) @ w, corpus)
+    for c in range(0, scored.size, _SCORE_CHUNK):
+        part = scored[c : c + _SCORE_CHUNK]
+        scores[part] = knn_scores((masked_window_z(block_z, counts, part)[0] - mu) @ w, corpus)
     field = build_aggregate_score_field(
         score_frame(grid, scores, scored_mask), start_date=grid.start, end_date=grid.end
     )
