@@ -9172,10 +9172,16 @@ commitments:
     statement: >
       After OSF lock-in, Appendix A's hyperparameters, §7's decision rules and §4's sample splits
       change only by a dated amendment written before the analysis it affects.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.audit.post_lock_freeze.check_freeze
+      - gcpsig.audit.post_lock_freeze.frozen_regions
+      - gcpsig.audit.post_lock_freeze.registration_commit
+      - gcpsig.audit.post_lock_freeze.calibration_commit
+    exercised_by:
+      - tests/audit/test_post_lock_freeze.py
+    wired_into:
+      - src/gcpsig/audit/post_lock_freeze.py
     note: >
       FILED by the Lock-in clause reconciliation (2026-10-08). Lock-time by design. The amendment
       half is gated (s1-amendment-format's post-lock field); what is not is the freeze itself:
@@ -9185,7 +9191,10 @@ commitments:
       DECIDED 2026-11-12 (amendment 2026-11-13, third entry): built before lock so the review reads
       it. After R, Appendix A, §7 and §4.3 change only with an amendment dated after the lock that
       names them; after K, configs/registered.yaml likewise; and K differs from R only by its two
-      files. Being built.
+      files. BUILT 2026-11-13: check_freeze, dormant until the header records R and the lock date;
+      K is the commit that first added configs/registered.yaml. Its power is shown on a scratch
+      repository registered, amended and calibrated cell by cell, and the region parser is read
+      against the real document. 4 revert checks, all killed.
 
   - id: s1-active-egg-count-sensitivity
     study: 1
