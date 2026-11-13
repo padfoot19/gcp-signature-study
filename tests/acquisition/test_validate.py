@@ -35,6 +35,7 @@ from gcpsig.acquisition import (
     composite_z,
     evaluate_event,
     load_event_registry,
+    load_published_correspondence,
     load_published_results,
     reproduce_published_result,
     reproduce_stouffer_z,
@@ -48,6 +49,7 @@ from gcpsig.acquisition._gcp_format import (
 )
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import ParseError
+from gcpsig.acquisition.reproduction import DEFAULT_CORRESPONDENCE_PATH
 from gcpsig.acquisition.validate import (
     COMPOSITE_DF_PER_EVENT,
     LOG_P_FLOOR,
@@ -839,8 +841,8 @@ def test_reproduce_stouffer_z_skips_registry_excluded_events(tmp_path: Path) -> 
 
 @pytest.mark.integration
 @pytest.mark.xfail(
-    reason="No cleaned archive and no snapshot of GCP's results table yet; reading that table "
-    "is the owner's call (docs/phase1_diagnostics.md 2026-11-10).",
+    reason="No cleaned archive yet. GCP's results table was read at the owner's go-ahead on "
+    "2026-11-13 and check 1 passes on it (docs/phase1_diagnostics.md 2026-11-13).",
     strict=False,
 )
 def test_section_11_reproduction_on_the_full_archive() -> None:
@@ -853,11 +855,16 @@ def test_section_11_reproduction_on_the_full_archive() -> None:
     finding R1 (2026-09-09) had warned that on the day the tolerance was settled this test would
     check the superseded band. The call below passes no cut: `reproduction` takes none.
 
-    The snapshot is read unpinned here. At lock its digest is in the lock record and is passed.
+    The snapshot is the one the committed correspondence was built against, pinned by its digest
+    (amendment 2026-11-13, fourth entry); the correspondence names how the two pages differ.
     """
     registry = load_event_registry(Path("data/raw/registry.json"))
-    published = load_published_results(Path("data/raw/results.html"), expected_sha256=None)
-    result = reproduce_published_result(Path("data/processed"), registry, published)
+    correspondence = load_published_correspondence(DEFAULT_CORRESPONDENCE_PATH)
+    published = load_published_results(
+        Path("data/references/gcp_results_2026-11-13/results.html"),
+        expected_sha256=correspondence.snapshot_sha256,
+    )
+    result = reproduce_published_result(Path("data/processed"), registry, published, correspondence)
     assert result.reproduced, reproduction_report(result)
 
 

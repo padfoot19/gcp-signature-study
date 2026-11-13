@@ -21,6 +21,10 @@ the series carries ``0.0`` there, and a sub-path holding one had a shrunken seco
 so a network outage in one arm of a contrast read as an effect. The feature is the mean over
 the complete sub-paths, so missing seconds cost replication and leave the scale alone.
 
+The whole-window echo follows the same rule at m = 1 (:func:`whole_window_echo`; amendment
+2026-11-13, fourth entry): it reads only windows with every second reported, so it is this
+feature map at τ_s = T for every window it reads.
+
 This module is the **single canonical implementation**: the §9
 event-set calibration engine
 (``gcpsig.controls.runners.event_set_calibration``), the Phase-4
@@ -50,6 +54,7 @@ References
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Final
 
@@ -288,6 +293,60 @@ def stack_window_features(
         raise ValueError("windows must contain at least one window")
     feats = [window_feature(w, tau=tau, depth=depth) for w in windows]
     return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class WholeWindowEcho:
+    """The windows §5.1's whole-window echo reads, and the ones it leaves out."""
+
+    #: Each read window's whole-window path (:meth:`~gcpsig.paths.window.Window.network_path`),
+    #: in the order of :attr:`read`.
+    paths: tuple[npt.NDArray[np.float64], ...]
+    #: Positions in the input of the windows read, ascending.
+    read: tuple[int, ...]
+    #: Positions in the input of the windows holding a second no egg reports, ascending. Their
+    #: count is reported beside the echo (§5.1).
+    left_out: tuple[int, ...]
+
+
+def whole_window_echo(windows: Sequence[Window]) -> WholeWindowEcho:
+    """Return the whole-window paths §5.1's descriptive echo reads, and the windows it leaves out.
+
+    The echo is the whole-window (``m = 1``) signature, and reads only a window in which at least
+    one egg reports in every second. At τ_s = T a window is one sub-path, and the feature's own
+    rule (:func:`window_feature`) gives a window holding an unreported second no feature at that
+    scale; the echo follows it, so it is this module's feature map at τ_s = T for every window it
+    reads (amendment 2026-11-13, fourth entry; the owner's decision on lock-in reminder 28). It
+    kept such a second as a zero increment until then. The paths go to the echo's path entries,
+    ``gcpsig.supervised.test_a.run_test_a`` and ``gcpsig.supervised.test_b.run_test_b``, which
+    cannot see a second's flag in a path.
+
+    Parameters
+    ----------
+    windows
+        The windows of one arm, in any order.
+
+    Returns
+    -------
+    WholeWindowEcho
+
+    Raises
+    ------
+    ValueError
+        If a window is shorter than two seconds, which is not a path
+        (:func:`complete_subpaths`).
+    """
+    paths: list[npt.NDArray[np.float64]] = []
+    read: list[int] = []
+    left_out: list[int] = []
+    for position, window in enumerate(windows):
+        (complete,) = complete_subpaths(window.reported_seconds(), tau=window.duration_seconds)
+        if complete:
+            paths.append(window.network_path())
+            read.append(position)
+        else:
+            left_out.append(position)
+    return WholeWindowEcho(paths=tuple(paths), read=tuple(read), left_out=tuple(left_out))
 
 
 def _level_weight_vector(c: float, *, n_channels: int, depth: int) -> npt.NDArray[np.float64]:

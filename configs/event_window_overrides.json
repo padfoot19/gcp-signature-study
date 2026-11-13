@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. An entry applies if and only if its id appears in EventRegistry.parse_errors AND in no parsed row; it then injects a full EventRecord, so every field is required. An id that parsed cleanly is SKIPPED with a logged warning, because §5.2 licenses repairs of parse failures and not rewrites of parsed windows. An id present in NEITHER events nor parse_errors is skipped the same way: absent is not failed, and an id that is simply not in the document did not fail to parse. An id that both parsed and failed raises, because an override names an id rather than a row. On a successful repair the matching ParseError is removed from EventRegistry.parse_errors. (Findings K1, C10, I1, I3, S6 — 2026-09-09. This sentence has now been wrong twice: it first described unconditional replacement, then, after K1, still offered 'absent from the registry' as an admissibility condition, which is the defect I1 found rather than a rule.) See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion. REWRITES (schema 3, amendment 2026-10-08 sixth entry): an entry carrying 'replaces_parsed_windows' rewrites a row that parsed cleanly, and is admissible only where that row's own text registers different windows than its Begin/End cells give (#223 and #274 state their schedules in the Recipe cell). It must declare exactly the windows the row parsed to, give a rationale, and leave every other field equal to the parsed record's; otherwise it raises, because a registry row that no longer parses to the declared windows is no longer the row that was transcribed.",
-  "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05); entries 72, 223 and 274 from the snapshot of 2026-09-26 (sha256 ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820)",
+  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. An entry applies if and only if its id appears in EventRegistry.parse_errors AND in no parsed row; it then injects a full EventRecord, so every field is required. An id that parsed cleanly is SKIPPED with a logged warning, because §5.2 licenses repairs of parse failures and not rewrites of parsed windows. An id present in NEITHER events nor parse_errors is skipped the same way: absent is not failed, and an id that is simply not in the document did not fail to parse. An id that both parsed and failed raises, because an override names an id rather than a row. On a successful repair the matching ParseError is removed from EventRegistry.parse_errors. (Findings K1, C10, I1, I3, S6 — 2026-09-09. This sentence has now been wrong twice: it first described unconditional replacement, then, after K1, still offered 'absent from the registry' as an admissibility condition, which is the defect I1 found rather than a rule.) See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion. REWRITES (schema 3, amendment 2026-10-08 sixth entry): an entry carrying 'replaces_parsed_windows' rewrites a row that parsed cleanly, and is admissible only where that row's own text registers different windows than its Begin/End cells give (#223 and #274 state their schedules in the Recipe cell). It must declare exactly the windows the row parsed to, give a rationale, and leave every other field equal to the parsed record's; otherwise it raises, because a registry row that no longer parses to the declared windows is no longer the row that was transcribed. EVENT PAGES (amendment 2026-11-13, fourth entry): a repair or a rewrite may also take a window's date from GCP's own page for that event, where the page states the window and the row's date contradicts it (#350, #392, #488, #505). Each keeps the row's times of day, changes only the date, and names the page and its sha256.",
+  "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05); entries 72, 223 and 274 from the snapshot of 2026-09-26 (sha256 ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820); entries 350, 392, 488 and 505 from the same snapshot, their dates corrected from GCP's event pages fetched 2026-11-13, each named with its sha256 (docs/phase1_diagnostics.md 2026-11-13)",
   "overrides": [
     {
       "id": 25,
@@ -97,6 +97,25 @@
       "ambiguity": null
     },
     {
+      "id": 350,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Election 2010 Results",
+      "windows": [
+        ["2010-11-03T12:00:00+00:00", "2010-11-03T19:59:59+00:00"]
+      ],
+      "replaces_parsed_windows": [
+        ["2006-11-04T12:00:00+00:00", "2006-11-04T19:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "The row dates its window 2006-11-04, four years before the election it names. GCP's page for the event, https://global-mind.org/election2010.html (fetched 2026-11-13, sha256 16ade1b4a0ecb704f8cf45713e7316496ce7066ffa3871ff8d8a480fef55a491), reads 'The formal event was set as an 8 hour period beginning at 8:00 AM Wednesday morning' (Chisquare 28916.4 on 28800 df, Z = 0.487). 8:00 Eastern daylight time is 12:00 UTC, the row's hour. The page dates the election 'Tuesday Nov 3 2010'; 2010-11-02 was the Tuesday and 2010-11-03 the Wednesday, which the results table also gives (20101103). The row's times of day are kept and only its date is changed. Decided by the owner, amendment 2026-11-13 fourth entry (the day: 2010-11-03).",
+      "ambiguity": "The page's own miscount of the election day makes 2010-11-04 (the row's month and day) the other reading; 2010-11-04 was a Thursday."
+    },
+    {
       "id": 351,
       "include_hedged": false,
       "asterisk": false,
@@ -120,6 +139,60 @@
       "include_status": "accepted",
       "include_note": null,
       "rationale": "Eleven daily 1-hour windows at 04:00–04:59 UTC, one per day from 2010-11-12 through 2010-11-22 inclusive. All three signals corroborate this reading: (a) Description = 'New Reality, 11 days'; (b) Recipe = 'Concatenate 11 Hrs Stouffer Z' — exactly 11 hour-long windows; (c) the cell text 'through 2010-11-22' identifies the inclusive end date, and the explicit window 04:00:00 / 04:59:59 in the same row gives the daily start/end times. Confident, no residual ambiguity.",
+      "ambiguity": null
+    },
+    {
+      "id": 392,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Troy Davis Execution",
+      "windows": [
+        ["2011-09-22T00:00:00+00:00", "2011-09-22T05:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "The row's End, 2011-09-21 05:59:59, lies before its Begin, 2011-09-22 00:00:00, so the row fails to parse; its Include cell reads Yes. GCP's page for the event, https://global-mind.org/troy.davis.execution.html (fetched 2026-11-13, sha256 25531131b90f43cd9eb7852b391ab8a682ea8f387256ac5898779064755c2345), reads 'The GCP event was set for 8 PM to 2 AM local time' (Eastern daylight time: 00:00 to 06:00 UTC on 22 September; Chisquare 21494.147 on 21600 df, Z = -0.507). The Begin is kept, and the End keeps its time of day with the Begin's date. Decided by the owner, amendment 2026-11-13 fourth entry.",
+      "ambiguity": null
+    },
+    {
+      "id": 488,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Ottowa Terror Shooting",
+      "windows": [
+        ["2014-10-22T14:00:00+00:00", "2014-10-22T19:59:59+00:00"]
+      ],
+      "replaces_parsed_windows": [
+        ["2014-09-22T14:00:00+00:00", "2014-09-22T19:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "The row dates its window 2014-09-22, a Monday. GCP's page for the event, https://global-mind.org/events/ottawa.terror.html (fetched 2026-11-13, sha256 4917176d3f1ec661ca6a039b868611e2a54443111d666fe364dca559758298a0), places the attack 'on Wednesday' and reads 'The GCP hypothesis was set for 10:00 AM to 16:00 local time (14:00 to 20:00 GMT)' (Chisquare 21585 on 21600 df). The page gives no date in its text; 2014-10-22 was a Wednesday, and the results table gives 20141022. The row's times of day are kept and only its month is changed. Decided by the owner, amendment 2026-11-13 fourth entry.",
+      "ambiguity": null
+    },
+    {
+      "id": 505,
+      "include_hedged": false,
+      "asterisk": false,
+      "description": "Charleston Hate Crime",
+      "windows": [
+        ["2015-06-18T00:00:00+00:00", "2015-06-18T07:59:59+00:00"]
+      ],
+      "replaces_parsed_windows": [
+        ["2015-05-18T00:00:00+00:00", "2015-05-18T07:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "The row dates its window 2015-05-18, a month before the shooting. GCP's page for the event, https://global-mind.org/events/charleston.murders.html (fetched 2026-11-13, sha256 c4ce31be4316fbda33dfcb4e8a9eabe95931db1ad3bc54b0d977fb819bdfb3da), gives 'the evening of June 17, 2015' and 'The GCP event was set for 8:00 pm local time ... to 04:00' (Eastern daylight time: 00:00 to 08:00 UTC on 18 June; Chisquare 29056.842 on 28800 df, Z = 1.070). The results table gives 20150617. The row's times of day are kept and only its month is changed. Decided by the owner, amendment 2026-11-13 fourth entry.",
       "ambiguity": null
     }
   ]

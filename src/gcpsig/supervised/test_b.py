@@ -363,7 +363,9 @@ def run_test_b(
     """Run Test B on whole-window paths: §5.1's descriptive ``m = 1`` echo, not the headline.
 
     §6.2's Test B reads the sub-path expected signature (amendment 2026-07-11), which
-    :func:`run_test_b_on_features` takes.
+    :func:`run_test_b_on_features` takes. The echo reads only windows with every second reported,
+    so its paths come from :func:`gcpsig.paths.features.whole_window_echo` (amendment 2026-11-13,
+    fourth entry); §6.8.4's synthetic windows are complete by construction.
 
     Parameters
     ----------

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from datetime import datetime, timezone
 
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
     NoCompleteSubpathError,
+    WholeWindowEcho,
     complete_subpaths,
     lag_moment_readout,
     level2_persistence_words,
@@ -19,9 +22,12 @@ from gcpsig.paths.features import (
     quadratic_word_mask,
     sign_flip_odd_mask,
     subpath_expected_signature,
+    whole_window_echo,
+    window_feature,
 )
 from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+from gcpsig.paths.window import Window
 
 _RNG = np.random.default_rng(20260711)
 
@@ -581,3 +587,67 @@ class TestLagMomentReadout:
         np.testing.assert_allclose(
             shifted - base, 0.25 + 0.5 * np.asarray(cross), rtol=0.0, atol=1e-12
         )
+
+
+def _echo_window(unreported: tuple[int, ...] = (), *, seconds: int = 60, seed: int = 0) -> Window:
+    """A three-egg window; at each listed second every egg is silent."""
+    rng = np.random.default_rng(seed)
+    trial_sums = rng.binomial(200, 0.5, size=(seconds, 3)).astype(np.float32)
+    valid = np.ones((seconds, 3), dtype=bool)
+    valid[list(unreported), :] = False
+    trial_sums[~valid] = np.nan
+    return Window(
+        t_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        duration_seconds=seconds,
+        egg_ids=(1, 2, 3),
+        trial_sums=trial_sums,
+        valid_mask=valid,
+    )
+
+
+class TestTheWholeWindowEcho:
+    """§5.1's echo reads only windows with every second reported (amendment 2026-11-13, fourth
+    entry: it kept such a second as a zero increment). Oracles: the window's own flags written
+    by hand, its whole-window path, and the feature map at τ_s = T."""
+
+    def test_it_reads_complete_windows_and_leaves_out_the_rest_by_position(self) -> None:
+        windows = [_echo_window(seed=1), _echo_window((17,), seed=2), _echo_window(seed=3)]
+        echo = whole_window_echo(windows)
+        assert echo.read == (0, 2) and echo.left_out == (1,)
+        assert len(echo.paths) == 2
+        for path, position in zip(echo.paths, echo.read, strict=True):
+            assert np.array_equal(path, windows[position].network_path())
+
+    @pytest.mark.parametrize("second", [0, 30, 59])
+    def test_one_unreported_second_anywhere_leaves_the_window_out(self, second: int) -> None:
+        echo = whole_window_echo([_echo_window((second,))])
+        assert echo.read == () and echo.left_out == (0,) and echo.paths == ()
+
+    def test_a_second_one_egg_reports_is_reported(self) -> None:
+        """One egg is enough: the network average divides by the eggs that reported."""
+        window = _echo_window()
+        valid = window.valid_mask.copy()
+        valid[10, :2] = False
+        sums = window.trial_sums.copy()
+        sums[~valid] = np.nan
+        partial = replace(window, trial_sums=sums, valid_mask=valid)
+        assert whole_window_echo([partial]).read == (0,)
+
+    def test_a_read_windows_echo_is_the_feature_at_tau_equal_to_t(self) -> None:
+        """§5.1: the echo "is byte-identical to this feature map evaluated at τ_s = T"."""
+        window = _echo_window(seed=4)
+        (path,) = whole_window_echo([window]).paths
+        assert np.array_equal(
+            truncated_signature(path, 4),
+            window_feature(window, tau=window.duration_seconds, depth=4),
+        )
+
+    def test_a_left_out_window_has_no_feature_at_tau_equal_to_t(self) -> None:
+        """The echo's rule is the feature's at m = 1, so the two never disagree on a window."""
+        window = _echo_window((5,))
+        assert whole_window_echo([window]).left_out == (0,)
+        with pytest.raises(NoCompleteSubpathError):
+            window_feature(window, tau=window.duration_seconds, depth=4)
+
+    def test_no_windows_read_nothing(self) -> None:
+        assert whole_window_echo([]) == WholeWindowEcho(paths=(), read=(), left_out=())

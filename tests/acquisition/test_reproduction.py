@@ -6,9 +6,11 @@ that turn on a clause. The compositions are checked against their definitions wr
 computed by hand from the trial values the test wrote.
 
 **What the parser's tests are not.** The HTML here is written in the shape GCP's results table was
-described to have (its column headers and two example rows, 2026-11-10). No test reads the page, so
-none of them shows the page has that shape (``docs/testing_instructions.md`` §2.8). The values are
-invented; none is GCP's.
+described to have (its column headers and two example rows, 2026-11-10), with the two forms the
+page itself showed when the reader first ran on it on 2026-11-13: a tilde on the event number and a
+value with no digit before the point. The page is GCP's and is not committed, so no test reads it
+(``docs/testing_instructions.md`` §2.8); that run is recorded in ``docs/phase1_diagnostics.md``
+2026-11-13. The values are invented; none is GCP's.
 """
 
 from __future__ import annotations
@@ -32,12 +34,14 @@ from gcpsig.acquisition import reproduction
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus, ParseError
 from gcpsig.acquisition.reproduction import (
+    NO_DIFFERENCES,
     PIPELINE_BAND,
     PUBLISHED_EVENT_COUNT,
     PUBLISHED_RECORD_BAND,
     PUBLISHED_TOTAL_Z,
     Composition,
     Phase1Reproduction,
+    PublishedCorrespondence,
     PublishedResults,
     archive_days_held,
     check_pipeline_against_published,
@@ -129,10 +133,29 @@ def _with_chi2_composite(values: np.ndarray, total: float) -> np.ndarray:
     return values + shift
 
 
-def _record_inputs(values: np.ndarray) -> tuple[PublishedResults, EventRegistry]:
+def _record_inputs(
+    values: np.ndarray,
+) -> tuple[PublishedResults, EventRegistry, PublishedCorrespondence]:
+    """A table and a registry that agree number for number, so no difference is named."""
     ids = range(1, values.size + 1)
     registry = EventRegistry(events=tuple(_event(i) for i in ids))
-    return _published(dict(zip(ids, values.tolist(), strict=True))), registry
+    return _published(dict(zip(ids, values.tolist(), strict=True))), registry, NO_DIFFERENCES
+
+
+def _correspondence(
+    published: PublishedResults,
+    *,
+    renumbered: dict[int, int] | None = None,
+    table_only: set[int] | frozenset[int] = frozenset(),
+    without_value: set[int] | frozenset[int] = frozenset(),
+) -> PublishedCorrespondence:
+    """A correspondence built against ``published``'s snapshot."""
+    return PublishedCorrespondence(
+        snapshot_sha256=published.sha256,
+        renumbered=dict(renumbered or {}),
+        published_without_registry_row=frozenset(table_only),
+        accepted_without_published_value=frozenset(without_value),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +189,7 @@ class TestTheCutsArePinned:
     def test_no_check_takes_a_cut_as_an_argument(self, function: object) -> None:
         """``reproduce_stouffer_z`` takes ``target_z`` and ``tolerance``; these take neither, so
         §11's cuts cannot be moved at a call site."""
-        allowed = {"processed_dir", "registry", "published", "record"}
+        allowed = {"processed_dir", "registry", "published", "record", "correspondence"}
         assert set(inspect.signature(function).parameters) <= allowed  # type: ignore[arg-type]
 
     def test_the_first_check_has_no_archive_argument(self) -> None:
@@ -174,6 +197,7 @@ class TestTheCutsArePinned:
         assert list(inspect.signature(check_published_record).parameters) == [
             "published",
             "registry",
+            "correspondence",
         ]
 
 
@@ -318,11 +342,12 @@ class TestThePublishedRecordCheck:
     def test_a_rejected_events_published_value_is_not_composed(self) -> None:
         """§11: "Over the events the registry's Include column does not reject"."""
         values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
-        published, registry = _record_inputs(values)
+        published, registry, _ = _record_inputs(values)
         rejected = _event(900, include_status="rejected")
         check = check_published_record(
             _published(dict(published.z_by_event) | {900: 25.0, 901: -25.0}),
             EventRegistry(events=(*registry.events, rejected)),
+            NO_DIFFERENCES,
         )
         assert check.passed
         assert check.composites[Composition.STOUFFER] == pytest.approx(PUBLISHED_TOTAL_Z, abs=1e-9)
@@ -330,25 +355,62 @@ class TestThePublishedRecordCheck:
         assert check.published_not_accepted == (900, 901)
         assert 900 not in check.event_ids
 
-    def test_an_accepted_event_with_no_published_value_is_listed_not_counted(self) -> None:
+    def test_an_accepted_event_with_no_published_value_fails_the_check(self) -> None:
+        """The owner's reading (2026-11-13, lock-in reminder 22): every accepted event must carry
+        a published value. Until then 500 values beside two accepted events with none passed;
+        the composition and the count are right here, so only that reading can fail it."""
         values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
-        published, registry = _record_inputs(values)
+        published, registry, _ = _record_inputs(values)
         check = check_published_record(
-            published, EventRegistry(events=(*registry.events, _event(700), _event(600)))
+            published,
+            EventRegistry(events=(*registry.events, _event(700), _event(600))),
+            NO_DIFFERENCES,
         )
         assert check.accepted_without_published_z == (600, 700)
-        assert check.passed and len(check.event_ids) == 500
+        assert check.count_matches and check.composition is Composition.STOUFFER
+        assert not check.passed
+
+    def test_an_accepted_event_named_as_having_no_value_passes(self) -> None:
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        published, registry, _ = _record_inputs(values)
+        named = _correspondence(published, without_value={600, 700})
+        check = check_published_record(
+            published, EventRegistry(events=(*registry.events, _event(700), _event(600))), named
+        )
+        assert check.accepted_without_published_z == (600, 700)
+        assert check.passed
+
+    @pytest.mark.parametrize("named", [{600}, {600, 700, 800}])
+    def test_the_named_events_without_a_value_must_be_exactly_the_ones_found(
+        self, named: set[int]
+    ) -> None:
+        """One found and not named fails, and so does one named and not found: the
+        correspondence then describes another pair of pages."""
+        values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
+        published, registry, _ = _record_inputs(values)
+        check = check_published_record(
+            published,
+            EventRegistry(events=(*registry.events, _event(700), _event(600))),
+            _correspondence(published, without_value=named),
+        )
+        assert check.count_matches and check.composition is Composition.STOUFFER
+        assert not check.passed
 
     def test_the_composite_does_not_depend_on_the_registrys_order(self) -> None:
         values = _with_stouffer(_draws(seed=1), PUBLISHED_TOTAL_Z)
-        published, registry = _record_inputs(values)
+        published, registry, _ = _record_inputs(values)
         reordered = EventRegistry(events=tuple(reversed(registry.events)))
-        check = check_published_record(published, reordered)
+        check = check_published_record(published, reordered, NO_DIFFERENCES)
         assert check.event_ids == tuple(range(1, 501))
-        assert check.composites == check_published_record(published, registry).composites
+        assert (
+            check.composites
+            == check_published_record(published, registry, NO_DIFFERENCES).composites
+        )
 
     def test_no_published_values_at_all_fail_without_raising(self) -> None:
-        check = check_published_record(_published({}), EventRegistry(events=(_event(1),)))
+        check = check_published_record(
+            _published({}), EventRegistry(events=(_event(1),)), NO_DIFFERENCES
+        )
         assert not check.passed and check.composition is None
         assert math.isnan(check.composites[Composition.STOUFFER])
         assert check.accepted_without_published_z == (1,)
@@ -356,12 +418,14 @@ class TestThePublishedRecordCheck:
     def test_two_accepted_events_with_one_number_are_refused(self) -> None:
         registry = EventRegistry(events=(_event(1), _event(1)))
         with pytest.raises(ValueError):
-            check_published_record(_published({1: 0.5}), registry)
+            check_published_record(_published({1: 0.5}), registry, NO_DIFFERENCES)
 
     def test_a_record_whose_include_fields_disagree_is_refused(self) -> None:
         inconsistent = replace(_event(1), is_excluded=True)
         with pytest.raises(ValueError):
-            check_published_record(_published({1: 0.5}), EventRegistry(events=(inconsistent,)))
+            check_published_record(
+                _published({1: 0.5}), EventRegistry(events=(inconsistent,)), NO_DIFFERENCES
+            )
 
     def test_rows_neither_reader_could_read_reach_the_result(self) -> None:
         published = PublishedResults(
@@ -373,10 +437,184 @@ class TestThePublishedRecordCheck:
         registry = EventRegistry(
             events=(_event(1),), parse_errors=(ParseError(row_index=3, raw_num="12", message="m"),)
         )
-        check = check_published_record(published, registry)
+        check = check_published_record(published, registry, NO_DIFFERENCES)
         assert check.unreadable_published_rows == ((7, "x", "the event cell is not a number"),)
         assert check.registry_parse_errors == ((3, "12", "m"),)
         assert check.snapshot_sha256 == "ab" * 32
+
+
+# ---------------------------------------------------------------------------
+# The correspondence between GCP's two pages
+# ---------------------------------------------------------------------------
+
+_SNAPSHOT = "ab" * 32
+
+
+def _pinned(z_by_event: dict[int, float], sha256: str | None = _SNAPSHOT) -> PublishedResults:
+    return PublishedResults(
+        z_by_event=dict(z_by_event), events_without_z=(), unreadable_rows=(), sha256=sha256
+    )
+
+
+class TestTheCorrespondence:
+    """§11, check 1, as amended 2026-11-13 (fourth entry): the table is read through a pinned
+    correspondence naming each way it differs from the registry. Oracles are the mappings
+    written out by hand in each test."""
+
+    def test_renumbered_rows_are_keyed_by_the_registrys_numbers(self) -> None:
+        table = _pinned({9: 0.9, 10: 1.0, 11: 1.1, 12: 1.2})
+        by_registry, table_only = reproduction.published_by_registry_number(
+            table, _correspondence(table, renumbered={10: 11, 11: 12}, table_only={12})
+        )
+        assert by_registry == {9: 0.9, 11: 1.0, 12: 1.1}
+        assert table_only == {12: 1.2}
+
+    def test_a_published_event_with_no_registry_row_is_composed_into_the_500(self) -> None:
+        """GCP's total is over it, so check 1 composes it, beside the registry's 499."""
+        values = _with_stouffer(_draws(seed=3), PUBLISHED_TOTAL_Z)
+        table = _pinned(dict(zip(range(1, 501), values.tolist(), strict=True)))
+        registry = EventRegistry(events=tuple(_event(i) for i in range(1, 500)))
+        check = check_published_record(table, registry, _correspondence(table, table_only={500}))
+        assert check.passed and check.count_matches
+        assert check.event_ids == tuple(range(1, 500))
+        assert check.published_without_registry_row == (500,)
+        assert check.composites[Composition.STOUFFER] == pytest.approx(
+            _stouffer_by_definition(values), abs=1e-12
+        )
+
+    def test_without_the_correspondence_the_same_pages_fail(self) -> None:
+        values = _with_stouffer(_draws(seed=3), PUBLISHED_TOTAL_Z)
+        table = _pinned(dict(zip(range(1, 501), values.tolist(), strict=True)))
+        registry = EventRegistry(events=tuple(_event(i) for i in range(1, 500)))
+        check = check_published_record(table, registry, NO_DIFFERENCES)
+        assert not check.count_matches and not check.passed
+
+    def test_a_renumbered_events_value_is_its_own_rows(self) -> None:
+        """Read by number, registry 2 would take the value of the table's row 2, another event."""
+        table = _pinned({1: 0.5, 2: -3.0, 3: 2.0})
+        registry = EventRegistry(events=(_event(1), _event(3)))
+        check = check_published_record(
+            table, registry, _correspondence(table, renumbered={2: 3}, table_only={3})
+        )
+        assert check.event_ids == (1, 3)
+        assert check.published_without_registry_row == (3,)
+        assert check.composites[Composition.STOUFFER] == pytest.approx(
+            (0.5 - 3.0 + 2.0) / math.sqrt(3), abs=1e-12
+        )
+
+    def test_one_built_against_another_snapshot_is_refused(self) -> None:
+        table = _pinned({1: 0.5, 2: 1.0})
+        other = replace(_correspondence(table, table_only={2}), snapshot_sha256="cd" * 32)
+        with pytest.raises(ValueError):
+            check_published_record(table, EventRegistry(events=(_event(1),)), other)
+
+    def test_naming_no_difference_applies_to_any_snapshot(self) -> None:
+        table = _pinned({1: 0.5})
+        check = check_published_record(table, EventRegistry(events=(_event(1),)), NO_DIFFERENCES)
+        assert check.event_ids == (1,)
+
+    @pytest.mark.parametrize(
+        "named",
+        [{"renumbered": {7: 8}}, {"table_only": {7}}],
+    )
+    def test_one_naming_a_row_the_table_lacks_is_refused(self, named: dict[str, object]) -> None:
+        table = _pinned({1: 0.5, 8: 1.0})
+        with pytest.raises(ValueError):
+            check_published_record(
+                table,
+                EventRegistry(events=(_event(1), _event(8))),
+                _correspondence(table, **named),  # type: ignore[arg-type]
+            )
+
+    def test_two_rows_landing_on_one_registry_number_are_refused(self) -> None:
+        table = _pinned({10: 1.0, 11: 1.1})
+        with pytest.raises(ValueError):
+            reproduction.published_by_registry_number(
+                table, _correspondence(table, renumbered={10: 11})
+            )
+
+
+def _write_correspondence(tmp_path: Path, **fields: object) -> Path:
+    document: dict[str, object] = {
+        "schema_version": 1,
+        "snapshot_sha256": _SNAPSHOT,
+        "renumbered": [{"table": 10, "registry": 11, "rationale": "r"}],
+        "published_without_registry_row": [{"table": 12, "rationale": "r"}],
+        "accepted_without_published_value": [{"registry": 13, "rationale": "r"}],
+    }
+    document.update(fields)
+    path = tmp_path / "correspondence.json"
+    path.write_text(json.dumps(document))
+    return path
+
+
+class TestTheCorrespondenceFile:
+    def test_it_reads_each_named_difference(self, tmp_path: Path) -> None:
+        loaded = reproduction.load_published_correspondence(_write_correspondence(tmp_path))
+        assert loaded.snapshot_sha256 == _SNAPSHOT
+        assert dict(loaded.renumbered) == {10: 11}
+        assert loaded.published_without_registry_row == frozenset({12})
+        assert loaded.accepted_without_published_value == frozenset({13})
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"schema_version": 2},
+            {"schema_version": True},
+            {"snapshot_sha256": None},
+            {"snapshot_sha256": "AB" * 32},
+            {"renumbered": [{"table": 10, "registry": 11, "rationale": " "}]},
+            {"renumbered": [{"table": 10, "registry": 11}]},
+            {"renumbered": [{"table": "10", "registry": 11, "rationale": "r"}]},
+            {"renumbered": [{"table": True, "registry": 11, "rationale": "r"}]},
+            {
+                "renumbered": [
+                    {"table": 10, "registry": 11, "rationale": "r"},
+                    {"table": 10, "registry": 14, "rationale": "r"},
+                ]
+            },
+            {
+                "renumbered": [
+                    {"table": 10, "registry": 11, "rationale": "r"},
+                    {"table": 15, "registry": 11, "rationale": "r"},
+                ]
+            },
+            {"published_without_registry_row": [{"table": 10, "rationale": "r"}]},
+            {
+                "accepted_without_published_value": [
+                    {"registry": 13, "rationale": "r"},
+                    {"registry": 13, "rationale": "r"},
+                ]
+            },
+        ],
+    )
+    def test_a_malformed_file_is_refused(self, tmp_path: Path, fields: dict[str, object]) -> None:
+        with pytest.raises(ValueError):
+            reproduction.load_published_correspondence(_write_correspondence(tmp_path, **fields))
+
+    def test_a_file_naming_nothing_needs_no_snapshot(self, tmp_path: Path) -> None:
+        path = _write_correspondence(
+            tmp_path,
+            snapshot_sha256=None,
+            renumbered=[],
+            published_without_registry_row=[],
+            accepted_without_published_value=[],
+        )
+        assert reproduction.load_published_correspondence(path).names_nothing
+
+    def test_the_committed_file_names_the_differences_found_on_2026_11_13(self) -> None:
+        """Oracle: ``docs/phase1_diagnostics.md`` 2026-11-13, the two pages read side by side by
+        hand. The snapshot itself is GCP's page and is not committed, so no test reads it; the
+        check's pass on it is recorded there."""
+        loaded = reproduction.load_published_correspondence(
+            reproduction.DEFAULT_CORRESPONDENCE_PATH
+        )
+        assert loaded.snapshot_sha256 == (
+            "e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064"
+        )
+        assert dict(loaded.renumbered) == {344: 345, 345: 346, 346: 347}
+        assert loaded.published_without_registry_row == frozenset({347, 508})
+        assert loaded.accepted_without_published_value == frozenset({344})
 
 
 # ---------------------------------------------------------------------------
@@ -455,6 +693,35 @@ class TestTheResultsTableReader:
     def test_an_asterisk_on_the_event_number_is_dropped(self) -> None:
         html = _page(_table(_row("12*", "0.250")))
         assert dict(parse_published_results_html(html).z_by_event) == {12: 0.25}
+
+    def test_a_number_written_with_a_tilde_is_read_and_recorded(self) -> None:
+        """GCP's page writes every number from 317 as ``~317`` (2026-11-13 snapshot). The
+        number is read; the tilde is recorded, since it marks numbers that are not always the
+        registry's."""
+        html = _page(_table(_row("316", "0.276"), _row("~317", "0.887"), _row("~318", "0.829")))
+        results = parse_published_results_html(html)
+        assert dict(results.z_by_event) == {316: 0.276, 317: 0.887, 318: 0.829}
+        assert results.approximate_numbers == (317, 318)
+        assert results.unreadable_rows == ()
+
+    @pytest.mark.parametrize("cell", ["~", "~~3", "3~", "~ 3"])
+    def test_a_tilde_anywhere_else_is_not_read(self, cell: str) -> None:
+        results = parse_published_results_html(_page(_table(_row(cell, "0.100"))))
+        assert results.z_by_event == {} and len(results.unreadable_rows) == 1
+
+    def test_a_value_with_no_digit_before_the_point_is_read(self) -> None:
+        """Event 104's value is printed ``-.064`` on GCP's page."""
+        html = _page(_table(_row("104", "-.064"), _row("105", ".5"), _row("106", "+.250")))
+        assert dict(parse_published_results_html(html).z_by_event) == {
+            104: -0.064,
+            105: 0.5,
+            106: 0.25,
+        }
+
+    @pytest.mark.parametrize("z", ["-.", ".", "1.", "-"])
+    def test_a_point_or_sign_alone_is_not_a_value(self, z: str) -> None:
+        results = parse_published_results_html(_page(_table(_row("7", z))))
+        assert results.z_by_event == {} and len(results.unreadable_rows) == 1
 
     def test_an_event_with_an_empty_z_cell_has_no_published_value(self) -> None:
         results = parse_published_results_html(_page(_table(_row("1", ""), _row("2", "0.5"))))
@@ -661,13 +928,34 @@ def _second_check(
     """
     registry = archive.registry(*extra)
     table = _published(published)
-    record = replace(check_published_record(table, registry), composition=composition)
+    record = replace(
+        check_published_record(table, registry, NO_DIFFERENCES), composition=composition
+    )
     return check_pipeline_against_published(archive.dir, registry, table, record)
 
 
 class TestThePipelineCheck:
     """§11, check 2: "the pipeline's composite must lie within **0.05** of the composite of GCP's
     published values for the same events"."""
+
+    def test_a_renumbered_events_published_value_is_its_own_rows(self, tmp_path: Path) -> None:
+        """Check 2 reads the table through check 1's correspondence: registry 4's published
+        value is the table's row 5, and the table's row 4 is another event's."""
+        archive = _Archive(tmp_path)
+        table = _pinned(
+            {1: archive.hand_z[1], 2: archive.hand_z[2], 3: archive.hand_z[3], 4: 9.0}
+            | {5: archive.hand_z[4] + 0.25}
+        )
+        registry = archive.registry()
+        correspondence = _correspondence(table, renumbered={5: 4}, table_only={4})
+        record = replace(
+            check_published_record(table, registry, correspondence),
+            composition=Composition.STOUFFER,
+        )
+        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        published = {c.event_id: c.published_z for c in check.compared}
+        assert published[4] == archive.hand_z[4] + 0.25
+        assert {c.event_id: c.difference for c in check.compared}[4] == pytest.approx(-0.25)
 
     def test_each_events_pipeline_z_is_recipe_1_by_hand(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)
@@ -784,7 +1072,10 @@ class TestThePipelineCheck:
         event = _event(1, windows=((start, start + timedelta(seconds=29)),))
         registry = EventRegistry(events=(event,))
         table = _published({1: 0.5})
-        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        record = replace(
+            check_published_record(table, registry, NO_DIFFERENCES),
+            composition=Composition.STOUFFER,
+        )
         check = check_pipeline_against_published(tmp_path, registry, table, record)
         assert [event_id for event_id, _ in check.left_out] == [1]
         assert "carry no usable trial value" in check.left_out[0][1]
@@ -811,7 +1102,10 @@ class TestThePipelineCheck:
         _write_year(tmp_path, 2003, rows)
         event = _event(1, windows=((start, start + timedelta(seconds=39)),))
         registry, table = EventRegistry(events=(event,)), _published({1: 0.0})
-        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        record = replace(
+            check_published_record(table, registry, NO_DIFFERENCES),
+            composition=Composition.STOUFFER,
+        )
         check = check_pipeline_against_published(tmp_path, registry, table, record)
         removed = values.copy()
         removed[0, 0] = np.nan
@@ -826,7 +1120,7 @@ class TestThePipelineCheck:
     def test_a_record_with_no_composition_cannot_be_compared_by(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)
         registry, table = archive.registry(), _published(dict(archive.hand_z))
-        record = check_published_record(table, registry)
+        record = check_published_record(table, registry, NO_DIFFERENCES)
         assert record.composition is None
         with pytest.raises(ValueError):
             check_pipeline_against_published(archive.dir, registry, table, record)
@@ -834,7 +1128,10 @@ class TestThePipelineCheck:
     def test_a_record_from_another_registry_or_table_is_refused(self, tmp_path: Path) -> None:
         archive = _Archive(tmp_path)
         registry, table = archive.registry(), _published(dict(archive.hand_z))
-        record = replace(check_published_record(table, registry), composition=Composition.STOUFFER)
+        record = replace(
+            check_published_record(table, registry, NO_DIFFERENCES),
+            composition=Composition.STOUFFER,
+        )
         fewer = EventRegistry(events=tuple(archive.events[:3]))
         with pytest.raises(ValueError):
             check_pipeline_against_published(archive.dir, fewer, table, record)
@@ -944,7 +1241,7 @@ class TestBothChecks:
 
     def test_reproduced_when_both_pass(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
-        result = reproduce_published_result(archive.dir, registry, table)
+        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
         assert result.published_record.passed
         assert result.pipeline is not None and result.pipeline.passed
         assert result.reproduced
@@ -958,7 +1255,7 @@ class TestBothChecks:
         self, tmp_path: Path
     ) -> None:
         archive, registry, table = _full_scenario(tmp_path, pipeline_offset=0.05)
-        result = reproduce_published_result(archive.dir, registry, table)
+        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
         assert result.published_record.passed
         assert result.pipeline is not None and not result.pipeline.passed
         assert not result.reproduced
@@ -969,7 +1266,7 @@ class TestBothChecks:
         """The pipeline matches every event it computes and the record still fails: no
         composition is named, so the second check is not computed at all."""
         archive, registry, table = _full_scenario(tmp_path, total=PUBLISHED_TOTAL_Z + 0.2)
-        result = reproduce_published_result(archive.dir, registry, table)
+        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
         assert not result.published_record.passed
         assert result.pipeline is None
         assert not result.reproduced
@@ -989,6 +1286,7 @@ class TestBothChecks:
             archive.dir,
             fewer,
             _published({i: v for i, v in values.items() if i != 500} | {499: moved}),
+            NO_DIFFERENCES,
         )
         assert result.published_record.returns_total[Composition.STOUFFER]
         assert not result.published_record.count_matches
@@ -999,7 +1297,7 @@ class TestBothChecks:
         """Why §11 was amended: a band on 7.31 itself is read against the events the pipeline can
         compute, four here, and fails a pipeline with no error."""
         archive, registry, table = _full_scenario(tmp_path)
-        assert reproduce_published_result(archive.dir, registry, table).reproduced
+        assert reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES).reproduced
         old = reproduce_stouffer_z(processed_dir=archive.dir, registry=registry)
         assert not old.tolerance_passed
 
@@ -1009,7 +1307,7 @@ class TestTheReport:
 
     def test_the_report_is_plain_data_and_carries_both_checks(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
-        result = reproduce_published_result(archive.dir, registry, table)
+        result = reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
         report = json.loads(json.dumps(reproduction_report(result)))
         assert report["reproduced"] is True
         record = report["published_record"]
@@ -1031,9 +1329,13 @@ class TestTheReport:
 
     def test_a_failing_result_reports_the_same_fields(self, tmp_path: Path) -> None:
         archive, registry, table = _full_scenario(tmp_path)
-        passing = reproduction_report(reproduce_published_result(archive.dir, registry, table))
+        passing = reproduction_report(
+            reproduce_published_result(archive.dir, registry, table, NO_DIFFERENCES)
+        )
         _, registry_b, table_b = _full_scenario(tmp_path, pipeline_offset=0.05)
-        failing = reproduction_report(reproduce_published_result(archive.dir, registry_b, table_b))
+        failing = reproduction_report(
+            reproduce_published_result(archive.dir, registry_b, table_b, NO_DIFFERENCES)
+        )
         assert failing["reproduced"] is False
         assert passing.keys() == failing.keys()
         for key in ("published_record", "pipeline"):
@@ -1045,7 +1347,9 @@ class TestTheReport:
         assert len(pipeline["compared"]) == 4 and len(pipeline["left_out"]) == 496
 
     def test_a_result_with_no_second_check_says_so_and_still_serialises(self) -> None:
-        record = check_published_record(_published({}), EventRegistry(events=(_event(1),)))
+        record = check_published_record(
+            _published({}), EventRegistry(events=(_event(1),)), NO_DIFFERENCES
+        )
         report = reproduction_report(Phase1Reproduction(published_record=record, pipeline=None))
         assert report["pipeline"] is None and report["reproduced"] is False
         published_record = report["published_record"]
