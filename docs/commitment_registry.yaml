@@ -1819,7 +1819,10 @@ commitments:
       undefined on every null curve under churn. In the world whose epochs sit at the roster's
       changes, B is the only option that holds level, but it has little power in the literature's
       range; C keeps power but is inflated on the spectral radius. Where the epochs are coarser than
-      the roster, no option holds level. Awaiting the owner.
+      the roster, no option holds level. FOLLOW-UP SUBMITTED 2026-11-13 at the owner's request:
+      heavy's inflation factor by factor, F3's candidate rules, and a noise-equalised B
+      diagnosing B's lost power (the script's docstring section "The follow-up", code 2965b70).
+      Atlas jobs 1041211 (setup) and 1041212[] (sweeps). Awaiting its result, then the owner.
 
   - id: s2-07f-n-egg-reported
     study: 2
