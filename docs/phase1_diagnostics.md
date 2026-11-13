@@ -1698,3 +1698,52 @@ the gap between a UTC window and a local date, and is not listed.
 - Whether GCP analysed Earthdance 2010 and left it out.
 - Whether today's live registry has rows that the 2026-09-26 snapshot lacks. It was not fetched again.
 - The four events' windows beyond what the registry row gives. Only 392 has one, and it is malformed.
+
+**Where the two lists come from.** Both are GCP's own pages on `global-mind.org`. The registry is
+`pred_formal.html`, "GCP Registry of Formal Specifications for Global Events", which says the
+events "to be included in the comprehensive test ... are identified in the following table". The
+per-event results are `results.html`, Table 2. Both pages are hand-edited HTML. Each has an "edit
+below this line" marker and a template row for new entries ("new entries go above this line";
+"place new rows directly above"), and neither is generated from the other. From 317 the results
+table's numbers carry the tilde.
+
+**GCP's event pages, fetched the same day** (the owner's go-ahead, 2026-11-13). 16 pages, one
+request each, 15:24 UTC, all 200. Kept under `data/references/gcp_event_pages_2026-11-13/`, not
+committed, with their sha256 listed beside them. They are the pages Table 2 links for the twelve
+date disagreements, for the three table-only or unparsed events, and for 10.10.10. Earthdance 2010
+has no linked page on either list.
+
+- **The registry is wrong in four windows; each page states its event's window, and the table's
+  date agrees with the page.**
+  - 392: "set for 8 PM to 2 AM local time", Eastern, so 2011-09-22 00:00 to 06:00 UTC;
+    χ² 21494.147 on 21,600 df, Z −0.507. The registry's End reads 09-21 for 09-22.
+  - 488: "on Wednesday", "14:00 to 20:00 GMT". 2014-10-22 is a Wednesday; the registry's
+    2014-09-22 is a Monday. The page gives no date in its text.
+  - 505: "June 17, 2015", "8:00 pm local time ... to 04:00", so 2015-06-18 00:00 to 08:00 UTC;
+    χ² on 28,800 df. The registry reads 2015-05-18 00:00 to 07:59:59: the same hours, one month
+    early.
+  - 350: "an 8 hour period beginning at 8:00 AM Wednesday morning"; χ² 28916.4 on 28,800 df,
+    Z 0.487. 8:00 Eastern daylight time is 12:00 UTC, the registry's hour. Which Wednesday is
+    not certain. The page dates the election "Tuesday Nov 3 2010", but 2010-11-02 was the
+    Tuesday and 2010-11-03 the Wednesday. The table gives 2010-11-03. The registry's 11-04 is
+    the Wednesday of the page's own miscount.
+- **In the other eight, the table's date is wrong and the page and the registry agree:** 218
+  (07:00 to 15:00 UTC, June 8), 229 ("the whole day of the 22nd", December), 274 (from
+  September 14), 280 (20:00 UTC on November 4th), 348 (the meeting of October 18 to 20), 365
+  (February 5 and 6, 10:00 to 12:00 UTC), 432 (November 29, 17:00 to 23:00 UTC) and 512 ("the 24
+  hour UTC day of Dec 3 2015"). 367's page gives the registry's window, 22:00 February 20 to
+  22:00 February 21 UTC; the table's 20110222 is the local date.
+- **The two table-only events have pages that call them formal.**
+  - Chilean Miners Rescued: "set to begin at midnight (03:00 UTC) ... and continue for two hours",
+    2010-10-13; χ² 7109.9 on 7,200 df, Z −0.810. "As usual according to the GCP protocol, the
+    formal result is for the whole network."
+  - International Peace Day 2015: "we set September 21, International Peace Day, as a formal
+    event", "the 24 hour day beginning at 04:00 on Sept 21 UTC". The same page says of the 2014
+    Peace Day, missed at the time, "It is too late to include that event in the formal list".
+- **10.10.10 Celebrations** is a 24-hour formal event on 2010-10-10 (χ² on 86,400 df). The
+  registry's 347, World Day of Interconnection, has the same window. The match stands on the
+  window; the page speaks of "interconnection" and does not use the registry's name.
+
+So every difference between the two lists has a clerical reading: four registry windows typed
+wrong, eight results-table dates typed wrong, one event (Earthdance 2010) on the registry alone and
+two on the results alone. Nothing on either page says why the last three differ.
