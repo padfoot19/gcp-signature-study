@@ -8695,11 +8695,16 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §9 preamble ("The selected values are written into
-      configs/registered.yaml and committed to the repository; the commit hash is appended to
-      this document at the moment of locking") and the Lock-in clause
+      configs/registered.yaml and committed to the repository as the calibration commit K, after
+      registration") and the Lock-in clause, as amended by docs/amendments.md 2026-11-13 (third
+      entry; until then the preamble said the hash was appended "at the moment of locking")
     statement: >
-      Every §9-calibrated value is written to configs/registered.yaml and committed before
-      unblinding, and the lock-in commit hash is appended to the pre-registration.
+      Every §9-calibrated value is written to configs/registered.yaml and committed as the
+      calibration commit K, after the registration commit R and before any main-set file is read.
+      K differs from R only by registered.yaml and the calibration lock record, a manifest (path,
+      SHA-256, commit, size) of every lock-in verdict file. K's hash and the manifest are filed on
+      OSF as an update to the registration, with the verdict files deposited there (amendment
+      2026-11-13, third entry).
     status: absent
     symbols: []
     exercised_by: []
@@ -8714,6 +8719,11 @@ commitments:
       OWNER QUESTION, DEFERRED TO LOCK-IN (2026-09-24): should the calibration verdict files be
       committed at lock-in, as an explicit carve-out to the "never commit results/" rule? The
       lead asked to be reminded when lock-in approaches; raise it before the lock-in commit.
+      DECIDED 2026-11-12 (amendment 2026-11-13, third entry): two commits. R, the registration
+      commit, is the lock. K adds only configs/registered.yaml and the calibration lock record, a
+      manifest of every lock-in verdict file (path, SHA-256, the commit it ran at, size). K's hash
+      is filed on OSF as an update before any main-set file is read, and the verdict files go to
+      OSF; results/ stays out of git. Still absent: the record's schema and writer.
       The aggregator's only read of registered.yaml is its mtime, refusing any verdict older than
       it, which inverts §9's order (verdicts first, then registered.yaml written from them) and is
       decided by filesystem granularity (chunk-2 K8, 2026-09-25). A content cross-check needs this
@@ -9172,6 +9182,10 @@ commitments:
       nothing yet checks that a post-lock edit to Appendix A, §7 or §4 is matched by an amendment
       dated before the analysis it changes. configs/registered.yaml, which will carry the frozen
       values, is absent pre-lock.
+      DECIDED 2026-11-12 (amendment 2026-11-13, third entry): built before lock so the review reads
+      it. After R, Appendix A, §7 and §4.3 change only with an amendment dated after the lock that
+      names them; after K, configs/registered.yaml likewise; and K differs from R only by its two
+      files. Being built.
 
   - id: s1-active-egg-count-sensitivity
     study: 1
@@ -9964,6 +9978,10 @@ commitments:
       registered.yaml exists, while a plain copy would pass, so the audit measures the copy, not the
       run (the scripts/ round, chunk 3, lens 4's cut list; controls/runners/ chunk 2, K8). Beside the other lock-in owner question in
       s1-calibration-lock-record.
+      DECIDED 2026-11-12 (amendment 2026-11-13, third entry): the import manifest. Each verdict
+      records the git blob hash of every gcpsig module it imported and of its driver, with a clean
+      tree; the gate requires each to equal R's blob, replacing the mtime audit. The lock-in suite
+      is re-run at R's code. Being built.
   - id: s1-section-6-7-nonlinear-reading-settlement
     study: 1
     source: >

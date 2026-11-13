@@ -9995,3 +9995,39 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 - `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. Its paired routing was re-read through the new assembly on a scratch copy of the records. Every count in all four readings is as the 2026-11-12 note gives it: no Outcome-8 replicate of the null run is enriched, and the records carry no replication verdict.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.
+
+## 2026-11-13 (third entry) — the lock is two commits, R and K; the verdicts are tied to R by their imports; the freeze is machine-checked; the verdict files go to OSF, their hashes to git
+
+**Status of analysis at time of amendment:** none on the real archive. Nothing has been registered, and no lock-in verdict has been computed at a frozen commit.
+- **Found by:** lock-in reminders 1, 3, 4 and 13, raised over the review rounds since 2026-09-24. They are recorded in the registry's `s1-calibration-lock-record`, `s1-post-lock-freeze` and `s1-lock-in-verdict-commit-tie`.
+- **Decided:** by the owner on 2026-11-12, the recommendation taken on each.
+
+**Sections affected:**
+- `pre_registration.md`: the header's companion-code line; the Lock-in clause (a section after its last paragraph); §9's preamble; §11's build-status line on `configs/registered.yaml`.
+- `proposal_v2.tex` §5.3 (the calibration paragraph's sentence on the commit hash). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.**
+- **One commit in the text, two in practice.** The Lock-in clause, §9 and §11 speak of one commit, appended "at the moment of locking". But registration has to come before the archive is read: §11's check 2 and the pseudorandom clone read the archive (amendment 2026-11-10, fifth entry). `configs/registered.yaml` is written by §9 on the tuning set, so it is committed after registration. A registered document cannot then take its hash.
+- **A tie that checks nothing.** The lock-in gate accepts any commit string, and it judges a verdict's timing by file modification time, which inverts §9's order and depends on the filesystem.
+- **No freeze check.** Nothing checks the post-lock freeze the clause states.
+- **No home for the verdict files.** They have nowhere to live: `results/` is not committed.
+
+**The decisions** (the owner, 2026-11-12):
+1. **R is the lock** (reminder 13). It holds the protocol and all the code and is recorded at registration. **K** adds only `configs/registered.yaml` and the calibration lock record, which is checked by machine. K's hash is filed on OSF as an update to the registration before any main-set file is read.
+2. **Hashes in git, files on OSF** (reminder 1). K carries a manifest of every lock-in verdict file: path, SHA-256, the commit it ran at, and size. The files themselves go to the OSF project with K's update. `results/` stays out of git, and the one-real-fixture rule gains no second exception.
+3. **The verdicts are tied to R by their imports** (reminder 4). Each verdict records the git blob hash of every `gcpsig` module it imported and of its driver, with a clean tree, and the gate requires each to be R's blob.
+   - A Study 2 or documentation commit therefore does not invalidate a Study 1 verdict, while any change to code a verdict ran does.
+   - This replaces the modification-time check.
+   - Nearly every recorded verdict ran on code that has since changed, so the lock-in suite is re-run at R's code. Item 8 of the reminders had already planned that re-run, and it is on the order of 10,000 core-hours, most of it §6.8.5's kNN tasks.
+4. **The freeze is built now** (reminder 3), so the review reads it before lock. After R, a change to Appendix A, to §7's decision rules or to §4.3's splits needs an amendment entry dated after the lock that names it. So, after K, does a change to `configs/registered.yaml`. It also enforces that K differs from R in nothing but its two files.
+
+**Chosen over:**
+- for 1, two linked OSF registrations;
+- for 2, committing the verdict files as a named exception, or keeping them local with checksums only;
+- for 3, a verdict's commit equal to R exactly, its `src/` tree equal to R's, or no tie, disclosed;
+- for 4, building the check at lock, or disclosing that the freeze is not machine-checked.
+
+**Measurements affected:** none. No recorded measurement depends on how the lock is recorded or how a verdict names its code.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.

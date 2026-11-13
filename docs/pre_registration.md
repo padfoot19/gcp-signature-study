@@ -5,7 +5,7 @@
 **Date:** _to be filled at submission_
 **OSF DOI:** _to be filled on OSF registration_
 **Companion proposal:** `docs/proposal_v2.pdf` (binding specification)
-**Companion code:** _GitHub repo URL and commit hash to be appended at locking_
+**Companion code:** _GitHub repo URL and the registration commit R to be recorded at registration; the calibration commit K is filed on OSF before any main-set file is read (Lock-in clause)_
 
 ---
 
@@ -19,6 +19,22 @@ This document is binding from the moment it is registered on OSF and the corresp
 - Any change requires a dated entry in `docs/amendments.md` written **before** the new analysis runs, with full justification and a description of what the unamended protocol would have produced.
 
 The first analytical run on the **main set** (defined in §4) begins only after this document is OSF-registered, the git commit hash is recorded here, and Phase 6 calibration (§9) has passed on the tuning set.
+
+**Two commits (amendment 2026-11-13, third entry).**
+- **R, the registration commit**, holds this document and all the analysis code. It is "the lock": the commit this clause and Appendix A fix, and the commit recorded in the header.
+- **K, the calibration commit**, adds `configs/registered.yaml`. It also adds the calibration lock record: the manifest of every lock-in verdict file, giving each file's path, SHA-256, the commit it ran at, and its size.
+
+Registration comes first because the archive is read only after it (§11). §9 then runs on the tuning set, since the pseudorandom clone is built from its files. K may differ from R in nothing but those two files, which is machine-checked.
+
+Before any main-set file is read:
+- K's hash and the manifest are filed on OSF as an update to the registration;
+- the verdict files themselves are deposited there, while `results/` stays out of git.
+
+**The verdicts the lock-in gate reads are tied to R by their imports.** Each records the git blob hash of every `gcpsig` module it imported, and of its driver, and that its tree was clean. The gate requires each blob to be R's. A verdict computed by other code is re-run at R's code, and the lock-in suite is re-run there before K.
+
+**The freeze is machine-checked.** After R, a change to Appendix A, to §7's decision rules or to §4.3's splits, and after K a change to `configs/registered.yaml`, needs an amendment entry dated after the lock that names it.
+
+*(Until this amendment the clause, §9 and §11 spoke of one commit, and §9 said its hash was "appended to this document at the moment of locking", which a registered document cannot take. The verdict tie accepted any commit string, and the gate judged a verdict's timing by file modification time. The owner's decisions on lock-in reminders 1, 3, 4 and 13.)*
 
 ---
 
@@ -926,7 +942,7 @@ Some tests are not re-run on these arms. Test D is its own arm. The §6.8.6 genu
 
 ## 9. Calibration Steps (run on tuning set before unblinding)
 
-These calibration analyses are run on the **tuning set only** before any main-set analysis. The selected values are written into `configs/registered.yaml` and committed to the repository; the commit hash is appended to this document at the moment of locking.
+These calibration analyses are run on the **tuning set only** before any main-set analysis. The selected values are written into `configs/registered.yaml` and committed to the repository as the calibration commit K, after registration. K's hash is filed on OSF as an update to the registration before any main-set file is read (Lock-in clause). *(Amendment 2026-11-13, third entry: this said the hash "is appended to this document at the moment of locking". The registration commit R comes first, and a registered document cannot take a later hash.)*
 
 ### 9.1 φ-scaling parameter selection
 
@@ -1033,7 +1049,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 - `configs/device_family_mapping.yaml` — **not yet present**; its free-text→enumeration mapping is partly gated on the frozen egghosts roster (§6.9.1).
 - `configs/event_category_rubric.md` — **in preparation** (a DRAFT is being written for review — see the design notes and the §6.9.3/§9.4 coding protocol; not yet wired into any run).
 - `data/auxiliary/event_category_locked.csv` — **not yet present** (produced by the §6.9.3 double-coding before main-set unblinding).
-- `configs/registered.yaml` — **correctly absent**: it is the lock-time calibration artifact written by §9 and committed at OSF lock, not a pre-lock file.
+- `configs/registered.yaml` — **correctly absent**: it is the calibration artifact written by §9 and committed as the calibration commit K, after registration, with K's hash filed on OSF (Lock-in clause; amendment 2026-11-13, third entry, where this said "committed at OSF lock").
 - `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` — frozen (provenance `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned; the 2026-06-15 amendment; re-verified 2026-10-08 by `scripts/verify_gpw_raster.py`). *(Amendment 2026-10-08: this and the table above named `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`, which no file carries.)*
 - `configs/event_window_overrides.json` — **present** and committed (the §5.2 registry-parse override table).
 
