@@ -2640,7 +2640,10 @@ commitments:
       where the row's own text registers different windows than its Begin/End cells give; a
       rewrite declares the windows the row parsed to, changes nothing else, and is refused if
       the row no longer parses to them, so 'no modification' of what the registry states is
-      preserved.
+      preserved. Since amendment 2026-11-13 (fourth entry) a repair or a rewrite may also take a
+      window's date from GCP's own page for that event, where the page states the window and the
+      row's date contradicts it; such an entry keeps the row's times of day, changes only the date
+      and names the page and its sha256 (#350, #392, #488, #505).
     status: implemented_unwired
     symbols:
       - gcpsig.acquisition.registry.apply_window_overrides
@@ -2663,6 +2666,14 @@ commitments:
       replaces_parsed_windows; K1's case, a repair entry against a cleanly parsed row, is
       still skipped. Reverting the rewrite path, its parsed-window check or its other-fields
       check each fails a test. The override schema went to 3 (2 is the registry document's).
+      AMENDED 2026-11-13 (amendments.md 2026-11-13, fourth entry): §11's check 1 read GCP's event
+      pages where its registry and results table disagree, and four registry windows took their
+      dates from them, each keeping the row's times of day: #392 a repair (its End before its
+      Begin), #350, #488 and #505 rewrites through the existing outcome 4. No code changed; the
+      code cannot tell which grounds an entry rests on, so the rationale names the page and its
+      sha256, and test_a_page_corrected_entry_keeps_the_rows_times_and_takes_the_pages_date checks
+      the times of day, the date and the declared parsed window against the rows' cells copied by
+      hand.
 
 
       The existing coverage could not see it: the only test applying the real config built
@@ -2745,7 +2756,10 @@ commitments:
       and #274 parsed as 42- and 6-day windows while their Recipe cells register 14 and 7
       short windows. The owner chose to transcribe #72, #223 and #274 from their own row text
       (§5.2, s1-override-parse-repair-only) and to exclude #392, which only outside facts
-      could resolve. The window clause holds today because an unparsed row yields no event;
+      could resolve. AMENDED 2026-11-13 (fourth entry): GCP's own page for #392 states its
+      window (8 PM to 2 AM Eastern, 2011-09-22 00:00 to 05:59:59 UTC), and §5.2 now repairs it
+      from that page, so on that snapshot the rule excludes no event and 499 events are
+      accepted. The window clause holds today because an unparsed row yields no event;
       what is still owed is the recipe predicate and the reported count and IDs, which need
       the formal-analysis driver (s1-archive-span). Hence still absent.
 
@@ -2788,6 +2802,9 @@ commitments:
       and 274 (rewrites) added from the 2026-09-26 snapshot, schema 3. A test re-derives each
       entry's windows from its row's own text and, for the rewrites, checks that the schedule
       reproduces the row's Begin and End exactly.
+      UPDATED 2026-11-13 (amendments.md 2026-11-13, fourth entry): entries 350, 392, 488 and 505
+      added, their dates from GCP's event pages fetched that day (digests in each rationale).
+      Nine entries; five rewrites.
 
 
       SCHEMA-VERSIONED: the field was present and read by nothing on both sides — 999 loaded
@@ -4059,15 +4076,17 @@ commitments:
       computed and reported as a descriptive supplementary echo with no confirmatory role"), as
       amended 2026-07-11, 2026-08-24 (second entry) and 2026-11-11 (fourth entry)
     statement: >
-      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T for a
-      window with every second reported, is computed beside the confirmatory sub-path feature and
-      reported as a descriptive echo with no confirmatory role. It keeps a second no egg reports
-      as a zero increment, and the number of windows holding one is reported beside it.
+      The whole-window m = 1 signature, byte-identical to the §5.1 feature at tau_s = T for
+      every window it reads, is computed beside the confirmatory sub-path feature and reported as
+      a descriptive echo with no confirmatory role. It reads only windows with every second
+      reported, and the number of windows it leaves out is reported beside it.
     status: implemented_unwired
     symbols:
+      - gcpsig.paths.features.whole_window_echo
       - gcpsig.supervised.test_a.run_test_a
       - gcpsig.supervised.test_b.run_test_b
     exercised_by:
+      - tests/paths/test_features.py
       - tests/supervised/test_test_a.py
       - tests/supervised/test_test_b.py
     wired_into: []
@@ -4078,6 +4097,13 @@ commitments:
       "nothing confirmatory calls it" cannot read as "nothing needs it". Which statistic the echo
       reports (Test A on m = 1 is the natural reading) and whether it belongs in §12.1's ledger,
       being labelled descriptive rather than exploratory, are open; nothing reads it yet.
+      AMENDED 2026-11-13 (amendments.md 2026-11-13, fourth entry; the owner's decision on
+      lock-in reminder 28): the echo reads only windows with every second reported, as the
+      feature does at tau_s = T. Built as paths.features.whole_window_echo, which returns the
+      read windows' paths and the positions of those left out; tests re-derive the identity with
+      window_feature at tau_s = T and check a left-out window has no feature there. Making the
+      selection unconditional (every window read) fails 5 of its tests. Still unwired: nothing
+      calls the echo.
       2026-11-11 (amendment fourth entry): the feature now leaves out a second no egg reports; the
       echo, which has no sub-window to leave out, does not, so it carries the outage artefact the
       feature lost (docs/phase3_diagnostics.md 2026-11-11). Disclosed with a count that is owed
@@ -5684,6 +5710,10 @@ commitments:
       s1-outcome-precedence-normative already points at §7.4 "as further amended ...
       2026-07-19" without registering what that amendment obliges.
 
+      AMENDED 2026-11-13 (fourth entry): S is read on the windows the whole-window echo reads,
+      which have every second reported (s1-whole-window-echo-report), so an outage second no
+      longer reads as zero variance in the deficit direction.
+
       Structurally easy to lose, and worth naming why: it is a REPORTING obligation with no
       routing consequence — "the outcome stamp remains exactly as the sign-blind rules
       produce it" — so no verdict depends on it and no gate can miss it.
@@ -6129,11 +6159,13 @@ commitments:
       ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline");
       docs/phase1_acquisition_spec.md §8, §14
     statement: >
-      the Phase-1 reproduction passes only when two checks both pass. (1) GCP's published
-      per-event Z-scores, over the events the registry's Include column does not reject, number
-      500 and compose to 7.310 within 0.002, as Sum Z / sqrt(n) or as the recipe's chi-square
-      composite; the check reads no RNG data, is run before registration, and reads a snapshot
-      pinned by its sha256. (2) On the events of check 1 whose recipe the pipeline implements at
+      the Phase-1 reproduction passes only when two checks both pass. (1) Every event the
+      registry's Include column does not reject carries a published value, and GCP's published
+      per-event Z-scores number 500 and compose to 7.310 within 0.002, as Sum Z / sqrt(n) or as
+      the recipe's chi-square composite; the two pages are read through a correspondence fixed
+      with the snapshot that names each way they are known to differ, and any other difference,
+      or a named one that is absent, fails; the check reads no RNG data, is run before
+      registration, and reads a snapshot pinned by its sha256. (2) On the events of check 1 whose recipe the pipeline implements at
       registration and for every day of whose window the archive holds data, the pipeline's
       composite lies within 0.05 of the composite of GCP's published values for the same events,
       by the composition check 1 identifies; the events left out, each with its reason, and every
@@ -6146,10 +6178,28 @@ commitments:
       - gcpsig.acquisition.reproduction.load_published_results
       - gcpsig.acquisition.reproduction.parse_published_results_html
       - gcpsig.acquisition.reproduction.reproduction_report
+      - gcpsig.acquisition.reproduction.PublishedCorrespondence
+      - gcpsig.acquisition.reproduction.load_published_correspondence
+      - gcpsig.acquisition.reproduction.published_by_registry_number
+      - gcpsig.acquisition.reproduction.DEFAULT_CORRESPONDENCE_PATH
     exercised_by:
       - tests/acquisition/test_reproduction.py
     wired_into: []
     note: >
+      CHECK 1 RUN 2026-11-13 at the owner's go-ahead (docs/phase1_diagnostics.md 2026-11-13;
+      amendment 2026-11-13, fourth entry). Snapshot sha256 e13d7abe...; the reader first read 315
+      of 513 rows (a tilde on every number from 317, and '-.064') and now reads all 513. GCP's 500
+      are the unstarred rows; the pages differ in four events and three numbers, now named in
+      configs/published_results_correspondence.json, tied to the snapshot. The owner decided (a)
+      and (d) below: the table was read, and an accepted event with no published value now FAILS
+      the check unless the correspondence names it. On the snapshot, with the committed override
+      table, check 1 passes: 498 registry events and 2 named, 7.3119 as Sum Z / sqrt(n), within
+      0.002 by 0.0019 and five to eight rounding deviations beyond rounding alone (reported, band
+      not moved). Three mutants (the strict count dropped, check 2 reading by table number, the
+      snapshot tie removed) each fail a test. Items (a) and (d) below are history; (b), (c) and (e)
+      stand.
+
+
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, seventh entry; the model is
       docs/phase1_diagnostics.md 2026-11-10). BOTH CHECKS BUILT 2026-11-11, at the owner's
       instruction, in gcpsig.acquisition.reproduction; NEITHER HAS RUN. (1) check_published_record:
@@ -9839,10 +9889,11 @@ commitments:
       the same check against its single-replicate band, 18.42") and (c) ("a pseudorandom clone's
       when one is run"), as amended 2026-09-26 and 2026-11-10 (fifth entry)
     statement: >
-      When a pseudorandom clone built as §6.8.1's is pushed through the real scan, its single
-      replicate's day-lag Box-Pierce Q is read against 18.42, and (c)'s diurnality is measured on
-      it.
-    status: deferred
+      One pseudorandom clone of the main set, built as §6.8.1's from the main set's files, is
+      pushed through the real scan after the calibration commit K and before the real scan's
+      result is read; its single replicate's day-lag Box-Pierce Q is read against 18.42 and
+      reported beside Outcome 5's, and (c)'s diurnality is measured on it. It gates nothing.
+    status: absent
     symbols: []
     exercised_by: []
     wired_into: []
@@ -9854,6 +9905,10 @@ commitments:
       the tuning set, while 18.42 is the band of a scan over the main set, so a tuning-span read
       would need its own band. FIDELITY_SINGLE_BAND is defined in phase4_enrichment_control and
       read by nothing; scan_fidelity refuses any count but three. Deferred until that is decided.
+      DECIDED 2026-11-13 by the owner (amendment 2026-11-13, fourth entry; lock-in reminder 15):
+      the main set, after K, reported, gating nothing; about 560 core-hours, one scan replicate.
+      Hence absent: the clone generator exists (controls.pseudorandom_clone) but no driver pushes
+      a clone through the scan, and nothing reads FIDELITY_SINGLE_BAND.
   - id: s1-phase4-control-span
     study: 1
     source: >

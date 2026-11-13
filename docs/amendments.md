@@ -10031,3 +10031,69 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 **Measurements affected:** none. No recorded measurement depends on how the lock is recorded or how a verdict names its code.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.
+
+## 2026-11-13 (fourth entry) — §11's check 1 reads GCP's two pages through a pinned correspondence and fails an accepted event with no published value; four registry windows take their dates from GCP's event pages; the whole-window echo reads only complete windows; a main-set clone goes through the Phase-4 scan after K
+
+**Status of analysis at time of amendment:** none on the real archive. GCP's results page and 16 of its event pages were read on 2026-11-13, at the owner's go-ahead. No RNG data was read.
+- **Found by:** lock-in reminders 14, 15, 22, 24 and 28, and check 1's first run (`docs/phase1_diagnostics.md` 2026-11-13).
+- **Decided:** by the owner on 2026-11-13. The recommendation was taken on each, and on #350 the day.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - the Lock-in clause (a paragraph after the OSF list);
+  - §4.2 (the unspecified-event rule's note);
+  - §5.1 (the echo's sentence) and §5.2 (a paragraph on event pages);
+  - §6.8 item 5 (a-iv)'s clone sentence and (c)'s substrate;
+  - §7.4 Outcome 5 (a sentence) and Outcome 8's item (iii) (where S is read);
+  - §11 check 1 (the count and the correspondence);
+  - Appendix A (the published-record row, and a row for the main-set clone).
+- `proposal_v2.tex`: §5.1 (Phase 1's gate, the echo's sentence in Phase 2, the event-window paragraph in Phase 3) and §7.2 (Outcome 5). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected. Study 2 has no whole-window echo, and its own registry is GDELT's.
+
+**The findings.**
+1. **Check 1, first run (reminder 14).** The reader had never seen GCP's page, and it read 315 of 513 rows. Every number from 317 is written `~317`, and event 104's value is printed `-.064`. With both read, GCP's 500 are the table's rows without an asterisk; the 13 starred rows are the "13 of the originally specified events [...] excluded from the formal set" of a comment in the page's source. The two pages differ:
+   - **in four events.** Earthdance 2010 (#344) is accepted, with no published value. Chilean Miners Rescued (2010-10-13) and International Peace Day 2015 are published, with no registry row. Troy Davis Execution (#392) is accepted, but its End lies before its Begin, so it fails to parse.
+   - **in three numbers.** The table's `~344` to `~346` are the registry's 345 to 347.
+
+   The tilde marks those numbers, and the page gives no legend for it.
+2. **The composite.** The 500 values compose to 7.3119 as ΣZ/√n: within the 0.002 band by 0.0019, and five to eight rounding deviations above what rounding alone allows. A value, or the set GCP's total was computed on, differs from the table's. Nothing read so far says which.
+3. **The registry's dates.** GCP's event pages correct four registry windows. On the 2026-09-26 snapshot, #350's window is dated 2006-11-04 for the 2010 election, #488's falls a month early on a Monday, #505's a month early, and #392's End a day before its Begin. In each case the page and the results table agree with each other. In eight other date disagreements the results table is wrong, and the page and the registry agree.
+4. **The count (reminder 22).** Check 1 counted published values, so 500 values beside an accepted event with none passed.
+5. **The echo (reminder 28).** Since 2026-11-11 the feature leaves out a sub-path holding a second no egg reports, and at τ_s = T the whole window is that sub-path. The echo kept such a second as a zero increment, which shrinks the window's second moment, the artefact amendment 2026-11-11 (fourth entry) removed from the feature. Outcome 8's signed shift S is read off the echo's level-2 diagonal. So an outage second read as zero variance and pushed S toward the deficit direction, the direction §7.4 reads under the Outcome-8 family.
+6. **The clone and the scan (reminder 15).** §6.8 item 5 (a-iv) and (c) left a clone through the scan conditional. §6.8.1's clone covers the tuning span, whose Q would need a band of its own.
+7. **The clone's files (reminder 24).** GCP's own clone marked each file's `11,1` header line as pseudorandom. Ours keeps every file as the archive holds it and labels the directory.
+
+**The decisions** (the owner, 2026-11-13):
+1. **Fetch the table now; every accepted event needs a value** (reminders 14 and 22).
+   - The snapshot is pinned by its sha256 (`e13d7abe…`).
+   - The two pages are read through `configs/published_results_correspondence.json`, tied to that snapshot. It names the three renumbered rows, the two published events with no registry row, which are composed into the 500, and Earthdance 2010.
+   - A difference it does not name fails check 1, and so does one it names that is not there.
+   - On the snapshot, check 1 passes: 498 registry events and two named ones, 7.3119 as ΣZ/√n. The 0.0019 and what it implies are reported beside it, and the band is not moved.
+2. **The analysed set is the registry's, with the four typos repaired** (499 events).
+   - Earthdance 2010 stays in, and the two unregistered events stay out. An event registered and then never reported, or one reported without a registry row, is what a sceptic of post-hoc curation asks about, in both directions.
+   - §5.2 now lets an override take a window's date from GCP's own page for the event, keeping the row's times of day. The four entries are #392 (2011-09-22 00:00:00 to 05:59:59), #350, #488 (2014-10-22 14:00:00 to 19:59:59) and #505 (2015-06-18 00:00:00 to 07:59:59).
+   - #350's page says "Wednesday" while miscounting the election day, so the date is a choice. The owner chose 2010-11-03, the real Wednesday, which the results table also gives. The window is 12:00:00 to 19:59:59.
+   - On that snapshot §4.2's unspecified-event rule now excludes no event.
+3. **The echo reads only windows with every second reported** (reminder 28). The number left out is reported. The echo is then the feature at τ_s = T for every window it reads, and S is read on the same windows. Built as `gcpsig.paths.features.whole_window_echo`.
+4. **One main-set clone goes through the real scan after K** (reminder 15).
+   - It runs before the real scan's result is read, and is the first main-set read after K.
+   - Its Q is read against 18.42 and reported beside Outcome 5's, as what the archive's coverage gives with random values. (c)'s diurnality is measured on it too.
+   - It gates nothing. Its cost is one scan replicate, about 560 core-hours.
+5. **No in-file marker** (reminder 24). The directory label stands, and the fifth entry of 2026-11-10 is unchanged.
+
+**Chosen over:**
+- for 1, counting published values as before; and holding the fetch;
+- for 2:
+  - analysing GCP's 500 exactly, with Earthdance 2010 out and the two unregistered events in;
+  - the registry as parsed, with #392 out and three windows on the wrong days;
+  - for #350, 2010-11-04, the row's own month and day, or leaving the event out;
+- for 3, keeping the zero increments with their count reported;
+- for 4, a tuning-span clone before K with a band of its own, or no clone through the scan;
+- for 5, a checked marker record, which the real archive's reader would refuse.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-13 — **basis**. Check 1's run, the event pages, and every number above.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. Its model of the bands reads 500 events and about 475 computed, whichever events they are. The difference it left unexplained, the registry's 498 against GCP's 500, is the four events above.
+- `docs/phase2_diagnostics.md` 2026-08-24 — **unaffected**. It measured the echo's identity with the feature on windows with every second reported, the windows the echo still reads.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.
