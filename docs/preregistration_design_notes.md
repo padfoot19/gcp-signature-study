@@ -1718,3 +1718,38 @@ The composition reports what the rule reads. The choice is the owner's, as its o
 - **§10's per-level trigger.** It is reported per level, and the trigger is still read at §9.
 - **Test B's effect-size conjunct when Test A is marginal.** Not recorded.
 - **Clean Test A, defined by p alone.** At T = 900 the §9.2 threshold sits on the p = 0.005 cut (`docs/phase3_diagnostics.md` 2026-10-07).
+
+## 2026-11-13 — §6.6's scan on windows with few complete sub-paths, stage 1: the mechanism; fixed before any replicate
+
+**Why.** Amendment 2026-11-11 (fourth entry) made §5.1's feature the mean over a window's complete sub-paths: those with a reporting egg in every second. §6.6 leaves unscored only a window with none. A window that keeps a few complete sub-paths is scored, and its feature is a mean over fewer of them, so it is noisier. A nearest-neighbour distance grows with a query's own noise, so such a window may rank high. Lock-in reminder 27 asks for this to be measured before the real scan. A floor on the share would be a new rule and belongs before registration. The owner asked for the measurement on 2026-11-13.
+
+**Two stages.** Stage 1, this note, measures the mechanism alone: how a window's score and normal score move with its share of complete sub-paths, under the production score. Stage 2 would measure what the mechanism does to §6.6's enrichment test and to Outcome 5's Q under outage models, with candidate floors. It is designed after stage 1's result is recorded and goes to the owner with its cost before it runs. Stage 1 decides nothing on its own.
+
+### The measurement
+
+- **Archive.** The main set's production geometry: 2000-01-01 to 2014-12-31, 5,479 days, 1,577,952 grid positions at a 300-s stride, and 900-s windows.
+  - The per-second network z is i.i.d. N(0, 1), the null. A second in which no egg reports is the only gap that changes a window's feature. A second with some eggs missing leaves the network z's law unchanged (§4.5).
+  - Features come through the exact 44-dimensional span of `controls.phase4_knn_archives`, with each window's coordinates the mean over its complete sub-paths. A test pins that mean to production's `paths.features.window_feature` on a real `Window` with an outage.
+- **Score.**
+  - The production kNN-Mean, k = 50, on the variance norm fitted on the 10% holdout (`production_keep_mask`). A holdout window with no complete sub-path is left out of the corpus, as `anomaly.scan.fit_holdout_scorer` leaves it.
+  - Normal scores come from `anomaly.enrichment.build_aggregate_score_field`, de-seasonalised, as the enrichment test reads them.
+- **Outages.** Each archive has 3,000 episodes in which no egg reports.
+  - Starts are uniform over the span's seconds, and durations log-uniform on [3 s, 4 h] in whole seconds; overlapping episodes merge.
+  - That gives windows at every share from 1/300 to 299/300, some thousands of them, and windows wholly inside an episode, which are unscored.
+  - The design reads the mechanism. It is not a model of the real archive's outages, which no one has measured.
+- **Replicates and seed.** 3 independent archives. Archive r draws from `SeedSequence(2026111301, spawn_key=(r,))`, a seed of this measurement's own under the dated-measurement exception.
+- **Driver.** `scripts/study1_phase4_partial_windows.py`, one archive a task, run on the workstation from a clean checkout of the pinned commit. Each archive takes about one to two core-hours.
+
+### Readouts
+
+Per archive and pooled, by share bin (1; [0.9, 1); [2/3, 0.9); [0.5, 2/3); [1/3, 0.5); [0.1, 1/3); (0, 0.1)), the driver reports:
+- the number of scored windows;
+- the mean normal score;
+- the share at or above the top 1% and the top 0.1% of the standard normal (2.326 and 3.090);
+- the median score relative to the median of the complete windows.
+
+It also reports the windows with every sub-path complete that overlap a partial window, as a control. It reports the counts of unscored windows and of partial windows in the corpus.
+
+**Prediction, recorded before running.** A window's own feature noise scales as 1/(300·share), and its distance to its nearest neighbours is dominated by that noise. So the score rises steadily as the share falls. Windows below a share of about one half sit mostly in the top 1%. Windows above 0.9 are close to the complete ones.
+
+**What it will not establish.** The effect on enrichment or on Q, which stage 2 measures. The real archive's outage structure, which is unknown until it is read. Partial-egg coverage, which changes no feature.
