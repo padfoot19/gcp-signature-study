@@ -148,6 +148,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_phase4_control_run.py",
         "study1_phase4_control_sizing.py",
         "study1_phase4_maxt.py",
+        "study1_phase4_partial_windows.py",  # wilson_ci from event_set_calibration; reads no anchor value
         "study1_phase4_recall_magnitude.py",
         "study1_phase4_scan_run.py",
         "study1_phase4_stream_reuse.py",
@@ -156,9 +157,11 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_phase4_weekly_alignment.py",
         "study1_phase5_instrument_comparison.py",
         "study1_protocol_null_rate.py",
+        "study1_share_tolerance.py",  # through event_set_calibration; a synthetic null, reads no anchor value
         "study1_splice_visibility.py",
         "study1_subpath_origin_defect.py",
         "study1_subpath_signature_exploration.py",
+        "study1_test_b_fwer.py",  # rho_window_equivalent: its synthetic generators sit at rho_w
         "study1_test_c_interval.py",  # through event_set_calibration; reads no anchor value
         "study1_test_d_band_reading.py",
         "study1_xor_ablation_subpath_reverification.py",
