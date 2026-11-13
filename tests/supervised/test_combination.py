@@ -241,6 +241,15 @@ def test_a_replication_rejection_reopens_a_null_or_inconclusive_main() -> None:
         assert final_verdict(main, Verdict.INCONCLUSIVE) == (main, FinalStatus.STANDS)
 
 
+def test_a_replication_fragile_signal_does_not_reopen_a_null_main() -> None:
+    """Amendment 2026-11-13 (second entry), the owner's reading of §7.3: a replication fragile
+    signal is not "a replication rejection". §7.2 caps it, and §7.3's downgrade branch does not let
+    a fragile replication save a strong rejection either. No test held this cell before the
+    ``supervised/`` round's chunk 2, lens 1 (K2)."""
+    for main in (Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE):
+        assert final_verdict(main, Verdict.FRAGILE_SIGNAL) == (main, FinalStatus.STANDS)
+
+
 def test_fragile_signal_stands_and_cannot_be_upgraded() -> None:
     """The 2026-07-29 amendment: report the replication set, do not reclassify.
 

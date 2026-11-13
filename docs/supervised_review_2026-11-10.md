@@ -338,3 +338,36 @@ Five findings: two E1s, which go to the owner; one E3; two E4s.
 - **Claims:** the registry's "the widest null sets the max", now corrected in the note. Also `phase6_diagnostics.md` 2026-10-10's sentence that §10's trigger "does not fire under the complete null": the trigger is defined under a level-n injection.
 - **Vacuity:** `TestFwerCalibration` runs at c = 0.05, where level 1 owns the maximum. It checks what is effectively a one-level test.
 - **`controls/`:** F4's reach into §6.8.4.
+
+## Chunk 2, lens 1: commitments (2026-11-13, at `d408b00`, finished at `b34b61a`)
+
+The decision layer: `combination.py`, `level_locus.py`, `lag_structure.py` and `outcome.py`, with their tests, 4,069 lines read in full. The lens worked from the protocol to the code over §7.1–§7.8 and the §7 rows of Appendix A. It checked routing claims by enumerating `assemble_base_outcome`'s input space. Every finding was reproduced before adoption by re-running the lens's scripts at HEAD. The lens stopped once at the usage limit and was resumed.
+
+Six findings: two E1s, both decided by the owner; one E2; three E5; one E4.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **Outcome 5's criterion reads Phase 4 alone, so it can hold beside Outcomes 3, 4, 6, 7, 8 and 12, and Outcome 13's beside Outcome 8. The preamble sends such overlaps to §7.5; the assembly ordered them by a rule no clause stated.** 2,255 and 600 consistent enumerated cells. No Q was carried on a rejection, and the test oracle stated the code's order as the protocol's | `E1 · verdict · latent` [M] | **owner** (amendment 2026-11-13, second entry): Outcome 5 is read last, short of a rejection, a fragile signal and Outcome 8, with Q reported beside every other outcome (`BaseOutcomeResult.phase4_q_above_band`). Outcomes 8 and 13 together go to §7.5 with both readings stated (`SECTION_7_5_OUTCOMES_8_AND_13`; 1,200 of Outcome 8's 2,400 cells). Registry `s1-outcome-5-13-overlap-precedence` |
+| K2 | **§7.3's "a replication rejection reopens the result under §7.5" never reached the assembly.** `final_verdict` returned REOPENED, but `OutcomeInputs` had no replication input, so a reopened full null read Outcome 2. One reading for the owner: is a replication fragile signal a rejection? | `E2 · verdict · latent` [M]; sub-question `E1` [A] | `OutcomeInputs.replication`; a REOPENED null or inconclusive main goes to §7.5 with its own pattern as the base pattern, and REOPENED beside a rejection is refused. **Owner:** a fragile replication does not reopen it, now stated in §7.3 and pinned. Registry `s1-replication-reopen-routing`; slot `replication-disposition` added, ceiling 24 → 25 with its argument |
+| K3 | **`s1-level-locus-rule` was `implemented`, but `locus_for`, the call it relied on, has no caller, and the assembly takes the locus from its caller** | `E5 · record · actual` [M] | Status `implemented_unwired`. The two docstrings and the section-scope comment that said otherwise are corrected. The build that would put §7.6's guards on the outcome path (the assembly reading the c = 0.5 `TestBResult` through `locus_for`) is owed with the Phase-3 runner |
+| K4 | **Appendix A's two p ≥ 0.20 zone rows still read "ES CI contains/excludes 0".** Both §7.1 amendments stopped short of the table, and transcribed, the rows would make Test C's clean null unreachable | `E5 · record · actual` [M] | **owner:** reworded to §7.1's text (amendment 2026-11-13, second entry). No rule moves |
+| K5 | **`s1-lag-structure-reading` still said "a two-sided z of 1.96"**, the reading amendment 2026-10-01 (sixth entry) removed | `E5 · record · actual` [M] | Statement corrected: γ̂₁ one-sided, the contrast two-sided, the z and lag-0 reports, and the label's verdict-surface status |
+| K6 | **Four reporting obligations on the assembled outcome had no entry and no field.** Outcome 8's ρ* proximity and scope; a fragile main's disconfirming companion; a gate-less rejection's readings; Outcome 11's null rate | `E4 · record · latent` [M] | Registry `s1-outcome-report-obligations` (absent), owed with the Phase-3 report |
+
+**Revert checks: 4, all killed:**
+- Outcomes 8 and 13 read as 8.
+- The reopening ignored.
+- Q not carried.
+- A fragile replication reopening.
+
+The recorded null run re-read through the new assembly moves no count (`docs/phase6_diagnostics.md` 2026-10-10).
+
+**Carried items, dispositions:**
+- **(a)**, §7.6 at c = 0.5 against Test B's zone at the locked c: already registered.
+- **(b)**, the S1 artefact: moot.
+- **(c)**, B's corroboration near-automatic given a clean Test A: the lens asked what B is for. That was put to the owner beside the Test B measurement, and amendment 2026-11-13 records it.
+- **(d)**, the null-rate script's inline Phase-5 map: the surface's half is not at fault.
+
+**Cut, for other lenses:**
+- **Invariants:** the assembly accepts a rejection or fragile verdict with zones §7.2 cannot produce. It refuses only a rejection beside a clean-null Test A, and its docstring claims more.
+- **Claims:** `classify_level_locus` checks no T, and `classify_lag_structure` accepts any τ_s ≥ 3. Neither is reachable.

@@ -9952,3 +9952,46 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 - `docs/phase6_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. §6.8.4's verdict reads only the per-level unadjusted p's, which this change leaves alone. Its row recording that the adjusted p's move with c describes the procedure this amendment replaced.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.
+
+## 2026-11-13 (second entry) — Outcome 5 is read last with Q reported beside every outcome; Outcomes 8 and 13 together are a mixed pattern; a replication fragile signal does not reopen a null; Appendix A's two p ≥ 0.20 rows follow §7.1
+
+**Status of analysis at time of amendment:** none on the real archive. The outcome assembly is unwired.
+- **Found by:** the `supervised/` review round, chunk 2, commitments lens, findings K1, K2 and K4 (`docs/supervised_review_2026-11-10.md`).
+- **Decided:** by the owner on 2026-11-13, the recommendation taken on each.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §7.4, Outcome 5 and Outcome 13 (dated notes);
+  - §7.3 (a sentence on a replication fragile signal);
+  - Appendix A (the two p ≥ 0.20 decision-zone rows).
+- `proposal_v2.tex` §7.2 (Named Outcomes), Outcome 5 and Outcome 13 (a sentence each), and §7.3, the replication-set paragraph (a clause). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+- **K1, Outcome 5's overlaps.** Outcome 5's criterion reads Phase 4 alone: not enriched, and Q above 18.42. Across the assembly's enumerated input space it can therefore hold beside Outcomes 3, 4, 6, 7, 8 and 12 (2,255 combinations a consistent run can give). Neither conjunct set contains the other, so the §7.4 preamble sends each such overlap to §7.5. The assembly instead read Outcome 5 only on the non-rejection path, after Outcomes 8 and 13, and carried no Q on a rejection. No clause stated that order.
+- **K1, Outcomes 8 and 13.** Outcome 13's conjuncts (enrichment, with Test A in the null or indeterminate zone) can hold beside Outcome 8's in 600 such combinations, and the assembly read them as Outcome 8.
+- **K2.** §7.3 says a null or inconclusive main "stands as final only if the replication set does not itself reach suggestive confirmation, and a replication rejection reopens the result under §7.5". `combination.final_verdict` returned the reopening, but nothing carried it into the assembly, so a reopened full null still read Outcome 2. That half is a conformance fix and is built. The owner was asked one reading: whether a replication fragile signal is a "replication rejection".
+- **K4.** Appendix A's two p ≥ 0.20 rows still read "ES CI contains 0" and "excludes 0". They predate §7.1's amendments of 2026-10-07 (fifth entry) and 2026-11-09, which read each test against its own null value and Test C one-sided. Transcribed, they would make Test C's clean null unreachable.
+
+**The decisions** (the owner, 2026-11-13):
+1. **Outcome 5 is read last.** It applies only short of a §7.2 rejection, a fragile signal and Outcome 8. Beside every other outcome its criterion is reported, as Phase 4's enrichment is beside a rejection. No routing moves. The assembly now carries Q's reading on every routed result.
+2. **Outcomes 8 and 13 together are a mixed pattern.** They are reported under §7.5 with both readings stated, as the preamble says.
+3. **A replication fragile signal does not reopen a null or inconclusive main.** §7.2 caps it, and §7.3's downgrade branch does not let a fragile replication save a strong rejection either.
+4. **Appendix A's rows are reworded** to §7.1's text. No rule changes.
+
+**Chosen over:**
+- for 1, the literal preamble, which would move those 2,255 combinations to §7.5, and Outcome 5 as a modifier on every outcome;
+- for 2, Outcome 8 first (the assembly's order) and Outcome 13 first;
+- for 3, reading a fragile replication as a rejection;
+- for 4, leaving the rows with §7.1 governing.
+
+**Built with it.**
+- `OutcomeInputs.replication` takes §7.3's disposition, and a `REOPENED` null or inconclusive main goes to §7.5 with its own pattern as the base pattern.
+- Outcomes 8 and 13 together go to §7.5.
+- `BaseOutcomeResult.phase4_q_above_band` carries Q's reading.
+- Of the assembly's enumerated cells, 1,200 of Outcome 8's 2,400 move to §7.5.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. Its paired routing was re-read through the new assembly on a scratch copy of the records. Every count in all four readings is as the 2026-11-12 note gives it: no Outcome-8 replicate of the null run is enriched, and the records carry no replication verdict.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.

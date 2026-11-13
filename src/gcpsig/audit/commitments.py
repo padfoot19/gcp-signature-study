@@ -596,7 +596,12 @@ E1_SURFACE_CEILING: Final[int] = 0
 #: **Lowered 33 → 24 on 2026-11-10**, the first pins: nine slots shown to have an oracle, a mutation
 #: kill on the lines that decide them and a degenerate-input battery
 #: (``docs/verdict_surface_audit_2026-11-09.md``, Pins).
-VERDICT_PIN_CEILING: Final[int] = 24
+#:
+#: **Raised 24 → 25 on 2026-11-13**, an omission like ``era-check``'s: §7.3's replication
+#: disposition (``replication-disposition``) moves a reported verdict and had no slot (the
+#: ``supervised/`` round's chunk 2, lens 1, K2). The registry's ``verdict_surface`` block carries
+#: the argument.
+VERDICT_PIN_CEILING: Final[int] = 25
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

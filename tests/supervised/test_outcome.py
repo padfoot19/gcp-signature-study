@@ -27,7 +27,7 @@ from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.network.phase5 import Phase5Result, run_phase5
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.window import Window
-from gcpsig.supervised.combination import Verdict, Zone
+from gcpsig.supervised.combination import FinalStatus, Verdict, Zone, final_verdict
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
@@ -38,6 +38,8 @@ from gcpsig.supervised.outcome import (
     SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A,
     SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
+    SECTION_7_5_OUTCOMES_8_AND_13,
+    SECTION_7_5_REPLICATION_REOPENED,
     UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
     UNDETERMINED_UNLOCALISED_REJECTION,
     UNDETERMINED_VERDICT_AGAINST_ZONES,
@@ -397,6 +399,65 @@ _BELOW_THE_FLOOR = {
     "verdict": Verdict.SUGGESTIVE_CONFIRMATION,
     "test_a_zone": Zone.MARGINAL,
 }
+
+
+class TestTheReplicationSetReopensANullMain:
+    """§7.3: a null or inconclusive main "stands as final only if the replication set does not
+    itself reach suggestive confirmation, and a replication rejection reopens the result under
+    §7.5". The assembly read no replication input until the ``supervised/`` round's chunk 2,
+    lens 1 (K2), so a reopened full null read Outcome 2.
+
+    Oracle: the clause, through ``combination.final_verdict`` as the caller composes it.
+    """
+
+    @pytest.mark.parametrize(
+        ("main", "expected_base"),
+        [
+            (_ALL_CLEAN_NULL, BaseOutcome.FULL_NULL),
+            (_ALL_INDETERMINATE, BaseOutcome.INSUFFICIENT_RESOLUTION),
+        ],
+        ids=["full-null", "insufficient-resolution"],
+    )
+    @pytest.mark.parametrize(
+        "replication", [Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION]
+    )
+    def test_a_replication_rejection_reopens_it(
+        self, main: dict[str, object], expected_base: BaseOutcome, replication: Verdict
+    ) -> None:
+        verdict, status = final_verdict(main["verdict"], replication)  # type: ignore[arg-type]
+        assert status is FinalStatus.REOPENED
+        result = assemble_base_outcome(
+            _inputs(**main | {"verdict": verdict, "replication": status})
+        )
+        assert result.outcome is None and result.undetermined is None
+        assert result.section_7_5 == SECTION_7_5_REPLICATION_REOPENED
+        assert result.section_7_5_label == "mixed patterns"
+        assert result.base_pattern is expected_base
+        # The control: without the replication reading, the same main is its named outcome.
+        assert assemble_base_outcome(_inputs(**main)).outcome is expected_base
+
+    @pytest.mark.parametrize(
+        "replication",
+        [Verdict.FRAGILE_SIGNAL, Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE],
+    )
+    def test_a_replication_short_of_a_rejection_lets_it_stand(self, replication: Verdict) -> None:
+        """A replication fragile signal does not reopen it (amendment 2026-11-13, second entry):
+        §7.2 caps a fragile rejection, and §7.3's downgrade branch does not let a fragile
+        replication save a strong rejection either."""
+        verdict, status = final_verdict(Verdict.SUGGESTIVE_NULL, replication)
+        assert status is FinalStatus.STANDS
+        result = assemble_base_outcome(
+            _inputs(**_ALL_CLEAN_NULL | {"verdict": verdict, "replication": status})
+        )
+        assert result.outcome is BaseOutcome.FULL_NULL
+
+    def test_reopening_a_rejection_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            assemble_base_outcome(_inputs(replication=FinalStatus.REOPENED))
+
+    def test_a_replication_that_is_not_a_final_status_is_refused(self) -> None:
+        with pytest.raises(TypeError):
+            _inputs(replication="reopened")
 
 
 class TestARejectionTheGateHasNoVerdictOn:
@@ -866,7 +927,8 @@ class TestExhaustiveEnumeration:
         # only on a rejection surviving Test D. Amendment 2026-11-06 added the B and C zones, 25
         # pairs, so a rejection's count is 25 times what it was, and 91 of the 250 non-rejecting
         # (verdict, zones) triples are ones §7.2's table gives. Amendment 2026-11-12 sent 1,152 of
-        # Outcome 11's 4,176 cells to §7.5: a clean Phase 5 beside a weak Test A.
+        # Outcome 11's 4,176 cells to §7.5: a clean Phase 5 beside a weak Test A. Its second entry
+        # sent 1,200 of Outcome 8's 2,400 there: Outcome 13 satisfied beside it.
         assert dict(sorted(counts.items())) == {
             1: 800,
             2: 24,
@@ -875,12 +937,12 @@ class TestExhaustiveEnumeration:
             5: 5952,
             6: 1600,
             7: 19200,
-            8: 2400,
+            8: 1200,
             11: 3024,
             12: 4800,
             13: 9600,
         }
-        assert sum(counts.values()) == 84200
+        assert sum(counts.values()) == 83000
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
@@ -902,7 +964,8 @@ class TestExhaustiveEnumeration:
         assert len(refusals) == 5, "five distinct refusal reasons, each a protocol question"
 
     def test_section_7_5_cell_count(self) -> None:
-        """16,384 cells: 11,200 are §7.7's, 4,032 amendment 2026-11-06's and 1,152 2026-11-12's.
+        """17,584 cells: 11,200 are §7.7's, 4,032 amendment 2026-11-06's, 1,152 2026-11-12's and
+        1,200 2026-11-13's (Outcomes 8 and 13 both satisfied).
 
         Amendment 2026-11-12 took the last from Outcome 11, which fell from 4,176 cells to 3,024: a
         clean Phase 5 beside a Test A that neither rejects nor is null, with no clean B or C and no
@@ -923,6 +986,7 @@ class TestExhaustiveEnumeration:
             SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: 2304,
             SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A: 1728,
             SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A: 1152,
+            SECTION_7_5_OUTCOMES_8_AND_13: 1200,
         }
         no_phase5 = [r for r in routed if r.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT]
         no_gate = [r for r in routed if r.section_7_5 == SECTION_7_5_GATE_NOT_APPLICABLE]
@@ -947,7 +1011,33 @@ class TestExhaustiveEnumeration:
                 assemble_base_outcome(inputs).outcome
                 is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
             )
-            assert named == (_non_rejecting(inputs) and _outcome_8_takes_it(inputs))
+            assert named == (
+                _non_rejecting(inputs)
+                and _outcome_8_takes_it(inputs)
+                and not inputs.phase4_enrichment
+            )
+
+    def test_the_outcomes_8_and_13_route_is_exactly_both_satisfied(self) -> None:
+        """Oracle: amendment 2026-11-13 (second entry) and the §7.4 preamble: Outcome 8's two
+        conjuncts and Outcome 13's (enrichment, Test A in the null zone) both hold, and neither set
+        contains the other."""
+        for inputs in self._space():
+            routed = assemble_base_outcome(inputs).section_7_5 == SECTION_7_5_OUTCOMES_8_AND_13
+            assert routed == (
+                _non_rejecting(inputs) and _outcome_8_takes_it(inputs) and inputs.phase4_enrichment
+            )
+
+    def test_q_is_carried_beside_every_routed_result(self) -> None:
+        """Oracle: amendment 2026-11-13 (second entry): Outcome 5's criterion is reported beside
+        every other outcome, a rejection's included; a refusal carries nothing."""
+        for inputs in self._space():
+            result = assemble_base_outcome(inputs)
+            expected = (
+                None
+                if result.undetermined is not None
+                else inputs.phase4_event_independent_anomalies
+            )
+            assert result.phase4_q_above_band is expected
 
     def test_the_mismatch_refusal_is_exactly_a_rejection_in_the_null_zone(self) -> None:
         """Oracle: §7.2's verdict against §7.1's zone. A rejection in the null zone disagrees, and a

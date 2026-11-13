@@ -211,7 +211,7 @@ coverage:
                  # by the owner (amendments.md 2026-10-06): §9.2(e) read at the selected c while
                  # §7.6 reads c = 0.5 (R1), and cuts called "§9-calibrated" with no rule (R2; now
                  # fixed, with a lock check). Its separable commitments and where each landed:
-                 #   read only after Test A rejects                     s1-level-locus-rule (locus_for)
+                 #   read only after Test A rejects                     s1-level-locus-rule (locus_for; uncalled, 2026-11-13 K3)
                  #   three readings, cuts, both -> neither              s1-level-locus-rule
                  #   read at c = 0.5, tau_s = 3, L = 5; others refused  s1-level-locus-rule
                  #   odd share and persistence share as defined        s1-level-locus-rule
@@ -786,6 +786,11 @@ coverage:
       # PROTOCOL, which is the authority.
       - {id: named-outcome,            source: "7.4", alphabet: 13, pinned: false}
       - {id: outcome8-direction,       source: "7.4", alphabet: 3, pinned: false}
+      # §7.3's disposition of the main verdict once the replication set is read: stands,
+      # downgraded or reopened (combination.final_verdict). It moves a reported verdict — a strong
+      # rejection to suggestive confirmation, a null or inconclusive main to §7.5 — and had no slot
+      # (the supervised/ round, chunk 2, lens 1, K2; added 2026-11-13).
+      - {id: replication-disposition,  source: "7.3", alphabet: 3, pinned: false}
       # --- §7.6 / §7.7 interpretation.
       - {id: level-locus,              source: "7.6", alphabet: 3, pinned: false}
       # §7.8-C2's lag reading: a confirmatory reported label from {flat, decaying, unresolved}
@@ -868,7 +873,12 @@ coverage:
     # targeted mutants covered the lines no campaign reached
     # (docs/verdict_surface_audit_2026-11-09.md, Pins; docs/verdict_surface_pins_2026-11-10.tsv).
     # Pinned is not wired: genuineness-gate and era-check stay implemented_unwired.
-    remaining: 24
+    # ------------------------------------------------------------ raised 24 -> 25, 2026-11-13
+    # An omission, as era-check's was: §7.3's replication disposition has moved a reported
+    # verdict since the replication rule was written, and no slot counted it. Found by the
+    # supervised/ round's chunk 2 commitments lens (K2), which built its route into the outcome
+    # assembly the same day (amendment 2026-11-13, second entry, decision 3).
+    remaining: 25
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2444,8 +2454,9 @@ commitments:
       BUILT 2026-07-29. Encodes downgrade and reopen, and a test pins that the replication
       set can NEVER upgrade. GAP FOUND WHILE BUILDING: §7.3 enumerates strong rejection,
       suggestive confirmation, suggestive null and inconclusive — it does NOT say what a
-      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 produces one in 32
-      of the 128 cells. final_verdict RAISES there rather than defaulting. AMENDMENT RATIFIED AND
+      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 produces one in 23
+      of the 128 cells (this said 32, the count corrected in final_verdict's docstring on
+      2026-08-03; corrected here 2026-11-13). final_verdict RAISES there rather than defaulting. AMENDMENT RATIFIED AND
       APPLIED 2026-07-29 (fragile signal stands; the replication set is reported and cannot
       upgrade it, because Test-D fragility is a property of the MAIN analysis's
       window-robustness). §7.3 amended, final_verdict implements it, and the test asserts no
@@ -4319,7 +4330,7 @@ commitments:
       cuts both hold, whatever the persistence share (amendment 2026-10-01, fourth entry). The
       level-share cuts are fixed, not recalibrated at lock (amendment 2026-10-06; their lock check
       is s1-level-locus-lock-check).
-    status: implemented
+    status: implemented_unwired
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
       - gcpsig.supervised.level_locus.in_level_share_region
@@ -4342,6 +4353,13 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/outcome.py
     note: >
+      STATUS CORRECTED 2026-11-13 to implemented_unwired (the supervised/ round, chunk 2, lens 1,
+      K3): the assembly takes a LevelLocus from its caller and never calls the rule, and its one
+      caller of classify_level_locus, outcome.locus_for, has no caller in src/ or scripts/.
+      outcome.py is not a production path (s1-base-outcome-assembly is implemented_unwired), so
+      the gate's "composed into a production path" did not hold, as s1-outcome-5-criterion's did
+      not (chunk-6 K3). Owed with the Phase-3 runner: the assembly reading the c = 0.5 TestBResult
+      through locus_for, so §7.6's c, tau_s and depth guards sit on the outcome path.
       WIRED 2026-09-18 into the §7.4/§7.7 assembly, which reads the locus to separate Outcomes 1,
       6 and 12 and refuses rather than guesses when the decomposition localises nothing. Before
       that the rule was computed by nothing on the confirmatory path, which is how the 2026-09-18
@@ -4575,10 +4593,14 @@ commitments:
     statement: >
       At the headline tau_s = 3, Test B reports the lag-0, lag-1 and lag-2 excesses - exact
       readouts of the quadratic coordinates of levels 2-4 - with their sampling covariance. The
-      lag reading then reads the persistent part as FLAT (gamma_1 resolved and
-      gamma_2 - gamma_1/2 resolved above 0), DECAYING (resolved below 0) or UNRESOLVED, at a
-      two-sided z of 1.96. Both thresholds are fixed by argument. No readout exists at
-      tau_s = 15.
+      lag reading then reads the persistent part as FLAT (gamma_1 > 1.96 SE, one-sided at 2.5%,
+      and gamma_2 - gamma_1/2 > 1.96 SE), DECAYING (gamma_1 so resolved and the contrast < -1.96
+      SE) or UNRESOLVED, the contrast two-sided at 5% (amendment 2026-10-01, sixth entry). A
+      gamma_1 resolved below zero reads UNRESOLVED and is reported with its z, and the lag-0
+      excess is reported. It is a confirmatory reported label on the verdict surface (amendment
+      2026-10-01, second entry). Both thresholds are fixed by argument. No readout exists at
+      tau_s = 15. (Corrected 2026-11-13: this said "at a two-sided z of 1.96", the gate amendment
+      2026-10-01 (sixth entry) removed; the supervised/ round, chunk 2, lens 1, K5.)
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.lag_structure.classify_lag_structure
@@ -4860,6 +4882,8 @@ commitments:
       - gcpsig.supervised.outcome.SECTION_7_5_GATE_NOT_APPLICABLE
       - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
       - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A
+      - gcpsig.supervised.outcome.SECTION_7_5_OUTCOMES_8_AND_13
+      - gcpsig.supervised.outcome.SECTION_7_5_REPLICATION_REOPENED
       - gcpsig.supervised.outcome.SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
@@ -5529,6 +5553,86 @@ commitments:
       A, B and C, Phase 5's joint-RBF test and Phase 4's §6.6 enrichment test with Outcome 5's
       Q, at the headline's configuration; not Test D (its own arm), the §6.8.6 gate or the §6.9
       battery. The Phase-4 re-scan is priced before it runs.
+
+  - id: s1-outcome-5-13-overlap-precedence
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 preamble ("the outcome with the more specific — strictly larger —
+      satisfied conjunct set takes precedence; §7.5 applies only where no such precedence resolves the
+      overlap"), Outcome 5 and Outcome 13 as amended by docs/amendments.md 2026-11-13 (second entry)
+    statement: >
+      Outcome 5 is read only short of a §7.2 rejection, a fragile signal and Outcome 8, and its
+      criterion (Q against 18.42) is reported beside every other outcome. A pattern satisfying both
+      Outcome 8 and Outcome 13 is reported under §7.5 as a mixed pattern with both readings stated.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.SECTION_7_5_OUTCOMES_8_AND_13
+      - gcpsig.supervised.outcome.BaseOutcomeResult.phase4_q_above_band
+      - gcpsig.supervised.outcome.assemble_base_outcome
+    exercised_by:
+      - tests/supervised/test_outcome.py
+    wired_into: []
+    note: >
+      FILED, DECIDED AND BUILT 2026-11-13 (the supervised/ round, chunk 2, lens 1, K1; amendment
+      2026-11-13, second entry). The assembly had ordered these overlaps with no recorded rule:
+      Outcome 5's conjuncts held beside another returned outcome in 2,255 consistent enumerated
+      cells and carried no Q on a rejection, and Outcome 13's beside Outcome 8 in 600. Outcome 5's
+      order is now the protocol's; Q is carried on every routed result; 1,200 of Outcome 8's
+      2,400 enumerated cells moved to §7.5. Pinned by the exact-route enumerations and
+      test_q_is_carried_beside_every_routed_result. Unwired with the assembly.
+
+  - id: s1-replication-reopen-routing
+    study: 1
+    source: >
+      docs/pre_registration.md §7.3 ("For a main result of suggestive null or inconclusive ... stands
+      as final only if the replication set does not itself reach suggestive confirmation, and a
+      replication rejection reopens the result under §7.5"), as amended by docs/amendments.md
+      2026-11-13 (second entry: a replication fragile signal does not reopen it)
+    statement: >
+      For a main §7.2 verdict of suggestive null or inconclusive, the named outcome the main
+      analysis assembles stands as final only if the replication verdict is short of suggestive
+      confirmation; a replication rejection reopens the result under §7.5, with the main's pattern
+      as its base pattern. A replication fragile signal does not reopen it.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.combination.final_verdict
+      - gcpsig.supervised.outcome.OutcomeInputs.replication
+      - gcpsig.supervised.outcome.SECTION_7_5_REPLICATION_REOPENED
+    exercised_by:
+      - tests/supervised/test_outcome.py
+      - tests/supervised/test_combination.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-11-13 (the supervised/ round, chunk 2, lens 1, K2). final_verdict
+      returned REOPENED, but OutcomeInputs had no replication input and its verdict field could not
+      carry it, so a reopened full null read Outcome 2. The verdict slot replication-disposition
+      was added with it (VERDICT_PIN_CEILING 24 -> 25, argued in the verdict_surface block).
+      Unwired: nothing composes final_verdict with the assembly yet; the Phase-3 runner owes it.
+
+  - id: s1-outcome-report-obligations
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 Outcome 8 (the detection-margin caveat, "reported with the
+      effect-size proximity to ρ* noted"; binding consequence (i), "reported with that scope"), §7.3
+      (a fragile main's replication clean null "reported as a disconfirming companion"), §7.7 (a
+      rejection the gate has no verdict on, "with its base pattern and the gate's readings beside
+      it"), and docs/amendments.md 2026-11-06 (Outcome 11 "the report reads it with this rate beside
+      it")
+    statement: >
+      An Outcome-8 call is reported with Test A's effect size against the §9.2 clean-rejection
+      boundary and with the narrow, impure band it is confined to; a fragile-signal main whose
+      replication set is clean null on the headline tests reports it as a disconfirming companion; a
+      rejection §6.8.6's gate has no verdict on is reported with ES_full, the floor and the gate's
+      readings; an Outcome-11 call is reported with the measured rate at which a true null reads it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-13 by the supervised/ round, chunk 2, lens 1 (K6). BaseOutcomeResult carries a
+      basis string and no field for any of these, and no entry named them: the direction disclosure
+      (iii) has its own (s1-direction-of-shift-disclosure) and Phase 5's zone beside Outcome 2 is in
+      s1-phase5-reading-in-the-outcomes. Owed with the Phase-3 report (s1-test-a-reporting-grid).
 
   - id: s1-generator-routing-at-zones
     study: 1

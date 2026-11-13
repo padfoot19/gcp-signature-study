@@ -108,13 +108,13 @@ References
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 
-from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
+from gcpsig.supervised.combination import FinalStatus, Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
 from gcpsig.supervised.test_b import TestBResult
 
@@ -178,7 +178,10 @@ class GenuinenessGate(str, Enum):
 class OutcomeInputs:
     """Everything §7.4/§7.7 reads, each from the section that produces it."""
 
-    #: §7.2 (optionally after §7.3's replication disposition — the caller decides which).
+    #: §7.2's verdict for the main analysis, after §7.3's downgrade where one applies. §7.3's
+    #: reopening of a null or inconclusive main cannot be carried here, since it leaves the verdict
+    #: unchanged; it is :attr:`replication`. This said "the caller decides which" until the
+    #: ``supervised/`` round's chunk 2, lens 1 (K2).
     verdict: Verdict
     #: §7.1 zone of Test A alone. Outcome 8 turns on it, not on the combined verdict (§7.7).
     test_a_zone: Zone
@@ -201,6 +204,11 @@ class OutcomeInputs:
     #: §11: the published Stouffer Z = 7.31 reproduced on the same cleaned data — a conjunct of
     #: Outcome 2 as §7.4 writes it.
     phase1_integrity_reproduced: bool
+    #: §7.3's disposition once the replication set is read (``combination.final_verdict``), or
+    #: ``None`` before. ``REOPENED`` sends a null or inconclusive main to §7.5 whatever it would
+    #: otherwise read (amendment 2026-11-06, decision 2, kept the clause; the round's chunk 2, K2).
+    #: A replication fragile signal does not reopen it (amendment 2026-11-13, second entry).
+    replication: FinalStatus | None = None
 
     def __post_init__(self) -> None:
         """Refuse an input that is not of its type.
@@ -231,6 +239,8 @@ class OutcomeInputs:
                 raise TypeError(f"{name} must be a {kind.__name__}; got {value!r}")
         if self.locus is not None and not isinstance(self.locus, LevelLocus):
             raise TypeError(f"locus must be a LevelLocus or None; got {self.locus!r}")
+        if self.replication is not None and not isinstance(self.replication, FinalStatus):
+            raise TypeError(f"replication must be a FinalStatus or None; got {self.replication!r}")
         for name in (
             "phase4_enrichment",
             "phase4_event_independent_anomalies",
@@ -277,6 +287,11 @@ class BaseOutcomeResult:
     #: and the gate's readings beside it". ``None`` where the pattern has none, with no Phase-5
     #: verdict.
     base_pattern: BaseOutcome | None = None
+    #: Outcome 5's criterion, the Phase-4 score field's day-to-day structure above its band, as
+    #: Phase 4 read it. Set on every routed result: Outcome 5 is read only short of a §7.2
+    #: rejection, a fragile signal and Outcome 8, and its criterion is reported beside every other
+    #: outcome (amendment 2026-11-13, second entry). ``None`` on a refusal.
+    phase4_q_above_band: bool | None = None
 
 
 #: §7.2 verdicts that are network-path rejections for §7.7's purposes.
@@ -339,6 +354,21 @@ SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A: Final[str] = (
     "'no primary test in the clean-rejection zone' reads Phase 5 too (amendment 2026-11-12). No "
     "other named outcome is satisfied, so per the §7.4 preamble it is reported under §7.5, with "
     "each test's zone and Phase 5's p and MMD² stated."
+)
+#: Outcome 8 and Outcome 13 both satisfied: Test A in the null zone, Phase 5 clean and Phase 4
+#: enriched. Neither conjunct set contains the other (amendment 2026-11-13, second entry).
+SECTION_7_5_OUTCOMES_8_AND_13: Final[str] = (
+    "Test A is in the null zone, Phase 5's joint test rejects cleanly and Phase 4 meets the §6.6 "
+    "enrichment criterion, so Outcome 8 and Outcome 13 are both satisfied and neither satisfied "
+    "conjunct set contains the other. Per the §7.4 preamble it is reported under §7.5, with both "
+    "readings stated (amendment 2026-11-13, second entry)."
+)
+#: A null or inconclusive main that the replication set reopens (§7.3).
+SECTION_7_5_REPLICATION_REOPENED: Final[str] = (
+    "The main analysis reads a suggestive null or inconclusive verdict, and the replication set "
+    "reaches suggestive confirmation or a rejection, which §7.3 says reopens the result under "
+    "§7.5. It is reported there with the main analysis's own pattern as its base pattern and the "
+    "replication set's verdict beside it."
 )
 #: Enrichment beside a marginal Test A. Outcome 13 takes only the null or indeterminate zone.
 SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: Final[str] = (
@@ -591,8 +621,11 @@ def locus_for(test_b: TestBResult | None, *, test_a_rejected: bool) -> LevelLocu
     """Return the §7.6 locus of a Test-B result, or ``None`` when §7.6 is not read.
 
     §7.6 is headed "conditional on rejection", so the locus exists only where Test A rejects.
-    This is where :func:`gcpsig.supervised.level_locus.classify_level_locus` is called on the
-    confirmatory path: the assembly reads the rule rather than a transcription of its thresholds.
+    This is the one place :func:`gcpsig.supervised.level_locus.classify_level_locus` is called for
+    the outcome layer, so the assembly reads the rule rather than a transcription of its thresholds.
+    Nothing calls it yet: :func:`assemble_base_outcome` takes the locus from its caller, and the
+    Phase-3 runner that would call this is unbuilt (``s1-level-locus-rule``, implemented and
+    unwired; the ``supervised/`` round's chunk 2, lens 1, K3).
 
     Parameters
     ----------
@@ -712,6 +745,16 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             basis="§7.2; §7.4 Outcomes 2 and 11",
         )
     if a is Zone.CLEAN_NULL and inputs.phase5 is Phase5Resolution.RELATIONAL:
+        if inputs.phase4_enrichment:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=None,
+                battery_overlay_applies=False,
+                basis="§7.4 preamble — Outcomes 8 and 13 both satisfied, incomparable conjunct "
+                "sets (amendment 2026-11-13, second entry)",
+                section_7_5=SECTION_7_5_OUTCOMES_8_AND_13,
+                section_7_5_label="mixed patterns",
+            )
         return BaseOutcomeResult(
             outcome=BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
             undetermined=None,
@@ -802,7 +845,7 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
     )
 
 
-def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
+def _assemble(inputs: OutcomeInputs) -> BaseOutcomeResult:
     """Return the §7.4 base outcome for ``inputs``, or an explicit refusal.
 
     Order of reading, per §7.7: the §7.2 verdict names a rejection surviving Test D, the §6.8.6
@@ -873,3 +916,46 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             )
         return result
     return _non_rejection_outcome(inputs)
+
+
+def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
+    """Return the §7.4 base outcome for ``inputs``, or an explicit refusal.
+
+    The main analysis is assembled first (:func:`_assemble`, whose docstring gives the order of
+    reading). Two readings then apply to every routed result:
+
+    - **§7.3's reopening.** With :attr:`OutcomeInputs.replication` ``REOPENED``, a null or
+      inconclusive main goes to §7.5 with its own pattern as the base pattern. Nothing in the
+      assembly read the replication set until the ``supervised/`` round's chunk 2, lens 1 (K2),
+      so a reopened full null still read Outcome 2.
+    - **Outcome 5's criterion is carried.** Outcome 5 is read only short of a §7.2 rejection, a
+      fragile signal and Outcome 8, and Q's reading is reported beside every other outcome
+      (amendment 2026-11-13, second entry).
+
+    A refusal is returned as it stands.
+
+    Raises
+    ------
+    ValueError
+        If ``replication`` is ``REOPENED`` beside a main verdict §7.3 cannot reopen: only a
+        suggestive null or inconclusive main is reopened.
+    """
+    result = _assemble(inputs)
+    if result.undetermined is not None:
+        return result
+    if inputs.replication is FinalStatus.REOPENED:
+        if inputs.verdict not in (Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE):
+            raise ValueError(
+                f"§7.3 reopens only a suggestive null or inconclusive main; got {inputs.verdict}"
+            )
+        result = BaseOutcomeResult(
+            outcome=None,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis=f"§7.3 — a replication rejection reopens the result under §7.5; base pattern: "
+            f"{result.basis}",
+            section_7_5=SECTION_7_5_REPLICATION_REOPENED,
+            section_7_5_label="mixed patterns",
+            base_pattern=result.outcome,
+        )
+    return replace(result, phase4_q_above_band=inputs.phase4_event_independent_anomalies)
