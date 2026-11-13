@@ -42,9 +42,23 @@ from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
+import pandas as pd
 
-from gcpsig.anomaly.enrichment import build_aggregate_score_field
-from gcpsig.controls.phase4_control_run import run_provenance, start_state, unmoved
+from gcpsig.anomaly.enrichment import (
+    AggregateScoreField,
+    EventWindow,
+    aggregate_enrichment,
+    aggregate_event_arms,
+    build_aggregate_score_field,
+    cross_day_structure,
+)
+from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.controls.phase4_control_run import (
+    load_main_set_calendar,
+    run_provenance,
+    start_state,
+    unmoved,
+)
 from gcpsig.controls.phase4_fields import ControlGrid, production_keep_mask, score_frame
 from gcpsig.controls.phase4_knn_archives import (
     BLOCKS_PER_WINDOW,
@@ -58,6 +72,7 @@ from gcpsig.controls.phase4_knn_archives import (
     whitener,
 )
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.controls.runners.event_set_calibration import wilson_ci
 
 SEED: Final[int] = 2026111301
 N_ARCHIVES: Final[int] = 3
@@ -174,12 +189,22 @@ def masked_window_z(block_z: F64, counts: I64, idx: I64) -> tuple[F64, I64]:
     return out, n
 
 
-def simulate_archive(geometry: Geometry, rng: np.random.Generator) -> tuple[F64, I64]:
-    """Every 300-s block's span coordinates (summed over complete sub-paths) and its count."""
+def simulate_archive(
+    geometry: Geometry,
+    rng: np.random.Generator,
+    episodes: tuple[I64, I64] | None = None,
+) -> tuple[F64, I64]:
+    """Every 300-s block's span coordinates (summed over complete sub-paths) and its count.
+
+    ``episodes`` are the outages as ``(starts, ends)``; without them stage 1's are drawn from
+    ``rng`` first, as stage 1 drew them.
+    """
     grid = geometry.grid()
     span = feature_span()
     n_seconds = grid.n_days * SECONDS_PER_DAY
-    starts, ends = draw_episodes(rng, n_seconds, geometry.n_episodes)
+    starts, ends = (
+        draw_episodes(rng, n_seconds, geometry.n_episodes) if episodes is None else episodes
+    )
     per_day = SECONDS_PER_DAY // (TAU * SUBPATHS_PER_BLOCK)
     block_z = np.empty((grid.n_windows, span.projection.shape[1]))
     counts = np.empty(grid.n_windows, dtype=np.int64)
@@ -309,8 +334,329 @@ def compose(
     return {"commit": commits.pop(), "design": expected, "archives": rows, "pooled": pooled}
 
 
+# ---------------------------------------------------------------------------------------- stage 2
+# What partial windows do to the enrichment test, and which floor removes it
+# (docs/preregistration_design_notes.md 2026-11-13, stage 2).
+
+SEED2: Final[int] = 2026111302
+N_PER_MODEL: Final[int] = 250
+MODELS: Final[tuple[str, ...]] = ("A", "B", "C0.5", "C2")
+#: Coincident episodes: one in this share of the headline set's ``full``-rule window positions.
+COINCIDENT_SHARE: Final[dict[str, float]] = {"C0.5": 0.005, "C2": 0.02}
+COINCIDENT_DURATION: Final[tuple[int, int]] = (3, 600)
+#: (name, minimum share of complete sub-paths a scored window keeps); "none" is the current rule.
+FLOORS: Final[tuple[tuple[str, float], ...]] = (
+    ("none", 0.0),
+    ("1/3", 1.0 / 3.0),
+    ("1/2", 0.5),
+    ("2/3", 2.0 / 3.0),
+    ("0.9", 0.9),
+    ("1", 1.0),
+)
+#: A floor holds under a model when both rules' mean T is at most this.
+HOLD: Final[float] = 0.15
+EPISODES_PER_ARCHIVE: Final[int] = 3_000
+
+
+def floor_count(share: float) -> int:
+    """Return the fewest complete sub-paths a window keeps under a floor: at least one."""
+    return max(1, math.ceil(share * SUBPATHS_PER_WINDOW - 1e-9))
+
+
+def headline_positions(grid: ControlGrid, headline: list[EventWindow]) -> I64:
+    """Return the distinct grid positions whose window overlaps a headline event's interval.
+
+    The ``full`` rule's windows, by the arithmetic of ``enrichment._event_grid_indices``: window
+    ``w`` covers ``[w * stride, w * stride + window)`` and overlaps ``[s, t)`` iff
+    ``w * stride < t`` and ``w * stride + window > s``.
+    """
+    origin = int(pd.Timestamp(grid.start).value // 1_000_000_000)
+    parts = []
+    for ew in headline:
+        s_ = int(ew.start.value // 1_000_000_000) - origin
+        t_ = int(ew.end.value // 1_000_000_000) - origin
+        lo = max(0, (s_ - WINDOW_SECONDS) // STRIDE_SECONDS + 1)
+        hi = min(grid.n_windows - 1, (t_ - 1) // STRIDE_SECONDS)
+        if lo <= hi:
+            parts.append(np.arange(lo, hi + 1, dtype=np.int64))
+    if not parts:
+        return np.empty(0, dtype=np.int64)
+    return np.unique(np.concatenate(parts))
+
+
+def year_starts(grid: ControlGrid) -> list[tuple[int, int, int]]:
+    """Return ``(year, first second, end second)`` for each calendar year the span touches."""
+    out = []
+    year = grid.start.year
+    while True:
+        a = datetime(year, 1, 1, tzinfo=timezone.utc)
+        b = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+        lo = max(0, int((a - grid.start).total_seconds()))
+        hi = min(grid.n_days * SECONDS_PER_DAY, int((b - grid.start).total_seconds()))
+        if lo >= grid.n_days * SECONDS_PER_DAY:
+            break
+        if hi > lo:
+            out.append((year, lo, hi))
+        year += 1
+    return out
+
+
+def model_episodes(
+    model: str,
+    rng: np.random.Generator,
+    grid: ControlGrid,
+    headline: list[EventWindow],
+    positions: I64,
+) -> tuple[I64, I64]:
+    """Return a model's outage episodes, ``(starts, ends)`` in seconds from the span's start.
+
+    Raises
+    ------
+    ValueError
+        For an unknown model.
+    """
+    n_seconds = grid.n_days * SECONDS_PER_DAY
+    if model == "A" or model in COINCIDENT_SHARE:
+        starts, ends = draw_episodes(rng, n_seconds, EPISODES_PER_ARCHIVE)
+    elif model == "B":
+        years = year_starts(grid)
+        counts = {y: 0 for y, _, _ in years}
+        for ew in headline:
+            if ew.start.year in counts:
+                counts[ew.start.year] += 1
+        weight = np.array([counts[y] for y, _, _ in years], dtype=np.float64)
+        pick = rng.choice(len(years), size=EPISODES_PER_ARCHIVE, p=weight / weight.sum())
+        lo = np.array([years[i][1] for i in pick])
+        hi = np.array([years[i][2] for i in pick])
+        starts = lo + np.floor(rng.random(EPISODES_PER_ARCHIVE) * (hi - lo)).astype(np.int64)
+        lo_d, hi_d = DURATION_RANGE
+        durations = np.rint(
+            np.exp(rng.uniform(math.log(lo_d), math.log(hi_d), size=EPISODES_PER_ARCHIVE))
+        )
+        ends = np.minimum(starts + durations.astype(np.int64), n_seconds)
+    else:
+        raise ValueError(f"unknown outage model {model!r}")
+    if model in COINCIDENT_SHARE:
+        k = round(COINCIDENT_SHARE[model] * positions.size)
+        chosen = rng.choice(positions, size=k, replace=False)
+        lo_c, hi_c = COINCIDENT_DURATION
+        durations = np.rint(np.exp(rng.uniform(math.log(lo_c), math.log(hi_c), size=k)))
+        offsets = np.floor(rng.random(k) * WINDOW_SECONDS).astype(np.int64)
+        c_starts = chosen * STRIDE_SECONDS + offsets
+        c_ends = np.minimum(
+            np.minimum(
+                c_starts + durations.astype(np.int64), chosen * STRIDE_SECONDS + WINDOW_SECONDS
+            ),
+            n_seconds,
+        )
+        starts = np.concatenate([starts, c_starts])
+        ends = np.concatenate([ends, c_ends])
+    order = np.argsort(starts)
+    return starts[order].astype(np.int64), ends[order].astype(np.int64)
+
+
+def floor_field(
+    grid: ControlGrid,
+    block_z: F64,
+    counts: I64,
+    keep: npt.NDArray[np.bool_],
+    minimum: int,
+) -> AggregateScoreField:
+    """Score an archive under a floor: windows below ``minimum`` complete sub-paths are featureless.
+
+    They are not scored and leave the holdout corpus, so the variance norm is refitted on the
+    corpus that remains and every kept window is re-scored.
+    """
+    n_fit = grid.n_windows - (BLOCKS_PER_WINDOW - 1)
+    fit = np.arange(n_fit, dtype=np.int64)
+    n_all = sum((counts[fit + o] for o in range(1, BLOCKS_PER_WINDOW)), start=counts[fit].copy())
+    has = np.zeros(grid.n_windows, dtype=bool)
+    has[:n_fit] = n_all >= minimum
+    holdout = fit[~keep[:n_fit] & has[:n_fit]]
+    mu, w, corpus = whitener(masked_window_z(block_z, counts, holdout)[0])
+    scored_mask = keep & has
+    scored = np.flatnonzero(scored_mask).astype(np.int64)
+    scores = np.full(grid.n_windows, np.nan)
+    for c in range(0, scored.size, _SCORE_CHUNK):
+        part = scored[c : c + _SCORE_CHUNK]
+        scores[part] = knn_scores((masked_window_z(block_z, counts, part)[0] - mu) @ w, corpus)
+    return build_aggregate_score_field(
+        score_frame(grid, scores, scored_mask), start_date=grid.start, end_date=grid.end
+    )
+
+
+def run_stage2_archive(
+    model: str,
+    r: int,
+    *,
+    events: list[EventWindow],
+    geometry: Geometry,
+    seed: int = SEED2,
+) -> dict[str, Any]:
+    """Run model ``model``'s archive ``r`` under every floor; return its readouts."""
+    clock = time.perf_counter()
+    m = MODELS.index(model)
+    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(m, r)))
+    grid = geometry.grid()
+    headline = list(aggregate_event_arms(events).headline)
+    positions = headline_positions(grid, headline)
+    episodes = model_episodes(model, rng, grid, headline, positions)
+    block_z, counts = simulate_archive(geometry, rng, episodes=episodes)
+    keep = production_keep_mask(grid.n_windows, rng)
+    n_fit = grid.n_windows - (BLOCKS_PER_WINDOW - 1)
+    fit_positions = positions[positions < n_fit]
+    n_at = sum(
+        (counts[fit_positions + o] for o in range(1, BLOCKS_PER_WINDOW)),
+        start=counts[fit_positions].copy(),
+    )
+    partial = (n_at > 0) & (n_at < SUBPATHS_PER_WINDOW)
+    out: dict[str, Any] = {
+        "model": model,
+        "r": r,
+        "n_headline_positions": int(positions.size),
+        "headline_partial_share": float(partial.mean()) if partial.size else 0.0,
+        "floors": {},
+    }
+    for name, share in FLOORS:
+        field = floor_field(grid, block_z, counts, keep, floor_count(share))
+        result = aggregate_enrichment(field, headline)
+        q = cross_day_structure(field)
+        out["floors"][name] = {
+            "p": float(result.p_value),
+            "t_full": float(result.full.statistic),
+            "t_central": float(result.central.statistic),
+            "q": None if q is None else float(q),
+            "n_scored": int(field.n_windows_scored),
+            "n_headline_scored": int(np.sum(field.present[positions])),
+        }
+    out["seconds"] = time.perf_counter() - clock
+    return out
+
+
+def stage2_design_record(
+    geometry: Geometry, n_per_model: int, *, seed: int = SEED2
+) -> dict[str, Any]:
+    """Return the design a stage-2 record must carry to be composed with the others."""
+    return {
+        "geometry": asdict(geometry),
+        "models": list(MODELS),
+        "coincident_share": COINCIDENT_SHARE,
+        "coincident_duration": list(COINCIDENT_DURATION),
+        "duration_range": list(DURATION_RANGE),
+        "episodes": EPISODES_PER_ARCHIVE,
+        "floors": [list(f) for f in FLOORS],
+        "n_per_model": n_per_model,
+        "seed": seed,
+    }
+
+
+def stage2_tasks(n_per_model: int = N_PER_MODEL) -> list[tuple[str, int]]:
+    """Return every ``(model, archive)`` task, models in order."""
+    return [(model, r) for model in MODELS for r in range(n_per_model)]
+
+
+def stage2_record_name(model: str, r: int) -> str:
+    """Return a stage-2 archive's record's file stem."""
+    return f"stage2_{model.replace('.', 'p')}_{r:03d}"
+
+
+def stage2_table(rows: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return, per model and floor, the means of T, the rejection and Q rates and the cost."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for model in MODELS:
+        mine = [row for row in rows if row["model"] == model]
+        out[model] = {}
+        base = np.array([row["floors"]["none"]["n_scored"] for row in mine], dtype=np.float64)
+        base_h = np.array(
+            [row["floors"]["none"]["n_headline_scored"] for row in mine], dtype=np.float64
+        )
+        for name, _ in FLOORS:
+            cells = [row["floors"][name] for row in mine]
+            tf = np.array([c["t_full"] for c in cells], dtype=np.float64)
+            tc = np.array([c["t_central"] for c in cells], dtype=np.float64)
+            k = sum(c["p"] < 0.01 for c in cells)
+            qs = [c["q"] for c in cells if c["q"] is not None]
+            lo, hi = wilson_ci(int(k), len(cells))
+            n_s = np.array([c["n_scored"] for c in cells], dtype=np.float64)
+            n_h = np.array([c["n_headline_scored"] for c in cells], dtype=np.float64)
+            out[model][name] = {
+                "n": len(cells),
+                "mean_t_full": float(tf.mean()),
+                "se_t_full": float(tf.std(ddof=1) / math.sqrt(tf.size)),
+                "mean_t_central": float(tc.mean()),
+                "se_t_central": float(tc.std(ddof=1) / math.sqrt(tc.size)),
+                "rate_p_below_0_01": int(k) / len(cells),
+                "wilson_95": [lo, hi],
+                "rate_q_above_band": float(np.mean(np.array(qs) > 18.42)) if qs else math.nan,
+                "dropped_scored_share": float(np.mean(1.0 - n_s / base)),
+                "dropped_headline_share": float(np.mean(1.0 - n_h / base_h)),
+                "mean_headline_partial_share": float(
+                    np.mean([row["headline_partial_share"] for row in mine])
+                ),
+            }
+    return out
+
+
+def stage2_rule(table: dict[str, dict[str, dict[str, Any]]]) -> dict[str, Any]:
+    """Apply stage 2's rule (design note 2026-11-13). The owner decides; this reports it.
+
+    A floor holds under a model when both rules' mean T is at most :data:`HOLD`. Every floor should
+    hold under model A; the recommendation is the least strict floor holding under B, C0.5 and C2.
+    """
+
+    def holds(model: str, floor: str) -> bool:
+        cell = table[model][floor]
+        return bool(cell["mean_t_full"] <= HOLD and cell["mean_t_central"] <= HOLD)
+
+    holding = {model: {name: holds(model, name) for name, _ in FLOORS} for model in MODELS}
+    recommended = next(
+        (name for name, _ in FLOORS if all(holding[m][name] for m in ("B", "C0.5", "C2"))),
+        None,
+    )
+    return {
+        "holds": holding,
+        "model_a_all_hold": all(holding["A"].values()),
+        "recommended_floor": recommended,
+    }
+
+
+def stage2_compose(
+    records: Path, *, geometry: Geometry = REGISTERED, n_per_model: int = N_PER_MODEL
+) -> dict[str, Any]:
+    """Read a complete set of stage-2 records into the table and the rule's reading.
+
+    Raises
+    ------
+    ValueError
+        If a task has no record, a record holds another design or task, or the records name more
+        than one commit.
+    """
+    expected = stage2_design_record(geometry, n_per_model)
+    rows, commits = [], set()
+    for model, r in stage2_tasks(n_per_model):
+        path = records / f"{stage2_record_name(model, r)}.json"
+        if not path.exists():
+            raise ValueError(f"model {model} archive {r} has no record")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        row = doc.get("archive") or {}
+        if doc.get("design") != expected or (row.get("model"), row.get("r")) != (model, r):
+            raise ValueError(f"{path.name} ran under another design or holds another task")
+        rows.append(row)
+        commits.add((doc.get("provenance") or {}).get("git_head"))
+    if len(commits) != 1 or None in commits:
+        raise ValueError(f"the records name commits {sorted(map(str, commits))}, not one")
+    table = stage2_table(rows)
+    return {
+        "commit": commits.pop(),
+        "design": expected,
+        "table": table,
+        "rule": stage2_rule(table),
+        "seconds_per_archive": float(np.median([row["seconds"] for row in rows])),
+    }
+
+
 def main() -> int:
-    """Run one archive, or compose the records."""
+    """Run one archive (stage 1 or 2), or compose a stage's records."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     steps = parser.add_subparsers(dest="step", required=True)
     task = steps.add_parser("task")
@@ -319,34 +665,62 @@ def main() -> int:
     composed = steps.add_parser("compose")
     composed.add_argument("--records", type=Path, required=True)
     composed.add_argument("--out", type=Path, required=True)
+    steps.add_parser("stage2-plan")
+    task2 = steps.add_parser("stage2-task")
+    task2.add_argument("--index", type=int, required=True)
+    task2.add_argument("--calendar", type=Path, required=True)
+    task2.add_argument("--out", type=Path, required=True)
+    composed2 = steps.add_parser("stage2-compose")
+    composed2.add_argument("--records", type=Path, required=True)
+    composed2.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    if args.step == "compose":
+    if args.step in ("compose", "stage2-compose"):
         if args.out.exists():
             sys.exit(f"refused before reading: {args.out} already exists")
         try:
-            doc = compose(args.records)
+            doc = compose(args.records) if args.step == "compose" else stage2_compose(args.records)
         except ValueError as refused:
             sys.exit(f"refused: {refused}")
         write_exclusive(args.out, json.dumps(doc, indent=2).encode("utf-8"))
-        print(f"composed {N_ARCHIVES} archives at {doc['commit']} -> {args.out}")
+        print(f"composed at {doc['commit']} -> {args.out}")
         return 0
-    if not 0 <= args.index < N_ARCHIVES:
-        sys.exit(f"refused: --index {args.index} is outside the {N_ARCHIVES} archives")
-    path = args.out / f"{record_name(args.index)}.json"
+    if args.step == "stage2-plan":
+        tasks = stage2_tasks()
+        for i, (model, r) in enumerate(tasks):
+            print(i, stage2_record_name(model, r))
+        print(f"{len(tasks)} tasks, {len(FLOORS)} floors each")
+        return 0
+    if args.step == "task":
+        if not 0 <= args.index < N_ARCHIVES:
+            sys.exit(f"refused: --index {args.index} is outside the {N_ARCHIVES} archives")
+        name = record_name(args.index)
+    else:
+        tasks = stage2_tasks()
+        if not 0 <= args.index < len(tasks):
+            sys.exit(f"refused: --index {args.index} is outside the {len(tasks)} tasks")
+        model, r = tasks[args.index]
+        name = stage2_record_name(model, r)
+    path = args.out / f"{name}.json"
     if path.exists():
-        print(f"{record_name(args.index)} is already recorded; skipped")
+        print(f"{name} is already recorded; skipped")
         return 0
     driver = Path(__file__)
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
     try:
         commit = start_state(driver)
-        row = run_archive(args.index, geometry=REGISTERED)
+        if args.step == "task":
+            row = run_archive(args.index, geometry=REGISTERED)
+            design = design_record(REGISTERED, N_ARCHIVES)
+        else:
+            events = load_main_set_calendar(args.calendar)
+            row = run_stage2_archive(model, r, events=events, geometry=REGISTERED)
+            design = stage2_design_record(REGISTERED, N_PER_MODEL)
         unmoved(commit, driver)
-    except RuntimeError as refused:
+    except (RuntimeError, ValueError) as refused:
         sys.exit(f"refused: {refused}")
     record = {
-        "design": design_record(REGISTERED, N_ARCHIVES),
+        "design": design,
         "archive": row,
         "provenance": run_provenance(
             started=started, wall_s=time.perf_counter() - clock, workers=1, git_head=commit

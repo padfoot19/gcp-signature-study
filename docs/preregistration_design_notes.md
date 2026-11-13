@@ -1753,3 +1753,54 @@ It also reports the windows with every sub-path complete that overlap a partial 
 **Prediction, recorded before running.** A window's own feature noise scales as 1/(300·share), and its distance to its nearest neighbours is dominated by that noise. So the score rises steadily as the share falls. Windows below a share of about one half sit mostly in the top 1%. Windows above 0.9 are close to the complete ones.
 
 **What it will not establish.** The effect on enrichment or on Q, which stage 2 measures. The real archive's outage structure, which is unknown until it is read. Partial-egg coverage, which changes no feature.
+
+## 2026-11-13 — §6.6's scan on windows with few complete sub-paths, stage 2: what partial windows do to the enrichment test, and which floor removes it; fixed before any replicate
+
+**Why.** Stage 1 (`docs/phase4_diagnostics.md` 2026-11-13) found that a partial window's normal score rises steadily as its share of complete sub-paths falls: about +0.08 at a share of 0.9 or more, up to +3.5 below 0.1.
+- §6.6's whole-week shift null is exact for a score field placed independently of the event calendar, so outages independent of events cost only noise.
+- Outages that line up with registered events, or are denser in years with more events, would read as enrichment.
+- A floor would treat a window below a share f as one with no complete sub-path: not scored, and out of the corpus. That would remove the mechanism.
+
+The owner chose full kNN archives on Vanda, charging `personal-e1353371`, at this scale (2026-11-13). Lock-in reminder 27.
+
+### The measurement
+
+- **Archives.** As stage 1:
+  - the main set's geometry, with a null per-second network z;
+  - features through the exact 44-dimensional span, as the mean over a window's complete sub-paths;
+  - the production kNN-Mean (k = 50) on the variance norm fitted on the 10% holdout;
+  - normal scores from `build_aggregate_score_field`.
+- **The event calendar.** The pinned main-set calendar, `load_main_set_calendar`, and its headline set, `aggregate_event_arms(...).headline`. It is read only to place the model's outages and to run the production test. Each archive is a null, so it carries no event effect.
+- **Outage models.** Episodes in which no egg reports; durations log-uniform on [3 s, 4 h] unless stated.
+  - **A, independent:** 3,000 episodes with starts uniform over the span, as in stage 1.
+  - **B, era:** 3,000 episodes. Each episode's year is drawn with probability proportional to the number of headline events starting in that year, and its start is uniform within that year.
+  - **C0.5 and C2, coincident:** A's 3,000 episodes, plus one episode in each of a share π (0.005 and 0.02) of the headline set's distinct `full`-rule window positions, drawn without replacement. Such an episode has a duration log-uniform on [3 s, 600 s] and a start uniform within that window's 900 s. The realised share of headline windows left partial is recorded; it is larger than π, since an episode also touches neighbouring windows.
+- **Floors.** none (the current rule: a share above 0), 1/3, 1/2, 2/3, 0.9 and 1 (every sub-path complete).
+  - A window below the floor is not scored and leaves the holdout corpus, as a featureless window does.
+  - Each floor is scored exactly: the corpus and the variance norm are refitted, and every kept window is re-scored.
+- **Read per archive and floor.**
+  - the headline min-p;
+  - `full`'s and `central`'s standardised statistics T;
+  - Outcome 5's Q (`cross_day_structure`) and whether it exceeds 18.42;
+  - the number of scored windows, and of headline `full`-rule windows scored.
+- **Replicates and seed.** 250 archives per model, 1,000 in all. Model m's archive r draws from `SeedSequence(2026111302, spawn_key=(m, r))`, with m = 0, 1, 2, 3 for A, B, C0.5 and C2. The seed is this measurement's own.
+- **Where.** Vanda, one archive a task, 72 to a node, charged to `personal-e1353371`. About 3 core-hours an archive and 3,000 in all, budgeted at 4,000.
+
+### The rule
+
+1. **A floor holds under a model** when the means over its 250 archives of `full`'s T and of `central`'s T are each at most +0.15. That is about the standard error ×2.4, and the shift at which a one-sided test at 0.01 reaches 1.47× its nominal size.
+2. **Under model A every floor should hold.** If one does not, the result goes back with that flagged.
+3. **The recommendation** is the least strict floor that holds under B, C0.5 and C2. It is reported with what it costs: the share of scored windows and of headline windows it drops under each model.
+4. **Reported beside every cell, deciding nothing:**
+   - the empirical rate of p < 0.01, with its Wilson interval;
+   - the rate of Q above 18.42;
+   - the mean negative shift where there is one, which would cost power.
+5. **If no floor holds,** the result goes to the owner.
+
+The owner decides, as an amendment.
+
+### What it will not establish
+
+- **The real archive's outages,** whose structure is unknown until it is read. The models bracket plausible alignments.
+- **Power under an effect.** The windows each floor drops stand in for it.
+- **Outage shapes beyond these episodes,** such as scattered single seconds, which leave shares near 1.
