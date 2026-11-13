@@ -3708,8 +3708,9 @@ commitments:
       that scale: an event's window leaves that scale's analysis and is reported, a §6.4
       perturbed window leaves its perturbation, a §4.5 candidate is passed over, a §6.6 scan
       window is not scored and is counted. On §8's arm the check reads the primary analysis's
-      cells, and an arm window left with none is refused. The whole-window echo keeps the zero
-      increments, and the number of windows holding an unreported second is reported beside it.
+      cells, and an arm window left with none is refused. The whole-window echo reads only windows
+      with every second reported, and the number it leaves out is reported beside it (amendment
+      2026-11-13, fourth entry; until then it kept the zero increments).
     status: implemented
     symbols:
       - gcpsig.paths.features.window_feature
@@ -6228,7 +6229,9 @@ commitments:
       counts "the published values", so 500 values beside such an event pass the count. That
       reading is stated in the function and is the owner's to confirm. (e) evaluate_event reads a
       whole year's parquet into memory for each event, on the order of a billion rows for a late
-      year; the days-held reader streams, the event loader does not. The registry's accepted events numbered
+      year; the days-held reader streams, the event loader does not. RESOLVED 2026-11-14 (lock-in
+      reminder 23): both of validate's year reads go through _read_year_span, which reads only the
+      day row groups a window overlaps; byte-identical (docs/optimization_ledger.md row 19). The registry's accepted events numbered
       498 on the 2026-05-05 snapshot against GCP's 500, so check 1 may find an event-list
       difference first. validate.reproduce_stouffer_z still compares with 7.31 at 0.05, kept for
       the acquisition spec's 2004 waypoint. The entry as filed follows.
@@ -8755,9 +8758,17 @@ commitments:
       SHA-256, commit, size) of every lock-in verdict file. K's hash and the manifest are filed on
       OSF as an update to the registration, with the verdict files deposited there (amendment
       2026-11-13, third entry).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.lock_record.build_lock_record
+      - gcpsig.controls.runners.lock_record.write_lock_record
+      - gcpsig.controls.runners.lock_record.load_lock_record
+      - gcpsig.controls.runners.lock_record.check_lock_record
+      - gcpsig.controls.runners.lock_record.DEFAULT_LOCK_RECORD_PATH
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+    exercised_by:
+      - tests/controls/runners/test_lock_record.py
+      - tests/controls/runners/test_aggregator.py
     wired_into: []
     note: >
       FILED by the controls/runners/ chunk-1 commitments lens. Lock-time by design:
@@ -8773,7 +8784,15 @@ commitments:
       commit, is the lock. K adds only configs/registered.yaml and the calibration lock record, a
       manifest of every lock-in verdict file (path, SHA-256, the commit it ran at, size). K's hash
       is filed on OSF as an update before any main-set file is read, and the verdict files go to
-      OSF; results/ stays out of git. Still absent: the record's schema and writer.
+      OSF; results/ stays out of git. RECORD BUILT 2026-11-14 (lock-in reminders, the lock record
+      writer): controls.runners.lock_record writes configs/calibration_lock_record.yaml from the
+      verdict directory as the gate reads it (the reader moved to _verdict.read_verdict_directory,
+      shared), tied to R, refusing to overwrite; load_lock_record validates the schema;
+      check_lock_record compares a directory with the record (a file unnamed, a named file absent,
+      SHA-256, size, control, commit), and aggregate_verdicts(lock_record=) refuses on any
+      difference. Mutants dropping the digest comparison or the gate's refusal each fail tests.
+      UNWIRED: no lock-time driver writes it, and nothing passes lock_record to the gate yet. The
+      registered.yaml writer is a separate absence (this entry's first sentence).
       The aggregator read registered.yaml's mtime only, refusing any verdict older than it, which
       inverted §9's order (verdicts first, then registered.yaml written from them) and was decided
       by filesystem granularity (chunk-2 K8, 2026-09-25); the import tie replaced it on 2026-11-13

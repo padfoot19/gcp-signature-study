@@ -51,6 +51,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
+from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -5882,3 +5883,44 @@ class TestGenuinenessValidationRow:
         self._rewrite(verdict_dir, _genuineness_validation_result(**change))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))
+
+
+class TestTheLockRecord:
+    """Oracle: the Lock-in clause as amended 2026-11-13 (third entry). After K the gate reads
+    the verdict files K recorded and no others; the record is built here from the fixture
+    directory, then the directory is changed under it."""
+
+    def test_the_recorded_directory_adds_no_refusal(
+        self, verdict_dir: Path, config_path: Path, tmp_path: Path
+    ) -> None:
+        record = tmp_path / "calibration_lock_record.yaml"
+        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
+        verdict = aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+        assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)
+        assert verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("change", ["edited", "added", "removed"])
+    def test_a_directory_that_differs_from_the_record_is_refused(
+        self, verdict_dir: Path, config_path: Path, tmp_path: Path, change: str
+    ) -> None:
+        record = tmp_path / "calibration_lock_record.yaml"
+        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
+        target = verdict_dir / "xor_ablation.json"
+        if change == "edited":
+            doc = json.loads(target.read_text())
+            doc["notes"] = "re-run"
+            target.write_text(json.dumps(doc))
+        elif change == "added":
+            (verdict_dir / "extra.json").write_text(
+                json.dumps({**json.loads(target.read_text()), "control_id": "§unknown"})
+            )
+        else:
+            target.unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+        assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
+
+    def test_without_a_record_it_is_not_read(self, verdict_dir: Path, config_path: Path) -> None:
+        """Before K there is none, and the gate's verdict is what it is written from."""
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)

@@ -1,11 +1,12 @@
 """Verdict-file writer for Phase 6 / §9 calibration runners.
 
-A *verdict file* is a JSON document meant to accompany ``configs/registered.yaml`` at OSF
-lock-in as the evidence for each gate. **Where it lives is not settled.** The intended
-``results/calibration/`` is gitignored, and ``CLAUDE.md`` forbids committing ``results/``, so
-committing verdicts at lock-in needs an explicit carve-out. That is the owner's decision
-(registry ``s1-calibration-lock-record``). This said the file is "committed to git" (claims
-lens C3, 2026-09-24). It records, for each control / calibration step that gated the lock-in:
+A *verdict file* is a JSON document that accompanies ``configs/registered.yaml`` as the evidence
+for each gate. **Where it lives** (amendment 2026-11-13, third entry): the files themselves are
+deposited on OSF with the calibration commit K's update, and stay out of git, as ``results/``
+does. K carries their hashes in the calibration lock record
+(:mod:`gcpsig.controls.runners.lock_record`). Until that amendment this was the owner's open
+question, and before 2026-09-24 this said the file is "committed to git" (claims lens C3). It
+records, for each control / calibration step that gated the lock-in:
 
 * which step the verdict belongs to (``control_id``, matching the
   pre-registration section number, e.g. ``"§9.3"``);
@@ -27,10 +28,11 @@ What guards the audit trail today:
    expose no flag for it, and both refuse the ``"unknown"`` commit before running; this said no
    runner CLI existed (review, chunk 4, linear LA6).
 2. The lock-in aggregator refuses a verdict whose commit is the ``"unknown"`` sentinel, and
-   checks the verdict files' age against ``configs/registered.yaml``.
-
-The "visible git diff on any re-run" this docstring promised needs the carve-out above; until
-then a re-run overwrites an untracked file (claims lens C3, 2026-09-24).
+   ties each verdict to the registration commit R through its :func:`import_manifest`. (It
+   checked the files' age against ``configs/registered.yaml`` until amendment 2026-11-13,
+   third entry.)
+3. After K, the calibration lock record names each file's SHA-256 and size, so a re-run that
+   overwrites a file no longer matches the record the gate reads.
 
 See ``docs/pre_registration.md`` §10 (contingencies for calibration
 failure) and §11 (reproducibility / commit-hash recording).
@@ -76,6 +78,73 @@ REQUIRED_VERDICT_FIELDS: Final[frozenset[str]] = frozenset(
         "result",
     }
 )
+
+
+def read_verdict_envelope(path: Path) -> dict[str, Any]:
+    """Parse one verdict JSON file and validate its top-level shape.
+
+    Raises
+    ------
+    ValueError
+        If the file is not valid JSON, its top level is not an object, it lacks a field of
+        :data:`REQUIRED_VERDICT_FIELDS`, its ``control_id`` is not a string or its ``result`` is
+        not an object.
+    """
+    try:
+        payload = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"verdict file is not valid JSON: {path}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"verdict file's top level is not an object: {path}")
+    missing = REQUIRED_VERDICT_FIELDS - payload.keys()
+    if missing:
+        raise ValueError(f"verdict file is missing required fields {sorted(missing)}: {path}")
+    if not isinstance(payload["control_id"], str):
+        # An int or None escaped as ``TypeError`` from sorting, a list or dict as unhashable;
+        # every other structural defect is a ``ValueError`` (review, invariants lens, 2026-09-25).
+        raise ValueError(f"verdict file's control_id is not a string: {path}")
+    if not isinstance(payload.get("result"), dict):
+        raise ValueError(f"verdict file's 'result' is not an object: {path}")
+    return payload
+
+
+def read_verdict_directory(verdict_dir: Path) -> list[tuple[Path, dict[str, Any]]]:
+    """Return every verdict file directly inside ``verdict_dir``, sorted, with its envelope.
+
+    Every ``*.json`` entry is read (not recursively). The lock-in gate and the calibration lock
+    record both read a directory through this, so the two cannot disagree on which files are
+    verdicts.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``verdict_dir`` is not a directory.
+    ValueError
+        If a ``*.json`` entry is not a file, a file is not a verdict
+        (:func:`read_verdict_envelope`), or two files declare one ``control_id``: the directory
+        is meant to hold at most one verdict per calibration step, and choosing between two is not
+        the reader's decision.
+    """
+    if not verdict_dir.is_dir():
+        raise FileNotFoundError(f"verdict directory does not exist: {verdict_dir}")
+    files = sorted(verdict_dir.glob("*.json"))
+    # The glob matches directories too; one escaped as IsADirectoryError (linear lens, 2026-09-26).
+    not_files = [p for p in files if not p.is_file()]
+    if not_files:
+        raise ValueError(f"verdict entries that are not files: {[str(p) for p in not_files]}")
+    read: list[tuple[Path, dict[str, Any]]] = []
+    file_by_control: dict[str, Path] = {}
+    for file_path in files:
+        envelope = read_verdict_envelope(file_path)
+        control_id = envelope["control_id"]
+        if control_id in file_by_control:
+            raise ValueError(
+                f"duplicate verdict for control_id {control_id!r}: "
+                f"{file_by_control[control_id]} and {file_path}"
+            )
+        file_by_control[control_id] = file_path
+        read.append((file_path, envelope))
+    return read
 
 
 @dataclass(frozen=True)

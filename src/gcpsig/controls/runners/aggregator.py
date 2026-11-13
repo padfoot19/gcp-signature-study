@@ -116,7 +116,6 @@ References
 
 from __future__ import annotations
 
-import json
 import math
 import statistics
 import subprocess
@@ -156,8 +155,8 @@ from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
-    REQUIRED_VERDICT_FIELDS,
     code_repository,
+    read_verdict_directory,
 )
 from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
@@ -200,6 +199,7 @@ from gcpsig.controls.runners.genuineness_validation import (
 from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
+from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_BAND,
     FIDELITY_REPLICATES,
@@ -975,7 +975,11 @@ class LockInVerdict:
 
 
 def aggregate_verdicts(
-    verdict_dir: Path, config_path: Path, *, registration: str | None = None
+    verdict_dir: Path,
+    config_path: Path,
+    *,
+    registration: str | None = None,
+    lock_record: Path | None = None,
 ) -> LockInVerdict:
     """Aggregate every verdict file under ``verdict_dir`` into one decision.
 
@@ -995,6 +999,13 @@ def aggregate_verdicts(
         The registration commit R the verdicts are tied to. ``None`` reads it from the
         pre-registration's header (:func:`gcpsig.audit.post_lock_freeze.registration_commit`);
         before registration there is none, and the tie is reported as not read.
+    lock_record
+        The calibration lock record committed with K (``configs/calibration_lock_record.yaml``),
+        read after K so that the gate reads the verdict files K recorded and no others: a file the
+        record does not name, a named file that is absent, or one whose SHA-256, size, commit or
+        control does not match refuses lock-in
+        (:func:`gcpsig.controls.runners.lock_record.check_lock_record`). ``None`` before K, when
+        the record does not exist yet and the gate's verdict is what it is written from.
 
     Returns
     -------
@@ -1012,7 +1023,8 @@ def aggregate_verdicts(
         decision the aggregator should silently make for the operator);
         or a ``*.json`` entry is not a file, is not valid JSON, is not an object, lacks a
         required field, or has a ``control_id`` that is not a string
-        (:func:`_read_verdict_envelope`).
+        (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`); or ``lock_record`` is
+        not a valid record (:func:`gcpsig.controls.runners.lock_record.load_lock_record`).
     """
     verdict_dir = Path(verdict_dir)
     config_path = Path(config_path)
@@ -1021,25 +1033,14 @@ def aggregate_verdicts(
     if not config_path.is_file():
         raise FileNotFoundError(f"config file does not exist: {config_path}")
 
-    files = sorted(verdict_dir.glob("*.json"))
-    # The glob matches directories too; one escaped as IsADirectoryError (linear lens, 2026-09-26).
-    not_files = [p for p in files if not p.is_file()]
-    if not_files:
-        raise ValueError(f"verdict entries that are not files: {[str(p) for p in not_files]}")
-    verdicts: dict[str, dict[str, Any]] = {}
-    file_by_control: dict[str, Path] = {}
-    for file_path in files:
-        envelope = _read_verdict_envelope(file_path)
-        control_id = envelope["control_id"]
-        if control_id in verdicts:
-            raise ValueError(
-                f"duplicate verdict for control_id {control_id!r}: "
-                f"{file_by_control[control_id]} and {file_path}"
-            )
-        verdicts[control_id] = envelope
-        file_by_control[control_id] = file_path
+    read = read_verdict_directory(verdict_dir)
+    files = [file_path for file_path, _ in read]
+    verdicts: dict[str, dict[str, Any]] = {envelope["control_id"]: envelope for _, envelope in read}
 
     findings: list[str] = []
+    if lock_record is not None:
+        record_failures = check_lock_record(load_lock_record(lock_record), verdict_dir)
+        findings.extend(_prefix(_prefix(record_failures, "lock record"), SEVERITY_REFUSAL))
 
     git_commit_audit_passed, git_failures = _audit_git_commits(verdicts)
     findings.extend(_prefix(git_failures, SEVERITY_REFUSAL))
@@ -1100,26 +1101,6 @@ def aggregate_verdicts(
 # ---------------------------------------------------------------------------
 # File reading
 # ---------------------------------------------------------------------------
-
-
-def _read_verdict_envelope(path: Path) -> dict[str, Any]:
-    """Parse one verdict JSON file and validate its top-level shape."""
-    try:
-        payload = json.loads(path.read_text())
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"verdict file is not valid JSON: {path}") from exc
-    if not isinstance(payload, dict):
-        raise ValueError(f"verdict file's top level is not an object: {path}")
-    missing = REQUIRED_VERDICT_FIELDS - payload.keys()
-    if missing:
-        raise ValueError(f"verdict file is missing required fields {sorted(missing)}: {path}")
-    if not isinstance(payload["control_id"], str):
-        # An int or None escaped as ``TypeError`` from sorting, a list or dict as unhashable;
-        # every other structural defect is a ``ValueError`` (review, invariants lens, 2026-09-25).
-        raise ValueError(f"verdict file's control_id is not a string: {path}")
-    if not isinstance(payload.get("result"), dict):
-        raise ValueError(f"verdict file's 'result' is not an object: {path}")
-    return payload
 
 
 # ---------------------------------------------------------------------------

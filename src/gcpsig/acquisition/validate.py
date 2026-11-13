@@ -66,6 +66,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 from scipy import stats
 from scipy.special import ndtri_exp
@@ -685,8 +686,7 @@ def _no_statistic_reason(
             path = proc_dir / f"{year}.parquet"
             if not path.exists():
                 continue
-            df = pq.read_table(path).to_pandas()
-            rows += int(((df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)).sum())
+            rows += len(_read_year_span(path, start_ts, end_ts))
     if rows == 0:
         return "no parquet rows in event window(s)"
     return (
@@ -754,10 +754,7 @@ def _load_window_array(
         path = processed_dir / f"{year}.parquet"
         if not path.exists():
             continue
-        table = pq.read_table(path)
-        df = table.to_pandas()
-        in_window = (df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)
-        frames.append(df.loc[in_window])
+        frames.append(_read_year_span(path, start_ts, end_ts))
     if not frames:
         return np.empty((0, 0), dtype=np.float64), []
     df = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
@@ -788,6 +785,31 @@ def _load_window_array(
     ).sort_index()
     eggs = [int(e) for e in pivot.columns]
     return pivot.to_numpy(dtype=np.float64), eggs
+
+
+def _read_year_span(path: Path, start_ts: pd.Timestamp, end_ts: pd.Timestamp) -> pd.DataFrame:
+    """Return the rows of one cleaned year file with ``start_ts <= timestamp <= end_ts``.
+
+    Every column, in file order. pyarrow's ``filters`` read only the day-level row groups that
+    ``clean`` writes and that the span overlaps, and drop the rows outside it. The bounds are
+    nanosecond scalars, because a pandas ``Timestamp`` given as a filter value is truncated to
+    microseconds, which would move the end bound early. The exact mask is then applied again, so
+    the rows returned are those the whole-file read selected, whatever the filter does at a bound.
+
+    Until 2026-11-14 both readers here read the whole year into memory for each window, on the
+    order of a billion rows for a late year (lock-in reminder 23). The change is recorded in
+    ``docs/optimization_ledger.md`` (row 19) with its byte-identity check.
+    """
+    ns_utc = pa.timestamp("ns", tz="UTC")
+    table = pq.read_table(
+        path,
+        filters=[
+            ("timestamp", ">=", pa.scalar(start_ts.value, type=ns_utc)),
+            ("timestamp", "<=", pa.scalar(end_ts.value, type=ns_utc)),
+        ],
+    )
+    df = table.to_pandas()
+    return df.loc[(df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)]
 
 
 def _ensure_utc_timestamp(dt: datetime) -> pd.Timestamp:
