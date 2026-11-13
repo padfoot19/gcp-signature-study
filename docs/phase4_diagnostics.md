@@ -4831,7 +4831,7 @@ slow, but its contents are unchanged.
 | (0, 0.1) | 1,584 | 3.519 | 0.999 | 0.913 | 13.9 |
 
 - **The control.** About 10,000 complete windows per archive overlap a partial one. They read a mean normal score of −0.003 and 0.8% in the top 1%, so the inflation stays in the window that has lost sub-paths.
-- **The scale law.** The median score ratio follows 1 + 0.6·(1/share − 1) closely. At the bins' midpoints that gives 1.03, 1.17, 1.43, 1.83, 3.4 and 12.4, against the measured 1.03, 1.16, 1.46, 1.88, 3.34 and 13.9. A window's own feature noise scales as 1/(300·share), and its nearest-neighbour distance follows it.
+- **The scale law.** The median score ratio follows 1 + 0.6·(1/share − 1) closely. At the bins' midpoints that gives 1.03, 1.17, 1.43, 1.84, 3.17 and 12.4, against the measured 1.03, 1.16, 1.46, 1.88, 3.34 and 13.9. A window's own feature noise scales as 1/(300·share), and its nearest-neighbour distance follows it.
 - **Prevalence under this design.** Of about 1.41 M scored windows per archive, about 11,600 are partial (0.8%) and about 11,900 are unscored for having no complete sub-path. 1.2k of the 156k corpus windows are partial.
 - **How the prediction fared.**
   - "The score rises steadily as the share falls": held.
