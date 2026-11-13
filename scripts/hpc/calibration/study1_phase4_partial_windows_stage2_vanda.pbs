@@ -1,0 +1,45 @@
+#!/bin/bash
+#PBS -N s1pwstage2
+#PBS -q batch_cpu
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#
+# §6.6's scan on windows with few complete sub-paths, stage 2, on Vanda
+# (docs/preregistration_design_notes.md 2026-11-13, stage 2; lock-in reminder 27).
+#
+# One pack = 72 archives of `scripts/study1_phase4_partial_windows.py stage2-task`, each
+# single-threaded, 1,000 tasks in all (14 packs). Submit from ~/pw_stage2 with either
+#   qsub -v PACK=0 <this file>          (one pack)
+#   qsub -J 1-13 <this file>            (the rest, as an array)
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it;
+# OUT holds calendar.json (the pinned main-set calendar), records/ and logs/.
+# The owner chose Vanda and personal-e1353371 (2026-11-13); about 3 core-hours an archive.
+set -euo pipefail
+
+PRECOMMIT_SHA="9820ae6"
+REPO="${REPO:-$HOME/gcpsig-pw}"
+OUT="${OUT:-$HOME/pw_stage2}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PER_PACK=72
+DRIVER=scripts/study1_phase4_partial_windows.py
+
+cd "$REPO"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it.
+git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD
+git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"
+test -f "$OUT/calendar.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+N_TASKS=$(.venv/bin/python "$DRIVER" stage2-plan | tail -1 | awk '{print $1}')
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK: tasks $FIRST..$LAST of $N_TASKS at $(git rev-parse --short HEAD) on $(hostname)"
+
+seq "$FIRST" "$LAST" | xargs -P "$PER_PACK" -I{} sh -c \
+    '.venv/bin/python "$1" stage2-task --index "$2" --calendar "$0/calendar.json" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
