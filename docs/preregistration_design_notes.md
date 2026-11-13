@@ -1804,3 +1804,133 @@ The owner decides, as an amendment.
 - **The real archive's outages,** whose structure is unknown until it is read. The models bracket plausible alignments.
 - **Power under an effect.** The windows each floor drops stand in for it.
 - **Outage shapes beyond these episodes,** such as scattered single seconds, which leave shares near 1.
+
+## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
+
+**Why.** Lock-in reminder 29 asks for the headline's exclusion at τ_s = 15: an event whose window has no complete 15-second sub-path leaves that scale's run, and is reported. The rule is built (`window_feature` raises `NoCompleteSubpathError`). What is missing is the driver that runs Phase 3 on the archive, catches that per scale, and reports it. That driver does not exist, nor does §4.5's baseline matcher, and 24 Study 1 registry entries wait on one or both. The registration commit R holds "all the analysis code" (the Lock-in clause), so the driver is owed before registration. The owner chose on 2026-11-14 to see the design first, then build it in pieces with a review round before R.
+
+**What exists.**
+- Windows: `paths.window.build_window` (it reads a span and excludes §4.2's unsynchronised eggs), `Window.coverage`, `Window.reported_seconds`, `exceeds_null_bar` (§4.2's 30%), and `centred_window_start` (§5.3's placement).
+- Features: `paths.features.stack_window_features` and `window_feature` (§5.1, complete sub-paths), and `whole_window_echo`.
+- Tests: `run_test_a_on_features`, `run_test_b_on_features` and `run_test_c_on_features`. `run_test_d` admits perturbed windows by §6.4's rules and takes a baseline factory.
+- Decisions: `combination.zone_of` and `combined_verdict`, `level_locus`, and `outcome.assemble_base_outcome`, which takes the Phase 3 zones beside Phases 4 and 5, the §6.8.6 gate and §11.
+- Inputs: the registry with its override table (499 accepted events, amendment 2026-11-13, fourth entry), §11's two checks, and the cleaned archive's reader.
+
+**What does not.**
+- An event set: which events, at which T, after §4.2's rules.
+- §4.5's matcher and its pool.
+- The driver that runs Tests A to D over the 24-cell grid, with §8's arms.
+- The reports §5.1, §4.2, §4.5, §6.4, §8 and §12.1 owe.
+- The hand-off into `OutcomeInputs`.
+
+Phase 4's run driver (`s1-phase4-run-driver`), Phase 5's run and the §6.9 battery's run are absent too. They read the same event windows and, for Phase 5 and the battery, the same baselines.
+
+### Scope
+
+Two layers, built in that order.
+
+1. **The event-set layer**, shared by every real-archive run:
+   - the events and their set;
+   - their T-windows;
+   - §4.2's admission;
+   - the archive index the matcher and the admission read;
+   - §4.5's matcher.
+
+   Phases 4 and 5 and the §6.9 battery take their windows and baselines from it, so the four runs read one definition.
+2. **The Phase-3 driver**: features, Tests A to D, the zones and verdict, §7.6's locus on a rejection, §8's arms, the reports, and a Phase-3 record that the top-level assembly reads.
+
+The Phase-4, Phase-5 and battery drivers, and the top-level run that fills `OutcomeInputs` from all of them, are the next pieces. They are not designed here, beyond the interface they read.
+
+### Facts read from the registry (no RNG data)
+
+Read on the snapshot of 2026-09-26 with the override table at `dbc9151`.
+- **499 accepted events.** Their registered windows read the tuning set alone for 32 events, the main set alone for 446 and the replication set alone for 17. Four straddle a boundary, all New Year events: #42 and #43 (1999 into 2000), and #494 and #495 (2014 into 2015).
+- **The centred T-window settles all four.** At each of T = 60, 300, 900 and 3600 every event's centred window lies wholly in one set: 34 tuning, **448 main**, 17 replication. #42 and #43 centre on 1999-12-31, and #494 and #495 on 2014-12-31.
+- **448 is an upper bound on M.** §4.2's null bar and §4.5's matching remove events only once the archive is read, which is why §6.8.7's re-run waits for the exact M. The registered calibration geometry is M = 450.
+- **The pool is large.** The registered windows of all parsed events, accepted or not, cover 4.02% of the main set's minutes; accepted events alone, 4.01%. Durations: median 6 hours, 90th percentile 24, largest 719 (#25, in the tuning set).
+
+### The design, step by step
+
+1. **Events and sets** (§4.2, §4.3). The accepted events after the override table. §4.2's unspecified-event rule leaves the events with no well-ordered window or a blank or non-answer recipe, which are counted and named (none on this snapshot). Each event's set is the set its centred T-window reads (decision D1).
+2. **T-windows** (§5.3). For each T in {60, 300, 900, 3600}, `centred_window_start`, then `build_window` on the cleaned archive with the seven unsynchronised eggs excluded. A window whose T exceeds the registered duration is counted as the sub-duration case.
+3. **§4.2's admission, per T-window** (decision D5). More than 30% null cells takes the event out of that T's formal analysis, into the separate stratum with its count, IDs and Test A against its own baselines. Each τ_s is then read separately: a window with no complete sub-path at τ_s leaves that scale's run and is reported. That is reminder 29: at τ_s = 15 the headline loses such an event, and at τ_s\* = 3 §4.2's bar excludes it first.
+4. **The archive index**, built once per §8 arm from the cleaned archive.
+   - It holds, per second, the number of reporting eggs, and per egg and minute the number of seconds reported.
+   - It answers each candidate window's active-egg count, coverage and complete-sub-path share without reading the window's trials.
+   - It is the one input that makes matching affordable. A pool read window by window would read the main set about 450 × 4 times.
+5. **§4.5's matcher**, for one window. The candidates are the T-second windows of the event's own set:
+   - which overlap no registered window of any parsed event (D2);
+   - whose start lies within ±1 hour of the window's start, by time of day, on the same weekday, and within ±45 days of its day of the year, in any year of the set;
+   - which start on the candidate grid (D3).
+
+   The index then applies criteria 3 and 5, and the sixth criterion if one is adopted, and passes over a candidate with no complete sub-path at the τ_s being run. Ten are drawn without replacement from what remains, from the run's seeded stream (D4). Fewer than ten are all used and flagged; none takes the event out of the contrast, reported under §10. The number short because of criterion 5 alone is reported. The matcher is a function of the window, so Test D's factory and Phases 4 and 5 call the same one.
+6. **Features.** `stack_window_features` at τ_s\* = 3 and τ_s = 15, computed once at depth 6, with depths 4 and 5 taken as its leading levels. Whether that is byte-identical to computing each depth is checked, and recorded in the optimisation ledger, before it is relied on; until then each depth is computed.
+7. **Tests.**
+   - **A.** The 24 cells (4 T × 3 L × 2 kernels) at the selected c, B = 10,000.
+   - **B.** At the headline: per-level p, the standardised single-step zone p, shares at the selected c and at c = 0.5, and the lag excesses at τ_s = 3. At τ_s = 15, the level decomposition that §7.8-A6 reads.
+   - **C.** At L = 5: the nested 5 × 5 CV AUC, the label-permutation p at B = 10,000, the per-level AUCs, and the interval the owner chooses from tier 2.
+   - **D.** The 12 perturbations at T = 900, L = 5, linear, through `run_test_d`, with the matcher as its factory.
+
+   Then `zone_of` for A, B and C, `combined_verdict` with Test D's robustness, and §7.6's locus when the verdict rejects.
+8. **§8's arms.** The out-of-bound arm and the error-list arm re-run A, B and C (Phases 4 and 5 re-run in their own drivers), on the primary analysis's matches (D6). The active-egg strata re-read the headline contrast within [4, 15), [15, 40) and 40 or more. Every arm result goes into one table with its count.
+9. **The reports and the record.**
+   - **Exclusions:** each excluded event, with the rule that excluded it.
+   - **Counts:** the sub-duration count and the criterion-5 count.
+   - **Echo:** the echo with its left-out count.
+   - **Signed shift:** S, when Test A rejects.
+   - **Test D:** its curve, with each perturbation's exclusions.
+   - **§12.1's ledger** entries.
+
+   It also writes a Phase-3 record: zones, verdict, locus, and every p and statistic. Each test writes it under the verdict envelope's provenance: the import manifest, its seed streams, and a clean tree.
+10. **The replication set.** The same driver on the 2015 set, headline tests only (§7.3). Its event set comes from step 1's set rule.
+
+### Decisions for the owner
+
+- **D1. An event's set.**
+  - *Recommended:* the set its centred T-window reads. On this snapshot that is one set at every T, and it puts #42/#43 in the tuning set and #494/#495 in the main set.
+  - *Alternatives:* the set holding its registered start; or excluding an event whose registered window straddles a boundary.
+- **D2. "Non-event periods."**
+  - *Recommended:* time outside every registered window of every parsed event, rejected ones included, with no buffer. A rejected event's window is still a window GCP marked.
+  - *Alternatives:* accepted events only, or a buffer around each window.
+- **D3. The candidate grid.**
+  - *Recommended:* starts on the window's own second within each minute, every minute. The ±1-hour criterion is far coarser than a minute, and the per-minute index then answers each candidate exactly.
+  - *Alternative:* every second, which multiplies the pool by 60 and changes nothing §4.5 states.
+- **D4. Overlap among baselines.**
+  - *Recommended:* no two baselines of the whole contrast share a second. Draw event by event in registry order, each from what earlier draws left. Windows are §6.1's exchangeable units, and two that share seconds are not independent draws.
+  - *Alternatives:* no overlap within an event only, or none checked.
+- **D5. §4.2's bar, per T-window.**
+  - *Recommended:* each T-window is admitted on its own cells, as §6.4 admits each perturbed window, so an event can be in at T = 900 and out at T = 3600.
+  - *Alternative:* admission at the headline T, carried to every T.
+- **D6. The error-list arm's matches.**
+  - *Recommended:* the primary analysis's, as §8 states for the out-of-bound arm, with the arm then removing its trials from the windows and baselines alike.
+  - *Alternative:* re-matching on the arm's cells.
+
+### Cost, roughly, and where it runs
+
+- **Matching:** the index is one pass over the set, about 2 billion rows a year for late years, streamed by day.
+- **Features:** about 4,900 windows per T, 1,600 sub-paths each on average at τ_s = 3, so of order 10⁷ depth-6 signatures. Cheap beside the tests.
+- **Test A:** 24 cells of B = 10,000 on a 4,928-row Gram, minutes each.
+- **Test C dominates.**
+  - Each label permutation is a nested 5 × 5 CV. Single-threaded that took 304 s on the workstation, and the median on Atlas was 467 s (this file, 2026-11-12, Test C's interval, tier 2, its note of 2026-11-13).
+  - B = 10,000 is therefore about 850–1,300 core-hours per run.
+  - The headline, the two arms and the replication set make four runs, about 3,400–5,200 core-hours. This is the run's largest line. It is to be priced again from the driver's own pilot.
+- **Test D:** 12 Test A runs with matching.
+- **Runs** on Atlas or Vanda, from a clone pinned at R, with the run records the lock-in suite uses.
+
+### Pieces, in build order
+
+Each piece gets tests against synthetic archives first, and the round reviews them together.
+1. The event set and T-windows (steps 1–3).
+2. The archive index (step 4).
+3. The matcher (step 5).
+4. The features and the depth check (step 6).
+5. The test runs, zones and verdict (step 7).
+6. The arms and reports (steps 8–9).
+7. The Phase-3 record and its job scripts.
+
+### What this note does not settle
+
+- §4.5's sixth criterion, which waits on the share-tolerance measurement on Atlas (`1040557[]`).
+- Test C's interval, which waits on tier 2 (`1040558[]`).
+- The selected c and the §9 floors, which the lock-in suite at R writes into `configs/registered.yaml`.
+- How the Phase-4, Phase-5 and battery drivers read this layer, beyond the matcher being a function of the window.
