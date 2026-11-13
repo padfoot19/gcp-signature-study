@@ -1324,13 +1324,14 @@ class TestAllPass:
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Six warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
-        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4), and
+        # Seven warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
+        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4),
         # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
-        # 2026-10-07). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
+        # 2026-10-07), and the import tie not read before registration (amendment 2026-11-13, third
+        # entry). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
         # passed, so they add nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 6, warnings
+        assert len(warnings) == 7, warnings
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
@@ -1345,7 +1346,9 @@ class TestAllPass:
         assert iv.endswith("Bonferroni over its points)") and "not monotone" not in iv, iv
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
-        assert verdict.temporal_consistency_passed
+        # Before registration the import tie is not read, and the gate says so.
+        assert verdict.import_tie_passed is None
+        assert any("import tie not read" in w for w in warnings)
 
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -2852,19 +2855,96 @@ class TestRunIntegrity:
 
 
 # ---------------------------------------------------------------------------
-# Refusal condition 4: verdict file older than registered.yaml
+# Refusal condition 4: the import tie to the registration commit R (amendment 2026-11-13, third
+# entry). It replaced a verdict file older than registered.yaml, an mtime rule.
 # ---------------------------------------------------------------------------
 
 
-class TestRefusalTemporalConsistency:
-    def test_verdict_predates_config_refuses(self, verdict_dir: Path, config_path: Path) -> None:
-        # Touch config_path to be newer than every verdict.
+def _head_and_blobs(*rels: str) -> tuple[str, dict[str, str]]:
+    """This repository's HEAD and the blobs it holds for ``rels``: a real R to tie verdicts to."""
+    root = Path(__file__).resolve().parents[3]
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    head = git("rev-parse", "HEAD")
+    return head, {rel: git("rev-parse", f"{head}:{rel}") for rel in rels}
+
+
+_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py")
+
+
+def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
+    for path in verdict_dir.glob("*.json"):
+        doc = json.loads(path.read_text())
+        doc["import_manifest"] = manifest
+        path.write_text(json.dumps(doc))
+
+
+class TestTheImportTie:
+    """Oracle: the Lock-in clause as amended 2026-11-13 (third entry): each verdict's imported
+    modules and driver at R's blobs, from a clean tree. R here is this repository's HEAD, and the
+    expected blobs are read from git, not from the gate."""
+
+    def test_a_verdict_at_r_s_blobs_is_tied(self, verdict_dir: Path, config_path: Path) -> None:
+        head, blobs = _head_and_blobs(*_TIED)
+        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
+        assert verdict.import_tie_passed is True
+        assert not any("import tie" in r for r in verdict.lock_in_failure_reasons)
+
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            ("missing", "records no import manifest"),
+            ("dirty", "not clean"),
+            ("moved", "ran code other than R's"),
+            ("absent-at-r", "ran code other than R's"),
+        ],
+    )
+    def test_a_verdict_off_r_is_refused(
+        self, verdict_dir: Path, config_path: Path, change: str, message: str
+    ) -> None:
+        head, blobs = _head_and_blobs(*_TIED)
+        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        target = verdict_dir / "pseudorandom.json"
+        doc = json.loads(target.read_text())
+        if change == "missing":
+            del doc["import_manifest"]
+        elif change == "dirty":
+            doc["import_manifest"]["clean"] = False
+        elif change == "moved":
+            doc["import_manifest"]["files"]["src/gcpsig/supervised/test_b.py"] = "0" * 40
+        else:
+            doc["import_manifest"]["files"]["src/gcpsig/not_in_r.py"] = "1" * 40
+        target.write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
+        assert verdict.import_tie_passed is False
+        assert not verdict.lock_in_permitted
+        refusals = [r for r in _refusals(verdict) if "import tie" in r]
+        assert (
+            len(refusals) == 1 and message in refusals[0] and PSEUDORANDOM_CONTROL_ID in refusals[0]
+        )
+
+    def test_an_unreadable_registration_commit_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration="0" * 40)
+        assert verdict.import_tie_passed is False
+        assert any("cannot be read" in r for r in _refusals(verdict))
+
+    def test_the_config_mtime_is_no_longer_read(self, verdict_dir: Path, config_path: Path) -> None:
+        """The mtime rule refused a verdict older than registered.yaml, which inverts §9's order
+        (verdicts first; review finding K8). A config newer than every verdict is now no refusal."""
         future = time.time() + 3600.0
         os.utime(config_path, (future, future))
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert not verdict.lock_in_permitted
-        assert not verdict.temporal_consistency_passed
-        assert any("temporal consistency" in r for r in _refusals(verdict))
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+
+
+# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -5043,17 +5123,6 @@ class TestTheChunk2Campaign:
         _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("not a number or a list of booleans" in b for b in _blockings(verdict))
-
-    def test_a_verdict_as_old_as_the_config_is_not_refused(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        """ "Strictly older" is refused, an equal mtime is not (``<`` → ``<=`` survived)."""
-        stamp = time.time() - 60.0
-        os.utime(config_path, (stamp, stamp))
-        for verdict_file in verdict_dir.glob("*.json"):
-            os.utime(verdict_file, (stamp, stamp))
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert verdict.temporal_consistency_passed
 
     @pytest.mark.parametrize("arm", ["test_a", "phase5"])
     def test_power_of_exactly_the_target_at_rho_w_passes(

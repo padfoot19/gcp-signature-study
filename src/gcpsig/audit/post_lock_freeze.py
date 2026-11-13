@@ -81,8 +81,7 @@ def _named(entry: AmendmentEntry, name: str) -> bool:
         # and a sentence's full stop after "§7" still names it.
         whole = name.split(".", 1)[0]
         return any(
-            re.search(rf"{re.escape(token)}(?!\.?\d)", field) is not None
-            for token in (name, whole)
+            re.search(rf"{re.escape(token)}(?!\.?\d)", field) is not None for token in (name, whole)
         )
     return name in field
 

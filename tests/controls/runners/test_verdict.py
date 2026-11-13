@@ -154,6 +154,7 @@ class TestVerdictSchema:
             git_commit=loaded["git_commit"],
             notes=loaded["notes"],
             result=loaded["result"],
+            import_manifest=loaded["import_manifest"],
         )
         assert rebuilt == payload
 
@@ -353,6 +354,7 @@ class TestGitCommitResolution:
             control_id="§9.3",
             timestamp=_fixed_timestamp(),
             repo_root=declared_root,
+            manifest={},  # the manifest resolves its own state; this test is the commit's
         )
         assert seen == [declared_root], f"resolution was rooted at {seen}, not {declared_root}"
         assert json.loads(path.read_text())["git_commit"] == "resolved-sha"
@@ -382,6 +384,7 @@ class TestGitCommitResolution:
             elsewhere / "v.json",
             control_id="§9.3",
             timestamp=_fixed_timestamp(),
+            manifest={},
         )
         assert seen == [Path(_verdict.__file__).resolve().parent]
 
@@ -603,3 +606,36 @@ class TestInputValidation:
                 git_commit="abc",
                 timestamp=datetime(2026, 5, 13, 12, 0, 0),
             )
+
+
+class TestTheImportManifest:
+    """What the lock-in gate ties a verdict to R by (amendment 2026-11-13, third entry).
+
+    Oracle: ``git hash-object`` on the same files, and the tree's own clean state.
+    """
+
+    def test_it_lists_the_imported_gcpsig_modules_at_their_blobs(self) -> None:
+        import subprocess
+
+        from gcpsig.controls.runners._verdict import import_manifest
+
+        manifest = import_manifest()
+        files = manifest["files"]
+        for rel in ("src/gcpsig/controls/runners/_verdict.py", "src/gcpsig/__init__.py"):
+            expected = subprocess.run(
+                ["git", "hash-object", rel],
+                cwd=Path(__file__).resolve().parents[3],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            assert files[rel] == expected
+        assert all(path.startswith("src/gcpsig/") for path in files), "only gcpsig, no driver"
+        assert manifest["driver"] is None, "pytest's __main__ in .venv/ is not a driver"
+        assert isinstance(manifest["clean"], bool)
+
+    def test_the_writer_records_it(self, tmp_path: Path) -> None:
+        path = tmp_path / "v.json"
+        write_verdict(_toy_result(), path, control_id="§9.3", git_commit="abc123")
+        recorded = json.loads(path.read_text())["import_manifest"]
+        assert "src/gcpsig/controls/runners/_verdict.py" in recorded["files"]

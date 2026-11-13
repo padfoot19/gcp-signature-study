@@ -38,11 +38,13 @@ failure) and §11 (reproducibility / commit-hash recording).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -93,6 +95,11 @@ class VerdictPayload:
     git_commit: str
     notes: str
     result: dict[str, Any]
+    #: :func:`import_manifest`: the git blob of every ``gcpsig`` module the writing process imported
+    #: and of its driver, and whether the tree was clean. The lock-in gate ties each verdict to the
+    #: registration commit R through it (amendment 2026-11-13, third entry). Not a required field: a
+    #: verdict without one is refused by that tie, not by the reader.
+    import_manifest: dict[str, Any] = field(default_factory=dict)
 
 
 def write_verdict(
@@ -105,6 +112,7 @@ def write_verdict(
     git_commit: str | None = None,
     timestamp: datetime | None = None,
     repo_root: Path | None = None,
+    manifest: dict[str, Any] | None = None,
 ) -> VerdictPayload:
     """Write ``result`` as a verdict JSON file at ``path``.
 
@@ -142,6 +150,10 @@ def write_verdict(
         directory, so the hash names the code that ran. It defaulted to the verdict file's parent
         directory, which recorded another repository's HEAD for a verdict written into it
         (invariants lens I7, 2026-09-24).
+    manifest
+        Optional override for the import manifest. If ``None``, :func:`import_manifest` is read
+        in this process, at the moment of writing. Tests inject a fixed value through this
+        parameter.
 
     Returns
     -------
@@ -187,6 +199,7 @@ def write_verdict(
         git_commit=str(git_commit),
         notes=str(notes),
         result=asdict(result),
+        import_manifest=import_manifest() if manifest is None else manifest,
     )
     sanitised = _json_sanitise(asdict(payload))
     # Atomic: a writer killed mid-write left a truncated file, which the lock-in gate refuses as
@@ -396,3 +409,49 @@ def source_state(
     if status is None:
         return commit, None
     return commit, bool(status.stdout.strip())
+
+
+def git_blob_sha(data: bytes) -> str:
+    """Return the git blob hash of ``data``: what ``git hash-object`` prints for a file holding it."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
+    """Return this process's import manifest: what the lock-in gate ties a verdict to R by.
+
+    ``files`` maps the repository path of every imported ``gcpsig`` module, and of the driver
+    (``__main__``) where it lies in the repository, to the git blob hash of its bytes on disk.
+    ``clean`` is whether ``src/`` and the driver match their commit, untracked files included
+    (:func:`source_state`), so the bytes hashed are a commit's. A Study 2 or documentation commit
+    leaves every Study 1 verdict's blobs as they were; a change to code a verdict imported does
+    not (amendment 2026-11-13, third entry, decision 3).
+
+    A module outside the repository (a built copy) is not listed, and with no repository the
+    manifest is empty and not clean: the gate refuses both.
+    """
+    top = code_repository(code_root)
+    files: dict[str, str] = {}
+    driver: str | None = None
+    also: list[Path] = []
+    if top is not None:
+        for name, module in list(sys.modules.items()):
+            if name != "gcpsig" and not name.startswith("gcpsig."):
+                continue
+            location = getattr(module, "__file__", None)
+            if not location:
+                continue
+            path = Path(location).resolve()
+            if path.is_relative_to(top) and path.is_file():
+                files[path.relative_to(top).as_posix()] = git_blob_sha(path.read_bytes())
+        main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+        if main_file:
+            main_path = Path(main_file).resolve()
+            rel = main_path.relative_to(top).as_posix() if main_path.is_relative_to(top) else None
+            # A driver is the repository's own tracked script; a test runner's or an installed
+            # tool's ``__main__`` in the repository's ``.venv/`` is not one.
+            if rel is not None and _git(["ls-files", "--error-unmatch", rel], top) is not None:
+                driver = rel
+                files[driver] = git_blob_sha(main_path.read_bytes())
+                also.append(main_path)
+    _, dirty = source_state(code_root, also=also)
+    return {"files": dict(sorted(files.items())), "driver": driver, "clean": dirty is False}

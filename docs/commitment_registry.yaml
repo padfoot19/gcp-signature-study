@@ -8724,10 +8724,10 @@ commitments:
       manifest of every lock-in verdict file (path, SHA-256, the commit it ran at, size). K's hash
       is filed on OSF as an update before any main-set file is read, and the verdict files go to
       OSF; results/ stays out of git. Still absent: the record's schema and writer.
-      The aggregator's only read of registered.yaml is its mtime, refusing any verdict older than
-      it, which inverts §9's order (verdicts first, then registered.yaml written from them) and is
-      decided by filesystem granularity (chunk-2 K8, 2026-09-25). A content cross-check needs this
-      entry's schema.
+      The aggregator read registered.yaml's mtime only, refusing any verdict older than it, which
+      inverted §9's order (verdicts first, then registered.yaml written from them) and was decided
+      by filesystem granularity (chunk-2 K8, 2026-09-25); the import tie replaced it on 2026-11-13
+      (s1-lock-in-verdict-commit-tie). A content cross-check needs this entry's schema.
 
   - id: s1-lock-in-gate
     study: 1
@@ -9965,10 +9965,18 @@ commitments:
       The verdicts the lock-in gate reads are tied to the lock-in commit: each names a clean commit,
       and a verdict computed by code other than the lock-in commit's is re-run there or refused (the
       owner's question, deferred to lock-in on 2026-09-28; the form of the tie is the owner's).
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners._verdict.import_manifest
+      - gcpsig.controls.runners._verdict.git_blob_sha
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+      - gcpsig.controls.runners.aggregator.LockInVerdict.import_tie_passed
+    exercised_by:
+      - tests/controls/runners/test_verdict.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - src/gcpsig/controls/runners/_verdict.py
     note: >
       FILED 2026-10-22 by the scripts/ round, chunk 3, commitments lens (K1), as an inferred
       commitment [A]: the Lock-in clause records one commit hash and requires §9 to have passed, and
@@ -9990,7 +9998,14 @@ commitments:
       DECIDED 2026-11-12 (amendment 2026-11-13, third entry): the import manifest. Each verdict
       records the git blob hash of every gcpsig module it imported and of its driver, with a clean
       tree; the gate requires each to equal R's blob, replacing the mtime audit. The lock-in suite
-      is re-run at R's code. Being built.
+      is re-run at R's code. BUILT 2026-11-13: write_verdict records import_manifest (the git blob of
+      every imported gcpsig module and of a tracked driver, and whether src/ and the driver were
+      clean); aggregate_verdicts reads R from the header (or an argument) and refuses a verdict with
+      no manifest, a dirty tree, or a blob that is not R's; before R it warns that the tie is not
+      read. The mtime audit and LockInVerdict.temporal_consistency_passed are removed; a config newer
+      than every verdict is no longer refused (K8). Owed per driver at the lock-in re-pin (reminder
+      6): a verdict composed from records names the compose process's imports, so each compose
+      step must run at the records' own commit. 4 revert checks, all killed.
   - id: s1-section-6-7-nonlinear-reading-settlement
     study: 1
     source: >
