@@ -1588,3 +1588,66 @@ At α = 0.01 and 10:1, the ρ = 0.05 cell rejects at 0.050. The joint permutatio
 - **The sources.** Westfall and Young (1993) and Phipson and Smyth (2010) are not on disk; minP, standardised maxT and step-down are their standard definitions.
 - **The scripts are not committed.** `measure.py`, `analyse.py`, `pivot.py` and both record sets are kept outside the repository with the session's job files. Each is stated above: geometry, seed, arms, B and R.
 - **No registered value moves.** The choice of procedure is with the owner.
+
+## 2026-11-13 — Test B's family-wise p over the generators and the c grid: standardised maxT leads the pre-fixed rule; raw maxT's worst case is 0.35
+
+**Why.** The owner chose to measure before choosing the scale Test B's maximum is taken over (2026-11-12; the `supervised/` round, chunk 1, lens 6, F1). The design, the seed and the rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-12).
+
+**Run.**
+- **Driver and seed.** `scripts/study1_test_b_fwer.py` at `d408b00`, run from a clean worktree of that commit with `PYTHONPATH` on its `src/`. Seed 2026111202, 200 replicates.
+- **Where and when.** The workstation, eight tasks at a time, 2026-11-12 18:13 to 21:30 +08:00. Median 474 s a replicate; peak RSS 0.37 GB a task.
+- **Records.** Every record names the one commit. `compose` wrote `fwer.json` (md5 `75097dff…`). Records and composition are kept outside the repository, with the session's job files.
+
+**Under the null**, every procedure holds: its share of p < 0.05 is at most 0.080 at every c.
+
+| procedure | p < 0.05 by c (0.25, 0.5, 1, 1.5, 2, 3) |
+|---|---|
+| Test A | 0.030, 0.040, 0.045, 0.060, 0.065, 0.065 |
+| raw maxT | 0.025, 0.045, 0.065, 0.065, 0.065, 0.065 |
+| standardised maxT, minP | 0.050 at every c |
+| Bonferroni | 0.040 at every c |
+
+**Who owns the top 5% of the null maximum under raw maxT:**
+- c = 0.25: level 1 alone;
+- c = 0.5: shared, level 3 0.49, level 1 0.24, levels 2 and 4 0.13;
+- c = 1: level 5 0.95;
+- c ≥ 1.5: level 5 alone.
+
+**Test B clean given a clean Test A** (both at p < 0.005, at the same c). Each cell gives the count of replicates with Test A clean, then how many of those each procedure reads clean (raw maxT / standardised maxT / minP / Bonferroni). The rule reads only cells with at least 20 clean-Test-A replicates.
+
+| c | (i) | (ii) | (iii) |
+|---|---|---|---|
+| 0.25 | 126: 126 / 102 / 97 / 89 | 8 | 3 |
+| 0.5 | 96: 91 / 91 / 87 / 82 | 97: 88 / 93 / 94 / 92 | 81: 79 / 80 / 80 / 79 |
+| 1 | 24: 16 / 24 / 22 / 22 | 49: 21 / 48 / 48 / 47 | 46: 23 / 43 / 43 / 42 |
+| 1.5 | 18 | 20: 7 / 19 / 19 / 18 | 20: 8 / 17 / 17 / 17 |
+| 2 | 18 | 12 | 14 |
+| 3 | 17 | 8 | 11 |
+
+Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean on at most 11 of 200 at any c, and each procedure's unconditional rate is about 0.06.
+
+**Unconditional power at p < 0.005.**
+- **c-invariant procedures:**
+  - standardised maxT 0.510, 0.630 and 0.635 on (i), (ii) and (iii);
+  - minP 0.485, 0.630 and 0.590 on the same three;
+  - Bonferroni 0.445, 0.610 and 0.590.
+- **raw maxT at c = 0.5:** 0.510, 0.535 and 0.515.
+- **raw maxT at c = 1:** 0.085, 0.105 and 0.115.
+
+**The rule's reading.**
+- Every procedure is eligible.
+- **Worst cells:**
+  - raw maxT 0.35, (ii) at c = 1.5, 7 of 20;
+  - standardised maxT 0.81, (i) at c = 0.25, 102 of 126;
+  - minP 0.77, at the same cell;
+  - Bonferroni 0.71, at the same cell.
+- **The result.** Standardised maxT leads and is the recommendation.
+- **At the provisional c = 0.5**, standardised maxT reads at least as many clean-A replicates clean as raw maxT on every generator: 91 against 91, 93 against 88, and 80 against 79.
+- **Where raw maxT wins.** It reads every clean (i) replicate at c = 0.25, where level 1 owns the null maximum and generator (i) is a level-1 effect. That is the same dependence on c, in the direction that happens to suit (i).
+
+**What this does not establish.**
+- τ_s = 15, L ∈ {4, 6}, another T, and generator (iv).
+- §10's per-level trigger.
+- Test B's effect-size conjunct when Test A is marginal.
+- Fifteen of the 24 generator cells had fewer than 20 clean-Test-A replicates and are not read by the rule. They are listed above as counts.
+- The choice is the owner's, as its own amendment. No registered value moves here.
