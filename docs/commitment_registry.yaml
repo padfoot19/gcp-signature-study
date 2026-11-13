@@ -1720,6 +1720,15 @@ commitments:
       - tests/study2/gdelt/sweep/structure/test_arm.py
     wired_into:
       - src/gcpsig/study2/gdelt/sweep/structure/__init__.py
+    note: >
+      OPEN QUESTION FOR THE OWNER, 2026-11-12 (docs/study2_sweep_diagnostics.md, the roster
+      measurement): F3 does not classify the uniform template as uniform. With no roster loss, a
+      global lift is T_global in 0-1 of 100 at every strength. The residual lambda_max - u'Mu is
+      never negative and is driven toward zero by a uniform lift, so its permutation-standardised
+      value, which the protocol names, is negative (median z -4.8 to -3.3), and classify_direction's
+      two-sided |G_z| <= 3 (made two-sided in 34854a3) rejects it. Also: the delocalisation cut of
+      0.15 is a fraction of N, so a 4-egg block stops reading as localised below about 27 eggs.
+      Nothing is changed until the owner decides.
 
   - id: s2-07b-roster-epoch-strata
     study: 2
@@ -1805,8 +1814,12 @@ commitments:
       to them (A complete-case, B pairwise-complete zero-filled, C B within each roster epoch),
       scripts/study2_structure_roster_measurement.py at 2302e8b, Atlas jobs 1040435 (setup and
       full-scale profile; exit 0) and 1040493[] (sweeps; it replaces 1040436[], whose job file did
-      not parse, fixed e78fe36, no record written). Its reading is fixed in that docstring; the
-      result goes in docs/study2_sweep_diagnostics.md, and the choice stays the owner's.
+      not parse, fixed e78fe36, no record written). Its reading is fixed in that docstring, and the
+      choice stays the owner's. MEASURED: docs/study2_sweep_diagnostics.md, 2026-11-12 entry. A is
+      undefined on every null curve under churn. In the world whose epochs sit at the roster's
+      changes, B is the only option that holds level, but it has little power in the literature's
+      range; C keeps power but is inflated on the spectral radius. Where the epochs are coarser than
+      the roster, no option holds level. Awaiting the owner.
 
   - id: s2-07f-n-egg-reported
     study: 2
