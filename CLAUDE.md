@@ -25,7 +25,7 @@ This is not a typical ML project. The scientific claim being investigated has be
 
 Concretely:
 
-- **No analytical flexibility after pre-registration is locked.** All hyperparameters — signature truncation depths L ∈ {4, 5, 6}, φ-scaling grid, permutation count B = 10,000, window sizes, decision thresholds — live in `configs/registered.yaml` (written at §9 tuning-set calibration and committed at OSF lock-in; **absent pre-lock by design**, so pre-lock the values are read from the pre-registration/Appendix A). They are not modified ad hoc.
+- **No analytical flexibility after pre-registration is locked.** All hyperparameters — signature truncation depths L ∈ {4, 5, 6}, φ-scaling grid, permutation count B = 10,000, window sizes, decision thresholds — live in `configs/registered.yaml` (written at §9 tuning-set calibration and committed as the calibration commit K, after the OSF registration commit R and before any main-set file is read, with K's hash filed on OSF — the pre-registration's Lock-in clause, amendment 2026-11-13, third entry; **absent pre-lock by design**, so pre-lock the values are read from the pre-registration/Appendix A). They are not modified ad hoc.
 - **Amendments are a documented process.** If the pre-registered protocol must change, an entry goes in `docs/amendments.md` with date, reason, and the exact modification, **before** any new run on the real archive.
 - **Blinding is structural, not conventional.** Modules under `src/gcpsig/anomaly/` must not have any import path that reaches the event registry, except the one enrichment step (`enrichment.py`) where labels enter (§3.2, §6.6), and that module's score-field half reads no event. Pytest tests enforce all of it — do not work around it.
 - **Pseudorandom control comes first.** All new analysis code is exercised on synthetic data first. The GCP's own algorithmic pseudorandom dataset no longer exists (GCP's reply of 2026-11-10), so §6.8.1's pseudorandom control runs on a clone the project builds by GCP's published construction (`gcpsig.controls.pseudorandom_clone`) from the archive's tuning-set files, after registration and before any main-set run (`docs/amendments.md` 2026-11-10, fifth entry). Real-archive runs of Phases 3–5 are gated on Phase 6 calibration passing on synthetic data and on that clone.
@@ -162,7 +162,7 @@ When debugging:
 
 ## Common recipes
 
-> **Status (pre-lock):** the `just` recipes and `configs/registered.yaml` below describe the intended §9-lock-time single-command reproduction interface. The `justfile` and `registered.yaml` are materialised at calibration / OSF lock-in and are **not present pre-lock** — treat this block as the target interface, not a description of what runs today.
+> **Status (pre-lock):** the `just` recipes and `configs/registered.yaml` below describe the intended §9-lock-time single-command reproduction interface. The `justfile` and `registered.yaml` are materialised at the §9 calibration, after OSF registration (`registered.yaml` is the calibration commit K), and are **not present pre-lock** — treat this block as the target interface, not a description of what runs today.
 
 ```bash
 # Reproduce GCP's published Stouffer Z = 7.31 (Phase 1 sanity check)
