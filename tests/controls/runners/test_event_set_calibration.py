@@ -241,11 +241,14 @@ class TestTheFastPathIsProductionTestB:
         # difference could flip; checked, not assumed.
         gap = np.min(np.abs(perm - obs) / np.abs(obs))
         assert gap > 1e-6, f"a permuted level statistic sits {gap:.1e} from the observed"
-        perm_max = perm.max(axis=1)
-        assert np.min(np.abs(perm_max[:, None] - obs) / np.abs(obs)) > 1e-6
+        # Test B's family-wise p is single-step maxT on standardised levels (amendment 2026-11-13).
+        mu, sd = perm.mean(axis=0), perm.std(axis=0, ddof=1)
+        z_obs, z_perm = (obs - mu) / sd, (perm - mu) / sd
+        perm_max = z_perm.max(axis=1)
+        assert np.min(np.abs(perm_max[:, None] - z_obs)) > 1e-6
 
         unadjusted = (1 + (perm >= obs).sum(axis=0)) / (B + 1)
-        family_wise = (1 + (perm_max[:, None] >= obs).sum(axis=0)) / (B + 1)
+        family_wise = (1 + (perm_max[:, None] >= z_obs).sum(axis=0)) / (B + 1)
         assert [test_b.level_p_values_unadjusted[n] for n in levels] == unadjusted.tolist()
         assert [test_b.level_p_values[n] for n in levels] == family_wise.tolist()
         assert test_b.max_statistic_p_value == family_wise.min()

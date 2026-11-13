@@ -15,7 +15,8 @@ gives every level's observed and permuted statistic at c = 1. Every procedure, a
 §9.1's grid, is read from that one pass:
 
 ``raw_maxT``
-    Test B as built: the maximum over levels of c^{2n}·MMD²ₙ.
+    Test B as built when this ran: the maximum over levels of c^{2n}·MMD²ₙ. Amendment 2026-11-13
+    replaced it with ``std_maxT``, the procedure this measurement's rule recommended.
 ``std_maxT``
     Each level centred and scaled by its permuted values' mean and SD, then the maximum.
 ``minP``

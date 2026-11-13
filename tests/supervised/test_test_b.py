@@ -487,45 +487,80 @@ class TestFwerCalibration:
         )
 
 
-class TestTheZonePIsTheMaxStatisticP:
-    """§7.2 zones Test B on one p: the max-statistic permutation p across levels (chunk 1, K1).
+class TestTheZonePIsTheStandardisedMaxStatisticP:
+    """§7.2 zones Test B on one p: the single-step max-statistic p across levels, on standardised
+    level statistics (chunk 1, K1; amendment 2026-11-13).
 
-    Oracle: the definition, counted directly from the result's own permutation maxima and its
-    observed per-level statistics, not from the adjusted p-values the property reads.
+    Oracle: the amendment's definition written out here, on the per-level statistics of the §9
+    fast path at the same seed, which ``TestTheFastPathIsProductionTestB`` pins to Test B level by
+    level. Each level is centred and scaled by its B permuted values' mean and SD (ddof = 1); the
+    zone p is ``(1 + #{max_k Z_perm[b, k] >= max_n Z_obs[n]}) / (B + 1)`` and level n's adjusted p
+    counts the same maxima against ``Z_obs[n]``.
     """
 
+    _B = 300
+
     @staticmethod
-    def _run(seed_offset: int) -> TestBResult:
-        ev, ba = _null_pair(
-            n_event=12, n_baseline=12, n_seconds=60, n_eggs=4, seed_offset=seed_offset
+    def _features(scale: float) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        rng = np.random.default_rng(20_261_113)
+        x = np.vstack(
+            [
+                subpath_expected_signature(scale * rng.standard_normal(60), tau=3, depth=5)
+                for _ in range(12)
+            ]
         )
-        return run_test_b(
-            ev,
-            ba,
-            depth=4,
+        y = np.vstack(
+            [subpath_expected_signature(rng.standard_normal(60), tau=3, depth=5) for _ in range(36)]
+        )
+        return x, y
+
+    def _run(self, x: npt.NDArray[np.float64], y: npt.NDArray[np.float64], c: float) -> TestBResult:
+        return run_test_b_on_features(
+            x,
+            y,
+            depth=5,
             T_seconds=60,
-            c_phi=0.5,
-            B=200,
+            c_phi=c,
+            B=self._B,
+            seed=7,
+            tau=3,
             exploratory_reason=SUB_FLOOR_TEST,
-            seed=900 + seed_offset,
         )
 
-    # Chosen so the largest observed level is 4, 3 and 1 in turn, and each separates the readings
-    # below; most null draws do not, because one level's scale sets the max (§10's trigger).
-    @pytest.mark.parametrize("seed_offset", [700, 707, 711])
-    def test_it_is_the_global_max_statistic_p(self, seed_offset: int) -> None:
-        res = self._run(seed_offset)
-        largest_observed = max(res.level_mmd_squared.values())
-        direct = (1 + int(np.sum(res.permutation_distribution_max >= largest_observed))) / (
-            res.B + 1
+    @pytest.mark.parametrize("c", [0.5, 1.0])
+    def test_it_is_the_standardised_max_statistic_p(self, c: float) -> None:
+        from gcpsig.controls.runners.event_set_calibration import (
+            fast_linear_level_permutation_test,
         )
-        # The fixture separates the readings a wrong reduction would take: the largest adjusted p,
-        # the smallest unadjusted p, and §10's Bonferroni p all differ from the max-statistic p.
-        adjusted = list(res.level_p_values.values())
-        unadjusted = list(res.level_p_values_unadjusted.values())
-        bonferroni = min(1.0, res.depth * min(unadjusted))
-        assert len({min(adjusted), max(adjusted), min(unadjusted), bonferroni}) == 4
-        assert res.max_statistic_p_value == direct
+        from gcpsig.paths.signature import _level_offsets
+
+        x, y = self._features(1.15)
+        res = self._run(x, y, c)
+        level = fast_linear_level_permutation_test(
+            x, y, offsets=_level_offsets(4, 5), B=self._B, seed=7
+        )
+        w = np.array([c ** (2 * n) for n in range(1, 6)])
+        obs, perm = level.level_observed * w, level.level_permuted * w
+        mu, sd = perm.mean(axis=0), perm.std(axis=0, ddof=1)
+        z_obs, z_perm = (obs - mu) / sd, (perm - mu) / sd
+        maxima = z_perm.max(axis=1)
+        # Exact comparison needs no near-tie between a maximum and an observed value; checked.
+        assert np.min(np.abs(maxima[:, None] - z_obs)) > 1e-6
+        adjusted = (1 + (maxima[:, None] >= z_obs).sum(axis=0)) / (self._B + 1)
+        assert [res.level_p_values[n] for n in range(1, 6)] == adjusted.tolist()
+        assert res.max_statistic_p_value == adjusted.min()
+        # The fixture separates the reading this replaced: the raw c-weighted maximum's adjusted
+        # p's differ at some level.
+        raw = (1 + (perm.max(axis=1)[:, None] >= obs).sum(axis=0)) / (self._B + 1)
+        assert raw.tolist() != adjusted.tolist()
+
+    def test_the_zone_p_does_not_move_with_c(self) -> None:
+        """The property that decided it: on the raw statistics this sample's zone p moved with c
+        alone (lens 6, F1). Standardised, it agrees across §9.1's grid to within one count, the
+        most a rescaled near-tie can move in floating point."""
+        x, y = self._features(1.15)
+        zone = [self._run(x, y, c).max_statistic_p_value for c in (0.25, 0.5, 1.0, 2.0, 3.0)]
+        assert max(zone) - min(zone) <= 1 / (self._B + 1) + 1e-12
 
 
 class TestAPermutationTyingTheObservedCountsAgainstIt:

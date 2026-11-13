@@ -3709,6 +3709,8 @@ replicate with Test A weak and Phase 5 clean, r = 1551, is one of the suggestive
 which counts a marginal Phase 5 as a rejection and is not adopted: Outcome 11 516 → 490, §7.5 3 →
 29. Rates, 0.016 and 0.045 unchanged. Phase 5 beside Outcome 2, which a Phase 5 short of a clean rejection does not block (the same amendment, which keeps that reading): of the 1,350 strict Outcome-2 replicates, Phase 5 is in the clean-null zone on 1,103, indeterminate on 196 and marginal on 51, and on 235, 53 and 10 of the 298 among r = 0–479, where Test C ran on every replicate.)*
 
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3830,6 +3832,8 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 
 *(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. Three replicates here are that pattern: r = 70 and 1801 (Test A indeterminate) and r = 1722 (Test A marginal). In the table, r = 70 is the one in 0–479, so the amendment row reads 212 and 3. The all-1,920 amendment row reads 564 and 5. The production re-read at the current routing is in the 2026-10-10 entry's note of the same date.)*
 
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
 ### What this does not establish
 
 - **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
@@ -3889,6 +3893,8 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 38 replicates move from Outcome 11 to Outcome 2 in each reading. Every rate and combination row equals the recorded summary's, and the headline stays 0.016.
 
 *(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. In the first table, r = 70 is that pattern (Test A and B indeterminate, Test C marginal, Phase 5 at p = 0.0033 above its floor). So each row reads one fewer Outcome 11 and 3 for §7.5: 212, 173 and 171. In the re-read, three replicates move, r = 70, 1722 and 1801. Strict: Outcome 11 517, §7.5 6 with max-statistic B, and 488 and 6 with Bonferroni. The lenient readings are not adopted; they move 26 replicates, giving 490 and 29, and 461 and 29. Every other count, every rate and the 0.016 headline are unchanged. Re-read with `summarise` on a scratch copy of the records, as above.)*
+
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
 
 ### What this does not establish
 

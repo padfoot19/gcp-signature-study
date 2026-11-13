@@ -29,13 +29,15 @@ Pipeline:
    level so the per-level statistics share their null draw.
 5. Per-level *unadjusted* p-value:
    ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
-6. Per-level *FWER-adjusted* p-value (max-statistic):
-   ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``. This is Westfall and Young's
-   single-step maxT on the raw c-weighted level statistics, not their step-down form and not
-   minP. Because level n carries c^{2n}, which level owns the null maximum depends on c. At the
-   §9 geometry the top 5% of the null maximum is shared across levels at c = 0.5 (level 3 0.50,
-   level 1 0.24) and is level 5's at c = 1 (0.96). Measured by the ``supervised/`` round, chunk 1,
-   lens 6, finding F1, which is with the owner.
+6. Per-level *FWER-adjusted* p-value (standardised max-statistic):
+   ``(1 + #{max_k Z_perm[b, k] ≥ Z_obs[n]}) / (B + 1)``, where ``Z = (T − μ_n) / σ_n`` with
+   ``μ_n`` and ``σ_n`` the mean and SD of level n's B permuted values. This is Westfall and
+   Young's single-step maxT on standardised statistics (amendment 2026-11-13). On the raw
+   c-weighted statistics, level n carries c^{2n}, so c decided which level the maximum followed:
+   at the §9 geometry level 5 owned 95% of the null maximum at every c ≥ 1, and raw maxT read
+   Test B clean in 7 of 20 clean-Test-A replicates on generator (ii) at c = 1.5. Standardised,
+   the worst case over the generators and the §9.1 grid is 0.81 (``docs/phase3_diagnostics.md``
+   2026-11-13; the ``supervised/`` round, chunk 1, lens 6, F1).
 
 Both p-values count a permutation tying the observed statistic, so a sample whose permutations
 all tie reads p = 1 (Phipson and Smyth 2010). Each per-level p tests exchangeability of the
@@ -115,9 +117,10 @@ class TestBResult:
         per-level unbiased linear-kernel MMD² between events
         and baselines.
     level_p_values
-        ``{n: p̂_n^FWER}``: per-level p-values after max-statistic
-        FWER adjustment across levels (the headline reportable
-        per pre-registration §6.2).
+        ``{n: p̂_n^FWER}``: per-level p-values after single-step
+        max-statistic FWER adjustment across levels, on standardised
+        level statistics (amendment 2026-11-13; the headline
+        reportable per pre-registration §6.2).
     level_p_values_unadjusted
         ``{n: p̂_n}``: per-level p-values before FWER adjustment;
         retained for diagnostics so a future reader can see how
@@ -214,10 +217,11 @@ class TestBResult:
         is noisy has no usable standard error. ``nan`` when ``lag_excess`` is empty, when
         ``τ_s < 3``, or when ``γ̂_1`` is exactly zero.
     permutation_distribution_max
-        Length-``B`` array of the per-permutation max-over-levels
-        statistic, in draw order. Used by
-        :attr:`level_p_values` and useful externally for plotting
-        the FWER null.
+        Length-``B`` array of the per-permutation maximum over levels
+        of the **standardised** statistics (each level centred and
+        scaled by its permuted values' mean and SD), in draw order.
+        Used by :attr:`level_p_values`; until amendment 2026-11-13 it
+        held the raw c-weighted maximum.
     B
         Permutation count used.
     depth
@@ -273,9 +277,10 @@ class TestBResult:
         §7.2 zones Test B on this p ("max-statistic (Westfall–Young) permutation p across
         levels"), and since amendment 2026-11-06 its zone is read on every run: Outcome 2 needs it
         a clean null, and a clean B beside a Test A short of rejection reaches §7.5. It is
-        ``(1 + #{b : max_n T_perm[b, n] ≥ max_n T_obs[n]}) / (B + 1)``, which equals the smallest
-        of :attr:`level_p_values`: each adjusted p counts the same permutation maxima against one
-        level's observed statistic, and the count is smallest at the largest. Under §10's fallback
+        ``(1 + #{b : max_n Z_perm[b, n] ≥ max_n Z_obs[n]}) / (B + 1)`` on the standardised level
+        statistics (amendment 2026-11-13), which equals the smallest of :attr:`level_p_values`:
+        each adjusted p counts the same permutation maxima against one level's observed statistic,
+        and the count is smallest at the largest. Under §10's fallback
         Test B's family-wise control is Bonferroni instead (``s1-test-b-fwer-fallback``, unbuilt).
 
         Nothing in ``src/`` reduced the per-level p-values to this scalar; the one reduction was a
@@ -310,6 +315,26 @@ def _stack_level_features(
         )
         out.append(block * scale)
     return out
+
+
+def _standardised(
+    perm: npt.NDArray[np.float64], obs: npt.NDArray[np.float64]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Centre and scale each level by its permuted values' mean and SD (ddof = 1).
+
+    Returns ``(z_perm, z_obs)``. A level whose permuted values are all equal, or a run with one
+    permutation, has no spread to scale by: its permuted values standardise to zero and its observed
+    value to zero where it ties them and to ±inf otherwise, so it sets the maximum only by lying
+    outside every permutation.
+    """
+    mu = perm.mean(axis=0)
+    sd = perm.std(axis=0, ddof=1) if perm.shape[0] > 1 else np.zeros(perm.shape[1])
+    flat = sd == 0.0
+    safe = np.where(flat, 1.0, sd)
+    z_perm = np.where(flat, 0.0, (perm - mu) / safe)
+    beyond = np.where(obs > mu, np.inf, np.where(obs < mu, -np.inf, 0.0))
+    z_obs = np.where(flat, beyond, (obs - mu) / safe)
+    return np.asarray(z_perm, dtype=np.float64), np.asarray(z_obs, dtype=np.float64)
 
 
 def _level_mmd_from_pooled_gram(
@@ -595,14 +620,20 @@ def _test_b_from_levels(
         for n in range(depth):
             perm_per_level[b, n] = _level_mmd_from_pooled_gram(grams[n], ix, iy)
     _refuse_non_finite(perm_per_level, "permutation")
-    perm_max = perm_per_level.max(axis=1)
+    # Single-step maxT on standardised level statistics (amendment 2026-11-13): each level is
+    # centred and scaled by its own permuted values' mean and SD before the maximum, so the c^{2n}
+    # weight and each level's own scale drop out and c no longer decides which level the maximum
+    # follows. On the raw statistics, level 5 owned 95% of the null maximum at every c >= 1 at the
+    # §9 geometry (docs/phase3_diagnostics.md 2026-11-12 and 2026-11-13).
+    z_perm, z_obs = _standardised(perm_per_level, obs)
+    perm_max = z_perm.max(axis=1)
 
     level_mmd_squared = {n + 1: float(obs[n]) for n in range(depth)}
     level_p_values_unadjusted = {
         n + 1: float((1 + np.sum(perm_per_level[:, n] >= obs[n])) / (B + 1)) for n in range(depth)
     }
     level_p_values = {
-        n + 1: float((1 + np.sum(perm_max >= obs[n])) / (B + 1)) for n in range(depth)
+        n + 1: float((1 + np.sum(perm_max >= z_obs[n])) / (B + 1)) for n in range(depth)
     }
     # §7.6's reporting obligation: the shares are reported at BOTH the locked c and c = 1,
     # "so the c-sensitivity of the decomposition stays visible against a scaling-free

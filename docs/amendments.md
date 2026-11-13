@@ -9894,3 +9894,61 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 **Measurements affected:** none. No number moves: the code already computes the single-step form.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-12.
+
+## 2026-11-13 — Test B's family-wise p is single-step maxT on standardised level statistics, so the selected c no longer decides which level it follows
+
+**Status of analysis at time of amendment:** none on the real archive. Test B's zone p has no production consumer: `s1-test-b-zone-p` is implemented and unwired.
+- **Found by:** the `supervised/` review round, chunk 1, conformance lens, finding F1 (`docs/supervised_review_2026-11-10.md`), and measured as the owner chose.
+- **Decided:** by the owner on 2026-11-13. The measurement's pre-fixed rule recommended this procedure.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §2.3 (H₀ˡᵉᵛᵉˡ's family-wise sentence);
+  - §6.2 (a dated note after the 2026-11-12 one);
+  - §7.2 (the zone table's row B);
+  - §10 (a dated note on Test B's fallback row).
+- `proposal_v2.tex`:
+  - §7.3, the combination paragraph's Test B input;
+  - §7.5, the Test B item, a sentence on the standardised single-step maximum.
+  - The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The finding.** Test B's zone p, and its per-level adjusted p's, took the maximum over levels of the raw c-weighted MMD²ₙ. Level n carries c^{2n}, so c decided which level the maximum followed. The c is selected by §9.1 for Test A's power, on the tuning set after registration.
+- **At the §9 geometry:**
+  - at c = 0.5 the top 5% of the null maximum was shared (level 3 0.49, level 1 0.24);
+  - at every c ≥ 1 level 5 owned at least 0.95 of it;
+  - raw maxT read Test B clean in 7 of 20 clean-Test-A replicates on generator (ii) at c = 1.5, and in 21 of 49 at c = 1.
+- **On one constructed sample** the zone p read 0.0075, 0.0005, 0.0020 and 0.0055 at c = 0.25, 0.5, 1 and 2, with bit-identical unadjusted p's.
+
+**The measurement** (`docs/preregistration_design_notes.md` 2026-11-12, the design and rule fixed before any replicate; `docs/phase3_diagnostics.md` 2026-11-13, the result).
+- **What was run.** 200 replicates at the §9 geometry, of the null and generators (i), (ii), (iii) and (v), at every c of §9.1's grid. Raw maxT, standardised maxT, minP and Bonferroni were read off one permutation pass. Every procedure holds the null.
+- **The rule's criterion.** Each procedure's worst share of clean-Test-A replicates that it also reads clean, over the generators and c.
+- **Worst cases:** raw maxT 0.35, standardised maxT 0.81, minP 0.77, Bonferroni 0.71. Standardised maxT leads.
+- **At the provisional c = 0.5** it reads at least as many clean-A replicates clean as raw maxT on every generator: 91 against 91, 93 against 88, and 80 against 79.
+
+**The change.**
+- Each level's observed and permuted statistics are centred and scaled by the mean and SD (ddof = 1) of its B permuted values before the maximum.
+- A level with no spread standardises to zero, and its observed value to ±∞ unless it ties.
+- Still single-step, still a max-statistic, still Westfall and Young's (1993), and still counted as §6.1 counts.
+- The zone p is the smallest adjusted p, as before.
+- §10's Bonferroni fallback and its trigger are unchanged.
+
+**Chosen over:**
+- **minP.** Exactly balanced across levels; its worst case was 0.77.
+- **Keeping raw maxT and disclosing the dependence on c.** At any selected c ≥ 1, Test B would be mostly a level-5 test.
+
+**A point the owner was shown with the decision.** The criterion rewards the procedure that agrees most often with a clean Test A. §7.2 already states that Test B cannot contradict Test A, only fail to localise it. So what this choice removes is a failure to corroborate that came from the weighting, not from the data. Standardised maxT also has the highest unconditional power of the four: 0.51, 0.63 and 0.64 on (i), (ii) and (iii).
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-13 — **basis**. The measurement and its rule's reading.
+- `docs/phase3_diagnostics.md` 2026-11-12 — **basis**. The 60-replicate run and the exchangeability run that opened the question.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unmeasured**.
+  - Its Test-B arm, and the paired routing's B zone, read raw maxT (`p_maxstat`).
+  - Its records hold the per-level unadjusted p's and the raw maximum's p, not the permuted level values, so standardised maxT cannot be re-read from them.
+  - Under the null every procedure held at 0.05 here, but which replicates read B clean is not the same. The headline is re-measured at the lock-in re-run.
+  - The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-06 — **unmeasured**. Its split between Outcomes 2 and 11 reads B's zone through the same `p_maxstat`. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **unmeasured**. The same, and it carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. §6.8.4's verdict reads only the per-level unadjusted p's, which this change leaves alone. Its row recording that the adjusted p's move with c describes the procedure this amendment replaced.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.

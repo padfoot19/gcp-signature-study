@@ -4191,8 +4191,8 @@ commitments:
       go unswept.
       2026-11-12 (amendment 2026-11-12, second entry; the supervised/ round's chunk 1, lens 6,
       F3): §6.2 now names the adjustment single-step, as the code always computed it, and cites
-      Westfall and Young (1993). The scale of the maximum (raw c-weighted MMD^2_n against a
-      c-invariant form) is with the owner pending a measurement (lens 6, F1).
+      Westfall and Young (1993). The scale of the maximum was DECIDED 2026-11-13 (amendment
+      2026-11-13): standardised level statistics.
 
   - id: s1-test-b-fwer-fallback
     study: 1
@@ -4226,6 +4226,10 @@ commitments:
       per-level trigger itself is still unmeasured. With the owner (lens 6, F1): whether the
       max stays over raw c-weighted MMD^2_n, and whether the fallback is Bonferroni or
       single-step minP, which the same run measured at least as powerful as Bonferroni.
+      DECIDED 2026-11-13 (amendment 2026-11-13): the maximum is over standardised level
+      statistics, so no level's scale sets it; the fallback stays Bonferroni and its trigger is
+      read at §9 as written (docs/phase3_diagnostics.md 2026-11-13: worst case 0.81 standardised,
+      0.71 Bonferroni).
 
   - id: s1-test-b-zone-p
     study: 1
@@ -4234,9 +4238,11 @@ commitments:
       (Westfall-Young) permutation p across levels"); §6.2 and §2.3 (the max-statistic); §7.4
       Outcomes 2 and 11 as amended 2026-11-06, which read Test B's zone on every run
     statement: >
-      Test B enters the §7.1 zones and the §7.2 combination as one p-value: the max-statistic
-      permutation p of the global null across levels, (1 + #{b : max_n T_perm[b, n] >= max_n
-      T_obs[n]}) / (B + 1), the smallest of the FWER-adjusted per-level p-values. It is zoned at the
+      Test B enters the §7.1 zones and the §7.2 combination as one p-value: the single-step
+      max-statistic permutation p of the global null across levels on standardised level
+      statistics (amendment 2026-11-13), (1 + #{b : max_n Z_perm[b, n] >= max_n Z_obs[n]}) / (B +
+      1) with Z each level centred and scaled by its permuted values' mean and SD, the smallest of
+      the FWER-adjusted per-level p-values. It is zoned at the
       headline L = 5, T = 900 s cell with Test B's effect inputs (s1-zone-effect-inputs).
     status: implemented_unwired
     symbols:
@@ -4258,6 +4264,12 @@ commitments:
       p all differ from it. UNWIRED: the Phase-3 run that zones Test B is post-lock
       (s1-test-a-reporting-grid). Under §10's fallback the zone p is Bonferroni's
       (s1-test-b-fwer-fallback, absent), which this does not build.
+      2026-11-13 (amendment 2026-11-13; the round's chunk 1, lens 6, F1): the maximum is now over
+      standardised level statistics. On the raw c-weighted statistics level 5 owned >= 0.95 of
+      the null maximum at every c >= 1, and raw maxT's worst corroboration of a clean Test A over
+      the generators and §9.1's grid was 0.35, against 0.81 standardised
+      (docs/phase3_diagnostics.md 2026-11-13). The pin is TestTheZonePIsTheStandardisedMaxStatisticP,
+      against the definition on the fast path's per-level statistics, plus c-invariance.
   - id: s1-test-b-dual-c-level-shares
     study: 1
     source: >

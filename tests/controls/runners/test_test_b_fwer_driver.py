@@ -74,7 +74,9 @@ class TestTheProceduresAgainstProduction:
     """Raw maxT, Bonferroni and Test A read off the pass equal production's on the same draws."""
 
     @pytest.mark.parametrize(("c", "seed"), [(0.5, 7), (1.0, 7), (0.5, None)])
-    def test_raw_maxt_and_bonferroni_are_test_b_s(self, c: float, seed: int | None) -> None:
+    def test_standardised_maxt_and_bonferroni_are_test_b_s(
+        self, c: float, seed: int | None
+    ) -> None:
         x, y, level = _pass(seed)
         obs, perm = level.level_observed, level.level_permuted
         _no_near_tie(obs, perm, fw.level_weights(c, 5))
@@ -95,7 +97,9 @@ class TestTheProceduresAgainstProduction:
             tau=3,
             exploratory_reason=_REASON,
         )
-        assert p["raw_maxT"] == test_b.max_statistic_p_value
+        # Test B's zone p has been standardised maxT since amendment 2026-11-13; the driver's
+        # raw maxT is the reading it replaced, recomputed here from the unadjusted levels' maximum.
+        assert p["std_maxT"] == test_b.max_statistic_p_value
         unadjusted = min(test_b.level_p_values_unadjusted.values())
         assert p["bonferroni"] == min(1.0, 5 * unadjusted)
 

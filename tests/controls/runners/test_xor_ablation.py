@@ -704,9 +704,11 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
 
     φ-scaling multiplies level n by cⁿ, and a per-level permutation p-value is invariant to that
     rescaling in ℝ; the criterion reads only those. On identical draws at two values of c, every
-    unadjusted per-level p-value and the verdict must agree. The FWER-adjusted p-values are
-    asserted to differ on the same draws: they are what a criterion that came to depend on c would
-    read, so this test would fail on it, and the question of which c §6.8.4 runs at would reopen.
+    unadjusted per-level p-value and the verdict must agree. Since amendment 2026-11-13 the
+    FWER-adjusted p-values are taken on standardised level statistics and agree too; until then
+    they were asserted to differ, as what a criterion that came to depend on c would read. The
+    per-level statistics themselves still scale with c and are asserted to differ, so the fixture
+    shows c reaching Test B.
 
     Both c are powers of two, where the invariance is bit-exact in float64. At other c an exact
     ℝ tie at level 1 can fall either side of the observed statistic, moving a p-value by one
@@ -742,7 +744,8 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
     low, high = captured[0.5], captured[2.0]
     assert len(low) == len(high) == 8  # two substrates × four simulations
     assert [r.level_p_values_unadjusted for r in low] == [r.level_p_values_unadjusted for r in high]
-    assert [r.level_p_values for r in low] != [r.level_p_values for r in high]
+    assert [r.level_p_values for r in low] == [r.level_p_values for r in high]
+    assert [r.level_mmd_squared for r in low] != [r.level_mmd_squared for r in high]
     for field in ("passed", "marginal_bias_level_1_rejection_rate",
                   "temporal_correlation_higher_levels_rejection_rate"):  # fmt: skip
         assert getattr(verdicts[0.5], field) == getattr(verdicts[2.0], field)

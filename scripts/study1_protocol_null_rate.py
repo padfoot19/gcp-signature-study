@@ -233,10 +233,11 @@ def test_b_from_levels(
 ) -> dict[str, Any]:
     """Test B on Test A's draws: per-level unadjusted and max-statistic p, the zone p, the fallback.
 
-    Production's Test B (``_test_b_from_levels``) computes, on φ-weighted levels,
-    ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B + 1)`` and ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) /
-    (B + 1)``. The zone p (§7.2, "max-statistic (Westfall–Young) permutation p across levels") is
-    the smallest adjusted p, which is the max statistic's own p.
+    Production's Test B computed, on φ-weighted levels, ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B +
+    1)`` and ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)`` when this measurement ran. The
+    zone p (§7.2, "max-statistic (Westfall–Young) permutation p across levels") is the smallest
+    adjusted p, which is the max statistic's own p. Amendment 2026-11-13 standardised each level
+    before the maximum; this frozen instrument keeps the reduction it was run with.
     """
     w = _c_weights(c, level_observed.shape[0])
     obs = level_observed * w
@@ -696,16 +697,18 @@ def cmd_check(_: argparse.Namespace) -> int:
             exploratory_reason="instrument check of a dated measurement",
             tau=spec.sub_window_tau,
         )
-        prod_fwer = [tb.level_p_values[n] for n in range(1, spec.depth + 1)]
+        # This measurement read Test B's family-wise p as raw maxT, production's reduction when it
+        # ran. Amendment 2026-11-13 standardised production's levels before the maximum, so only
+        # the unadjusted per-level p's, which that amendment left alone, can still be checked.
         prod_unadj = [tb.level_p_values_unadjusted[n] for n in range(1, spec.depth + 1)]
-        same_b = prod_fwer == rec["test_b"]["p_fwer"] and prod_unadj == rec["test_b"]["p_unadj"]
+        same_b = prod_unadj == rec["test_b"]["p_unadj"]
         print(
-            f"replicate {r}: Test B p-values equal to run_test_b_on_features: {same_b} "
-            f"(max-stat p {rec['test_b']['p_maxstat']:.4f})"
+            f"replicate {r}: Test B unadjusted p-values equal to run_test_b_on_features: {same_b} "
+            f"(this measurement's raw max-stat p {rec['test_b']['p_maxstat']:.4f})"
         )
         if not same_b:
             failures.append(
-                f"replicate {r}: Test B differs ({prod_fwer} vs {rec['test_b']['p_fwer']})"
+                f"replicate {r}: Test B differs ({prod_unadj} vs {rec['test_b']['p_unadj']})"
             )
     big = replace(spec_for(0), replicate=0)
     print(
