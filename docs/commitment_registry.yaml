@@ -7768,11 +7768,28 @@ commitments:
       native-versus-translated check reads each root alone. The within-bin article order that
       the seeded positional draw indexes into is fixed across the two roots before any RNG
       contact.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.novelty_io.load_novelty_union
+      - gcpsig.study2.gdelt.l2.novelty_column.load_corpus_novelty_inputs
+    exercised_by:
+      - tests/study2/gdelt/l2/test_novelty_corpus.py
     wired_into: []
     note: >
+      BUILT 2026-11-13 (branch study2-l2-two-feed). `load_novelty_union` reads each root as the
+      one-root loader does (conserved against its own manifests) and keeps the bins `admitted`
+      flags, articles and pooled counts both; `load_corpus_novelty_inputs` checks the combined
+      table against the feeds' own (`l2/corpus.py`) and admits its GKG-present bins. The order the
+      seeded draw indexes into is fixed root by root, English then Translingual, each root's in
+      its stored order (slices ascending, rows as written): the order the L2 hands a bin's records
+      to the families. Oracle: the one-root input of a hand-merged root, and the order by hand
+      where a bin spans slices. UNWIRED: no driver runs the novelty composition (s2-r7). Not
+      runnable at full span as built: the loader accumulates through Python lists, ~215 GB at the
+      English-only span, and the union is ~2.5-2.7x that, past every Atlas node; the array-backed
+      accumulation novelty_io names as an open optimisation is owed first (an optimisation-ledger
+      entry, byte-identity on every output).
+
+
       FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
       families.novelty_io.load_novelty_inputs, takes one root, and l2/novelty_column.py's
       composition passes one. s2-l2-08's UNWIRED note names l2/load.py and l2/chunked.py (and named a
