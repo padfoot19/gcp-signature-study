@@ -157,6 +157,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_phase4_weekly_alignment.py",
         "study1_phase5_instrument_comparison.py",
         "study1_protocol_null_rate.py",
+        "study1_replication_power.py",  # rho_window_equivalent: its injections are multiples of rho_w
         "study1_share_tolerance.py",  # through event_set_calibration; a synthetic null, reads no anchor value
         "study1_splice_visibility.py",
         "study1_subpath_origin_defect.py",
