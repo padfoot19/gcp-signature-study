@@ -2702,8 +2702,11 @@ commitments:
     status: implemented_unwired
     symbols:
       - gcpsig.paths.window.centred_window_start
+      - gcpsig.paths.window.centred_registered_window
+      - gcpsig.eventset.plan.plan_event_windows
     exercised_by:
       - tests/paths/test_window.py
+      - tests/eventset/test_plan.py
     wired_into: []
     note: >
       FILED 2026-09-09 (review finding K2, chunk 3). The rule has no implementation
@@ -2721,6 +2724,9 @@ commitments:
       computed oracles (#223's seventh session, #351's sixth hour, length weighting, order
       independence, the floor convention); UNWIRED until the Phase-3 driver exists (s1-test-a-
       reporting-grid). The sub-duration count §5.3 says is reported is owed with that driver.
+      2026-11-14: eventset.plan flags each planned window sub_duration against the registered
+      window it is centred on (centred_registered_window, factored out of centred_window_start so
+      the two read one choice); the count's report is still owed with the driver.
 
 
       Distinct from s1-test-a-reporting-grid, which registers the missing 24-cell report
@@ -2738,9 +2744,12 @@ commitments:
       repair, it has no well-ordered window, or its Recipe cell is blank or a non-answer ('?',
       'unclear'); the count and IDs are reported. The §11 reproduction follows GCP's own event
       set.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.plan.plan_event_windows
+      - gcpsig.eventset.plan.NON_ANSWER_RECIPES
+    exercised_by:
+      - tests/eventset/test_plan.py
     wired_into: []
     note: >
       FILED 2026-09-09 (review finding K3, chunk 3). §4.2's other three bullets were
@@ -2761,7 +2770,11 @@ commitments:
       from that page, so on that snapshot the rule excludes no event and 499 events are
       accepted. The window clause holds today because an unparsed row yields no event;
       what is still owed is the recipe predicate and the reported count and IDs, which need
-      the formal-analysis driver (s1-archive-span). Hence still absent.
+      the formal-analysis driver (s1-archive-span). Hence still absent. BUILT 2026-11-14 as the
+      driver's first piece: eventset.plan.plan_event_windows excludes an event with no window,
+      a window out of order or a blank or non-answer recipe, and carries every row that failed
+      to parse, each as a PlanExclusion with its rule; on the pinned registry that is #19 and #20
+      alone. UNWIRED until the driver reports the plan's exclusions.
 
 
       The one filter any production caller applies is anomaly.enrichment's is_excluded,
@@ -3880,17 +3893,25 @@ commitments:
       window reads two sets at some T is excluded at that T and reported. On the pinned registry
       every parsed event's centred window lies in one set at every T (42 tuning, 451 main, 17
       replication; accepted events alone 34, 448, 17).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.plan.plan_event_windows
+      - gcpsig.eventset.sets.sets_read
+    exercised_by:
+      - tests/eventset/test_plan.py
+      - tests/eventset/test_sets.py
+      - tests/supervised/test_test_d.py
     wired_into: []
     note: >
       FILED 2026-11-14 with the amendment, from the design of the real-archive driver
       (docs/preregistration_design_notes.md 2026-11-14, D1). §4.3 gave date ranges and no rule for
       an event spanning two; four accepted New Year events do (#42, #43 into 2000; #494, #495 into
       2015), and their centred windows put #42/#43 in the tuning set and #494/#495 in the main set.
-      Owed with the event-set layer, the driver's first piece. Consequence axis: E1 · verdict ·
-      latent.
+      Owed with the event-set layer, the driver's first piece. BUILT 2026-11-14:
+      eventset.plan.plan_event_windows reads each planned T-window's set with eventset.sets.sets_read,
+      the rule Test D's admission already used (moved out of test_d, shared). Checked on the pinned
+      registry by a local test that CI skips (GCP's page is not committed). Unwired: nothing runs
+      the plan yet. Consequence axis: E1 · verdict · latent.
 
   - id: s1-baseline-matching
     study: 1

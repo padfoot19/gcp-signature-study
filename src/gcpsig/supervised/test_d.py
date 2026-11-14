@@ -64,10 +64,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime
 from typing import Final, Literal
 
-from gcpsig.config import MAIN_SET, REPLICATION_SET, TUNING_SET
+from gcpsig.eventset.sets import sets_read
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
@@ -149,13 +149,6 @@ PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 ExclusionReason = Literal[
     "split_boundary", "null_fraction", "no_complete_subpath", "no_baseline_match"
 ]
-
-#: §4.3's three sets, first and last day inclusive, from :mod:`gcpsig.config`.
-_SPLIT_SETS: Final[tuple[tuple[str, tuple[date, date]], ...]] = (
-    ("tuning", TUNING_SET),
-    ("main", MAIN_SET),
-    ("replication", REPLICATION_SET),
-)
 
 
 @dataclass(frozen=True)
@@ -242,16 +235,6 @@ def _perturbed_span(
     return window.duration_scale_span(float(magnitude), anchor="centre")
 
 
-def _sets_read(t_start: datetime, duration_seconds: int) -> frozenset[str]:
-    """Name the §4.3 sets whose days a window reads, by UTC date; ``"outside"`` for a day in none."""
-    first = t_start.astimezone(timezone.utc).date()
-    last = (t_start + timedelta(seconds=duration_seconds - 1)).astimezone(timezone.utc).date()
-    read = {name for name, (lo, hi) in _SPLIT_SETS if first <= hi and last >= lo}
-    if first < TUNING_SET[0] or last > REPLICATION_SET[1]:
-        read.add("outside")
-    return frozenset(read)
-
-
 def _admit_perturbed(
     event_windows: Sequence[Window],
     baseline_windows_factory: Callable[[Window], Sequence[Window]],
@@ -279,8 +262,8 @@ def _admit_perturbed(
     excluded: dict[int, ExclusionReason] = {}
     counts: dict[int, int] = {}
     for i, event in enumerate(event_windows):
-        unperturbed_sets = _sets_read(event.t_start, event.duration_seconds)
-        if _sets_read(*_perturbed_span(event, kind, magnitude)) - unperturbed_sets:
+        unperturbed_sets = sets_read(event.t_start, event.duration_seconds)
+        if sets_read(*_perturbed_span(event, kind, magnitude)) - unperturbed_sets:
             excluded[i] = "split_boundary"
             continue
         window = _perturb_one(event, kind, magnitude)
@@ -348,9 +331,9 @@ def _matched_baselines(
     matched = list(baseline_windows_factory(primary))
     if window.out_of_bound_excluded:
         matched = [b.without_out_of_bound() for b in matched]
-    sets = _sets_read(event.t_start, event.duration_seconds)
+    sets = sets_read(event.t_start, event.duration_seconds)
     for b in matched:
-        stray = _sets_read(b.t_start, b.duration_seconds) - sets
+        stray = sets_read(b.t_start, b.duration_seconds) - sets
         if stray:
             raise ValueError(
                 f"a baseline at {b.t_start.isoformat()} reads {sorted(stray)}, a §4.3 set its "
