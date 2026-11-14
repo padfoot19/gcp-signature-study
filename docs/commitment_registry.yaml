@@ -4201,12 +4201,16 @@ commitments:
       - gcpsig.paths.features.whole_window_echo
       - gcpsig.supervised.test_a.run_test_a
       - gcpsig.supervised.test_b.run_test_b
+      - gcpsig.supervised.phase3.reports.echo_report
     exercised_by:
       - tests/paths/test_features.py
       - tests/supervised/test_test_a.py
       - tests/supervised/test_test_b.py
+      - tests/supervised/phase3/test_reports.py
     wired_into: []
     note: >
+      2026-11-14 (piece 6): phase3.reports.echo_report runs the headline Test A on the echo rows and
+      reports the windows it leaves out beside it.
       FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K6). The path entries
       compute the echo and are tested; run_test_a has no caller, and run_test_b's two are §6.8.4's
       whole-window branch and a script, neither a report. Registered so that the docstrings'
@@ -4354,17 +4358,47 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §10 ("Test B's max-statistic FWER is dominated by one level
-      (measurable at §9)"), as amended 2026-09-01; §6.2 and §2.3 (the max-statistic it replaces)
+      (measurable at §9)"), as amended 2026-09-01 and read by docs/amendments.md 2026-11-14 (third
+      entry); §6.2 and §2.3 (the max-statistic it replaces)
     statement: >
       At the §9 calibration, under an injection whose mechanism sits at level n, if level n's
       FWER-adjusted Test-B p cannot reach alpha although its unadjusted p does, Test B's
       family-wise control switches from the max-statistic permutation to Bonferroni on the
       per-level unadjusted p-values. Both are pre-specified, so the switch needs no amendment.
-    status: absent
-    symbols: []
-    exercised_by: []
+      As read (amendment 2026-11-14, third entry): on generator (ii)'s §9 bracket curve at the
+      selected c, at its first grid point reaching the target Test-A power, and on each directional
+      cell of §7.6's verification; n is the level with the largest median c-scaled share there;
+      the trigger fires when Bonferroni rejects level n in significantly more replicates than the
+      max-statistic (exact one-sided McNemar on the discordant replicates, at 0.05); any firing
+      registers Bonferroni at K.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_b.level_permutation_p_values
+      - gcpsig.supervised.test_b.bonferroni_level_p_values
+      - gcpsig.supervised.test_b.FAMILY_WISE_CONTROLS
+      - gcpsig.supervised.phase3.run.zone_test_b
+      - gcpsig.supervised.phase3.run.Phase3Config
+      - gcpsig.controls.runners.event_set_calibration.paired_test_b_rejections
+      - gcpsig.controls.runners.level_locus_verification.measure_replicate
+      - gcpsig.controls.runners.test_b_fallback.read_curve_trigger
+      - gcpsig.controls.runners.test_b_fallback.read_cell_trigger
+      - gcpsig.controls.runners.test_b_fallback.fallback_control
+      - gcpsig.controls.runners.test_b_fallback.mcnemar_one_sided_p
+    exercised_by:
+      - tests/controls/runners/test_test_b_fallback.py
+      - tests/supervised/test_test_b_family_wise.py
+      - tests/supervised/phase3/test_run.py
+      - tests/controls/runners/test_level_locus_verification.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 (lock-in reminder 2). TestBResult gained the Bonferroni p's and
+      family_wise_p_value; Phase3Config.test_b_family_wise selects the control zone_test_b reads.
+      The bracket's replicates record Test B's p-values off Test A's permutations (equal to
+      production run_test_b_on_features's on the same seed, tested), and each grid point counts
+      the paired rejections; §7.6's directional cells record them at B = 10,000 on a fourth child
+      seed. test_b_fallback reads the trigger and returns the control K registers. Seven mutants
+      each fail a test. UNWIRED: K's registered.yaml writer, which would call fallback_control, is
+      not built, and nothing has run the readings.
       FILED by the §6.2 reconciliation (2026-10-07). It was recorded only inside
       s1-level-decomposition-fwer's note. Nothing measures the trigger: the §9 stages record
       Test A's per-level statistics, not Test B's adjusted and unadjusted p-values under
@@ -5688,11 +5722,22 @@ commitments:
       for the hypothesis; one that fails to reject where the headline does is reported beside
       the outcome. Every arm result is reported with its statistic and permutation p, whatever
       they are, in one table that states its count, beside the §12.1 ledger and not in it.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.phase3.reports.arm_rows
+      - gcpsig.supervised.phase3.reports.strata_rows
+      - gcpsig.supervised.phase3.reports.ArmsTable
+      - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA
+    exercised_by:
+      - tests/supervised/phase3/test_reports.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 (the Phase-3 driver, piece 6) for Phase 3's share of the table: the
+      out-of-bound and error-list arms' Tests A, B and C at the headline configuration, and the
+      active-egg strata's headline Test A, each with its statistic, p, counts and the arms reading
+      (an arm and the headline are said to reject at p < 0.05). Test C's arm rows take the arm's
+      label-permutation p from its permutation blocks (piece 7). Phases 4 and 5 add their own rows
+      in their drivers. UNWIRED: the driver's record (piece 7) assembles the table.
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). No arm reaches a
       report yet (the §8 block of coverage.section_scope), so the table, its count and the two
       stated sentences are owed with the Phase-3 report. The scope was DECIDED 2026-11-12
@@ -5789,12 +5834,33 @@ commitments:
     statement: >
       When the §9 calibration and the §6.8(v) control are re-run before lock, the routing of
       generators (ii), (iii) and (v) at the §7.1 zones, through §7.4's outcomes and §7.5 cells,
-      is reported beside the alpha = 0.05 routings. It gates nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
+      is reported beside the alpha = 0.05 routings. It gates nothing. As read (amendment
+      2026-11-14, third entry): each generator on its control's own replicates; Test C's p against
+      the complete-null replicates' AUCs at the same geometry; each replicate routed with Phase-4
+      enrichment present and absent, both reported, Outcome 5's anomalies absent; Test D robust
+      and the §6.8.6 gate survived on a rejection.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.generator_routing.arm_specs
+      - gcpsig.controls.runners.generator_routing.routing_replicate
+      - gcpsig.controls.runners.generator_routing.route_replicate
+      - gcpsig.controls.runners.generator_routing.routing_table
+      - gcpsig.controls.runners.generator_routing.null_aucs
+      - gcpsig.controls.runners.event_set_calibration.simulate_replicate
+      - gcpsig.mmd.bootstrap.rbf_event_bootstrap_interval
+      - gcpsig.supervised.test_c.full_signature_fold_aucs
+    exercised_by:
+      - tests/controls/runners/test_generator_routing.py
+      - tests/mmd/test_bootstrap.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 with the driver scripts/study1_generator_routing.py (plan / task / compose /
+      check): 3,400 tasks, the null arm's 800 then (ii) 800, (iii) 900 and (v) 900, priced from the
+      parts at roughly 470 core-hours (Test C's nested CV dominates), owed a pilot. Each record holds
+      every p, effect and interval the zones read, and Test C's outer-fold AUCs, so the owner's
+      tier-2 interval can be read once chosen (only the per-fold t-interval is implemented). Phase
+      5's p >= 0.20 input is a new RBF event bootstrap, built as the linear one; its coverage is
+      unmeasured. UNWIRED: it runs at the lock-in re-run, after §9 selects c and sets the floors.
       FILED 2026-11-12 (lock-in reminder 17, decided by the owner). The recorded routings
       (docs/phase6_diagnostics.md 2026-07-10) count a rejection at alpha = 0.05 on each test,
       while the outcomes are read on the zones (amendment 2026-11-10, sixth entry). Owed: check
@@ -5816,11 +5882,24 @@ commitments:
       deficit-direction rejection (S < 0, one-sided p < alpha) is not claimed as
       confirmation of the (ii)-shaped effect, and neither one-sided test small means the
       direction is reported as indeterminate.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.phase3.reports.signed_shift
+      - gcpsig.supervised.phase3.reports.window_netvar
+      - gcpsig.supervised.phase3.reports.signed_shift_seed
+      - gcpsig.supervised.phase3.reports.SIGNED_SHIFT_STREAM
+    exercised_by:
+      - tests/supervised/phase3/test_reports.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 (the Phase-3 driver, piece 6). S reads each echo window's network variance
+      off its whole-window signature: on the §5.1 lead-lag path, sum_t z_net(t)^2 is the
+      antisymmetric level-2 pair S^(S_lead, S_lag) - S^(S_lag, S_lead), equal to 14 digits on a
+      test series. Both one-sided p's come from one stream of B label permutations (stream 7301).
+      OPEN, for the owner: §7.4 Outcome 8's parenthetical calls the netvar image "the §5.1 level-2
+      diagonal", which on this path is (sum_t z_net(t))^2 / 2, the squared total increment, not the
+      variance; the statistic's own definition (mean_t z_net(t)^2) is what is built. UNWIRED: the
+      driver's record (piece 7) calls it on a Test-A rejection.
       FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form. Nothing in src/gcpsig outside study2 computes a one-sided permutation p — grep
       for `one_sided|one-sided|alternative=` returns nothing — while
@@ -6393,10 +6472,14 @@ commitments:
     symbols:
       - gcpsig.eventset.admission.admit_windows
       - gcpsig.eventset.admission.exceeds_null_bar
+      - gcpsig.supervised.phase3.reports.null_stratum_report
     exercised_by:
       - tests/eventset/test_admission.py
+      - tests/supervised/phase3/test_reports.py
     wired_into: []
     note: >
+      2026-11-14 (piece 6): phase3.reports.null_stratum_report reports the stratum's events and its
+      Test A against their own matched baselines, descriptively.
       BUILT 2026-11-14 (the Phase-3 driver's fourth piece): eventset.admission.admit_windows reads
       the bar on each planned T-window's own cells from the archive index (amendment 2026-11-14),
       counted as paths.window.exceeds_null_bar counts it, sends a window over it to the stratum
