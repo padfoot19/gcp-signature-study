@@ -1306,3 +1306,58 @@ class TestAWindowWithNoCompleteSubPathHasNoFeature:
         arm = [w.without_out_of_bound() for w in events]
         with pytest.raises(NoCompleteSubpathError):
             _run_d(arm, factory, sub_window_tau=SUBPATH_TAU_ROBUSTNESS, **self.KW)
+
+
+class TestOneFactoryPerContrast:
+    """``baseline_factory_for``: each perturbation is its own contrast (§4.5, amendment
+    2026-11-14), so a caller can draw each from a pool of its own. Oracle: the call order
+    ``run_test_d`` documents, and the single-factory run on the same windows."""
+
+    def _windows(self, tmp_path: Path) -> tuple[list[Window], list[Window]]:
+        ev = _emit(tmp_path / "events", generator=BinomialNullGenerator(), seed=21, n_days=4)
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=22, n_days=4)
+        return (
+            _windows(ev, hour=12, duration_seconds=60, n_days=4),
+            _windows(ba, hour=6, duration_seconds=60, n_days=4),
+        )
+
+    def test_it_is_asked_for_once_per_contrast_in_order(self, tmp_path: Path) -> None:
+        events, baselines = self._windows(tmp_path)
+        factory = _make_factory(events, baselines)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 50,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 7,
+        }
+        headline = _headline(events, factory, **kw)
+        asked: list[str | None] = []
+
+        def factory_for(label: str | None) -> Callable[[Window], list[Window]]:
+            asked.append(label)
+            return factory
+
+        split = run_test_d(events, None, baseline_factory_for=factory_for, headline=headline, **kw)
+        assert asked == [None, *PERTURBATION_LABELS]
+        single = run_test_d(events, factory, headline=headline, **kw)
+        assert {k: r.p_value for k, r in split.perturbation_results.items()} == {
+            k: r.p_value for k, r in single.perturbation_results.items()
+        }
+
+    def test_exactly_one_form_is_given(self, tmp_path: Path) -> None:
+        events, baselines = self._windows(tmp_path)
+        factory = _make_factory(events, baselines)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 50,
+            "exploratory_reason": SUB_FLOOR_TEST,
+        }
+        headline = _any_headline()
+        with pytest.raises(ValueError):
+            run_test_d(events, None, headline=headline, **kw)
+        with pytest.raises(ValueError):
+            run_test_d(
+                events, factory, baseline_factory_for=lambda _: factory, headline=headline, **kw
+            )

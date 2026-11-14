@@ -2321,11 +2321,24 @@ commitments:
       - gcpsig.paths.window.Window.duration_scale_span
       - gcpsig.paths.window.exceeds_null_bar
       - gcpsig.supervised.test_d.ExclusionReason
+      - gcpsig.supervised.phase3.run.run_headline_test_d
+      - gcpsig.supervised.phase3.run.matching_rng
     exercised_by:
       - tests/supervised/test_test_d.py
       - tests/paths/test_window.py
+      - tests/supervised/phase3/test_run_test_d.py
     wired_into: []
     note: >
+      2026-11-14 (the Phase-3 driver, piece 5): phase3.run.run_headline_test_d runs Test D on the
+      headline contrast. run_test_d gained baseline_factory_for, one factory per contrast (None for
+      the registered windows, then each perturbation's label), because each perturbation is its own
+      §4.5 contrast whose baselines share no second (amendment 2026-11-14) and a single factory
+      cannot tell the contrasts apart from a window alone (one event's shifted window can coincide
+      with another's registered one). The registered pass returns the headline's baselines in the
+      headline's order; each perturbation matches from a fresh pool with its own stream
+      (MATCH_STREAM, 900, 3, 1 + i). Checked end to end on a synthetic archive; three mutants (every
+      pass asking for the registered factory, one pool shared by all perturbations, pools ignoring
+      registered windows) each fail a test. UNWIRED: nothing runs the driver on the archive yet.
       FILED by the §6.4 reconciliation (2026-10-07): Test D had no entry; only the combination rule
       that consumes its gate did. UNWIRED: nothing calls run_test_d in production, since the
       Phase-3 run is post-lock (s1-test-a-reporting-grid). The run's depth is the caller's, and

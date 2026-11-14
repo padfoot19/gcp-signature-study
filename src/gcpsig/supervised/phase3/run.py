@@ -35,19 +35,25 @@ References
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
 from typing import Final
 
 import numpy as np
 
+from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.config import RNG_SEED
-from gcpsig.eventset.plan import LOCKED_DURATIONS
+from gcpsig.eventset.index import ArchiveIndex
+from gcpsig.eventset.matching import MatchedWindow, match_window, registered_occupancy
+from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow
 from gcpsig.mmd import B_PREREG
 from gcpsig.mmd.bootstrap import event_bootstrap_interval, interval_above_zero
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
 from gcpsig.paths.signature import LOCKED_DEPTHS
+from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import locus_for
@@ -59,6 +65,7 @@ from gcpsig.supervised.test_c import (
     auc_interval_above_chance,
     run_test_c_on_features,
 )
+from gcpsig.supervised.test_d import PERTURBATION_LABELS, TestDResult, run_test_d
 
 HEADLINE_T: Final[int] = 900
 HEADLINE_DEPTH: Final[int] = 5
@@ -303,3 +310,113 @@ def phase3_verdict(
         raise ValueError("Test A rejects, so §7.6's locus is read, and needs Test B at c = 0.5")
     locus = locus_for(locus_result, test_a_rejected=rejected)
     return Phase3Verdict(test_a, test_b, test_c, window_robust, verdict, locus)
+
+
+#: The matching streams' tag beside ``RNG_SEED``: a contrast at T and τ_s draws its baselines from
+#: ``SeedSequence(root_seed, spawn_key=(MATCH_STREAM, T, τ_s, k))``, with k = 0 for the headline
+#: contrast and k = 1 + i for Test D's i-th perturbation. No other stream uses the tag.
+MATCH_STREAM: Final[int] = 7_201
+
+
+def matching_rng(
+    config: Phase3Config, duration_seconds: int, tau: int, contrast: int = 0
+) -> np.random.Generator:
+    """Return one contrast's matching stream (:data:`MATCH_STREAM`)."""
+    return np.random.default_rng(
+        np.random.SeedSequence(
+            config.root_seed, spawn_key=(MATCH_STREAM, duration_seconds, tau, contrast)
+        )
+    )
+
+
+def run_headline_test_d(
+    processed_dir: Path | str,
+    headline_matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
+    *,
+    headline: TestAResult,
+    index: ArchiveIndex,
+    registry: EventRegistry,
+    first_day: date,
+    last_day: date,
+    config: Phase3Config,
+) -> TestDResult:
+    r"""Run Test D (§6.4) on the headline contrast, matching each perturbation as its own contrast.
+
+    Parameters
+    ----------
+    processed_dir
+        The primary analysis's cleaned archive.
+    headline_matched
+        The headline contrast's event windows and their baselines, in its order: T = 900 and
+        τ_s\* = 3, as Test A's headline cell read them.
+    headline
+        Test A's headline result on those windows, which Test D's unperturbed run must reproduce.
+    index, registry, first_day, last_day
+        The set's archive index, the registry whose windows no baseline overlaps, and the set.
+
+    The registered pass returns each event's headline baselines in the headline's order. Each
+    perturbation's pass matches its admitted windows with :func:`gcpsig.eventset.matching.
+    match_window`, from a pool of its own (registered windows occupied, then its own draws), with
+    the stream :func:`matching_rng` gives perturbation ``i`` (contrast ``1 + i``).
+
+    Raises
+    ------
+    ValueError
+        If the headline contrast is not at T = 900 and τ_s\* = 3, or the registered pass is asked
+        for a window other than the next headline window.
+    """
+    tau = SUBPATH_TAU_HEADLINE
+    if any(p.duration_seconds != HEADLINE_T or m.tau != tau for p, m in headline_matched):
+        raise ValueError(f"the headline contrast is T = {HEADLINE_T}, tau_s = {tau}")
+    directory = Path(processed_dir)
+
+    def windows(starts: Sequence[datetime], duration: int) -> list[Window]:
+        return [build_window(directory, start, duration) for start in starts]
+
+    def factory_for(label: str | None) -> Callable[[Window], Sequence[Window]]:
+        if label is None:
+            remaining = iter(headline_matched)
+
+            def registered(window: Window) -> Sequence[Window]:
+                planned, match = next(remaining)
+                if (window.t_start, window.duration_seconds) != (
+                    planned.t_start,
+                    planned.duration_seconds,
+                ):
+                    raise ValueError(
+                        f"Test D asked for {window.t_start.isoformat()}, not the next headline "
+                        f"window, {planned.t_start.isoformat()}"
+                    )
+                return windows(match.baselines, match.duration_seconds)
+
+            return registered
+        occupancy = registered_occupancy(registry)
+        rng = matching_rng(config, HEADLINE_T, tau, 1 + PERTURBATION_LABELS.index(label))
+
+        def perturbed(window: Window) -> Sequence[Window]:
+            matched = match_window(
+                window.t_start,
+                window.duration_seconds,
+                tau=tau,
+                index=index,
+                first_day=first_day,
+                last_day=last_day,
+                occupancy=occupancy,
+                rng=rng,
+            )
+            return windows(matched.baselines, matched.duration_seconds)
+
+        return perturbed
+
+    return run_test_d(
+        windows([p.t_start for p, _ in headline_matched], HEADLINE_T),
+        None,
+        baseline_factory_for=factory_for,
+        headline=headline,
+        depth=HEADLINE_DEPTH,
+        c_phi=config.c_phi,
+        B=config.B,
+        seed=None,
+        exploratory_reason=config.exploratory_reason,
+        sub_window_tau=tau,
+    )
