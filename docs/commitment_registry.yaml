@@ -3759,7 +3759,11 @@ commitments:
       BUILT AND NOT WIRED TO A REPORT: the headline's own exclusion at tau_s = 15 (an event
       whose registered window has no complete 15-second sub-path leaves that scale's run and is
       reported) needs the Phase-3 driver, as s1-high-null-event-exclusion does; until then Test
-      D refuses such a registered window. The §4.5 matcher is unbuilt (s1-baseline-matching)
+      D refuses such a registered window. 2026-11-14 (lock-in reminder 29): the exclusion is
+      BUILT in eventset.admission.admit_windows (a no_complete_subpath exclusion at that tau,
+      checked against window_feature on build_window's window); the driver's report of it is
+      owed. supervised.phase3.features builds each contrast's rows, refusing a §8 arm whose
+      removal leaves a window with no complete sub-path (ArmRunRefusedError). The §4.5 matcher is unbuilt (s1-baseline-matching)
       and must pass over a candidate with none. The echo's count is owed with the echo's report
       (s1-whole-window-echo-report).
       .
@@ -6342,11 +6346,20 @@ commitments:
       Test A statistic against their own matched baselines, descriptively. The bar is read on
       each contrasted window's own cells, each of §5.3's T-windows and each §6.4 perturbed window,
       so an event can be admitted at one T and not another (amendment 2026-11-14).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.admission.admit_windows
+      - gcpsig.eventset.admission.exceeds_null_bar
+    exercised_by:
+      - tests/eventset/test_admission.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 (the Phase-3 driver's fourth piece): eventset.admission.admit_windows reads
+      the bar on each planned T-window's own cells from the archive index (amendment 2026-11-14),
+      counted as paths.window.exceeds_null_bar counts it, sends a window over it to the stratum
+      with a null_fraction exclusion, and is checked against build_window + exceeds_null_bar,
+      including windows exactly at 30%. Moving the bar to >= fails a test. UNWIRED: the stratum's
+      own Test A and its report need the driver's later pieces.
       FILED 2026-09-08, `acquisition/` chunk 1. Nothing in src/ computes a per-event null
       fraction or applies a 0.30 bar. Demonstrated by execution: two events of identical
       geometry, one at 80% null, both reach per_event_chi2 and both contribute to the

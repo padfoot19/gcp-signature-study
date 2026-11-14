@@ -1,0 +1,196 @@
+"""One contrast's feature matrices: its event windows and their baselines, at one T and τ_s.
+
+Step 6 of the Phase-3 driver (``docs/preregistration_design_notes.md`` 2026-11-14). Each window is
+built from the cleaned archive with :func:`gcpsig.paths.window.build_window`. Its §5.1 feature is
+the mean truncated signature over its complete τ_s-second sub-paths
+(:func:`gcpsig.paths.features.window_feature`).
+
+**Depths.** The feature is computed once at depth 6, and depths 4 and 5 are its leading levels.
+That is byte-identical to computing each depth, on 1,800 comparisons across T, τ_s and gaps
+(``docs/optimization_ledger.md`` row 20).
+
+**§8's arms.** The out-of-bound arm removes the out-of-bound trials from each window
+(:meth:`gcpsig.paths.window.Window.without_out_of_bound`). The error-list arm reads its trials
+from the arm's own cleaned archive. Both are matched and admitted on the primary analysis's cells
+(amendment 2026-11-14), so a window that the arm's removal leaves with no complete sub-path
+refuses the arm's run (:class:`ArmRunRefusedError`) rather than leaving it.
+
+**The echo.** §5.1's whole-window echo is read beside the feature, on the windows with every
+second reported (:func:`gcpsig.paths.features.whole_window_echo`; amendment 2026-11-13, fourth
+entry). Each echo row is that window's whole-window signature at depth 6.
+
+References
+----------
+- ``docs/pre_registration.md`` §5.1, §6.1, §8; ``docs/amendments.md`` 2026-11-11 (fourth entry),
+  2026-11-13 (fourth entry) and 2026-11-14.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.eventset.matching import MatchedWindow
+from gcpsig.eventset.plan import PlannedWindow
+from gcpsig.paths.features import (
+    N_CHANNELS,
+    NoCompleteSubpathError,
+    whole_window_echo,
+    window_feature,
+)
+from gcpsig.paths.signature import LOCKED_DEPTHS, truncated_signature, truncated_signature_dim
+from gcpsig.paths.window import Window, build_window
+
+#: The depth computed; the locked depths are its leading levels.
+COMPUTED_DEPTH: Final[int] = max(LOCKED_DEPTHS)
+
+
+class ArmRunRefusedError(ValueError):
+    """A §8 arm's removal left a window with no complete sub-path: the arm's run is refused."""
+
+
+@dataclass(frozen=True)
+class ContrastFeatures:
+    """One contrast's features at depth 6, with the rows' owners and the echo's."""
+
+    duration_seconds: int
+    tau: int
+    #: ``"primary"``, ``"out_of_bound_excluded"`` or ``"error_list"``.
+    arm: str
+    #: One row per event window, in the contrast's order.
+    event_ids: tuple[int, ...]
+    #: For each baseline row, the event it was matched to.
+    baseline_event_ids: tuple[int, ...]
+    events: npt.NDArray[np.float64]
+    baselines: npt.NDArray[np.float64]
+    #: Rows of ``events`` and of ``baselines`` with every second reported, and their echo rows.
+    echo_event_rows: tuple[int, ...]
+    echo_baseline_rows: tuple[int, ...]
+    echo_events: npt.NDArray[np.float64]
+    echo_baselines: npt.NDArray[np.float64]
+
+    def at_depth(self, depth: int) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        """Return the event and baseline features truncated at ``depth``: their leading levels.
+
+        Raises
+        ------
+        ValueError
+            If ``depth`` is not one of §6.1's locked depths.
+        """
+        if depth not in LOCKED_DEPTHS:
+            raise ValueError(f"depth must be one of {sorted(LOCKED_DEPTHS)}; got {depth}")
+        dim = truncated_signature_dim(N_CHANNELS, depth)
+        return self.events[:, :dim], self.baselines[:, :dim]
+
+
+def _window(
+    processed_dir: Path, start: datetime, duration: int, out_of_bound_excluded: bool
+) -> Window:
+    window = build_window(processed_dir, start, duration)
+    return window.without_out_of_bound() if out_of_bound_excluded else window
+
+
+def contrast_features(
+    processed_dir: Path | str,
+    matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
+    *,
+    tau: int,
+    arm: str = "primary",
+) -> ContrastFeatures:
+    """Build one contrast's features: each event window and its baselines, at ``tau``.
+
+    Each window is built, read and dropped in turn, so memory holds one window and the feature
+    rows, not the contrast's windows.
+
+    Parameters
+    ----------
+    processed_dir
+        The cleaned archive the trials are read from: the primary analysis's, or for the
+        error-list arm the arm's own.
+    matched
+        Each admitted event window with its baselines, from :func:`gcpsig.eventset.matching.
+        match_contrast`, all at one T and at ``tau``.
+    tau
+        The sub-path scale τ_s.
+    arm
+        ``"primary"``, ``"out_of_bound_excluded"`` (out-of-bound trials removed from every window)
+        or ``"error_list"`` (the arm's archive, out-of-bound trials kept).
+
+    Raises
+    ------
+    ArmRunRefusedError
+        On an arm, if a window has no complete sub-path at ``tau`` after the arm's removal.
+    ValueError
+        If ``arm`` is unknown, the windows are not all at one T and at ``tau``, or on the primary
+        analysis a window has no complete sub-path. Admission and matching read the primary's
+        cells, so that means the archive differs from the index they were read on.
+    """
+    if arm not in {"primary", "out_of_bound_excluded", "error_list"}:
+        raise ValueError(f"unknown arm {arm!r}")
+    directory = Path(processed_dir)
+    durations = {w.duration_seconds for w, _ in matched} | {m.duration_seconds for _, m in matched}
+    if len(durations) > 1 or any(m.tau != tau for _, m in matched):
+        raise ValueError(f"a contrast is one T and one tau; got T {sorted(durations)}")
+    oob = arm == "out_of_bound_excluded"
+    dim = truncated_signature_dim(N_CHANNELS, COMPUTED_DEPTH)
+
+    def feature(window: Window, what: str) -> npt.NDArray[np.float64]:
+        try:
+            return window_feature(window, tau=tau, depth=COMPUTED_DEPTH)
+        except NoCompleteSubpathError as exc:
+            if arm == "primary":
+                raise ValueError(
+                    f"{what} has no complete {tau}-second sub-path on the primary analysis, which "
+                    "admission and matching read it to have: the archive differs from the index"
+                ) from exc
+            raise ArmRunRefusedError(
+                f"the {arm} arm leaves {what} with no complete sub-path"
+            ) from exc
+
+    def echo(window: Window) -> npt.NDArray[np.float64] | None:
+        paths = whole_window_echo([window]).paths
+        return truncated_signature(paths[0], COMPUTED_DEPTH) if paths else None
+
+    rows: dict[str, list[npt.NDArray[np.float64]]] = {"e": [], "b": [], "ee": [], "eb": []}
+    echo_rows: dict[str, list[int]] = {"e": [], "b": []}
+    event_ids: list[int] = []
+    owners: list[int] = []
+    for planned, match in matched:
+        window = _window(directory, planned.t_start, planned.duration_seconds, oob)
+        rows["e"].append(feature(window, f"event {planned.event_id}'s window"))
+        whole = echo(window)
+        if whole is not None:
+            echo_rows["e"].append(len(event_ids))
+            rows["ee"].append(whole)
+        event_ids.append(planned.event_id)
+        for start in match.baselines:
+            baseline = _window(directory, start, match.duration_seconds, oob)
+            rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}"))
+            whole = echo(baseline)
+            if whole is not None:
+                echo_rows["b"].append(len(owners))
+                rows["eb"].append(whole)
+            owners.append(planned.event_id)
+
+    def stack(key: str) -> npt.NDArray[np.float64]:
+        return np.asarray(rows[key], dtype=np.float64).reshape(len(rows[key]), dim)
+
+    return ContrastFeatures(
+        duration_seconds=next(iter(durations)) if durations else 0,
+        tau=tau,
+        arm=arm,
+        event_ids=tuple(event_ids),
+        baseline_event_ids=tuple(owners),
+        events=stack("e"),
+        baselines=stack("b"),
+        echo_event_rows=tuple(echo_rows["e"]),
+        echo_baseline_rows=tuple(echo_rows["b"]),
+        echo_events=stack("ee"),
+        echo_baselines=stack("eb"),
+    )
