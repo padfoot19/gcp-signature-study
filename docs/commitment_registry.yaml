@@ -1728,7 +1728,11 @@ commitments:
       value, which the protocol names, is negative (median z -4.8 to -3.3), and classify_direction's
       two-sided |G_z| <= 3 (made two-sided in 34854a3) rejects it. Also: the delocalisation cut of
       0.15 is a fraction of N, so a 4-egg block stops reading as localised below about 27 eggs.
-      Nothing is changed until the owner decides.
+      FOLLOW-UP 2026-11-13 (same file): on fresh replicates the one-sided rule (R1, the form before
+      34854a3) classifies the uniform template correctly in 100 of 100 at strengths 2-4, against
+      0 for the arm's rule, and labels no more null false alarms uniform. It is the measurement's
+      answer. The localisation cut has no answer: neither form is acceptable for B or C. Nothing
+      is changed until the owner decides.
 
   - id: s2-07b-roster-epoch-strata
     study: 2
@@ -1822,7 +1826,13 @@ commitments:
       the roster, no option holds level. FOLLOW-UP SUBMITTED 2026-11-13 at the owner's request:
       heavy's inflation factor by factor, F3's candidate rules, and a noise-equalised B
       diagnosing B's lost power (the script's docstring section "The follow-up", code 2965b70).
-      Atlas jobs 1041211 (setup) and 1041212[] (sweeps). Awaiting its result, then the owner.
+      Atlas jobs 1041211 (setup) and 1041212[] (sweeps). FOLLOW-UP MEASURED
+      (docs/study2_sweep_diagnostics.md, 2026-11-13). heavy's inflation is its calendar epochs:
+      with epochs that track the roster, merged only as the floor requires, B holds level even at
+      heavy's outage and gap rates. C fails whenever an epoch holds a roster change. B's lost
+      power is its unequal precision across pairs: a noise-equalised B (Bw, built as a
+      diagnostic) holds level and reaches the ceiling's power, but does not read a strong uniform
+      lift as uniform. Awaiting the owner.
 
   - id: s2-07f-n-egg-reported
     study: 2
