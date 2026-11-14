@@ -3938,6 +3938,10 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-14: the archive index the matcher reads is BUILT (eventset.index: per-day packed
+      valid-cell bitmaps, answering a window's active eggs, coverage and reported seconds as
+      build_window does, checked against it on synthetic archives); the matcher itself is owed,
+      the driver's third piece. Hence still absent.
       NOT previously registered at all, in any form — found while adding the coverage
       criterion on 2026-08-25. §4.5 is the rule that makes every Phase-3 event-vs-baseline
       contrast interpretable, and it had no entry, so the registry could not report it as
