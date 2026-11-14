@@ -10152,3 +10152,40 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 **Measurements affected:** none. No recorded measurement matched baselines on the archive or assigned an event to a set. The §9 engine and every synthetic measurement draw their baselines as null windows of their own.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.
+
+## 2026-11-14 (second entry) — Tests A and B read their p ≥ 0.20 interval on the side their p tests, from a 10,000-resample event bootstrap
+
+**Status of analysis at time of amendment:** none on the real archive. The event bootstrap for the MMD² tests is being built with the Phase-3 driver's fifth piece.
+- **Found by:** the driver's design (`docs/preregistration_design_notes.md` 2026-11-14). Zoning Tests A and B needs §7.1's p ≥ 0.20 input, which the registry's `s1-zone-effect-inputs` lists as absent and whose side was left open by the entry of 2026-11-09.
+- **Decided:** by the owner on 2026-11-14.
+
+**Sections affected:**
+- `pre_registration.md`: §7.1 (the clean-null and tension rows, and a paragraph after the one-sided note) and Appendix A (a row for the bootstrap).
+- `proposal_v2.tex` §7.3 (the clean-null and tension items). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **The side.** Since the entry of 2026-11-09, Test C's interval is read on the side its p tests. Tests A and B kept the two-sided reading "until their event bootstrap is built and the same question can be measured". Their p counts permuted MMD² values at least as large as the observed one, and a bias-corrected interval can lie wholly below 0. Read two-sided, such an interval beside p ≥ 0.20 is the tension cell, though a negative MMD² is no effect.
+2. **The count.** No resample count is registered for this bootstrap. Appendix A's only bootstrap count, 5,000, belongs to §6.9.1 and §6.9.3.
+
+**The decisions** (the owner, 2026-11-14):
+1. **One-sided.** Tests A and B are in the tension cell only when their interval lies wholly above 0. One wholly below 0 is a clean null.
+2. **10,000 resamples,** matching B.
+
+The interval is §6.9.5's convention at the headline configuration:
+- the event rows are resampled against the fixed baselines;
+- each resample's linear MMD² is taken less its own tr(Σ̂)/n;
+- the 95% percentile interval is read.
+
+Test B's effect measure is the same total MMD², so the two tests read one interval. Phase 5's joint-RBF MMD² keeps the two-sided reading. The decision was taken before the measurement the entry of 2026-11-09 anticipated.
+
+**Chosen over:**
+- for 1, the two-sided reading, which §7.1 stated;
+- for 2, Appendix A's 5,000.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unmeasured**. The tree under the complete null read Tests A and B at p ≥ 0.20 as clean nulls, the bootstrap being unbuilt. A replicate whose interval lies wholly above 0 now reads the tension cell, which §7.2 treats as indeterminate, so its outcome rates move and have not been re-read.
+- `docs/phase6_diagnostics.md` 2026-11-06 — **unmeasured**, for the same reason: its Outcome 2 and 11 rates read the MMD² tests' cell as a clean null.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **unmeasured**, for the same reason; its own text says so ("p ≥ 0.20 still reads as clean null for Tests A and B here").
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.

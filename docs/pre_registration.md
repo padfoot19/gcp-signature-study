@@ -722,12 +722,18 @@ For each individual test, the result is classified into one of four zones:
 | **Clean rejection** | p < 0.005 **and** effect size exceeds the synthetic-injection threshold calibrated per §9.2 |
 | **Marginal** | 0.005 ≤ p < 0.05, **or** p < 0.005 with effect size below the calibrated threshold |
 | **Indeterminate** | 0.05 ≤ p < 0.20 |
-| **Clean null** | p ≥ 0.20 **and** the effect measure's 95% CI contains its null value (for Test C, or lies wholly below it) |
-| **Inconclusive (power/estimation tension)** | p ≥ 0.20 **and** the effect measure's 95% CI **excludes** its null value (for Test C, lies wholly above it) |
+| **Clean null** | p ≥ 0.20 **and** the effect measure's 95% CI contains its null value (for Tests A, B and C, or lies wholly below it) |
+| **Inconclusive (power/estimation tension)** | p ≥ 0.20 **and** the effect measure's 95% CI **excludes** its null value (for Tests A, B and C, lies wholly above it) |
 
 Each test is read against its own effect measure's null value. For an MMD² — Tests A and B, and Phase 5's joint-RBF — the interval is the event bootstrap of the §6.9.5 bootstrap convention and the null value is 0. For Test C the interval is the AUC 95% CI §6.3 reports, and the null value is 0.5, §6.3's chance level. *(Amendment 2026-10-07, fifth entry: both rows read "effect-size 95% bootstrap CI contains [excludes] zero" for every test. Test C is zoned on AUC, whose null value is 0.5, so read literally its clean null was unreachable and every Test C null at p ≥ 0.20 reported as the tension cell; the §7.2 verdict was unaffected, since class Z takes the indeterminate and clean-null zones alike. The owner's decision on the §7.1 reconciliation.)*
 
 **Test C is read on the side its p tests (amendment 2026-11-09).** Its p counts the permutation AUCs at least as high as the observed one, so only an interval wholly above 0.5 is in tension with a weak p. An interval wholly below 0.5 says, as the p does, that nothing classifies above chance, and is a clean null. *(Until 2026-11-09 Test C was read two-sided too. Its per-fold interval under-covers: under the complete null it excluded 0.5 on 16.5% of replicates, and 45 of the 48 that reached the tension cell lay below 0.5, so 8.6 points of a true null's Outcome 11 came from this cell (`docs/phase6_diagnostics.md` 2026-11-06 and 2026-11-09). The MMD² tests keep the two-sided reading until their event bootstrap is built and the same question can be measured: for Test A the cell moves the §7.2 verdict and Outcome 8. The owner's decision.)*
+
+**Tests A and B are read on that side too (amendment 2026-11-14, second entry).**
+- **Why.** Their p counts the permuted MMD² values at least as large as the observed one. Only an interval wholly above 0 is in tension with a weak p. One wholly below 0, which the bias-corrected estimator allows, says as the p does that nothing is there, and is a clean null.
+- **The interval.** It is §6.9.5's convention at the headline configuration (T = 900 s, L = 5, the selected c, the linear kernel). The event rows are resampled 10,000 times against the fixed baselines, each resample's linear MMD² is taken less its own tr(Σ̂)/n, and the 95% percentile interval is read. Test B's effect measure is the same total MMD², so the two tests read one interval.
+- **Phase 5.** Its joint-RBF MMD² keeps the two-sided reading.
+- *(This decision was taken before the measurement the entry of 2026-11-09 anticipated. The owner's decision.)*
 
 The last row is the reconciliation cell: a weak permutation p (from the permutation null) alongside an effect CI excluding its null value (from the event bootstrap, or Test C's AUC interval) is a genuine power/estimation tension. It is reported **descriptively** and, for the §7.2 combination, is treated as **indeterminate** (it is neither a clean null nor a rejection), carrying the tension flag through. (This is a combination-*treatment* rule, not a reclassification of the p-value: the gap cell lives in the p ≥ 0.20 band but is treated as indeterminate for §7.2 precisely because it is neither a clean null nor a rejection.)
 
@@ -1212,6 +1218,7 @@ Amendments are not retroactive: any analysis run before the amendment is reporte
 | Per-test significance (battery) | α | 0.05 | §6.9, §7.7 |
 | Outcome-8 aggregate visibility bar | — | 0.10 (Test-A rejection rate on generator (v)) _(added 2026-09-24)_ | §6.8, §7.4 |
 | Paired bootstrap resamples | B_bs | 5,000 | §6.9.1, §6.9.3 |
+| Tests A and B's MMD² event bootstrap | — | 10,000 resamples of the event rows against fixed baselines, each less its own tr(Σ̂)/n; the 95% percentile interval, read one-sided (wholly above 0) at T = 900 s, L = 5, the selected c, the linear kernel _(added 2026-11-14, second entry)_ | §7.1 |
 | Device families | — | {PEAR_portable, Mindsong, Orion, other} | §6.9.1 |
 | Device-family mapping | — | `configs/device_family_mapping.yaml` | §6.9.1 |
 | Min eggs per family per event | — | 4 _(provisional; §9.4)_ | §6.9.1 |
