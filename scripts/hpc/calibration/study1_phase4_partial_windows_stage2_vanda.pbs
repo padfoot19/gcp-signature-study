@@ -29,6 +29,10 @@ PER_PACK=72
 DRIVER=scripts/study1_phase4_partial_windows.py
 
 cd "$REPO"
+# Vanda's compute nodes have no git on PATH (pack 0, job 1553111, exited 127 on it, 2026-11-14);
+# the module puts one there. Not piped: a pipe runs `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
