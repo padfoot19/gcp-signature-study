@@ -7610,15 +7610,21 @@ commitments:
       either feed lacks is MISSING for that dataset's families, and one whose file in either feed
       fails to parse is ERROR. A bin is never scored from one feed alone in the full-corpus
       reading; the native-versus-translated check applies the rule within each feed.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.study2.gdelt.binning.feeds.combine_feed_bin_status
       - gcpsig.study2.gdelt.binning.feeds.combine_feed_roots
       - gcpsig.study2.gdelt.binning.index.bin_file_status
+      - gcpsig.study2.gdelt.l2.corpus.read_feed_l1
+      - gcpsig.study2.gdelt.l2.corpus.check_corpus_bin_status
+      - gcpsig.study2.gdelt.l2.corpus.keep_corpus_bins
     exercised_by:
       - tests/study2/gdelt/binning/test_feeds.py
       - tests/study2/gdelt/binning/test_index.py
-    wired_into: []
+      - tests/study2/gdelt/l2/test_corpus.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+      - src/gcpsig/study2/gdelt/l2/__main__.py
     note: >
       FILED 2026-10-11 with the amendment. Measured from the two master lists (English 2026-07-17,
       translation 2026-09-15): every English file exists for 98.13% of the 389,856 quarter-hours,
@@ -7654,6 +7660,21 @@ commitments:
       2026-11-07): 377,156 of 389,856 bins present in all three streams, 0 mismatches in 1,169,568 rows
       against a separate transcription of the rule; the table is on Vanda project storage. Still
       unwired: the L2 reads one root.
+
+
+      WIRED 2026-11-13 (`l2/corpus.py`; branch study2-l2-two-feed). The L2 reads both feeds' roots:
+      `--english-root`/`--translingual-root` with the combined table as `--bin-status` (CLI and
+      `scripts/hpc/l2/run_l2.pbs` ENGLISH_ROOT/TRANSLINGUAL_ROOT), on both producers. Each feed's
+      records are conserved against its own `<root>/bin_status.parquet`; its mentions and GKG are
+      kept only in bins the combined status calls present, so a bin one feed lacks enters neither
+      its own value nor a neighbour's trailing baseline; every event of both feeds is folded,
+      since no series is binned on events and the two feeds share no global_event_id (a shared id
+      is refused); the owner chose keeping a feed's events in a slice the other feed lacks over
+      dropping them, 2026-11-13. The combined table is checked against the two own tables (feeds named, each
+      feed's provenance echoed, counts the sum where present, statuses the rule can give). Oracle:
+      the single-root L2 of a hand-merged tree (test_corpus.py). Not yet run on the re-fetch; the
+      event fold is ~887 M rows against the 581 M the accumulate's memory was measured at. One
+      root with its own table is the single-feed L2 the native-versus-translated check reads.
 
   - id: s2-01c-impact-p95-arm
     study: 2
@@ -7875,11 +7896,30 @@ commitments:
       native-versus-translated check reads each root alone. The within-bin article order that
       the seeded positional draw indexes into is fixed across the two roots before any RNG
       contact.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.novelty_io.load_novelty_union
+      - gcpsig.study2.gdelt.l2.novelty_column.load_corpus_novelty_inputs
+    exercised_by:
+      - tests/study2/gdelt/l2/test_novelty_corpus.py
     wired_into: []
     note: >
+      BUILT 2026-11-13 (branch study2-l2-two-feed). `load_novelty_union` reads each root as the
+      one-root loader does (conserved against its own manifests) and keeps the bins `admitted`
+      flags, articles and pooled counts both; `load_corpus_novelty_inputs` checks the combined
+      table against the feeds' own (`l2/corpus.py`) and admits its GKG-present bins. The order the
+      seeded draw indexes into is fixed root by root, English then Translingual, each root's in
+      its stored order (slices ascending, rows as written): the order the L2 hands a bin's records
+      to the families. Oracle: the one-root input of a hand-merged root, and the order by hand
+      where a bin spans slices. UNWIRED: no driver runs the novelty composition (s2-r7). The
+      loader's Python-list accumulation (~215 GB at the English span; the union ~2.5-2.7x, past
+      every Atlas node) was replaced 2026-11-13 by an array-backed one, byte-identical (ledger row
+      20): ~149 B an article against ~466 B on a synthetic fold. On real data (2026-11-14, Atlas
+      1041554, a month of June 2021 English) every field is identical and the cost is ~86-94 B an
+      article against ~312 B, so the union is ~125-150 GB by extrapolation, inside a 359 GB node
+      (docs/study2_translation_b_measure_diagnostics.md 2026-11-13, 2026-11-14).
+
+
       FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
       families.novelty_io.load_novelty_inputs, takes one root, and l2/novelty_column.py's
       composition passes one. s2-l2-08's UNWIRED note names l2/load.py and l2/chunked.py (and named a
