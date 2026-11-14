@@ -10270,6 +10270,12 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-14: the owner moved the registered run forward, to Vanda now with a pilot first. The
+      pilot (job 1554599, clone at 685fae7, two replicates a grid point) measured about 96
+      core-seconds a unit; the full run's job is
+      scripts/hpc/calibration/study1_generator_battery_iv_vanda.pbs (pinned 685fae7, 72 workers,
+      about 170 core-hours), at M = 450, §6.8.3's registered geometry until the archive fixes the
+      exact M. Not yet submitted: Vanda's PBS server was down when it was written.
       FILED 2026-10-22 by the scripts/ round, chunk 3, commitments lens (K2). The owner deferred the
       settlement on 2026-09-28; until now it lived only in amendments.md, in §6.8 item 3, and in
       s1-generator-iv-d2-calibration's note, an `implemented` entry, so the backlog did not show it,
