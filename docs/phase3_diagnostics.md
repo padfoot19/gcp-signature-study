@@ -1651,3 +1651,31 @@ Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean 
 - Test B's effect-size conjunct when Test A is marginal.
 - Fifteen of the 24 generator cells had fewer than 20 clean-Test-A replicates and are not read by the rule. They are listed above as counts.
 - The choice is the owner's, as its own amendment. No registered value moves here.
+
+## 2026-11-14 — §4.5's matcher at archive scale: about 23,600 candidates a window at about 2 ms each, so about 50 s a window and 110 core-hours a run, most of it inside the record step
+
+**Why.** Lock-in reminder 29's driver. The matcher reads every candidate's cells from the archive index, unpacking a day each time (`gcpsig.eventset.matching`). It was built without a price at the archive's size.
+
+**What ran** (seed 2026111401, fixed before the run; `~/.claude/jobs/51a79513/tmp/matcher_price/price.py`, output `run/price.json`):
+- **Candidates per window**, from `candidate_starts` over the main set's span (2000-01-01 to 2014-12-31), for 451 dates drawn across it at noon, at each T.
+- **Cost per candidate**: one full `match_window` on a synthetic 7-day index of 65 eggs (the late-era roster) at 97% reporting, at each T. Its 121 candidates are one day's grid.
+
+**Results.**
+- **Candidates:** median 23,595 a window (23,474 to 23,716), the same at every T. Criteria 1, 2 and 4 admit one weekday within ±45 days of the anniversary in each of 15 years, about 195 days, times the 121-point minute grid.
+- **Cost:** 2.0–2.3 ms a candidate, so about 50 s a window.
+- **Index:** 23 s to build for 7 days at 65 eggs. The main set's 5,479 days is then at most about 5 hours, since early years have fewer eggs.
+
+**What it means for a run** (451 main-set events):
+- **Windows matched:** about 7,700. That is four T at τ_s = 3, the headline at τ_s = 15, and Test D's 12 perturbations, each its own contrast.
+- **Cost:** about 107 core-hours, roughly $1 at the allocation's rate.
+- **Wall time:** a contrast matches in order, since its baselines share no second, so one takes about 451 × 50 s ≈ 6.3 h on one core. `prepare` matches five contrasts, about 31 h. `record` prepares again, about 31 h, then Test D's twelve, about 76 h. So `record` runs about 4.5 days single-threaded.
+- **The job script:** `scripts/hpc/phase3/study1_phase3_run.pbs` carries 24 h as a placeholder, which this entry shows is too short for `record`.
+
+**Options, not taken here** (the owner's):
+1. Run as built with a walltime of about 168 h.
+2. A per-day unpack cache in the matcher, byte-identical by construction. A window's candidates fall on about 195 days, so the unpack runs once a day, not once a candidate. It saves about 100 core-hours, a dollar, which the ledger's pricing rule calls not worth any risk to exactness. It is worth it only for wall time.
+3. Have `record` load the contrasts `prepare` saved rather than preparing again, which saves about 31 h of wall time. Test C's blocks are already checked against them by fingerprint.
+
+**Caveats.**
+- The per-candidate cost is one synthetic week's. The archive's day files differ in size and in reporting gaps.
+- The candidate count reads criteria 1, 2 and 4 only. Criteria 3 and 5 and the sub-path check are part of the measured per-candidate cost, not of the count.

@@ -125,6 +125,11 @@ PENDING_CEILING: Final[int] = 0
 #: in this list — but it does not close it. Closing it would need a declared marker on the
 #: module, and that is a protocol decision, not a test-authoring one.
 INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
+    "supervised/phase3/record.py": (
+        "Test C's label-permutation blocks (§6.3): the permutations run in "
+        "`test_c.label_permutation_aucs`, a block per cluster task, and the floor is asserted "
+        "where the blocks are composed into the p."
+    ),
     "supervised/test_b.py": (
         "§6.2 level-by-level decomposition. Its own shared-index loop: the max-statistic FWER "
         "null is joint across levels, so the same permutation must be applied at every level "

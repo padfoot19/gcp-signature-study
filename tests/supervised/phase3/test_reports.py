@@ -206,8 +206,14 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
         null_stratum=(planned(8, False),),
     )
     plan_ex = [SimpleNamespace(event=5, duration_seconds=None, rule="reads_two_sets", detail="d")]
-    report: dict[str, Any] = rp.exclusion_report(plan_ex, [admission], pairs)  # type: ignore[arg-type, list-item]
-    assert [e["event"] for e in report["excluded"]] == [5, 9]
+    report: dict[str, Any] = rp.exclusion_report(
+        plan_ex,  # type: ignore[arg-type]
+        [admission],  # type: ignore[list-item]
+        pairs,
+        [(planned(4, False), 3)],
+    )
+    assert [e["event"] for e in report["excluded"]] == [5, 9, 4]
+    assert report["excluded"][2]["rule"] == "no_matched_baseline"
     assert report["null_stratum_events"] == [8]
     assert (report["sub_duration_count"], report["short_matches"]) == (1, 2)
     assert report["short_because_of_criterion_5"] == sum(

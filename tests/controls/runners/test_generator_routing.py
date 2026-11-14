@@ -120,7 +120,10 @@ class TestTheReplicateRecord:
     def test_its_new_draws_are_the_later_children(self, small_record: dict[str, Any]) -> None:
         draws = simulate_replicate(SMALL)
         c_seq, boot_seq, _, _ = draws.seed_seq.spawn(4)
-        seed_of = lambda s: int(s.generate_state(1, dtype=np.uint32)[0])  # noqa: E731
+
+        def seed_of(s: np.random.SeedSequence) -> int:
+            return int(s.generate_state(1, dtype=np.uint32)[0])
+
         production = run_test_c_on_features(draws.X, draws.Y, depth=5, seed=seed_of(c_seq))
         assert np.mean(small_record["test_c_fold_aucs"]) == pytest.approx(
             production.full_signature_auc, abs=1e-15

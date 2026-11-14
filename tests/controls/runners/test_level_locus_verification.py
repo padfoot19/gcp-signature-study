@@ -26,7 +26,7 @@ import pytest
 
 from gcpsig.controls.runners import level_locus_verification as v
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
-from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LEVEL_LOCUS_DEPTH, LevelLocus
 from gcpsig.supervised.test_b import run_test_b_on_features
 
 # ------------------------------------------------------------------------------ plan pins
@@ -561,17 +561,17 @@ class TestTheFallbackTriggersRecords:
         (fallback_seq,) = seq.spawn(1)
         ev = v.window_features(v.event_trial_sums(cell, n_windows=8, seed_seq=event_seq))
         bl = v.window_features(v.baseline_trial_sums(n_windows=40, seed_seq=baseline_seq))
-        production = v.run_test_b_on_features(
+        production = run_test_b_on_features(
             ev,
             bl,
-            depth=v.LEVEL_LOCUS_DEPTH,
+            depth=LEVEL_LOCUS_DEPTH,
             T_seconds=v.T_SECONDS,
-            c_phi=v.LEVEL_LOCUS_C,
+            c_phi=LEVEL_LOCUS_C,
             B=10_000,
             seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
             tau=3,
         )
-        depth = v.LEVEL_LOCUS_DEPTH
+        depth = LEVEL_LOCUS_DEPTH
         assert record["test_b_p_unadjusted"] == [
             production.level_p_values_unadjusted[n] for n in range(1, depth + 1)
         ]

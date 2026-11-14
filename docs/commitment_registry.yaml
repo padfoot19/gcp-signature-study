@@ -2311,7 +2311,7 @@ commitments:
       window would not admit leaves that perturbation only; the unperturbed run keeps every event;
       the excluded events with their rules and each perturbed window's matched-baseline count are
       reported per perturbation; a perturbation admitting no event stops the run.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.test_d.run_test_d
       - gcpsig.supervised.test_d.PERTURBATION_LABELS
@@ -2327,8 +2327,12 @@ commitments:
       - tests/supervised/test_test_d.py
       - tests/paths/test_window.py
       - tests/supervised/phase3/test_run_test_d.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 calls run_headline_test_d and records its curve, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14 (the Phase-3 driver, piece 5): phase3.run.run_headline_test_d runs Test D on the
       headline contrast. run_test_d gained baseline_factory_for, one factory per contrast (None for
       the registered windows, then each perturbation's label), because each perturbation is its own
@@ -3712,16 +3716,22 @@ commitments:
       event/non-event labels, each recomputing the full nested-5x5-CV AUC, with
       p = (1 + #{AUC_perm >= AUC_obs}) / (B + 1) — and is zoned against an AUC EFFECT FLOOR
       equal to the AUC achieved at the §9.2 80%-power injection.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.test_c.label_permutation_aucs
       - gcpsig.supervised.test_c.label_permutation_p
       - gcpsig.supervised.phase3.run.zone_test_c
+      - gcpsig.supervised.phase3.record.run_permutation_block
+      - gcpsig.supervised.phase3.record.compose_label_permutation_p
     exercised_by:
       - tests/supervised/test_test_c.py
       - tests/supervised/phase3/test_run.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/record.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.record runs the label permutations in blocks and composes the p only from every index once, on the contrast the blocks read, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       BUILT 2026-11-14 (the Phase-3 driver's fifth piece): test_c.label_permutation_aucs shuffles the
       labels (counts kept) from SeedSequence(RNG_SEED, (6301, k)) and reruns the nested CV with the
       observed fit's CV seed, in blocks that compose; label_permutation_p is (1 + #{>=}) / (B + 1).
@@ -3935,7 +3945,7 @@ commitments:
       window reads two sets at some T is excluded at that T and reported. On the pinned registry
       every parsed event's centred window lies in one set at every T (42 tuning, 451 main, 17
       replication; accepted events alone 34, 448, 17).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.eventset.plan.plan_event_windows
       - gcpsig.eventset.sets.sets_read
@@ -3943,8 +3953,12 @@ commitments:
       - tests/eventset/test_plan.py
       - tests/eventset/test_sets.py
       - tests/supervised/test_test_d.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.prepare_phase3 plans the event set, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       FILED 2026-11-14 with the amendment, from the design of the real-archive driver
       (docs/preregistration_design_notes.md 2026-11-14, D1). §4.3 gave date ranges and no rule for
       an event spanning two; four accepted New Year events do (#42, #43 into 2000; #494, #495 into
@@ -3975,7 +3989,7 @@ commitments:
       within the minute; and no two baselines of a contrast share a second, events being matched
       in registry order from what earlier draws left. The error-list arm uses the primary
       analysis's matches, as the out-of-bound arm does.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.eventset.matching.match_window
       - gcpsig.eventset.matching.match_contrast
@@ -3985,8 +3999,14 @@ commitments:
     exercised_by:
       - tests/eventset/test_matching.py
       - tests/eventset/test_index.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.prepare_phase3 matches each
+      contrast on its own stream; an event no candidate matches leaves that contrast and is
+      reported as no_matched_baseline (the design's step 5), which the end-to-end test met on a
+      synthetic archive where three events compete for one free day's band. Runs after K.
       2026-11-14: the archive index the matcher reads is BUILT (eventset.index: per-day packed
       valid-cell bitmaps, answering a window's active eggs, coverage and reported seconds as
       build_window does, checked against it on synthetic archives). MATCHER BUILT the same day,
@@ -4196,7 +4216,7 @@ commitments:
       every window it reads, is computed beside the confirmatory sub-path feature and reported as
       a descriptive echo with no confirmatory role. It reads only windows with every second
       reported, and the number of windows it leaves out is reported beside it.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.paths.features.whole_window_echo
       - gcpsig.supervised.test_a.run_test_a
@@ -4207,8 +4227,12 @@ commitments:
       - tests/supervised/test_test_a.py
       - tests/supervised/test_test_b.py
       - tests/supervised/phase3/test_reports.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 reports the echo, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14 (piece 6): phase3.reports.echo_report runs the headline Test A on the echo rows and
       reports the windows it leaves out beside it.
       FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K6). The path entries
@@ -4269,11 +4293,18 @@ commitments:
       Test A is reported at the headline cell L = 5, T = 900 s, linear kernel, and as
       robustness at all 4 x 3 x 2 = 24 combinations of T in {60, 300, 900, 3600} s,
       L in {4, 5, 6} and kernel in {linear, RBF}.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.phase3.run.run_test_a_grid
+      - gcpsig.supervised.phase3.driver.run_phase3
+    exercised_by:
+      - tests/supervised/phase3/test_run.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 runs the 24 cells and the record holds each, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14: phase3.run.run_test_a_grid runs the 24 cells (4 T x 3 L x 2 kernels at tau_s = 3,
       the selected c, seed=None) on the contrasts' features; the report and the sub-duration count
       are the driver's sixth piece. Still absent as a report.
@@ -5722,7 +5753,7 @@ commitments:
       for the hypothesis; one that fails to reject where the headline does is reported beside
       the outcome. Every arm result is reported with its statistic and permutation p, whatever
       they are, in one table that states its count, beside the §12.1 ledger and not in it.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.phase3.reports.arm_rows
       - gcpsig.supervised.phase3.reports.strata_rows
@@ -5730,8 +5761,12 @@ commitments:
       - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA
     exercised_by:
       - tests/supervised/phase3/test_reports.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 assembles the arms and strata into the table, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       BUILT 2026-11-14 (the Phase-3 driver, piece 6) for Phase 3's share of the table: the
       out-of-bound and error-list arms' Tests A, B and C at the headline configuration, and the
       active-egg strata's headline Test A, each with its statistic, p, counts and the arms reading
@@ -5882,7 +5917,7 @@ commitments:
       deficit-direction rejection (S < 0, one-sided p < alpha) is not claimed as
       confirmation of the (ii)-shaped effect, and neither one-sided test small means the
       direction is reported as indeterminate.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.phase3.reports.signed_shift
       - gcpsig.supervised.phase3.reports.window_netvar
@@ -5890,8 +5925,12 @@ commitments:
       - gcpsig.supervised.phase3.reports.SIGNED_SHIFT_STREAM
     exercised_by:
       - tests/supervised/phase3/test_reports.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 computes S on a Test-A rejection, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       BUILT 2026-11-14 (the Phase-3 driver, piece 6). S reads each echo window's network variance
       off its whole-window signature: on the §5.1 lead-lag path, sum_t z_net(t)^2 is the
       antisymmetric level-2 pair S^(S_lead, S_lag) - S^(S_lag, S_lead), equal to 14 digits on a
@@ -6468,7 +6507,7 @@ commitments:
       Test A statistic against their own matched baselines, descriptively. The bar is read on
       each contrasted window's own cells, each of §5.3's T-windows and each §6.4 perturbed window,
       so an event can be admitted at one T and not another (amendment 2026-11-14).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.eventset.admission.admit_windows
       - gcpsig.eventset.admission.exceeds_null_bar
@@ -6476,8 +6515,12 @@ commitments:
     exercised_by:
       - tests/eventset/test_admission.py
       - tests/supervised/phase3/test_reports.py
-    wired_into: []
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.prepare_phase3 admits per window and reports the stratum, which scripts/study1_phase3_run.py
+      runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14 (piece 6): phase3.reports.null_stratum_report reports the stratum's events and its
       Test A against their own matched baselines, descriptively.
       BUILT 2026-11-14 (the Phase-3 driver's fourth piece): eventset.admission.admit_windows reads

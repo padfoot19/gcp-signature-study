@@ -1,0 +1,449 @@
+r"""Phase 3 on an archive, end to end: the contrasts, the tests, the verdict and the record's body.
+
+The driver's top level (``docs/preregistration_design_notes.md`` 2026-11-14, steps 1–10). Two
+calls, so that Test C's label permutations, the run's largest cost, can run as cluster blocks
+between them:
+
+1. :func:`prepare_phase3` builds every contrast from the archive: §5.3's four T-windows at
+   τ_s = 3, the headline again at τ_s = 15, §8's two arms on the headline's own matches (D6), and
+   §4.2's null stratum against its own baselines. Each matching draws its own stream, so a second
+   call on the same inputs returns the same contrasts, which Test C's blocks are checked against
+   by fingerprint.
+2. :func:`run_phase3` runs Tests A to D on them, zones A, B and C, reads §7.2's verdict and §7.6's
+   locus, and assembles the reports. It returns the record's body;
+   :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
+
+Test C's interval is the per-fold t-interval until the owner's tier-2 choice (amendment
+2026-11-09), and the record says so.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, Final
+
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.eventset.admission import admit_windows
+from gcpsig.eventset.index import ArchiveIndex
+from gcpsig.eventset.matching import MatchedWindow, match_contrast
+from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
+from gcpsig.mmd.permutation import require_prereg_permutations
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.supervised.phase3.features import (
+    ArmRunRefusedError,
+    ContrastFeatures,
+    contrast_features,
+)
+from gcpsig.supervised.phase3.reports import (
+    ArmsTable,
+    arm_rows,
+    echo_report,
+    exclusion_report,
+    null_stratum_report,
+    robustness_curve,
+    signed_shift,
+    signed_shift_seed,
+    strata_rows,
+)
+from gcpsig.supervised.phase3.run import (
+    HEADLINE_DEPTH,
+    HEADLINE_KERNEL,
+    HEADLINE_T,
+    LOCUS_C,
+    TEST_A_REJECTING_ZONES,
+    Phase3Config,
+    effect_interval,
+    headline_test_b,
+    headline_test_c,
+    matching_rng,
+    phase3_verdict,
+    run_headline_test_d,
+    run_test_a_grid,
+    zone_test_a,
+    zone_test_b,
+    zone_test_c,
+)
+from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
+from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
+from gcpsig.supervised.test_d import PERTURBATION_LABELS
+
+#: The second sub-path scale §7.8-A5 reads at the headline (Appendix A).
+TAU_RUNG: Final[int] = 15
+#: The arms §8 re-runs on the headline's matches (D6).
+ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
+#: The null stratum's matching stream, after the headline's (0) and Test D's (1 … 12).
+_NULL_STRATUM_CONTRAST: Final[int] = 1 + len(PERTURBATION_LABELS)
+
+
+@dataclass(frozen=True, eq=False)
+class PreparedPhase3:
+    """Every contrast a Phase-3 run reads, with what preparing them excluded and counted."""
+
+    contrasts: dict[int, ContrastFeatures]
+    #: ``None`` for a headline-only (replication) preparation.
+    tau_rung: ContrastFeatures | None
+    headline_matched: tuple[tuple[PlannedWindow, MatchedWindow], ...]
+    arms: dict[str, ContrastFeatures]
+    refused_arms: dict[str, str]
+    null_stratum: ContrastFeatures | None
+    exclusions: dict[int, dict[str, object]]
+    active_eggs: dict[int, int]
+
+
+def _matched(
+    windows: tuple[PlannedWindow, ...],
+    T: int,
+    tau: int,
+    contrast: int,
+    *,
+    index: ArchiveIndex,
+    registry: EventRegistry,
+    first_day: date,
+    last_day: date,
+    config: Phase3Config,
+) -> list[tuple[PlannedWindow, MatchedWindow]]:
+    matches = match_contrast(
+        [(w.t_start, T) for w in windows],
+        tau=tau,
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        registry=registry,
+        rng=matching_rng(config, T, tau, contrast),
+    )
+    return list(zip(windows, matches, strict=True))
+
+
+def _with_baselines(
+    pairs: list[tuple[PlannedWindow, MatchedWindow]],
+    tau: int,
+    unmatched: list[tuple[PlannedWindow, int]],
+) -> list[tuple[PlannedWindow, MatchedWindow]]:
+    """Keep the windows with at least one baseline; the rest leave the contrast (§4.5, step 5)."""
+    unmatched.extend((w, tau) for w, m in pairs if not m.baselines)
+    return [(w, m) for w, m in pairs if m.baselines]
+
+
+def prepare_phase3(
+    processed_dir: Path | str,
+    registry: EventRegistry,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    config: Phase3Config,
+    sample_set: str = "main",
+    error_list_dir: Path | str | None = None,
+    headline_only: bool = False,
+) -> PreparedPhase3:
+    """Build every contrast a Phase-3 run reads from the archive.
+
+    ``error_list_dir`` is the archive cleaned with GCP's error list applied (§8's error-list
+    arm); without one that arm is recorded as not run. ``headline_only`` builds only the headline
+    contrast, for the replication set, which §7.3 reads on the headline tests alone (step 10).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    common: dict[str, Any] = {
+        "index": index,
+        "registry": registry,
+        "first_day": first_day,
+        "last_day": last_day,
+        "config": config,
+    }
+    contrasts: dict[int, ContrastFeatures] = {}
+    exclusions: dict[int, dict[str, object]] = {}
+    headline_matched: list[tuple[PlannedWindow, MatchedWindow]] = []
+    tau_rung: ContrastFeatures | None = None
+    null_stratum: ContrastFeatures | None = None
+    for T in (HEADLINE_T,) if headline_only else LOCKED_DURATIONS:
+        windows = plan.of(sample_set, T)  # type: ignore[arg-type]
+        admitted = admit_windows(windows, index, tau=SUBPATH_TAU_HEADLINE)
+        unmatched: list[tuple[PlannedWindow, int]] = []
+        matched = _with_baselines(
+            _matched(admitted.formal, T, SUBPATH_TAU_HEADLINE, 0, **common),
+            SUBPATH_TAU_HEADLINE,
+            unmatched,
+        )
+        contrasts[T] = contrast_features(processed_dir, matched, tau=SUBPATH_TAU_HEADLINE)
+        admissions = [admitted]
+        if T == HEADLINE_T:
+            headline_matched = matched
+        if T == HEADLINE_T and not headline_only:
+            rung = admit_windows(windows, index, tau=TAU_RUNG)
+            admissions.append(rung)
+            tau_rung = contrast_features(
+                processed_dir,
+                _with_baselines(
+                    _matched(rung.formal, T, TAU_RUNG, 0, **common), TAU_RUNG, unmatched
+                ),
+                tau=TAU_RUNG,
+            )
+            if admitted.null_stratum:
+                stratum = _with_baselines(
+                    _matched(
+                        admitted.null_stratum,
+                        T,
+                        SUBPATH_TAU_HEADLINE,
+                        _NULL_STRATUM_CONTRAST,
+                        **common,
+                    ),
+                    SUBPATH_TAU_HEADLINE,
+                    [],
+                )
+                null_stratum = contrast_features(processed_dir, stratum, tau=SUBPATH_TAU_HEADLINE)
+        plan_exclusions = [e for e in plan.excluded if e.duration_seconds in (None, T)]
+        exclusions[T] = exclusion_report(plan_exclusions, admissions, matched, unmatched)
+    arms: dict[str, ContrastFeatures] = {}
+    refused: dict[str, str] = {}
+    sources = {"out_of_bound_excluded": processed_dir, "error_list": error_list_dir}
+    for arm in () if headline_only else ARMS:
+        source = sources[arm]
+        if source is None:
+            refused[arm] = "not run: no archive with GCP's error list applied was given"
+            continue
+        try:
+            arms[arm] = contrast_features(
+                source, headline_matched, tau=SUBPATH_TAU_HEADLINE, arm=arm
+            )
+        except ArmRunRefusedError as refusal:
+            refused[arm] = str(refusal)
+    active = {
+        w.event_id: len(index.window(w.t_start, HEADLINE_T).active_egg_ids)
+        for w, _ in headline_matched
+    }
+    return PreparedPhase3(
+        contrasts=contrasts,
+        tau_rung=tau_rung,
+        headline_matched=tuple(headline_matched),
+        arms=arms,
+        refused_arms=refused,
+        null_stratum=null_stratum,
+        exclusions=exclusions,
+        active_eggs=active,
+    )
+
+
+def _test_a(result: TestAResult) -> dict[str, object]:
+    return {
+        "T_seconds": result.T_seconds,
+        "depth": result.depth,
+        "kernel": result.kernel,
+        "mmd_squared": result.mmd_squared,
+        "p_value": result.p_value,
+    }
+
+
+def _test_b(result: TestBResult) -> dict[str, object]:
+    return {
+        "c_phi": result.c_phi,
+        "tau": result.sub_window_tau,
+        "total_mmd_squared": result.total_mmd_squared,
+        "level_mmd_squared": result.level_mmd_squared,
+        "level_p_values_max_statistic": result.level_p_values,
+        "level_p_values_unadjusted": result.level_p_values_unadjusted,
+        "level_p_values_bonferroni": result.level_p_values_bonferroni,
+        "max_statistic_p_value": result.max_statistic_p_value,
+        "bonferroni_p_value": result.bonferroni_p_value,
+        "level_share": result.level_share,
+        "level_share_unscaled": result.level_share_unscaled,
+        "odd_share": result.odd_share,
+        "persistence_share": result.persistence_share,
+        "lag_excess": result.lag_excess,
+    }
+
+
+def run_phase3(
+    prepared: PreparedPhase3,
+    config: Phase3Config,
+    *,
+    processed_dir: Path | str,
+    index: ArchiveIndex,
+    registry: EventRegistry,
+    first_day: date,
+    last_day: date,
+    test_c_p: Mapping[str, float],
+) -> dict[str, Any]:
+    """Run Tests A to D, the zones, the verdict, the locus and the reports; return the record body.
+
+    ``test_c_p`` holds each Test C contrast's composed label-permutation p, keyed ``"primary"``
+    and by arm (:func:`gcpsig.supervised.phase3.record.compose_label_permutation_p`).
+
+    Raises
+    ------
+    KeyError
+        If the primary's Test C p is missing.
+    """
+    # The verdict layer holds §6.1's floor itself, before any test runs (the permutation-floor
+    # wiring audit), as Phase3Config does when it is built.
+    require_prereg_permutations(
+        config.B, context="Phase 3 on the archive", exploratory_reason=config.exploratory_reason
+    )
+    headline = prepared.contrasts[HEADLINE_T]
+    grid = run_test_a_grid(prepared.contrasts, config)
+    head_a = grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
+    test_b = headline_test_b(headline, config, c_phi=config.c_phi)
+    locus_b = headline_test_b(headline, config, c_phi=LOCUS_C)
+    test_c = headline_test_c(headline, config)
+    interval = effect_interval(headline, config)
+    p_c = test_c_p["primary"]
+    zone_a = zone_test_a(head_a, interval, config)
+    zone_b = zone_test_b(test_b, interval, config)
+    zone_c = zone_test_c(
+        test_c, label_permutation_p=p_c, auc_interval=test_c.full_signature_auc_ci, config=config
+    )
+    test_d = run_headline_test_d(
+        processed_dir,
+        list(prepared.headline_matched),
+        headline=head_a,
+        index=index,
+        registry=registry,
+        first_day=first_day,
+        last_day=last_day,
+        config=config,
+    )
+    verdict = phase3_verdict(
+        zone_a, zone_b, zone_c, window_robust=test_d.is_robust, locus_result=locus_b
+    )
+    if prepared.tau_rung is None:
+        raise ValueError(
+            "a headline-only preparation is the replication set's: use run_replication"
+        )
+    rung_events, rung_baselines = prepared.tau_rung.at_depth(HEADLINE_DEPTH)
+    rung_a = run_test_a_on_features(
+        rung_events,
+        rung_baselines,
+        depth=HEADLINE_DEPTH,
+        T_seconds=HEADLINE_T,
+        c_phi=config.c_phi,
+        kernel=HEADLINE_KERNEL,
+        B=config.B,
+        seed=None,
+        exploratory_reason=config.exploratory_reason,
+    )
+    # The level decomposition §7.8-A6 reads at τ_s = 15, without the lag readout, which only
+    # τ_s = 3's sub-path moments recover (the design note's step 7; at 15 the inversion is singular).
+    rung_b = run_test_b_on_features(
+        rung_events,
+        rung_baselines,
+        depth=HEADLINE_DEPTH,
+        T_seconds=HEADLINE_T,
+        c_phi=config.c_phi,
+        B=config.B,
+        seed=None,
+        exploratory_reason=config.exploratory_reason,
+        tau=None,
+    )
+    shift = None
+    if zone_a in TEST_A_REJECTING_ZONES:
+        shift = asdict(
+            signed_shift(
+                headline.echo_events,
+                headline.echo_baselines,
+                T_seconds=HEADLINE_T,
+                B=config.B,
+                seed=signed_shift_seed(config),
+                exploratory_reason=config.exploratory_reason,
+            )
+        )
+    family_p = test_b.family_wise_p_value(config.test_b_family_wise)
+    headline_p = {"A": head_a.p_value, "B": family_p, "C": p_c}
+    rows = []
+    for arm, contrast in prepared.arms.items():
+        arm_c = (
+            (headline_test_c(contrast, config).full_signature_auc, test_c_p[arm])
+            if arm in test_c_p
+            else None
+        )
+        rows.extend(arm_rows(contrast, config, headline_p=headline_p, test_c=arm_c))
+    rows.extend(
+        strata_rows(headline, config, active_eggs=prepared.active_eggs, headline_p=head_a.p_value)
+    )
+    table = ArmsTable(tuple(rows))
+    return {
+        "config": asdict(config),
+        "zones": {"A": zone_a.value, "B": zone_b.value, "C": zone_c.value},
+        "verdict": verdict.verdict.value,
+        "window_robust": test_d.is_robust,
+        "locus": verdict.locus.value if verdict.locus is not None else None,
+        "test_a_grid": [_test_a(r) for _, r in sorted(grid.items())],
+        "test_a_interval": list(interval),
+        "test_b": _test_b(test_b),
+        "test_b_locus_c": _test_b(locus_b),
+        "test_c": {
+            "auc": test_c.full_signature_auc,
+            "interval": list(test_c.full_signature_auc_ci),
+            "interval_rule": "per_fold_t, until the owner's tier-2 choice (amendment 2026-11-09)",
+            "label_permutation_p": p_c,
+            "per_level_auc": test_c.per_level_auc,
+        },
+        "tau_rung": {
+            "tau": TAU_RUNG,
+            "test_a": _test_a(rung_a),
+            "test_b": {**_test_b(rung_b), "tau": TAU_RUNG, "lag_excess": "read at tau_s = 3 only"},
+        },
+        "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
+        "signed_shift": shift,
+        "echo": echo_report(headline, config),
+        "null_stratum": null_stratum_report(prepared.null_stratum, config)
+        if prepared.null_stratum
+        else None,
+        "exclusions": {str(t): report for t, report in prepared.exclusions.items()},
+        "arms": {
+            "count": table.count,
+            "rows": [asdict(r) for r in table.rows],
+            "not_run": prepared.refused_arms,
+        },
+    }
+
+
+def run_replication(
+    prepared: PreparedPhase3, config: Phase3Config, *, test_c_p: float
+) -> dict[str, Any]:
+    """Return the replication set's headline Tests A, B and C and their zones (§7.3, step 10).
+
+    ``prepared`` is a headline-only preparation of the replication set; ``test_c_p`` its Test C
+    contrast's composed label-permutation p. §7.3 reads these beside the main set's verdict.
+    """
+    require_prereg_permutations(
+        config.B,
+        context="Phase 3 on the replication set",
+        exploratory_reason=config.exploratory_reason,
+    )
+    headline = prepared.contrasts[HEADLINE_T]
+    events, baselines = headline.at_depth(HEADLINE_DEPTH)
+    test_a = run_test_a_on_features(
+        events,
+        baselines,
+        depth=HEADLINE_DEPTH,
+        T_seconds=HEADLINE_T,
+        c_phi=config.c_phi,
+        kernel=HEADLINE_KERNEL,
+        B=config.B,
+        seed=None,
+        exploratory_reason=config.exploratory_reason,
+    )
+    test_b = headline_test_b(headline, config, c_phi=config.c_phi)
+    test_c = headline_test_c(headline, config)
+    interval = effect_interval(headline, config)
+    zones = {
+        "A": zone_test_a(test_a, interval, config).value,
+        "B": zone_test_b(test_b, interval, config).value,
+        "C": zone_test_c(
+            test_c,
+            label_permutation_p=test_c_p,
+            auc_interval=test_c.full_signature_auc_ci,
+            config=config,
+        ).value,
+    }
+    return {
+        "set": "replication",
+        "zones": zones,
+        "test_a": _test_a(test_a),
+        "test_a_interval": list(interval),
+        "test_b": _test_b(test_b),
+        "test_c": {"auc": test_c.full_signature_auc, "label_permutation_p": test_c_p},
+        "exclusions": {str(t): r for t, r in prepared.exclusions.items()},
+    }

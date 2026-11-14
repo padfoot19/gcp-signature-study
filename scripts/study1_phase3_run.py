@@ -1,0 +1,170 @@
+r"""Run Study 1's Phase 3 on the cleaned archive: prepare, Test C's blocks, then the record.
+
+Why this exists
+---------------
+The Phase-3 driver's job entry (``docs/preregistration_design_notes.md`` 2026-11-14, step 9 and
+its cost section). It runs after K, from a clone pinned at the registration commit R, reading
+``configs/registered.yaml``'s Phase-3 values (passed here as a JSON of
+:class:`gcpsig.supervised.phase3.run.Phase3Config`'s fields until K's schema exists). Test C's
+label permutations, about 850–1,300 core-hours a contrast, run as blocks between two passes.
+
+Steps
+-----
+- ``prepare``: build the archive index and every contrast, and save the Test C contrasts (the
+  headline and each arm that ran) under ``OUT/contrasts`` with their fingerprints.
+- ``test-c-plan``: print each contrast's block count.
+- ``test-c-block --contrast NAME --index K``: one block of label permutations, written once.
+- ``record``: prepare again (deterministic, so the blocks' fingerprints must match), compose each
+  contrast's Test C p, run Tests A to D, the zones, the verdict and the reports, and write the
+  record under its provenance.
+
+Usage::
+
+    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE \
+        --first 2000-01-01 --last 2014-12-31 --config phase3.json --out OUT
+    python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --config phase3.json --out OUT
+    python scripts/study1_phase3_run.py record --processed DIR --registry FILE \
+        --first 2000-01-01 --last 2014-12-31 --config phase3.json --out OUT
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from gcpsig.acquisition.registry import load_event_registry
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.driver import PreparedPhase3, prepare_phase3, run_phase3
+from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config, headline_test_c
+
+
+def _config(path: Path) -> Phase3Config:
+    return Phase3Config(**json.loads(path.read_text(encoding="utf-8")))
+
+
+def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
+    return {"primary": prepared.contrasts[HEADLINE_T], **prepared.arms}
+
+
+def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:
+    registry = load_event_registry(args.registry)
+    first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
+    index = build_archive_index(args.processed, first, last)
+    prepared = prepare_phase3(
+        args.processed,
+        registry,
+        index=index,
+        first_day=first,
+        last_day=last,
+        config=config,
+        error_list_dir=args.error_list,
+    )
+    return prepared, (registry, index, first, last)
+
+
+def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
+    return [
+        json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted((out / "test_c" / name).glob("block_*.json"))
+    ]
+
+
+def main() -> int:
+    """Run one step."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    steps = parser.add_subparsers(dest="step", required=True)
+    for name in ("prepare", "record"):
+        step = steps.add_parser(name)
+        step.add_argument("--processed", type=Path, required=True)
+        step.add_argument("--registry", type=Path, required=True)
+        step.add_argument("--first", required=True)
+        step.add_argument("--last", required=True)
+        step.add_argument("--error-list", type=Path, default=None)
+        step.add_argument("--config", type=Path, required=True)
+        step.add_argument("--out", type=Path, required=True)
+    plan = steps.add_parser("test-c-plan")
+    plan.add_argument("--config", type=Path, required=True)
+    block = steps.add_parser("test-c-block")
+    block.add_argument("--contrast", required=True)
+    block.add_argument("--index", type=int, required=True)
+    block.add_argument("--config", type=Path, required=True)
+    block.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    config = _config(args.config)
+
+    if args.step == "test-c-plan":
+        print(
+            f"{len(rec.permutation_blocks(config.B))} blocks of {rec.TEST_C_BLOCK_SIZE} per contrast"
+        )
+        return 0
+    if args.step == "prepare":
+        prepared, _ = _prepare(args, config)
+        target = args.out / "contrasts"
+        target.mkdir(parents=True, exist_ok=True)
+        prints = {}
+        for name, contrast in _test_c_contrasts(prepared).items():
+            rec.save_contrast(contrast, target / f"{name}.npz")
+            prints[name] = rec.contrast_fingerprint(contrast)
+        with open(target / "fingerprints.json", "x", encoding="utf-8") as handle:
+            json.dump({"fingerprints": prints, "not_run": prepared.refused_arms}, handle, indent=2)
+        print(f"prepared {sorted(prints)} -> {target}")
+        return 0
+    if args.step == "test-c-block":
+        blocks = rec.permutation_blocks(config.B)
+        if not 0 <= args.index < len(blocks):
+            sys.exit(f"refused: --index {args.index} is outside the {len(blocks)} blocks")
+        contrast = rec.load_contrast(args.out / "contrasts" / f"{args.contrast}.npz")
+        target = args.out / "test_c" / args.contrast
+        target.mkdir(parents=True, exist_ok=True)
+        path = target / f"block_{args.index:04d}.json"
+        if path.exists():
+            print(f"{path.name} is already recorded; skipped")
+            return 0
+        doc = rec.run_permutation_block(contrast, config, blocks[args.index])
+        with open(path, "x", encoding="utf-8") as handle:
+            json.dump(doc, handle)
+        print(f"wrote {path}")
+        return 0
+    prepared, (registry, index, first, last) = _prepare(args, config)
+    test_c_p = {}
+    for name, contrast in _test_c_contrasts(prepared).items():
+        block_docs = _blocks(args.out, name)
+        if not block_docs:
+            print(f"{name}: no Test C blocks; its row waits on them")
+            continue
+        observed = headline_test_c(contrast, config).full_signature_auc
+        try:
+            test_c_p[name] = rec.compose_label_permutation_p(
+                block_docs, contrast=contrast, observed_auc=observed, config=config
+            )
+        except ValueError as refused:
+            sys.exit(f"refused: {name}: {refused}")
+    if "primary" not in test_c_p:
+        sys.exit("refused: the headline's Test C blocks are not complete")
+    body = run_phase3(
+        prepared,
+        config,
+        processed_dir=args.processed,
+        index=index,
+        registry=registry,
+        first_day=first,
+        last_day=last,
+        test_c_p=test_c_p,
+    )
+    path = args.out / "phase3_record.json"
+    try:
+        rec.write_phase3_record(body, path, config=config)
+    except (RuntimeError, FileExistsError) as refused:
+        sys.exit(f"refused: {refused}")
+    print(f"wrote {path}: verdict {body['verdict']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

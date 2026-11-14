@@ -93,7 +93,7 @@ class TestTheResult:
         assert result.family_wise_p_value("max_statistic") == result.max_statistic_p_value
         assert result.family_wise_p_value("bonferroni") == result.bonferroni_p_value
         with pytest.raises(ValueError):
-            result.family_wise_p_value("minP")  # type: ignore[arg-type]
+            result.family_wise_p_value("minP")  # type: ignore[arg-type,unused-ignore]
 
     def test_the_two_can_disagree(self, result) -> None:  # type: ignore[no-untyped-def]
         """A result whose maxT p and Bonferroni p straddle 0.05, so the switch is not a no-op."""

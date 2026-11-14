@@ -322,12 +322,15 @@ def exclusion_report(
     plan_exclusions: Sequence[PlanExclusion],
     admissions: Sequence[Admission],
     matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
+    unmatched: Sequence[tuple[PlannedWindow, int]] = (),
 ) -> dict[str, object]:
     """Return the exclusions with the rule that excluded each, and §5.3's and §4.5's counts.
 
     ``admissions`` are one T's admissions, one per τ_s; ``matched`` that T's matched windows at
-    the headline τ_s. The counts are §5.3's sub-duration count (windows longer than their
-    registered window), §4.5's short matches, and those short because of criterion 5 alone.
+    the headline τ_s; ``unmatched`` the windows no candidate matched, with the τ_s they were
+    matched at, which leave the contrast (§4.5). The counts are §5.3's sub-duration count
+    (windows longer than their registered window), §4.5's short matches, and those short because
+    of criterion 5 alone.
     """
     excluded = [
         {
@@ -349,6 +352,16 @@ def exclusion_report(
             }
             for e in admission.excluded
         )
+    excluded.extend(
+        {
+            "event": w.event_id,
+            "duration_seconds": w.duration_seconds,
+            "tau": tau,
+            "rule": "no_matched_baseline",
+            "detail": "§4.5: no candidate met the matching criteria, so the event leaves the contrast",
+        }
+        for w, tau in unmatched
+    )
     null_stratum = sorted({w.event_id for a in admissions for w in a.null_stratum})
     return {
         "excluded": excluded,
