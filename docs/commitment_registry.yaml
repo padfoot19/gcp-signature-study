@@ -7786,9 +7786,10 @@ commitments:
       where a bin spans slices. UNWIRED: no driver runs the novelty composition (s2-r7). The
       loader's Python-list accumulation (~215 GB at the English span; the union ~2.5-2.7x, past
       every Atlas node) was replaced 2026-11-13 by an array-backed one, byte-identical (ledger row
-      19): ~149 B an article against ~466 B on a synthetic fold, so the union is ~170 GB by
-      extrapolation. A real sub-span old-vs-new comparison is owed before the full-span run
-      (docs/study2_translation_b_measure_diagnostics.md 2026-11-13).
+      19): ~149 B an article against ~466 B on a synthetic fold. On real data (2026-11-14, Atlas
+      1041554, a month of June 2021 English) every field is identical and the cost is ~86-94 B an
+      article against ~312 B, so the union is ~125-150 GB by extrapolation, inside a 359 GB node
+      (docs/study2_translation_b_measure_diagnostics.md 2026-11-13, 2026-11-14).
 
 
       FILED 2026-10-14 (re-fetch review, commitments lens K2). The only loader,
