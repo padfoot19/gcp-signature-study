@@ -2387,11 +2387,25 @@ commitments:
       floor). In the p >= 0.20 band: whether the effect measure's 95% CI excludes its null value
       (an MMD^2's event-bootstrap CI under the §6.9.5 convention against 0; Test C's reported AUC CI
       against 0.5).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.mmd.bootstrap.event_bootstrap_interval
+      - gcpsig.mmd.bootstrap.interval_above_zero
+      - gcpsig.supervised.phase3.run.effect_interval
+      - gcpsig.supervised.phase3.run.zone_test_a
+      - gcpsig.supervised.phase3.run.zone_test_b
+      - gcpsig.supervised.phase3.run.zone_test_c
+    exercised_by:
+      - tests/mmd/test_bootstrap.py
+      - tests/supervised/phase3/test_run.py
     wired_into: []
     note: >
+      BUILT 2026-11-14: amendment 2026-11-14 (second entry) decided the MMD^2 tests' p >= 0.20 cell
+      one-sided at 10,000 resamples. mmd.bootstrap holds §6.9.5's event bootstrap (moved from
+      alternatives.day_of_week, computed from sums, ledger row 21) and interval_above_zero;
+      phase3.run.effect_interval reads it at the headline (T = 900, L = 5, the selected c, linear);
+      zone_test_a/b compare the headline total MMD^2 with §9.2's threshold (strictly above) and
+      zone_test_c the AUC with its floor. UNWIRED until the driver's record feeds OutcomeInputs.
       UPDATED 2026-11-09 (amendment 2026-11-09): Test C's p >= 0.20 input is read on the side its p
       tests, an interval wholly above 0.5, and gcpsig.supervised.test_c.auc_interval_above_chance
       computes it (tests/supervised/test_test_c.py); the null-rate read-out is its one caller, so
@@ -3685,11 +3699,22 @@ commitments:
       event/non-event labels, each recomputing the full nested-5x5-CV AUC, with
       p = (1 + #{AUC_perm >= AUC_obs}) / (B + 1) — and is zoned against an AUC EFFECT FLOOR
       equal to the AUC achieved at the §9.2 80%-power injection.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_c.label_permutation_aucs
+      - gcpsig.supervised.test_c.label_permutation_p
+      - gcpsig.supervised.phase3.run.zone_test_c
+    exercised_by:
+      - tests/supervised/test_test_c.py
+      - tests/supervised/phase3/test_run.py
     wired_into: []
     note: >
+      BUILT 2026-11-14 (the Phase-3 driver's fifth piece): test_c.label_permutation_aucs shuffles the
+      labels (counts kept) from SeedSequence(RNG_SEED, (6301, k)) and reruns the nested CV with the
+      observed fit's CV seed, in blocks that compose; label_permutation_p is (1 + #{>=}) / (B + 1).
+      phase3.run.zone_test_c zones on it against the AUC floor and the interval the owner chooses
+      from tier 2 (passed in, pending). UNWIRED: the cluster blocks and their composition are the
+      driver's seventh piece; at B = 10,000 a run is about 850-1,300 core-hours.
       Found by external review 2026-08-05, and NOT previously registered — which is the
       finding behind the finding: this registry exists to make un-built commitments visible
       as `absent`, and this one was invisible because no entry existed at all. `TestCResult`
@@ -4232,6 +4257,9 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-14: phase3.run.run_test_a_grid runs the 24 cells (4 T x 3 L x 2 kernels at tau_s = 3,
+      the selected c, seed=None) on the contrasts' features; the report and the sub-duration count
+      are the driver's sixth piece. Still absent as a report.
       NOT previously registered in any form; found 2026-09-01 in the first §6.1
       reconciliation. The axis constants exist and are guarded
       (`gcpsig.paths.signature.LOCKED_DEPTHS`,
@@ -4457,6 +4485,8 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/outcome.py
     note: >
+      2026-11-14: phase3.run.phase3_verdict reads §7.6 through outcome.locus_for, its first caller,
+      when Test A is in the clean-rejection or marginal zone, on Test B at L = 5, c = 0.5, tau_s = 3.
       STATUS CORRECTED 2026-11-13 to implemented_unwired (the supervised/ round, chunk 2, lens 1,
       K3): the assembly takes a LevelLocus from its caller and never calls the rule, and its one
       caller of classify_level_locus, outcome.locus_for, has no caller in src/ or scripts/.

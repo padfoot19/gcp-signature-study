@@ -71,6 +71,7 @@ from sklearn.model_selection import GridSearchCV, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from gcpsig.config import RNG_SEED
 from gcpsig.paths.signature import (
     LOCKED_DEPTHS,
     _level_offsets,
@@ -345,6 +346,53 @@ def auc_interval_above_chance(ci: Sequence[float]) -> bool:
     return lo > 0.5
 
 
+def _design(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    n_channels: int,
+    n_folds: int,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int_], list[tuple[int, int]]]:
+    """Return Test C's design matrix, its labels (events 1, baselines 0) and the level offsets.
+
+    Shared by :func:`run_test_c_on_features` and :func:`label_permutation_aucs`, so the observed
+    AUC and every permuted one are fitted on the same rows.
+
+    Raises
+    ------
+    ValueError
+        If ``depth`` is not locked, the matrices are not 2-D with one feature width, the width is
+        not the depth's, or either arm has fewer rows than ``n_folds``.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.3; got depth={depth}"
+        )
+    ev = np.asarray(event_features, dtype=np.float64)
+    bl = np.asarray(baseline_features, dtype=np.float64)
+    if ev.ndim != 2 or bl.ndim != 2 or ev.shape[1] != bl.shape[1]:
+        raise ValueError(
+            f"feature matrices must be 2-D with equal feature dim; got {ev.shape}, {bl.shape}"
+        )
+    offsets = _level_offsets(n_channels, depth)
+    if offsets[-1][1] != ev.shape[1]:
+        raise ValueError(
+            f"feature dim {ev.shape[1]} does not match n_channels={n_channels}, depth={depth} "
+            f"(expected {offsets[-1][1]})"
+        )
+    n_event, n_baseline = ev.shape[0], bl.shape[0]
+    if min(n_event, n_baseline) < n_folds:
+        raise ValueError(
+            f"min(n_event, n_baseline) = {min(n_event, n_baseline)} < n_outer_folds = "
+            f"{n_folds}; stratified K-fold would fail"
+        )
+    X = np.vstack([ev, bl])
+    y = np.asarray([1] * n_event + [0] * n_baseline, dtype=np.int_)
+    return X, y, offsets
+
+
 def run_test_c_on_features(
     event_features: npt.NDArray[np.floating],
     baseline_features: npt.NDArray[np.floating],
@@ -372,31 +420,10 @@ def run_test_c_on_features(
     A. Removed 2026-08-21 — see the amendment. The features this takes were
     always described as raw, and are now used as such.
     """
-    if depth not in LOCKED_DEPTHS:
-        raise ValueError(
-            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
-            f"docs/pre_registration.md §6.3; got depth={depth}"
-        )
-    ev = np.asarray(event_features, dtype=np.float64)
-    bl = np.asarray(baseline_features, dtype=np.float64)
-    if ev.ndim != 2 or bl.ndim != 2 or ev.shape[1] != bl.shape[1]:
-        raise ValueError(
-            f"feature matrices must be 2-D with equal feature dim; got {ev.shape}, {bl.shape}"
-        )
-    offsets = _level_offsets(n_channels, depth)
-    if offsets[-1][1] != ev.shape[1]:
-        raise ValueError(
-            f"feature dim {ev.shape[1]} does not match n_channels={n_channels}, depth={depth} "
-            f"(expected {offsets[-1][1]})"
-        )
-    n_event, n_baseline = ev.shape[0], bl.shape[0]
-    if min(n_event, n_baseline) < n_outer_folds:
-        raise ValueError(
-            f"min(n_event, n_baseline) = {min(n_event, n_baseline)} < n_outer_folds = "
-            f"{n_outer_folds}; stratified K-fold would fail"
-        )
-    X = np.vstack([ev, bl])
-    y = np.asarray([1] * n_event + [0] * n_baseline, dtype=np.int_)
+    X, y, offsets = _design(
+        event_features, baseline_features, depth=depth, n_channels=n_channels, n_folds=n_outer_folds
+    )
+    n_event, n_baseline = int(y.sum()), int(y.size - y.sum())
 
     fold_aucs = _per_fold_auc_via_nested_cv(
         X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
@@ -570,3 +597,82 @@ def run_test_c(
         n_outer_folds=n_outer_folds,
         n_inner_folds=n_inner_folds,
     )
+
+
+#: The label-permutation stream's tag beside :data:`gcpsig.config.RNG_SEED`: permutation ``k``
+#: shuffles the labels with ``SeedSequence(RNG_SEED, spawn_key=(LABEL_PERMUTATION_STREAM, k))``.
+#: Fixed here before any run (§11); no other stream in the project uses the tag.
+LABEL_PERMUTATION_STREAM: Final[int] = 6_301
+
+
+def label_permutation_aucs(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    seed: int,
+    permutations: range,
+    root_seed: int = RNG_SEED,
+    n_channels: int = 4,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
+) -> npt.NDArray[np.float64]:
+    """Return Test C's AUC under each of a block of label permutations (§6.3).
+
+    Each permutation shuffles the event/non-event labels, keeping their counts, and reruns the
+    full nested 5 × 5 CV on the same rows with the same CV seed as the observed AUC
+    (:func:`run_test_c_on_features`'s ``seed``). Its AUC is the mean over the outer folds, as the
+    observed one is. Permutation ``k`` draws from its own stream, so a block can be computed
+    anywhere and in any order, and the blocks of a run compose into one set.
+
+    Parameters
+    ----------
+    event_features, baseline_features, depth, seed
+        As :func:`run_test_c_on_features` takes them.
+    permutations
+        The permutation indices of this block, e.g. ``range(0, 100)``.
+    root_seed
+        The seed the streams derive from; §11's :data:`gcpsig.config.RNG_SEED` by default.
+
+    Raises
+    ------
+    ValueError
+        As :func:`run_test_c_on_features`, or if ``permutations`` holds a negative index.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.3 (the label-permutation p), §7.2 (Test C's zone input).
+    """
+    X, y, _ = _design(
+        event_features, baseline_features, depth=depth, n_channels=n_channels, n_folds=n_outer_folds
+    )
+    if len(permutations) and min(permutations) < 0:
+        raise ValueError(f"permutation indices are non-negative; got {permutations}")
+    aucs = np.empty(len(permutations), dtype=np.float64)
+    for i, k in enumerate(permutations):
+        stream = np.random.SeedSequence(root_seed, spawn_key=(LABEL_PERMUTATION_STREAM, k))
+        permuted = np.random.default_rng(stream).permutation(y)
+        aucs[i] = float(
+            np.mean(
+                _per_fold_auc_via_nested_cv(
+                    X, permuted, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+                )
+            )
+        )
+    return aucs
+
+
+def label_permutation_p(observed_auc: float, permuted_aucs: npt.NDArray[np.floating]) -> float:
+    """Test C's label-permutation p: ``(1 + #{AUC_perm >= AUC_obs}) / (B + 1)`` (§6.3).
+
+    Raises
+    ------
+    ValueError
+        If there is no permuted AUC, or the observed or any permuted AUC is not finite.
+    """
+    perm = np.asarray(permuted_aucs, dtype=np.float64)
+    if perm.ndim != 1 or perm.size == 0:
+        raise ValueError("a label-permutation p needs at least one permuted AUC")
+    if not np.isfinite(observed_auc) or not np.all(np.isfinite(perm)):
+        raise ValueError("the observed and permuted AUCs must be finite")
+    return float((1 + int(np.count_nonzero(perm >= observed_auc))) / (perm.size + 1))

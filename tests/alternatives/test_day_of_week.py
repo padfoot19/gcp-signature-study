@@ -15,11 +15,11 @@ from gcpsig.alternatives.day_of_week import (
     MIN_N_FOR_CI,
     DayOfWeekResult,
     StratumEffect,
-    _bootstrap_ci,
     run_day_of_week_analysis,
 )
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.mmd import linear_mmd_squared
+from gcpsig.mmd.bootstrap import event_bootstrap_interval as _bootstrap_ci
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, stack_window_features
 from gcpsig.paths.window import Window
 

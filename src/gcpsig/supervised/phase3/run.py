@@ -1,0 +1,299 @@
+r"""Phase 3's tests on the contrasts, and §7.1's zones, §7.2's verdict and §7.6's locus.
+
+Step 7 of the Phase-3 driver (``docs/preregistration_design_notes.md`` 2026-11-14). It takes the
+contrasts' feature matrices (:mod:`gcpsig.supervised.phase3.features`) and the registered values
+(:class:`Phase3Config`), and calls the tests' own entry points. Nothing here re-implements a test.
+
+- **Test A** (§6.1). The 24 cells: T ∈ {60, 300, 900, 3600}, L ∈ {4, 5, 6}, linear and RBF, at
+  τ_s\* = 3 and the selected c. The headline is T = 900, L = 5, linear.
+- **Test B** (§6.2). At the headline and the selected c. Its zone p is the single-step maxT p.
+- **Test C** (§6.3). At L = 5. Its zone p is the label-permutation p, from permuted AUCs computed
+  in blocks elsewhere (:func:`gcpsig.supervised.test_c.label_permutation_aucs`).
+- **Zones** (§7.1).
+  - p < 0.005: each test's effect against its floor. Tests A and B read the headline total MMD²
+    against §9.2's threshold, and Test C its AUC against §6.3's floor.
+  - p ≥ 0.20: its interval read on the side its p tests. Tests A and B read the event bootstrap
+    (§6.9.5's convention, 10,000 resamples), and Test C the interval the owner chooses from tier 2,
+    which the caller passes (amendment 2026-11-09).
+- **The verdict** (§7.2): :func:`gcpsig.supervised.combination.combined_verdict` with Test D's
+  robustness.
+- **§7.6's locus** when Test A rejects (clean rejection or marginal). It is read on a Test B run at
+  L = 5, c = 0.5 and τ_s = 3, whatever c §9.1 selects, through ``outcome.locus_for``.
+
+**Seeds** (§11). Every permutation test is called with ``seed=None``, so it draws from
+``SeedSequence([RNG_SEED, n_e, n_b])``, the harness rule (:func:`gcpsig.mmd.permutation.
+_resolve_rng`). The record names that rule and the counts it read. The event bootstrap and Test C's
+cross-validation draw from their own streams beside ``RNG_SEED``, fixed here
+(:data:`BOOTSTRAP_STREAM`, and Test C's ``seed``).
+
+References
+----------
+- ``docs/pre_registration.md`` §6.1–§6.4, §7.1, §7.2, §7.6, §11, Appendix A.
+- ``docs/amendments.md`` 2026-11-09 and 2026-11-14 (second entry).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+
+from gcpsig.config import RNG_SEED
+from gcpsig.eventset.plan import LOCKED_DURATIONS
+from gcpsig.mmd import B_PREREG
+from gcpsig.mmd.bootstrap import event_bootstrap_interval, interval_above_zero
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
+from gcpsig.paths.signature import LOCKED_DEPTHS
+from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
+from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.outcome import locus_for
+from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.test_a import KernelName, TestAResult, run_test_a_on_features
+from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
+from gcpsig.supervised.test_c import (
+    TestCResult,
+    auc_interval_above_chance,
+    run_test_c_on_features,
+)
+
+HEADLINE_T: Final[int] = 900
+HEADLINE_DEPTH: Final[int] = 5
+HEADLINE_KERNEL: Final[KernelName] = "linear"
+KERNELS: Final[tuple[KernelName, ...]] = ("linear", "rbf")
+#: §7.6 reads its cuts at c = 0.5 whatever c is selected (amendment 2026-10-01, second entry).
+LOCUS_C: Final[float] = 0.5
+#: §7.1's event bootstrap for Tests A and B (amendment 2026-11-14, second entry).
+BOOTSTRAP_RESAMPLES: Final[int] = 10_000
+#: The event bootstrap's stream tag beside ``RNG_SEED``; no other stream uses it.
+BOOTSTRAP_STREAM: Final[int] = 7_101
+
+TestACell = tuple[int, int, KernelName]
+
+
+@dataclass(frozen=True)
+class Phase3Config:
+    """The registered values Phase 3 reads.
+
+    They come from ``configs/registered.yaml`` after the calibration commit K. Before K the
+    protocol's values are read from Appendix A, and a test constructs this.
+    """
+
+    #: §9.1's selected c.
+    c_phi: float
+    #: §9.2's threshold: the headline total MMD² at which an effect is a clean rejection (Tests A
+    #: and B).
+    effect_threshold: float
+    #: §6.3's AUC floor (Test C).
+    auc_floor: float
+    B: int = B_PREREG
+    bootstrap_resamples: int = BOOTSTRAP_RESAMPLES
+    #: Test C's cross-validation seed.
+    test_c_seed: int = RNG_SEED
+    root_seed: int = RNG_SEED
+    #: Why a run uses B below 10,000; passed to the tests' own guard
+    #: (:func:`gcpsig.mmd.permutation.require_prereg_permutations`), which refuses such a B
+    #: without one. ``None`` for every pre-registered run.
+    exploratory_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a value no registered configuration could hold."""
+        for name in ("c_phi", "effect_threshold", "auc_floor"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number; got {value!r}")
+        if self.c_phi <= 0:
+            raise ValueError(f"c_phi must be positive; got {self.c_phi}")
+        if not 0.0 <= self.auc_floor <= 1.0:
+            raise ValueError(f"auc_floor must be an AUC; got {self.auc_floor}")
+        if self.B < 1 or self.bootstrap_resamples < 1:
+            raise ValueError("B and bootstrap_resamples must be positive")
+
+
+def _headline(contrasts: Mapping[int, ContrastFeatures]) -> ContrastFeatures:
+    contrast = contrasts.get(HEADLINE_T)
+    if contrast is None:
+        raise ValueError(f"no contrast at the headline T = {HEADLINE_T}")
+    if contrast.tau != SUBPATH_TAU_HEADLINE:
+        raise ValueError(f"the headline contrast is at tau_s = {SUBPATH_TAU_HEADLINE}")
+    return contrast
+
+
+def run_test_a_grid(
+    contrasts: Mapping[int, ContrastFeatures], config: Phase3Config
+) -> dict[TestACell, TestAResult]:
+    r"""Run Test A's 24 cells (§6.1): every T, depth and kernel, at τ_s\* = 3 and the selected c.
+
+    Raises
+    ------
+    ValueError
+        If a locked T has no contrast, a contrast's T is not its key, or one is not at
+        τ_s\* = 3.
+    """
+    missing = sorted(set(LOCKED_DURATIONS) - set(contrasts))
+    if missing:
+        raise ValueError(f"Test A's grid has no contrast at T = {missing}")
+    cells: dict[TestACell, TestAResult] = {}
+    for t in LOCKED_DURATIONS:
+        contrast = contrasts[t]
+        if contrast.duration_seconds != t or contrast.tau != SUBPATH_TAU_HEADLINE:
+            raise ValueError(
+                f"the contrast keyed T = {t} is at T = {contrast.duration_seconds}, tau_s = "
+                f"{contrast.tau}"
+            )
+        for depth in sorted(LOCKED_DEPTHS):
+            events, baselines = contrast.at_depth(depth)
+            for kernel in KERNELS:
+                cells[(t, depth, kernel)] = run_test_a_on_features(
+                    events,
+                    baselines,
+                    depth=depth,
+                    T_seconds=t,
+                    c_phi=config.c_phi,
+                    kernel=kernel,
+                    B=config.B,
+                    seed=None,
+                    exploratory_reason=config.exploratory_reason,
+                )
+    return cells
+
+
+def headline_test_b(
+    contrast: ContrastFeatures, config: Phase3Config, *, c_phi: float
+) -> TestBResult:
+    r"""Run Test B at the headline (T = 900, L = 5, τ_s\* = 3) at ``c_phi``.
+
+    The selected c for its zone, c = 0.5 for §7.6's locus.
+    """
+    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
+    return run_test_b_on_features(
+        events,
+        baselines,
+        depth=HEADLINE_DEPTH,
+        T_seconds=contrast.duration_seconds,
+        c_phi=c_phi,
+        B=config.B,
+        seed=None,
+        exploratory_reason=config.exploratory_reason,
+        tau=contrast.tau,
+    )
+
+
+def headline_test_c(contrast: ContrastFeatures, config: Phase3Config) -> TestCResult:
+    """Run Test C at L = 5 on the headline contrast's raw features (§6.3: no φ-scaling)."""
+    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
+    return run_test_c_on_features(events, baselines, depth=HEADLINE_DEPTH, seed=config.test_c_seed)
+
+
+def bootstrap_seed(config: Phase3Config) -> int:
+    """Return the event bootstrap's seed, from ``SeedSequence(root_seed, (BOOTSTRAP_STREAM,))``."""
+    sequence = np.random.SeedSequence(config.root_seed, spawn_key=(BOOTSTRAP_STREAM,))
+    return int(sequence.generate_state(1, dtype=np.uint64)[0])
+
+
+def effect_interval(contrast: ContrastFeatures, config: Phase3Config) -> tuple[float, float]:
+    """Return Tests A and B's §7.1 interval: the headline MMD²'s event bootstrap at the selected c.
+
+    The φ-weighted L = 5 features at the selected c, the linear kernel, 10,000 resamples of the
+    event rows against the fixed baselines (amendment 2026-11-14, second entry).
+
+    Raises
+    ------
+    ValueError
+        If the bootstrap withholds the interval (too few events).
+    """
+    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
+    lo, hi = event_bootstrap_interval(
+        phi_weight(events, c=config.c_phi, depth=HEADLINE_DEPTH),
+        phi_weight(baselines, c=config.c_phi, depth=HEADLINE_DEPTH),
+        n_boot=config.bootstrap_resamples,
+        seed=bootstrap_seed(config),
+    )
+    if lo is None or hi is None:
+        raise ValueError("the event bootstrap withheld its interval: too few events")
+    return lo, hi
+
+
+def zone_test_a(headline: TestAResult, interval: tuple[float, float], config: Phase3Config) -> Zone:
+    """§7.1's zone for Test A's headline cell."""
+    return zone_of(
+        headline.p_value,
+        effect_exceeds_threshold=bool(headline.mmd_squared > config.effect_threshold),
+        effect_ci_excludes_null=interval_above_zero(interval),
+    )
+
+
+def zone_test_b(result: TestBResult, interval: tuple[float, float], config: Phase3Config) -> Zone:
+    """§7.1's zone for Test B: its single-step maxT p, and the headline total MMD²."""
+    return zone_of(
+        result.max_statistic_p_value,
+        effect_exceeds_threshold=bool(result.total_mmd_squared > config.effect_threshold),
+        effect_ci_excludes_null=interval_above_zero(interval),
+    )
+
+
+def zone_test_c(
+    result: TestCResult,
+    *,
+    label_permutation_p: float,
+    auc_interval: Sequence[float],
+    config: Phase3Config,
+) -> Zone:
+    """§7.1's zone for Test C.
+
+    ``auc_interval`` is the AUC interval §6.3 reports, by the construction the owner chooses from
+    the tier-2 measurement. It is passed in, not read from ``result``, because ``result`` carries
+    the per-fold t-interval, which that choice replaces (amendment 2026-11-09).
+    """
+    return zone_of(
+        label_permutation_p,
+        effect_exceeds_threshold=bool(result.full_signature_auc > config.auc_floor),
+        effect_ci_excludes_null=auc_interval_above_chance(auc_interval),
+    )
+
+
+@dataclass(frozen=True)
+class Phase3Verdict:
+    """§7.1's three zones, §7.2's verdict and, when it rejects, §7.6's locus."""
+
+    test_a: Zone
+    test_b: Zone
+    test_c: Zone
+    window_robust: bool
+    verdict: Verdict
+    #: ``None`` unless Test A rejects.
+    locus: LevelLocus | None
+
+
+#: §7.1's zones in which Test A "rejects" for §7.6's heading, as
+#: :func:`gcpsig.supervised.outcome.locus_for` reads them: clean rejection or marginal.
+TEST_A_REJECTING_ZONES: Final[frozenset[Zone]] = frozenset({Zone.CLEAN_REJECTION, Zone.MARGINAL})
+
+
+def phase3_verdict(
+    test_a: Zone,
+    test_b: Zone,
+    test_c: Zone,
+    *,
+    window_robust: bool,
+    locus_result: TestBResult | None,
+) -> Phase3Verdict:
+    """Combine the zones (§7.2) and read §7.6's locus when Test A rejects.
+
+    The locus is read through :func:`gcpsig.supervised.outcome.locus_for`, the one place the
+    outcome layer reads §7.6. ``locus_result`` is Test B at L = 5, c = 0.5 and τ_s = 3
+    (:func:`headline_test_b` with ``c_phi=LOCUS_C``), needed only when Test A rejects.
+
+    Raises
+    ------
+    ValueError
+        If Test A rejects and no ``locus_result`` is given.
+    """
+    verdict = combined_verdict(test_a, test_b, test_c, window_robust=window_robust)
+    rejected = test_a in TEST_A_REJECTING_ZONES
+    if rejected and locus_result is None:
+        raise ValueError("Test A rejects, so §7.6's locus is read, and needs Test B at c = 0.5")
+    locus = locus_for(locus_result, test_a_rejected=rejected)
+    return Phase3Verdict(test_a, test_b, test_c, window_robust, verdict, locus)
