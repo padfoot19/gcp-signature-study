@@ -15,6 +15,10 @@
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it;
 # OUT holds calendar.json (the pinned main-set calendar), records/ and logs/.
 # The owner chose Vanda and personal-e1353371 (2026-11-13); about 3 core-hours an archive.
+# Guards brought to the calibration-guard audit's form 2026-11-14 (tree-clean diff, PYTHONPATH and
+# the gcpsig-resolves-to-the-clone check, one export per thread pin). Pack 0 (job 1553111) was
+# submitted with the clone's copy at 685fae7, which held the committed-change guard alone; the
+# later packs are submitted with this file, copied beside the outputs.
 set -euo pipefail
 
 PRECOMMIT_SHA="9820ae6"
@@ -25,20 +29,36 @@ PER_PACK=72
 DRIVER=scripts/study1_phase4_partial_windows.py
 
 cd "$REPO"
-# The code that runs must be the pinned commit's: src/ and the driver unchanged since it.
-git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD
-git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
 test -f "$OUT/calendar.json"
 mkdir -p "$OUT/records" "$OUT/logs"
 
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-N_TASKS=$(.venv/bin/python "$DRIVER" stage2-plan | tail -1 | awk '{print $1}')
+N_TASKS=$("$PY" "$DRIVER" stage2-plan | tail -1 | awk '{print $1}')
 FIRST=$((PACK * PER_PACK))
 LAST=$((FIRST + PER_PACK - 1))
 if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
 echo "pack $PACK: tasks $FIRST..$LAST of $N_TASKS at $(git rev-parse --short HEAD) on $(hostname)"
 
+export PY
 seq "$FIRST" "$LAST" | xargs -P "$PER_PACK" -I{} sh -c \
-    '.venv/bin/python "$1" stage2-task --index "$2" --calendar "$0/calendar.json" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    '"$PY" "$1" stage2-task --index "$2" --calendar "$0/calendar.json" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
     "$OUT" "$DRIVER" {}
 echo "pack $PACK done at $(date -u +%FT%TZ)"

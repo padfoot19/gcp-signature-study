@@ -295,7 +295,7 @@ def stack_window_features(
     return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class WholeWindowEcho:
     """The windows §5.1's whole-window echo reads, and the ones it leaves out."""
 

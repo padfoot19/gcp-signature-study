@@ -10062,9 +10062,10 @@ commitments:
   - id: s1-phase4-pseudorandom-arms
     study: 1
     source: >
-      docs/pre_registration.md §6.8 item 5 (a-iv) ("when one is pushed through the scan, is read by
-      the same check against its single-replicate band, 18.42") and (c) ("a pseudorandom clone's
-      when one is run"), as amended 2026-09-26 and 2026-11-10 (fifth entry)
+      docs/pre_registration.md §6.8 item 5 (a-iv) ("one pseudorandom clone of the main set, built as
+      §6.8.1's from the main set's files, is pushed through the real scan after K") and (c) ("the
+      main-set clone's scan beside them"), as amended 2026-09-26, 2026-11-10 (fifth entry) and
+      2026-11-13 (fourth entry)
     statement: >
       One pseudorandom clone of the main set, built as §6.8.1's from the main set's files, is
       pushed through the real scan after the calibration commit K and before the real scan's

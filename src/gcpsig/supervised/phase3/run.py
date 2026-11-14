@@ -45,6 +45,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd import B_PREREG
 from gcpsig.mmd.bootstrap import event_bootstrap_interval, interval_above_zero
+from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight
 from gcpsig.paths.signature import LOCKED_DEPTHS
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
@@ -110,6 +111,11 @@ class Phase3Config:
             raise ValueError(f"auc_floor must be an AUC; got {self.auc_floor}")
         if self.B < 1 or self.bootstrap_resamples < 1:
             raise ValueError("B and bootstrap_resamples must be positive")
+        # The driver is the verdict layer: B is held to §6.1's floor here, before any test runs,
+        # as well as inside each test (``tests/audit/test_permutation_floor_wiring.py``).
+        require_prereg_permutations(
+            self.B, context="Phase 3 on the archive", exploratory_reason=self.exploratory_reason
+        )
 
 
 def _headline(contrasts: Mapping[int, ContrastFeatures]) -> ContrastFeatures:

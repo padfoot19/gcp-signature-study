@@ -55,7 +55,7 @@ class ArmRunRefusedError(ValueError):
     """A §8 arm's removal left a window with no complete sub-path: the arm's run is refused."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ContrastFeatures:
     """One contrast's features at depth 6, with the rows' owners and the echo's."""
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import itertools
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -1437,10 +1438,16 @@ class TestPhase5Reading:
     def test_the_result_reader_zones_the_joint_rbf_headline(self) -> None:
         """§6.7: the joint RBF test on the triple is the headline §7.1 zones, with the linear
         kernel alongside."""
-        result = _phase5_result_on_null_windows()
-        # Without these the assertions below could not tell the headline from its companion.
+        computed = _phase5_result_on_null_windows()
+        # Without distinct values the assertions below could not tell the headline from its
+        # companion. At B = 100 their p's can tie, and on CI's platform they did (both 4/101), so
+        # the p's are set apart here rather than left to the platform's arithmetic.
+        result = replace(
+            computed,
+            joint_headline=replace(computed.joint_headline, p_value=0.31),
+            joint_robustness=replace(computed.joint_robustness, p_value=0.73),
+        )
         assert result.joint_headline.observed != pytest.approx(result.joint_robustness.observed)
-        assert result.joint_headline.p_value != result.joint_robustness.p_value
         reading = read_phase5_result(result, effect_floor=_P5_FLOOR, effect_ci_excludes_null=False)
         assert reading.p_value == result.joint_headline.p_value
         assert reading.joint_mmd2 == result.joint_headline.observed

@@ -15,6 +15,7 @@ import pytest
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.bootstrap import event_bootstrap_interval
+from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.paths.features import phi_weight
 from gcpsig.supervised.combination import Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import classify_level_locus
@@ -229,8 +230,9 @@ class TestVerdictAndLocus:
             )
 
 
-def test_a_reduced_b_needs_its_reason(contrasts: dict[int, ContrastFeatures]) -> None:
-    """B below 10,000 runs only with a stated reason: the tests' own guard, reached through the
-    driver."""
-    with pytest.raises(ValueError):
-        run_test_a_grid(contrasts, replace(CONFIG, exploratory_reason=None))
+def test_a_reduced_b_needs_its_reason() -> None:
+    """B below 10,000 is refused without a stated reason when the driver's configuration is built,
+    before any test runs (the verdict layer's own floor guard)."""
+    with pytest.raises(ProtocolViolationError):
+        Phase3Config(c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=200)
+    assert Phase3Config(c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54).B == 10_000

@@ -13,7 +13,6 @@ from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
     NoCompleteSubpathError,
-    WholeWindowEcho,
     complete_subpaths,
     lag_moment_readout,
     level2_persistence_words,
@@ -650,4 +649,5 @@ class TestTheWholeWindowEcho:
             window_feature(window, tau=window.duration_seconds, depth=4)
 
     def test_no_windows_read_nothing(self) -> None:
-        assert whole_window_echo([]) == WholeWindowEcho(paths=(), read=(), left_out=())
+        echo = whole_window_echo([])
+        assert (echo.paths, echo.read, echo.left_out) == ((), (), ())

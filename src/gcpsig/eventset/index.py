@@ -46,7 +46,7 @@ DAY_SECONDS: Final[int] = 86_400
 _EPOCH_ORDINAL: Final[int] = date(1970, 1, 1).toordinal()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class DayCells:
     """One UTC day's valid cells: for each egg with a valid trial that day, a bit per second."""
 
@@ -62,7 +62,7 @@ class DayCells:
         return np.asarray(bits[:, first:stop], dtype=bool)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class WindowCells:
     """A window's cells as the index reads them, in ``build_window``'s terms."""
 
