@@ -10097,3 +10097,51 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 - `docs/phase2_diagnostics.md` 2026-08-24 — **unaffected**. It measured the echo's identity with the feature on windows with every second reported, the windows the echo still reads.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-13.
+
+## 2026-11-14 — an event's set is its centred window's; §4.2's bar is read per window; §4.5 is read on the analysed window, from time outside every registered window, on a minute grid, with no two baselines sharing a second; the error-list arm reads as the out-of-bound arm
+
+**Status of analysis at time of amendment:** none on the real archive. No baseline has been matched on the archive; the §9 engine draws synthetic baselines.
+- **Found by:** the design of the real-archive driver (`docs/preregistration_design_notes.md` 2026-11-14), written for lock-in reminder 29 before any build.
+- **Decided:** by the owner on 2026-11-14, the recommendation taken on each.
+
+**Sections affected:**
+- `pre_registration.md`: §4.2 (the null-trial bullet), §4.3 (a paragraph on an event's set), §4.5 (a paragraph on the window matched and the pool), §8 (the error-list arm), and Appendix A (the baseline-matches row).
+- `proposal_v2.tex`: §4 (a sentence after the splits table; the exclusion rules' 30% sentence), §5.1 (the baseline-matching paragraph) and §9 (the robustness item's error-list arm). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected. Study 2 has its own time split and matches nothing on §4.5.
+
+**The findings.** Designing the driver reached eight points the binding text does not settle.
+1. **An event spanning two sets.** §4.3 gives date ranges and no rule for such an event. Four accepted New Year events have registered windows crossing a boundary: #42 and #43, and #494 and #495.
+2. **"Non-event periods"** (§4.5) is not defined.
+3. **The candidate grid** is not stated.
+4. **Overlap among baselines** is not stated. Windows are §6.1's exchangeable units, and two that share seconds are not independent draws.
+5. **§4.2's bar** names "their window", and §5.3 gives each event four.
+6. **The error-list arm.** §8 states how the out-of-bound arm reads the primary analysis's admissions and matches, and says nothing of the error-list arm.
+7. **"Event start"** (§4.5, criterion 1). For an event longer than T, the analysed T-window is centred on the registered window's median second. A 24-hour event's 900-s window therefore begins about 12 hours after the registered start, and matching on the registered start would put its baselines at another time of day.
+8. **An event whose centred window reads two sets.** The rule for 1 needs a case for this, though none occurs.
+
+**The decisions** (the owner, 2026-11-14):
+1. **An event belongs to the set its centred T-window reads.**
+   - On the pinned registry every parsed event's centred window lies in one set at every T: 42 tuning, 451 main, 17 replication. Of the accepted events, it is 34, 448 and 17. §4.2 keeps the 11 events GCP's Include column rejects in every analysis but Phase 4's, so Phase 3's main set holds 451 before §4.2's bar and §4.5's matching.
+   - *Correction:* the fourth entry of 2026-11-13 called the registry's 499 accepted events "the analysed set". That count is of accepted events. Phase 3 also analyses the 11 GCP rejects, 510 parsed events in all.
+   - #42 and #43 fall in the tuning set, and #494 and #495 in the main set.
+   - An event whose centred window reads two sets at some T is excluded at that T and reported (8).
+2. **A non-event period is time outside every registered window of every parsed event,** accepted or rejected, with no buffer. Registered windows cover 4.02% of the main set's minutes.
+3. **Candidates start every minute,** on the second within the minute at which the matched window starts.
+4. **No two baselines of a contrast share a second.** Events are matched in registry order, each from what the earlier draws left.
+5. **§4.2's bar is read on each contrasted window's own cells,** each T-window and each §6.4 perturbed window, as §6.4 already admits perturbed windows.
+6. **The error-list arm reads as the out-of-bound arm.** The primary analysis's admissions, matches and complete sub-paths are used, and then the arm's exclusions are removed from windows and baselines alike.
+7. **§4.5's criteria are read on the window being contrasted:** its start, weekday, day of the year, active eggs and cells.
+
+**Chosen over:**
+- for 1, the set of the registered start, or excluding the four straddling events;
+- for 2, accepted events only, or a buffer around each window;
+- for 3, a candidate on every second;
+- for 4, no overlap within an event only, or none checked;
+- for 5, admission at the headline T carried to every T;
+- for 6, re-matching on the arm's cells;
+- for 7, the registered event's start;
+- for 8, the set holding the window's midpoint.
+
+**Measurements affected:** none. No recorded measurement matched baselines on the archive or assigned an event to a set. The §9 engine and every synthetic measurement draw their baselines as null windows of their own.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.

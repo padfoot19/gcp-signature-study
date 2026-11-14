@@ -1844,9 +1844,9 @@ The Phase-4, Phase-5 and battery drivers, and the top-level run that fills `Outc
 ### Facts read from the registry (no RNG data)
 
 Read on the snapshot of 2026-09-26 with the override table at `dbc9151`.
-- **499 accepted events.** Their registered windows read the tuning set alone for 32 events, the main set alone for 446 and the replication set alone for 17. Four straddle a boundary, all New Year events: #42 and #43 (1999 into 2000), and #494 and #495 (2014 into 2015).
-- **The centred T-window settles all four.** At each of T = 60, 300, 900 and 3600 every event's centred window lies wholly in one set: 34 tuning, **448 main**, 17 replication. #42 and #43 centre on 1999-12-31, and #494 and #495 on 2014-12-31.
-- **448 is an upper bound on M.** §4.2's null bar and §4.5's matching remove events only once the archive is read, which is why §6.8.7's re-run waits for the exact M. The registered calibration geometry is M = 450.
+- **510 parsed events, 499 of them accepted.** §4.2 keeps the 11 GCP rejects in every analysis but Phase 4's, so Phase 3 reads all 510 (#19 and #20 fail to parse and fall to §4.2's unspecified-event rule). The accepted events' registered windows read the tuning set alone for 32 events, the main set alone for 446 and the replication set alone for 17. Four straddle a boundary, all New Year events: #42 and #43 (1999 into 2000), and #494 and #495 (2014 into 2015).
+- **The centred T-window settles all four.** At each of T = 60, 300, 900 and 3600 every parsed event's centred window lies wholly in one set: 42 tuning, **451 main**, 17 replication (accepted events alone: 34, 448, 17). #42 and #43 centre on 1999-12-31, and #494 and #495 on 2014-12-31. *(Corrected 2026-11-14: this gave the accepted events' counts as the event set's.)*
+- **451 is an upper bound on Phase 3's M.** §4.2's null bar and §4.5's matching remove events only once the archive is read, which is why §6.8.7's re-run waits for the exact M. The registered calibration geometry is M = 450.
 - **The pool is large.** The registered windows of all parsed events, accepted or not, cover 4.02% of the main set's minutes; accepted events alone, 4.01%. Durations: median 6 hours, 90th percentile 24, largest 719 (#25, in the tuning set).
 
 ### The design, step by step
@@ -1885,6 +1885,8 @@ Read on the snapshot of 2026-09-26 with the override table at `dbc9151`.
 10. **The replication set.** The same driver on the 2015 set, headline tests only (§7.3). Its event set comes from step 1's set rule.
 
 ### Decisions for the owner
+
+*(Decided 2026-11-14, the recommendation on each, with two more the owner was asked the same day: §4.5's criteria are read on the analysed window, not the registered start (D7), and an event whose centred window reads two sets is excluded at that T and reported. Amendment 2026-11-14 writes all eight into §4.2, §4.3, §4.5 and §8.)*
 
 - **D1. An event's set.**
   - *Recommended:* the set its centred T-window reads. On this snapshot that is one set at every T, and it puts #42/#43 in the tuning set and #494/#495 in the main set.

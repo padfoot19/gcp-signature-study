@@ -3046,7 +3046,9 @@ commitments:
       The primary analysis under the published list alone (default) and with the exclusions the
       prose of errors.html states beyond it: egg 223 for the whole span; eggs 1000, 2235 and 2236
       from the dates it names to the end of the span; and the whole UTC day of each of its four
-      out-of-range events.
+      out-of-range events. The arm reads as the out-of-bound arm does: §4.2's bar, §4.5's matches
+      and §5.1's complete sub-path on the primary analysis's cells, then the arm's exclusions
+      removed from windows and baselines alike (amendment 2026-11-14).
     status: implemented_unwired
     symbols:
       - gcpsig.acquisition.rotten_list.PROSE_ADDITIONS
@@ -3057,7 +3059,10 @@ commitments:
     note: >
       The spec is built and clean_archive reads it when passed PROSE_ARM_SPEC_PATH, which produces a
       second cleaned archive to run the primary analysis over. Unwired as §8's other arms are: every
-      arm reaches the report through the Phase-3 run, which is post-lock.
+      arm reaches the report through the Phase-3 run, which is post-lock. Since amendment 2026-11-14
+      that second archive supplies only the arm's trials: admission, matching and the complete
+      sub-path are read on the primary archive's cells, so the driver reads both archives for this
+      arm.
 
   - id: s1-archive-span
     study: 1
@@ -3865,6 +3870,28 @@ commitments:
       analysis's window in both arms, and Test D removes the out-of-bound trials from the window
       and its baselines; pinned through run_test_d with a coverage-matching factory.
 
+  - id: s1-event-set-membership
+    study: 1
+    source: >
+      docs/pre_registration.md §4.3 ("An event's set"), AS ADDED by docs/amendments.md
+      2026-11-14
+    statement: >
+      An event belongs to the §4.3 set its centred T-window (§5.3) reads; an event whose centred
+      window reads two sets at some T is excluded at that T and reported. On the pinned registry
+      every parsed event's centred window lies in one set at every T (42 tuning, 451 main, 17
+      replication; accepted events alone 34, 448, 17).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-14 with the amendment, from the design of the real-archive driver
+      (docs/preregistration_design_notes.md 2026-11-14, D1). §4.3 gave date ranges and no rule for
+      an event spanning two; four accepted New Year events do (#42, #43 into 2000; #494, #495 into
+      2015), and their centred windows put #42/#43 in the tuning set and #494/#495 in the main set.
+      Owed with the event-set layer, the driver's first piece. Consequence axis: E1 · verdict ·
+      latent.
+
   - id: s1-baseline-matching
     study: 1
     source: >
@@ -3878,7 +3905,13 @@ commitments:
       stratum and zero matches excluding the event from the headline contrast. The pool is the
       event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
       entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
-      (2026-11-11, third entry).
+      (2026-11-11, third entry). Since amendment 2026-11-14 the criteria are read on the window
+      being contrasted (§5.3's T-window or §6.4's perturbed window), not the registered start; a
+      non-event period is time outside every registered window of every parsed event, accepted or
+      rejected, with no buffer; candidates start every minute on the matched window's own second
+      within the minute; and no two baselines of a contrast share a second, events being matched
+      in registry order from what earlier draws left. The error-list arm uses the primary
+      analysis's matches, as the out-of-bound arm does.
     status: absent
     symbols: []
     exercised_by: []
@@ -6266,7 +6299,9 @@ commitments:
       Events with > 30% null trials in their window are excluded from the formal analysis
       (Phases 3-5), the null fraction taken over the window's (second x delivering egg) cells,
       1 - Window.coverage; they are reported as a separate stratum, with their count, IDs and
-      Test A statistic against their own matched baselines, descriptively.
+      Test A statistic against their own matched baselines, descriptively. The bar is read on
+      each contrasted window's own cells, each of §5.3's T-windows and each §6.4 perturbed window,
+      so an event can be admitted at one T and not another (amendment 2026-11-14).
     status: absent
     symbols: []
     exercised_by: []
