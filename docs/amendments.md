@@ -10189,3 +10189,59 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase6_diagnostics.md` 2026-11-09 — **unmeasured**, for the same reason; its own text says so ("p ≥ 0.20 still reads as clean null for Tests A and B here").
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.
+
+## 2026-11-14 (third entry) — §10's Test B fallback trigger is read paired, on §9's injections and §7.6's directional cells; the generators' routing at the zones reads Test C against a shared null and routes Phase 4 both ways
+
+**Status of analysis at time of amendment:** none on the real archive. Neither reading has been measured: both run at the lock-in re-run, after §9 selects c and sets the floors.
+- **Found by:** building lock-in reminders 2 and 17, which the owner had decided in principle (amendments 2026-11-13 and 2026-11-12, decision 4). Each needed a reading the protocol does not give.
+- **Decided:** by the owner on 2026-11-14.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §10, a dated note on the row "Test B's max-statistic FWER is dominated by one level";
+  - §7.4 Outcome 8, a dated note after the note of 2026-11-12.
+- `proposal_v2.tex` is not affected: it states neither the fallback's trigger nor the routing report. No cascade.
+- `proposal_study2.tex` is not affected.
+
+**The findings.**
+1. **§10's trigger fires by construction when read per replicate.** It reads "level n's FWER-adjusted p-value cannot reach α although its unadjusted p-value does". An adjusted p is never below its unadjusted one, so any run has replicates with the unadjusted p below α and the adjusted p above it. Read per replicate, the trigger fires on every run, the flaw amendment 2026-09-01 removed from the trigger before it. Nor does it say which §9 injections it is read on, at what point of their curves, or how the level n is named.
+2. **The routing at the zones (decision 4) had no way to read Test C or Phase 4.** Test C's zone needs its label-permutation p, which at B = 10,000 costs about 850–1,300 core-hours a replicate. Phase 4's enrichment decides Outcome 1 against 4 on a correlation-locus rejection with Phase 5 relational, and Outcome 8 against the 8 and 13 mixed pattern on a clean-null Test A. The synthetic replicates have no archive for Phase 4 to scan.
+
+**The change.**
+1. **§10's trigger, read paired.**
+   - **Where:** each §9 injection. Generator (ii)'s bracket curve at the selected c is read at its first grid point reaching the target Test-A power, the upper point of ρ\*'s interval. Each directional cell of §7.6's verification is read as a whole.
+   - **The level n:** the level with the largest median c-scaled share in that point's replicates, measured in the same replicates rather than assigned by mechanism.
+   - **The test:** Bonferroni rejects level n (L·p_n < α) in significantly more replicates than the max-statistic does (p_n^FWER < α). This is an exact one-sided McNemar test on the discordant replicates, at 0.05.
+   - **The switch:** if any injection fires, K registers Bonferroni as Test B's family-wise control, and §7.2 zones Test B on the smallest Bonferroni p.
+   - **The records:** the bracket's replicates and §7.6's directional cells record Test B's per-level unadjusted and standardised-maxT p-values. The bracket reads them off Test A's own permutations; the directional cells use a fourth child seed at B = 10,000. Neither changes a recorded draw.
+2. **The routing at the zones.**
+   - **The replicates:** each generator is routed on its control's own replicates:
+     - (ii) at ρ_w on the §9 bracket curve;
+     - (iii) at its point matched to ρ_w's network variance on the K4 battery;
+     - (v) at ρ_w on the §6.8(v) control.
+   - **Test C:** its p is the observed AUC against one shared null, the AUCs of the §9 Type-I arm's first 800 complete-null replicates at the same geometry. Under the complete null the AUC's spread across replicates is its permutation distribution, as the run of 2026-10-09 read it (`docs/phase6_diagnostics.md` 2026-10-10).
+   - **Phase 4:** each replicate is routed twice, with §6.6's enrichment present and absent, and both tables are reported. Outcome 5's event-independent anomalies read as absent.
+   - **Test D and the gate:** Test D reads robust, and the §6.8.6 gate reads survived on a rejection. Both choose only between positive outcomes.
+   - **Test C's interval:** the per-fold t-interval until the owner's tier-2 choice. The records hold the outer-fold AUCs, which every eligible candidate is computed from.
+   - **The interval at p ≥ 0.20:** Tests A and B read the one-sided event bootstrap (amendment 2026-11-14, second entry). Phase 5 reads its joint-RBF MMD²'s event bootstrap, built the same way on the Gaussian kernel at the observed test's bandwidth. That interval's coverage has not been measured, as the linear one's was.
+
+**Chosen over:**
+- For the trigger:
+  - reading it per replicate, which fires on every run;
+  - a majority of near-misses, which can fire where Bonferroni does no better;
+  - reading only the (ii) curve, which leaves the directional mechanism the trigger also covers unread.
+- For Test C: running it only on replicates where it can move the outcome, which leaves C's own routing on an effect unreported.
+- For Phase 4:
+  - routing with enrichment absent alone, under which Outcome 1 is unreachable;
+  - drawing enrichment at the null scan's chance rate, which understates what a scan would see under a true effect.
+
+**Cost.** The trigger reads only what the runs record. Most of the routing's cost is Test C's nested CV:
+- per replicate, about 300–470 core-seconds, beside about 96 for the control's own tests;
+- in all, 3,400 replicates and roughly 470 core-hours, priced from the parts and owed a pilot.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-13 — **basis**. Its measurement chose standardised maxT and records Bonferroni's worst case; the trigger now reads the two against each other.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unmeasured**. Its routings count a rejection at α = 0.05; the routing at the zones is owed at the lock-in re-run, as amendment 2026-11-12 recorded.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. It is cited for its reading of the AUC's spread under the complete null, which this entry adopts and does not change.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.

@@ -74,6 +74,7 @@ def contrasts() -> dict[int, ContrastFeatures]:
         {"effect_threshold": float("inf")},
         {"auc_floor": 1.5},
         {"B": 0},
+        {"test_b_family_wise": "minP"},
     ],
 )
 def test_a_config_no_registry_could_hold_is_refused(bad: dict[str, float]) -> None:
@@ -160,6 +161,31 @@ class TestZones:
                     effect_exceeds_threshold=result.total_mmd_squared > threshold,
                     effect_ci_excludes_null=interval[0] > 0,
                 )
+
+    def test_test_b_reads_the_registered_family_wise_control(
+        self, contrasts: dict[int, ContrastFeatures]
+    ) -> None:
+        """§10's fallback: K registers the control and the zone follows it (amendment 2026-11-14,
+        third entry). A result whose maxT p is marginal and whose Bonferroni p is not."""
+        result = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
+        moved = replace(
+            result,
+            level_p_values={1: 0.03, 2: 0.6, 3: 0.6, 4: 0.6, 5: 0.6},
+            level_p_values_unadjusted={1: 0.02, 2: 0.5, 3: 0.5, 4: 0.5, 5: 0.5},
+        )
+        interval = (1e-4, 1e-3)
+        effect = moved.total_mmd_squared > CONFIG.effect_threshold
+        by_max = zone_test_b(moved, interval, CONFIG)
+        by_bonferroni = zone_test_b(
+            moved, interval, replace(CONFIG, test_b_family_wise="bonferroni")
+        )
+        assert by_max is zone_of(
+            0.03, effect_exceeds_threshold=effect, effect_ci_excludes_null=True
+        )
+        assert by_bonferroni is zone_of(
+            0.1, effect_exceeds_threshold=effect, effect_ci_excludes_null=True
+        )
+        assert by_max is not by_bonferroni
 
     def test_test_c_reads_its_permutation_p_its_floor_and_the_chosen_interval(
         self, contrasts: dict[int, ContrastFeatures]

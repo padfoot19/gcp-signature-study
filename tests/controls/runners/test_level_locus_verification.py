@@ -539,3 +539,54 @@ class TestTheCampaignsSurvivorsAtHead:
     def test_the_verdict_summarises_every_planned_cell(self) -> None:
         verdict = v.evaluate(_all_passing())
         assert [s["label"] for s in verdict.summaries] == [c.label for c in v.verification_plan()]
+
+
+class TestTheFallbackTriggersRecords:
+    """§10's trigger reads Test B's p-values on §7.6's directional cells (amendment 2026-11-14,
+    third entry). Oracles: production ``run_test_b_on_features`` on the same features with the
+    fourth child seed, and the same cell measured without the role that draws it."""
+
+    def test_a_directional_cell_records_productions_test_b_p_values(self) -> None:
+        """Equal up to exact ties, as amendment 2026-09-28's correction C7 states for the fast
+        path: at 8 against 12 windows a permutation can redraw the observed split, and the two
+        float paths put it on either side of ``>=`` (measured: one count at level 2). At 8 against
+        40 there are 3.8e8 splits, so the test reads exact equality."""
+        # The weakest directional cell: at push_0.1 every level's p sits at its floor whatever the
+        # seed, so a record drawn on the wrong seed would still match.
+        cell = v.verification_plan()[0]  # push_mean_z_matched
+        assert cell.role is v.Role.DIRECTIONAL
+        record = v.measure_replicate(cell, 0, n_event=8, n_baseline=40)
+        seq = v.replicate_seed_sequence(cell, 0)
+        event_seq, baseline_seq, _ = seq.spawn(3)
+        (fallback_seq,) = seq.spawn(1)
+        ev = v.window_features(v.event_trial_sums(cell, n_windows=8, seed_seq=event_seq))
+        bl = v.window_features(v.baseline_trial_sums(n_windows=40, seed_seq=baseline_seq))
+        production = v.run_test_b_on_features(
+            ev,
+            bl,
+            depth=v.LEVEL_LOCUS_DEPTH,
+            T_seconds=v.T_SECONDS,
+            c_phi=v.LEVEL_LOCUS_C,
+            B=10_000,
+            seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
+            tau=3,
+        )
+        depth = v.LEVEL_LOCUS_DEPTH
+        assert record["test_b_p_unadjusted"] == [
+            production.level_p_values_unadjusted[n] for n in range(1, depth + 1)
+        ]
+        assert record["test_b_p_fwer"] == [
+            production.level_p_values[n] for n in range(1, depth + 1)
+        ]
+        assert 0.0 < record["test_a_p"] <= 1.0
+        assert min(record["test_b_p_unadjusted"]) > 1 / 10_001, "the fixture must leave the floor"
+
+    def test_the_fourth_seed_leaves_every_other_field_as_it_was(self) -> None:
+        cell = v.verification_plan()[2]
+        record = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        as_before = v.measure_replicate(
+            dataclasses.replace(cell, role=v.Role.DIRECTION_FREE), 0, n_event=8, n_baseline=12
+        )
+        added = {"test_a_p", "test_b_p_unadjusted", "test_b_p_fwer"}
+        assert added.isdisjoint(as_before)
+        assert {k: val for k, val in record.items() if k not in added} == as_before

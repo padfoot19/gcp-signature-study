@@ -75,9 +75,9 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal, get_args
 
 import numpy as np
 import numpy.typing as npt
@@ -101,6 +101,55 @@ from gcpsig.supervised.test_a import _require_valid_c
 #: Appendix A. Same set as Test A; duplicated rather than imported
 #: so each entry point owns its own validation contract.
 LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
+
+#: Test B's family-wise control: §6.2's single-step max-statistic on standardised level statistics
+#: (amendment 2026-11-13), or §10's Bonferroni fallback on the per-level unadjusted p-values. Which
+#: one the run reads is ``configs/registered.yaml``'s, set at K from §10's trigger
+#: (:mod:`gcpsig.controls.runners.test_b_fallback`).
+FamilyWiseControl = Literal["max_statistic", "bonferroni"]
+FAMILY_WISE_CONTROLS: Final[tuple[str, ...]] = get_args(FamilyWiseControl)
+
+
+def level_permutation_p_values(
+    observed: npt.NDArray[np.float64], permuted: npt.NDArray[np.float64]
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Return Test B's per-level ``(unadjusted, max-statistic adjusted)`` p-values.
+
+    ``observed[n - 1]`` is level n's statistic and ``permuted[b, n - 1]`` the same on permutation
+    b. The unadjusted p is ``(1 + #{b : permuted[b, n] >= observed[n]}) / (B + 1)``; the adjusted
+    p counts the permutations whose largest standardised level statistic reaches level n's
+    standardised observed one (single-step maxT, Westfall and Young 1993; amendment 2026-11-13).
+    Test B computes its p-values here, and so does every calibration that reads them off
+    Test A's permutations, so the two cannot drift apart.
+
+    References
+    ----------
+    Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley.
+    """
+    obs = np.asarray(observed, dtype=np.float64)
+    perm = np.asarray(permuted, dtype=np.float64)
+    if perm.ndim != 2 or obs.ndim != 1 or perm.shape[1] != obs.shape[0] or perm.shape[0] < 1:
+        raise ValueError(
+            f"need observed (L,) and permuted (B, L) with B >= 1; got {obs.shape}, {perm.shape}"
+        )
+    b = perm.shape[0]
+    z_perm, z_obs = _standardised(perm, obs)
+    perm_max = z_perm.max(axis=1)
+    unadjusted = {
+        n + 1: float((1 + np.sum(perm[:, n] >= obs[n])) / (b + 1)) for n in range(obs.shape[0])
+    }
+    adjusted = {
+        n + 1: float((1 + np.sum(perm_max >= z_obs[n])) / (b + 1)) for n in range(obs.shape[0])
+    }
+    return unadjusted, adjusted
+
+
+def bonferroni_level_p_values(unadjusted: Mapping[int, float]) -> dict[int, float]:
+    """Return §10's Bonferroni p per level: ``min(1, L * p_n)`` over the L levels tested."""
+    if not unadjusted:
+        raise ValueError("no level p-values to adjust")
+    n_levels = len(unadjusted)
+    return {n: min(1.0, n_levels * float(p)) for n, p in unadjusted.items()}
 
 
 @dataclass(frozen=True, eq=False)
@@ -281,7 +330,8 @@ class TestBResult:
         statistics (amendment 2026-11-13), which equals the smallest of :attr:`level_p_values`:
         each adjusted p counts the same permutation maxima against one level's observed statistic,
         and the count is smallest at the largest. Under §10's fallback
-        Test B's family-wise control is Bonferroni instead (``s1-test-b-fwer-fallback``, unbuilt).
+        Test B's family-wise control is Bonferroni instead, :attr:`bonferroni_p_value`, and
+        :meth:`family_wise_p_value` reads whichever the run registered (``s1-test-b-fwer-fallback``).
 
         Nothing in ``src/`` reduced the per-level p-values to this scalar; the one reduction was a
         dated measurement's own (``scripts/study1_protocol_null_rate.py``'s ``p_maxstat``), which
@@ -289,6 +339,30 @@ class TestBResult:
         ``supervised/`` chunk 1, K1).
         """
         return min(self.level_p_values.values())
+
+    @property
+    def level_p_values_bonferroni(self) -> dict[int, float]:
+        """``{n: min(1, L * p̂_n)}``: §10's fallback adjustment of :attr:`level_p_values_unadjusted`."""
+        return bonferroni_level_p_values(self.level_p_values_unadjusted)
+
+    @property
+    def bonferroni_p_value(self) -> float:
+        """Test B's one p-value under §10's Bonferroni fallback: the smallest Bonferroni p."""
+        return min(self.level_p_values_bonferroni.values())
+
+    def family_wise_p_value(self, control: FamilyWiseControl) -> float:
+        """Return the p §7.2 zones Test B on, under the family-wise ``control`` the run registered.
+
+        ``"max_statistic"`` is :attr:`max_statistic_p_value` (§6.2); ``"bonferroni"`` is
+        :attr:`bonferroni_p_value`, which §10's trigger switches to (``s1-test-b-fwer-fallback``).
+        """
+        if control == "max_statistic":
+            return self.max_statistic_p_value
+        if control == "bonferroni":
+            return self.bonferroni_p_value
+        raise ValueError(
+            f"unknown family-wise control {control!r}; expected {FAMILY_WISE_CONTROLS}"
+        )
 
 
 def _stack_level_features(
@@ -627,16 +701,11 @@ def _test_b_from_levels(
     # weight and each level's own scale drop out and c no longer decides which level the maximum
     # follows. On the raw statistics, level 5 owned 95% of the null maximum at every c >= 1 at the
     # §9 geometry (docs/phase3_diagnostics.md 2026-11-12 and 2026-11-13).
-    z_perm, z_obs = _standardised(perm_per_level, obs)
+    z_perm, _ = _standardised(perm_per_level, obs)
     perm_max = z_perm.max(axis=1)
 
     level_mmd_squared = {n + 1: float(obs[n]) for n in range(depth)}
-    level_p_values_unadjusted = {
-        n + 1: float((1 + np.sum(perm_per_level[:, n] >= obs[n])) / (B + 1)) for n in range(depth)
-    }
-    level_p_values = {
-        n + 1: float((1 + np.sum(perm_max >= z_obs[n])) / (B + 1)) for n in range(depth)
-    }
+    level_p_values_unadjusted, level_p_values = level_permutation_p_values(obs, perm_per_level)
     # §7.6's reporting obligation: the shares are reported at BOTH the locked c and c = 1,
     # "so the c-sensitivity of the decomposition stays visible against a scaling-free
     # baseline". Added 2026-09-01 — the 2026-07-07 amendment that created the obligation

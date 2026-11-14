@@ -18,7 +18,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.mmd.kernels import linear_gram
+from gcpsig.mmd.kernels import linear_gram, rbf_gram
 from gcpsig.mmd.statistic import _off_diagonal_sum
 
 #: Smallest stratum that gets a bootstrap CI (§6.9.5, amendment 2026-09-07).
@@ -106,12 +106,33 @@ def event_bootstrap_statistics(
         raise ValueError(
             f"need two 2-D samples of width d, at least 2 rows; got {x.shape}, {y.shape}"
         )
-    n, m = x.shape[0], y.shape[0]
+    m = y.shape[0]
     gram = x @ x.T
     diagonal = np.diag(gram).copy()
     cross = x @ y.sum(axis=0)
     # The baseline term as the reference forms it, so it is the same number.
     term_yy = _off_diagonal_sum(linear_gram(y, y)) / (m * (m - 1))
+    return _resampled_statistics(gram, diagonal, cross, term_yy, m=m, n_boot=n_boot, seed=seed)
+
+
+def _resampled_statistics(
+    gram: npt.NDArray[np.float64],
+    diagonal: npt.NDArray[np.float64],
+    cross: npt.NDArray[np.float64],
+    term_yy: float,
+    *,
+    m: int,
+    n_boot: int,
+    seed: int,
+) -> npt.NDArray[np.float64]:
+    """Run the resampling loop both kernels share, on the event Gram and the event-baseline sums.
+
+    ``gram`` is the event rows' kernel matrix, ``diagonal`` its diagonal, ``cross[i]`` the sum of
+    row i's kernel values against the ``m`` baselines and ``term_yy`` the baseline term. The
+    tie correction ``(cᵀdiag(G)/n − cᵀGc/n²)/n`` is the trace of the resampled rows' covariance
+    in the kernel's feature space, over n: the bias that duplicated rows put back.
+    """
+    n = gram.shape[0]
     rng = np.random.default_rng(seed)
     out = np.empty(n_boot, dtype=np.float64)
     for b in range(n_boot):
@@ -123,6 +144,66 @@ def event_bootstrap_statistics(
         bias = (diag_sum / n - quad / n**2) / n
         out[b] = term_xx + term_yy - term_xy - bias
     return out
+
+
+def rbf_event_bootstrap_interval(
+    event_features: npt.NDArray[np.float64],
+    baseline_features: npt.NDArray[np.float64],
+    *,
+    sigma: float,
+    n_boot: int,
+    seed: int,
+) -> tuple[float | None, float | None]:
+    """Return the event bootstrap's 95% percentile interval for an RBF MMD², at a fixed bandwidth.
+
+    The same construction as :func:`event_bootstrap_interval` on the Gaussian kernel: event rows
+    resampled against the fixed baselines, each replicate tie-corrected by the trace of its rows'
+    covariance in the kernel's feature space, no interval below :data:`MIN_N_FOR_CI`. ``sigma`` is
+    the observed test's own (the median heuristic on the pooled sample), held fixed across
+    replicates. Phase 5's joint-RBF test reads it at p ≥ 0.20 (§7.4's preamble, amendment
+    2026-11-10, sixth entry). The correction is derived exactly as the linear one; its coverage on
+    the RBF kernel has not been measured, as the linear one's was (amendment 2026-09-07).
+    """
+    if event_features.shape[0] < MIN_N_FOR_CI:
+        return None, None
+    stats = rbf_event_bootstrap_statistics(
+        event_features, baseline_features, sigma=sigma, n_boot=n_boot, seed=seed
+    )
+    return float(np.percentile(stats, 2.5)), float(np.percentile(stats, 97.5))
+
+
+def rbf_event_bootstrap_statistics(
+    event_features: npt.NDArray[np.float64],
+    baseline_features: npt.NDArray[np.float64],
+    *,
+    sigma: float,
+    n_boot: int,
+    seed: int,
+) -> npt.NDArray[np.float64]:
+    """Return each bootstrap replicate's tie-corrected RBF MMD², resampling event rows.
+
+    Raises
+    ------
+    ValueError
+        If ``n_boot`` or ``sigma`` is not positive, either sample has fewer than 2 rows, or the
+        widths differ.
+    """
+    x = np.asarray(event_features, dtype=np.float64)
+    y = np.asarray(baseline_features, dtype=np.float64)
+    if n_boot < 1:
+        raise ValueError(f"n_boot must be positive; got {n_boot}")
+    if not (np.isfinite(sigma) and sigma > 0.0):
+        raise ValueError(f"sigma must be finite and positive; got {sigma}")
+    if x.ndim != 2 or y.ndim != 2 or x.shape[1] != y.shape[1] or min(len(x), len(y)) < 2:
+        raise ValueError(
+            f"need two 2-D samples of width d, at least 2 rows; got {x.shape}, {y.shape}"
+        )
+    m = y.shape[0]
+    gram = rbf_gram(x, x, sigma)
+    diagonal = np.diag(gram).copy()
+    cross = rbf_gram(x, y, sigma).sum(axis=1)
+    term_yy = _off_diagonal_sum(rbf_gram(y, y, sigma)) / (m * (m - 1))
+    return _resampled_statistics(gram, diagonal, cross, term_yy, m=m, n_boot=n_boot, seed=seed)
 
 
 def interval_above_zero(interval: tuple[float | None, float | None]) -> bool:

@@ -59,7 +59,12 @@ from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import locus_for
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.test_a import KernelName, TestAResult, run_test_a_on_features
-from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
+from gcpsig.supervised.test_b import (
+    FAMILY_WISE_CONTROLS,
+    FamilyWiseControl,
+    TestBResult,
+    run_test_b_on_features,
+)
 from gcpsig.supervised.test_c import (
     TestCResult,
     auc_interval_above_chance,
@@ -105,6 +110,11 @@ class Phase3Config:
     #: (:func:`gcpsig.mmd.permutation.require_prereg_permutations`), which refuses such a B
     #: without one. ``None`` for every pre-registered run.
     exploratory_reason: str | None = None
+    #: Test B's family-wise control, which §7.2 zones Test B on: §6.2's single-step max-statistic,
+    #: or §10's Bonferroni fallback when the §9 trigger fired
+    #: (:func:`gcpsig.controls.runners.test_b_fallback.fallback_control`, amendment 2026-11-14,
+    #: third entry). K registers it.
+    test_b_family_wise: FamilyWiseControl = "max_statistic"
 
     def __post_init__(self) -> None:
         """Refuse a value no registered configuration could hold."""
@@ -118,6 +128,11 @@ class Phase3Config:
             raise ValueError(f"auc_floor must be an AUC; got {self.auc_floor}")
         if self.B < 1 or self.bootstrap_resamples < 1:
             raise ValueError("B and bootstrap_resamples must be positive")
+        if self.test_b_family_wise not in FAMILY_WISE_CONTROLS:
+            raise ValueError(
+                f"test_b_family_wise must be one of {FAMILY_WISE_CONTROLS}; got "
+                f"{self.test_b_family_wise!r}"
+            )
         # The driver is the verdict layer: B is held to §6.1's floor here, before any test runs,
         # as well as inside each test (``tests/audit/test_permutation_floor_wiring.py``).
         require_prereg_permutations(
@@ -239,9 +254,13 @@ def zone_test_a(headline: TestAResult, interval: tuple[float, float], config: Ph
 
 
 def zone_test_b(result: TestBResult, interval: tuple[float, float], config: Phase3Config) -> Zone:
-    """§7.1's zone for Test B: its single-step maxT p, and the headline total MMD²."""
+    """§7.1's zone for Test B: its family-wise p, and the headline total MMD².
+
+    The p is the registered family-wise control's: §6.2's single-step maxT, or §10's Bonferroni
+    fallback when the §9 trigger fired (``config.test_b_family_wise``).
+    """
     return zone_of(
-        result.max_statistic_p_value,
+        result.family_wise_p_value(config.test_b_family_wise),
         effect_exceeds_threshold=bool(result.total_mmd_squared > config.effect_threshold),
         effect_ci_excludes_null=interval_above_zero(interval),
     )

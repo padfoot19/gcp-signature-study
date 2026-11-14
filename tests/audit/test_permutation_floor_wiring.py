@@ -48,6 +48,18 @@ EXEMPT: Final[dict[str, str]] = {
         "it sweeps replicates to SET the thresholds a verdict is later read against, and is "
         "never itself reported as a verdict."
     ),
+    "controls/runners/level_locus_verification.py": (
+        "§7.6's verification, which checks the locus rule's cuts and is never reported as a "
+        "verdict. Its shares read Test B at 100 permutations under a stated reason, and its "
+        "directional cells record Test B's p-values for §10's fallback trigger from the fast "
+        "level permutation at B_PREREG (amendment 2026-11-14, third entry)."
+    ),
+    "controls/runners/generator_routing.py": (
+        "Lock-in reminder 17's report of the generators' routing at the zones, which gates "
+        "nothing (§7.4 Outcome 8's note, amendment 2026-11-12, decision 4). Its tests run at its "
+        "controls' B; its locus run reads Test B's shares only, at 100 permutations under a "
+        "stated reason (amendment 2026-11-14, third entry)."
+    ),
     "controls/runners/era_uniformity.py": (
         "§6.8 uniformity control, via `block_restricted_level_permutation_test`. Produces a "
         "p-value STREAM fed to a K-S test, not a reported per-window verdict."

@@ -605,6 +605,36 @@ def run_test_c(
 LABEL_PERMUTATION_STREAM: Final[int] = 6_301
 
 
+def full_signature_fold_aucs(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    seed: int,
+    n_channels: int = 4,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
+) -> npt.NDArray[np.float64]:
+    """Return the full signature's outer-fold AUCs, the observed labels' nested 5 × 5 CV.
+
+    The computation :func:`run_test_c_on_features` makes for its headline AUC, on the same design
+    and CV seed, without its per-level runs: its ``full_signature_auc`` and per-fold interval are
+    :func:`fold_auc_summary` of this. Every §6.3 interval candidate the tier-2 measurement compares,
+    but the pooled DeLong, is a function of these AUCs, which is why a calibration records them.
+    """
+    X, y, _ = _design(
+        event_features, baseline_features, depth=depth, n_channels=n_channels, n_folds=n_outer_folds
+    )
+    return _per_fold_auc_via_nested_cv(
+        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+    )
+
+
+def fold_auc_summary(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[float, float]]:
+    """Return Test C's AUC and per-fold t-interval from its outer-fold AUCs (§6.3)."""
+    return _summary_ci(np.asarray(fold_aucs, dtype=np.float64))
+
+
 def label_permutation_aucs(
     event_features: npt.NDArray[np.floating],
     baseline_features: npt.NDArray[np.floating],

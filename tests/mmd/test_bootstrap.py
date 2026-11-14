@@ -82,3 +82,48 @@ def test_malformed_input_is_refused(bad: dict[str, object]) -> None:
     args.update(bad)
     with pytest.raises(ValueError):
         event_bootstrap_statistics(args["x"], args["y"], n_boot=args["n_boot"], seed=0)  # type: ignore[arg-type]
+
+
+class TestTheRbfEventBootstrap:
+    """Oracle: each replicate computed directly on the same draws, the unbiased RBF MMD² of the
+    resampled rows against the fixed baselines less the trace of their covariance in the kernel's
+    feature space over n, ``(1 − mean K_xx)/n`` on the Gaussian kernel, whose diagonal is 1."""
+
+    def test_each_replicate_is_the_direct_computation(self) -> None:
+        from gcpsig.mmd.bootstrap import rbf_event_bootstrap_statistics
+        from gcpsig.mmd.kernels import rbf_gram
+        from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+
+        rng = np.random.default_rng(5)
+        x = rng.standard_normal((12, 3)) + 0.3
+        y = rng.standard_normal((30, 3))
+        sigma, n_boot, seed = 1.3, 40, 17
+        fast = rbf_event_bootstrap_statistics(x, y, sigma=sigma, n_boot=n_boot, seed=seed)
+        draws = np.random.default_rng(seed)
+        kyy = rbf_gram(y, y, sigma)
+        direct = []
+        for _ in range(n_boot):
+            xr = x[draws.integers(0, 12, size=12)]
+            kxx = rbf_gram(xr, xr, sigma)
+            stat = unbiased_mmd_squared_from_grams(kxx, kyy, rbf_gram(xr, y, sigma))
+            direct.append(stat - (1.0 - kxx.mean()) / 12)
+        np.testing.assert_allclose(fast, direct, rtol=1e-10, atol=1e-14)
+
+    def test_its_interval_and_its_refusals(self) -> None:
+        from gcpsig.mmd.bootstrap import (
+            MIN_N_FOR_CI,
+            rbf_event_bootstrap_interval,
+            rbf_event_bootstrap_statistics,
+        )
+
+        rng = np.random.default_rng(6)
+        x, y = rng.standard_normal((20, 3)), rng.standard_normal((40, 3))
+        stats = rbf_event_bootstrap_statistics(x, y, sigma=1.0, n_boot=200, seed=3)
+        lo, hi = rbf_event_bootstrap_interval(x, y, sigma=1.0, n_boot=200, seed=3)
+        assert (lo, hi) == (np.percentile(stats, 2.5), np.percentile(stats, 97.5))
+        assert rbf_event_bootstrap_interval(
+            x[: MIN_N_FOR_CI - 1], y, sigma=1.0, n_boot=10, seed=3
+        ) == (None, None)
+        for bad in (0.0, float("nan"), -1.0):
+            with pytest.raises(ValueError):
+                rbf_event_bootstrap_statistics(x, y, sigma=bad, n_boot=10, seed=3)
