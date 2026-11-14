@@ -3933,15 +3933,30 @@ commitments:
       within the minute; and no two baselines of a contrast share a second, events being matched
       in registry order from what earlier draws left. The error-list arm uses the primary
       analysis's matches, as the out-of-bound arm does.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.matching.match_window
+      - gcpsig.eventset.matching.match_contrast
+      - gcpsig.eventset.matching.candidate_starts
+      - gcpsig.eventset.matching.registered_occupancy
+      - gcpsig.eventset.index.build_archive_index
+    exercised_by:
+      - tests/eventset/test_matching.py
+      - tests/eventset/test_index.py
     wired_into: []
     note: >
       2026-11-14: the archive index the matcher reads is BUILT (eventset.index: per-day packed
       valid-cell bitmaps, answering a window's active eggs, coverage and reported seconds as
-      build_window does, checked against it on synthetic archives); the matcher itself is owed,
-      the driver's third piece. Hence still absent.
+      build_window does, checked against it on synthetic archives). MATCHER BUILT the same day,
+      the driver's third piece: eventset.matching enumerates candidates by criteria 1, 2 and 4 on
+      the minute grid (checked against a per-second brute force), reads criteria 3 and 5 and the
+      complete sub-path at the tau run from the index, excludes the occupancy (registered
+      windows of every parsed event, and the contrast's drawn baselines), and draws up to ten
+      non-overlapping baselines uniformly from the seeded stream; it reports the pool with and
+      without criterion 5. Six mutants (weekday, coverage, occupancy update, overlap among the
+      chosen, complete sub-path, circular time of day) each fail a test. UNWIRED: the driver does
+      not call it yet, and its cost at the archive's size is unmeasured (each candidate reads a
+      day of the index; to be priced, and optimised under the ledger, before the real run).
       NOT previously registered at all, in any form — found while adding the coverage
       criterion on 2026-08-25. §4.5 is the rule that makes every Phase-3 event-vs-baseline
       contrast interpretable, and it had no entry, so the registry could not report it as

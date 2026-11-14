@@ -10118,6 +10118,8 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 6. **The error-list arm.** §8 states how the out-of-bound arm reads the primary analysis's admissions and matches, and says nothing of the error-list arm.
 7. **"Event start"** (§4.5, criterion 1). For an event longer than T, the analysed T-window is centred on the registered window's median second. A 24-hour event's 900-s window therefore begins about 12 hours after the registered start, and matching on the registered start would put its baselines at another time of day.
 8. **An event whose centred window reads two sets.** The rule for 1 needs a case for this, though none occurs.
+9. **Criteria 1 and 2 near midnight.** A window starting Saturday 00:30 is within an hour, by time of day, of Friday 23:40, which is another weekday.
+10. **Criterion 4 across leap years.** "±45 days of the event's day of the year" has no stated distance.
 
 **The decisions** (the owner, 2026-11-14):
 1. **An event belongs to the set its centred T-window reads.**
@@ -10131,6 +10133,9 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 5. **§4.2's bar is read on each contrasted window's own cells,** each T-window and each §6.4 perturbed window, as §6.4 already admits perturbed windows.
 6. **The error-list arm reads as the out-of-bound arm.** The primary analysis's admissions, matches and complete sub-paths are used, and then the arm's exclusions are removed from windows and baselines alike.
 7. **§4.5's criteria are read on the window being contrasted:** its start, weekday, day of the year, active eggs and cells.
+8. **An event whose centred window reads two sets at some T** is excluded at that T and reported, as decision 1 states.
+9. **Criteria 1 and 2 are each read on the candidate's own start.** Time of day is read circularly, and the weekday is the candidate start's date's. Friday 23:40 fails criterion 2 for a Saturday-00:30 window, and Saturday 23:40 passes both.
+10. **Criterion 4's distance is in calendar days,** from the candidate's start date to the nearest date carrying the window's day-of-year number, in the candidate's year or the year either side.
 
 **Chosen over:**
 - for 1, the set of the registered start, or excluding the four straddling events;
@@ -10140,7 +10145,9 @@ Now §6.2 names single-step and cites Westfall and Young. The reading not taken 
 - for 5, admission at the headline T carried to every T;
 - for 6, re-matching on the arm's cells;
 - for 7, the registered event's start;
-- for 8, the set holding the window's midpoint.
+- for 8, the set holding the window's midpoint;
+- for 9, one ±1-hour interval around the window's start, on days of the window's weekday;
+- for 10, day-of-year numbers compared circularly modulo 365.
 
 **Measurements affected:** none. No recorded measurement matched baselines on the archive or assigned an event to a set. The §9 engine and every synthetic measurement draw their baselines as null windows of their own.
 

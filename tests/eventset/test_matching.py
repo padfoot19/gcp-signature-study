@@ -1,0 +1,318 @@
+"""Tests for ``gcpsig.eventset.matching`` — §4.5's matcher.
+
+Oracles: §4.5's five criteria and amendment 2026-11-14's readings, written out here per candidate
+second, by brute force; and the archive index, read candidate by candidate (the index is checked
+against ``build_window`` in ``test_index.py``).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatus
+from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
+from gcpsig.eventset.matching import (
+    N_BASELINE,
+    Occupancy,
+    candidate_starts,
+    match_contrast,
+    match_window,
+    registered_occupancy,
+    season_distance,
+    time_of_day_distance,
+)
+from gcpsig.paths.features import complete_subpaths
+
+UTC = timezone.utc
+FIRST, LAST = date(2010, 1, 1), date(2010, 3, 31)
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "d"),
+    [
+        (0, 0, 0),
+        (1800, 84_600 + 600, 1800 + 1200),
+        (86_399, 0, 1),
+        (3600, 7200, 3600),
+        (0, 43_200, 43_200),
+    ],
+)
+def test_time_of_day_is_circular(a: int, b: int, d: int) -> None:
+    assert time_of_day_distance(a, b) == d
+
+
+@pytest.mark.parametrize(
+    ("candidate", "day_of_year", "days"),
+    [
+        (date(2010, 1, 10), 365, 10),  # 2009-12-31 is day 365 of 2009
+        (date(2009, 12, 20), 5, 16),  # 2010-01-05
+        (date(2005, 3, 1), 60, 0),  # day 60 of 2005 is 1 March
+        (date(2004, 3, 1), 60, 1),  # day 60 of 2004 is 29 February
+        (date(2009, 7, 2), 1, 182),
+        (date(2010, 1, 1), 366, 0),  # day 366 of 2009 is 2010-01-01
+    ],
+)
+def test_season_is_calendar_days_to_the_nearest_anniversary(
+    candidate: date, day_of_year: int, days: int
+) -> None:
+    assert season_distance(candidate, day_of_year) == days
+
+
+class TestOccupancy:
+    def test_half_open_intervals(self) -> None:
+        occ = Occupancy([(10, 20)])
+        assert occ.overlaps(19, 25) and occ.overlaps(5, 11) and occ.overlaps(12, 13)
+        assert not occ.overlaps(20, 30) and not occ.overlaps(0, 10)
+
+    def test_added_intervals_merge_and_still_answer(self) -> None:
+        occ = Occupancy([(100, 200), (300, 400)])
+        occ.add(150, 320)
+        occ.add(500, 510)
+        for probe in [(99, 101), (250, 251), (399, 400), (505, 506)]:
+            assert occ.overlaps(*probe)
+        for probe in [(0, 100), (400, 500), (510, 600)]:
+            assert not occ.overlaps(*probe)
+
+    def test_an_empty_interval_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            Occupancy().add(5, 5)
+
+    def test_registered_windows_end_inclusively(self) -> None:
+        start = datetime(2010, 2, 1, 12, tzinfo=UTC)
+        registry = EventRegistry(events=(_event(1, start, start + timedelta(seconds=59)),))
+        occ = registered_occupancy(registry)
+        s = int(start.timestamp())
+        assert occ.overlaps(s + 59, s + 60) and not occ.overlaps(s + 60, s + 120)
+
+
+def _event(
+    i: int, start: datetime, end: datetime, status: IncludeStatus = "accepted"
+) -> EventRecord:
+    return EventRecord(
+        id=i,
+        asterisk=False,
+        description=f"e{i}",
+        windows=((start, end),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status=status,
+        include_note=None,
+        include_hedged=False,
+        is_excluded=status == "rejected",
+    )
+
+
+@pytest.mark.parametrize(
+    "window_start",
+    [
+        datetime(2010, 2, 13, 0, 30, 17, tzinfo=UTC),  # Saturday, near midnight
+        datetime(2010, 1, 6, 12, 0, 0, tzinfo=UTC),  # Wednesday
+        datetime(2010, 3, 28, 23, 15, 42, tzinfo=UTC),  # Sunday, near the span's end
+    ],
+)
+def test_candidate_starts_are_every_second_meeting_criteria_1_2_and_4(
+    window_start: datetime,
+) -> None:
+    """Brute force: every second of the span, read against the criteria one by one."""
+    t = 900
+    lo = int(datetime(2010, 1, 1, tzinfo=UTC).timestamp())
+    hi = int(datetime(2010, 4, 1, tzinfo=UTC).timestamp())
+    s0 = int(window_start.timestamp())
+    seconds = np.arange(lo, hi - t + 1, dtype=np.int64)
+    on_grid = (seconds - s0) % 60 == 0
+    tod = np.abs(seconds % DAY_SECONDS - s0 % DAY_SECONDS)
+    tod = np.minimum(tod, DAY_SECONDS - tod) <= 3600
+    days = [datetime.fromtimestamp(int(s), UTC).date() for s in seconds[on_grid & tod]]
+    doy = window_start.date().timetuple().tm_yday
+    expected = [
+        int(s)
+        for s, d in zip(seconds[on_grid & tod], days, strict=True)
+        if d.weekday() == window_start.weekday() and season_distance(d, doy) <= 45
+    ]
+    assert candidate_starts(window_start, t, FIRST, LAST) == expected
+    assert expected, "the brute force found candidates"
+
+
+def _index(rng: np.random.Generator) -> ArchiveIndex:
+    """Five eggs at 95%; Saturdays in February at 50% (coverage fails), 2010-01-16 two eggs only
+    (active eggs fail), 2010-01-23 a 20-second outage every minute (no complete 15-second
+    sub-path at T = 60 in most windows)."""
+    days: dict[date, DayCells] = {}
+    day = FIRST
+    while day <= LAST:
+        eggs: tuple[int, ...] = (1, 2, 3, 4, 5)
+        p = 0.5 if day.month == 2 and day.weekday() == 5 else 0.95
+        if day == date(2010, 1, 16):
+            eggs = (1, 2)
+        valid = rng.random((len(eggs), DAY_SECONDS)) < p
+        if day == date(2010, 1, 23):
+            for minute in range(1440):
+                valid[:, minute * 60 + 20 : minute * 60 + 40] = False
+        days[day] = DayCells(day=day, egg_ids=eggs, packed=np.packbits(valid, axis=1))
+        day += timedelta(days=1)
+    return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+
+@pytest.fixture(scope="module")
+def index() -> ArchiveIndex:
+    return _index(np.random.default_rng(20261114))
+
+
+def _pool_by_hand(
+    index: ArchiveIndex, window_start: datetime, t: int, tau: int, occupied: Occupancy
+) -> tuple[set[int], set[int]]:
+    target = index.window(window_start, t)
+    pool, without = set(), set()
+    for s in candidate_starts(window_start, t, FIRST, LAST):
+        if occupied.overlaps(s, s + t):
+            continue
+        c = index.window(datetime.fromtimestamp(s, UTC), t)
+        if abs(len(c.active_egg_ids) - len(target.active_egg_ids)) > 2:
+            continue
+        if not complete_subpaths(c.reported, tau=tau).any():
+            continue
+        without.add(s)
+        if abs(c.coverage - target.coverage) <= 0.10:
+            pool.add(s)
+    return pool, without
+
+
+class TestMatchWindow:
+    START = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)  # a Saturday
+
+    def test_the_pool_is_every_candidate_meeting_every_criterion(self, index: ArchiveIndex) -> None:
+        occ = Occupancy()
+        pool, without = _pool_by_hand(index, self.START, 300, 3, occ)
+        m = match_window(
+            self.START,
+            300,
+            tau=3,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(1),
+        )
+        assert m.pool_size == len(pool) and m.pool_size_without_coverage == len(without)
+        assert {int(b.timestamp()) for b in m.baselines} <= pool
+        assert len(m.baselines) == N_BASELINE and not m.short
+
+    def test_each_criterion_removed_candidates(self, index: ArchiveIndex) -> None:
+        """The fixture's degraded days are in the window's season and weekday, so each
+        criterion has something to remove: the pool is smaller than the candidate list."""
+        pool, without = _pool_by_hand(index, self.START, 300, 3, Occupancy())
+        candidates = candidate_starts(self.START, 300, FIRST, LAST)
+        assert len(pool) < len(without) < len(candidates)
+
+    def test_baselines_overlap_no_registered_window_and_no_other_baseline(
+        self, index: ArchiveIndex
+    ) -> None:
+        reg_start = datetime(2010, 2, 20, 5, 30, tzinfo=UTC)
+        registry = EventRegistry(events=(_event(9, reg_start, reg_start + timedelta(hours=2)),))
+        occ = registered_occupancy(registry)
+        m = match_window(
+            self.START,
+            300,
+            tau=3,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=occ,
+            rng=np.random.default_rng(2),
+        )
+        starts = sorted(int(b.timestamp()) for b in m.baselines)
+        assert all(b - a >= 300 for a, b in pairwise(starts))
+        r0, r1 = int(reg_start.timestamp()), int(reg_start.timestamp()) + 7201
+        assert not any(s < r1 and r0 < s + 300 for s in starts)
+        assert all(occ.overlaps(s, s + 1) for s in starts), "the draw is added to the occupancy"
+
+    def test_the_draw_is_the_seeds(self, index: ArchiveIndex) -> None:
+        def draw(seed: int) -> tuple[datetime, ...]:
+            return match_window(
+                self.START,
+                300,
+                tau=3,
+                index=index,
+                first_day=FIRST,
+                last_day=LAST,
+                occupancy=Occupancy(),
+                rng=np.random.default_rng(seed),
+            ).baselines
+
+        assert draw(5) == draw(5) and draw(5) != draw(6)
+
+    def test_complete_sub_paths_are_read_at_the_tau_run(self, index: ArchiveIndex) -> None:
+        """2010-01-23's windows of 60 s hold a 20-second gap: at τ_s = 3 some sub-path is
+        complete, at τ_s = 30 none is, so that day's candidates leave the τ_s = 30 pool. The gap
+        also lowers their coverage, so the pools compared are those before criterion 5."""
+        start = datetime(2010, 1, 9, 10, 0, 5, tzinfo=UTC)  # a Saturday
+        _, at3 = _pool_by_hand(index, start, 60, 3, Occupancy())
+        _, at30 = _pool_by_hand(index, start, 60, 30, Occupancy())
+        day23 = {s for s in at3 if datetime.fromtimestamp(s, UTC).date() == date(2010, 1, 23)}
+        assert day23 and not {
+            s for s in at30 if datetime.fromtimestamp(s, UTC).date() == date(2010, 1, 23)
+        }
+        m = match_window(
+            start,
+            60,
+            tau=30,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(3),
+        )
+        assert m.pool_size_without_coverage == len(at30)
+
+    def test_a_small_pool_is_used_whole_and_flagged(self, index: ArchiveIndex) -> None:
+        """A one-week span holds one Saturday: 121 candidates, overlapping each other, so fewer
+        than ten non-overlapping 3,600-second windows exist."""
+        m = match_window(
+            self.START,
+            3600,
+            tau=3,
+            index=index,
+            first_day=date(2010, 2, 1),
+            last_day=date(2010, 2, 7),
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(4),
+        )
+        assert m.short and 0 < len(m.baselines) < N_BASELINE
+
+    def test_tau_below_two_is_refused(self, index: ArchiveIndex) -> None:
+        with pytest.raises(ValueError):
+            match_window(
+                self.START,
+                300,
+                tau=1,
+                index=index,
+                first_day=FIRST,
+                last_day=LAST,
+                occupancy=Occupancy(),
+                rng=np.random.default_rng(0),
+            )
+
+
+def test_a_contrast_shares_no_second_between_its_windows_baselines(index: ArchiveIndex) -> None:
+    windows = [
+        (datetime(2010, 2, 3, 6, 0, 13, tzinfo=UTC), 900),  # Wednesdays, at 95%
+        (datetime(2010, 2, 3, 6, 20, 13, tzinfo=UTC), 900),
+        (datetime(2010, 2, 10, 5, 50, 13, tzinfo=UTC), 900),
+    ]
+    matched = match_contrast(
+        windows,
+        tau=3,
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        registry=EventRegistry(events=()),
+        rng=np.random.default_rng(7),
+    )
+    starts = sorted(int(b.timestamp()) for m in matched for b in m.baselines)
+    assert len(starts) == 3 * N_BASELINE
+    assert all(b - a >= 900 for a, b in pairwise(starts))

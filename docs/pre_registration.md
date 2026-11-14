@@ -188,6 +188,7 @@ For each event, **N_baseline = 10** matched baseline windows are drawn at random
 **The window matched, and the pool (amendment 2026-11-14).**
 - **The window.** The criteria are read on the window being contrasted: §5.3's T-window, or §6.4's perturbed window. That window's start gives criterion 1's time of day and criterion 2's weekday, and its day of the year gives criterion 4's. Its active eggs give criterion 3's count and its cells criterion 5's coverage. For an event longer than T this is not the registered start: a 24-hour event's 900-s window begins about 12 hours after it.
 - **Non-event periods.** A non-event period is time outside every registered window of every event the registry parses, accepted or rejected, with no buffer. A candidate overlaps none.
+- **Near midnight and across the year.** Criteria 1 and 2 are each read on the candidate's own start: time of day circularly, so 23:40 is 50 minutes from 00:30, and the weekday of the candidate start's date. Criterion 4's distance is in calendar days, from the candidate's start date to the nearest date carrying the window's day-of-year number, in the candidate's year or the year either side.
 - **The grid.** Candidates start every minute, on the second within the minute at which the matched window starts.
 - **No overlap.** No two baselines of one contrast share a second, since windows are §6.1's exchangeable units and two that share seconds are not independent draws. The events are matched in registry order, each drawing from the pool that the baselines already drawn leave.
 

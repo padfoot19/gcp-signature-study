@@ -1,0 +1,294 @@
+"""§4.5's baseline matcher: for one analysed window, ten non-event windows matched on five criteria.
+
+The third piece of the event-set layer (``docs/preregistration_design_notes.md`` 2026-11-14,
+step 5). It reads the archive index (:mod:`gcpsig.eventset.index`), never a window's trials.
+
+**The criteria** (§4.5), each read on the window being contrasted, and on the candidate's own
+start (amendment 2026-11-14):
+1. time of day within ±1 hour, read circularly, so 23:40 is 50 minutes from 00:30;
+2. the same weekday, the candidate's start date's;
+3. active eggs within ±2;
+4. calendar season within ±45 days. The distance is calendar days from the candidate's start
+   date to the nearest date carrying the window's day-of-year number, in the candidate's year or
+   the year either side;
+5. coverage within ±0.10.
+
+A candidate with no complete sub-path at the τ_s being run is passed over (§4.5, §5.1).
+
+**The pool** (amendment 2026-11-14):
+- **Its set.** The candidate window lies wholly in the given span: the event's §4.3 set.
+- **The grid.** It starts every minute, on the second within the minute at which the matched
+  window starts.
+- **Non-event time.** It overlaps no interval of the occupancy: every registered window of every
+  parsed event, and every baseline already drawn for the contrast. No two baselines of a
+  contrast therefore share a second.
+
+**The draw.** Up to :data:`N_BASELINE` baselines, uniformly at random from the pool and one at a
+time, each from the candidates that overlap none drawn before it. They are returned in time
+order. Fewer than ten are all used and flagged, and none leaves the window unmatched (§4.5, §10).
+The pool's size without criterion 5 is returned too, since §4.5 reports the events short of ten
+because of that criterion specifically.
+
+References
+----------
+- ``docs/pre_registration.md`` §4.5, §5.1, Appendix A (N_baseline = 10).
+- ``docs/amendments.md`` 2026-11-14; registry entry ``s1-baseline-matching``.
+"""
+
+from __future__ import annotations
+
+import bisect
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Final
+
+import numpy as np
+
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, WindowCells
+from gcpsig.paths.features import complete_subpaths
+
+#: §4.5's tolerances and count (Appendix A).
+TIME_OF_DAY_TOLERANCE_SECONDS: Final[int] = 3600
+ACTIVE_EGG_TOLERANCE: Final[int] = 2
+SEASON_TOLERANCE_DAYS: Final[int] = 45
+COVERAGE_TOLERANCE: Final[float] = 0.10
+N_BASELINE: Final[int] = 10
+#: The candidate grid (amendment 2026-11-14): one start a minute.
+GRID_SECONDS: Final[int] = 60
+
+_EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _seconds(t: datetime) -> int:
+    if t.tzinfo is None:
+        raise ValueError(f"{t} is naive; times must be timezone-aware")
+    return int((t - _EPOCH).total_seconds())
+
+
+def _at(seconds: int) -> datetime:
+    return _EPOCH + timedelta(seconds=seconds)
+
+
+def time_of_day_distance(a: int, b: int) -> int:
+    """Seconds between two times of day, read circularly across midnight."""
+    d = abs(a % DAY_SECONDS - b % DAY_SECONDS)
+    return min(d, DAY_SECONDS - d)
+
+
+def _day_of_year_date(year: int, day_of_year: int) -> date:
+    return date(year, 1, 1) + timedelta(days=day_of_year - 1)
+
+
+def season_distance(candidate: date, day_of_year: int) -> int:
+    """Calendar days from ``candidate`` to the nearest date carrying ``day_of_year``.
+
+    That is the date numbered ``day_of_year`` in the candidate's year, the year before or the year
+    after (amendment 2026-11-14). Day 366 of a non-leap year falls on the next year's 1 January.
+    """
+    return min(
+        abs((candidate - _day_of_year_date(year, day_of_year)).days)
+        for year in (candidate.year - 1, candidate.year, candidate.year + 1)
+    )
+
+
+class Occupancy:
+    """Half-open second intervals no baseline may overlap: registered windows, and drawn baselines."""
+
+    def __init__(self, intervals: Iterable[tuple[int, int]] = ()) -> None:
+        self._starts: list[int] = []
+        self._stops: list[int] = []
+        for start, stop in sorted(intervals):
+            self.add(start, stop)
+
+    def add(self, start: int, stop: int) -> None:
+        """Add ``[start, stop)``, merging it with any interval it touches."""
+        if stop <= start:
+            raise ValueError(f"an interval must be non-empty; got [{start}, {stop})")
+        i = bisect.bisect_left(self._stops, start)
+        j = bisect.bisect_right(self._starts, stop)
+        if i < j:
+            start = min(start, self._starts[i])
+            stop = max(stop, self._stops[j - 1])
+        self._starts[i:j] = [start]
+        self._stops[i:j] = [stop]
+
+    def overlaps(self, start: int, stop: int) -> bool:
+        """Whether ``[start, stop)`` shares a second with any interval held."""
+        i = bisect.bisect_right(self._stops, start)
+        return i < len(self._starts) and self._starts[i] < stop
+
+
+def registered_occupancy(registry: EventRegistry) -> Occupancy:
+    """Return every registered window of every parsed event, accepted or rejected.
+
+    Non-event time is its complement (§4.5, amendment 2026-11-14). A registered end is inclusive.
+    """
+    return Occupancy(
+        (_seconds(start), _seconds(end) + 1)
+        for event in registry.events
+        for start, end in event.windows
+    )
+
+
+def candidate_starts(
+    window_start: datetime, duration_seconds: int, first_day: date, last_day: date
+) -> list[int]:
+    """Every candidate start for a window, by criteria 1, 2 and 4, on the grid, inside the span.
+
+    Returns epoch seconds, ascending. The span is the event's §4.3 set, first and last day
+    inclusive; a candidate whose last second falls after ``last_day`` is not in it.
+    """
+    start = _seconds(window_start)
+    second_of_day = start % DAY_SECONDS
+    weekday = _at(start).date().weekday()
+    day_of_year = _at(start).date().timetuple().tm_yday
+    reach = TIME_OF_DAY_TOLERANCE_SECONDS // GRID_SECONDS
+    # Times of day on the grid within an hour, circularly, ascending within a day.
+    times = sorted(
+        {(second_of_day + k * GRID_SECONDS) % DAY_SECONDS for k in range(-reach, reach + 1)}
+    )
+    lo = _seconds(datetime.combine(first_day, datetime.min.time(), tzinfo=timezone.utc))
+    hi = (
+        _seconds(datetime.combine(last_day, datetime.min.time(), tzinfo=timezone.utc)) + DAY_SECONDS
+    )
+    out: list[int] = []
+    day = first_day
+    while day <= last_day:
+        if day.weekday() == weekday and season_distance(day, day_of_year) <= SEASON_TOLERANCE_DAYS:
+            base = lo + (day - first_day).days * DAY_SECONDS
+            out.extend(base + t for t in times if base + t + duration_seconds <= hi)
+        day += timedelta(days=1)
+    return out
+
+
+def _has_complete_subpath(cells: WindowCells, tau: int) -> bool:
+    return bool(complete_subpaths(cells.reported, tau=tau).any())
+
+
+@dataclass(frozen=True)
+class MatchedWindow:
+    """One analysed window's baselines, with what the report reads beside them."""
+
+    window_start: datetime
+    duration_seconds: int
+    tau: int
+    #: The drawn baselines' starts, in time order.
+    baselines: tuple[datetime, ...]
+    #: Candidates meeting every criterion and free of the occupancy when this window was matched.
+    pool_size: int
+    #: The same without criterion 5, for §4.5's report of events short of ten because of it.
+    pool_size_without_coverage: int
+
+    @property
+    def short(self) -> bool:
+        """Fewer than ten baselines: the event is flagged into §4.5's sensitivity stratum."""
+        return len(self.baselines) < N_BASELINE
+
+    @property
+    def short_because_of_coverage(self) -> bool:
+        """Short of ten, where the pool without criterion 5 held ten or more."""
+        return self.short and self.pool_size_without_coverage >= N_BASELINE
+
+
+def match_window(
+    window_start: datetime,
+    duration_seconds: int,
+    *,
+    tau: int,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    occupancy: Occupancy,
+    rng: np.random.Generator,
+) -> MatchedWindow:
+    """Draw one analysed window's baselines, and add them to ``occupancy``.
+
+    Parameters
+    ----------
+    window_start, duration_seconds
+        The window being contrasted: §5.3's T-window, or §6.4's perturbed window.
+    tau
+        The sub-path scale being run, τ_s; a candidate with no complete τ-second sub-path is
+        passed over.
+    index
+        The set's archive index, on the primary analysis's cells.
+    first_day, last_day
+        The event's §4.3 set.
+    occupancy
+        Registered windows and the contrast's baselines drawn so far; updated with this draw.
+    rng
+        The contrast's seeded stream.
+
+    Raises
+    ------
+    ValueError
+        If ``tau`` is below 2 or the window reads outside the index's span.
+    """
+    if tau < 2:
+        raise ValueError(f"tau must be at least 2; got {tau}")
+    target = index.window(window_start, duration_seconds)
+    n_target = len(target.active_egg_ids)
+    without_coverage: list[int] = []
+    pool: list[int] = []
+    for start in candidate_starts(window_start, duration_seconds, first_day, last_day):
+        if occupancy.overlaps(start, start + duration_seconds):
+            continue
+        cells = index.window(_at(start), duration_seconds)
+        if abs(len(cells.active_egg_ids) - n_target) > ACTIVE_EGG_TOLERANCE:
+            continue
+        if not _has_complete_subpath(cells, tau):
+            continue
+        without_coverage.append(start)
+        if abs(cells.coverage - target.coverage) <= COVERAGE_TOLERANCE:
+            pool.append(start)
+    chosen: list[int] = []
+    for i in rng.permutation(len(pool)).tolist():
+        if len(chosen) == N_BASELINE:
+            break
+        start = pool[i]
+        if any(start < c + duration_seconds and c < start + duration_seconds for c in chosen):
+            continue
+        chosen.append(start)
+    for start in chosen:
+        occupancy.add(start, start + duration_seconds)
+    return MatchedWindow(
+        window_start=window_start,
+        duration_seconds=duration_seconds,
+        tau=tau,
+        baselines=tuple(_at(s) for s in sorted(chosen)),
+        pool_size=len(pool),
+        pool_size_without_coverage=len(without_coverage),
+    )
+
+
+def match_contrast(
+    windows: Sequence[tuple[datetime, int]],
+    *,
+    tau: int,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    registry: EventRegistry,
+    rng: np.random.Generator,
+) -> tuple[MatchedWindow, ...]:
+    """Match one contrast's windows in the order given: the plan's registry order.
+
+    Each window draws from what the baselines drawn before it leave, so no two baselines of the
+    contrast share a second (amendment 2026-11-14).
+    """
+    occupancy = registered_occupancy(registry)
+    return tuple(
+        match_window(
+            start,
+            duration,
+            tau=tau,
+            index=index,
+            first_day=first_day,
+            last_day=last_day,
+            occupancy=occupancy,
+            rng=rng,
+        )
+        for start, duration in windows
+    )
