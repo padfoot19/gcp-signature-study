@@ -1,0 +1,66 @@
+#!/bin/bash
+#PBS -N s1tree
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#
+# The confirmatory tree under a true effect, with Test D and the §6.8.6 gate run, on Vanda
+# (lock-in reminder 32; the owner's go-ahead of 2026-11-15: this design, on Vanda).
+#
+# One pack = PER_PACK tasks of `scripts/study1_tree_power.py task`, each single-threaded and five
+# replicates long. The full plan is 800 tasks, 12 packs of 72. Submit from OUT with either
+#   qsub -v PACK=0 <this file>          (one pack)
+#   qsub -J 0-11 <this file>            (all of them, as an array)
+# The pilot plan, five replicates a cell, is 10 tasks:
+#   qsub -v PACK=0,PER_PACK=10,OUT=$HOME/tree_power_pilot -l select=1:ncpus=10:mem=40gb <this file>
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it.
+# OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
+# takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="c24d686"
+REPO="${REPO:-$HOME/gcpsig-tree}"
+OUT="${OUT:-$HOME/tree_power}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PER_PACK="${PER_PACK:-72}"
+DRIVER=scripts/study1_tree_power.py
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK: tasks $FIRST..$LAST of $N_TASKS at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$FIRST" "$LAST" | xargs -P "$PER_PACK" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
