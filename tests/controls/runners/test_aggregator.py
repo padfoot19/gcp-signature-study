@@ -51,6 +51,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
+from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -280,7 +281,7 @@ def _genuineness_validation_result(
         "n_eggs": 30,
         "depth": 5,
         "sub_window_tau": 3,
-        "n_years": 15,
+        "n_years": 16,
         "seed": RNG_SEED,
         "streams": dict(VALIDATION_STREAMS),
         **config_overrides,
@@ -1165,9 +1166,9 @@ def _phase4_enrichment_result(
             "alpha": 0.01,
             "n_reps": _P4C_N,
             "grid_start": "2000-01-01T00:00:00+00:00",
-            "grid_days": 5_479,
-            # The registered calendar, typed from amendment 2026-10-10 (second entry).
-            "calendar_sha256": "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028",
+            "grid_days": 5_844,
+            # The registered calendar, typed from amendment 2026-11-15.
+            "calendar_sha256": "7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb",
             # Registered values the gate audits since the fourth entry (Appendix A).
             "type_i_family_size": 0.005,
             "type_i_arms": 8,
@@ -1324,13 +1325,14 @@ class TestAllPass:
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Six warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
-        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4), and
+        # Seven warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
+        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4),
         # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
-        # 2026-10-07). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
+        # 2026-10-07), and the import tie not read before registration (amendment 2026-11-13, third
+        # entry). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
         # passed, so they add nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 6, warnings
+        assert len(warnings) == 7, warnings
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
@@ -1345,7 +1347,9 @@ class TestAllPass:
         assert iv.endswith("Bonferroni over its points)") and "not monotone" not in iv, iv
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
-        assert verdict.temporal_consistency_passed
+        # Before registration the import tie is not read, and the gate says so.
+        assert verdict.import_tie_passed is None
+        assert any("import tie not read" in w for w in warnings)
 
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -2666,18 +2670,20 @@ class TestRunIntegrity:
         [
             ({}, False),
             ({"grid_days": 60}, True),
-            ({"grid_days": 5_478}, True),
+            ({"grid_days": 5_843}, True),
+            ({"grid_days": 5_479}, True),
             ({"grid_start": "2000-01-02T00:00:00+00:00"}, True),
             ({"grid_start": "1998-08-01T00:00:00+00:00", "grid_days": 6_362}, True),
             ({"grid_start": "2000-01-01"}, True),
             ({"grid_start": "not a date"}, True),
-            ({"grid_days": 5_479.0}, True),
+            ({"grid_days": 5_844.0}, True),
             ({"grid_start": None}, True),
         ],
         ids=[
             "the_main_set",
             "sixty_days",
             "one_day_short",
+            "to_the_end_of_2014",
             "a_day_late",
             "the_whole_archive",
             "no_time_zone",
@@ -2689,9 +2695,10 @@ class TestRunIntegrity:
     def test_the_phase4_control_reads_the_main_set(
         self, verdict_dir: Path, config_path: Path, echo: dict[str, Any], refused: bool
     ) -> None:
-        """§6.8.5's grid is the main set's 5,479 days (amendment 2026-10-02; review chunk 6, K4).
+        """§6.8.5's grid is the main set's 5,844 days (amendment 2026-10-02; review chunk 6, K4).
 
-        A 60-day grid passed every audit until then.
+        A 60-day grid passed every audit until then. The 5,479 days to the end of 2014 were the
+        main set until amendment 2026-11-15, and a control read on them is refused since.
         """
         result = _phase4_enrichment_result()
         result["config_echo"].update(echo)
@@ -2707,13 +2714,21 @@ class TestRunIntegrity:
     @pytest.mark.parametrize(
         ("digest", "refused"),
         [
-            ("11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028", False),
+            ("7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb", False),
+            # the 445-event calendar on 2000–2014, registered until amendment 2026-11-15
+            ("11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028", True),
             # the registration before the 2026-10-08 repairs (amendment 2026-10-10, second entry)
             ("e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51", True),
             ("0" * 64, True),
             (None, True),
         ],
-        ids=["registered", "pre_repair_calendar", "another_calendar", "missing"],
+        ids=[
+            "registered",
+            "the_2000_2014_calendar",
+            "pre_repair_calendar",
+            "another_calendar",
+            "missing",
+        ],
     )
     def test_the_phase4_control_reads_the_registered_calendar(
         self, verdict_dir: Path, config_path: Path, digest: str | None, refused: bool
@@ -2852,19 +2867,96 @@ class TestRunIntegrity:
 
 
 # ---------------------------------------------------------------------------
-# Refusal condition 4: verdict file older than registered.yaml
+# Refusal condition 4: the import tie to the registration commit R (amendment 2026-11-13, third
+# entry). It replaced a verdict file older than registered.yaml, an mtime rule.
 # ---------------------------------------------------------------------------
 
 
-class TestRefusalTemporalConsistency:
-    def test_verdict_predates_config_refuses(self, verdict_dir: Path, config_path: Path) -> None:
-        # Touch config_path to be newer than every verdict.
+def _head_and_blobs(*rels: str) -> tuple[str, dict[str, str]]:
+    """This repository's HEAD and the blobs it holds for ``rels``: a real R to tie verdicts to."""
+    root = Path(__file__).resolve().parents[3]
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    head = git("rev-parse", "HEAD")
+    return head, {rel: git("rev-parse", f"{head}:{rel}") for rel in rels}
+
+
+_TIED = ("src/gcpsig/__init__.py", "src/gcpsig/supervised/test_b.py")
+
+
+def _tie_every_verdict(verdict_dir: Path, manifest: dict[str, Any]) -> None:
+    for path in verdict_dir.glob("*.json"):
+        doc = json.loads(path.read_text())
+        doc["import_manifest"] = manifest
+        path.write_text(json.dumps(doc))
+
+
+class TestTheImportTie:
+    """Oracle: the Lock-in clause as amended 2026-11-13 (third entry): each verdict's imported
+    modules and driver at R's blobs, from a clean tree. R here is this repository's HEAD, and the
+    expected blobs are read from git, not from the gate."""
+
+    def test_a_verdict_at_r_s_blobs_is_tied(self, verdict_dir: Path, config_path: Path) -> None:
+        head, blobs = _head_and_blobs(*_TIED)
+        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
+        assert verdict.import_tie_passed is True
+        assert not any("import tie" in r for r in verdict.lock_in_failure_reasons)
+
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            ("missing", "records no import manifest"),
+            ("dirty", "not clean"),
+            ("moved", "ran code other than R's"),
+            ("absent-at-r", "ran code other than R's"),
+        ],
+    )
+    def test_a_verdict_off_r_is_refused(
+        self, verdict_dir: Path, config_path: Path, change: str, message: str
+    ) -> None:
+        head, blobs = _head_and_blobs(*_TIED)
+        _tie_every_verdict(verdict_dir, {"files": blobs, "driver": None, "clean": True})
+        target = verdict_dir / "pseudorandom.json"
+        doc = json.loads(target.read_text())
+        if change == "missing":
+            del doc["import_manifest"]
+        elif change == "dirty":
+            doc["import_manifest"]["clean"] = False
+        elif change == "moved":
+            doc["import_manifest"]["files"]["src/gcpsig/supervised/test_b.py"] = "0" * 40
+        else:
+            doc["import_manifest"]["files"]["src/gcpsig/not_in_r.py"] = "1" * 40
+        target.write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration=head)
+        assert verdict.import_tie_passed is False
+        assert not verdict.lock_in_permitted
+        refusals = [r for r in _refusals(verdict) if "import tie" in r]
+        assert (
+            len(refusals) == 1 and message in refusals[0] and PSEUDORANDOM_CONTROL_ID in refusals[0]
+        )
+
+    def test_an_unreadable_registration_commit_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path, registration="0" * 40)
+        assert verdict.import_tie_passed is False
+        assert any("cannot be read" in r for r in _refusals(verdict))
+
+    def test_the_config_mtime_is_no_longer_read(self, verdict_dir: Path, config_path: Path) -> None:
+        """The mtime rule refused a verdict older than registered.yaml, which inverts §9's order
+        (verdicts first; review finding K8). A config newer than every verdict is now no refusal."""
         future = time.time() + 3600.0
         os.utime(config_path, (future, future))
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert not verdict.lock_in_permitted
-        assert not verdict.temporal_consistency_passed
-        assert any("temporal consistency" in r for r in _refusals(verdict))
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+
+
+# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -4292,8 +4384,9 @@ class TestAnUndefinedPhase5Floor:
     """I2 (amendment 2026-09-28, fourth entry): undefined is not missing.
 
     Oracle: §10's map and the amendment. A final curve whose Phase 5 never reaches 0.80 fails the
-    Phase-5 arm, which demotes Outcomes 1, 4 and 6, the floor's only consumers; it has no ρ*_P5, so
-    no floor exists to record. The gate refused lock-in there while a Phase 5 reaching 0.80 at one
+    Phase-5 arm, which demotes Outcomes 1, 4 and 6; it has no ρ*_P5, so no floor exists to record,
+    and Outcome 8, which reads Phase 5 on the floor, is not reached either (amendment 2026-11-10,
+    sixth entry: the floor's consumers are 1, 4 and 8, not "1, 4 and 6"). The gate refused lock-in there while a Phase 5 reaching 0.80 at one
     more grid point only demoted: it was not monotone in Phase-5 power.
     """
 
@@ -4308,6 +4401,24 @@ class TestAnUndefinedPhase5Floor:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         assert {1, 4, 6} <= set(verdict.unreachable_outcomes)
+
+    @pytest.mark.parametrize(("top", "undefined"), [(0.79, True), (0.3, True), (0.85, False)])
+    def test_an_undefined_floor_leaves_outcome_8_unreached(
+        self, verdict_dir: Path, config_path: Path, top: float, undefined: bool
+    ) -> None:
+        """Oracle: §6.8, "Replicate counts" (amendment 2026-11-10, sixth entry): "With no floor
+        Phase 5 has no clean-rejection zone, so Outcome 8, which reads Phase 5 on that floor, is
+        not reached either; that is reported, and blocks nothing." Lock-in reminder 19: the gate
+        listed Outcome 8 as reachable whatever the floor. The 0.85 curve crosses and has a floor."""
+        result = _event_set_result(phase5_powers=(0.1, 0.2, top))
+        if undefined:
+            result["phase5_floor"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        floor_key = EVENT_SET_CONTROL_ID + ".phase5_floor"
+        assert (floor_key in verdict.demoted_by.get(8, ())) is undefined
+        assert (8 in verdict.unreachable_outcomes) is undefined
 
     def test_a_floor_missing_where_phase5_crosses_is_still_refused(
         self, verdict_dir: Path, config_path: Path
@@ -5025,17 +5136,6 @@ class TestTheChunk2Campaign:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("not a number or a list of booleans" in b for b in _blockings(verdict))
 
-    def test_a_verdict_as_old_as_the_config_is_not_refused(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        """ "Strictly older" is refused, an equal mtime is not (``<`` → ``<=`` survived)."""
-        stamp = time.time() - 60.0
-        os.utime(config_path, (stamp, stamp))
-        for verdict_file in verdict_dir.glob("*.json"):
-            os.utime(verdict_file, (stamp, stamp))
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert verdict.temporal_consistency_passed
-
     @pytest.mark.parametrize("arm", ["test_a", "phase5"])
     def test_power_of_exactly_the_target_at_rho_w_passes(
         self, verdict_dir: Path, config_path: Path, arm: str
@@ -5178,10 +5278,11 @@ class TestAllCalibrationFail:
             verdict_dir / "phase4_enrichment_control.json",
             _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)),
         )
-        _write(
-            verdict_dir / "event_set.json",
-            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))),
-        )
+        # A Phase 5 that never reaches 0.80 fails the arm and leaves no floor, so both of the
+        # event set's Phase-5 rows fail (the floor's row since amendment 2026-11-12).
+        event_set = _event_set_result(phase5_powers=(0.1, 0.3, 0.79))
+        event_set["phase5_floor"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
@@ -5793,3 +5894,44 @@ class TestGenuinenessValidationRow:
         self._rewrite(verdict_dir, _genuineness_validation_result(**change))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))
+
+
+class TestTheLockRecord:
+    """Oracle: the Lock-in clause as amended 2026-11-13 (third entry). After K the gate reads
+    the verdict files K recorded and no others; the record is built here from the fixture
+    directory, then the directory is changed under it."""
+
+    def test_the_recorded_directory_adds_no_refusal(
+        self, verdict_dir: Path, config_path: Path, tmp_path: Path
+    ) -> None:
+        record = tmp_path / "calibration_lock_record.yaml"
+        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
+        verdict = aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+        assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)
+        assert verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("change", ["edited", "added", "removed"])
+    def test_a_directory_that_differs_from_the_record_is_refused(
+        self, verdict_dir: Path, config_path: Path, tmp_path: Path, change: str
+    ) -> None:
+        record = tmp_path / "calibration_lock_record.yaml"
+        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
+        target = verdict_dir / "xor_ablation.json"
+        if change == "edited":
+            doc = json.loads(target.read_text())
+            doc["notes"] = "re-run"
+            target.write_text(json.dumps(doc))
+        elif change == "added":
+            (verdict_dir / "extra.json").write_text(
+                json.dumps({**json.loads(target.read_text()), "control_id": "§unknown"})
+            )
+        else:
+            target.unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+        assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
+
+    def test_without_a_record_it_is_not_read(self, verdict_dir: Path, config_path: Path) -> None:
+        """Before K there is none, and the gate's verdict is what it is written from."""
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)

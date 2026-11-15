@@ -162,6 +162,7 @@ from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, truncated_signature
 from gcpsig.paths.transforms import z_score
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C
+from gcpsig.supervised.test_b import bonferroni_level_p_values, level_permutation_p_values
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS, run_test_c_on_features
 
 #: Verdict identifier for the event-set calibration (the corrected §9.1/§9.2 machinery). The
@@ -726,6 +727,12 @@ class ReplicateOutcome:
     p5_summary_ps: tuple[float, float, float] | None
     #: The exploratory D⁽²⁾ test's p-value, for the (iv) battery (review, chunk 4, K1).
     p5_d2_p: float | None = None
+    #: Test B's per-level unadjusted and standardised-maxT p-values, read off Test A's own
+    #: permutations on the c-weighted levels (:func:`gcpsig.supervised.test_b.level_permutation_p_values`),
+    #: for §10's fallback trigger (amendment 2026-11-14, third entry). They take no draw, and equal
+    #: production Test B's on the same seed up to exact ties (amendment 2026-09-28, correction C7).
+    test_b_p_unadjusted: tuple[float, ...] | None = None
+    test_b_p_fwer: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -776,8 +783,28 @@ def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
     )
 
 
-def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
-    """Simulate one main-set replicate and run the set-level tests."""
+@dataclass(frozen=True, eq=False)
+class ReplicateDraws:
+    """One replicate's simulated groups and the seed sequences its tests draw from.
+
+    ``seed_seq`` has spawned its first four children (events, baselines, Test A, Phase 5), so a
+    reader that needs more draws on the same replicate spawns the next ones from it, leaving
+    these four, and every recorded result, as they were.
+    """
+
+    X: npt.NDArray[np.float64]
+    Y: npt.NDArray[np.float64]
+    ev_triples: npt.NDArray[np.float64] | None
+    bl_triples: npt.NDArray[np.float64] | None
+    ev_d2: npt.NDArray[np.float64] | None
+    bl_d2: npt.NDArray[np.float64] | None
+    ta_seq: np.random.SeedSequence
+    p5_seq: np.random.SeedSequence
+    seed_seq: np.random.SeedSequence
+
+
+def simulate_replicate(spec: _ReplicateSpec) -> ReplicateDraws:
+    """Simulate one main-set replicate's event and baseline groups, as :func:`_run_replicate` does."""
     rep_seq = _replicate_seed_seq(spec)
     ev_seq, bl_seq, ta_seq, p5_seq = rep_seq.spawn(4)
 
@@ -806,13 +833,43 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         sub_window_tau=spec.sub_window_tau,
         with_d2=spec.with_d2,
     )
+    return ReplicateDraws(
+        X=X,
+        Y=Y,
+        ev_triples=ev_triples,
+        bl_triples=bl_triples,
+        ev_d2=ev_d2,
+        bl_d2=bl_d2,
+        ta_seq=ta_seq,
+        p5_seq=p5_seq,
+        seed_seq=rep_seq,
+    )
 
+
+def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
+    """Simulate one main-set replicate and run the set-level tests."""
+    return replicate_outcome(spec, simulate_replicate(spec))
+
+
+def replicate_outcome(spec: _ReplicateSpec, draws: ReplicateDraws) -> ReplicateOutcome:
+    """Run the set-level tests on one replicate's draws: Test A, Test B's p-values, Phase 5."""
+    X, Y = draws.X, draws.Y
+    ev_triples, bl_triples, ev_d2, bl_d2 = (
+        draws.ev_triples,
+        draws.bl_triples,
+        draws.ev_d2,
+        draws.bl_d2,
+    )
+    ta_seq, p5_seq = draws.ta_seq, draws.p5_seq
     offsets = _level_offsets(_N_CHANNELS, spec.depth)
     ta_seed = int(ta_seq.generate_state(1, dtype=np.uint32)[0])
     level_res = fast_linear_level_permutation_test(X, Y, offsets=offsets, B=spec.B, seed=ta_seed)
     test_a = level_res.as_permutation_result(spec.c_phi)
     w = _c_weights(spec.c_phi, spec.depth)
     level_mmds = tuple(float(v) for v in (level_res.level_observed * w))
+    b_unadjusted, b_fwer = level_permutation_p_values(
+        level_res.level_observed * w, level_res.level_permuted * w
+    )
 
     p5_joint_p: float | None = None
     p5_joint_mmd: float | None = None
@@ -855,6 +912,8 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         p5_joint_mmd=p5_joint_mmd,
         p5_summary_ps=p5_summary_ps,
         p5_d2_p=p5_d2_p,
+        test_b_p_unadjusted=tuple(b_unadjusted[n] for n in sorted(b_unadjusted)),
+        test_b_p_fwer=tuple(b_fwer[n] for n in sorted(b_fwer)),
     )
 
 
@@ -1011,6 +1070,11 @@ class GridPointResult:
     #: The exploratory D⁽²⁾ test's rejection rate, when the curve ran it (the (iv) battery; review,
     #: chunk 4, K1). ``None`` otherwise.
     phase5_d2_power: float | None = None
+    #: Per level n (index n - 1), the paired Test-B rejections at alpha §10's trigger reads:
+    #: ``(maxT rejects, Bonferroni rejects, Bonferroni only, maxT only)``
+    #: (:func:`paired_test_b_rejections`; amendment 2026-11-14, third entry). ``None`` when the
+    #: replicates did not record Test B's p-values.
+    test_b_level_rejections: tuple[tuple[int, int, int, int], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -1239,6 +1303,36 @@ def _curve_specs(
     ]
 
 
+def paired_test_b_rejections(
+    outcomes: Sequence[ReplicateOutcome], *, alpha: float
+) -> tuple[tuple[int, int, int, int], ...] | None:
+    """Count, per level, the replicates each family-wise control rejects at ``alpha``, paired.
+
+    Returns one ``(maxT, Bonferroni, Bonferroni only, maxT only)`` tuple per level, or ``None``
+    if any replicate lacks Test B's p-values. The last two are the discordant pairs §10's trigger
+    tests (amendment 2026-11-14, third entry).
+    """
+    if not outcomes or any(
+        o.test_b_p_unadjusted is None or o.test_b_p_fwer is None for o in outcomes
+    ):
+        return None
+    n_levels = len(outcomes[0].test_b_p_unadjusted or ())
+    counts = []
+    for level in range(n_levels):
+        k_max = k_bon = bon_only = max_only = 0
+        for o in outcomes:
+            assert o.test_b_p_unadjusted is not None and o.test_b_p_fwer is not None
+            unadjusted = dict(enumerate(o.test_b_p_unadjusted, start=1))
+            by_max = o.test_b_p_fwer[level] < alpha
+            by_bon = bonferroni_level_p_values(unadjusted)[level + 1] < alpha
+            k_max += by_max
+            k_bon += by_bon
+            bon_only += by_bon and not by_max
+            max_only += by_max and not by_bon
+        counts.append((k_max, k_bon, bon_only, max_only))
+    return tuple(counts)
+
+
 def _aggregate_point(
     rho: float,
     outcomes: Sequence[ReplicateOutcome],
@@ -1288,6 +1382,7 @@ def _aggregate_point(
             n_phase5_only=n_p5_only,
             n_neither=n_neither,
             phase5_d2_power=d2_power,
+            test_b_level_rejections=paired_test_b_rejections(outcomes, alpha=alpha),
         )
     return GridPointResult(
         rho=rho,
@@ -1305,6 +1400,7 @@ def _aggregate_point(
         n_test_a_only=None,
         n_phase5_only=None,
         n_neither=None,
+        test_b_level_rejections=paired_test_b_rejections(outcomes, alpha=alpha),
     )
 
 

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "_comment": "How GCP's per-event results table (results.html, Table 2) and its formal registry (pred_formal.html) differ, for §11's check 1 (gcpsig.acquisition.reproduction.check_published_record). Both are GCP's hand-edited pages. Each difference is named here, built by hand against the two pages and GCP's event pages (docs/phase1_diagnostics.md 2026-11-13); check 1 fails on a difference not named and on one named that is not there. 'renumbered' maps a table number to the registry number of the same event; 'published_without_registry_row' names table rows whose event the registry does not hold (their values are composed into GCP's 500); 'accepted_without_published_value' names registry events the table gives no value for. The registry's numbers are those of the snapshot of 2026-09-26 (sha256 ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820) read with configs/event_window_overrides.json. Decided by the owner, amendment 2026-11-13 fourth entry.",
+  "_source": "https://global-mind.org/results.html, fetched 2026-11-13 15:12 UTC",
+  "snapshot_sha256": "e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064",
+  "renumbered": [
+    {
+      "table": 344,
+      "registry": 345,
+      "rationale": "Table '~344 Astrology III.1', 20100920, is the registry's 345 'Astrological Moment III.1', 2010-09-20 10:15. The registry's 344 is Earthdance 2010, which the table does not hold."
+    },
+    {
+      "table": 345,
+      "registry": 346,
+      "rationale": "Table '~345 Internat Peace Day', 20100921, is the registry's 346 'International Day of Peace', 2010-09-21."
+    },
+    {
+      "table": 346,
+      "registry": 347,
+      "rationale": "Table '~346 10.10.10 Celebrations', 20101010, is matched to the registry's 347 'World Day of Interconnection' on its window: the event's page (https://global-mind.org/10.10.10.html) describes a 24-hour formal event on 2010-10-10 (Chisquare on 86400 df), the registry's 347 window. The page speaks of 'interconnection' and does not use the registry's name."
+    }
+  ],
+  "published_without_registry_row": [
+    {
+      "table": 347,
+      "description": "Chilean Miners Rescued",
+      "rationale": "Table '~347 Chilean Miners Rescued', 20101013, Z -0.810. No registry row. Its page (https://global-mind.org/chile.miners.rescue.html) sets a formal event from 03:00 UTC on 2010-10-13 for two hours (Chisquare 7109.9 on 7200 df)."
+    },
+    {
+      "table": 508,
+      "description": "Internat Peace Day 2015",
+      "rationale": "Table '~508 Internat Peace Day 2015', 20150921, Z 2.072. The registry has no row 508 and no event on that day. Its page (https://global-mind.org/events/peace.day.2015.html) says 'we set September 21, International Peace Day, as a formal event', for the 24 hours from 04:00 UTC."
+    }
+  ],
+  "accepted_without_published_value": [
+    {
+      "registry": 344,
+      "description": "Earthdance 2010",
+      "rationale": "Registry 344 'Earthdance 2010', 2010-09-18 22:50-23:14:59, Include Yes. The table has no row for it (its other EarthDance rows are of 2002 and 2004), and neither page links an event page for it. It stays in the analysed set (the owner's decision, 2026-11-13)."
+    }
+  ]
+}

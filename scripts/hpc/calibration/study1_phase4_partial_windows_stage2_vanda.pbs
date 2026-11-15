@@ -1,0 +1,68 @@
+#!/bin/bash
+#PBS -N s1pwstage2
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#
+# §6.6's scan on windows with few complete sub-paths, stage 2, on Vanda
+# (docs/preregistration_design_notes.md 2026-11-13, stage 2; lock-in reminder 27).
+#
+# One pack = 72 archives of `scripts/study1_phase4_partial_windows.py stage2-task`, each
+# single-threaded, 1,000 tasks in all (14 packs). Submit from ~/pw_stage2 with either
+#   qsub -v PACK=0 <this file>          (one pack)
+#   qsub -J 1-13 <this file>            (the rest, as an array)
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it;
+# OUT holds calendar.json (the pinned main-set calendar), records/ and logs/.
+# The owner chose Vanda and personal-e1353371 (2026-11-13); about 3 core-hours an archive.
+# Guards brought to the calibration-guard audit's form 2026-11-14 (tree-clean diff, PYTHONPATH and
+# the gcpsig-resolves-to-the-clone check, one export per thread pin). Pack 0 (job 1553111) was
+# submitted with the clone's copy at 685fae7, which held the committed-change guard alone; the
+# later packs are submitted with this file, copied beside the outputs.
+set -euo pipefail
+
+PRECOMMIT_SHA="9820ae6"
+REPO="${REPO:-$HOME/gcpsig-pw}"
+OUT="${OUT:-$HOME/pw_stage2}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PER_PACK=72
+DRIVER=scripts/study1_phase4_partial_windows.py
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH (pack 0, job 1553111, exited 127 on it, 2026-11-14);
+# the module puts one there. Not piped: a pipe runs `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/calendar.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" stage2-plan | tail -1 | awk '{print $1}')
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK: tasks $FIRST..$LAST of $N_TASKS at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$FIRST" "$LAST" | xargs -P "$PER_PACK" -I{} sh -c \
+    '"$PY" "$1" stage2-task --index "$2" --calendar "$0/calendar.json" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"

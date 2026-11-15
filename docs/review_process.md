@@ -236,6 +236,28 @@ named-outcome, level-locus and lag-reading, taking the ceiling from 24 to 15. Wr
   baseline under another egg rule (S5). 21 revert checks, all killed. One question S1 leaves
   with the owner: §4.5's coverage does not bound the share of complete sub-paths, and the RBF
   report at τ_s = 15 reads that imbalance when the empty seconds are scattered.
+- **Chunk 1, lens 5 (reuse), 2026-11-12:** two findings, no E1, 4,780 lines read in full. R1: the
+  §9 fast path that §9.2, §7.6's lock check and the 2026-10-10 null rate read as Test B was
+  compared with Test B only by a hand-run script. It agrees today, to 1.4e-11 against an 80-bit
+  reference at production geometry, and is now pinned in CI (`optimization_ledger.md` row 18). R2:
+  Test B's copy of the seed rule is gone. 4 revert checks, all killed.
+- **Chunk 1, lens 6 (conformance), 2026-11-12:** five findings, two E1s, with the owner. F1:
+  Test B's zone p is single-step maxT on the raw c-weighted level statistics, so c decides which
+  level it follows. At c = 1, level 5 owns the null maximum, and raw maxT reads Test B clean in
+  5 of 15 clean-Test-A replicates on generator (ii) (`phase3_diagnostics.md` 2026-11-12). F3:
+  single-step against step-down per-level p's. Test B's tie rule and Test A's RBF σ are now
+  pinned (F2, F5), and the exchangeability caveat is disclosed (F4). 3 revert checks, all
+  killed. Chunk 1's lenses 1–6 are done.
+- **Chunk 1, F1 measured and decided, 2026-11-13:** Test B's zone p is now single-step maxT on
+  standardised level statistics (amendment 2026-11-13; `phase3_diagnostics.md` 2026-11-13). The
+  worst corroboration of a clean Test A over the generators and the c grid is 0.81, against raw
+  maxT's 0.35.
+- **Chunk 2, lens 1 (commitments), 2026-11-13:** six findings. Two E1s, decided by the owner: K1,
+  Outcome 5 is read last and Outcomes 8 and 13 together go to §7.5; K2's sub-question, a fragile
+  replication does not reopen a null. The other fixes: §7.3's reopening is built into the assembly
+  (K2); Appendix A's zone rows are reworded (K4); and the registry is corrected (K3, K5, K6). The
+  verdict ceiling rose 24 → 25 for the omitted `replication-disposition` slot. 4 revert checks,
+  all killed.
 
 **CLOSED 2026-11-06: the rest of `controls/` — opened 2026-10-29 at `9757d6f`, three chunks,
 preconditions computed before spending.** 153 numbered findings, 11 E1 and part of a twelfth, each

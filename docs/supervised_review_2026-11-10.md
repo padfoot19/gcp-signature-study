@@ -263,3 +263,111 @@ wrapper.
 by identity (nothing compares them); the floor gate's stale line reference. Also §7.6's c = 0.5
 beside Test B's zone at the locked c, and `outcome`'s routing of an S1 artefact to Outcome 4,
 both for chunk 2.
+
+## Chunk 1, lens 5: reuse (2026-11-12, at `f93ccc5`)
+
+The lens read all six files, 4,780 lines. The chunk has grown from 3,662 at opening with lenses
+1–4's fixes, and nothing was skipped. It also read the other copy of everything the surface
+duplicates. It examined 21 candidates and reported 2. No copy has diverged and no seed derivation
+collides today. Both probes were re-run before adoption: the production-geometry figures
+reproduce to the digit.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | **The §9 fast path recomputes Test B, and only a hand-run check compared the two.** `event_set_calibration.fast_linear_level_permutation_test` computes Test B's per-level statistic from sufficient sums. §9.2's shares, §7.6's lock check and the Test-B arm of the 2026-10-10 null rate read it as Test B. Its CI tests compare it with Test A's engine on the summed statistic, at depth 4 and c ≥ 1, on whole-window signatures; no test imports both it and Test B. Test B taking a fresh `rng.permutation` each draw, a natural tidy-up, passed all ten CI files that read Test B. Only `scripts/study1_protocol_null_rate.py check`, run by hand, failed. The two agree today. At 450 against 4,500, N = 30, T = 900, L = 5, both are within 1.4e-11 of an 80-bit reference at c = 1 and 0.5, with identical p-values. That also settles the controls round's open item on this form at 1,364 dimensions | `E4 · none · latent` [M] | `TestTheFastPathIsProductionTestB` in the fast path's test file pins levels, unadjusted and family-wise p, the max-statistic p, the shares and the §7.6 region bit against `run_test_b_on_features`. It uses sub-path features at c = 0.5 with an effect, an explicit seed and `seed=None`, and asserts its own no-near-tie precondition. `docs/optimization_ledger.md` row 18 records the fast path, which had no row |
+| R2 | **Test B kept a byte-identical copy of the shared seed rule, and its stated reason was refuted next door.** `test_b._resolve_rng` copied `mmd.permutation._resolve_rng` "because Test B owns its own permutation loop"; the §9 fast path runs its own loop too and imports the rule. A domain tag added to the shared rule's `seed=None` branch moved Test A and the fast path and left Test B behind, every test green. Test B's policy tests pinned the copy to a third restatement | `E3 · record · latent` [M] | Test B imports the rule. The policy tests moved to `tests/mmd/test_permutation.py`, where the rule lives, and Test B's tests assert it has no rule of its own. The registry entry `s1-phase3-tests-draw-from-rng-seed` lists one symbol, and `mmd/permutation.py`'s module note says the rule is the one thing the three loops share |
+
+**Revert checks: 4, all killed, beside an unmutated control that passes.**
+- Test B taking a fresh permutation each draw fails the new pin.
+- Test B's share read at c = 1 fails the pin.
+- Test B wrapping the rule in a function of its own fails the identity test.
+- A domain tag on the shared rule fails the moved policy tests. It no longer fails the pin's
+  `seed=None` case, as the fix intends: Test B and the fast path now move together.
+
+**Declined, with the reason** (from the lens's 19):
+- **The two `LOCKED_WINDOW_SIZES_SECONDS` copies.** Nothing pins them to each other or to §5.3.
+  Lens 4 already recorded the stake as none, because their readers are the echo's path entries
+  only.
+- **Test D's complete-sub-path admission and `window_feature`'s refusal.** Both read
+  `complete_subpaths`, and the existing tests catch `.any()` → `.all()` and a read of the arm's
+  cells.
+- **The §5.1 feature route inside the surface is clean.** Nothing builds a feature from a
+  `Window` except through `stack_window_features`.
+- **Test B's `_stack_level_features` against `phi_weight_levels`.** Byte-identical in 80 of 80
+  cases, and pinned.
+- **Test D's perturbation seeds.** Their first four share the low 32 bits of Phase 5's children
+  1–4, because both use one un-namespaced `SeedSequence(seed).spawn` tree. There is no cost
+  today. A warning for anyone who later deduplicates them through Phase 5's `_child_seeds`:
+  doing so would hand Test D's first start shifts the partitions of Phase 5's tests at equal pool
+  sizes. Namespace them instead, as `spectral_band` does.
+- **The rest:** `_HEADLINE_FIELDS`, the depth checks, `PValueBand`'s labels, the c-weight undoing,
+  `_level_offsets` imported privately across packages, `_primary_of` and `_sets_read`. Each is
+  pinned or carries no stake.
+
+**Cut, for other passes:**
+- **Vacuity:** §5.3's window-size set is pinned by nothing.
+- **Chunk 3's vacuity:** `tests/supervised/conftest.py`'s `make_paths_from_generator` claims to be
+  "byte-identical to what `Window.network_path()` would produce", and no test compares the two.
+- **Claims:** the identity sentence at `scripts/study1_protocol_null_rate.py:21–24`, which holds
+  at HEAD but is unpinned.
+- **`scripts/`:** `scripts/study1_level_share_directional.py:83–105` builds the §5.1 feature
+  itself, bypassing `window_feature`. Its synthetic windows report every second, so the §7.6 cuts
+  are unaffected, as the S1 amendment's census found.
+
+## Chunk 1, lens 6: conformance (2026-11-12, at `372bb6f`)
+
+The three src files were read in full, `test_test_a.py` and `test_test_b.py` in full, and `test_test_d.py` by structure. The lens relied on these §12.1 rows and did not re-derive them: the unbiased MMD², the median heuristic, the φ weight, level additivity, the engine's Phipson–Smyth rule, Welch/James, and the §5.1 feature.
+- **Its worklists:** three uncited published methods, all in `test_b.py`, and no cited method missing from §12.1. Five constructions are novel and each is pinned against an independent oracle, so they are not findings.
+- **Missing sources:** Westfall and Young (1993) and Phipson and Smyth (2010) are not on disk, so the lens worked from the standard definitions.
+- **Verification:** every probe was re-run and both measurements' records were re-read before adoption, and every figure reproduces.
+
+Five findings: two E1s, which go to the owner; one E3; two E4s.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | **Test B's zone p is single-step maxT on the raw c-weighted level statistics, so c decides which level it follows.** §6.2 says "max-statistic permutation across levels" and does not say over what scale. At the §9 geometry, at c = 0.5 the null maximum's top 5% is shared (level 3 0.50, level 1 0.24). At c = 1 it is level 5's (0.96), and on generator (ii) raw maxT reads Test B clean in 5 of 15 clean-Test-A replicates where minP and Bonferroni read 15. At c = 0.5, minP beats raw maxT by 0.150 on (ii) and loses by 0.067 on (i). One sample's zone p reads 0.0075, 0.0005, 0.0020 and 0.0055 at c = 0.25, 0.5, 1 and 2, with bit-identical unadjusted p's (`docs/phase3_diagnostics.md` 2026-11-12) | `E1 · verdict · latent` [M] | **owner: standardised maxT** (2026-11-13; amendment 2026-11-13), on the measurement's pre-fixed rule: worst case 0.81 against raw maxT's 0.35, minP 0.77, Bonferroni 0.71 (`docs/phase3_diagnostics.md` 2026-11-13). Built in `test_b.py`; pinned against the definition and by c-invariance. Before that: **measure, then choose** (2026-11-12). Raw maxT, standardised maxT, minP and Bonferroni are compared at the §9 geometry across generators and the §9.1 c grid, with the design and the reading rule fixed first, as for Test C's interval. Standardised maxT, which keeps §6.2's wording and is c-invariant, measured +0.133 (SE 0.044) on (ii) and −0.017 (SE 0.038) on (i) against raw maxT at c = 0.5. `test_b.py` now cites Westfall and Young and states the dependence on c |
+| F2 | **Test B's own loop counts a tie against the observed, and nothing pinned it.** The engine's tie-rule pin (§12.2) does not reach Test B, which runs its own loop. Strict `>` at both comparisons passed all six files that read Test B. Identical samples would then read p = 1/(B + 1), marginal | `E4 · none · latent` [M] | `TestAPermutationTyingTheObservedCountsAgainstIt` drives identical features through `run_test_b_on_features` and requires every p to be 1. Phipson and Smyth (2010) is cited |
+| F3 | **The per-level adjusted p's are single-step. §6.2 does not choose between single-step and step-down.** On a sample with effects at levels 1 and 3, level 1 reads 0.529 single-step and 0.0975 step-down. The zone p is 0.0005 under both. Nothing in `src/` reads the per-level adjusted p for a verdict | `E1 · number · latent` [M] | **owner: single-step, recorded** (amendment 2026-11-12, second entry; §6.2 cites Westfall and Young). Step-down not taken: no verdict moves either way, and it would not resolve F1 |
+| F4 | **A per-level p tests exchangeability, not equal means.** Generator (ii) leaves level 1's mean at zero and widens it in events. At 45 against 450, level 1's unadjusted rate at α = 0.05 is 0.065 at 18 ρ_w and 0.110 at 92 ρ_w; at 1:1 it is 0.020 and 0.040. The raw-maxT adjusted p is protected because levels 2 and 4 rise too. Bonferroni sits at 0.050. At GCP scale the effect is negligible | `E3 · number · latent` [A] | disclosed in `test_b.py`'s docstrings with the measurement, and carried to the fallback's registry note. §6.8.4's "level-1 null on (ii)" reading inherits it at strong ρ: that is cut to `controls/` |
+| F5 | **Test A's RBF σ is the median on the pooled φ-weighted features, as §6.1 says, and nothing pinned it.** σ taken on the raw features gives an MMD² 86 times smaller and passed every file that runs the RBF arm | `E4 · none · latent` [M] | `TestTheRbfBandwidthIsReadOnTheWeightedFeatures` pins it against SciPy's pooled-weighted median through the module's own `rbf_mmd_squared` |
+
+**Revert checks: 3, all killed.** Strict `>` in Test B's unadjusted count and in its adjusted count each fail the tie test. A σ off the weighted median fails the bandwidth test.
+
+**Cut, for other passes:**
+- **Chunk 2 (`combination`):** given a clean Test A at c = 0.5, Test B's zone p was below 0.005 in 31 of 31 (ii) and 30 of 32 (i) replicates. B's corroboration is nearly automatic there, as §7.2 concedes.
+- **Claims:** the registry's "the widest null sets the max", now corrected in the note. Also `phase6_diagnostics.md` 2026-10-10's sentence that §10's trigger "does not fire under the complete null": the trigger is defined under a level-n injection.
+- **Vacuity:** `TestFwerCalibration` runs at c = 0.05, where level 1 owns the maximum. It checks what is effectively a one-level test.
+- **`controls/`:** F4's reach into §6.8.4.
+
+## Chunk 2, lens 1: commitments (2026-11-13, at `d408b00`, finished at `b34b61a`)
+
+The decision layer: `combination.py`, `level_locus.py`, `lag_structure.py` and `outcome.py`, with their tests, 4,069 lines read in full. The lens worked from the protocol to the code over §7.1–§7.8 and the §7 rows of Appendix A. It checked routing claims by enumerating `assemble_base_outcome`'s input space. Every finding was reproduced before adoption by re-running the lens's scripts at HEAD. The lens stopped once at the usage limit and was resumed.
+
+Six findings: two E1s, both decided by the owner; one E2; three E5; one E4.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **Outcome 5's criterion reads Phase 4 alone, so it can hold beside Outcomes 3, 4, 6, 7, 8 and 12, and Outcome 13's beside Outcome 8. The preamble sends such overlaps to §7.5; the assembly ordered them by a rule no clause stated.** 2,255 and 600 consistent enumerated cells. No Q was carried on a rejection, and the test oracle stated the code's order as the protocol's | `E1 · verdict · latent` [M] | **owner** (amendment 2026-11-13, second entry): Outcome 5 is read last, short of a rejection, a fragile signal and Outcome 8, with Q reported beside every other outcome (`BaseOutcomeResult.phase4_q_above_band`). Outcomes 8 and 13 together go to §7.5 with both readings stated (`SECTION_7_5_OUTCOMES_8_AND_13`; 1,200 of Outcome 8's 2,400 cells). Registry `s1-outcome-5-13-overlap-precedence` |
+| K2 | **§7.3's "a replication rejection reopens the result under §7.5" never reached the assembly.** `final_verdict` returned REOPENED, but `OutcomeInputs` had no replication input, so a reopened full null read Outcome 2. One reading for the owner: is a replication fragile signal a rejection? | `E2 · verdict · latent` [M]; sub-question `E1` [A] | `OutcomeInputs.replication`; a REOPENED null or inconclusive main goes to §7.5 with its own pattern as the base pattern, and REOPENED beside a rejection is refused. **Owner:** a fragile replication does not reopen it, now stated in §7.3 and pinned. Registry `s1-replication-reopen-routing`; slot `replication-disposition` added, ceiling 24 → 25 with its argument |
+| K3 | **`s1-level-locus-rule` was `implemented`, but `locus_for`, the call it relied on, has no caller, and the assembly takes the locus from its caller** | `E5 · record · actual` [M] | Status `implemented_unwired`. The two docstrings and the section-scope comment that said otherwise are corrected. The build that would put §7.6's guards on the outcome path (the assembly reading the c = 0.5 `TestBResult` through `locus_for`) is owed with the Phase-3 runner |
+| K4 | **Appendix A's two p ≥ 0.20 zone rows still read "ES CI contains/excludes 0".** Both §7.1 amendments stopped short of the table, and transcribed, the rows would make Test C's clean null unreachable | `E5 · record · actual` [M] | **owner:** reworded to §7.1's text (amendment 2026-11-13, second entry). No rule moves |
+| K5 | **`s1-lag-structure-reading` still said "a two-sided z of 1.96"**, the reading amendment 2026-10-01 (sixth entry) removed | `E5 · record · actual` [M] | Statement corrected: γ̂₁ one-sided, the contrast two-sided, the z and lag-0 reports, and the label's verdict-surface status |
+| K6 | **Four reporting obligations on the assembled outcome had no entry and no field.** Outcome 8's ρ* proximity and scope; a fragile main's disconfirming companion; a gate-less rejection's readings; Outcome 11's null rate | `E4 · record · latent` [M] | Registry `s1-outcome-report-obligations` (absent), owed with the Phase-3 report |
+
+**Revert checks: 4, all killed:**
+- Outcomes 8 and 13 read as 8.
+- The reopening ignored.
+- Q not carried.
+- A fragile replication reopening.
+
+The recorded null run re-read through the new assembly moves no count (`docs/phase6_diagnostics.md` 2026-10-10).
+
+**Carried items, dispositions:**
+- **(a)**, §7.6 at c = 0.5 against Test B's zone at the locked c: already registered.
+- **(b)**, the S1 artefact: moot.
+- **(c)**, B's corroboration near-automatic given a clean Test A: the lens asked what B is for. That was put to the owner beside the Test B measurement, and amendment 2026-11-13 records it.
+- **(d)**, the null-rate script's inline Phase-5 map: the surface's half is not at fault.
+
+**Cut, for other lenses:**
+- **Invariants:** the assembly accepts a rejection or fragile verdict with zones §7.2 cannot produce. It refuses only a rejection beside a clean-null Test A, and its docstring claims more.
+- **Claims:** `classify_level_locus` checks no T, and `classify_lag_structure` accepts any τ_s ≥ 3. Neither is reachable.

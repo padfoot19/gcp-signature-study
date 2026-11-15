@@ -118,7 +118,7 @@ class TestTaskTable:
         """Oracle: the amendment's counts — 9,900 per arm, 1,000 kNN archives, 800 per point."""
         plan = production_plan()
         assert (plan.grid.n_days, plan.n_type_i, plan.n_knn, plan.n_positive) == (
-            5_479,
+            5_844,
             9_900,
             1_000,
             800,
@@ -1328,7 +1328,7 @@ class TestOneOwnerForTheMainSetAndTheCalendar:
         grid = production_plan().grid
         assert aggregator.MAIN_SET is config.MAIN_SET
         assert grid.start.date() == config.MAIN_SET[0]
-        assert grid.n_days == (config.MAIN_SET[1] - config.MAIN_SET[0]).days + 1 == 5_479
+        assert grid.n_days == (config.MAIN_SET[1] - config.MAIN_SET[0]).days + 1 == 5_844
         echo = {"grid_start": grid.start.isoformat(), "grid_days": grid.n_days}
         assert aggregator._phase4_control_span_failures({"result": {"config_echo": echo}}) == []
 
@@ -1373,15 +1373,17 @@ class TestOneOwnerForTheMainSetAndTheCalendar:
         windows = [
             ew(1, "2005-06-01 10:00", "2005-06-01 11:00"),
             ew(2, "1999-12-31 23:00", "2000-01-01 01:00"),  # straddles the start
-            ew(3, "2014-12-31 23:00", "2015-01-01 00:00"),  # ends on the span's end: inside
+            ew(3, "2015-12-31 23:00", "2016-01-01 00:00"),  # ends on the span's end: inside
             ew(1, "2005-06-02 10:00", "2005-06-02 11:00"),  # event 1's second window
-            ew(4, "2014-12-31 23:30", "2015-01-01 00:30"),  # straddles the end
+            ew(4, "2015-12-31 23:30", "2016-01-01 00:30"),  # straddles the end
             ew(5, "2010-01-01 00:00", "2010-01-01 01:00"),
-            ew(5, "2015-03-01 00:00", "2015-03-01 01:00"),  # one window out takes the event out
+            ew(5, "2016-03-01 00:00", "2016-03-01 01:00"),  # one window out takes the event out
+            # Across the end of 2014, the span's end until amendment 2026-11-15: inside now.
+            ew(6, "2014-12-31 23:30", "2015-01-01 00:30"),
         ]
         kept = main_set_events(windows)
         # Grouped by event, in first-appearance order: the order the calendar file is written in.
-        assert [(w.event_id, w.start.day) for w in kept] == [(1, 1), (1, 2), (3, 31)]
+        assert [(w.event_id, w.start.day) for w in kept] == [(1, 1), (1, 2), (3, 31), (6, 31)]
 
 
 class TestRunProvenance:

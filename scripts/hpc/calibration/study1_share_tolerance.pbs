@@ -1,0 +1,80 @@
+#!/bin/bash
+# ===========================================================================
+# The tolerance of §4.5's sixth criterion at production size (NUS Atlas, one-core tasks packed)
+#
+# WHY: the owner decided on 2026-11-12 to add a sixth matching criterion, the share of complete
+# sub-paths, and to check its tolerance at production size before the amendment is written. The
+# design, the arms and the rule are docs/preregistration_design_notes.md 2026-11-12, fixed before
+# any replicate. It gates nothing, and moves no registered value.
+# WHAT: one task of scripts/study1_share_tolerance.py's table (`plan` prints it): one replicate,
+# 450 event against 4,500 baseline windows, nine arms under four statistics, on one core, one JSON
+# record in $OUTDIR/records. A task already recorded is skipped, so a failed pack is resubmitted
+# as is. Run it packed, through scripts/hpc/pack_parallel.pbs, whose PBS_ARRAY_INDEX this reads.
+# COST: a production-size Test A took 177 s (linear) and 292 s (RBF) on the workstation at B = 200,
+# and a replicate runs 18 of each beside 7 min of features: about 2.4 core-hours there, about 4 on
+# Atlas, about 800 core-hours for the 200 replicates. Peak memory about 1.3 GB a task (a 4,950^2
+# Gram and eight feature sets); 24 tasks plus half is 48 GB.
+# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
+# code. The job refuses to run if src/ or the driver differs from it. Edit the file: this script
+# assigns it, so `qsub -v` cannot set it.
+#
+# SUBMIT on Atlas (a clone at the pinned commit; the packer copied per pack_parallel.pbs's header):
+#   OUT=/hpctmp/$USER/s1_share_tolerance && mkdir -p "$OUT/logs" && cd "$OUT" \
+#     && seq 0 199 | xargs -n 24 > packs.txt
+#   qsub -J 0-8 -P gcp_gdelt_probe -q parallel -l select=1:ncpus=24:mem=48gb -l walltime=16:00:00 \
+#     -N s1sharetol \
+#     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-testci/scripts/hpc/calibration/study1_share_tolerance.pbs,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-testci,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+# THEN, on the login node:
+#   python scripts/study1_share_tolerance.py compose --records $OUT/records --out $OUT/tolerance.json
+# ===========================================================================
+#PBS -P personal-e1353371
+#PBS -q auto
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -N s1sharetol
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
+CAL_VENV="${CAL_VENV:-$HOME/gcp-signature-reanalysis/.venv}"
+REPLICATES="${REPLICATES:-200}"
+PRECOMMIT_SHA="1810238"
+SCRIPT=scripts/study1_share_tolerance.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+# EXTRA_PYTHONPATH: on Atlas, the pure-Python packages its micromamba env lacks (bs4 and others),
+# pinned to uv.lock and installed with `pip install --no-deps --only-binary=:all: --target`, as the
+# burst job reads them. Vanda's uv-synced env needs none.
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/sharetol_$PBS_ARRAY_INDEX.log"
+{
+  echo "=== the share tolerance, replicate $PBS_ARRAY_INDEX of $REPLICATES ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" task --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/records" --replicates "$REPLICATES" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

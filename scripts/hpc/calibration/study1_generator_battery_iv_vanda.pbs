@@ -1,0 +1,69 @@
+#!/bin/bash
+#PBS -N s1ivbattery
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=72:mem=96gb
+#PBS -l walltime=08:00:00
+#PBS -j oe
+#
+# §6.8 item 3's generator (iv), shared volatility, through the full set-level battery, on Vanda
+# (lock-in reminder 5: §6.7's nonlinear-reading settlement, amendment 2026-09-28, waits on it; the
+# owner chose Vanda and a pilot first, 2026-11-14).
+#
+# `scripts/study1_generator_battery.py --only iv` at its registered defaults: (iv)'s eight-point
+# grid at its replicate floor of 800, M = 450 events at 10:1 baselines, N = 30, T = 900 s,
+# tau_s = 3, depth 5 and B = 10,000, at §9.1's selected c = 0.5 (docs/phase6_diagnostics.md, the
+# bracket entry). Nothing here reads real GCP data. M = 450 is §6.8.3's registered geometry until
+# the archive fixes the exact M, which is 451 at most (docs/preregistration_design_notes.md
+# 2026-11-14); §6.8.3 re-runs the calibration at the exact M before lock.
+#
+# Sized from the pilot (job 1554599, 2026-11-14, this clone at 685fae7): two replicates at each grid
+# point, 16 units in 1,531 core-seconds, about 96 a unit, its largest process 777 MB. The full run is
+# 6,400 units, about 170 core-hours: about 2.5 to 3 hours on 72 workers, so the walltime is about
+# three times that. Memory: 72 workers at the pilot's largest process is 56 GB, and half again.
+#
+# PRECOMMIT_SHA is the pilot's commit, where the clone stays: stage 2's job
+# (study1_phase4_partial_windows_stage2_vanda.pbs) runs from the same clone and needs its src/ equal
+# to 9820ae6's, which 685fae7's is. Between 685fae7 and the commit adding this file, the battery's
+# code path changed only in docstrings, a behaviour-preserving split of paths/window.py's
+# centred_window_start and new readers in controls/runners/_verdict.py.
+#
+# Submit from ~/iv_battery, with this file copied there:  qsub study1_generator_battery_iv_vanda.pbs
+# The driver refuses before any run if ~/iv_battery/generator_iv.json already exists.
+set -euo pipefail
+
+PRECOMMIT_SHA="685fae7"
+REPO="${REPO:-$HOME/gcpsig-pw}"
+OUTDIR="${OUTDIR:-$HOME/iv_battery}"
+DRIVER=scripts/study1_generator_battery.py
+C_PHI=0.5
+WORKERS=72
+
+mkdir -p "$OUTDIR"
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH (stage 2's pack 0, job 1553111, exited 127 on it,
+# 2026-11-14); the module puts one there. Not piped: a pipe runs `module` in a subshell.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+
+echo "generator (iv) battery: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse --short HEAD), $WORKERS workers, c = $C_PHI"
+/usr/bin/time -v "$PY" "$DRIVER" --out "$OUTDIR" --c-phi "$C_PHI" --workers "$WORKERS" --only iv
+echo "generator (iv) battery: done $(date -u +%FT%TZ)"

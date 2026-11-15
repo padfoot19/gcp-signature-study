@@ -5,11 +5,14 @@ amendment 2026-11-10 (seventh entry) says what that means. Two checks must both 
 
 1. **GCP's published record composes to its published total**
    (:func:`check_published_record`). GCP prints each formal event's Z-score to three decimals and
-   their total as Stouffer Z = 7.310 over 500 events. Over the events the registry's Include
-   column does not reject, the published values must number 500 and compose to 7.310 within 0.002,
-   as ΣZ/√n or as the recipe's χ² composite. The composition that returns the total is the one the
-   second check uses on both sides; if both return it, ΣZ/√n. This check takes the published
-   table and the registry and nothing else: it has no archive argument and reads no RNG data.
+   their total as Stouffer Z = 7.310 over 500 events. Every event the registry's Include column
+   does not reject must carry a published value, and the values must number 500 and compose to
+   7.310 within 0.002, as ΣZ/√n or as the recipe's χ² composite. The two pages are read through
+   a pinned correspondence (:class:`PublishedCorrespondence`) naming the ways they are known to
+   differ, and any other difference fails the check. The composition that returns the total is
+   the one the second check uses on both sides; if both return it, ΣZ/√n. This check takes the
+   published table, the registry and the correspondence and nothing else: it has no archive
+   argument and reads no RNG data.
 2. **The pipeline matches the published record on the events it can compute**
    (:func:`check_pipeline_against_published`). Those are the events of check 1 whose recipe the
    pipeline implements and for every day of whose window the archive holds data. On them the
@@ -31,13 +34,27 @@ The three cuts, 500 events, 0.002 and 0.05, are module constants and no function
 an argument, so none can be moved at a call site.
 
 **State of the reader of GCP's table.** :func:`parse_published_results_html` was written from the
-table's column headers and two example rows, which a page fetch returned on 2026-11-10
-(``docs/phase1_diagnostics.md`` of that date). It has never been run on the page: reading GCP's
-per-event results is the owner's call, and it has not been made. The reader therefore refuses
-rather than guesses. It raises when it does not find exactly one header row naming the event and
-Z-score columns, or finds an event twice, and it returns every row it could not read. Its tests
-exercise a table written in the shape described, which is not evidence that the page has that
-shape (``docs/testing_instructions.md`` §2.8). The first run on a real snapshot is that evidence.
+table's column headers and two example rows, which a page fetch returned on 2026-11-10. It was
+first run on the page on 2026-11-13, at the owner's go-ahead, on the snapshot with sha256
+``e13d7abe…`` (``docs/phase1_diagnostics.md`` 2026-11-13). There it read 315 of 513 rows. Event
+104's value is printed ``-.064``, and every row from 317 to 513 writes its number with a tilde,
+``~317``. Both are read since that run. The page gives no legend for the tilde. Measured against
+the registry, it marks numbers that are not always the registry's: three rows (``~344`` to
+``~346``) are the registry's 345 to 347, and ``~347`` has no registry row. The reader records
+which rows carried it (:attr:`PublishedResults.approximate_numbers`). It does not correct them;
+the pinned correspondence does. The reader still refuses rather than guesses when it does not find
+exactly one header row naming the event and Z-score columns, or finds an event twice, and it
+returns every row it could not read.
+
+**The correspondence** (:class:`PublishedCorrespondence`, ``configs/published_results_correspondence``
+``.json``). Both pages are GCP's, both are hand-edited, and on the 2026-11-13 snapshot they differ
+in four events and three numbers. The file names each difference, built by hand against the two
+pages and GCP's event pages (the diagnostics entry above), and is tied to the snapshot by its
+sha256. It renumbers the table's rows where the table's number is not the registry's. It names the
+published events with no registry row, which are composed into the 500 because GCP's total is over
+them. And it names the accepted events with no published value. A difference it does not name fails
+check 1, and so does one it names that is not there; that is the owner's reading of the count
+(2026-11-13, lock-in reminder 22).
 
 References
 ----------
@@ -53,6 +70,7 @@ References
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Mapping, Sequence
@@ -114,10 +132,19 @@ _EVENT_HEADER: Final[str] = "event"
 #: "Stouffer Z", which this does not match.
 _Z_HEADER: Final[str] = "z-score"
 
-#: An event cell: the number, with any trailing asterisks the registry's ``Num`` cell also carries.
-_EVENT_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<id>\d+)\**$")
-#: A Z-score cell: a signed decimal. Three decimals as a rule; the page prints one with four.
-_Z_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
+#: An event cell: the number, with any trailing asterisks the registry's ``Num`` cell also carries,
+#: and the leading tilde the page writes on every number from 317 (2026-11-13 snapshot).
+_EVENT_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<tilde>~)?(?P<id>\d+)\**$")
+#: A Z-score cell: a signed decimal. Three decimals as a rule; the page prints one with four, and
+#: one with no digit before the point (event 104, ``-.064``).
+_Z_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$")
+
+#: The committed correspondence between GCP's two pages, for the pinned snapshot.
+DEFAULT_CORRESPONDENCE_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[3] / "configs" / "published_results_correspondence.json"
+)
+#: The correspondence file's schema version; a file declaring another is refused.
+CORRESPONDENCE_SCHEMA_VERSION: Final[int] = 1
 
 
 class Composition(str, Enum):
@@ -144,6 +171,152 @@ class PublishedResults:
     sha256: str | None = None
     #: The snapshot file, when read from one.
     source: Path | None = None
+    #: Event numbers the table writes with a leading tilde, ascending. Reported; the tilde marks
+    #: numbers that are not always the registry's, which the correspondence corrects.
+    approximate_numbers: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class PublishedCorrespondence:
+    """How GCP's results table and its registry differ, named one difference at a time.
+
+    Every field is keyed by the page that holds the event: ``renumbered`` maps a table number to
+    the registry number of the same event, ``published_without_registry_row`` holds table numbers,
+    and ``accepted_without_published_value`` holds registry numbers.
+    """
+
+    #: The snapshot of the results table this was built against; ``None`` for one that names no
+    #: difference, which claims nothing about a snapshot and applies to any.
+    snapshot_sha256: str | None
+    renumbered: Mapping[int, int]
+    published_without_registry_row: frozenset[int]
+    accepted_without_published_value: frozenset[int]
+
+    @property
+    def names_nothing(self) -> bool:
+        """Whether this names no difference: the two pages agree number for number."""
+        return not (
+            self.renumbered
+            or self.published_without_registry_row
+            or self.accepted_without_published_value
+        )
+
+
+#: The pages agree number for number: no event renumbered, none on one page alone.
+NO_DIFFERENCES: Final[PublishedCorrespondence] = PublishedCorrespondence(
+    snapshot_sha256=None,
+    renumbered=MappingProxyType({}),
+    published_without_registry_row=frozenset(),
+    accepted_without_published_value=frozenset(),
+)
+
+
+def _positive_int(value: object, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{where}: {value!r} is not an event number")
+    return value
+
+
+def load_published_correspondence(path: Path | str) -> PublishedCorrespondence:
+    """Read the correspondence between GCP's two pages from its JSON file.
+
+    Raises
+    ------
+    ValueError
+        If the file's schema version is not :data:`CORRESPONDENCE_SCHEMA_VERSION`, it names no
+        snapshot while naming a difference, an entry is not an event number, an entry gives no
+        rationale, or one number is named twice.
+    """
+    source = Path(path)
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    version = raw.get("schema_version")
+    if isinstance(version, bool) or version != CORRESPONDENCE_SCHEMA_VERSION:
+        raise ValueError(
+            f"{source}: schema_version {version!r} is not {CORRESPONDENCE_SCHEMA_VERSION}"
+        )
+
+    def entries(key: str) -> list[dict[str, object]]:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(e, dict) for e in value):
+            raise ValueError(f"{source}: '{key}' must be a list of objects")
+        for entry in value:
+            if not str(entry.get("rationale", "")).strip():
+                raise ValueError(f"{source}: an entry of '{key}' gives no rationale: {entry!r}")
+        return value
+
+    renumbered: dict[int, int] = {}
+    for entry in entries("renumbered"):
+        table = _positive_int(entry.get("table"), f"{source}: renumbered table")
+        if table in renumbered:
+            raise ValueError(f"{source}: table number {table} is renumbered twice")
+        renumbered[table] = _positive_int(entry.get("registry"), f"{source}: renumbered registry")
+    if len(set(renumbered.values())) != len(renumbered):
+        raise ValueError(f"{source}: two table numbers are renumbered to one registry number")
+    table_only = [
+        _positive_int(e.get("table"), f"{source}: published_without_registry_row")
+        for e in entries("published_without_registry_row")
+    ]
+    registry_only = [
+        _positive_int(e.get("registry"), f"{source}: accepted_without_published_value")
+        for e in entries("accepted_without_published_value")
+    ]
+    if len(set(table_only)) != len(table_only) or len(set(registry_only)) != len(registry_only):
+        raise ValueError(f"{source}: an event is named twice")
+    if set(table_only) & set(renumbered):
+        raise ValueError(f"{source}: a table number is both renumbered and without a registry row")
+    snapshot = raw.get("snapshot_sha256")
+    if snapshot is not None and not (
+        isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot)
+    ):
+        raise ValueError(f"{source}: snapshot_sha256 {snapshot!r} is not a lowercase sha256")
+    correspondence = PublishedCorrespondence(
+        snapshot_sha256=snapshot,
+        renumbered=MappingProxyType(renumbered),
+        published_without_registry_row=frozenset(table_only),
+        accepted_without_published_value=frozenset(registry_only),
+    )
+    if snapshot is None and not correspondence.names_nothing:
+        raise ValueError(f"{source}: names differences but no snapshot they were found in")
+    return correspondence
+
+
+def published_by_registry_number(
+    published: PublishedResults, correspondence: PublishedCorrespondence
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Return the published values keyed by registry number, and those with no registry row.
+
+    The second mapping is keyed by table number.
+
+    Raises
+    ------
+    ValueError
+        If the correspondence was built against another snapshot, names a table number the table
+        does not hold, or two table rows land on one registry number. Each means the
+        correspondence does not describe this table, and reading it anyway would decide check 1.
+    """
+    if not correspondence.names_nothing and correspondence.snapshot_sha256 != published.sha256:
+        raise ValueError(
+            f"the correspondence was built against the snapshot {correspondence.snapshot_sha256}, "
+            f"not this one ({published.sha256})"
+        )
+    named = set(correspondence.renumbered) | correspondence.published_without_registry_row
+    absent = sorted(named - set(published.z_by_event))
+    if absent:
+        raise ValueError(f"the correspondence names table rows {absent} this table does not hold")
+    by_registry: dict[int, float] = {}
+    table_only: dict[int, float] = {}
+    for number, z in published.z_by_event.items():
+        if number in correspondence.published_without_registry_row:
+            table_only[number] = z
+            continue
+        registry_number = correspondence.renumbered.get(number, number)
+        if registry_number in by_registry:
+            raise ValueError(
+                f"two table rows land on registry number {registry_number} through the "
+                "correspondence"
+            )
+        by_registry[registry_number] = z
+    return by_registry, table_only
 
 
 def _cell_text(cell: Tag) -> str:
@@ -205,6 +378,7 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
 
     z_by_event: dict[int, float] = {}
     without_z: list[int] = []
+    approximate: list[int] = []
     unreadable: list[tuple[int, str, str]] = []
     rows = [row for row in table.find_all("tr") if row.find_parent("table") is table]
     for index, row in enumerate(rows[rows.index(header_row) + 1 :], start=1):
@@ -224,6 +398,8 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
         event_id = int(match.group("id"))
         if event_id in z_by_event or event_id in without_z:
             raise ValueError(f"event {event_id} appears twice in the published table")
+        if match.group("tilde"):
+            approximate.append(event_id)
         # A typographic minus sign is a minus sign.
         raw_z = cells[z_col].replace("\u2212", "-")
         if not raw_z:
@@ -237,6 +413,7 @@ def parse_published_results_html(html: str | bytes) -> PublishedResults:
         z_by_event=MappingProxyType(z_by_event),
         events_without_z=tuple(without_z),
         unreadable_rows=tuple(unreadable),
+        approximate_numbers=tuple(sorted(approximate)),
     )
 
 
@@ -284,6 +461,7 @@ def load_published_results(path: Path | str, *, expected_sha256: str | None) -> 
         unreadable_rows=parsed.unreadable_rows,
         sha256=digest,
         source=source,
+        approximate_numbers=parsed.approximate_numbers,
     )
 
 
@@ -373,24 +551,37 @@ def _within(value: float, target: float, band: float) -> bool:
 class PublishedRecordCheck:
     """The result of §11's first check, with everything a failure is diagnosed from."""
 
-    #: The published values over the accepted events number 500 and a composition returns 7.310.
+    #: Every accepted event carries a published value or is named as having none, the
+    #: correspondence's named differences are all there, the values number 500, and a
+    #: composition returns 7.310.
     passed: bool
-    #: The events of check 1, ascending: accepted by the registry and carrying a published Z.
+    #: The registry's events of check 1, ascending registry numbers: accepted, and carrying a
+    #: published value through the correspondence.
     event_ids: tuple[int, ...]
-    #: ``len(event_ids)`` is :data:`PUBLISHED_EVENT_COUNT`.
+    #: ``len(event_ids)`` and the published events with no registry row number
+    #: :data:`PUBLISHED_EVENT_COUNT`.
     count_matches: bool
-    #: Each composition of the published values over ``event_ids``.
+    #: Each composition of the published values over ``event_ids`` and the published events with
+    #: no registry row.
     composites: Mapping[Composition, float]
     #: Whether each lies within :data:`PUBLISHED_RECORD_BAND` of :data:`PUBLISHED_TOTAL_Z`.
     returns_total: Mapping[Composition, bool]
     #: The composition check 2 uses on both sides: the one that returns the total, ΣZ/√n if both
     #: do, ``None`` if neither does.
     composition: Composition | None
-    #: Accepted events the table gives no Z-score for, ascending. Reported; the count above is of
-    #: the events that have one.
+    #: Accepted events the table gives no Z-score for, ascending registry numbers. Check 1 fails
+    #: unless these are exactly the correspondence's ``accepted_without_published_value``.
     accepted_without_published_z: tuple[int, ...]
-    #: Events the table gives a Z-score for that the registry rejects or does not hold, ascending.
+    #: Registry numbers the table gives a Z-score for that the registry rejects or does not hold,
+    #: ascending (GCP's own excluded events among them).
     published_not_accepted: tuple[int, ...]
+    #: Published events the correspondence names as having no registry row, ascending table
+    #: numbers. Composed into the 500, since GCP's total is over them.
+    published_without_registry_row: tuple[int, ...]
+    #: The correspondence the table was read through.
+    correspondence: PublishedCorrespondence
+    #: Table numbers written with a tilde, carried from the table.
+    approximate_numbers: tuple[int, ...]
     #: Carried from the table and the registry, so a row neither could read is not invisible.
     unreadable_published_rows: tuple[tuple[int, str, str], ...]
     registry_parse_errors: tuple[tuple[int, str, str], ...]
@@ -423,14 +614,18 @@ def _accepted_events(registry: EventRegistry) -> dict[int, EventRecord]:
 
 
 def check_published_record(
-    published: PublishedResults, registry: EventRegistry
+    published: PublishedResults,
+    registry: EventRegistry,
+    correspondence: PublishedCorrespondence,
 ) -> PublishedRecordCheck:
     """§11, check 1: GCP's published per-event record composes to its published total.
 
-    Over the events the registry's Include column does not reject, the published Z-scores must
-    number 500 and compose to 7.310 within 0.002, as ΣZ/√n or as the recipe's χ² composite. The
-    function takes the published table and the registry: it has no archive argument, and reads no
-    RNG data.
+    The table is read through ``correspondence``. Every event the registry's Include column does
+    not reject must carry a published value, unless the correspondence names it as having none.
+    The published values over those events, with the published events the correspondence names as
+    having no registry row, must number 500 and compose to 7.310 within 0.002, as ΣZ/√n or as the
+    recipe's χ² composite. The function takes the published table, the registry and the
+    correspondence: it has no archive argument, and reads no RNG data.
 
     Parameters
     ----------
@@ -438,29 +633,34 @@ def check_published_record(
         GCP's per-event Z-scores, from :func:`load_published_results`.
     registry
         The event registry, with its Include column.
+    correspondence
+        How the two pages differ: :func:`load_published_correspondence` of the committed file
+        for the pinned snapshot, or :data:`NO_DIFFERENCES`. Required, with no default, so that
+        the reading of the two pages is something the caller states.
 
     Returns
     -------
     PublishedRecordCheck
-        ``passed`` with both conditions; ``composition`` is set whenever a composition returns
-        the total, also when the count fails, so that the second check can still be computed for
-        the diagnosis.
+        ``passed`` with every condition; ``composition`` is set whenever a composition returns
+        the total, also when another condition fails, so that the second check can still be
+        computed for the diagnosis.
 
     Raises
     ------
     ValueError
-        If the registry holds an accepted event number twice or an inconsistent record.
+        If the registry holds an accepted event number twice or an inconsistent record, or the
+        correspondence does not describe this table (:func:`published_by_registry_number`).
 
     Notes
     -----
-    An accepted event with no published Z-score is not among the 500 the check counts; it is
-    listed in ``accepted_without_published_z``. §11 counts "the published values" over the
-    accepted events, so 500 values beside two accepted events without one pass the count, and the
-    list shows that the two event lists differ.
+    The count is the owner's reading (2026-11-13, lock-in reminder 22): an accepted event with no
+    published value fails the check unless the correspondence names it. It had been listed and
+    not counted, so 500 values beside an accepted event with none passed.
     """
     accepted = _accepted_events(registry)
-    event_ids = tuple(sorted(i for i in accepted if i in published.z_by_event))
-    values = [published.z_by_event[i] for i in event_ids]
+    by_registry, table_only = published_by_registry_number(published, correspondence)
+    event_ids = tuple(sorted(i for i in accepted if i in by_registry))
+    values = [by_registry[i] for i in event_ids] + [table_only[n] for n in sorted(table_only)]
     composites = {composition: compose(values, composition) for composition in Composition}
     returns_total = {
         composition: _within(value, PUBLISHED_TOTAL_Z, PUBLISHED_RECORD_BAND)
@@ -471,18 +671,23 @@ def check_published_record(
         composition = Composition.STOUFFER
     elif returns_total[Composition.CHI2_600]:
         composition = Composition.CHI2_600
-    count_matches = len(event_ids) == PUBLISHED_EVENT_COUNT
+    count_matches = len(values) == PUBLISHED_EVENT_COUNT
+    without = tuple(sorted(i for i in accepted if i not in by_registry))
+    # The named differences are exactly the ones found: one not named fails, and so does one
+    # named that is not there, since the correspondence then describes another pair of pages.
+    named_as_found = set(without) == set(correspondence.accepted_without_published_value)
     return PublishedRecordCheck(
-        passed=count_matches and composition is not None,
+        passed=count_matches and composition is not None and named_as_found,
         event_ids=event_ids,
         count_matches=count_matches,
         composites=MappingProxyType(composites),
         returns_total=MappingProxyType(returns_total),
         composition=composition,
-        accepted_without_published_z=tuple(
-            sorted(i for i in accepted if i not in published.z_by_event)
-        ),
-        published_not_accepted=tuple(sorted(i for i in published.z_by_event if i not in accepted)),
+        accepted_without_published_z=without,
+        published_not_accepted=tuple(sorted(i for i in by_registry if i not in accepted)),
+        published_without_registry_row=tuple(sorted(table_only)),
+        correspondence=correspondence,
+        approximate_numbers=published.approximate_numbers,
         unreadable_published_rows=published.unreadable_rows,
         registry_parse_errors=tuple(
             (err.row_index, err.raw_num, err.message) for err in registry.parse_errors
@@ -621,7 +826,10 @@ def check_pipeline_against_published(
             "published values returns the published total, so check 2 has nothing to compare by"
         )
     accepted = _accepted_events(registry)
-    foreign = [i for i in record.event_ids if i not in accepted or i not in published.z_by_event]
+    # The table is read through the correspondence check 1 used, so a renumbered event's
+    # published value is the one its own row gives.
+    by_registry, _ = published_by_registry_number(published, record.correspondence)
+    foreign = [i for i in record.event_ids if i not in accepted or i not in by_registry]
     if foreign:
         raise ValueError(
             f"check 1's events {foreign} are not accepted by this registry or carry no published "
@@ -656,7 +864,7 @@ def check_pipeline_against_published(
         chi2_600 = evaluation.chi2_600_equivalent
         # One event's composite is the normal score of its own p, the quantity GCP prints.
         pipeline_z = composite_z([chi2_600])
-        published_z = published.z_by_event[event.id]
+        published_z = by_registry[event.id]
         chi2_600_values.append(chi2_600)
         compared.append(
             EventComparison(
@@ -702,6 +910,7 @@ def reproduce_published_result(
     processed_dir: Path | str,
     registry: EventRegistry,
     published: PublishedResults,
+    correspondence: PublishedCorrespondence,
 ) -> Phase1Reproduction:
     """Run §11's two checks and return both results.
 
@@ -718,12 +927,14 @@ def reproduce_published_result(
         The event registry, with its Include column.
     published
         GCP's per-event Z-scores, from :func:`load_published_results`.
+    correspondence
+        How the two pages differ (:func:`check_published_record`).
 
     Returns
     -------
     Phase1Reproduction
     """
-    record = check_published_record(published, registry)
+    record = check_published_record(published, registry, correspondence)
     pipeline = (
         None
         if record.composition is None
@@ -762,6 +973,21 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
             "event_ids": list(record.event_ids),
             "accepted_without_published_z": list(record.accepted_without_published_z),
             "published_not_accepted": list(record.published_not_accepted),
+            "published_without_registry_row": list(record.published_without_registry_row),
+            "correspondence": {
+                "snapshot_sha256": record.correspondence.snapshot_sha256,
+                "renumbered": {
+                    str(table): registry_number
+                    for table, registry_number in sorted(record.correspondence.renumbered.items())
+                },
+                "published_without_registry_row": sorted(
+                    record.correspondence.published_without_registry_row
+                ),
+                "accepted_without_published_value": sorted(
+                    record.correspondence.accepted_without_published_value
+                ),
+            },
+            "approximate_numbers": list(record.approximate_numbers),
             "unreadable_published_rows": [list(row) for row in record.unreadable_published_rows],
             "registry_parse_errors": [list(row) for row in record.registry_parse_errors],
         },

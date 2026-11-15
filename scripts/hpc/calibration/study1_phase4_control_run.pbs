@@ -5,6 +5,12 @@
 # WHY: item 4 of 2026-09-26 — the control gating Phase 4 runs at its registered sizes on the main
 # set (2000-01-01, 5,479 days) and the 2026-09-26 main-set calendar (docs/phase4_diagnostics.md
 # 2026-09-26, second to fourth entries; pre_registration.md §6.8 item 5 as amended 2026-09-26).
+# The main set is 2000-01-01 for 5,844 days since amendment 2026-11-15 folded 2015 into it, and
+# the calendar the 465-event file (sha256 6fac79fc...). The code reads both from config and its
+# pins, so a run at a commit after that amendment runs on them. THE RE-RUN ON THEM IS OWED, with
+# every kNN archive generated again (FIELDS from the earlier runs are of the 5,479-day span and
+# are not read); its PRECOMMIT_SHA, clone and commands are written here when it is staged. The
+# sizes and costs below are the 5,479-day runs'; expect about a tenth more.
 # WHAT: one subjob = one task of scripts/study1_phase4_control_run.py's table (`plan --stage S`
 # prints it): a block of replicates over a fork pool of NCPUS workers, one JSON record in
 # $OUTDIR/records. A task already recorded is skipped, so a failed array is resubmitted as is.

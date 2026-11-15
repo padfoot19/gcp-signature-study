@@ -979,17 +979,18 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         assert res.baseline_counts["start+1800s"][1] == 1
         assert res.perturbation_results["start+1800s"].n_event_paths == 5
 
-    @pytest.mark.parametrize("year", [2014, 2015])
+    @pytest.mark.parametrize("year", [1999, 2015])
     def test_a_perturbed_window_reaching_past_its_sets_is_left_out_unread(
         self, tmp_path: Path, year: int
     ) -> None:
-        """§4.3 holds the replication set out completely, so its days are never read.
+        """§4.3 never adds the tuning set to the main set, and Study 1 analyses nothing past 2015.
 
-        2014: the event archive stops on the main set's last day, and the last event's +30 min
-        window falls on 2015-01-01, in the replication set. 2015: it stops on the replication
-        set's last day, and that window falls on 2016-01-01, in no set, past the span Study 1
-        analyses (chunk 1, C1: no test reached this case). Reading either window would raise
-        FileNotFoundError.
+        1999: the event archive stops on the tuning set's last day, and the last event's +30 min
+        window falls on 2000-01-01, in the main set. 2015: it stops on the main set's last day,
+        and that window falls on 2016-01-01, in no set, past the span Study 1 analyses (chunk 1,
+        C1: no test reached this case). Reading either window would raise FileNotFoundError.
+        *(Until amendment 2026-11-15 the first case was 2014, whose next day was in the
+        replication set.)*
         """
         for name, seed in (("events", 1), ("baselines", 2)):
             PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5)).emit(
@@ -1017,6 +1018,30 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         for label in PERTURBATION_LABELS:
             if label != "start+1800s":
                 assert res.excluded_events[label] == {}
+
+    def test_the_end_of_2014_is_no_boundary(self, tmp_path: Path) -> None:
+        """Amendment 2026-11-15: 2015 is the main set's last year, so a +30 min window that falls
+        on 2015-01-01 is inside its event's set and is read. Until then it was left out."""
+        for name, seed in (("events", 1), ("baselines", 2)):
+            PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5)).emit(
+                start_date=date(2014, 12, 26),
+                end_date=date(2015, 1, 1),
+                generator=BinomialNullGenerator(),
+                seed=seed,
+            )
+        events = [
+            build_window(
+                tmp_path / "events", datetime(2014, 12, d, 23, 40, tzinfo=timezone.utc), 60
+            )
+            for d in range(26, 32)
+        ]
+        baselines = [
+            build_window(tmp_path / "baselines", datetime(2014, 12, d, 6, tzinfo=timezone.utc), 60)
+            for d in range(26, 32)
+        ]
+        res = _run_d(events, _nearest_event_factory(events, baselines), **self.KW)
+        assert all(not excluded for excluded in res.excluded_events.values())
+        assert res.perturbation_results["start+1800s"].n_event_paths == 6
 
     @pytest.mark.parametrize("n_seconds", [50, 60])
     def test_on_the_out_of_bound_arm_the_null_bar_reads_the_primary_s_cells(
@@ -1094,15 +1119,50 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         with pytest.raises(ValueError):
             _run_d(events, factory, **self.KW)
 
-    @pytest.mark.parametrize("days_later", [0, 35])
+    @pytest.mark.parametrize("days", [0, -35])
     def test_a_baseline_from_another_section_4_3_set_is_refused(
-        self, tmp_path: Path, days_later: int
+        self, tmp_path: Path, days: int
     ) -> None:
         """§4.5's pool is the event's own §4.3 set (2026-11-11, second entry; chunk 1, S3).
 
-        A December main-set event's same-weekday window 35 days on is inside §4.5's ±45 days and
-        in 2015, the held-out replication set; Test D read it. The same day is the control.
+        A January 2000 main-set event's same-weekday window 35 days earlier is inside §4.5's
+        ±45 days and in 1999, the tuning set, which §4.3 never adds to the main set. The same day
+        is the control. *(Until amendment 2026-11-15 the case was a December 2014 event and a
+        baseline in 2015, then the held-out replication set; the next test reads that case now.)*
         """
+        for name, seed in (("events", 1), ("baselines", 2)):
+            emitter = PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5))
+            emitter.emit(
+                start_date=date(2000, 1, 5),
+                end_date=date(2000, 1, 10),
+                generator=BinomialNullGenerator(),
+                seed=seed,
+            )
+        PseudoArchiveEmitter(out_dir=tmp_path / "baselines", egg_ids=(1, 2, 3, 4, 5)).emit(
+            start_date=date(1999, 12, 1),
+            end_date=date(1999, 12, 6),
+            generator=BinomialNullGenerator(),
+            seed=3,
+        )
+        events = [
+            build_window(tmp_path / "events", datetime(2000, 1, d, 12, tzinfo=timezone.utc), 60)
+            for d in range(5, 11)
+        ]
+
+        def factory(window: Window) -> list[Window]:
+            other = window.t_start - timedelta(hours=6) + timedelta(days=days)
+            return [build_window(tmp_path / "baselines", other, window.duration_seconds)]
+
+        if days == 0:
+            res = _run_d(events, factory, **self.KW)
+            assert all(not e for e in res.excluded_events.values())
+        else:
+            with pytest.raises(ValueError):
+                _run_d(events, factory, **self.KW)
+
+    def test_a_december_2014_event_may_take_a_baseline_from_2015(self, tmp_path: Path) -> None:
+        """Amendment 2026-11-15: 2015 is in the main set, so the same-weekday window 35 days after
+        a December 2014 event is in its own set's pool. Until then Test D refused it."""
         for name, seed in (("events", 1), ("baselines", 2)):
             emitter = PseudoArchiveEmitter(out_dir=tmp_path / name, egg_ids=(1, 2, 3, 4, 5))
             emitter.emit(
@@ -1123,15 +1183,12 @@ class TestAPerturbedWindowIsAdmittedByTheRegisteredRules:
         ]
 
         def factory(window: Window) -> list[Window]:
-            later = window.t_start - timedelta(hours=6) + timedelta(days=days_later)
+            later = window.t_start - timedelta(hours=6) + timedelta(days=35)
             return [build_window(tmp_path / "baselines", later, window.duration_seconds)]
 
-        if days_later == 0:
-            res = _run_d(events, factory, **self.KW)
-            assert all(not e for e in res.excluded_events.values())
-        else:
-            with pytest.raises(ValueError):
-                _run_d(events, factory, **self.KW)
+        res = _run_d(events, factory, **self.KW)
+        assert all(not e for e in res.excluded_events.values())
+        assert res.perturbation_results["start+1800s"].n_event_paths == 6
 
     def test_on_the_out_of_bound_arm_section_4_5_coverage_reads_the_primary(
         self, tmp_path: Path
@@ -1306,3 +1363,58 @@ class TestAWindowWithNoCompleteSubPathHasNoFeature:
         arm = [w.without_out_of_bound() for w in events]
         with pytest.raises(NoCompleteSubpathError):
             _run_d(arm, factory, sub_window_tau=SUBPATH_TAU_ROBUSTNESS, **self.KW)
+
+
+class TestOneFactoryPerContrast:
+    """``baseline_factory_for``: each perturbation is its own contrast (§4.5, amendment
+    2026-11-14), so a caller can draw each from a pool of its own. Oracle: the call order
+    ``run_test_d`` documents, and the single-factory run on the same windows."""
+
+    def _windows(self, tmp_path: Path) -> tuple[list[Window], list[Window]]:
+        ev = _emit(tmp_path / "events", generator=BinomialNullGenerator(), seed=21, n_days=4)
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=22, n_days=4)
+        return (
+            _windows(ev, hour=12, duration_seconds=60, n_days=4),
+            _windows(ba, hour=6, duration_seconds=60, n_days=4),
+        )
+
+    def test_it_is_asked_for_once_per_contrast_in_order(self, tmp_path: Path) -> None:
+        events, baselines = self._windows(tmp_path)
+        factory = _make_factory(events, baselines)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 50,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 7,
+        }
+        headline = _headline(events, factory, **kw)
+        asked: list[str | None] = []
+
+        def factory_for(label: str | None) -> Callable[[Window], list[Window]]:
+            asked.append(label)
+            return factory
+
+        split = run_test_d(events, None, baseline_factory_for=factory_for, headline=headline, **kw)
+        assert asked == [None, *PERTURBATION_LABELS]
+        single = run_test_d(events, factory, headline=headline, **kw)
+        assert {k: r.p_value for k, r in split.perturbation_results.items()} == {
+            k: r.p_value for k, r in single.perturbation_results.items()
+        }
+
+    def test_exactly_one_form_is_given(self, tmp_path: Path) -> None:
+        events, baselines = self._windows(tmp_path)
+        factory = _make_factory(events, baselines)
+        kw: dict[str, Any] = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 50,
+            "exploratory_reason": SUB_FLOOR_TEST,
+        }
+        headline = _any_headline()
+        with pytest.raises(ValueError):
+            run_test_d(events, None, headline=headline, **kw)
+        with pytest.raises(ValueError):
+            run_test_d(
+                events, factory, baseline_factory_for=lambda _: factory, headline=headline, **kw
+            )

@@ -154,6 +154,7 @@ class TestVerdictSchema:
             git_commit=loaded["git_commit"],
             notes=loaded["notes"],
             result=loaded["result"],
+            import_manifest=loaded["import_manifest"],
         )
         assert rebuilt == payload
 
@@ -353,6 +354,7 @@ class TestGitCommitResolution:
             control_id="§9.3",
             timestamp=_fixed_timestamp(),
             repo_root=declared_root,
+            manifest={},  # the manifest resolves its own state; this test is the commit's
         )
         assert seen == [declared_root], f"resolution was rooted at {seen}, not {declared_root}"
         assert json.loads(path.read_text())["git_commit"] == "resolved-sha"
@@ -382,6 +384,7 @@ class TestGitCommitResolution:
             elsewhere / "v.json",
             control_id="§9.3",
             timestamp=_fixed_timestamp(),
+            manifest={},
         )
         assert seen == [Path(_verdict.__file__).resolve().parent]
 
@@ -397,6 +400,31 @@ def _git_repo(root: Path) -> Path:
     for args in (["init", "-q"], ["add", "-A"], [*ident, "commit", "-q", "-m", "t"]):
         subprocess.run([real, *args], cwd=root, capture_output=True, check=True)
     return code
+
+
+class TestTheCommitReadIsGivenTime:
+    """A commit read that takes longer than five seconds is still read.
+
+    On Atlas, 24 tasks of a pack end together and each asks one shared clone for its commit.
+    ``git rev-parse HEAD`` had 5 s and did not always answer: eight tasks of about 2,400 were
+    refused after computing their replicates, the commit unknown, and where the record shows it
+    the tree clean, read by a status call that had 30 s (``docs/phase6_diagnostics.md``
+    2026-11-10, 2026-11-12).
+    Oracle: a git that answers after six seconds, simulated without the wait.
+    """
+
+    def test_a_six_second_answer_is_read(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        commit = "a" * 40
+
+        def slow_git(cmd: list[str], *, timeout: float, **_kw: Any) -> Any:
+            if timeout < 6:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return subprocess.CompletedProcess(cmd, 0, stdout=commit + "\n", stderr="")
+
+        monkeypatch.setattr(subprocess, "run", slow_git)
+        assert _verdict._resolve_git_commit(tmp_path) == commit
 
 
 class TestTheSourceState:
@@ -578,3 +606,36 @@ class TestInputValidation:
                 git_commit="abc",
                 timestamp=datetime(2026, 5, 13, 12, 0, 0),
             )
+
+
+class TestTheImportManifest:
+    """What the lock-in gate ties a verdict to R by (amendment 2026-11-13, third entry).
+
+    Oracle: ``git hash-object`` on the same files, and the tree's own clean state.
+    """
+
+    def test_it_lists_the_imported_gcpsig_modules_at_their_blobs(self) -> None:
+        import subprocess
+
+        from gcpsig.controls.runners._verdict import import_manifest
+
+        manifest = import_manifest()
+        files = manifest["files"]
+        for rel in ("src/gcpsig/controls/runners/_verdict.py", "src/gcpsig/__init__.py"):
+            expected = subprocess.run(
+                ["git", "hash-object", rel],
+                cwd=Path(__file__).resolve().parents[3],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            assert files[rel] == expected
+        assert all(path.startswith("src/gcpsig/") for path in files), "only gcpsig, no driver"
+        assert manifest["driver"] is None, "pytest's __main__ in .venv/ is not a driver"
+        assert isinstance(manifest["clean"], bool)
+
+    def test_the_writer_records_it(self, tmp_path: Path) -> None:
+        path = tmp_path / "v.json"
+        write_verdict(_toy_result(), path, control_id="§9.3", git_commit="abc123")
+        recorded = json.loads(path.read_text())["import_manifest"]
+        assert "src/gcpsig/controls/runners/_verdict.py" in recorded["files"]

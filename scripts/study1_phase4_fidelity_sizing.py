@@ -29,7 +29,9 @@ position (one more kept at replicate 1). (Lens 5, R2, said they differed "by one
 replicate 0" and were "equal in distribution"; the ``scripts/`` round, lens 8, L5.) It also
 measures the check's power against a day-level AR(1), so the band is known to be able to fail. (This said "the production grid". The
 production grid is the main set, 2000-01-01 for 5,479 days, on which ``docs/phase4_diagnostics.md``
-2026-10-02 (third entry) re-measured the bands: they stand. The ``scripts/`` round, lens 2, C6.)
+2026-10-02 (third entry) re-measured the bands: they stand. The ``scripts/`` round, lens 2, C6.
+Since amendment 2026-11-15 the main set is 5,844 days, on which the bands are checked with the
+§6.8.5 re-run.)
 
 Design, fixed before any replicate
 ----------------------------------

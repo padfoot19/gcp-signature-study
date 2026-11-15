@@ -7,7 +7,8 @@ The 2026-09-26 amendment split §6.8.5(a) on costs extrapolated from a 4-day, 60
 production scale, and one of them — the real scan reading a full-year parquet file — cannot be had
 from a small archive at all. This measures, in one sequential job on the cluster:
 
-1. one score-level replicate on the main-set grid (2000-01-01, 5,479 days): the null arm, a
+1. one score-level replicate on the main-set grid (2000-01-01; 5,479 days when this was run, and
+   5,844 since amendment 2026-11-15 folded 2015 into the main set): the null arm, a
    structured arm (``all_1``, the costliest structure) and a positive placement;
 2. one full kNN archive (``all_1``): wall time and peak resident memory;
 3. the real scan on a full-year, 30-egg, diurnal-composition pseudo-archive: emit time and disk,

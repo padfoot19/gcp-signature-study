@@ -1,4 +1,4 @@
-"""Tests for §7.1/§7.2/§7.3 — Study 1's zones, combined verdict and replication rule.
+"""Tests for §7.1/§7.2 — Study 1's zones and combined verdict.
 
 The load-bearing test is :func:`test_the_128_cell_table_matches_the_pre_registration`: it
 enumerates the entire 4x4x4x2 space and asserts the per-row cell counts the rewritten §7.2
@@ -18,12 +18,10 @@ from gcpsig.supervised.combination import (
     P_INDETERMINATE,
     P_MARGINAL,
     Corroboration,
-    FinalStatus,
     Verdict,
     Zone,
     combined_verdict,
     corroboration_class,
-    final_verdict,
     zone_for_combination,
     zone_of,
 )
@@ -211,54 +209,12 @@ def test_a_lone_clean_window_robust_test_a_is_suggestive_not_inconclusive() -> N
     )
 
 
-# ------------------------------------------------------------------ §7.3 replication rule
-
-
-def test_strong_rejection_stands_only_with_replication_support() -> None:
-    for rep in (Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION):
-        assert final_verdict(Verdict.STRONG_REJECTION, rep) == (
-            Verdict.STRONG_REJECTION,
-            FinalStatus.STANDS,
-        )
-    for rep in (Verdict.INCONCLUSIVE, Verdict.SUGGESTIVE_NULL, Verdict.FRAGILE_SIGNAL):
-        assert final_verdict(Verdict.STRONG_REJECTION, rep) == (
-            Verdict.SUGGESTIVE_CONFIRMATION,
-            FinalStatus.DOWNGRADED,
-        )
-
-
-def test_the_replication_set_can_never_upgrade() -> None:
-    """§7.3 is explicit: it downgrades or reopens; it does not promote a claim."""
-    for rep in Verdict:
-        verdict, _ = final_verdict(Verdict.SUGGESTIVE_CONFIRMATION, rep)
-        assert verdict is Verdict.SUGGESTIVE_CONFIRMATION
-
-
-def test_a_replication_rejection_reopens_a_null_or_inconclusive_main() -> None:
-    for main in (Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE):
-        assert final_verdict(main, Verdict.STRONG_REJECTION) == (main, FinalStatus.REOPENED)
-        assert final_verdict(main, Verdict.SUGGESTIVE_CONFIRMATION) == (main, FinalStatus.REOPENED)
-        assert final_verdict(main, Verdict.INCONCLUSIVE) == (main, FinalStatus.STANDS)
-
-
-def test_fragile_signal_stands_and_cannot_be_upgraded() -> None:
-    """The 2026-07-29 amendment: report the replication set, do not reclassify.
-
-    Test-D fragility is a property of the MAIN analysis's window-robustness, so no
-    replication verdict — not even a strong rejection — moves it.
-    """
-    for rep in Verdict:
-        assert final_verdict(Verdict.FRAGILE_SIGNAL, rep) == (
-            Verdict.FRAGILE_SIGNAL,
-            FinalStatus.STANDS,
-        )
-
-
 class TestWhatIsNotAnInputIsRefused:
     """Oracle: ``docs/verdict_surface_audit_2026-11-09.md``'s probes, each an input the rules read
     silently as a verdict: a NaN p as a clean null, p = -0.5 as a clean rejection, three clean
-    rejections given as strings as Inconclusive, ``window_robust="no"`` as robust, and a strong
-    rejection given as a string standing without §7.3's downgrade."""
+    rejections given as strings as Inconclusive, and ``window_robust="no"`` as robust. (A fifth, a
+    strong rejection given as a string standing without §7.3's downgrade, left with the rule:
+    amendment 2026-11-15.)"""
 
     @pytest.mark.parametrize("p", [float("nan"), float("inf"), -float("inf"), -0.5, 1.7, -1e-12])
     def test_a_p_that_is_not_a_probability_is_refused(self, p: float) -> None:
@@ -321,13 +277,6 @@ class TestWhatIsNotAnInputIsRefused:
             )
             is Verdict.FRAGILE_SIGNAL
         )
-
-    @pytest.mark.parametrize("which", ["main", "replication"])
-    def test_a_verdict_given_as_a_string_is_refused(self, which: str) -> None:
-        args = {"main": Verdict.STRONG_REJECTION, "replication": Verdict.INCONCLUSIVE}
-        args[which] = args[which].value  # type: ignore[assignment]
-        with pytest.raises(TypeError):
-            final_verdict(args["main"], args["replication"])
 
     @pytest.mark.parametrize("zone", ["indeterminate", None])
     def test_the_combination_helpers_refuse_a_string_zone(self, zone: object) -> None:

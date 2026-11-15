@@ -9,10 +9,11 @@ Status — both changes adopted
 
 Each was verified before adoption and each is separately reversible: the regions are separate
 predicates, :func:`in_correlation_region` and :func:`in_directional_region`. The §7.4 outcome
-assembly, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` (registry:
-``s1-level-locus-rule``, implemented). This said the assembly lived in the lock-in aggregator and
-had never read a level-locus verdict; all three parts were false (review, seams lens,
-2026-09-25). The directional verification's criteria 1 and 2 read :func:`classify_level_locus`,
+assembly's module, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` through
+``locus_for``, which nothing calls yet: the assembly takes the locus from its caller (registry:
+``s1-level-locus-rule``, implemented and unwired; it said implemented until the ``supervised/``
+round's chunk 2, lens 1, K3). This said the assembly lived in the lock-in aggregator and had never
+read a level-locus verdict; all three parts were false (review, seams lens, 2026-09-25). The directional verification's criteria 1 and 2 read :func:`classify_level_locus`,
 so the directional rule was measured as implemented; its criterion 3, and the persistence
 verification's criteria, read the regions' conditions directly, with the adopted predicates
 recorded beside them (this said both rules were measured as implemented; review, chunk 5, C3).

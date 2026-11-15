@@ -24,7 +24,7 @@ Test A (`supervised/test_a.py`), the §6.7 Phase-5 verdict layer
 
 **Who does not, though this docstring used to say they did.** Test B
 runs its own loop, because it shares one index stream across levels
-(`supervised/test_b.py`, which says so at its `_resolve_rng`); and the
+(`supervised/test_b.py`); and the
 §9 event-set calibration and the §6.8 era-uniformity control run
 `fast_*_permutation_test` / `block_restricted_level_permutation_test`,
 because `event_set_calibration` declares this engine "infeasible" at
@@ -33,7 +33,11 @@ sums. Two of the three named consumers were wrong.
 
 That is worth stating precisely rather than tidying away: it means a
 fix to this engine does **not** propagate to Test B or to the §9
-calibration. The same fact is why
+calibration. Only the seed rule, `_resolve_rng`, is shared: all three
+import it, so a change to it moves them together. Test B kept its own
+copy until 2026-11-12, when the `supervised/` round's reuse lens showed
+a change here would have moved Test A and the §9 fast path and left
+Test B behind (chunk 1, R2). The same fact is why
 `tests/audit/test_permutation_floor_wiring.py` has to match
 `*_permutation_test` rather than this function's name — a walk keyed
 on the engine alone reported a clean roster while three such loops ran

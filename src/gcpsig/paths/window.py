@@ -842,6 +842,24 @@ def centred_window_start(
     """
     if duration_seconds <= 0:
         raise ValueError(f"duration_seconds must be positive, got {duration_seconds}")
+    start, length = centred_registered_window(registered)
+    return start + timedelta(seconds=length // 2 - duration_seconds // 2)
+
+
+def centred_registered_window(
+    registered: Sequence[tuple[datetime, datetime]],
+) -> tuple[datetime, int]:
+    """Return the registered window §5.3 centres an event's T-windows on: its start and length.
+
+    The window holding the event's median registered second (:func:`centred_window_start`). Its
+    length is what §5.3's sub-duration case compares T with: a T-window longer than it extends
+    into the surrounding archive, and that is reported.
+
+    Raises
+    ------
+    ValueError
+        If ``registered`` is empty or a window ends before it starts.
+    """
     if not registered:
         raise ValueError("an event needs at least one registered window")
     windows = sorted(registered)
@@ -853,5 +871,5 @@ def centred_window_start(
     for (start, _), length in zip(windows, lengths, strict=True):
         seen += length
         if seen >= median_second:
-            return start + timedelta(seconds=length // 2 - duration_seconds // 2)
+            return start, length
     raise AssertionError("unreachable: the median second lies inside the registered seconds")

@@ -34,6 +34,9 @@ RNG_SEED: Final[int] = 20_260_506
 #: The sample splits of §4.3, first and last day inclusive, one owner for every module that reads
 #: them. The main set was typed three times (the lock-in gate, the Phase-4 control's plan and its
 #: calendar builder), with no test tying the copies (review, controls/runners chunk 6, R1).
+#:
+#: There are two. Until amendment 2026-11-15 the main set ended on 2014-12-31 and 2015 was a
+#: third, held-out replication set; its 17 events could not carry §7.3's rule
+#: (``docs/phase6_diagnostics.md`` 2026-11-14), and 2015 joined the main set.
 TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
-MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))
-REPLICATION_SET: Final[tuple[date, date]] = (date(2015, 1, 1), date(2015, 12, 31))
+MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2015, 12, 31))

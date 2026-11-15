@@ -54,20 +54,14 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd import linear_mmd_squared
+from gcpsig.mmd.bootstrap import MIN_N_FOR_CI as MIN_N_FOR_CI
+from gcpsig.mmd.bootstrap import event_bootstrap_interval as _bootstrap_ci
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, stack_window_features
 from gcpsig.paths.window import Window
 
 #: This is an exploratory, descriptive analysis: it gates nothing. Asserted by a
 #: test that pins it absent from every aggregator gating set.
 EXPLORATORY: Final[bool] = True
-
-#: Smallest stratum that gets a bootstrap CI (§6.9.5, amendment 2026-09-07).
-#:
-#: Below this the bias-corrected interval still misses its nominal rate — measured 10.0% at
-#: n = 4 against a nominal 2.5%, one-directionally toward asserting an effect — so the stratum
-#: reports its point estimate and an *underpowered* note instead. The seven-way scheme §6.9.5
-#: permits is exactly where strata this small arise.
-MIN_N_FOR_CI: Final[int] = 8
 
 Scheme = Literal["weekday_weekend", "seven_way"]
 
@@ -117,56 +111,6 @@ def _weekday_index(window: Window) -> int:
     # so the archive path was safe; hand-built windows were not, and §9's Phase-5
     # calibration builds them by hand. Found 2026-09-02.
     return int(window.t_start.astimezone(timezone.utc).weekday())
-
-
-def _bootstrap_ci(
-    event_features: npt.NDArray[np.float64],
-    baseline_features: npt.NDArray[np.float64],
-    *,
-    n_boot: int,
-    seed: int,
-) -> tuple[float | None, float | None]:
-    """Bias-corrected percentile 95% CI for MMD², resampling event rows.
-
-    Cheap: the φ-scaled signatures are precomputed, so each replicate recomputes only the
-    linear MMD² on resampled event rows against the fixed baseline.
-
-    **Each replicate is bias-corrected by subtracting ``tr(Σ̂_X)/n``, and no CI is reported
-    below ``MIN_N_FOR_CI``.** Both are load-bearing, and neither was here until 2026-09-07.
-
-    ``linear_mmd_squared`` is the **unbiased** estimator: it removes the ``i = i′`` diagonal
-    but not *duplicated rows*. Resampling with replacement puts ties back, and the ties
-    restore exactly the bias the estimator exists to remove — the shift is ``tr(Σ̂_X)/n``,
-    confirmed to four significant figures across five configurations and at production
-    dimension (1364-dim φ-weighted signatures).
-
-    The consequence was not subtle. On null data where the true per-stratum MMD² is zero,
-    the reported CI excluded zero **from above** in 27.7% / 16.0% / 7.0% of replicates at
-    n = 4 / 8 / 20, against a nominal 2.5% — and the misses were **one-directional**, always
-    toward asserting an effect. Correcting gives 10.0% / 2.0% / 2.0%, which is what sets the
-    n ≥ 8 floor: at n = 4 a 10% residual remains and no interval is honest enough to report.
-
-    Resampling **both** arms was measured and rejected (20.7% / 12.7% / 7.0%): ties inflate
-    the ``K_yy`` term as well as ``K_xx``, and both push MMD² up, so the errors compound
-    rather than cancel. That is the intuitive fix and it does not work.
-
-    Returns ``(None, None)`` when the stratum is below the floor; the caller reports the
-    point estimate with an *underpowered* note. Amendment 2026-09-07, §6.9.5.
-    """
-    n = event_features.shape[0]
-    if n < MIN_N_FOR_CI:
-        return None, None
-    rng = np.random.default_rng(seed)
-    stats = np.empty(n_boot, dtype=np.float64)
-    for b in range(n_boot):
-        idx = rng.integers(0, n, size=n)
-        resampled = event_features[idx]
-        # tr(Σ̂) of the RESAMPLED rows, not the original: the bias is a property of the
-        # replicate's own tie structure, and using the original trace leaves a residual.
-        centred = resampled - resampled.mean(axis=0)
-        bias = float((centred**2).sum(axis=1).mean()) / n
-        stats[b] = linear_mmd_squared(resampled, baseline_features) - bias
-    return float(np.percentile(stats, 2.5)), float(np.percentile(stats, 97.5))
 
 
 def run_day_of_week_analysis(

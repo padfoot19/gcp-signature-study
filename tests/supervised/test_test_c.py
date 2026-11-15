@@ -855,3 +855,81 @@ class TestFeasibilityGuardBoundaries:
         empty = [np.zeros((60, 0)) for _ in range(15)]
         with pytest.raises(ValueError, match="at least 1 channel"):
             run_test_c(empty, empty, depth=4, seed=3)
+
+
+class TestTheLabelPermutationP:
+    """§6.3: B permutations of the event/non-event labels, each recomputing the full nested-CV
+    AUC, with p = (1 + #{AUC_perm ≥ AUC_obs}) / (B + 1). Oracle: the permutation applied by hand
+    with the documented stream, and the nested CV run on it directly."""
+
+    @staticmethod
+    def _features() -> tuple[np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(611)
+        dim = 4 + 16 + 64 + 256
+        return rng.standard_normal((10, dim)) + 0.3, rng.standard_normal((20, dim))
+
+    def test_each_permutation_is_the_nested_cv_on_shuffled_labels(self) -> None:
+        from sklearn.metrics import roc_auc_score
+
+        from gcpsig.config import RNG_SEED
+        from gcpsig.supervised.test_c import (
+            LABEL_PERMUTATION_STREAM,
+            label_permutation_aucs,
+            nested_cv_out_of_fold,
+        )
+
+        ev, bl = self._features()
+        got = label_permutation_aucs(ev, bl, depth=4, seed=17, permutations=range(2, 4))
+        x = np.vstack([ev, bl])
+        y = np.asarray([1] * 10 + [0] * 20)
+        for k, value in zip(range(2, 4), got, strict=True):
+            stream = np.random.SeedSequence(RNG_SEED, spawn_key=(LABEL_PERMUTATION_STREAM, k))
+            shuffled = np.random.default_rng(stream).permutation(y)
+            assert shuffled.sum() == 10, "the counts are kept"
+            folds = nested_cv_out_of_fold(x, shuffled, n_outer_folds=5, n_inner_folds=5, seed=17)
+            assert value == float(np.mean([roc_auc_score(a, b) for a, b in folds]))
+
+    def test_blocks_compose(self) -> None:
+        from gcpsig.supervised.test_c import label_permutation_aucs
+
+        ev, bl = self._features()
+        whole = label_permutation_aucs(ev, bl, depth=4, seed=3, permutations=range(0, 3))
+        parts = np.concatenate(
+            [
+                label_permutation_aucs(ev, bl, depth=4, seed=3, permutations=range(0, 1)),
+                label_permutation_aucs(ev, bl, depth=4, seed=3, permutations=range(1, 3)),
+            ]
+        )
+        assert np.array_equal(whole, parts)
+
+    def test_the_observed_auc_is_the_unpermuted_fit(self) -> None:
+        """The p compares like with like: the observed AUC is run_test_c_on_features' fold mean."""
+        from gcpsig.supervised.test_c import nested_cv_out_of_fold, run_test_c_on_features
+
+        ev, bl = self._features()
+        result = run_test_c_on_features(ev, bl, depth=4, seed=3)
+        x, y = np.vstack([ev, bl]), np.asarray([1] * 10 + [0] * 20)
+        from sklearn.metrics import roc_auc_score
+
+        folds = nested_cv_out_of_fold(x, y, n_outer_folds=5, n_inner_folds=5, seed=3)
+        assert result.full_signature_auc == float(np.mean([roc_auc_score(a, b) for a, b in folds]))
+
+    @pytest.mark.parametrize(
+        ("observed", "perms", "p"),
+        [(0.6, [0.5, 0.6, 0.7], 3 / 4), (0.9, [0.5, 0.6], 1 / 3), (0.1, [0.5, 0.6], 1.0)],
+    )
+    def test_p_counts_ties_against_the_observed(
+        self, observed: float, perms: list[float], p: float
+    ) -> None:
+        from gcpsig.supervised.test_c import label_permutation_p
+
+        assert label_permutation_p(observed, np.asarray(perms)) == p
+
+    @pytest.mark.parametrize(
+        ("observed", "perms"), [(0.6, []), (float("nan"), [0.5]), (0.6, [0.5, float("nan")])]
+    )
+    def test_p_without_finite_input_is_refused(self, observed: float, perms: list[float]) -> None:
+        from gcpsig.supervised.test_c import label_permutation_p
+
+        with pytest.raises(ValueError):
+            label_permutation_p(observed, np.asarray(perms, dtype=float))

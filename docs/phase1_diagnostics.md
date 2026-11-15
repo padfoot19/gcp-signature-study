@@ -1597,3 +1597,153 @@ software". A clone built now by the same construction has the same law and diffe
   existing data set"; whether that was done is not stated.
 - How the generator was seeded, or whether "200 calls" returned bits. The validation the page
   reports, a day's mean of exactly 100 and χ² of 86,498 on 86,400 df, fits a sum of 200 fair bits.
+
+## 2026-11-13 — §11's check 1, first read of GCP's table: its 500 are the unstarred rows, four events separate them from the registry's 498, and their values compose to 7.3119
+
+**Why.** Lock-in reminders 14 and 22. On 2026-11-13 the owner gave the go-ahead to fetch GCP's
+per-event table and decided the count's reading: every event the registry accepts must carry a
+published value, and the values must number 500. Check 1 runs before registration (`docs/amendments.md`
+2026-11-10, seventh entry).
+
+**What was read.**
+- `https://global-mind.org/results.html`, fetched 2026-11-13 15:12 UTC with `curl`, one request:
+  200, 164,422 bytes, sha256 `e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064`.
+  Kept at `data/references/gcp_results_2026-11-13/results.html`, not committed (GCP's page).
+- The registry snapshot `data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1…`, through
+  `load_event_registry` with `configs/event_window_overrides.json`, at `685fae7`.
+- No RNG data.
+
+**The reader as built fails on the page.** `parse_published_results_html` found the table and read
+315 values. It returned 198 rows unreadable: event 104, whose Z cell is printed `-.064`, and every
+row from 317 to 513, whose event cell is written `~317` to `~513`. The page has no legend for the
+tilde. Check 1 as built then counts 302 values and fails, for the reader's reasons and not the
+record's. Its docstring said the reader had never been run on the page; this is that run.
+
+**Table 1 and Table 2.** Table 1: "Rigorously Defined Events", 500 events, Stouffer Z 7.310,
+probability 1.333×10⁻¹³, August 1998 to December 2015. Table 2: 513 rows numbered 1 to 513 with no
+gap, each with a three-decimal Z. Thirteen rows carry asterisks after their description: seven `*`
+(2, 10, 18, 30, 33, 34, 38) and six `**` (19, 20, 44, 66, 81, 116). A paragraph inside an HTML
+comment in the page source, not displayed, reads "13 of the originally specified events are
+excluded from the formal set for rigorous calculations". The 500 unstarred rows are Table 1's 500.
+The thirteen starred are the registry's eleven rejected events with 19 and 20, which the registry
+holds as parse errors.
+
+**The tilde marks numbers that are not the registry's.** A script flagged every row whose
+same-numbered registry event starts more than a day from the row's Timeframe or reads unlike it.
+The flags were read by hand against the two pages side by side:
+- table `~344` Astrology III.1 (2010-09-20) is registry 345, Astrological Moment III.1;
+- `~345` Internat Peace Day (2010-09-21) is registry 346, International Day of Peace;
+- `~346` 10.10.10 Celebrations (2010-10-10) is matched to registry 347, World Day of
+  Interconnection, on its date. The names do not show it is the same event.
+- `~347` Chilean Miners Rescued (2010-10-13) has no registry row.
+
+From `~348` the numbers agree again. Registry 344, Earthdance 2010 (2010-09-18), has no table row.
+The table's other "EarthDance" rows are of 2002 and 2004. Every other flag was a renamed event on
+the same date, or one of the date disagreements below.
+
+**Four events separate the two lists.**
+
+| event | registry snapshot | table |
+|---|---|---|
+| 344 Earthdance 2010, 2010-09-18 | accepted | no row |
+| Chilean Miners Rescued, 2010-10-13 | no row | `~347`, Z −0.810 |
+| 392 Troy Davis Execution, 2011-09-22 | Include "Yes"; refused as a parse error, its End 2011-09-21 05:59:59 before its Begin 2011-09-22 00:00:00 | `~392`, Z −0.507 |
+| Internat Peace Day 2015, 2015-09-21 | no row (the page has no 508) | `~508`, Z 2.072 |
+
+498 − 1 + 3 = 500. Every other unstarred row matches one accepted registry event, and every other
+accepted registry event matches one unstarred row.
+
+**The composite.** Over the 500 unstarred values ΣZ = 163.499, so ΣZ/√500 = **7.3119**. The χ²
+composite is 7.3460. ΣZ/√n lies within the registered 0.002 of 7.310, by 0.0019; the χ² composite
+does not. But 0.002 was registered as the rounding. A printed 7.310 puts ΣZ in [163.445, 163.468],
+and rounding 500 values to three decimals moves ΣZ by a standard deviation of 0.0065, so 163.499
+is 0.031 to 0.054 above that interval: five to eight standard deviations. The printed values do not
+compose to the printed total by rounding alone. A value, or the set the total was computed on,
+differs from the table's. It is not the starred rows: with them, ΣZ/√n = 7.3878. As registered,
+check 1's composition passes, as ΣZ/√n, and this is reported beside it.
+
+**Under the decided count, check 1 fails** whatever reads the tilde. Earthdance 2010 is accepted
+with no published value, 392 has no parsed record, and two published events are not in the
+registry. The seventh entry says what follows: "the difference is resolved by amendment before
+registration".
+
+**Dates.** Twelve matched events have a registry window starting more than a day from the table's
+Timeframe:
+
+| event | registry window starts | table Timeframe |
+|---|---|---|
+| 218 Zarkawi News Release | 2006-06-08 07:00 | 20060708 |
+| 229 Global Orgasm | 2006-12-22 00:00 | 20061123 |
+| 274 Peace Intention Experiment | 2008-09-14 15:45 | 20080904 |
+| 280 US Election 2008 | 2008-11-04 20:00 | 20081029 |
+| 348 World Forum, Kazakhstan | 2010-10-18 03:00 | 20101013 |
+| 350 Election 2010 Results | **2006-11-04 12:00** | 20101103 |
+| 365 Egypt Continuing Protests | 2011-02-05 10:00 | 20110207 |
+| 367 Earthquake, Christchurch NZ | 2011-02-20 22:00 | 20110222 |
+| 432 Palestine UN Vote | 2012-11-29 17:00 | 20121106 |
+| 488 Ottowa Terror Shooting | 2014-09-22 14:00 | 20141022 |
+| 505 Charleston Hate Crime | 2015-05-18 00:00 | 20150617 |
+| 512 Arbaeen, Hussein | 2015-12-03 00:00 | 20151212 |
+
+One of these is plainly the registry's error: 350's window lies four years before the election its
+name gives, and the raw registry row reads 2006-11-04. The pipeline reads the registry's windows, and
+the override file repairs only rows that fail to parse or that state other windows in their own text
+(§5.2; `configs/event_window_overrides.json`). Check 2 compares event by event, so a window on the
+wrong day would show as that event's difference. Which page is right for the other eleven is not
+established here. A one-day difference, of which there are many (the New Year events, for one), is
+the gap between a UTC window and a local date, and is not listed.
+
+**What this does not establish.**
+- Why ΣZ is 0.03 to 0.05 above the total.
+- Whether GCP analysed Earthdance 2010 and left it out.
+- Whether today's live registry has rows that the 2026-09-26 snapshot lacks. It was not fetched again.
+- The four events' windows beyond what the registry row gives. Only 392 has one, and it is malformed.
+
+**Where the two lists come from.** Both are GCP's own pages on `global-mind.org`. The registry is
+`pred_formal.html`, "GCP Registry of Formal Specifications for Global Events", which says the
+events "to be included in the comprehensive test ... are identified in the following table". The
+per-event results are `results.html`, Table 2. Both pages are hand-edited HTML. Each has an "edit
+below this line" marker and a template row for new entries ("new entries go above this line";
+"place new rows directly above"), and neither is generated from the other. From 317 the results
+table's numbers carry the tilde.
+
+**GCP's event pages, fetched the same day** (the owner's go-ahead, 2026-11-13). 16 pages, one
+request each, 15:24 UTC, all 200. Kept under `data/references/gcp_event_pages_2026-11-13/`, not
+committed, with their sha256 listed beside them. They are the pages Table 2 links for the twelve
+date disagreements, for the three table-only or unparsed events, and for 10.10.10. Earthdance 2010
+has no linked page on either list.
+
+- **The registry is wrong in four windows; each page states its event's window, and the table's
+  date agrees with the page.**
+  - 392: "set for 8 PM to 2 AM local time", Eastern, so 2011-09-22 00:00 to 06:00 UTC;
+    χ² 21494.147 on 21,600 df, Z −0.507. The registry's End reads 09-21 for 09-22.
+  - 488: "on Wednesday", "14:00 to 20:00 GMT". 2014-10-22 is a Wednesday; the registry's
+    2014-09-22 is a Monday. The page gives no date in its text.
+  - 505: "June 17, 2015", "8:00 pm local time ... to 04:00", so 2015-06-18 00:00 to 08:00 UTC;
+    χ² on 28,800 df. The registry reads 2015-05-18 00:00 to 07:59:59: the same hours, one month
+    early.
+  - 350: "an 8 hour period beginning at 8:00 AM Wednesday morning"; χ² 28916.4 on 28,800 df,
+    Z 0.487. 8:00 Eastern daylight time is 12:00 UTC, the registry's hour. Which Wednesday is
+    not certain. The page dates the election "Tuesday Nov 3 2010", but 2010-11-02 was the
+    Tuesday and 2010-11-03 the Wednesday. The table gives 2010-11-03. The registry's 11-04 is
+    the Wednesday of the page's own miscount.
+- **In the other eight, the table's date is wrong and the page and the registry agree:** 218
+  (07:00 to 15:00 UTC, June 8), 229 ("the whole day of the 22nd", December), 274 (from
+  September 14), 280 (20:00 UTC on November 4th), 348 (the meeting of October 18 to 20), 365
+  (February 5 and 6, 10:00 to 12:00 UTC), 432 (November 29, 17:00 to 23:00 UTC) and 512 ("the 24
+  hour UTC day of Dec 3 2015"). 367's page gives the registry's window, 22:00 February 20 to
+  22:00 February 21 UTC; the table's 20110222 is the local date.
+- **The two table-only events have pages that call them formal.**
+  - Chilean Miners Rescued: "set to begin at midnight (03:00 UTC) ... and continue for two hours",
+    2010-10-13; χ² 7109.9 on 7,200 df, Z −0.810. "As usual according to the GCP protocol, the
+    formal result is for the whole network."
+  - International Peace Day 2015: "we set September 21, International Peace Day, as a formal
+    event", "the 24 hour day beginning at 04:00 on Sept 21 UTC". The same page says of the 2014
+    Peace Day, missed at the time, "It is too late to include that event in the formal list".
+- **10.10.10 Celebrations** is a 24-hour formal event on 2010-10-10 (χ² on 86,400 df). The
+  registry's 347, World Day of Interconnection, has the same window. The match stands on the
+  window; the page speaks of "interconnection" and does not use the registry's name.
+
+So every difference between the two lists has a clerical reading: four registry windows typed
+wrong, eight results-table dates typed wrong, one event (Earthdance 2010) on the registry alone and
+two on the results alone. Nothing on either page says why the last three differ.

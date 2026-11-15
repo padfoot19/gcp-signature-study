@@ -389,6 +389,60 @@ class TestLinearRbfAgreement:
         assert r_rbf.p_value < 0.05, f"rbf p={r_rbf.p_value}"
 
 
+class TestTheRbfBandwidthIsReadOnTheWeightedFeatures:
+    """§6.1 step 3: "RBF kernel with σ chosen by median heuristic on the same features".
+
+    The same features are the φ-weighted ones the statistic reads. σ computed before the
+    weighting, on the raw c = 1 features, is a natural slip when σ is computed once per feature
+    set. Here it gives an MMD² 86 times smaller, and it passed every file that runs Test A's RBF arm
+    (review, ``supervised/`` chunk 1, lens 6, F5). The only RBF test asserted p < 0.05 on a 0.5σ
+    shift.
+
+    Oracle: the median of SciPy's pairwise distances on the pooled weighted sample, fed to the
+    module's own ``rbf_mmd_squared``, so that only the σ the surface chooses is under test. The
+    fixture separates the two readings: the weighted and raw medians differ by a factor of about 15.
+    """
+
+    def test_sigma_is_the_pooled_weighted_median(self) -> None:
+        from scipy.spatial.distance import pdist
+
+        from gcpsig.mmd import rbf_mmd_squared
+        from gcpsig.paths.features import phi_weight, subpath_expected_signature
+        from gcpsig.supervised.test_a import run_test_a_on_features
+
+        rng = np.random.default_rng(20261112)
+        ev = np.vstack(
+            [
+                subpath_expected_signature(1.15 * rng.standard_normal(300), tau=3, depth=5)
+                for _ in range(20)
+            ]
+        )
+        bl = np.vstack(
+            [
+                subpath_expected_signature(rng.standard_normal(300), tau=3, depth=5)
+                for _ in range(20)
+            ]
+        )
+        c = 0.5
+        X, Y = phi_weight(ev, c=c, depth=5), phi_weight(bl, c=c, depth=5)
+        sigma = float(np.median(pdist(np.vstack([X, Y]))))
+        sigma_raw = float(np.median(pdist(np.vstack([ev, bl]))))
+        assert sigma_raw > 5 * sigma, "the fixture must separate the two readings"
+        result = run_test_a_on_features(
+            ev,
+            bl,
+            depth=5,
+            T_seconds=300,
+            c_phi=c,
+            kernel="rbf",
+            B=200,
+            seed=1,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert result.mmd_squared == pytest.approx(rbf_mmd_squared(X, Y, sigma=sigma), rel=1e-12)
+        assert result.mmd_squared != pytest.approx(rbf_mmd_squared(X, Y, sigma=sigma_raw), rel=1e-3)
+
+
 @pytest.mark.slow
 class TestProductionBSmoke:
     def test_production_b_signal_rejects(self) -> None:

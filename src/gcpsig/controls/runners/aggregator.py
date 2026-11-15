@@ -12,9 +12,10 @@ echoes against the registered values (:data:`PREREGISTERED_DEFAULTS`, built from
 and Appendix A) and reads each control's success predicate. A runner's default is not always the
 registered value: the event-set producers default to ``sub_window_tau=None``, the retired
 whole-window construction, which the audit refuses. The gate is a function of the verdict files
-plus the locked config's mtime; the mtime rule depends on filesystem granularity and inverts §9's
-order (verdicts first, then ``registered.yaml``), and a content cross-check waits on the
-lock-time ``registered.yaml`` schema (review finding K8).
+and the registration commit R. Each verdict's import manifest must name R's blobs (amendment
+2026-11-13, third entry). That replaced a rule on the locked config's mtime, which depended on
+filesystem granularity and inverted §9's order (verdicts first, then ``registered.yaml``; review
+finding K8). A content cross-check of ``registered.yaml`` waits on its lock-time schema.
 
 Since 2026-09-25 the gate implements §10's map (amendment 2026-09-25, fourth entry): a Phase-3
 calibration failure blocks lock-in, the other §6.8 failures make the dependent §7.4 outcomes
@@ -74,7 +75,9 @@ outcome WARNING entries the operator must reckon with.
      curve it belongs to; a curve's points are not its registered grid (the event-set curves, and
      the set-level §6.8(v) curve and dual pole); or a §9 effect-size floor is missing, off its ρ or
      c, or under its count or median rule (amendment 2026-09-25, ninth entry);
-   - any verdict file's mtime is older than ``config_path``'s mtime.
+   - once the registration commit R is recorded, a verdict whose import manifest is missing, was
+     written from a dirty tree, or names a blob other than R's for a module it imported or for its
+     driver (amendment 2026-11-13, third entry).
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -113,9 +116,9 @@ References
 
 from __future__ import annotations
 
-import json
 import math
 import statistics
+import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -136,6 +139,7 @@ from gcpsig.anomaly.enrichment import (
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
+from gcpsig.audit.post_lock_freeze import registration_commit as _registration_in_header
 from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
 from gcpsig.config import TUNING_SET as TUNING_SET
@@ -151,7 +155,8 @@ from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
-    REQUIRED_VERDICT_FIELDS,
+    code_repository,
+    read_verdict_directory,
 )
 from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
@@ -194,6 +199,7 @@ from gcpsig.controls.runners.genuineness_validation import (
 from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
+from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_BAND,
     FIDELITY_REPLICATES,
@@ -354,6 +360,9 @@ PHASE4_ENRICHMENT_REPLICATE_FLOOR: Final[int] = replicates_for_cut(PHASE4_ENRICH
 #: the registered measurement (git commit sentinel, config-echo deviation, synthetic stand-in,
 #: unknown control id, the run-integrity checks, temporal consistency). Entries with this prefix
 #: flip ``lock_in_permitted`` to ``False``.
+#: The pre-registration whose header records the registration commit R.
+_PREREG_PATH: Final[Path] = Path(__file__).resolve().parents[4] / "docs" / "pre_registration.md"
+
 SEVERITY_REFUSAL: Final[str] = "REFUSAL"
 
 #: Severity prefix for lock-in-blocking content-gate failures: a Phase-3 calibration (§6.8.1's or
@@ -844,6 +853,12 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # aggregate also catches; 8's positive control is §6.8(v). Read off the event-set verdict since
     # 2026-09-25; it was the legacy sweep's phase5_injection_passed.
     EVENT_SET_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
+    # §6.7's Phase-5 floor undefined (Phase 5 never reaches 0.80 on the final curve): Phase 5 has no
+    # clean-rejection zone, so the outcomes that read it there are not reached (§6.8, "Replicate
+    # counts"; amendment 2026-11-10, sixth entry, decision 4). Reported; it blocks nothing. The
+    # same curve fails the arm above, which already takes 1 and 4; Outcome 8 was left reachable
+    # (lock-in reminder 19, built 2026-11-12).
+    EVENT_SET_CONTROL_ID + ".phase5_floor": frozenset({1, 4, 8}),
     # §6.8.3 generator (iii) at set level (the K4 build; amendment 2026-09-27, third entry). Either
     # curve not monotone demotes 6, as decided on 2026-09-25 (fourth entry): (iii) is what "confirms
     # Phase 5 separates (ii) from (iii) (Outcome 1 vs Outcome 6)" (§6.8 item 3). Phase 5 above its
@@ -929,9 +944,11 @@ class LockInVerdict:
     git_commit_audit_passed
         ``True`` iff every verdict's ``git_commit`` is a non-empty string other than
         :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`.
-    temporal_consistency_passed
-        ``True`` iff no verdict file's mtime is strictly older than the
-        configs file's mtime.
+    import_tie_passed
+        ``True`` iff every verdict's import manifest names the registration commit R's blob for
+        every module it imported and for its driver, from a clean tree; ``None`` before R is
+        recorded, when the tie is not read (a warning says so). It replaced
+        ``temporal_consistency_passed``, the mtime rule (amendment 2026-11-13, third entry).
     aggregation_timestamp
         UTC timestamp at which the aggregation ran. Recorded for audit
         only; not used in any decision logic.
@@ -946,7 +963,7 @@ class LockInVerdict:
     config_audit_passed: bool
     config_audit_failures: list[str]
     git_commit_audit_passed: bool
-    temporal_consistency_passed: bool
+    import_tie_passed: bool | None
     aggregation_timestamp: datetime = field(default_factory=lambda: datetime.now(tz=timezone.utc))
     #: For each outcome demoted by a gate, the keys of :data:`_OUTCOMES_DEPENDING_ON` that demote
     #: it. §10 reports such an outcome "as exploratory, naming the failed control"; the control was
@@ -957,7 +974,13 @@ class LockInVerdict:
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
-def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
+def aggregate_verdicts(
+    verdict_dir: Path,
+    config_path: Path,
+    *,
+    registration: str | None = None,
+    lock_record: Path | None = None,
+) -> LockInVerdict:
     """Aggregate every verdict file under ``verdict_dir`` into one decision.
 
     Parameters
@@ -971,8 +994,18 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         silently ignored (review finding K6, 2026-09-25).
     config_path
         Path to ``configs/registered.yaml`` (or any locked-config
-        equivalent). Its mtime is the reference point for the temporal
-        consistency check.
+        equivalent). It must exist; its mtime is no longer read.
+    registration
+        The registration commit R the verdicts are tied to. ``None`` reads it from the
+        pre-registration's header (:func:`gcpsig.audit.post_lock_freeze.registration_commit`);
+        before registration there is none, and the tie is reported as not read.
+    lock_record
+        The calibration lock record committed with K (``configs/calibration_lock_record.yaml``),
+        read after K so that the gate reads the verdict files K recorded and no others: a file the
+        record does not name, a named file that is absent, or one whose SHA-256, size, commit or
+        control does not match refuses lock-in
+        (:func:`gcpsig.controls.runners.lock_record.check_lock_record`). ``None`` before K, when
+        the record does not exist yet and the gate's verdict is what it is written from.
 
     Returns
     -------
@@ -990,7 +1023,8 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         decision the aggregator should silently make for the operator);
         or a ``*.json`` entry is not a file, is not valid JSON, is not an object, lacks a
         required field, or has a ``control_id`` that is not a string
-        (:func:`_read_verdict_envelope`).
+        (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`); or ``lock_record`` is
+        not a valid record (:func:`gcpsig.controls.runners.lock_record.load_lock_record`).
     """
     verdict_dir = Path(verdict_dir)
     config_path = Path(config_path)
@@ -999,25 +1033,14 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     if not config_path.is_file():
         raise FileNotFoundError(f"config file does not exist: {config_path}")
 
-    files = sorted(verdict_dir.glob("*.json"))
-    # The glob matches directories too; one escaped as IsADirectoryError (linear lens, 2026-09-26).
-    not_files = [p for p in files if not p.is_file()]
-    if not_files:
-        raise ValueError(f"verdict entries that are not files: {[str(p) for p in not_files]}")
-    verdicts: dict[str, dict[str, Any]] = {}
-    file_by_control: dict[str, Path] = {}
-    for file_path in files:
-        envelope = _read_verdict_envelope(file_path)
-        control_id = envelope["control_id"]
-        if control_id in verdicts:
-            raise ValueError(
-                f"duplicate verdict for control_id {control_id!r}: "
-                f"{file_by_control[control_id]} and {file_path}"
-            )
-        verdicts[control_id] = envelope
-        file_by_control[control_id] = file_path
+    read = read_verdict_directory(verdict_dir)
+    files = [file_path for file_path, _ in read]
+    verdicts: dict[str, dict[str, Any]] = {envelope["control_id"]: envelope for _, envelope in read}
 
     findings: list[str] = []
+    if lock_record is not None:
+        record_failures = check_lock_record(load_lock_record(lock_record), verdict_dir)
+        findings.extend(_prefix(_prefix(record_failures, "lock record"), SEVERITY_REFUSAL))
 
     git_commit_audit_passed, git_failures = _audit_git_commits(verdicts)
     findings.extend(_prefix(git_failures, SEVERITY_REFUSAL))
@@ -1032,10 +1055,15 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_prefix(_audit_unknown_control_ids(verdicts), SEVERITY_REFUSAL))
     findings.extend(_prefix(_audit_run_integrity(verdicts), SEVERITY_REFUSAL))
 
-    temporal_consistency_passed, temporal_failures = _audit_temporal_consistency(
-        verdicts, file_by_control, config_path
-    )
-    findings.extend(_prefix(temporal_failures, SEVERITY_REFUSAL))
+    if registration is None:
+        registration = _registration_in_header(_PREREG_PATH.read_text(encoding="utf-8"))
+    import_tie_passed, tie_failures = _audit_import_tie(verdicts, registration)
+    if import_tie_passed is None:
+        findings.append(
+            f"{SEVERITY_WARNING}: import tie not read: no registration commit R is recorded "
+            "(the Lock-in clause; amendment 2026-11-13, third entry)"
+        )
+    findings.extend(_prefix(tie_failures, SEVERITY_REFUSAL))
 
     blocking_failures = _check_blocking_gates(verdicts)
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
@@ -1065,7 +1093,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         config_audit_passed=config_audit_passed,
         config_audit_failures=config_failures,
         git_commit_audit_passed=git_commit_audit_passed,
-        temporal_consistency_passed=temporal_consistency_passed,
+        import_tie_passed=import_tie_passed,
         demoted_by=demoted_by,
     )
 
@@ -1073,26 +1101,6 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
 # ---------------------------------------------------------------------------
 # File reading
 # ---------------------------------------------------------------------------
-
-
-def _read_verdict_envelope(path: Path) -> dict[str, Any]:
-    """Parse one verdict JSON file and validate its top-level shape."""
-    try:
-        payload = json.loads(path.read_text())
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"verdict file is not valid JSON: {path}") from exc
-    if not isinstance(payload, dict):
-        raise ValueError(f"verdict file's top level is not an object: {path}")
-    missing = REQUIRED_VERDICT_FIELDS - payload.keys()
-    if missing:
-        raise ValueError(f"verdict file is missing required fields {sorted(missing)}: {path}")
-    if not isinstance(payload["control_id"], str):
-        # An int or None escaped as ``TypeError`` from sorting, a list or dict as unhashable;
-        # every other structural defect is a ``ValueError`` (review, invariants lens, 2026-09-25).
-        raise ValueError(f"verdict file's control_id is not a string: {path}")
-    if not isinstance(payload.get("result"), dict):
-        raise ValueError(f"verdict file's 'result' is not an object: {path}")
-    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -1725,9 +1733,9 @@ def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     if not isinstance(floor, dict):
         # Undefined is not missing (amendment 2026-09-28, fourth entry; review, chunk 4, I2): where
         # Phase 5 never reaches the target on the final curve, ρ*_P5 does not exist and no floor
-        # can be measured. That same curve fails the Phase-5 arm, which demotes the floor's only
-        # consumers, Outcomes 1, 4 and 6; refusing lock-in as well made a weaker Phase 5 block
-        # where a slightly stronger one only demoted.
+        # can be measured. That same curve fails the Phase-5 arm, which demotes Outcomes 1, 4 and
+        # 6, and the missing floor leaves 1, 4 and 8 unreached (the ".phase5_floor" key); refusing
+        # lock-in as well made a weaker Phase 5 block where a slightly stronger one only demoted.
         if not _phase5_floor_undefined(result):
             failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
     else:
@@ -2083,22 +2091,66 @@ def _date_span(dates: Any) -> tuple[date, date] | None:
         return None
 
 
-def _audit_temporal_consistency(
-    verdicts: Mapping[str, dict[str, Any]],
-    file_by_control: Mapping[str, Path],
-    config_path: Path,
-) -> tuple[bool, list[str]]:
-    """Check no verdict file is older than the locked-config file."""
-    config_mtime = config_path.stat().st_mtime
+def _blobs_at(commit: str) -> dict[str, str] | None:
+    """Return ``{path: blob}`` for every file at ``commit`` in the code's repository, or ``None``."""
+    top = code_repository()
+    if top is None:
+        return None
+    try:
+        completed = subprocess.run(
+            ["git", "ls-tree", "-r", commit],
+            cwd=top,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    blobs: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == "blob":
+            blobs[path] = parts[2]
+    return blobs
+
+
+def _audit_import_tie(
+    verdicts: Mapping[str, dict[str, Any]], registration: str | None
+) -> tuple[bool | None, list[str]]:
+    """Tie each verdict to the registration commit R by its import manifest.
+
+    The Lock-in clause (amendment 2026-11-13, third entry): every ``gcpsig`` module a verdict's
+    writing process imported, and its driver, must be R's blob, from a clean tree. Returns
+    ``(None, [])`` before R is recorded.
+    """
+    if registration is None:
+        return None, []
+    blobs = _blobs_at(registration)
+    if blobs is None:
+        return False, [f"import tie: the registration commit {registration!r} cannot be read"]
     failures: list[str] = []
-    for control_id in verdicts:
-        verdict_path = file_by_control[control_id]
-        verdict_mtime = verdict_path.stat().st_mtime
-        if verdict_mtime < config_mtime:
+    for control_id, envelope in verdicts.items():
+        manifest = envelope.get("import_manifest")
+        if not isinstance(manifest, dict):
+            manifest = {}
+        files = manifest.get("files")
+        if not isinstance(files, dict) or not files:
+            failures.append(f"import tie: verdict {control_id!r} records no import manifest")
+            continue
+        if manifest.get("clean") is not True:
             failures.append(
-                f"temporal consistency: verdict {control_id!r} "
-                f"(mtime {verdict_mtime}) predates {config_path.name} "
-                f"(mtime {config_mtime})"
+                f"import tie: verdict {control_id!r} was written from a tree that was not clean"
+            )
+            continue
+        moved = sorted(path for path, blob in files.items() if blobs.get(path) != blob)
+        if moved:
+            failures.append(
+                f"import tie: verdict {control_id!r} ran code other than R's: {moved[:5]}"
+                + (f" and {len(moved) - 5} more" if len(moved) > 5 else "")
             )
     return (not failures), failures
 
@@ -2397,6 +2449,14 @@ def _collect_pass_through_failures(
     event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
     if event_set_phase5 is not None:
         failures[EVENT_SET_CONTROL_ID + ".phase5"] = event_set_phase5
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    if event_set is not None and _phase5_floor_undefined(event_set["result"]):
+        failures[EVENT_SET_CONTROL_ID + ".phase5_floor"] = (
+            f"{EVENT_SET_CONTROL_ID}: §6.7's Phase-5 floor is undefined (Phase 5 never reaches "
+            "0.80 on the final curve), so Phase 5 has no clean-rejection zone and the outcomes "
+            "that read it there, 1, 4 and 8, are not reached (§6.8, 'Replicate counts'; "
+            "amendment 2026-11-10, sixth entry)"
+        )
 
     outcome8 = _outcome8_set_failure(verdicts.get(OUTCOME8_SET_CONTROL_ID))
     if outcome8 is not None:

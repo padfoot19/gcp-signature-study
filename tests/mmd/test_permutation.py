@@ -30,6 +30,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import (
     B_PREREG,
     PermutationResult,
+    _resolve_rng,
     permutation_test,
 )
 from gcpsig.mmd.statistic import linear_mmd_squared, rbf_mmd_squared
@@ -281,6 +282,56 @@ class TestPhipsonSmythTieRule:
 
         assert res.p_value == pytest.approx((1 + n_strictly_greater + n_tied) / (B + 1))
         assert res.p_value != pytest.approx((1 + n_strictly_greater) / (B + 1))
+
+
+class TestResolveRngPolicy:
+    """The seed rule every permutation loop draws from, branch by branch.
+
+    Test A's engine, Test B's level loop and the §9 fast paths all draw their index stream
+    from ``_resolve_rng``. Its whole content is the branch on ``seed is None``: inverting it
+    makes an explicit seed silently ignored *and* the ``seed=None`` default non-deterministic,
+    a breach of CLAUDE.md's single-seed rule, and every test that passes an explicit seed and
+    compares a run with itself cannot tell the branches apart. These tests were written against
+    Test B's copy of the rule; they moved here on 2026-11-12, when the copy was removed
+    (review, ``supervised/`` chunk 1, R2).
+    """
+
+    @staticmethod
+    def _draws(rng: np.random.Generator) -> npt.NDArray[np.float64]:
+        return rng.random(8)
+
+    def test_explicit_seed_is_honoured_and_sizes_do_not_enter(self) -> None:
+        # If the explicit branch were bypassed, (n, m) would key the stream and
+        # these two would differ; if it were taken with the sizes folded in, the
+        # first pair would differ too.
+        np.testing.assert_array_equal(
+            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(7, 40, 40))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(8, 5, 11))
+        )
+
+    def test_default_seed_is_deterministic_and_keyed_on_the_sample_sizes(self) -> None:
+        np.testing.assert_array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 11))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 12))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 6, 11))
+        )
+
+    def test_the_default_stream_is_not_an_explicit_seed_stream(self) -> None:
+        """``seed=None`` derives from ``RNG_SEED``; it is not ``default_rng(None)``.
+
+        Two independent ``default_rng(None)`` generators agree with probability ~0,
+        so this assertion is what separates "deterministic default" from "fresh
+        entropy every call" — the failure mode that would make a permutation test
+        unreproducible while every same-seed test still passed.
+        """
+        expected = np.random.default_rng(np.random.SeedSequence(entropy=[RNG_SEED, 5, 11]))
+        np.testing.assert_array_equal(self._draws(_resolve_rng(None, 5, 11)), self._draws(expected))
 
 
 class TestReproducibility:

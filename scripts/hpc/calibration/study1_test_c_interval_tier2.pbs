@@ -1,0 +1,82 @@
+#!/bin/bash
+# ===========================================================================
+# Test C's AUC interval, tier 2: the permutation shift on each replicate's own label permutations
+# (NUS Atlas, one-core tasks packed)
+#
+# WHY: the core tier's rule reads the permutation shift as the leader, with the null arm's AUCs
+# standing in for each replicate's label permutations (docs/phase6_diagnostics.md 2026-11-12). The
+# design's tier 2 reads it on each replicate's own, and the owner approved its run on 2026-11-12.
+# Its details are docs/preregistration_design_notes.md 2026-11-12, fixed before any replicate. It
+# gates nothing, and moves no registered value.
+# WHAT: one task of the driver's tier-2 table (`tier2-plan` prints it): one effect replicate
+# redrawn, and 100 of its 1,000 label permutations, each a full nested 5 x 5 CV, on one core, one
+# JSON record in $OUTDIR/tier2. A task already recorded is skipped, so a failed pack is
+# resubmitted as is. Run it packed, through scripts/hpc/pack_parallel.pbs.
+# COST: one permutation's nested CV took 74 s on the workstation, and Atlas ran the core tier at
+# about twice the workstation's time: about 135 s a permutation, 3.8 h a task, 3,750 core-hours
+# for the 1,000 tasks. The core tier's tasks peaked under 1 GB; 24 tasks at 1 GB, as it ran.
+# BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
+# code. The job refuses to run if src/ or the driver differs from it. Edit the file: this script
+# assigns it, so `qsub -v` cannot set it.
+#
+# SUBMIT on Atlas (a clone at the pinned commit; the packer copied per pack_parallel.pbs's header;
+# OUT is the core tier's directory, whose records the composition reads):
+#   OUT=/hpctmp/$USER/s1_testc_interval && mkdir -p "$OUT/logs" && cd "$OUT" \
+#     && seq 0 999 | xargs -n 48 > packs_tier2.txt
+#   qsub -J 0-20 -P gcp_gdelt_probe -q parallel -l select=1:ncpus=24:mem=24gb -l walltime=24:00:00 \
+#     -N s1testct2 \
+#     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=$HOME/gcpsig-testci/scripts/hpc/calibration/study1_test_c_interval_tier2.pbs,PACK_FILE=$OUT/packs_tier2.txt,LOGDIR=$OUT/logs,REPO=$HOME/gcpsig-testci,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+# THEN, on the login node:
+#   python scripts/study1_test_c_interval.py tier2-compose --records $OUT/tier2 \
+#     --core-records $OUT/records --out $OUT/tier2.json
+# ===========================================================================
+#PBS -P personal-e1353371
+#PBS -q auto
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -N s1testct2
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
+CAL_VENV="${CAL_VENV:-$HOME/gcp-signature-reanalysis/.venv}"
+PRECOMMIT_SHA="1810238"
+SCRIPT=scripts/study1_test_c_interval.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+# EXTRA_PYTHONPATH: on Atlas, the pure-Python packages its micromamba env lacks (bs4 and others),
+# pinned to uv.lock and installed with `pip install --no-deps --only-binary=:all: --target`, as the
+# burst job reads them. Vanda's uv-synced env needs none.
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/tier2_$PBS_ARRAY_INDEX.log"
+{
+  echo "=== Test C's interval, tier 2, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" tier2-task --index "$PBS_ARRAY_INDEX" --out "$OUTDIR/tier2" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

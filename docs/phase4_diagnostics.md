@@ -4806,3 +4806,39 @@ is `~/p4cleanup/p4_delete.log` in Atlas home.
 **What this does not cover.** The records, calendars and verdicts in Atlas home and on the laptop
 were not touched. Vanda project storage tiers older files to stubs, so the first read of a copy is
 slow, but its contents are unchanged.
+
+## 2026-11-13 — §6.6's scan on windows with few complete sub-paths, stage 1: the score rises steadily as the share falls, and below a third most such windows are in the top 1%
+
+**Why.** Lock-in reminder 27. Since amendment 2026-11-11 (fourth entry), §5.1's feature is the mean over a window's complete sub-paths, and §6.6 leaves unscored only a window with none. The design was fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-13). Stage 1 measures the mechanism alone.
+
+**Run.**
+- **Driver.** `scripts/study1_phase4_partial_windows.py` at `f80a25d`, which computes window coordinates a chunk at a time. Its output is identical to `455e84f`'s on a 30-day archive.
+- **Where.** The workstation, from a clean worktree of that commit.
+- **The first attempt.** Two archives at 2.4 GB each were stopped by the session's memory guard after 51 minutes, with no record written. The relaunch peaked at 1.28 GB an archive.
+- **Scale.** Three null archives of the main set's geometry, seed 2026111301, about 37–68 minutes each.
+- **Output.** `compose` gave `stage1.json`, md5 `fd9d720b…`, kept with the session's job files outside the repository. The records name one commit.
+
+**Result**, pooled over the three archives. Each archive is within a few hundredths of the pooled mean in every bin.
+
+| share of complete sub-paths | scored windows | mean normal score | in top 1% | in top 0.1% | median score / complete median |
+|---|---|---|---|---|---|
+| 1 | 4,189,992 | −0.008 | 0.008 | 0.000 | 1.00 |
+| [0.9, 1) | 12,694 | 0.081 | 0.010 | 0.000 | 1.03 |
+| [2/3, 0.9) | 8,599 | 0.545 | 0.029 | 0.001 | 1.16 |
+| [0.5, 2/3) | 4,042 | 1.200 | 0.109 | 0.005 | 1.46 |
+| [1/3, 0.5) | 3,518 | 1.816 | 0.296 | 0.032 | 1.88 |
+| [0.1, 1/3) | 4,248 | 2.673 | 0.757 | 0.272 | 3.34 |
+| (0, 0.1) | 1,584 | 3.519 | 0.999 | 0.913 | 13.9 |
+
+- **The control.** About 10,000 complete windows per archive overlap a partial one. They read a mean normal score of −0.003 and 0.8% in the top 1%, so the inflation stays in the window that has lost sub-paths.
+- **The scale law.** The median score ratio follows 1 + 0.6·(1/share − 1) closely. At the bins' midpoints that gives 1.03, 1.17, 1.43, 1.84, 3.17 and 12.4, against the measured 1.03, 1.16, 1.46, 1.88, 3.34 and 13.9. A window's own feature noise scales as 1/(300·share), and its nearest-neighbour distance follows it.
+- **Prevalence under this design.** Of about 1.41 M scored windows per archive, about 11,600 are partial (0.8%) and about 11,900 are unscored for having no complete sub-path. 1.2k of the 156k corpus windows are partial.
+- **How the prediction fared.**
+  - "The score rises steadily as the share falls": held.
+  - "Windows above 0.9 are close to the complete ones": held, at +0.08.
+  - "Windows below a share of about one half sit mostly in the top 1%": half wrong. Only 30% of [1/3, 0.5) do, against 76% of [0.1, 1/3) and all of (0, 0.1).
+
+**What this does not establish.**
+- **What it does to §6.6's enrichment test or to Outcome 5's Q.** The enrichment test's whole-week shift null is exact for a score field placed independently of the event calendar. So outages that are independent of events cost only noise. Outages that coincide with events, or are denser in event-dense eras, would read as enrichment. That is stage 2's question, with candidate floors.
+- **The real archive's outages,** which nobody has measured.
+- **The episode design.** Log-uniform durations from 3 s to 4 h are a design for reading the mechanism, not a model of the archive.

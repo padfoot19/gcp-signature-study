@@ -64,10 +64,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime
 from typing import Final, Literal
 
-from gcpsig.config import MAIN_SET, REPLICATION_SET, TUNING_SET
+from gcpsig.eventset.sets import sets_read
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
@@ -149,13 +149,6 @@ PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 ExclusionReason = Literal[
     "split_boundary", "null_fraction", "no_complete_subpath", "no_baseline_match"
 ]
-
-#: §4.3's three sets, first and last day inclusive, from :mod:`gcpsig.config`.
-_SPLIT_SETS: Final[tuple[tuple[str, tuple[date, date]], ...]] = (
-    ("tuning", TUNING_SET),
-    ("main", MAIN_SET),
-    ("replication", REPLICATION_SET),
-)
 
 
 @dataclass(frozen=True)
@@ -242,16 +235,6 @@ def _perturbed_span(
     return window.duration_scale_span(float(magnitude), anchor="centre")
 
 
-def _sets_read(t_start: datetime, duration_seconds: int) -> frozenset[str]:
-    """Name the §4.3 sets whose days a window reads, by UTC date; ``"outside"`` for a day in none."""
-    first = t_start.astimezone(timezone.utc).date()
-    last = (t_start + timedelta(seconds=duration_seconds - 1)).astimezone(timezone.utc).date()
-    read = {name for name, (lo, hi) in _SPLIT_SETS if first <= hi and last >= lo}
-    if first < TUNING_SET[0] or last > REPLICATION_SET[1]:
-        read.add("outside")
-    return frozenset(read)
-
-
 def _admit_perturbed(
     event_windows: Sequence[Window],
     baseline_windows_factory: Callable[[Window], Sequence[Window]],
@@ -279,8 +262,8 @@ def _admit_perturbed(
     excluded: dict[int, ExclusionReason] = {}
     counts: dict[int, int] = {}
     for i, event in enumerate(event_windows):
-        unperturbed_sets = _sets_read(event.t_start, event.duration_seconds)
-        if _sets_read(*_perturbed_span(event, kind, magnitude)) - unperturbed_sets:
+        unperturbed_sets = sets_read(event.t_start, event.duration_seconds)
+        if sets_read(*_perturbed_span(event, kind, magnitude)) - unperturbed_sets:
             excluded[i] = "split_boundary"
             continue
         window = _perturb_one(event, kind, magnitude)
@@ -348,9 +331,9 @@ def _matched_baselines(
     matched = list(baseline_windows_factory(primary))
     if window.out_of_bound_excluded:
         matched = [b.without_out_of_bound() for b in matched]
-    sets = _sets_read(event.t_start, event.duration_seconds)
+    sets = sets_read(event.t_start, event.duration_seconds)
     for b in matched:
-        stray = _sets_read(b.t_start, b.duration_seconds) - sets
+        stray = sets_read(b.t_start, b.duration_seconds) - sets
         if stray:
             raise ValueError(
                 f"a baseline at {b.t_start.isoformat()} reads {sorted(stray)}, a §4.3 set its "
@@ -498,8 +481,10 @@ def _require_headline(unperturbed: TestAResult, headline: TestAResult) -> None:
 
 def run_test_d(
     event_windows: Sequence[Window],
-    baseline_windows_factory: Callable[[Window], Sequence[Window]],
+    baseline_windows_factory: Callable[[Window], Sequence[Window]] | None,
     *,
+    baseline_factory_for: Callable[[str | None], Callable[[Window], Sequence[Window]]]
+    | None = None,
     headline: TestAResult,
     depth: int,
     c_phi: float,
@@ -533,6 +518,15 @@ def run_test_d(
         and §4.2), so the factory is expected to be cheap or memoised by the caller. An empty
         return for a registered window is refused; for a perturbed window it leaves that event
         out of that perturbation.
+        ``None`` when ``baseline_factory_for`` is given instead.
+    baseline_factory_for
+        One factory per contrast, in place of ``baseline_windows_factory``: called once with
+        ``None`` before the registered windows are matched, and once with each perturbation's
+        label (``"start+60s"``, ...) before that perturbation's windows are. Each perturbation is
+        its own contrast, so its baselines are drawn from a pool of its own, in which none of them
+        shares a second (§4.5; amendment 2026-11-14). A single factory cannot tell the contrasts
+        apart from the windows alone: one event's shifted window can coincide with another's
+        registered one. Exactly one of the two is given.
     depth
         Truncation depth ``L``. Must lie in
         ``LOCKED_DEPTHS = {4, 5, 6}``. Pre-reg §6.4 specifies
@@ -592,6 +586,17 @@ def run_test_d(
     )
     if not event_windows:
         raise ValueError("event_windows must contain at least one window")
+    if (baseline_windows_factory is None) == (baseline_factory_for is None):
+        raise ValueError("give exactly one of baseline_windows_factory and baseline_factory_for")
+
+    def factory(label: str | None) -> Callable[[Window], Sequence[Window]]:
+        # One factory per contrast: the registered windows (None) and each perturbation. §4.5
+        # matches each contrast's baselines so that no two of them share a second (amendment
+        # 2026-11-14), so each perturbation draws from a pool of its own.
+        if baseline_factory_for is not None:
+            return baseline_factory_for(label)
+        assert baseline_windows_factory is not None
+        return baseline_windows_factory
 
     kernel: KernelName = "linear"
 
@@ -618,7 +623,7 @@ def run_test_d(
 
     unperturbed_result = _run_one_test_a(
         event_windows,
-        _match_registered(event_windows, baseline_windows_factory),
+        _match_registered(event_windows, factory(None)),
         depth=depth,
         c_phi=c_phi,
         kernel=kernel,
@@ -634,7 +639,7 @@ def run_test_d(
     baseline_counts: dict[str, dict[int, int]] = {}
     for label, (kind, magnitude) in _PERTURBATIONS.items():
         admitted, baselines, excluded_events[label], baseline_counts[label] = _admit_perturbed(
-            event_windows, baseline_windows_factory, kind, magnitude, sub_window_tau
+            event_windows, factory(label), kind, magnitude, sub_window_tau
         )
         # A perturbation that admits no event has no contrast to run, as a headline with no
         # admitted event has none (amendment 2026-11-10, second entry): _run_one_test_a refuses

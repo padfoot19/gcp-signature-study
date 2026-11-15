@@ -96,12 +96,19 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
+from gcpsig.controls.runners.event_set_calibration import (
+    _N_CHANNELS,
+    _c_weights,
+    fast_linear_level_permutation_test,
+)
 from gcpsig.controls.runners.power_sweep import (
     _generate_window_trial_sums,
     _windows_from_trial_sums,
 )
 from gcpsig.controls.synthetic import TemporalCorrelationGenerator
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.signature import _level_offsets
 from gcpsig.supervised.level_locus import (
     LEVEL_LOCUS_C,
     LEVEL_LOCUS_DEPTH,
@@ -110,7 +117,7 @@ from gcpsig.supervised.level_locus import (
     in_directional_region,
     in_level_share_region,
 )
-from gcpsig.supervised.test_b import run_test_b_on_features
+from gcpsig.supervised.test_b import level_permutation_p_values, run_test_b_on_features
 
 #: Seed of the verification. Fixed here, before any replicate.
 SEED: Final[int] = 2026091703
@@ -382,8 +389,17 @@ def retired_region_2026_08_24(level_share: Mapping[int, float], total: float) ->
 def measure_replicate(
     cell: Cell, replicate: int, *, n_event: int = N_EVENT, n_baseline: int = N_BASELINE
 ) -> dict[str, Any]:
-    """Run one replicate of ``cell`` through Test B and the §7.6 rule; return its record."""
-    event_seq, baseline_seq, test_seq = replicate_seed_sequence(cell, replicate).spawn(3)
+    """Run one replicate of ``cell`` through Test B and the §7.6 rule; return its record.
+
+    A directional cell's record also carries Test A's p and Test B's per-level unadjusted and
+    standardised-maxT p-values at B = 10,000, from the fast level permutation on a fourth child
+    seed, for §10's fallback trigger (:func:`gcpsig.controls.runners.test_b_fallback.read_cell_trigger`;
+    amendment 2026-11-14, third entry). The fourth child leaves the first three, and so every
+    other field, as they were. They equal production Test B's on the same seed up to exact ties
+    (amendment 2026-09-28, correction C7), which a geometry this size does not meet.
+    """
+    replicate_seq = replicate_seed_sequence(cell, replicate)
+    event_seq, baseline_seq, test_seq = replicate_seq.spawn(3)
     ev = window_features(event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq))
     bl = window_features(baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq))
     res = run_test_b_on_features(
@@ -408,7 +424,7 @@ def measure_replicate(
     # ``base_correlation_region`` / ``level_share_region`` (review, chunk 5, seams S3).
     correlation_region = in_level_share_region(res)
     directional_region = in_directional_region(res)
-    return {
+    record: dict[str, Any] = {
         "cell": cell.label,
         "replicate": replicate,
         "total": res.total_mmd_squared,
@@ -423,6 +439,23 @@ def measure_replicate(
         "correlation_region": correlation_region,
         "directional_region": directional_region,
     }
+    if cell.role is Role.DIRECTIONAL:
+        (fallback_seq,) = replicate_seq.spawn(1)
+        level = fast_linear_level_permutation_test(
+            ev,
+            bl,
+            offsets=_level_offsets(_N_CHANNELS, depth),
+            B=B_PREREG,
+            seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
+        )
+        w = _c_weights(LEVEL_LOCUS_C, depth)
+        unadjusted, adjusted = level_permutation_p_values(
+            level.level_observed * w, level.level_permuted * w
+        )
+        record["test_a_p"] = level.as_permutation_result(LEVEL_LOCUS_C).p_value
+        record["test_b_p_unadjusted"] = [unadjusted[n] for n in range(1, depth + 1)]
+        record["test_b_p_fwer"] = [adjusted[n] for n in range(1, depth + 1)]
+    return record
 
 
 def summarise_cell(cell: Cell, records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

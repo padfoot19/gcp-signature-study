@@ -48,6 +48,18 @@ EXEMPT: Final[dict[str, str]] = {
         "it sweeps replicates to SET the thresholds a verdict is later read against, and is "
         "never itself reported as a verdict."
     ),
+    "controls/runners/level_locus_verification.py": (
+        "§7.6's verification, which checks the locus rule's cuts and is never reported as a "
+        "verdict. Its shares read Test B at 100 permutations under a stated reason, and its "
+        "directional cells record Test B's p-values for §10's fallback trigger from the fast "
+        "level permutation at B_PREREG (amendment 2026-11-14, third entry)."
+    ),
+    "controls/runners/generator_routing.py": (
+        "Lock-in reminder 17's report of the generators' routing at the zones, which gates "
+        "nothing (§7.4 Outcome 8's note, amendment 2026-11-12, decision 4). Its tests run at its "
+        "controls' B; its locus run reads Test B's shares only, at 100 permutations under a "
+        "stated reason (amendment 2026-11-14, third entry)."
+    ),
     "controls/runners/era_uniformity.py": (
         "§6.8 uniformity control, via `block_restricted_level_permutation_test`. Produces a "
         "p-value STREAM fed to a K-S test, not a reported per-window verdict."
@@ -113,6 +125,11 @@ PENDING_CEILING: Final[int] = 0
 #: in this list — but it does not close it. Closing it would need a declared marker on the
 #: module, and that is a protocol decision, not a test-authoring one.
 INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
+    "supervised/phase3/record.py": (
+        "Test C's label-permutation blocks (§6.3): the permutations run in "
+        "`test_c.label_permutation_aucs`, a block per cluster task, and the floor is asserted "
+        "where the blocks are composed into the p."
+    ),
     "supervised/test_b.py": (
         "§6.2 level-by-level decomposition. Its own shared-index loop: the max-statistic FWER "
         "null is joint across levels, so the same permutation must be applied at every level "

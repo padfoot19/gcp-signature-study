@@ -3699,6 +3699,18 @@ route: every rate, 0.016 and 0.045 are unchanged across all four readings. The s
 side: strict, Outcome 2 1,350 and Outcome 11 520, every other count as above. Rates and the
 headline unchanged. The 2026-11-09 entry has the rate.)*
 
+*(Re-read again 2026-11-12 under amendment 2026-11-12, which sends a clean Phase 5 beside a Test A
+that neither rejects nor is null to §7.5. `summarise` was run on a scratch copy of the records, with
+the same two Phase-4 records, and nothing was written to `results/`. Strict reading: Outcome 11 520
+→ 517, §7.5 3 → 6, every other count as above. The three are r = 70 and 1801 (Test A
+indeterminate) and r = 1722 (Test A marginal), none enriched and none above Q's band. A fourth
+replicate with Test A weak and Phase 5 clean, r = 1551, is one of the suggestive confirmations
+(Test A marginal, Test C clean at p = 0.002), so this rule does not reach it. Lenient reading,
+which counts a marginal Phase 5 as a rejection and is not adopted: Outcome 11 516 → 490, §7.5 3 →
+29. Rates, 0.016 and 0.045 unchanged. Phase 5 beside Outcome 2, which a Phase 5 short of a clean rejection does not block (the same amendment, which keeps that reading): of the 1,350 strict Outcome-2 replicates, Phase 5 is in the clean-null zone on 1,103, indeterminate on 196 and marginal on 51, and on 235, 53 and 10 of the 298 among r = 0–479, where Test C ran on every replicate.)*
+
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3818,6 +3830,10 @@ That is recorded and not acted on. §7.1 reads the interval two-sided as written
 
 **The re-read through production.** `scripts/study1_protocol_null_rate.py summarise` on a scratch directory holding a link to the records, with the 2026-10-10 entry's two Phase-4 records (md5 `cecf3d11…`, `38d94919…`), at the amendment's routing. Strict reading, max-statistic B: Outcome 2 1,312, Outcome 11 558, Outcome 5 18, Outcome 13 12, Outcome 8 6, §7.5 3, rejection 11. Under the lenient Phase 5 the same counts are 1,261, 554, 17, 12, 62, 3 and 11. With Bonferroni B, 1,341, 529, 18, 12, 6, 3 and 11 strict, and 1,290, 525, 17, 12, 62, 3 and 11 lenient. Every rate and combination row is equal to the recorded summary's across all four readings, and the headline stays 0.016.
 
+*(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. Three replicates here are that pattern: r = 70 and 1801 (Test A indeterminate) and r = 1722 (Test A marginal). In the table, r = 70 is the one in 0–479, so the amendment row reads 212 and 3. The all-1,920 amendment row reads 564 and 5. The production re-read at the current routing is in the 2026-10-10 entry's note of the same date.)*
+
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
 ### What this does not establish
 
 - **Anything about a real effect.** This is one null run. Power under each reading was not measured. The routes of a rejection do not change, so power to reject does not either.
@@ -3876,6 +3892,10 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 
 38 replicates move from Outcome 11 to Outcome 2 in each reading. Every rate and combination row equals the recorded summary's, and the headline stays 0.016.
 
+*(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. In the first table, r = 70 is that pattern (Test A and B indeterminate, Test C marginal, Phase 5 at p = 0.0033 above its floor). So each row reads one fewer Outcome 11 and 3 for §7.5: 212, 173 and 171. In the re-read, three replicates move, r = 70, 1722 and 1801. Strict: Outcome 11 517, §7.5 6 with max-statistic B, and 488 and 6 with Bonferroni. The lenient readings are not adopted; they move 26 replicates, giving 490 and 29, and 461 and 29. Every other count, every rate and the 0.016 headline are unchanged. Re-read with `summarise` on a scratch copy of the records, as above.)*
+
+*(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
 ### What this does not establish
 
 - **The interval's coverage anywhere else.** 480 replicates at the §9.2 geometry under the complete null. Its coverage under an effect, and the replacement's, are the measured comparison the amendment owes.
@@ -3888,7 +3908,7 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 
 **Run.** `scripts/study1_burst_power.py` at `81c72d4` (`src/` and driver identical to `1a815b9`), seed 2026103001, five arms on the registered 11-point grid at 800 replicates a point, 44,000 in all. §9's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, c = 0.5, B = 10,000.
 - **Atlas `1037037[0–3]`, 2026-11-09:** four 24-core packs, about 13 h each, 2,194 of the 2,200 tasks.
-- **Six tasks refused at the end** (1817, 1854, 1856, 1857, 1908, 1910, all arm F, all on one node in pack 3). Each ran its replicates, then the driver's end check read git as `unknown` and refused to write a record that would not name its code. The clone was clean at `81c72d4`. The likely cause is 24 concurrent `git status` calls in one clone colliding on its index lock. The guard did its job.
+- **Six tasks refused at the end** (1817, 1854, 1856, 1857, 1908, 1910, all arm F, all on one node in pack 3). Each ran its replicates, then the driver's end check read git as `unknown` and refused to write a record that would not name its code. The clone was clean at `81c72d4`. The likely cause is 24 concurrent `git status` calls in one clone colliding on its index lock. The guard did its job. *(2026-11-12: probably not the index lock. Two refusals of the same kind in the Test C interval run recorded the commit unknown and the tree clean, so the status call answered and `git rev-parse HEAD`, which had 5 seconds, did not. That read now has 30 seconds; the 2026-11-12 entry.)*
 - **Those six on the workstation, 2026-11-10,** by the owner's choice over waiting behind Study 2's jobs. Each ran from its own checkout at `81c72d4`, so no two shared an index. The job file's guards were applied by hand: the pin in history, `src/` and the driver equal to it, nothing untracked, `gcpsig` imported from the checkout. NumPy 2.4.6, SciPy 1.17.1 and scikit-learn 1.8.0 on both machines; Python 3.11.16 on Atlas and 3.11.15 here. About 64 min and 0.85 GB each. Their records name host `DESKTOP-F70A9CJ`.
 - **Composed on Atlas's login node:** 2,200 records at one commit, `burst_power.json` md5 `639e5951…`, on `/hpctmp/e1353371/s1_burst/run`, outside the repository.
 
@@ -3937,7 +3957,7 @@ At ρ_w = 5.43×10⁻⁴ every arm's Test A is at 0.984 or above and its Phase 5
 
 **Run.** `scripts/study1_test_c_interval.py` at `2ef4906` (pin `d5fae41`), seed 2026110901, 1,000 replicates an arm, 200 tasks of 10. §9's geometry: 450 event windows against 4,500 baselines, N = 30, T = 900 s, τ_s = 3, L = 5, Test C's nested 5 × 5 CV once a replicate. Run on Atlas, Vanda's scheduler being down.
 - **`1038567[]`, 2026-11-10:** did not launch; the node failed before the script ran.
-- **`1039348[0–3]`, 2026-11-11:** 148 of the 200 tasks. Pack 0 died at launch on `cnode-33-43-20` again, exit −1 before the script ran, and took tasks 0–49 with it. Tasks 140 and 183 ran their replicates and were then refused by the driver's end check, which read git as `unknown`: the index-lock collision of concurrent `git status` calls in one clone that the 2026-11-10 entry describes.
+- **`1039348[0–3]`, 2026-11-11:** 148 of the 200 tasks. Pack 0 died at launch on `cnode-33-43-20` again, exit −1 before the script ran, and took tasks 0–49 with it. Tasks 140 and 183 ran their replicates and were then refused by the driver's end check, which read the commit as `unknown` and the tree as clean. The 2026-11-10 entry took such a refusal for an index-lock collision between concurrent `git status` calls. These two records say otherwise: the status call answered, and it was `git rev-parse HEAD` that did not, inside its 5 seconds, with 24 tasks ending together on one shared clone. That read has 30 seconds since 2026-11-12 (`controls/runners/_verdict.py`).
 - **`1039553`, 2026-11-12:** those 52 tasks in one 24-core pack pinned to `cnode-33-43-28`, 1 h 56 min, exit 0.
 - **Composed on Atlas's login node:** 200 records at one commit, `intervals.json` md5 `fb34b257…`, on `/hpctmp/e1353371/s1_testc_interval`, outside the repository. 277 core-seconds a replicate, against the workstation's 176.
 
@@ -3968,3 +3988,104 @@ The fold-mean AUC is 0.4997 under the null (SD 0.0198) and 0.5430 under the effe
 - Coverage at any other ρ, geometry or depth.
 - The real archive's AUC distribution.
 - For candidate 4, the difference between each replicate's own permutation null and the across-replicate null standing in for it, which tier 2 measures.
+
+## 2026-11-14 — the 17-event replication set's power: Test A rejects 9.8% of the time at ρ_w and reaches 80% near four times it; §7.3 would read it as confirming in 3–8% of replicates there
+
+**Why.** §4.3 holds 2015 out as the replication set: 17 accepted events on the pinned registry, against 448 in the main set (amendment 2026-11-14). §7.3 reads it one way. A strong rejection on the main set stands only if the replication set reaches at least suggestive confirmation, and a null or inconclusive main is reopened if it does. §4.3's asymmetry note (2026-07-29) says a quiet replication set "may simply lack power". No recorded measurement said how much it has. The owner asked for one on 2026-11-14. It gates nothing and moves no registered value.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_replication_power.py`, commit `218adb7`). The §6.8.7 synthetic set through `event_set_calibration`'s own replicate, at the replication set's size: 17 event windows against 170 baselines, T = 900 s, τ_s = 3, L = 5, c = 0.5, B = 10,000, generator (ii) uniform in the window, seed 2026111401.
+- **R**, N = 30 eggs: the null (1,900 replicates), the main set's recorded 80% point ρ\* = 4.114×10⁻⁴ (800), and 1, 2, 3, 4, 5, 6 and 8 times ρ_w(30, 900 s) = 5.429×10⁻⁴ (800 each).
+- **E10 and E65**, N = 10 and 65 eggs, at 2 and 4 times their own ρ_w(N, 900 s), 400 replicates each, Test A only.
+- **Beside a marginal Test A** (R only), the replicate's features are re-derived from its seeds, checked to reproduce its Test A p and MMD² exactly, and given to production Test B on Test A's permutation seed. Unless B is a clean rejection they go to Test C's nested 5 × 5 AUC at the full signature too. Elsewhere neither test can change what §7.3 reads.
+- **The reading:** production `zone_of`, `combined_verdict` with Test D robust, and `final_verdict`, at the provisional values of the 2026-08-24 entry above (threshold 2.587×10⁻⁴, AUC floor 0.540). "Confirms" means the replication verdict is at least suggestive confirmation.
+- **Test C's label-permutation p is not run.** It is 10,000 nested cross-validations a replicate, about ten core-hours at this size (3.5 s a permutation, timed once). "Confirms" is therefore a bracket. *Lower:* Test C is never a clean rejection. *Upper:* it is one wherever its AUC exceeds the floor.
+- 17 events at ten baselines each is the most the replication set can hold: §4.2's bar and §4.5's matching only remove.
+
+**Run.** The workstation (`DESKTOP-F70A9CJ`), 2026-11-14, 10:54 to 15:16 UTC, eight tasks at a time from a clone pinned at `218adb7`, with `gcpsig` imported from it. Atlas was reachable, with 17 of the project's subjobs already queued there. 198 tasks, 9,900 replicates, 33.0 core-hours, 0.27 GB a task at peak. Python 3.11.15, NumPy 2.4.6, SciPy 1.17.1, scikit-learn 1.8.0. All 198 records name the one commit, and none was refused. The composed table is `results/study1_replication_power_2026-11-14/replication_power.json`, md5 `7a0c0182…`, outside the repository.
+
+**Result: Test A** (95% Wilson intervals).
+
+| ρ | × ρ_w | n | power, α = 0.05 | p < 0.005 | p ≥ 0.20 |
+|---|---|---|---|---|---|
+| 0 (the null) | 0 | 1,900 | 0.054 (0.045–0.065) | 0.004 (0.002–0.008) | 0.795 (0.776–0.812) |
+| 4.114×10⁻⁴ (the main set's ρ\*) | 0.76 | 800 | 0.071 (0.055–0.091) | 0.015 (0.009–0.026) | 0.730 (0.698–0.760) |
+| 5.429×10⁻⁴ (ρ_w) | 1 | 800 | **0.098** (0.079–0.120) | **0.021** (0.013–0.034) | 0.720 (0.688–0.750) |
+| 1.086×10⁻³ | 2 | 800 | 0.230 (0.202–0.260) | 0.050 (0.037–0.067) | 0.446 (0.412–0.481) |
+| 1.629×10⁻³ | 3 | 800 | 0.560 (0.525–0.594) | 0.181 (0.156–0.209) | 0.163 (0.139–0.190) |
+| 2.172×10⁻³ | 4 | 800 | 0.850 (0.824–0.873) | 0.512 (0.478–0.547) | 0.031 (0.021–0.046) |
+| 2.715×10⁻³ | 5 | 800 | 0.974 (0.960–0.983) | 0.801 (0.772–0.827) | 0.003 (0.001–0.009) |
+| 3.258×10⁻³ | 6 | 800 | 0.995 (0.987–0.998) | 0.949 (0.931–0.962) | 0 (0–0.005) |
+| 4.343×10⁻³ | 8 | 800 | 1.000 (0.995–1) | 0.999 (0.993–1) | 0 (0–0.005) |
+
+Every replicate at p < 0.005 is a clean rejection. The smallest MMD² among them is 5.55×10⁻³, 21 times the provisional threshold, so at this size the effect floor never binds.
+
+**Result: what §7.3 would read,** Test D taken robust.
+
+| × ρ_w | n | Test A marginal | Test B clean beside it | AUC > 0.540 beside it, B not clean | confirms, lower | confirms, upper |
+|---|---|---|---|---|---|---|
+| 0 | 1,900 | 96 | 9 | 59 | 0.008 (0.005–0.014) | 0.039 (0.032–0.049) |
+| 0.76 | 800 | 45 | 8 | 27 | 0.025 (0.016–0.038) | 0.059 (0.044–0.077) |
+| 1 | 800 | 61 | 9 | 36 | **0.033** (0.022–0.047) | **0.077** (0.061–0.098) |
+| 2 | 800 | 144 | 30 | 89 | 0.087 (0.070–0.109) | 0.199 (0.173–0.228) |
+| 3 | 800 | 303 | 102 | 179 | 0.309 (0.278–0.342) | 0.532 (0.498–0.567) |
+| 4 | 800 | 270 | 121 | 146 | 0.664 (0.630–0.696) | 0.846 (0.820–0.870) |
+| 5 | 800 | 138 | 76 | 62 | 0.896 (0.873–0.916) | 0.974 (0.960–0.983) |
+| 6 | 800 | 37 | 25 | 12 | 0.980 (0.968–0.988) | 0.995 (0.987–0.998) |
+| 8 | 800 | 1 | 1 | 0 | 1.000 (0.995–1) | 1.000 (0.995–1) |
+
+**The 80% crossings,** by the registered ρ\* rule on R's positive points, in units of ρ_w, with the pointwise band from the Wilson bounds (a band, not a confidence interval for the crossing).
+
+| reading | reaches 0.80 at | band |
+|---|---|---|
+| Test A power, α = 0.05 | 3.81 × ρ_w (2.07×10⁻³) | 3.71–3.91 |
+| confirms, upper | 3.83 × | 3.74–3.93 |
+| confirms, lower | 4.56 × | 4.45–4.67 |
+| Test A clean rejection | 5.00 × | 4.89–5.16 |
+
+**The egg count** (400 replicates a point; differences from R at the same multiple, unpaired).
+
+| N | × ρ_w(N) | ρ | power, α = 0.05 | Δ from N = 30 (SE) | p < 0.005 | Δ from N = 30 (SE) |
+|---|---|---|---|---|---|---|
+| 10 | 2 | 3.499×10⁻³ | 0.255 (0.215–0.300) | +0.025 (0.026) | 0.048 (0.031–0.073) | −0.003 (0.013) |
+| 10 | 4 | 6.998×10⁻³ | 0.877 (0.842–0.906) | +0.027 (0.021) | 0.510 (0.461–0.559) | −0.002 (0.031) |
+| 65 | 2 | 4.920×10⁻⁴ | 0.228 (0.189–0.271) | −0.003 (0.026) | 0.050 (0.033–0.076) | +0.000 (0.013) |
+| 65 | 4 | 9.841×10⁻⁴ | 0.840 (0.801–0.873) | −0.010 (0.022) | 0.527 (0.479–0.576) | +0.015 (0.031) |
+
+### The reading
+
+- **At the claimed effect the replication set is close to blind.** ρ_w is the per-window correlation that gives the GCP's Z₀ = 0.334 an event. There Test A rejects at α = 0.05 in 9.8% of replicates, against 5.4% under the null, and reaches p < 0.005 in 2.1%. At the main set's 450 events the same injection is detected in every replicate of the 2026-08-24 curve.
+- **80% power needs about four times the claimed effect.** The crossing is 3.81 × ρ_w (band 3.71–3.91), and a clean rejection's is 5.00 ×.
+- **The detectable correlation scales as 1/√M.** The main set's ρ\* times √(450/17) is 3.90 × ρ_w, and the measured crossing is 3.81 ×. The main set's curve predicts the replication set's from the event count alone. *(The estimate given to the owner before the run, from this scaling and a normal approximation, was 80% at 3.9 × ρ_w, with 16% power at ρ_w and 3% at p < 0.005. The last two were too high.)*
+- **On a real effect of the claimed size, §7.3's downgrade would fire 92 to 97 times in 100.** A strong rejection on the main set stands only beside a replication verdict of at least suggestive confirmation. At ρ_w the replication set reaches one in 3.3% of replicates on the lower reading and 7.7% on the upper. A fragile Test D can only take confirmations away.
+- **With nothing there, it reaches one in 0.8% to 3.9%.** That is how often §7.3 would reopen a null or inconclusive main on a null replication set. The lower figure is two routes of about equal size: Test A clean (7 of 1,900) and Test A marginal beside a clean Test B (9).
+- **So the confirmation rate moves from 0.8% under the null to 3.3% at the claimed effect** on the lower reading, and from 3.9% to 7.7% on the upper. The rule's outcome barely depends on whether the effect is there.
+- **The upper reading is loose, and the AUC floor is why.** Under the null, 87 marginal Test A's have a Test B that is not clean, and Test C's AUC exceeds 0.540 beside 59 of them. With 17 events the nested-CV AUC is too noisy for a floor calibrated at 450 to mean much. Test C's clean rejection also needs its label-permutation p below 0.005, which was not run, so the true rate lies nearer the lower reading.
+- **The egg count does not matter in units of ρ_w.** At N = 10 and N = 65 the powers at 2 and 4 times their own ρ_w are within 1.3 standard errors of N = 30's. What a smaller network changes is ρ_w itself: the same per-event Z₀ needs a larger correlation among fewer eggs.
+
+### Checks
+
+- **Size.** 103 of 1,900 null replicates reject at 0.05: 0.054 (0.045–0.065).
+- **The records reproduce.** Three recorded replicates of the 4 × point, recomputed in a fresh process, give the recorded p and MMD² exactly.
+- **The replicates behave as independent draws.** Rejection counts by block of 50, within each arm and point, against the binomial: χ² = 171.7 on 170 degrees of freedom, p = 0.45. No first block stands out.
+- **The driver.** 74 tests, with the curve runner and production's Test C entry as oracles and §7.2's table worked by hand for the reading. A throwaway pass of 52 textual mutants was all killed, with the unmutated control passing. A 4-replicate pilot of every point ran through the pinned clone before the run, for timing; its records are in no composition.
+
+### A discrepancy, followed up before this was recorded
+
+The grid was placed from a throwaway 66-replicate scoping run under another seed (987654321), before the driver existed. At 4 × ρ_w it read a power of 0.652, 43 of 66. The run reads 0.850, and under that rate such a block has probability 5×10⁻⁵.
+
+- **The code is the same and deterministic.** The scoping run's 66 replicates, re-run from the pinned clone, read 0.652 again. Between its commit (`053a745`) and the run's, `src/` changed only in `supervised/phase3/run.py` and `supervised/test_d.py`, which the replicate does not read.
+- **That seed's later replicates agree with the run.** Extended to 396, its six blocks of 66 read 0.652, 0.788, 0.803, 0.879, 0.818 and 0.833: 315 of 396, 0.795 (0.753–0.832).
+- **The two seeds' 4 × points differ by 0.055, standard error 0.024.**
+- **The run's own blocks show no such spread** (the χ² above).
+
+The reading: the scoping run's first block was a low draw, about 3×10⁻⁴ under the pooled rate of 0.832, noticed because it was the outlier among the points looked at. Nothing further explains it. If the 4 × point were 0.795, the power crossing would be 4.02 × ρ_w and not 3.81, which is why the crossing is quoted as "about four times".
+
+### What this does not establish
+
+- **Test C's zone.** Its label-permutation p was not run, and the bracket's upper end ignores it.
+- **Test D.** It is not simulated. A fragile Test D caps the replication verdict at fragile signal, which §7.3 does not read as confirmation, so both confirmation rates are upper bounds in that respect.
+- **2015 itself.** The real set's egg count, missing data and within-2015 baseline pool are not known here. Fewer than 17 events or 170 baselines can only lower power, and the real N decides ρ_w.
+- **Any other effect shape.** This is generator (ii), uniform in the window. The burst and fluctuation shapes of the 2026-11-10 entry were not run at this size.
+- **The RBF kernel, another T or L, Phase 4 or Phase 5** at this size.
+- **The locked values.** c, the threshold and the AUC floor are the provisional ones. The threshold does not bind here below 5.5×10⁻³; c and the AUC floor do matter.
+- **Whether §7.3 should change.** That is the owner's decision. This entry records what the rule does at 17 events.

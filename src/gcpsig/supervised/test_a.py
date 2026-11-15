@@ -171,7 +171,10 @@ def run_test_a(
 
     Each window's feature is its whole-window φ-weighted signature. §6.1's Test A reads the
     sub-path expected signature (amendment 2026-07-11), which :func:`run_test_a_on_features`
-    takes; no confirmatory caller uses this entry.
+    takes; no confirmatory caller uses this entry. The echo reads only windows with every second
+    reported, and a path cannot show a second's flag, so its paths come from
+    :func:`gcpsig.paths.features.whole_window_echo`, which also counts the windows it leaves out
+    (amendment 2026-11-13, fourth entry).
 
     Parameters
     ----------

@@ -29,8 +29,23 @@ Pipeline:
    level so the per-level statistics share their null draw.
 5. Per-level *unadjusted* p-value:
    ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
-6. Per-level *FWER-adjusted* p-value (max-statistic):
-   ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
+6. Per-level *FWER-adjusted* p-value (standardised max-statistic):
+   ``(1 + #{max_k Z_perm[b, k] ≥ Z_obs[n]}) / (B + 1)``, where ``Z = (T − μ_n) / σ_n`` with
+   ``μ_n`` and ``σ_n`` the mean and SD of level n's B permuted values. This is Westfall and
+   Young's single-step maxT on standardised statistics (amendment 2026-11-13). On the raw
+   c-weighted statistics, level n carries c^{2n}, so c decided which level the maximum followed:
+   at the §9 geometry level 5 owned 95% of the null maximum at every c ≥ 1, and raw maxT read
+   Test B clean in 7 of 20 clean-Test-A replicates on generator (ii) at c = 1.5. Standardised,
+   the worst case over the generators and the §9.1 grid is 0.81 (``docs/phase3_diagnostics.md``
+   2026-11-13; the ``supervised/`` round, chunk 1, lens 6, F1).
+
+Both p-values count a permutation tying the observed statistic, so a sample whose permutations
+all tie reads p = 1 (Phipson and Smyth 2010). Each per-level p tests exchangeability of the
+windows, not equality of their level-n means. When events spread wider at a level whose mean is
+unchanged, and the groups are of unequal size, the unadjusted p is anti-conservative: generator
+(ii) at 92 ρ_w with 45 events against 450 baselines gave level 1 a rate of 0.110 at α = 0.05,
+against 0.040 at 1:1 (lens 6, F4). At GCP scale the variance factor is 1.012 and the effect is
+negligible.
 
 Linear kernel only — the additive level decomposition is a
 property of the linear inner product on the truncated
@@ -48,6 +63,11 @@ References
   max-statistic permutation across levels).
 - Alden, Horvath, Issa (2025), arXiv:2506.01718, §2.4.1
   (level-additive φ-MMD).
+- Westfall, P. H. and Young, S. S. (1993), *Resampling-Based Multiple Testing*, Wiley
+  (single-step maxT adjusted p-values).
+- Phipson, B. and Smyth, G. K. (2010), "Permutation p-values should never be zero", *Statistical
+  Applications in Genetics and Molecular Biology* 9(1), Article 39 (the observed statistic is
+  counted among the permutations).
 - ``docs/phase3_diagnostics.md`` (algebraic identity
   ``Σ_n MMD²_n = MMD²_total`` and its load-bearing role for
   Test B's correctness).
@@ -55,15 +75,17 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal, get_args
 
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.config import RNG_SEED
-from gcpsig.mmd.permutation import require_prereg_permutations
+# Test B runs its own loop, one index stream shared across levels, but draws that stream from the
+# shared seed rule: the §9 fast path imports it too, and a copy here could drift from both
+# (review, `supervised/` chunk 1, R2).
+from gcpsig.mmd.permutation import _resolve_rng, require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 from gcpsig.paths.features import (
     N_CHANNELS,
@@ -80,6 +102,55 @@ from gcpsig.supervised.test_a import _require_valid_c
 #: so each entry point owns its own validation contract.
 LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
 
+#: Test B's family-wise control: §6.2's single-step max-statistic on standardised level statistics
+#: (amendment 2026-11-13), or §10's Bonferroni fallback on the per-level unadjusted p-values. Which
+#: one the run reads is ``configs/registered.yaml``'s, set at K from §10's trigger
+#: (:mod:`gcpsig.controls.runners.test_b_fallback`).
+FamilyWiseControl = Literal["max_statistic", "bonferroni"]
+FAMILY_WISE_CONTROLS: Final[tuple[str, ...]] = get_args(FamilyWiseControl)
+
+
+def level_permutation_p_values(
+    observed: npt.NDArray[np.float64], permuted: npt.NDArray[np.float64]
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Return Test B's per-level ``(unadjusted, max-statistic adjusted)`` p-values.
+
+    ``observed[n - 1]`` is level n's statistic and ``permuted[b, n - 1]`` the same on permutation
+    b. The unadjusted p is ``(1 + #{b : permuted[b, n] >= observed[n]}) / (B + 1)``; the adjusted
+    p counts the permutations whose largest standardised level statistic reaches level n's
+    standardised observed one (single-step maxT, Westfall and Young 1993; amendment 2026-11-13).
+    Test B computes its p-values here, and so does every calibration that reads them off
+    Test A's permutations, so the two cannot drift apart.
+
+    References
+    ----------
+    Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley.
+    """
+    obs = np.asarray(observed, dtype=np.float64)
+    perm = np.asarray(permuted, dtype=np.float64)
+    if perm.ndim != 2 or obs.ndim != 1 or perm.shape[1] != obs.shape[0] or perm.shape[0] < 1:
+        raise ValueError(
+            f"need observed (L,) and permuted (B, L) with B >= 1; got {obs.shape}, {perm.shape}"
+        )
+    b = perm.shape[0]
+    z_perm, z_obs = _standardised(perm, obs)
+    perm_max = z_perm.max(axis=1)
+    unadjusted = {
+        n + 1: float((1 + np.sum(perm[:, n] >= obs[n])) / (b + 1)) for n in range(obs.shape[0])
+    }
+    adjusted = {
+        n + 1: float((1 + np.sum(perm_max >= z_obs[n])) / (b + 1)) for n in range(obs.shape[0])
+    }
+    return unadjusted, adjusted
+
+
+def bonferroni_level_p_values(unadjusted: Mapping[int, float]) -> dict[int, float]:
+    """Return §10's Bonferroni p per level: ``min(1, L * p_n)`` over the L levels tested."""
+    if not unadjusted:
+        raise ValueError("no level p-values to adjust")
+    n_levels = len(unadjusted)
+    return {n: min(1.0, n_levels * float(p)) for n, p in unadjusted.items()}
+
 
 @dataclass(frozen=True, eq=False)
 class TestBResult:
@@ -95,13 +166,17 @@ class TestBResult:
         per-level unbiased linear-kernel MMD² between events
         and baselines.
     level_p_values
-        ``{n: p̂_n^FWER}``: per-level p-values after max-statistic
-        FWER adjustment across levels (the headline reportable
-        per pre-registration §6.2).
+        ``{n: p̂_n^FWER}``: per-level p-values after single-step
+        max-statistic FWER adjustment across levels, on standardised
+        level statistics (amendment 2026-11-13; the headline
+        reportable per pre-registration §6.2).
     level_p_values_unadjusted
         ``{n: p̂_n}``: per-level p-values before FWER adjustment;
         retained for diagnostics so a future reader can see how
-        much the max-statistic step inflated the null tail.
+        much the max-statistic step inflated the null tail. Each
+        tests exchangeability, not equal level-n means: with
+        unequal group sizes and a wider event spread at that level
+        it is anti-conservative (module docstring).
     total_mmd_squared
         Sum of per-level MMD². Algebraically identical to the
         full-feature linear MMD² that Test A reports at the same
@@ -191,10 +266,11 @@ class TestBResult:
         is noisy has no usable standard error. ``nan`` when ``lag_excess`` is empty, when
         ``τ_s < 3``, or when ``γ̂_1`` is exactly zero.
     permutation_distribution_max
-        Length-``B`` array of the per-permutation max-over-levels
-        statistic, in draw order. Used by
-        :attr:`level_p_values` and useful externally for plotting
-        the FWER null.
+        Length-``B`` array of the per-permutation maximum over levels
+        of the **standardised** statistics (each level centred and
+        scaled by its permuted values' mean and SD), in draw order.
+        Used by :attr:`level_p_values`; until amendment 2026-11-13 it
+        held the raw c-weighted maximum.
     B
         Permutation count used.
     depth
@@ -250,10 +326,12 @@ class TestBResult:
         §7.2 zones Test B on this p ("max-statistic (Westfall–Young) permutation p across
         levels"), and since amendment 2026-11-06 its zone is read on every run: Outcome 2 needs it
         a clean null, and a clean B beside a Test A short of rejection reaches §7.5. It is
-        ``(1 + #{b : max_n T_perm[b, n] ≥ max_n T_obs[n]}) / (B + 1)``, which equals the smallest
-        of :attr:`level_p_values`: each adjusted p counts the same permutation maxima against one
-        level's observed statistic, and the count is smallest at the largest. Under §10's fallback
-        Test B's family-wise control is Bonferroni instead (``s1-test-b-fwer-fallback``, unbuilt).
+        ``(1 + #{b : max_n Z_perm[b, n] ≥ max_n Z_obs[n]}) / (B + 1)`` on the standardised level
+        statistics (amendment 2026-11-13), which equals the smallest of :attr:`level_p_values`:
+        each adjusted p counts the same permutation maxima against one level's observed statistic,
+        and the count is smallest at the largest. Under §10's fallback
+        Test B's family-wise control is Bonferroni instead, :attr:`bonferroni_p_value`, and
+        :meth:`family_wise_p_value` reads whichever the run registered (``s1-test-b-fwer-fallback``).
 
         Nothing in ``src/`` reduced the per-level p-values to this scalar; the one reduction was a
         dated measurement's own (``scripts/study1_protocol_null_rate.py``'s ``p_maxstat``), which
@@ -261,6 +339,30 @@ class TestBResult:
         ``supervised/`` chunk 1, K1).
         """
         return min(self.level_p_values.values())
+
+    @property
+    def level_p_values_bonferroni(self) -> dict[int, float]:
+        """``{n: min(1, L * p̂_n)}``: §10's fallback adjustment of :attr:`level_p_values_unadjusted`."""
+        return bonferroni_level_p_values(self.level_p_values_unadjusted)
+
+    @property
+    def bonferroni_p_value(self) -> float:
+        """Test B's one p-value under §10's Bonferroni fallback: the smallest Bonferroni p."""
+        return min(self.level_p_values_bonferroni.values())
+
+    def family_wise_p_value(self, control: FamilyWiseControl) -> float:
+        """Return the p §7.2 zones Test B on, under the family-wise ``control`` the run registered.
+
+        ``"max_statistic"`` is :attr:`max_statistic_p_value` (§6.2); ``"bonferroni"`` is
+        :attr:`bonferroni_p_value`, which §10's trigger switches to (``s1-test-b-fwer-fallback``).
+        """
+        if control == "max_statistic":
+            return self.max_statistic_p_value
+        if control == "bonferroni":
+            return self.bonferroni_p_value
+        raise ValueError(
+            f"unknown family-wise control {control!r}; expected {FAMILY_WISE_CONTROLS}"
+        )
 
 
 def _stack_level_features(
@@ -289,21 +391,24 @@ def _stack_level_features(
     return out
 
 
-def _resolve_rng(
-    seed: int | None,
-    n: int,
-    m: int,
-) -> np.random.Generator:
-    """Mirror of :func:`gcpsig.mmd.permutation._resolve_rng`.
+def _standardised(
+    perm: npt.NDArray[np.float64], obs: npt.NDArray[np.float64]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Centre and scale each level by its permuted values' mean and SD (ddof = 1).
 
-    Duplicated rather than imported because Test B owns its own
-    permutation loop (it shares the index stream across levels)
-    and so does not call ``permutation_test``.
+    Returns ``(z_perm, z_obs)``. A level whose permuted values are all equal, or a run with one
+    permutation, has no spread to scale by: its permuted values standardise to zero and its observed
+    value to zero where it ties them and to ±inf otherwise, so it sets the maximum only by lying
+    outside every permutation.
     """
-    if seed is None:
-        ss = np.random.SeedSequence(entropy=[RNG_SEED, n, m])
-        return np.random.default_rng(ss)
-    return np.random.default_rng(seed)
+    mu = perm.mean(axis=0)
+    sd = perm.std(axis=0, ddof=1) if perm.shape[0] > 1 else np.zeros(perm.shape[1])
+    flat = sd == 0.0
+    safe = np.where(flat, 1.0, sd)
+    z_perm = np.where(flat, 0.0, (perm - mu) / safe)
+    beyond = np.where(obs > mu, np.inf, np.where(obs < mu, -np.inf, 0.0))
+    z_obs = np.where(flat, beyond, (obs - mu) / safe)
+    return np.asarray(z_perm, dtype=np.float64), np.asarray(z_obs, dtype=np.float64)
 
 
 def _level_mmd_from_pooled_gram(
@@ -332,7 +437,9 @@ def run_test_b(
     """Run Test B on whole-window paths: §5.1's descriptive ``m = 1`` echo, not the headline.
 
     §6.2's Test B reads the sub-path expected signature (amendment 2026-07-11), which
-    :func:`run_test_b_on_features` takes.
+    :func:`run_test_b_on_features` takes. The echo reads only windows with every second reported,
+    so its paths come from :func:`gcpsig.paths.features.whole_window_echo` (amendment 2026-11-13,
+    fourth entry); §6.8.4's synthetic windows are complete by construction.
 
     Parameters
     ----------
@@ -589,15 +696,16 @@ def _test_b_from_levels(
         for n in range(depth):
             perm_per_level[b, n] = _level_mmd_from_pooled_gram(grams[n], ix, iy)
     _refuse_non_finite(perm_per_level, "permutation")
-    perm_max = perm_per_level.max(axis=1)
+    # Single-step maxT on standardised level statistics (amendment 2026-11-13): each level is
+    # centred and scaled by its own permuted values' mean and SD before the maximum, so the c^{2n}
+    # weight and each level's own scale drop out and c no longer decides which level the maximum
+    # follows. On the raw statistics, level 5 owned 95% of the null maximum at every c >= 1 at the
+    # §9 geometry (docs/phase3_diagnostics.md 2026-11-12 and 2026-11-13).
+    z_perm, _ = _standardised(perm_per_level, obs)
+    perm_max = z_perm.max(axis=1)
 
     level_mmd_squared = {n + 1: float(obs[n]) for n in range(depth)}
-    level_p_values_unadjusted = {
-        n + 1: float((1 + np.sum(perm_per_level[:, n] >= obs[n])) / (B + 1)) for n in range(depth)
-    }
-    level_p_values = {
-        n + 1: float((1 + np.sum(perm_max >= obs[n])) / (B + 1)) for n in range(depth)
-    }
+    level_p_values_unadjusted, level_p_values = level_permutation_p_values(obs, perm_per_level)
     # §7.6's reporting obligation: the shares are reported at BOTH the locked c and c = 1,
     # "so the c-sensitivity of the decomposition stays visible against a scaling-free
     # baseline". Added 2026-09-01 — the 2026-07-07 amendment that created the obligation

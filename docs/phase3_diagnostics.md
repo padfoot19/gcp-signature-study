@@ -1540,3 +1540,142 @@ holds for whole seconds too.
 - **§6.6's scan.** A window with fewer complete sub-paths is a noisier feature, and a
   nearest-neighbour score may rank it high. Not measured.
 - **Other sizes.** One geometry: 40 against 80 windows, 20 eggs, T = 900 s, 8% missing.
+
+## 2026-11-12 — Test B's family-wise p: c decides which level owns the null maximum, and a per-level p tests exchangeability, not equal means
+
+**Why.** The `supervised/` round, chunk 1, lens 6 (conformance), findings F1 and F4 (`docs/supervised_review_2026-11-10.md`). §6.2 calls for "max-statistic permutation across levels", and §7.2 zones Test B on that p. Test B takes the maximum of the raw c-weighted MMD²ₙ, which is Westfall and Young's single-step maxT. Level n carries c^{2n}, so which level the maximum follows depends on c. §10's domination trigger (lock-in reminder 2) asks the same question and had not been measured. The lens wrote the designs, seeds and predictions in each script's header before any replicate. The orchestrator re-read both record sets and reproduced every figure below.
+
+**Run 1, the §9 geometry.**
+- 450 events against 4,500 baselines, N = 30, T = 900 s, L = 5, τ_s = 3, with features from `event_set_calibration._simulate_group`.
+- B = 10,000 permutations through `fast_linear_level_permutation_test`, which `TestTheFastPathIsProductionTestB` pins to Test B. One permutation pass serves every c.
+- Three arms on shared baselines: the null; generator (ii) at ρ* = 4.11×10⁻⁴; generator (i) at 0.0009 σ a egg.
+- Seed `SeedSequence([20261112, r])`.
+- R was planned at 120 and cut to 60 by count, on wall time, before any replicate past r = 0 was read. The cut is recorded with the script.
+- Workstation, 2026-11-12, code at `372bb6f`.
+
+| arm | rate at p < 0.005 | Test A, c = 0.5 | raw maxT, c = 0.5 | minP | standardised maxT | Bonferroni | raw maxT, c = 1 |
+|---|---|---|---|---|---|---|---|
+| null | (at p < 0.05) | 0.083 | 0.083 | 0.067 | 0.067 | 0.050 | 0.050 |
+| (ii) at ρ* | | 0.517 | 0.583 | 0.733 | 0.717 | 0.717 | 0.083 |
+| (i) at 0.0009 σ | | 0.533 | 0.517 | 0.450 | 0.500 | 0.433 | 0.150 |
+
+- **Who owns the top 5% of the null maximum.** At c = 0.5 it is shared: level 3 0.497, level 1 0.238, level 2 0.136, level 4 0.126, level 5 0.003. At c = 1 it is level 5's: 0.956.
+- **The null SDs, relative to level 1:** [1.00, 0.85, 1.24, 0.82, 0.56] at c = 0.5, and [1, 3.4, 19.9, 52.3, 143] at c = 1.
+- **Paired, raw maxT against minP at c = 0.5.** On (ii), −0.150 (SE 0.046): minP alone rejects in 9 replicates, raw maxT alone in none. On (i), +0.067 (SE 0.032).
+- **What reaches a verdict.** Given a clean Test A, §7.2 reads Test B clean exactly when its p < 0.005, since its effect measure is Test A's statistic.
+  - At c = 0.5, on (ii), raw maxT, minP and Bonferroni all read B clean in 31 of 31. On (i) they read 30, 27 and 26 of 32.
+  - At c = 1, with Test A at c = 1 as well, raw maxT reads B clean in 5 of 15 (ii) replicates and 9 of 11 (i). minP and Bonferroni read every one.
+- **The p moves with c alone.** On one constructed sample, at c = 0.25, 0.5, 1 and 2, the unadjusted p's are bit-identical and the max-statistic p reads 0.0075, 0.0005, 0.0020 and 0.0055.
+
+**Run 2, exchangeability at 10:1.**
+- Generator (ii) leaves level 1's mean at zero and widens its spread in events by 1 + 29ρ.
+- 45 events against 450 baselines, and against the first 45 of them. N = 30, T = 900 s, L = 5, τ_s = 3, B = 1,000, 200 replicates, seed `SeedSequence([20261113, r])`.
+- The table gives level 1's rate at α = 0.05. The adjusted column is raw maxT at c = 0.5; the Bonferroni column is 5 · p₁, §10's fallback.
+
+| ρ (× ρ_w) | design | unadjusted p₁ | adjusted p₁ | Bonferroni |
+|---|---|---|---|---|
+| 0.01 (18×) | 1:1 | 0.020 | 0 | 0.010 |
+| | 10:1 | 0.065 | 0 | 0.010 |
+| 0.05 (92×) | 1:1 | 0.040 | 0 | 0.005 |
+| | 10:1 | 0.110 | 0 | 0.050 |
+
+At α = 0.01 and 10:1, the ρ = 0.05 cell rejects at 0.050. The joint permutation itself is correct: one index stream, with c commuting with it. A per-level p tests exchangeability of the windows, and with unequal sizes and a wider event spread at that level it is anti-conservative. The adjusted p is protected only because levels 2 and 4 rise too and lift the maximum. At GCP scale the variance factor is 1.012 and the effect is negligible.
+
+**What this does not establish.**
+- **60 replicates, two injections, two values of c.** Rates carry an SE of about 0.06, and paired differences 0.03–0.05. Generators (iii), (iv) and (v), bursts, τ_s = 15 and L ∈ {4, 6} were not run.
+- **§10's trigger, which is per level.** The per-level adjusted p's at the §9 geometry were not recorded, so that the trigger fires at c = 1 is inferred from the global p, not measured.
+- **B's effect-size conjunct when Test A is marginal.** The observed total was not recorded, so it is unmeasured.
+- **The sources.** Westfall and Young (1993) and Phipson and Smyth (2010) are not on disk; minP, standardised maxT and step-down are their standard definitions.
+- **The scripts are not committed.** `measure.py`, `analyse.py`, `pivot.py` and both record sets are kept outside the repository with the session's job files. Each is stated above: geometry, seed, arms, B and R.
+- **No registered value moves.** The choice of procedure is with the owner.
+
+## 2026-11-13 — Test B's family-wise p over the generators and the c grid: standardised maxT leads the pre-fixed rule; raw maxT's worst case is 0.35
+
+**Why.** The owner chose to measure before choosing the scale Test B's maximum is taken over (2026-11-12; the `supervised/` round, chunk 1, lens 6, F1). The design, the seed and the rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-12).
+
+**Run.**
+- **Driver and seed.** `scripts/study1_test_b_fwer.py` at `d408b00`, run from a clean worktree of that commit with `PYTHONPATH` on its `src/`. Seed 2026111202, 200 replicates.
+- **Where and when.** The workstation, eight tasks at a time, 2026-11-12 18:13 to 21:30 +08:00. Median 474 s a replicate; peak RSS 0.37 GB a task.
+- **Records.** Every record names the one commit. `compose` wrote `fwer.json` (md5 `75097dff…`). Records and composition are kept outside the repository, with the session's job files.
+
+**Under the null**, every procedure holds: its share of p < 0.05 is at most 0.080 at every c.
+
+| procedure | p < 0.05 by c (0.25, 0.5, 1, 1.5, 2, 3) |
+|---|---|
+| Test A | 0.030, 0.040, 0.045, 0.060, 0.065, 0.065 |
+| raw maxT | 0.025, 0.045, 0.065, 0.065, 0.065, 0.065 |
+| standardised maxT, minP | 0.050 at every c |
+| Bonferroni | 0.040 at every c |
+
+**Who owns the top 5% of the null maximum under raw maxT:**
+- c = 0.25: level 1 alone;
+- c = 0.5: shared, level 3 0.49, level 1 0.24, levels 2 and 4 0.13;
+- c = 1: level 5 0.95;
+- c ≥ 1.5: level 5 alone.
+
+**Test B clean given a clean Test A** (both at p < 0.005, at the same c). Each cell gives the count of replicates with Test A clean, then how many of those each procedure reads clean (raw maxT / standardised maxT / minP / Bonferroni). The rule reads only cells with at least 20 clean-Test-A replicates.
+
+| c | (i) | (ii) | (iii) |
+|---|---|---|---|
+| 0.25 | 126: 126 / 102 / 97 / 89 | 8 | 3 |
+| 0.5 | 96: 91 / 91 / 87 / 82 | 97: 88 / 93 / 94 / 92 | 81: 79 / 80 / 80 / 79 |
+| 1 | 24: 16 / 24 / 22 / 22 | 49: 21 / 48 / 48 / 47 | 46: 23 / 43 / 43 / 42 |
+| 1.5 | 18 | 20: 7 / 19 / 19 / 18 | 20: 8 / 17 / 17 / 17 |
+| 2 | 18 | 12 | 14 |
+| 3 | 17 | 8 | 11 |
+
+Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean on at most 11 of 200 at any c, and each procedure's unconditional rate is about 0.06.
+
+**Unconditional power at p < 0.005.**
+- **c-invariant procedures:**
+  - standardised maxT 0.510, 0.630 and 0.635 on (i), (ii) and (iii);
+  - minP 0.485, 0.630 and 0.590 on the same three;
+  - Bonferroni 0.445, 0.610 and 0.590.
+- **raw maxT at c = 0.5:** 0.510, 0.535 and 0.515.
+- **raw maxT at c = 1:** 0.085, 0.105 and 0.115.
+
+**The rule's reading.**
+- Every procedure is eligible.
+- **Worst cells:**
+  - raw maxT 0.35, (ii) at c = 1.5, 7 of 20;
+  - standardised maxT 0.81, (i) at c = 0.25, 102 of 126;
+  - minP 0.77, at the same cell;
+  - Bonferroni 0.71, at the same cell.
+- **The result.** Standardised maxT leads and is the recommendation.
+- **At the provisional c = 0.5**, standardised maxT reads at least as many clean-A replicates clean as raw maxT on every generator: 91 against 91, 93 against 88, and 80 against 79.
+- **Where raw maxT wins.** It reads every clean (i) replicate at c = 0.25, where level 1 owns the null maximum and generator (i) is a level-1 effect. That is the same dependence on c, in the direction that happens to suit (i).
+
+**What this does not establish.**
+- τ_s = 15, L ∈ {4, 6}, another T, and generator (iv).
+- §10's per-level trigger.
+- Test B's effect-size conjunct when Test A is marginal.
+- Fifteen of the 24 generator cells had fewer than 20 clean-Test-A replicates and are not read by the rule. They are listed above as counts.
+- The choice is the owner's, as its own amendment. No registered value moves here.
+
+## 2026-11-14 — §4.5's matcher at archive scale: about 23,600 candidates a window at about 2 ms each, so about 50 s a window and 110 core-hours a run, most of it inside the record step
+
+**Why.** Lock-in reminder 29's driver. The matcher reads every candidate's cells from the archive index, unpacking a day each time (`gcpsig.eventset.matching`). It was built without a price at the archive's size.
+
+**What ran** (seed 2026111401, fixed before the run; `~/.claude/jobs/51a79513/tmp/matcher_price/price.py`, output `run/price.json`):
+- **Candidates per window**, from `candidate_starts` over the main set's span (2000-01-01 to 2014-12-31), for 451 dates drawn across it at noon, at each T.
+- **Cost per candidate**: one full `match_window` on a synthetic 7-day index of 65 eggs (the late-era roster) at 97% reporting, at each T. Its 121 candidates are one day's grid.
+
+**Results.**
+- **Candidates:** median 23,595 a window (23,474 to 23,716), the same at every T. Criteria 1, 2 and 4 admit one weekday within ±45 days of the anniversary in each of 15 years, about 195 days, times the 121-point minute grid.
+- **Cost:** 2.0–2.3 ms a candidate, so about 50 s a window.
+- **Index:** 23 s to build for 7 days at 65 eggs. The main set's 5,479 days is then at most about 5 hours, since early years have fewer eggs.
+
+**What it means for a run** (451 main-set events):
+- **Windows matched:** about 7,700. That is four T at τ_s = 3, the headline at τ_s = 15, and Test D's 12 perturbations, each its own contrast.
+- **Cost:** about 107 core-hours, roughly $1 at the allocation's rate.
+- **Wall time:** a contrast matches in order, since its baselines share no second, so one takes about 451 × 50 s ≈ 6.3 h on one core. `prepare` matches five contrasts, about 31 h. `record` prepares again, about 31 h, then Test D's twelve, about 76 h. So `record` runs about 4.5 days single-threaded.
+- **The job script:** `scripts/hpc/phase3/study1_phase3_run.pbs` carries 24 h as a placeholder, which this entry shows is too short for `record`.
+
+**Options, not taken here** (the owner's):
+1. Run as built with a walltime of about 168 h.
+2. A per-day unpack cache in the matcher, byte-identical by construction. A window's candidates fall on about 195 days, so the unpack runs once a day, not once a candidate. It saves about 100 core-hours, a dollar, which the ledger's pricing rule calls not worth any risk to exactness. It is worth it only for wall time.
+3. Have `record` load the contrasts `prepare` saved rather than preparing again, which saves about 31 h of wall time. Test C's blocks are already checked against them by fingerprint.
+
+**Caveats.**
+- The per-candidate cost is one synthetic week's. The archive's day files differ in size and in reporting gaps.
+- The candidate count reads criteria 1, 2 and 4 only. Criteria 3 and 5 and the sub-path check are part of the measured per-candidate cost, not of the count.

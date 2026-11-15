@@ -1274,12 +1274,12 @@ class TestComposition:
 
 #: The main set's grid (§4.3), typed from the protocol: the only grid the gate admits (amendment
 #: 2026-10-02). Composition only echoes the grid, so the gate tests can use it at no cost.
-_MAIN_SET_GRID = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
+_MAIN_SET_GRID = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_844)
 
-#: The registered calendar's digest, typed from amendment 2026-10-10 (second entry): the 445
-#: accepted main-set events of the 2026-09-26 snapshot with the 2026-10-08 window repairs. The only
-#: calendar the gate admits.
-_REGISTERED_CALENDAR = "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028"
+#: The registered calendar's digest, typed from amendment 2026-11-15: the 465 accepted main-set
+#: events of the 2026-09-26 snapshot on the main set 2000–2015, with the 2026-10-08 window repairs
+#: and the 2026-11-13 dates. The only calendar the gate admits.
+_REGISTERED_CALENDAR = "7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb"
 
 
 def _registered(**over: Any) -> Any:
@@ -1327,11 +1327,19 @@ class TestTheGateReadsIt:
         "grid",
         [
             GRID,
-            ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_478),
-            ControlGrid(datetime(2000, 1, 2, tzinfo=UTC), 5_479),
+            ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_843),
+            ControlGrid(datetime(2000, 1, 2, tzinfo=UTC), 5_844),
             ControlGrid(datetime(1998, 8, 1, tzinfo=UTC), 6_362),
+            # The main set until amendment 2026-11-15 folded 2015 into it.
+            ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479),
         ],
-        ids=["150_days_in_2001", "one_day_short", "a_day_late", "the_whole_archive"],
+        ids=[
+            "150_days_in_2001",
+            "one_day_short",
+            "a_day_late",
+            "the_whole_archive",
+            "to_the_end_of_2014",
+        ],
     )
     def test_a_grid_off_the_main_set_is_refused(self, tmp_path: Path, grid: ControlGrid) -> None:
         """§2.2 and §6.6 read the main set (amendment 2026-10-02; review chunk 6, K4)."""
@@ -1431,7 +1439,7 @@ def test_fidelity_reads_the_pooled_q(
 
 
 #: A grid holding New-Year events, so the headline is not every event, as on the registered
-#: calendar (445 accepted, 411 headline). Every other fixture's events are all headline events,
+#: calendar (465 accepted, 429 headline). Every other fixture's events are all headline events,
 #: so a block reading every event passed (round 8, LB3).
 _NY_GRID = ControlGrid(datetime(2001, 11, 1, tzinfo=UTC), 150)
 _NY_EVENTS = [

@@ -127,8 +127,8 @@ against this one file (`tests/controls/test_pseudorandom_clone.py`). What it tak
 its format and which samples the day holds. It reads the day's values only through the parser's
 check that the file is well formed, and its tests show the clone is the same, byte for byte, when
 every one of those values is changed. No other archive file had been read when it was committed.
-`CLAUDE.md` names the file's earlier readers, `tests/conftest.py` and the Phase-1 parser and
-pipeline tests.
+`CLAUDE.md` named only the file's earlier readers, `tests/conftest.py` and the Phase-1 parser and
+pipeline tests, until 2026-11-12, when this reader was added there.
 
 **A second file from GCP, and why it is not a second exception (added 2026-11-05).**
 `configs/rotten_eggs_source.txt` is a verbatim copy of `global-mind.org/rotteneggs/`, GCP's

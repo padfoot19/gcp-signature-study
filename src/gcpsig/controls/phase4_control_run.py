@@ -83,7 +83,8 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
 )
 
 #: The main set (§4.3), the span every production task runs on, read from its one owner
-#: (``gcpsig.config.MAIN_SET``): 2000-01-01 for 5,479 days.
+#: (``gcpsig.config.MAIN_SET``): 2000-01-01 for 5,844 days (5,479, to the end of 2014, until
+#: amendment 2026-11-15).
 MAIN_SET_START: Final[datetime] = datetime(
     MAIN_SET[0].year, MAIN_SET[0].month, MAIN_SET[0].day, tzinfo=timezone.utc
 )
@@ -753,11 +754,12 @@ def run_provenance(
     }
 
 
-#: The main-set calendar of the 2026-09-26 snapshot (445 events, 3 Include-rejected), as
-#: ``scripts/study1_phase4_control_sizing.py calendar`` writes it with the 2026-10-08 window repairs:
-#: the file's bytes (amendment 2026-10-10, second entry; it was ``0a387eb8…``, 444 events).
+#: The main-set calendar of the 2026-09-26 snapshot (465 events, 3 Include-rejected), as
+#: ``scripts/study1_phase4_control_sizing.py calendar`` writes it on the main set 2000–2015 with the
+#: 2026-10-08 window repairs and the 2026-11-13 dates: the file's bytes (amendment 2026-11-15; it
+#: was ``0a387eb8…``, 444 events, then ``8eda165f…``, 445 events on 2000–2014).
 MAIN_SET_CALENDAR_SHA256: Final[str] = (
-    "8eda165ffc695abc41fc49eea8b854fb1e203509dd2af7faca8c57e98d07b137"
+    "6fac79fc6905ddc86fc46cc46b1da501b11071826edb7ab3ca9c11bba78fcbb7"
 )
 
 

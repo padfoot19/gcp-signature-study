@@ -80,8 +80,9 @@ DEPTH: Final[int] = 5
 #: literal 3 here was checked against itself by the lock-in row, so a τ_s* moved by amendment would
 #: have left this read at 3 beside a floor at the new τ (the ``controls/`` round, chunk 3, lens 8, L1).
 SUB_WINDOW_TAU: Final[int] = SUBPATH_TAU_HEADLINE
-#: Calendar years in the main set; each holds a fifteenth of the event windows.
-N_YEARS: Final[int] = 15
+#: Calendar years in the main set, 2000–2015; each holds a sixteenth of the event windows. It was
+#: 15 until amendment 2026-11-15 folded 2015 into the main set.
+N_YEARS: Final[int] = 16
 #: Fresh streams, one an arm, disjoint from every other family (§11; amendment 2026-10-21).
 VALIDATION_STREAMS: Final[dict[str, int]] = {"uniform": 120, "carrier": 121}
 

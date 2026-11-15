@@ -861,7 +861,7 @@ def test_load_event_registry_missing_overrides_file_does_not_raise(tmp_path: Pat
     assert loaded.events == ()
 
 
-def test_the_committed_override_file_carries_exactly_its_five_events() -> None:
+def test_the_committed_override_file_carries_exactly_its_nine_events() -> None:
     """The committed override table's contents.
 
     *Renamed 2026-09-10 (review finding V2).* This was called
@@ -877,11 +877,18 @@ def test_the_committed_override_file_carries_exactly_its_five_events() -> None:
     overrides_path = repo_root / "configs" / "event_window_overrides.json"
     assert overrides_path.exists()
     overrides = load_window_overrides(overrides_path)
-    assert sorted(overrides) == [25, 72, 223, 274, 351]
-    assert [len(overrides[i].windows) for i in (25, 72, 223, 274, 351)] == [1, 5, 14, 7, 11]
-    # The two rewrites are the only entries that replace a parsed row (amendment 2026-10-08,
-    # sixth entry); the other three repair parse failures.
-    assert sorted(i for i, o in overrides.items() if o.replaces_parsed_windows) == [223, 274]
+    assert sorted(overrides) == [25, 72, 223, 274, 350, 351, 392, 488, 505]
+    assert [len(overrides[i].windows) for i in sorted(overrides)] == [1, 5, 14, 7, 1, 11, 1, 1, 1]
+    # Five entries replace a parsed row: #223 and #274 from their own Recipe cells (amendment
+    # 2026-10-08, sixth entry), #350, #488 and #505 from GCP's event pages (amendment 2026-11-13,
+    # fourth entry). The other four repair parse failures, #392 among them.
+    assert sorted(i for i, o in overrides.items() if o.replaces_parsed_windows) == [
+        223,
+        274,
+        350,
+        488,
+        505,
+    ]
 
 
 @pytest.mark.xfail(
@@ -890,17 +897,19 @@ def test_the_committed_override_file_carries_exactly_its_five_events() -> None:
         "404 since 2026-05-06 (docs/freeze_provenance.md §2), and tests/fixtures/"
         "registry_sample.html is an 11-row slice. The 509/3 target was carried in a test "
         "NAME with no assertion behind it until 2026-09-10 (review finding V2); it is an "
-        "xfail so the gap reads as owed rather than met. Remove the marker in the same "
-        "commit that lands the full fixture."
+        "xfail so the gap reads as owed rather than met. Since 2026-11-13 the override table "
+        "repairs #392, so the target is 510/2 (measured on the 2026-09-26 snapshot, which is "
+        "GCP's page and stays out of the repository). Remove the marker in the same commit "
+        "that lands the full fixture."
     ),
     strict=True,
 )
-def test_live_registry_html_with_overrides_resolves_to_509_events_and_3_parse_errors() -> None:
+def test_live_registry_html_with_overrides_resolves_to_510_events_and_2_parse_errors() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     live_html = repo_root / "tests" / "fixtures" / "registry_live.html"
     registry = load_event_registry(live_html)
-    assert len(registry.events) == 509
-    assert len(registry.parse_errors) == 3
+    assert len(registry.events) == 510
+    assert len(registry.parse_errors) == 2
 
 
 def test_real_overrides_file_applied_to_synthetic_pre_override_registry() -> None:
@@ -917,12 +926,14 @@ def test_real_overrides_file_applied_to_synthetic_pre_override_registry() -> Non
             ParseError(row_index=25, raw_num="25", message="(DST) annotation"),
             ParseError(row_index=72, raw_num="72", message="comma list"),
             ParseError(row_index=351, raw_num="351", message="through <date>"),
+            ParseError(row_index=392, raw_num="392", message="window 1 ends before it starts"),
         ),
     )
     post = apply_window_overrides(pre, overrides)
-    # #25, #72 and #351 are now resolved; the rejected #19 and #20 stay. (#72 stayed too until
-    # 2026-10-08, on a record that called it rejected; the registry says Yes.)
-    assert {e.id for e in post.events} == {25, 72, 351}
+    # #25, #72, #351 and #392 are now resolved; the rejected #19 and #20 stay. (#72 stayed too
+    # until 2026-10-08, on a record that called it rejected; the registry says Yes. #392 stayed
+    # until 2026-11-13, when GCP's event page gave its window.)
+    assert {e.id for e in post.events} == {25, 72, 351, 392}
     remaining = {err.raw_num for err in post.parse_errors}
     assert remaining == {"19", "20"}
 
@@ -2404,6 +2415,83 @@ def test_the_committed_entries_transcribe_their_own_row(event_id: int) -> None:
     if override.replaces_parsed_windows is not None:
         ((begin, end),) = override.replaces_parsed_windows
         assert (expected[0][0], expected[-1][1]) == (begin, end)
+
+
+#: The four entries corrected from GCP's event pages (amendment 2026-11-13, fourth entry). Oracle:
+#: each registry row's Begin and End cells as the 2026-09-26 snapshot writes them, and the date
+#: each event's page gives (``docs/phase1_diagnostics.md`` 2026-11-13), copied here by hand.
+_PAGE_CORRECTED = {
+    350: (
+        ("2006-11-04 12:00:00", "2006-11-04 19:59:59"),
+        date(2010, 11, 3),
+        "Election 2010 Results",
+    ),
+    392: (
+        ("2011-09-22 00:00:00", "2011-09-21 05:59:59"),
+        date(2011, 9, 22),
+        "Troy Davis Execution",
+    ),
+    488: (
+        ("2014-09-22 14:00:00", "2014-09-22 19:59:59"),
+        date(2014, 10, 22),
+        "Ottowa Terror Shooting",
+    ),
+    505: (
+        ("2015-05-18 00:00:00", "2015-05-18 07:59:59"),
+        date(2015, 6, 18),
+        "Charleston Hate Crime",
+    ),
+}
+
+
+def _cell(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=_UTC)
+
+
+@pytest.mark.parametrize("event_id", sorted(_PAGE_CORRECTED))
+def test_a_page_corrected_entry_keeps_the_rows_times_and_takes_the_pages_date(
+    event_id: int,
+) -> None:
+    """Each keeps its row's times of day and changes only the date, to the page's. A rewrite
+    also declares the window the row parses to, Begin to End; #392's row does not parse, its End
+    lying before its Begin, so its entry is a repair and declares none."""
+    (begin_cell, end_cell), page_date, _ = _PAGE_CORRECTED[event_id]
+    override = _committed_overrides()[event_id]
+    ((start, end),) = override.windows
+    assert (start.date(), end.date()) == (page_date, page_date)
+    assert (start.timetz(), end.timetz()) == (_cell(begin_cell).timetz(), _cell(end_cell).timetz())
+    if event_id == 392:
+        assert override.replaces_parsed_windows is None
+        assert _cell(end_cell) < _cell(begin_cell)
+    else:
+        assert override.replaces_parsed_windows == ((_cell(begin_cell), _cell(end_cell)),)
+    assert re.search(r"https://global-mind\.org/\S+\.html", override.rationale)
+    assert re.search(r"sha256 [0-9a-f]{64}\b", override.rationale)
+
+
+@pytest.mark.parametrize("event_id", [350, 488, 505])
+def test_a_page_corrected_rewrite_moves_the_parsed_rows_window_and_nothing_else(
+    event_id: int,
+) -> None:
+    """Through the real entry point: the parsed row, as the snapshot's cells give it, comes back
+    with the page's window and every other field unchanged."""
+    (begin_cell, end_cell), page_date, description = _PAGE_CORRECTED[event_id]
+    parsed = EventRecord(
+        id=event_id,
+        asterisk=False,
+        description=description,
+        windows=((_cell(begin_cell), _cell(end_cell)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+    (out,) = apply_window_overrides(EventRegistry(events=(parsed,)), _committed_overrides()).events
+    assert out.windows[0][0].date() == page_date
+    assert replace(out, windows=parsed.windows) == parsed
 
 
 # ---------------------------------------------------------------------------
