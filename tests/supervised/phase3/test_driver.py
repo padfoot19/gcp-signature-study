@@ -192,30 +192,3 @@ def test_a_contrast_round_trips_through_its_file(setting: dict[str, Any], tmp_pa
     np.testing.assert_array_equal(back.echo_baselines, headline.echo_baselines)
     with pytest.raises(FileExistsError):
         rec.save_contrast(headline, tmp_path / "c.npz")
-
-
-def test_the_replication_set_reads_the_headline_tests_alone(setting: dict[str, Any]) -> None:
-    """§7.3 reads the replication set on the headline tests only (the design's step 10)."""
-    from gcpsig.supervised.phase3.driver import run_replication
-
-    prepared = prepare_phase3(
-        setting["dir"], setting["registry"], headline_only=True, **setting["common"]
-    )
-    assert set(prepared.contrasts) == {900} and prepared.tau_rung is None and prepared.arms == {}
-    assert rec.contrast_fingerprint(prepared.contrasts[900]) == rec.contrast_fingerprint(
-        setting["prepared"].contrasts[900]
-    )
-    with pytest.raises(ValueError):
-        run_phase3(
-            prepared,
-            CONFIG,
-            processed_dir=setting["dir"],
-            index=setting["index"],
-            registry=setting["registry"],
-            first_day=FIRST,
-            last_day=LAST,
-            test_c_p={"primary": 0.5},
-        )
-    body = run_replication(prepared, CONFIG, test_c_p=0.5)
-    assert set(body["zones"]) == {"A", "B", "C"}
-    assert body["test_c"]["label_permutation_p"] == 0.5

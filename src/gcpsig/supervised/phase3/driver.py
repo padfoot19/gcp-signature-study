@@ -1,6 +1,7 @@
 r"""Phase 3 on an archive, end to end: the contrasts, the tests, the verdict and the record's body.
 
-The driver's top level (``docs/preregistration_design_notes.md`` 2026-11-14, steps 1–10). Two
+The driver's top level (``docs/preregistration_design_notes.md`` 2026-11-14, steps 1–9; step 10, the replication
+set's run, went with the set, amendment 2026-11-15). Two
 calls, so that Test C's label permutations, the run's largest cost, can run as cluster blocks
 between them:
 
@@ -83,8 +84,7 @@ class PreparedPhase3:
     """Every contrast a Phase-3 run reads, with what preparing them excluded and counted."""
 
     contrasts: dict[int, ContrastFeatures]
-    #: ``None`` for a headline-only (replication) preparation.
-    tau_rung: ContrastFeatures | None
+    tau_rung: ContrastFeatures
     headline_matched: tuple[tuple[PlannedWindow, MatchedWindow], ...]
     arms: dict[str, ContrastFeatures]
     refused_arms: dict[str, str]
@@ -137,13 +137,11 @@ def prepare_phase3(
     config: Phase3Config,
     sample_set: str = "main",
     error_list_dir: Path | str | None = None,
-    headline_only: bool = False,
 ) -> PreparedPhase3:
     """Build every contrast a Phase-3 run reads from the archive.
 
     ``error_list_dir`` is the archive cleaned with GCP's error list applied (§8's error-list
-    arm); without one that arm is recorded as not run. ``headline_only`` builds only the headline
-    contrast, for the replication set, which §7.3 reads on the headline tests alone (step 10).
+    arm); without one that arm is recorded as not run.
     """
     plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
     common: dict[str, Any] = {
@@ -158,7 +156,7 @@ def prepare_phase3(
     headline_matched: list[tuple[PlannedWindow, MatchedWindow]] = []
     tau_rung: ContrastFeatures | None = None
     null_stratum: ContrastFeatures | None = None
-    for T in (HEADLINE_T,) if headline_only else LOCKED_DURATIONS:
+    for T in LOCKED_DURATIONS:
         windows = plan.of(sample_set, T)  # type: ignore[arg-type]
         admitted = admit_windows(windows, index, tau=SUBPATH_TAU_HEADLINE)
         unmatched: list[tuple[PlannedWindow, int]] = []
@@ -171,7 +169,6 @@ def prepare_phase3(
         admissions = [admitted]
         if T == HEADLINE_T:
             headline_matched = matched
-        if T == HEADLINE_T and not headline_only:
             rung = admit_windows(windows, index, tau=TAU_RUNG)
             admissions.append(rung)
             tau_rung = contrast_features(
@@ -196,10 +193,11 @@ def prepare_phase3(
                 null_stratum = contrast_features(processed_dir, stratum, tau=SUBPATH_TAU_HEADLINE)
         plan_exclusions = [e for e in plan.excluded if e.duration_seconds in (None, T)]
         exclusions[T] = exclusion_report(plan_exclusions, admissions, matched, unmatched)
+    assert tau_rung is not None
     arms: dict[str, ContrastFeatures] = {}
     refused: dict[str, str] = {}
     sources = {"out_of_bound_excluded": processed_dir, "error_list": error_list_dir}
-    for arm in () if headline_only else ARMS:
+    for arm in ARMS:
         source = sources[arm]
         if source is None:
             refused[arm] = "not run: no archive with GCP's error list applied was given"
@@ -307,10 +305,6 @@ def run_phase3(
     verdict = phase3_verdict(
         zone_a, zone_b, zone_c, window_robust=test_d.is_robust, locus_result=locus_b
     )
-    if prepared.tau_rung is None:
-        raise ValueError(
-            "a headline-only preparation is the replication set's: use run_replication"
-        )
     rung_events, rung_baselines = prepared.tau_rung.at_depth(HEADLINE_DEPTH)
     rung_a = run_test_a_on_features(
         rung_events,
@@ -396,54 +390,4 @@ def run_phase3(
             "rows": [asdict(r) for r in table.rows],
             "not_run": prepared.refused_arms,
         },
-    }
-
-
-def run_replication(
-    prepared: PreparedPhase3, config: Phase3Config, *, test_c_p: float
-) -> dict[str, Any]:
-    """Return the replication set's headline Tests A, B and C and their zones (§7.3, step 10).
-
-    ``prepared`` is a headline-only preparation of the replication set; ``test_c_p`` its Test C
-    contrast's composed label-permutation p. §7.3 reads these beside the main set's verdict.
-    """
-    require_prereg_permutations(
-        config.B,
-        context="Phase 3 on the replication set",
-        exploratory_reason=config.exploratory_reason,
-    )
-    headline = prepared.contrasts[HEADLINE_T]
-    events, baselines = headline.at_depth(HEADLINE_DEPTH)
-    test_a = run_test_a_on_features(
-        events,
-        baselines,
-        depth=HEADLINE_DEPTH,
-        T_seconds=HEADLINE_T,
-        c_phi=config.c_phi,
-        kernel=HEADLINE_KERNEL,
-        B=config.B,
-        seed=None,
-        exploratory_reason=config.exploratory_reason,
-    )
-    test_b = headline_test_b(headline, config, c_phi=config.c_phi)
-    test_c = headline_test_c(headline, config)
-    interval = effect_interval(headline, config)
-    zones = {
-        "A": zone_test_a(test_a, interval, config).value,
-        "B": zone_test_b(test_b, interval, config).value,
-        "C": zone_test_c(
-            test_c,
-            label_permutation_p=test_c_p,
-            auc_interval=test_c.full_signature_auc_ci,
-            config=config,
-        ).value,
-    }
-    return {
-        "set": "replication",
-        "zones": zones,
-        "test_a": _test_a(test_a),
-        "test_a_interval": list(interval),
-        "test_b": _test_b(test_b),
-        "test_c": {"auc": test_c.full_signature_auc, "label_permutation_p": test_c_p},
-        "exclusions": {str(t): r for t, r in prepared.exclusions.items()},
     }

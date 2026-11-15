@@ -58,8 +58,9 @@ fi
 echo "phase 3 $STEP: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse --short HEAD)"
 case "$STEP" in
   prepare|record)
+    # The span is the script's default, config.MAIN_SET (2000-2015, amendment 2026-11-15).
     /usr/bin/time -v "$PY" "$DRIVER" "$STEP" --processed "$PROCESSED" --registry "$REGISTRY" \
-      --first 2000-01-01 --last 2014-12-31 --config "$CONFIG" --out "$OUT" \
+      --config "$CONFIG" --out "$OUT" \
       ${ERROR_LIST:+--error-list "$ERROR_LIST"} ;;
   test-c-block)
     /usr/bin/time -v "$PY" "$DRIVER" test-c-block --contrast "${CONTRAST:?set CONTRAST}" \

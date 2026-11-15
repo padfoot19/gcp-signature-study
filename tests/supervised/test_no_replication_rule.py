@@ -55,3 +55,15 @@ def test_the_outcome_assembly_reads_no_second_sample() -> None:
     constants = [name for name in vars(outcome) if name.isupper()]
     assert any(name.startswith("SECTION_7_5_") for name in constants), "no §7.5 text to read"
     assert not [name for name in constants if "REPLICATION" in name]
+
+
+def test_the_phase3_driver_has_no_replication_run() -> None:
+    """Its step 10 went with the set (amendment 2026-11-15): no replication run, and no
+    headline-only preparation that served it."""
+    import inspect
+
+    from gcpsig.supervised.phase3 import driver
+
+    assert not hasattr(driver, "run_replication")
+    assert "headline_only" not in inspect.signature(driver.prepare_phase3).parameters
+    assert hasattr(driver, "run_phase3"), "the check would pass on a module that lost its run"

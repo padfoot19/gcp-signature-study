@@ -8,6 +8,9 @@ its cost section). It runs after K, from a clone pinned at the registration comm
 :class:`gcpsig.supervised.phase3.run.Phase3Config`'s fields until K's schema exists). Test C's
 label permutations, about 850–1,300 core-hours a contrast, run as blocks between two passes.
 
+The span is the main set's, :data:`gcpsig.config.MAIN_SET` (2000–2015 since amendment 2026-11-15);
+``--first`` and ``--last`` override it for a test.
+
 Steps
 -----
 - ``prepare``: build the archive index and every contrast, and save the Test C contrasts (the
@@ -20,11 +23,9 @@ Steps
 
 Usage::
 
-    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE \
-        --first 2000-01-01 --last 2014-12-31 --config phase3.json --out OUT
+    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --config phase3.json --out OUT
     python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --config phase3.json --out OUT
-    python scripts/study1_phase3_run.py record --processed DIR --registry FILE \
-        --first 2000-01-01 --last 2014-12-31 --config phase3.json --out OUT
+    python scripts/study1_phase3_run.py record --processed DIR --registry FILE --config phase3.json --out OUT
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from gcpsig.acquisition.registry import load_event_registry
+from gcpsig.config import MAIN_SET
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3, prepare_phase3, run_phase3
@@ -83,8 +85,8 @@ def main() -> int:
         step = steps.add_parser(name)
         step.add_argument("--processed", type=Path, required=True)
         step.add_argument("--registry", type=Path, required=True)
-        step.add_argument("--first", required=True)
-        step.add_argument("--last", required=True)
+        step.add_argument("--first", default=MAIN_SET[0].isoformat())
+        step.add_argument("--last", default=MAIN_SET[1].isoformat())
         step.add_argument("--error-list", type=Path, default=None)
         step.add_argument("--config", type=Path, required=True)
         step.add_argument("--out", type=Path, required=True)

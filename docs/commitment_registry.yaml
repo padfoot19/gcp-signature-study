@@ -2503,7 +2503,8 @@ commitments:
       K2), when the verdict surface gained a replication-disposition slot. Both were
       implemented_unwired: nothing ever composed them with a replication run.
       The real-archive driver's replication run (supervised/phase3/driver.run_replication, built
-      2026-11-14) is removed in a commit of its own.
+      2026-11-14) and the headline-only preparation it read were removed on 2026-11-15, in a commit
+      of their own after d16b706; test_no_replication_rule.py asserts the driver has neither.
 
   - id: s1-genuineness-gate
     study: 1
