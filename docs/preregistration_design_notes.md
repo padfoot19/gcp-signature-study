@@ -1805,6 +1805,19 @@ The owner decides, as an amendment.
 - **Power under an effect.** The windows each floor drops stand in for it.
 - **Outage shapes beyond these episodes,** such as scattered single seconds, which leave shares near 1.
 
+
+**Re-pointed at the folded main set (2026-11-15, the owner's decision).** Amendment 2026-11-15 (first entry) folded 2015 into the main set and re-registered Phase 4's calendar: 465 accepted events on 2000–2015, 5,844 days. Its "In flight" line had stage 2 continue on the 445-event calendar and 5,479 days with the record saying so; the owner chose instead to measure on the registered calendar.
+- **What changes:**
+  - Stage 2's span is the main set's, `STAGE2_GEOMETRY`: 2000-01-01 on 5,844 days.
+  - Its calendar is the re-registered file (sha256 `6fac79fc…`), which `load_main_set_calendar` already pins.
+  - The records go to a fresh directory.
+- **Pack 0 is set aside.** Its 72 records (job 1554598, model A, archives 0–71, at `685fae7`) were run on the old calendar and span. Their design record carries the old geometry, so compose refuses them, and they are kept, not composed.
+- **What does not change:** the models, the episode counts, the floors, the seed (2026111301), the rule and the reported quantities. Each model keeps its 3,000 episodes a span, as this note fixed them. On a span 6.7% longer that is about 6% fewer a day, stated here rather than rescaled. Stage 1's span stays at 5,479 days (`STAGE1_GEOMETRY`), the span its records hold.
+- **The cost, measured:**
+  - Pack 0 took 5.60–5.70 hours an archive, against the 3 this note estimated, with a peak of 1.5 GB.
+  - Scaled by the span, an archive now takes about 6.1 hours, and the 1,000 archives about 6,100 core-hours, against the 4,000 budgeted.
+  - The 408 core-hours pack 0 used are spent.
+
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
 **Why.** Lock-in reminder 29 asks for the headline's exclusion at τ_s = 15: an event whose window has no complete 15-second sub-path leaves that scale's run, and is reported. The rule is built (`window_feature` raises `NoCompleteSubpathError`). What is missing is the driver that runs Phase 3 on the archive, catches that per scale, and reports it. That driver does not exist, nor does §4.5's baseline matcher, and 24 Study 1 registry entries wait on one or both. The registration commit R holds "all the analysis code" (the Lock-in clause), so the driver is owed before registration. The owner chose on 2026-11-14 to see the design first, then build it in pieces with a review round before R.

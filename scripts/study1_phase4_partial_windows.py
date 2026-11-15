@@ -53,7 +53,9 @@ from gcpsig.anomaly.enrichment import (
     cross_day_structure,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.config import MAIN_SET
 from gcpsig.controls.phase4_control_run import (
+    MAIN_SET_DAYS,
     load_main_set_calendar,
     run_provenance,
     start_state,
@@ -102,7 +104,7 @@ I64 = npt.NDArray[np.int64]
 
 @dataclass(frozen=True)
 class Geometry:
-    """The archive's span; the main set's by default."""
+    """An archive's span. The default is stage 1's, the main set before amendment 2026-11-15."""
 
     start: str = "2000-01-01"
     n_days: int = 5_479
@@ -114,7 +116,14 @@ class Geometry:
         return ControlGrid(start=start, n_days=self.n_days)
 
 
-REGISTERED: Final[Geometry] = Geometry()
+#: Stage 1's span as its records hold it: the main set before amendment 2026-11-15, 2000–2014 on
+#: 5,479 days (``docs/phase4_diagnostics.md`` 2026-11-13). A re-compose of its records reads it.
+STAGE1_GEOMETRY: Final[Geometry] = Geometry()
+#: Stage 2's span: the main set since amendment 2026-11-15, 2000–2015 on 5,844 days, the span the
+#: re-registered calendar (465 accepted events) sits on. The owner re-pointed stage 2 at it on
+#: 2026-11-15; pack 0's 72 records, run on the 445-event calendar and 5,479 days (job 1554598),
+#: carry the old geometry in their design record, so compose refuses them.
+STAGE2_GEOMETRY: Final[Geometry] = Geometry(start=MAIN_SET[0].isoformat(), n_days=MAIN_SET_DAYS)
 
 
 def design_record(geometry: Geometry, n_archives: int, *, seed: int = SEED) -> dict[str, Any]:
@@ -299,7 +308,7 @@ def record_name(r: int) -> str:
 
 
 def compose(
-    records: Path, *, geometry: Geometry = REGISTERED, n: int = N_ARCHIVES
+    records: Path, *, geometry: Geometry = STAGE1_GEOMETRY, n: int = N_ARCHIVES
 ) -> dict[str, Any]:
     """Pool the archives' readouts, weighting each bin by its window count.
 
@@ -621,7 +630,7 @@ def stage2_rule(table: dict[str, dict[str, dict[str, Any]]]) -> dict[str, Any]:
 
 
 def stage2_compose(
-    records: Path, *, geometry: Geometry = REGISTERED, n_per_model: int = N_PER_MODEL
+    records: Path, *, geometry: Geometry = STAGE2_GEOMETRY, n_per_model: int = N_PER_MODEL
 ) -> dict[str, Any]:
     """Read a complete set of stage-2 records into the table and the rule's reading.
 
@@ -710,12 +719,12 @@ def main() -> int:
     try:
         commit = start_state(driver)
         if args.step == "task":
-            row = run_archive(args.index, geometry=REGISTERED)
-            design = design_record(REGISTERED, N_ARCHIVES)
+            row = run_archive(args.index, geometry=STAGE1_GEOMETRY)
+            design = design_record(STAGE1_GEOMETRY, N_ARCHIVES)
         else:
             events = load_main_set_calendar(args.calendar)
-            row = run_stage2_archive(model, r, events=events, geometry=REGISTERED)
-            design = stage2_design_record(REGISTERED, N_PER_MODEL)
+            row = run_stage2_archive(model, r, events=events, geometry=STAGE2_GEOMETRY)
+            design = stage2_design_record(STAGE2_GEOMETRY, N_PER_MODEL)
         unmoved(commit, driver)
     except (RuntimeError, ValueError) as refused:
         sys.exit(f"refused: {refused}")

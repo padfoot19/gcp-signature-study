@@ -273,3 +273,18 @@ class TestAFloorAdmitsByItsCount:
         expected = int(np.sum(keep[:n_fit] & (per_window >= pw.floor_count(share))))
         assert field.n_windows_scored == expected
         assert expected < int(np.sum(keep[:n_fit] & (per_window > 0))), "the fixture must bite"
+
+
+def test_stage_2_reads_the_main_set_and_stage_1_its_recorded_span() -> None:
+    """Amendment 2026-11-15 folded 2015 into the main set; the owner re-pointed stage 2 at it the
+    same day. Stage 1's records were run on 2000–2014 and are read on that span."""
+    from gcpsig.config import MAIN_SET
+
+    stage2 = pw.STAGE2_GEOMETRY.grid()
+    assert stage2.start.date() == MAIN_SET[0]
+    assert stage2.n_days == (MAIN_SET[1] - MAIN_SET[0]).days + 1 == 5_844
+    assert pw.STAGE1_GEOMETRY.n_days == 5_479
+    # A record carries its geometry, so a stage-1-span record cannot compose into stage 2.
+    assert pw.stage2_design_record(pw.STAGE2_GEOMETRY, 1) != pw.stage2_design_record(
+        pw.STAGE1_GEOMETRY, 1
+    )
