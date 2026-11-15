@@ -171,7 +171,8 @@ POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERAN
 TARGET_POWER: Final[float] = 0.80
 #: (b)'s magnitude grids, in score-SD units, spanning null to saturation on the registered calendar.
 #: An effect over every window of a run of n windows moves its z by about δ·n/√(3n). On the pinned
-#: calendar's 411 headline events (median 74 windows, mean 144) T moves by about 120δ, so the run
+#: calendar's 411 headline events (median 74 windows, mean 144; the calendar of 2026-10-10, on
+#: which the grids were set, 429 events since amendment 2026-11-15) T moves by about 120δ, so the run
 #: grid's steps shift T by about 1.2, 2.4, 4.8 and 9.6: its rise is resolved between 0.01 and 0.04,
 #: and 0.08 sits at saturation. An effect in the central window alone is diluted by the whole run's
 #: standard deviation — T moves by about 1.6·g for the same events, g the planted window's
@@ -317,13 +318,15 @@ KNN_CROSSCHECK_FAIL_AT: Final[int] = binomial_fail_at(
 )
 
 #: Phase 4's registered calendar (amendment 2026-10-02, third entry; re-registered 2026-10-10,
-#: second entry): :func:`events_digest` of the 445 accepted main-set events of the 2026-09-26
-#: registry snapshot, read with the window repairs of 2026-10-08 (sixth and seventh entries: #72
-#: added, #223 and #274 reshaped, #96 re-dated). It was ``e34d7c83…`` (444). One owner, beside the digest:
+#: second entry, and 2026-11-15): :func:`events_digest` of the 465 accepted main-set events of the
+#: 2026-09-26 registry snapshot, on the main set 2000–2015, read with the window repairs of
+#: 2026-10-08 (sixth and seventh entries: #72 added, #223 and #274 reshaped, #96 re-dated) and the
+#: dates of 2026-11-13 (fourth entry: #350 and #488 re-dated, #392 repaired). It was
+#: ``e34d7c83…`` (444), then ``11fe5e93…`` (445, on 2000–2014). One owner, beside the digest:
 #: the lock-in gate checks a §6.8.5 verdict against it, and the driver's calendar loader refuses a
 #: file whose events are not it (review, chunk 6, R1).
 PHASE4_CALENDAR_SHA256: Final[str] = (
-    "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028"
+    "7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb"
 )
 
 #: The three main-set events the same snapshot's Include column rejects — #66, #81 and #116
@@ -1193,7 +1196,8 @@ def compose_phase4_enrichment_control(
     ``events_sha256`` is :func:`events_digest` of the accepted events the parts read, echoed as
     ``calendar_sha256``: the gate refuses a verdict read on any calendar but the registered one
     (amendment 2026-10-02, third entry). A control composed on 1 or 35 events was admitted like
-    the real calendar's 410 headline events, 411 since its re-registration (review, chunk 6, I1).
+    the real calendar's 410 headline events, 411 since its re-registration and 429 since amendment
+    2026-11-15 (review, chunk 6, I1).
 
     Raises
     ------

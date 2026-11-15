@@ -281,7 +281,7 @@ def _genuineness_validation_result(
         "n_eggs": 30,
         "depth": 5,
         "sub_window_tau": 3,
-        "n_years": 15,
+        "n_years": 16,
         "seed": RNG_SEED,
         "streams": dict(VALIDATION_STREAMS),
         **config_overrides,
@@ -1166,9 +1166,9 @@ def _phase4_enrichment_result(
             "alpha": 0.01,
             "n_reps": _P4C_N,
             "grid_start": "2000-01-01T00:00:00+00:00",
-            "grid_days": 5_479,
-            # The registered calendar, typed from amendment 2026-10-10 (second entry).
-            "calendar_sha256": "11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028",
+            "grid_days": 5_844,
+            # The registered calendar, typed from amendment 2026-11-15.
+            "calendar_sha256": "7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb",
             # Registered values the gate audits since the fourth entry (Appendix A).
             "type_i_family_size": 0.005,
             "type_i_arms": 8,
@@ -2670,18 +2670,20 @@ class TestRunIntegrity:
         [
             ({}, False),
             ({"grid_days": 60}, True),
-            ({"grid_days": 5_478}, True),
+            ({"grid_days": 5_843}, True),
+            ({"grid_days": 5_479}, True),
             ({"grid_start": "2000-01-02T00:00:00+00:00"}, True),
             ({"grid_start": "1998-08-01T00:00:00+00:00", "grid_days": 6_362}, True),
             ({"grid_start": "2000-01-01"}, True),
             ({"grid_start": "not a date"}, True),
-            ({"grid_days": 5_479.0}, True),
+            ({"grid_days": 5_844.0}, True),
             ({"grid_start": None}, True),
         ],
         ids=[
             "the_main_set",
             "sixty_days",
             "one_day_short",
+            "to_the_end_of_2014",
             "a_day_late",
             "the_whole_archive",
             "no_time_zone",
@@ -2693,9 +2695,10 @@ class TestRunIntegrity:
     def test_the_phase4_control_reads_the_main_set(
         self, verdict_dir: Path, config_path: Path, echo: dict[str, Any], refused: bool
     ) -> None:
-        """§6.8.5's grid is the main set's 5,479 days (amendment 2026-10-02; review chunk 6, K4).
+        """§6.8.5's grid is the main set's 5,844 days (amendment 2026-10-02; review chunk 6, K4).
 
-        A 60-day grid passed every audit until then.
+        A 60-day grid passed every audit until then. The 5,479 days to the end of 2014 were the
+        main set until amendment 2026-11-15, and a control read on them is refused since.
         """
         result = _phase4_enrichment_result()
         result["config_echo"].update(echo)
@@ -2711,13 +2714,21 @@ class TestRunIntegrity:
     @pytest.mark.parametrize(
         ("digest", "refused"),
         [
-            ("11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028", False),
+            ("7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb", False),
+            # the 445-event calendar on 2000–2014, registered until amendment 2026-11-15
+            ("11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028", True),
             # the registration before the 2026-10-08 repairs (amendment 2026-10-10, second entry)
             ("e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51", True),
             ("0" * 64, True),
             (None, True),
         ],
-        ids=["registered", "pre_repair_calendar", "another_calendar", "missing"],
+        ids=[
+            "registered",
+            "the_2000_2014_calendar",
+            "pre_repair_calendar",
+            "another_calendar",
+            "missing",
+        ],
     )
     def test_the_phase4_control_reads_the_registered_calendar(
         self, verdict_dir: Path, config_path: Path, digest: str | None, refused: bool

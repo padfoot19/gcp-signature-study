@@ -499,7 +499,8 @@ coverage:
                  #   §4.4 no event-count threshold                       (negative; nothing sets one)
                  #   §4.4 observed effects against the §9.2 benchmark    s1-zone-effect-inputs (absent)
                  # §4.4's "majority of 500+ formal events": 448 of the snapshot's 509 events lie
-                 # on the main set after the repairs (445 not rejected).
+                 # on the main set after the repairs (445 not rejected); 468 and 465 since
+                 # amendment 2026-11-15 folded 2015 into the main set.
                  "4.1", "4.2", "4.4",
                  # §5.2 and §5.3, reconciled together 2026-10-08 against the 2026-09-26 snapshot.
                  # Two E1s, decided by the owner (amendments.md 2026-10-08, seventh entry). Their
@@ -786,11 +787,8 @@ coverage:
       # PROTOCOL, which is the authority.
       - {id: named-outcome,            source: "7.4", alphabet: 13, pinned: false}
       - {id: outcome8-direction,       source: "7.4", alphabet: 3, pinned: false}
-      # §7.3's disposition of the main verdict once the replication set is read: stands,
-      # downgraded or reopened (combination.final_verdict). It moves a reported verdict — a strong
-      # rejection to suggestive confirmation, a null or inconclusive main to §7.5 — and had no slot
-      # (the supervised/ round, chunk 2, lens 1, K2; added 2026-11-13).
-      - {id: replication-disposition,  source: "7.3", alphabet: 3, pinned: false}
+      # (replication-disposition, §7.3's stands / downgraded / reopened, stood here from
+      # 2026-11-13 to 2026-11-15, when the rule was removed with the replication set.)
       # --- §7.6 / §7.7 interpretation.
       - {id: level-locus,              source: "7.6", alphabet: 3, pinned: false}
       # §7.8-C2's lag reading: a confirmatory reported label from {flat, decaying, unresolved}
@@ -878,7 +876,12 @@ coverage:
     # verdict since the replication rule was written, and no slot counted it. Found by the
     # supervised/ round's chunk 2 commitments lens (K2), which built its route into the outcome
     # assembly the same day (amendment 2026-11-13, second entry, decision 3).
-    remaining: 25
+    # ------------------------------------------------------------ lowered 25 -> 24, 2026-11-15
+    # replication-disposition removed: amendment 2026-11-15 folded 2015 into the main set and
+    # removed §7.3, with combination.final_verdict and the assembly's replication input. Nothing
+    # moves a reported verdict on a second sample any more, so there is nothing to pin. A slot
+    # removed with its rule, as gate-block-length was; it is not a pin.
+    remaining: 24
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2468,35 +2471,39 @@ commitments:
       ordering pre-registration exists to forbid. Buildable NOW from §7.1/§7.2 alone: it is
       a pure function of three zones and a boolean, needing no data.
 
-  - id: s1-replication-set-rule
+  - id: s1-replication-rule-removed
     study: 1
-    source: "docs/pre_registration.md §7.3 (Replication-set rule)"
+    source: >
+      docs/pre_registration.md §7.3, removed by docs/amendments.md 2026-11-15, and §4.3 ("No
+      replication set"), as amended the same day
     statement: >
-      "If the main analysis reaches strong rejection, the replication set must show at least
-      suggestive confirmation for strong rejection to stand as the final verdict."
-    status: implemented_unwired
+      There is no replication set and no replication rule: 2015 is the main set's last year
+      (2000-01-01 to 2015-12-31), and §7.2's combined verdict on the main set is final. No code
+      holds a third sample set or moves the main verdict on a second sample.
+    status: implemented
     symbols:
-      - gcpsig.supervised.combination.final_verdict
-      - gcpsig.supervised.combination.FinalStatus
+      - gcpsig.config.MAIN_SET
+      - gcpsig.eventset.sets.SPLIT_SETS
     exercised_by:
-      - tests/supervised/test_combination.py
-    wired_into: []
+      - tests/supervised/test_no_replication_rule.py
+      - tests/eventset/test_sets.py
+    wired_into:
+      - src/gcpsig/eventset/sets.py
     note: >
-      BUILT 2026-07-29. Encodes downgrade and reopen, and a test pins that the replication
-      set can NEVER upgrade. GAP FOUND WHILE BUILDING: §7.3 enumerates strong rejection,
-      suggestive confirmation, suggestive null and inconclusive — it does NOT say what a
-      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 produces one in 23
-      of the 128 cells (this said 32, the count corrected in final_verdict's docstring on
-      2026-08-03; corrected here 2026-11-13). final_verdict RAISES there rather than defaulting. AMENDMENT RATIFIED AND
-      APPLIED 2026-07-29 (fragile signal stands; the replication set is reported and cannot
-      upgrade it, because Test-D fragility is a property of the MAIN analysis's
-      window-robustness). §7.3 amended, final_verdict implements it, and the test asserts no
-      replication verdict moves it.
-      Previously recorded as: A gate on the headline claim: it can DOWNGRADE a strong rejection.
-      Like s1-combination-rule it is a pure function of two zone verdicts and needs no data,
-      so its absence is not data-gating — it is simply unbuilt. The §4.3 three-way split
-      (tuning / main / replication) is what makes it meaningful, and that split is itself
-      only spot-audited here.
+      FILED 2026-11-15 with the amendment, replacing s1-replication-set-rule and
+      s1-replication-reopen-routing. A negative commitment, as s1-test-e-removed is, held by a
+      test of its own: config holds two splits and no REPLICATION_SET, combination has no
+      final_verdict or FinalStatus, and OutcomeInputs and BaseOutcomeResult name no second sample.
+      THE BASIS (docs/phase6_diagnostics.md 2026-11-14): on the replication set's 17 events Test A
+      rejects 9.8% of the time at rho_w against 5.4% under the null, and §7.3 would have read the
+      set as confirming in 3.3-7.7% of replicates at rho_w against 0.8-3.9% under the null.
+      WHAT THE REMOVED ENTRIES RECORDED. The rule was built 2026-07-29 (final_verdict: downgrade
+      and reopen, never upgrade), with the fragile-signal case added by amendment the same day;
+      its reopening reached the outcome assembly on 2026-11-13 (the supervised/ round, chunk 2,
+      K2), when the verdict surface gained a replication-disposition slot. Both were
+      implemented_unwired: nothing ever composed them with a replication run.
+      The real-archive driver's replication run (supervised/phase3/driver.run_replication, built
+      2026-11-14) is removed in a commit of its own.
 
   - id: s1-genuineness-gate
     study: 1
@@ -2639,8 +2646,9 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §6.8.6 ("where N < 10, the gate's egg axis is reported as
-      non-triggering by construction rather than as having survived", "Reporting. Per axis"), §4.3
-      item 2; docs/amendments.md 2026-07-29, 2026-10-30 seventh and ninth entries
+      non-triggering by construction rather than as having survived", "Reporting. Per axis");
+      docs/amendments.md 2026-07-29, 2026-10-30 seventh and ninth entries (§4.3's note, whose
+      item 2 said the same of the replication set, was retired by amendment 2026-11-15)
     statement: >
       Where no subset of an axis is admissible (the egg axis at N < 10 active eggs, or an empty
       integrity sliver), the report names that axis non-triggering by construction rather than
@@ -3939,12 +3947,13 @@ commitments:
     study: 1
     source: >
       docs/pre_registration.md §4.3 ("An event's set"), AS ADDED by docs/amendments.md
-      2026-11-14
+      2026-11-14; its counts as amended 2026-11-15
     statement: >
       An event belongs to the §4.3 set its centred T-window (§5.3) reads; an event whose centred
       window reads two sets at some T is excluded at that T and reported. On the pinned registry
-      every parsed event's centred window lies in one set at every T (42 tuning, 451 main, 17
-      replication; accepted events alone 34, 448, 17).
+      every parsed event's centred window lies in one set at every T (42 tuning, 468 main;
+      accepted events alone 34, 465. With 2015 the replication set, until amendment 2026-11-15,
+      it was 42, 451 and 17, and 34, 448 and 17).
     status: implemented
     symbols:
       - gcpsig.eventset.plan.plan_event_windows
@@ -5095,7 +5104,6 @@ commitments:
       - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_B_OR_C_WITHOUT_TEST_A
       - gcpsig.supervised.outcome.SECTION_7_5_CLEAN_PHASE5_WITHOUT_TEST_A
       - gcpsig.supervised.outcome.SECTION_7_5_OUTCOMES_8_AND_13
-      - gcpsig.supervised.outcome.SECTION_7_5_REPLICATION_REOPENED
       - gcpsig.supervised.outcome.SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
@@ -5119,6 +5127,8 @@ commitments:
       obligation and §12, which are not yet reconciled. §7.7's routings to §7.5 (a base Outcome 8
       the battery cannot attribute; a mask-phase magnitude without its sign) belong to the
       unbuilt battery overlay.
+      2026-11-15: a fifth routing, a null or inconclusive main reopened by a replication
+      rejection (§7.3; built 2026-11-13), left with the rule (amendment 2026-11-15).
 
   - id: s1-base-outcome-assembly
     study: 1
@@ -5808,47 +5818,17 @@ commitments:
       2,400 enumerated cells moved to §7.5. Pinned by the exact-route enumerations and
       test_q_is_carried_beside_every_routed_result. Unwired with the assembly.
 
-  - id: s1-replication-reopen-routing
-    study: 1
-    source: >
-      docs/pre_registration.md §7.3 ("For a main result of suggestive null or inconclusive ... stands
-      as final only if the replication set does not itself reach suggestive confirmation, and a
-      replication rejection reopens the result under §7.5"), as amended by docs/amendments.md
-      2026-11-13 (second entry: a replication fragile signal does not reopen it)
-    statement: >
-      For a main §7.2 verdict of suggestive null or inconclusive, the named outcome the main
-      analysis assembles stands as final only if the replication verdict is short of suggestive
-      confirmation; a replication rejection reopens the result under §7.5, with the main's pattern
-      as its base pattern. A replication fragile signal does not reopen it.
-    status: implemented_unwired
-    symbols:
-      - gcpsig.supervised.combination.final_verdict
-      - gcpsig.supervised.outcome.OutcomeInputs.replication
-      - gcpsig.supervised.outcome.SECTION_7_5_REPLICATION_REOPENED
-    exercised_by:
-      - tests/supervised/test_outcome.py
-      - tests/supervised/test_combination.py
-    wired_into: []
-    note: >
-      FILED AND BUILT 2026-11-13 (the supervised/ round, chunk 2, lens 1, K2). final_verdict
-      returned REOPENED, but OutcomeInputs had no replication input and its verdict field could not
-      carry it, so a reopened full null read Outcome 2. The verdict slot replication-disposition
-      was added with it (VERDICT_PIN_CEILING 24 -> 25, argued in the verdict_surface block).
-      Unwired: nothing composes final_verdict with the assembly yet; the Phase-3 runner owes it.
-
   - id: s1-outcome-report-obligations
     study: 1
     source: >
       docs/pre_registration.md §7.4 Outcome 8 (the detection-margin caveat, "reported with the
-      effect-size proximity to ρ* noted"; binding consequence (i), "reported with that scope"), §7.3
-      (a fragile main's replication clean null "reported as a disconfirming companion"), §7.7 (a
+      effect-size proximity to ρ* noted"; binding consequence (i), "reported with that scope"), §7.7 (a
       rejection the gate has no verdict on, "with its base pattern and the gate's readings beside
       it"), and docs/amendments.md 2026-11-06 (Outcome 11 "the report reads it with this rate beside
       it")
     statement: >
       An Outcome-8 call is reported with Test A's effect size against the §9.2 clean-rejection
-      boundary and with the narrow, impure band it is confined to; a fragile-signal main whose
-      replication set is clean null on the headline tests reports it as a disconfirming companion; a
+      boundary and with the narrow, impure band it is confined to; a
       rejection §6.8.6's gate has no verdict on is reported with ES_full, the floor and the gate's
       readings; an Outcome-11 call is reported with the measured rate at which a true null reads it.
     status: absent
@@ -5860,6 +5840,8 @@ commitments:
       basis string and no field for any of these, and no entry named them: the direction disclosure
       (iii) has its own (s1-direction-of-shift-disclosure) and Phase 5's zone beside Outcome 2 is in
       s1-phase5-reading-in-the-outcomes. Owed with the Phase-3 report (s1-test-a-reporting-grid).
+      2026-11-15: a fourth obligation, §7.3's "disconfirming companion" for a fragile main beside
+      a clean-null replication set, left with the rule (amendment 2026-11-15).
 
   - id: s1-generator-routing-at-zones
     study: 1
@@ -9931,7 +9913,7 @@ commitments:
       (fifth entry); (a) split 2026-09-26; the scan-recall plant and its clustered equality
       2026-09-28 (fifth entry); (a)'s Type-I rule and the main-set span 2026-10-02; §10's map
     statement: >
-      (a) on the scan's exact geometry over the main set's grid (2000-01-01, 5,479 days) and against
+      (a) on the scan's exact geometry over the main set's grid (2000-01-01, 5,844 days) and against
       the headline calendar: in (a-i), a null-substrate field, and each of seven structured models
       (a-ii), 9,900 score-level replicates, an arm failing when its count of p < 0.01 is
       significant under a one-sided exact binomial at 0.005 / 8 (133 or more), K-S reported; each
@@ -10012,6 +9994,13 @@ commitments:
       7,000 kNN fields and the four scan replicates the verdict reads are copied to Vanda project
       storage (/Project_Storage/CFP-05/CFP05-SF-180/study1_phase4/, knn_fields/ and scan/, every
       file md5-checked against the source).
+      SUPERSEDED 2026-11-15 (amendment 2026-11-15): 2015 is folded into the main set, so the grid
+      is 5,844 days and the calendar 465 events (digest 7710f01b), three of whose changes are the
+      2026-11-13 date corrections, which had not re-registered it. The 2026-10-16 verdict, with
+      2026-10-21's arms, is one for a calendar and a span that are no longer registered, and the
+      gate refuses it. THE RE-RUN IS OWED before lock-in: stage 1 with its kNN archives generated
+      again (their fields are ranks over the whole span), stage 2, the recall replicate and three
+      fidelity scans, about 14,000 core-hours scaled from the last run.
       TYPE-I ARMS RE-RUN 2026-10-21 (amendment 2026-10-21; docs/phase4_diagnostics.md 2026-10-21,
       second entry): the 2026-10-16 (a-i)/(a-ii) re-read the design's selection data, so the eight
       arms were re-run on streams 101 and 110-116 (1024983, 1024984[], 1024985 at b4efe77) and
@@ -10233,7 +10222,7 @@ commitments:
       at the 300-s stride"), §2.2, §4.3; docs/amendments.md 2026-10-02 (K4)
     statement: >
       The lock-in gate refuses a §6.8.5 verdict whose grid is not the main set's whole days:
-      2000-01-01, 5,479 days.
+      2000-01-01, 5,844 days (5,479, to the end of 2014, until amendment 2026-11-15).
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.aggregator.MAIN_SET
@@ -10253,10 +10242,10 @@ commitments:
       docs/pre_registration.md §2.2 ("shifted rigidly by whole weeks across the main set"; 'by
       whole days' until amendment 2026-10-10, quote corrected 2026-10-22, chunk 3, C2), §6.6
       (the scan, its normal scores and the null over the main set, as amended 2026-10-02), §4.3
-      (the replication set "held out completely until main analysis is complete and frozen");
-      docs/amendments.md 2026-10-02 (K4)
+      (the main set, 2000-01-01 to 2015-12-31 since amendment 2026-11-15; the tuning set is held
+      out); docs/amendments.md 2026-10-02 (K4)
     statement: >
-      The Phase-4 run reads the main set (2000-01-01 to 2014-12-31, D = 5,479), and its verdict is
+      The Phase-4 run reads the main set (2000-01-01 to 2015-12-31, D = 5,844), and its verdict is
       refused off it.
     status: implemented_unwired
     symbols:
@@ -10279,12 +10268,13 @@ commitments:
     source: >
       docs/pre_registration.md §6.6 (the event set, re-derived from the Phase-1 registry) and §6.8
       item 5 (a) ("all against the real event calendar"), as amended by docs/amendments.md
-      2026-10-02 (third entry) and re-registered 2026-10-10 (second entry); Appendix A's
-      "Phase-4 calendar" row
+      2026-10-02 (third entry) and re-registered 2026-10-10 (second entry) and 2026-11-15;
+      Appendix A's "Phase-4 calendar" row
     statement: >
-      Phase 4's calendar is the 445 accepted main-set events of the 2026-09-26 registry snapshot,
-      read with the 2026-10-08 window repairs (sixth and seventh entries), events_digest
-      11fe5e9344ba1efdc77f0c9ba24252902cf1b5e3ac01de2bc46abb375cf03028 (411 in the headline). The §6.8.5
+      Phase 4's calendar is the 465 accepted main-set events of the 2026-09-26 registry snapshot,
+      on the main set 2000-2015, read with the 2026-10-08 window repairs (sixth and seventh
+      entries) and the 2026-11-13 dates (fourth entry), events_digest
+      7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb (429 in the headline). The §6.8.5
       control is read on it and the post-lock run reads it; the lock-in gate refuses a §6.8.5
       verdict on any other calendar, or with none recorded. The run's sensitivity arm (iii) reads
       the three events the snapshot's Include column rejects (#66, #81, #116), events_digest
@@ -10303,6 +10293,7 @@ commitments:
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/test_phase4_control_run.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/test_phase4_calendar_registration.py
     wired_into: []
     note: >
       RE-REGISTERED 2026-10-10 (second entry): it was the 444 events read before the repairs,
@@ -10310,6 +10301,19 @@ commitments:
       partly five days early); the calendar file's pin moved with it (MAIN_SET_CALENDAR_SHA256,
       0a387eb8... to 8eda165f...). The rejected events' digest is unchanged. The §6.8.5 re-run reads
       the re-registered calendar.
+      RE-REGISTERED 2026-11-15 (amendment 2026-11-15): it was the 445 events on 2000-2014,
+      events_digest 11fe5e93...03028 (411 in the headline). Nineteen events enter with 2015: its 17,
+      and #494 and #495, whose windows crossed the old boundary and which the New-Year exclusion
+      keeps out of the headline. Three changes are not the fold's: the fourth entry of 2026-11-13
+      re-dated #350 and #488 and gave #392 a window and did not re-register the calendar, so from
+      then until this entry the registry as read differed from the registered calendar. The file's
+      pin moved (MAIN_SET_CALENDAR_SHA256, 8eda165f... to 6fac79fc...); the rejected events' digest
+      is unchanged. The §6.8.5 re-run is owed (s1-phase4-enrichment-control).
+      A TEST NOW TIES THE PINS TO THE BUILDER (tests/controls/test_phase4_calendar_registration.py):
+      the calendar the pinned snapshot builds must be the registered file and digest. Nothing
+      compared them before, which is how the registry's reading moved twice without the
+      registration following. It needs the snapshot, which is not in the repository, so CI skips
+      it.
       RUN HALF (chunk-6 linear L1, 2026-10-02): a real run is refused before the fit unless its
       events are this calendar, and (LB1, seventh entry) its rejected events the three
       registered: passing none had reported arm (iii) as a copy of the headline. The runner had documented a recipe without the registry's window

@@ -1,4 +1,4 @@
-"""§7.1/§7.2/§7.3 — decision zones, the combined verdict, and the replication rule.
+"""§7.1/§7.2 — decision zones and the combined verdict.
 
 Study 1's confirmatory path ends here: every Phase-3 test produces a p-value and an effect
 measure, and *this* is the pre-registered function that turns them into the single verdict
@@ -39,8 +39,10 @@ rejection while a null C merely withholds corroboration.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.1 (five zones), §7.2 (the table), §7.3 (replication).
-- ``docs/amendments.md`` 2026-07-08 (the §7.2 rewrite and the §7.1 gap cell).
+- ``docs/pre_registration.md`` §7.1 (five zones), §7.2 (the table).
+- ``docs/amendments.md`` 2026-07-08 (the §7.2 rewrite and the §7.1 gap cell); 2026-11-15 (§7.3's
+  replication rule removed with the replication set, and ``final_verdict`` with it: §7.2's
+  verdict on the main set is the final one).
 - ``docs/verdict_surface_audit_2026-11-09.md`` (the three faults the input checks close).
 """
 
@@ -88,14 +90,6 @@ class Verdict(str, Enum):
     INCONCLUSIVE = "inconclusive"
 
 
-class FinalStatus(str, Enum):
-    """§7.3's disposition of the main verdict after the replication set is read."""
-
-    STANDS = "stands"
-    DOWNGRADED = "downgraded"
-    REOPENED = "reopened"  # §7.5: a replication rejection against a null/inconclusive main
-
-
 def _require_bool(name: str, value: object) -> bool:
     """Return ``value`` as a ``bool``, refusing anything else; a NumPy bool is a bool.
 
@@ -112,7 +106,8 @@ def _require(name: str, value: object, kind: type[Zone] | type[Verdict]) -> None
 
     The rules compare members by identity, so a plain string matched no branch: three clean
     rejections given as strings read as Inconclusive, and a strong rejection given as a string
-    stood without §7.3's downgrade (``docs/verdict_surface_audit_2026-11-09.md``).
+    stood without the downgrade §7.3 then applied (``docs/verdict_surface_audit_2026-11-09.md``;
+    §7.3 was removed by amendment 2026-11-15).
     """
     if not isinstance(value, kind):
         raise TypeError(f"{name} must be a {kind.__name__}; got {value!r}")
@@ -236,55 +231,3 @@ def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool | np.bool
 
     # A clean null: only a jointly weak B/C reads as a suggestive null.
     return Verdict.SUGGESTIVE_NULL if klass is Corroboration.Z else Verdict.INCONCLUSIVE
-
-
-#: Verdicts that count as "at least suggestive confirmation" for the §7.3 replication rule.
-_AT_LEAST_SUGGESTIVE: Final[frozenset[Verdict]] = frozenset(
-    {Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION}
-)
-
-
-def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalStatus]:
-    """Apply §7.3 — the replication set can **downgrade** or **reopen**, never upgrade.
-
-    - A **strong rejection** stands only if the replication set reaches at least suggestive
-      confirmation; otherwise it is downgraded to suggestive confirmation.
-    - A **suggestive confirmation** stands; the replication set is reported alongside and
-      explicitly does not upgrade the claim.
-    - A **suggestive null or inconclusive** main stands as final only if the replication set
-      does not itself reach suggestive confirmation; a replication rejection **reopens** the
-      result under §7.5.
-
-    Returns
-    -------
-    tuple[Verdict, FinalStatus]
-        The final verdict and how the replication set disposed of the main one.
-
-    Raises
-    ------
-    TypeError
-        If either verdict is not a :class:`Verdict`.
-
-    - A **fragile signal** stands as fragile; the replication set is reported alongside and
-      cannot upgrade it. Added by the 2026-07-29 amendment, which closed a real gap: §7.2
-      produces this verdict in 23 of its 128 cells and §7.3 had enumerated only the other
-      four. (The amendment first said 32; corrected 2026-08-03 — the 128-cell enumeration
-      in ``test_combination.py`` gives 23, and 32 is the A-zone marginal from the §7.2
-      table. The rule is unaffected; only its stated motivation was miscounted.) The rule reports rather than reclassifies because **Test-D fragility is a
-      property of the main analysis's window-robustness**, which a second dataset does not
-      bear on.
-    """
-    _require("main", main, Verdict)
-    _require("replication", replication, Verdict)
-    if main is Verdict.FRAGILE_SIGNAL:
-        return Verdict.FRAGILE_SIGNAL, FinalStatus.STANDS
-    if main is Verdict.STRONG_REJECTION:
-        if replication in _AT_LEAST_SUGGESTIVE:
-            return Verdict.STRONG_REJECTION, FinalStatus.STANDS
-        return Verdict.SUGGESTIVE_CONFIRMATION, FinalStatus.DOWNGRADED
-    if main is Verdict.SUGGESTIVE_CONFIRMATION:
-        return Verdict.SUGGESTIVE_CONFIRMATION, FinalStatus.STANDS
-    # Suggestive null / inconclusive: a replication confirmation reopens under §7.5.
-    if replication in _AT_LEAST_SUGGESTIVE:
-        return main, FinalStatus.REOPENED
-    return main, FinalStatus.STANDS

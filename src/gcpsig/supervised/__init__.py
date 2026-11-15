@@ -52,12 +52,10 @@ if TYPE_CHECKING:
     # names come from ``__getattr__`` below, which imports the submodule on first access.
     from gcpsig.supervised.combination import (
         Corroboration,
-        FinalStatus,
         Verdict,
         Zone,
         combined_verdict,
         corroboration_class,
-        final_verdict,
         zone_of,
     )
     from gcpsig.supervised.test_a import (
@@ -86,7 +84,6 @@ if TYPE_CHECKING:
 _EXPORTS: dict[str, tuple[str, str]] = {
     "Corroboration": ("combination", "Corroboration"),
     "PValueBand": ("test_d", "PValueBand"),
-    "FinalStatus": ("combination", "FinalStatus"),
     "KernelName": ("test_a", "KernelName"),
     "LOCKED_WINDOW_SIZES_SECONDS": ("test_a", "LOCKED_WINDOW_SIZES_SECONDS"),
     "LOGISTIC_C_GRID": ("test_c", "LOGISTIC_C_GRID"),
@@ -99,7 +96,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "Zone": ("combination", "Zone"),
     "combined_verdict": ("combination", "combined_verdict"),
     "corroboration_class": ("combination", "corroboration_class"),
-    "final_verdict": ("combination", "final_verdict"),
     "run_test_a": ("test_a", "run_test_a"),
     "run_test_a_on_features": ("test_a", "run_test_a_on_features"),
     "run_test_b": ("test_b", "run_test_b"),
@@ -132,7 +128,6 @@ __all__ = [
     "LOGISTIC_C_GRID",
     "PERTURBATION_LABELS",
     "Corroboration",
-    "FinalStatus",
     "KernelName",
     "PValueBand",
     "TestAResult",
@@ -143,7 +138,6 @@ __all__ = [
     "Zone",
     "combined_verdict",
     "corroboration_class",
-    "final_verdict",
     "run_test_a",
     "run_test_a_on_features",
     "run_test_b",

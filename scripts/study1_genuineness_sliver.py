@@ -75,6 +75,8 @@ C_PHI: Final[float] = 0.5
 SLIVER: Final[int] = 15
 LEVERAGE_SHARE_OF_ALL: Final[int] = 45
 FLAGGED_TERTILE: Final[int] = 150
+#: The main set's calendar years when this was run (2000–2014). The recorded run read 15, and the
+#: value stays; the main set holds 16 since amendment 2026-11-15.
 N_YEARS: Final[int] = 15
 #: Label, whether the effect is uniform, and ρ. A sliver arm's ρ is within its 15 windows.
 WINDOW_ARMS: Final[tuple[tuple[str, bool, float], ...]] = (

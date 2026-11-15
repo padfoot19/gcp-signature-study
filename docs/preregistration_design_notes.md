@@ -1882,7 +1882,7 @@ Read on the snapshot of 2026-09-26 with the override table at `dbc9151`.
    - **§12.1's ledger** entries.
 
    It also writes a Phase-3 record: zones, verdict, locus, and every p and statistic. Each test writes it under the verdict envelope's provenance: the import manifest, its seed streams, and a clean tree.
-10. **The replication set.** The same driver on the 2015 set, headline tests only (§7.3). Its event set comes from step 1's set rule.
+10. **The replication set.** The same driver on the 2015 set, headline tests only (§7.3). Its event set comes from step 1's set rule. *(2026-11-15: removed. Amendment 2026-11-15 folded 2015 into the main set and retired §7.3, so there is no replication run. The main set is 2000–2015, with 468 parsed events.)*
 
 ### Decisions for the owner
 
@@ -1915,7 +1915,7 @@ Read on the snapshot of 2026-09-26 with the override table at `dbc9151`.
 - **Test C dominates.**
   - Each label permutation is a nested 5 × 5 CV. Single-threaded that took 304 s on the workstation, and the median on Atlas was 467 s (this file, 2026-11-12, Test C's interval, tier 2, its note of 2026-11-13).
   - B = 10,000 is therefore about 850–1,300 core-hours per run.
-  - The headline, the two arms and the replication set make four runs, about 3,400–5,200 core-hours. This is the run's largest line. It is to be priced again from the driver's own pilot.
+  - The headline, the two arms and the replication set make four runs, about 3,400–5,200 core-hours. This is the run's largest line. It is to be priced again from the driver's own pilot. *(2026-11-15: three runs since amendment 2026-11-15, on a main set of 468 events over 16 years, not 451 over 15.)*
 - **Test D:** 12 Test A runs with matching.
 - **Runs** on Atlas or Vanda, from a clone pinned at R, with the run records the lock-in suite uses.
 

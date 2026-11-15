@@ -94,8 +94,8 @@ What it deliberately does not do
 References
 ----------
 - ``docs/pre_registration.md`` §7.4 (the named outcomes and their precedence), §7.7 (assembly,
-  the genuineness gate's ordering, and the battery overlay), §7.6 (the locus), §7.1–§7.3 (zones,
-  combination, replication).
+  the genuineness gate's ordering, and the battery overlay), §7.6 (the locus), §7.1–§7.2 (zones,
+  combination).
 - ``docs/amendments.md`` 2026-07-08 (§7.4 declared normative over the proposal's decision tree;
   §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13),
   2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf), 2026-09-26 fourth entry
@@ -114,7 +114,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 
-from gcpsig.supervised.combination import FinalStatus, Verdict, Zone, combined_verdict, zone_of
+from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
 from gcpsig.supervised.test_b import TestBResult
 
@@ -178,10 +178,9 @@ class GenuinenessGate(str, Enum):
 class OutcomeInputs:
     """Everything §7.4/§7.7 reads, each from the section that produces it."""
 
-    #: §7.2's verdict for the main analysis, after §7.3's downgrade where one applies. §7.3's
-    #: reopening of a null or inconclusive main cannot be carried here, since it leaves the verdict
-    #: unchanged; it is :attr:`replication`. This said "the caller decides which" until the
-    #: ``supervised/`` round's chunk 2, lens 1 (K2).
+    #: §7.2's verdict on the main set. It is the final one: §7.3's replication rule, which could
+    #: downgrade it or reopen it through a ``replication`` input here, was removed with the
+    #: replication set (amendment 2026-11-15).
     verdict: Verdict
     #: §7.1 zone of Test A alone. Outcome 8 turns on it, not on the combined verdict (§7.7).
     test_a_zone: Zone
@@ -204,11 +203,6 @@ class OutcomeInputs:
     #: §11: the published Stouffer Z = 7.31 reproduced on the same cleaned data — a conjunct of
     #: Outcome 2 as §7.4 writes it.
     phase1_integrity_reproduced: bool
-    #: §7.3's disposition once the replication set is read (``combination.final_verdict``), or
-    #: ``None`` before. ``REOPENED`` sends a null or inconclusive main to §7.5 whatever it would
-    #: otherwise read (amendment 2026-11-06, decision 2, kept the clause; the round's chunk 2, K2).
-    #: A replication fragile signal does not reopen it (amendment 2026-11-13, second entry).
-    replication: FinalStatus | None = None
 
     def __post_init__(self) -> None:
         """Refuse an input that is not of its type.
@@ -239,8 +233,6 @@ class OutcomeInputs:
                 raise TypeError(f"{name} must be a {kind.__name__}; got {value!r}")
         if self.locus is not None and not isinstance(self.locus, LevelLocus):
             raise TypeError(f"locus must be a LevelLocus or None; got {self.locus!r}")
-        if self.replication is not None and not isinstance(self.replication, FinalStatus):
-            raise TypeError(f"replication must be a FinalStatus or None; got {self.replication!r}")
         for name in (
             "phase4_enrichment",
             "phase4_event_independent_anomalies",
@@ -363,13 +355,6 @@ SECTION_7_5_OUTCOMES_8_AND_13: Final[str] = (
     "conjunct set contains the other. Per the §7.4 preamble it is reported under §7.5, with both "
     "readings stated (amendment 2026-11-13, second entry)."
 )
-#: A null or inconclusive main that the replication set reopens (§7.3).
-SECTION_7_5_REPLICATION_REOPENED: Final[str] = (
-    "The main analysis reads a suggestive null or inconclusive verdict, and the replication set "
-    "reaches suggestive confirmation or a rejection, which §7.3 says reopens the result under "
-    "§7.5. It is reported there with the main analysis's own pattern as its base pattern and the "
-    "replication set's verdict beside it."
-)
 #: Enrichment beside a marginal Test A. Outcome 13 takes only the null or indeterminate zone.
 SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: Final[str] = (
     "The Phase-4 ranking meets the §6.6 enrichment criterion with Test A in the marginal zone and "
@@ -380,9 +365,8 @@ SECTION_7_5_ENRICHMENT_WITH_MARGINAL_TEST_A: Final[str] = (
 #: A non-rejecting verdict that §7.2's table does not give for these zones.
 UNDETERMINED_VERDICT_AGAINST_ZONES: Final[str] = (
     "The §7.2 table does not give this suggestive-null or inconclusive verdict for these three "
-    "zones, and §7.3 leaves such a verdict as it found it. Outcomes 2 and 11 read the zones and "
-    "§7.2 reads the verdict; the inputs are mutually inconsistent and no clause says which to "
-    "believe."
+    "zones. Outcomes 2 and 11 read the zones and §7.2 reads the verdict; the inputs are mutually "
+    "inconsistent and no clause says which to believe."
 )
 #: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
 UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
@@ -862,8 +846,9 @@ def _assemble(inputs: OutcomeInputs) -> BaseOutcomeResult:
         mutual consistency. This function checks a rejection against Test A's zone
         (:data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH`) and a suggestive null or inconclusive
         verdict against all three zones (:data:`UNDETERMINED_VERDICT_AGAINST_ZONES`), and reads
-        the gate under §7.7's antecedent. A rejection or fragile signal reads no B or C zone: §7.3
-        can downgrade it, so its verdict is not the table's.
+        the gate under §7.7's antecedent. A rejection or fragile signal's B and C zones are not
+        checked against its verdict. Until amendment 2026-11-15 §7.3 could downgrade a strong
+        rejection, so the verdict was not always the table's; it now is, and the check is not built.
 
     Returns
     -------
@@ -922,40 +907,17 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
     """Return the §7.4 base outcome for ``inputs``, or an explicit refusal.
 
     The main analysis is assembled first (:func:`_assemble`, whose docstring gives the order of
-    reading). Two readings then apply to every routed result:
+    reading). One reading then applies to every routed result:
 
-    - **§7.3's reopening.** With :attr:`OutcomeInputs.replication` ``REOPENED``, a null or
-      inconclusive main goes to §7.5 with its own pattern as the base pattern. Nothing in the
-      assembly read the replication set until the ``supervised/`` round's chunk 2, lens 1 (K2),
-      so a reopened full null still read Outcome 2.
     - **Outcome 5's criterion is carried.** Outcome 5 is read only short of a §7.2 rejection, a
       fragile signal and Outcome 8, and Q's reading is reported beside every other outcome
       (amendment 2026-11-13, second entry).
 
-    A refusal is returned as it stands.
-
-    Raises
-    ------
-    ValueError
-        If ``replication`` is ``REOPENED`` beside a main verdict §7.3 cannot reopen: only a
-        suggestive null or inconclusive main is reopened.
+    A refusal is returned as it stands. *(Until amendment 2026-11-15 a second reading applied:
+    §7.3's reopening sent a null or inconclusive main to §7.5 when the replication set rejected.
+    The rule and the set are removed.)*
     """
     result = _assemble(inputs)
     if result.undetermined is not None:
         return result
-    if inputs.replication is FinalStatus.REOPENED:
-        if inputs.verdict not in (Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE):
-            raise ValueError(
-                f"§7.3 reopens only a suggestive null or inconclusive main; got {inputs.verdict}"
-            )
-        result = BaseOutcomeResult(
-            outcome=None,
-            undetermined=None,
-            battery_overlay_applies=False,
-            basis=f"§7.3 — a replication rejection reopens the result under §7.5; base pattern: "
-            f"{result.basis}",
-            section_7_5=SECTION_7_5_REPLICATION_REOPENED,
-            section_7_5_label="mixed patterns",
-            base_pattern=result.outcome,
-        )
     return replace(result, phase4_q_above_band=inputs.phase4_event_independent_anomalies)

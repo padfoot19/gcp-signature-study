@@ -601,7 +601,10 @@ E1_SURFACE_CEILING: Final[int] = 0
 #: disposition (``replication-disposition``) moves a reported verdict and had no slot (the
 #: ``supervised/`` round's chunk 2, lens 1, K2). The registry's ``verdict_surface`` block carries
 #: the argument.
-VERDICT_PIN_CEILING: Final[int] = 25
+#:
+#: **Lowered 25 → 24 on 2026-11-15**: that slot left with its rule, when amendment 2026-11-15
+#: folded 2015 into the main set and removed §7.3. A removal, not a pin.
+VERDICT_PIN_CEILING: Final[int] = 24
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

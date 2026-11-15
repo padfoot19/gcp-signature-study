@@ -28,7 +28,7 @@ from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.network.phase5 import Phase5Result, run_phase5
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.window import Window
-from gcpsig.supervised.combination import FinalStatus, Verdict, Zone, final_verdict
+from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
@@ -40,7 +40,6 @@ from gcpsig.supervised.outcome import (
     SECTION_7_5_GATE_NOT_APPLICABLE,
     SECTION_7_5_NO_PHASE5_VERDICT,
     SECTION_7_5_OUTCOMES_8_AND_13,
-    SECTION_7_5_REPLICATION_REOPENED,
     UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
     UNDETERMINED_UNLOCALISED_REJECTION,
     UNDETERMINED_VERDICT_AGAINST_ZONES,
@@ -387,8 +386,9 @@ class TestTheResidualShortOfARejection:
 
     @pytest.mark.parametrize("verdict", [Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION])
     def test_a_rejection_does_not_read_b_or_c(self, verdict: Verdict) -> None:
-        """§7.3 downgrades a strong rejection to a suggestive one on the same zones, so the table
-        cannot check a rejection's verdict; the rejection outcomes have no B or C conjunct."""
+        """The rejection outcomes have no B or C conjunct, and the assembly does not check a
+        rejection's verdict against its B and C zones. Until amendment 2026-11-15 it could not:
+        §7.3 downgraded a strong rejection to a suggestive one on the same zones."""
         result = assemble_base_outcome(
             _inputs(verdict=verdict, test_b_zone=Zone.CLEAN_NULL, test_c_zone=Zone.CLEAN_NULL)
         )
@@ -400,65 +400,6 @@ _BELOW_THE_FLOOR = {
     "verdict": Verdict.SUGGESTIVE_CONFIRMATION,
     "test_a_zone": Zone.MARGINAL,
 }
-
-
-class TestTheReplicationSetReopensANullMain:
-    """§7.3: a null or inconclusive main "stands as final only if the replication set does not
-    itself reach suggestive confirmation, and a replication rejection reopens the result under
-    §7.5". The assembly read no replication input until the ``supervised/`` round's chunk 2,
-    lens 1 (K2), so a reopened full null read Outcome 2.
-
-    Oracle: the clause, through ``combination.final_verdict`` as the caller composes it.
-    """
-
-    @pytest.mark.parametrize(
-        ("main", "expected_base"),
-        [
-            (_ALL_CLEAN_NULL, BaseOutcome.FULL_NULL),
-            (_ALL_INDETERMINATE, BaseOutcome.INSUFFICIENT_RESOLUTION),
-        ],
-        ids=["full-null", "insufficient-resolution"],
-    )
-    @pytest.mark.parametrize(
-        "replication", [Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION]
-    )
-    def test_a_replication_rejection_reopens_it(
-        self, main: dict[str, object], expected_base: BaseOutcome, replication: Verdict
-    ) -> None:
-        verdict, status = final_verdict(main["verdict"], replication)  # type: ignore[arg-type]
-        assert status is FinalStatus.REOPENED
-        result = assemble_base_outcome(
-            _inputs(**main | {"verdict": verdict, "replication": status})
-        )
-        assert result.outcome is None and result.undetermined is None
-        assert result.section_7_5 == SECTION_7_5_REPLICATION_REOPENED
-        assert result.section_7_5_label == "mixed patterns"
-        assert result.base_pattern is expected_base
-        # The control: without the replication reading, the same main is its named outcome.
-        assert assemble_base_outcome(_inputs(**main)).outcome is expected_base
-
-    @pytest.mark.parametrize(
-        "replication",
-        [Verdict.FRAGILE_SIGNAL, Verdict.SUGGESTIVE_NULL, Verdict.INCONCLUSIVE],
-    )
-    def test_a_replication_short_of_a_rejection_lets_it_stand(self, replication: Verdict) -> None:
-        """A replication fragile signal does not reopen it (amendment 2026-11-13, second entry):
-        §7.2 caps a fragile rejection, and §7.3's downgrade branch does not let a fragile
-        replication save a strong rejection either."""
-        verdict, status = final_verdict(Verdict.SUGGESTIVE_NULL, replication)
-        assert status is FinalStatus.STANDS
-        result = assemble_base_outcome(
-            _inputs(**_ALL_CLEAN_NULL | {"verdict": verdict, "replication": status})
-        )
-        assert result.outcome is BaseOutcome.FULL_NULL
-
-    def test_reopening_a_rejection_is_refused(self) -> None:
-        with pytest.raises(ValueError):
-            assemble_base_outcome(_inputs(replication=FinalStatus.REOPENED))
-
-    def test_a_replication_that_is_not_a_final_status_is_refused(self) -> None:
-        with pytest.raises(TypeError):
-            _inputs(replication="reopened")
 
 
 class TestARejectionTheGateHasNoVerdictOn:
@@ -1056,7 +997,8 @@ class TestExhaustiveEnumeration:
         self,
     ) -> None:
         """Oracle: §7.2's table, restated in :func:`_non_rejecting`. A rejection or a fragile signal
-        is not refused here, since §7.3 can move its verdict off the table's."""
+        is not refused here: its B and C zones are not checked (§7.3 could move its verdict off the
+        table's until amendment 2026-11-15 removed the rule)."""
         for inputs in self._space():
             refused = assemble_base_outcome(inputs).undetermined == (
                 UNDETERMINED_VERDICT_AGAINST_ZONES

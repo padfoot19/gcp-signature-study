@@ -43,7 +43,7 @@ LOCKED_DURATIONS: Final[tuple[int, ...]] = tuple(sorted(LOCKED_WINDOW_SIZES_SECO
 #: Recipe cells §4.2 reads as a non-answer, compared stripped and case-folded.
 NON_ANSWER_RECIPES: Final[frozenset[str]] = frozenset({"", "?", "unclear"})
 
-SampleSet = Literal["tuning", "main", "replication"]
+SampleSet = Literal["tuning", "main"]
 
 #: Why an event, or one of its T-windows, is not planned.
 ExclusionRule = Literal[

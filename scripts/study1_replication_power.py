@@ -9,6 +9,10 @@ null or inconclusive main is reopened if it does. §4.3's note says a quiet repl
 simply lack power", and no measurement said how much it has. The owner asked for one on 2026-11-14.
 It gates nothing and moves no registered value.
 
+*Afterwards.* On this measurement the owner removed the replication set and §7.3's rule: 2015 is
+part of the main set since amendment 2026-11-15. Everything below describes the protocol as it
+stood when the run was made, and the script still reproduces its records.
+
 What it runs
 ------------
 The §6.8.7 synthetic set through ``event_set_calibration``'s own replicate, at the replication
@@ -40,7 +44,9 @@ The reading (fixed before any replicate)
 Zones are §7.1's (``zone_of``) at the provisional pre-lock values of
 ``docs/phase6_diagnostics.md`` 2026-08-24: c = 0.5, the §9.2 threshold 2.587×10⁻⁴ and the Test-C
 AUC floor 0.540. The verdict is production ``combined_verdict`` with Test D robust, and "confirms"
-is production ``final_verdict``: a strong rejection on the main set stands beside that verdict.
+is §7.3's rule: a strong rejection on the main set stands beside that verdict. The run read it
+through production ``final_verdict``, which the amendment removed; :data:`AT_LEAST_SUGGESTIVE`
+holds the same two verdicts here.
 
 Per point:
 
@@ -73,7 +79,8 @@ Usage::
 References
 ----------
 - ``docs/pre_registration.md`` §4.3, §6.8.7, §7.1, §7.2, §7.3.
-- ``docs/amendments.md`` 2026-11-14 (the 17 events), 2026-07-29 (§4.3's asymmetry note).
+- ``docs/amendments.md`` 2026-11-14 (the 17 events), 2026-07-29 (§4.3's asymmetry note), and
+  2026-11-15 (the replication set and §7.3 removed on this measurement).
 - ``docs/phase6_diagnostics.md`` 2026-08-24 (the main set's curve and the provisional values) and
   2026-11-14 (this measurement).
 """
@@ -122,14 +129,7 @@ from gcpsig.controls.runners.power_sweep import DEFAULT_ALPHA_REJECTION, DEFAULT
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import _level_offsets
-from gcpsig.supervised.combination import (
-    FinalStatus,
-    Verdict,
-    Zone,
-    combined_verdict,
-    final_verdict,
-    zone_of,
-)
+from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.test_b import run_test_b_on_features
 from gcpsig.supervised.test_c import (
     N_INNER_FOLDS,
@@ -167,6 +167,13 @@ BLOCK: Final[int] = 50
 QUIET_P: Final[float] = 0.20
 #: §7.1's clean-rejection p.
 CLEAN_P: Final[float] = 0.005
+#: §7.3's "at least suggestive confirmation", as the rule stood when this was run: the replication
+#: verdicts beside which a strong rejection on the main set stood, and which reopened a null one.
+#: Production held it in ``combination.final_verdict`` until amendment 2026-11-15 removed the rule
+#: on this measurement; the run's records were read through that function at ``218adb7``.
+AT_LEAST_SUGGESTIVE: Final[frozenset[Verdict]] = frozenset(
+    {Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION}
+)
 
 Row = Mapping[str, Any]
 
@@ -558,8 +565,7 @@ def confirms(row: Row, *, c_clean_at_floor: bool) -> bool:
         auc = row.get("test_c_auc")
         if c_clean_at_floor and auc is not None and auc > AUC_FLOOR:
             test_c = Zone.CLEAN_REJECTION
-    replication = combined_verdict(test_a, test_b, test_c, window_robust=True)
-    return final_verdict(Verdict.STRONG_REJECTION, replication)[1] is FinalStatus.STANDS
+    return combined_verdict(test_a, test_b, test_c, window_robust=True) in AT_LEAST_SUGGESTIVE
 
 
 def _rate(count: int, n: int) -> dict[str, Any]:

@@ -10245,3 +10245,97 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. It is cited for its reading of the AUC's spread under the complete null, which this entry adopts and does not change.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-14.
+
+## 2026-11-15 — the replication set is removed: 2015 joins the main set and §7.3's rule is retired; Phase 4's calendar and span are re-registered, and its control is owed a re-run
+
+**Status of analysis at time of amendment:** none on the real archive. No file of the main set or of 2015 has been read. The project holds the one-day 1998 format fixture, and GCP's published per-event results, fetched on 2026-11-13 for §11's check 1. That table includes 2015's events. §11's check composed all of its values; no 2015 value was consulted for this decision.
+- **Found by:** the owner's question of 2026-11-14 about the replication set's size, measured the same day (`docs/phase6_diagnostics.md` 2026-11-14).
+- **Verification:** the counts and the calendar below are the pinned registry snapshot's (sha256 `ee5479c1…`), read at this commit by `eventset.plan.plan_event_windows` and `scripts/study1_phase4_control_sizing.py calendar`.
+- **Decided:** by the owner on 2026-11-15, after the measurement and a costing of the rework. The recommendation put to the owner was the first alternative under "Chosen over"; the owner chose the fold.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §4.2 (the error-list bullet's sentence on 2015);
+  - §4.3 (the table; the paragraph on an event's set; the note on the split's asymmetry, replaced);
+  - §4.5 (the pool paragraph) and §6.4 (the admission rule's count of sets);
+  - §6.6 (the span, the registered calendar, the null's group and its attainable p, the power paragraph's note);
+  - §6.8 item 5 (a note on the control's re-run), §6.8.6 (a note on the gate's measured figures) and §6.9's table of mechanisms considered and not tested (the grid-load row);
+  - §7.2 (its closing sentence), §7.3 (removed), §7.4 (Outcome 11), §7.7 (the role sentence), §7.8 D3 (a cross-reference);
+  - Appendix A (the Phase-4 null, calendar and span rows, and the main-set and replication-set rows).
+- `proposal_v2.tex`: §4 (the splits table and the paragraph after it), §5.1 (Phase 4's span), §7.1 (the list of what the outcomes combine) and §7.3 (the suggestive-confirmation item and the replication paragraph). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected. It has its own time split and reads neither §4.3 nor §7.3.
+
+**The finding.** §4.3 held 2015 out as a replication set, and §7.3 read it one way: a strong rejection on the main set stood only if the set reached at least suggestive confirmation, and a null or inconclusive main was reopened if it did. On the pinned registry the set holds 17 events (amendment 2026-11-14). Measured on the §6.8.7 synthetic set at that size:
+- **Test A** rejects at α = 0.05 in 9.8% of replicates at ρ_w, the GCP's claimed per-event effect, against 5.4% under the null. It reaches p < 0.005 in 2.1%. Its 80% point is 3.81 × ρ_w.
+- **§7.3's reading**, with Test D taken as robust: the set reaches at least suggestive confirmation in 3.3% to 7.7% of replicates at ρ_w, and in 0.8% to 3.9% under the null. A real effect of the claimed size would be downgraded 92 to 97 times in 100.
+- **No split repairs it.** The detectable correlation scales as 1/√M: the main set's 80% point (`docs/phase6_diagnostics.md` 2026-08-24) times √(450/17) is 3.90 × ρ_w against the 3.81 measured. By that scaling 80% power at ρ_w takes about 260 events, which would leave the main set about 205 and below 80% itself.
+
+**Why it was not seen earlier.** The split and the rule date from the first draft (2026-05-04), which set no event count by power. The 2026-07-10 correction of the effect-size anchor moved power to the event-set level and re-measured the main set, and not the replication set. The note of 2026-07-29 called the 15:1 split deliberate and gave the set's low power as a reason the rule only downgraded. The count of 17 was first written on 2026-11-14.
+
+**The decisions** (the owner, 2026-11-15):
+1. **There is no replication set.** The main set is 2000-01-01 to 2015-12-31. The tuning set is unchanged and is still never added to it.
+2. **§7.3 is removed.** §7.2's combined verdict on the main set is final. `combination.final_verdict` and the outcome assembly's replication input go with it.
+3. **The event sets, on the pinned registry.** At every T, 42 parsed events' centred windows lie in the tuning set and 468 in the main set; 34 and 465 are accepted. #494 and #495, whose registered windows run from 2014 into 2015, no longer cross a boundary.
+4. **Phase 4's calendar is re-registered** on the folded main set:
+   - 465 accepted events, 429 in the headline, `events_digest` `7710f01b8b9d95c5a416c96f7ac73944084be1a19ebae3b921565f1016701feb`; the file's sha256 is `6fac79fc6905ddc86fc46cc46b1da501b11071826edb7ab3ca9c11bba78fcbb7`. The three rejected events and their digest are unchanged.
+   - Nineteen events enter with 2015: its 17, and #494 and #495, which the New-Year exclusion keeps out of the headline (36 events touch 29 December – 4 January, against 34).
+   - **Three changes are not the fold's.** The fourth entry of 2026-11-13 re-dated #350 (2006-11-04 to 2010-11-03) and #488 (2014-09-22 to 2014-10-22) and gave #392 a window (2011-09-22, 00:00:00 to 05:59:59), and did not re-register Phase 4's calendar. From that entry to this one the registry as read differed from the registered calendar by those three events, which §6.6 says needs an amendment and a re-run of §6.8.5 (a). This entry is that amendment too. The fourth event that entry re-dated, #505, lies in 2015.
+5. **Phase 4's span is the folded main set:** 5,844 days, padded by one day to 835 weeks, so the null's group is 834 whole-week shifts. The smallest attainable p is 1/835, and p < 0.01 means p ≤ 8/835.
+6. **§6.8.5 is re-run before lock-in** on the re-registered calendar and span. Its kNN archives are generated again, since their fields are ranks over the whole span, and the three fidelity scans cannot be reused. The scan-fidelity band's standing on the longer span is checked with it.
+7. **§6.8.6's temporal axis reads sixteen calendar years.** The gate-validation plan's year count follows.
+8. **The design measurements behind §6.6 are not re-measured.** They were read on earlier calendars and grids, and the re-run control is what vouches for the test on the registered ones, as in the second entry of 2026-10-10.
+
+**What is given up, stated.**
+- **Study 1's verdict has no out-of-sample check.** Study 2 keeps a time split of two contiguous halves; it replicates Study 2's findings, not this one.
+- **The replication set's screen under the null.** A final strong rejection needed the set to confirm, which it did in at most 3.9% of null replicates. A strong rejection now rests on §7.2 alone. Under the null it needs Test A's p < 0.005, so its rate is at most 0.5% before §7.2's other conjuncts.
+- **2015 is read as every other year.** The retired note called it the terminal year, when the network was smallest. §6.8.6's leave-one-calendar-year-out axis reads it as one of sixteen.
+
+**Chosen over:**
+- keeping 2015 held out and reporting the headline tests on it with their measured power, gating nothing. It needs no re-run and keeps an out-of-sample look, and it leaves 17 events out of the confirmatory test for no decision. This was the recommendation;
+- leaving §7.3 as written, with the measured figures stated beside it;
+- a larger replication set, which the scaling above rules out.
+
+**The owner's reasons.** One confirmatory sample makes a simpler pipeline; the rule could not do what it was written for; and a split-sample replication remains in the programme, in Study 2, with the limit stated above.
+
+**The original text.**
+
+`pre_registration.md` §7.3, removed:
+
+> If the main analysis reaches **strong rejection**, the replication set must show at least **suggestive confirmation** for strong rejection to stand as the final conclusion. Otherwise the conclusion is downgraded to suggestive confirmation. If the main analysis reaches suggestive confirmation, the replication set is reported alongside but does not upgrade the claim. For a main result of **suggestive null** or **inconclusive** (§7.2), the headline tests are likewise re-run on the replication set and reported alongside: the null/inconclusive conclusion (e.g. Outcome 2's full null, Outcome 11's insufficient resolution) stands as final only if the replication set does not itself reach suggestive confirmation, and a replication rejection reopens the result under §7.5. A replication **fragile signal** is not a replication rejection here and does not reopen it: §7.2 caps it, as the downgrade branch above does not let a fragile replication save a strong rejection *(amendment 2026-11-13, second entry; the owner's decision on finding K2 of the `supervised/` round's chunk 2)*.
+>
+> If the main analysis reaches **fragile signal**, the conclusion stands as fragile signal. The replication set is re-run and reported alongside but **cannot upgrade** it, consistent with this rule's asymmetry; a replication set that itself reaches only fragile signal or weaker is reported without further downgrade, and a replication set reaching **clean null** on the headline tests is reported as a disconfirming companion, with the conclusion still stated as fragile signal (Outcome 3) rather than reclassified. (Amendment 2026-07-29, closing a gap: §7.2's exhaustive table produces *fragile signal* in 23 of its 128 cells and this rule previously enumerated only the other four verdicts. Test-D fragility is a property of the **main** analysis's window-robustness, which the replication set does not bear on — hence report, do not reclassify.)
+
+`pre_registration.md` §4.3's table held a third row, "**Replication** | 2015-01-01 to 2015-12-31 | Confirmatory replication | Held out completely until main analysis is complete and frozen. Re-run only the headline tests; replication-set role specified in §7.4.", and its note, replaced:
+
+> **Split asymmetry, and what it costs (recorded 2026-07-29).** The main:replication ratio is roughly 15:1, unlike the balanced contiguous halves of Study 2's time-split. The asymmetry is deliberate and follows from the studies' different inferential roles: Study 1 is **confirmatory** and spends a fixed, small power budget (~500 events at ~1/3 σ) on the main test, with the replication set acting as a one-directional safeguard that can downgrade or reopen but never upgrade; Study 2 is **exploratory** and rests its inference on replicated curve shape, so both of its halves must be able to carry the claim. Three consequences follow and are stated here rather than left implicit:
+> 1. **A quiet replication set is weak evidence of absence.** One year against fifteen may simply lack power, which is part of why §7.3 permits downgrade but never upgrade.
+> 2. **2015 is the terminal year, when the network was smallest**, so the replication set is likely the lowest-power year in the archive rather than a representative one. Where its active-egg count falls below ten, the §6.8.6 genuineness gate's egg axis is inoperative there by construction (a single egg then exceeds the ≤10 % admissibility cap) and must be reported as non-triggering by construction, not as having survived.
+> 3. **A single terminal year cannot average over eras.** Study 2's contiguous halves each span all seasons precisely so that season and slow secular drift cannot act as era confounds; the replication set has no such protection. A replication failure may therefore reflect an era or network-composition difference rather than a genuine disconfirmation, and must be read with that possibility explicit — particularly where it would downgrade a strong rejection under §7.3.
+
+§7.4's Outcome 11 carried the conjunct "replication-set behaviour is similarly inconclusive". §6.9's grid-load row read "postdating the 2000–2014 main window". The series begin about 2015, which is now the main window's last year; one year of sixteen does not carry the test, and the candidate stays deferred.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The split.** `config.MAIN_SET` ends on 2015-12-31 and `REPLICATION_SET` is gone; `eventset.sets` and `eventset.plan` hold two sets.
+- **§7.3.** `combination.final_verdict` and `FinalStatus`, `OutcomeInputs.replication` and the assembly's reopening branch are removed, with their tests. The verdict surface loses its `replication-disposition` slot.
+- **The pins.** `PHASE4_CALENDAR_SHA256` and `MAIN_SET_CALENDAR_SHA256` move, and the lock-in gate refuses a §6.8.5 verdict read on the 445-event calendar or the 5,479-day grid.
+- **§6.8.6.** `genuineness_validation.N_YEARS` is 16.
+- **The measurement's driver.** `scripts/study1_replication_power.py` keeps the rule it measured in a constant of its own, so it still reproduces its records.
+- The real-archive driver's replication run (`supervised/phase3/driver.py`, built 2026-11-14) is removed in a commit of its own.
+
+**Cost.** About 14,000 to 15,000 core-hours, nearly all of it the §6.8.5 re-run, scaled from its last run's recorded costs: stage 1's 10,906 core-hours on a span 6.7% longer, stage 2 and the recall replicate about 550, the three fidelity scans about 1,800, and the gate-validation at most 90. §9's calibration at the exact event count was owed before this entry and is not counted.
+
+**In flight.** Stage 2 of §6.6's partial-windows measurement (design of 2026-11-14) was submitted on the 445-event calendar and the 5,479-day grid. Its record will say so.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-14 — **basis**. The replication set's power and §7.3's reading on it.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. §9's calibration reads the nominal M = 450, and its re-run at the exact main-set count was already owed (§6.8.7). The count it will read is now of the folded main set.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **superseded**. The standing §6.8.5 verdict read the 445-event calendar on 5,479 days. The re-run reads the re-registered ones.
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **superseded**. Its Type-I arms on fresh streams are part of that verdict.
+- `docs/phase4_diagnostics.md` 2026-10-09 — **unmeasured**. §6.6's power figures were read on the 2026-09-19 power calendar and a 5,474-day grid, already not the registered ones (amendment 2026-10-21), and are not re-measured.
+- `docs/phase4_diagnostics.md` 2026-10-02 (second entry) — **unmeasured**. Scan recall's cluster reading (one run holding 17% of a placement, about 28 effective clusters) is the calendar of that date's.
+- `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **unmeasured**. The scan-fidelity band was measured on the main set's 5,479 days; decision 6 checks it on the longer span.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unmeasured**. The tree's complete-null rate reads Phase 4's null arm from the superseded control. On the new lattice that arm's 0.01 tail is eight of 835 positions against seven of 783, so the rate moves by under a tenth of a point, and it never read §7.3.
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unmeasured**. Its simulator spread events over 15 calendar years; it is not re-run at 16.
+- `docs/phase3_diagnostics.md` 2026-11-14 — **unmeasured**. The matcher was priced at 451 main-set events over 15 years. A run now matches 468 over 16, about a tenth more by its own scaling.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-15.

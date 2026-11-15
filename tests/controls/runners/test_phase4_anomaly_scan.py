@@ -709,7 +709,8 @@ class TestARealRunReadsTheRegisteredInputs:
     """
 
     _MAIN_START: ClassVar[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
-    _MAIN_END: ClassVar[datetime] = datetime(2015, 1, 1, tzinfo=timezone.utc)
+    #: The day after the main set's last, 2015-12-31 (§4.3 since amendment 2026-11-15).
+    _MAIN_END: ClassVar[datetime] = datetime(2016, 1, 1, tzinfo=timezone.utc)
     _REJECTED: ClassVar[tuple[EventWindow, ...]] = (_slot_event(400, "2000-05-05", 20),)
 
     @pytest.fixture

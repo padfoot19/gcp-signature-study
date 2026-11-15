@@ -114,18 +114,38 @@ class TestPlacementAndSet:
         assert {w.sample_set for w in plan.windows} == {"tuning"} and len(plan.windows) == 4
 
     def test_a_window_reading_two_sets_at_one_t_is_excluded_at_that_t_only(self) -> None:
-        # Centre 23:45:00 on 2014-12-31: the T = 3600 window runs 23:15:00 to 00:14:59.
+        # Centre 23:45:00 on 1999-12-31: the T = 3600 window runs 23:15:00 to 00:14:59, from the
+        # tuning set into the main set.
         plan = plan_event_windows(
-            EventRegistry(events=(_event(5, _at(2014, 12, 31, 22), _at(2015, 1, 1, 1, 29, 59)),))
+            EventRegistry(events=(_event(5, _at(1999, 12, 31, 22), _at(2000, 1, 1, 1, 29, 59)),))
         )
         assert sorted(w.duration_seconds for w in plan.windows) == [60, 300, 900]
-        assert {w.sample_set for w in plan.windows} == {"main"}
+        assert {w.sample_set for w in plan.windows} == {"tuning"}
         ((excluded),) = plan.excluded
         assert (excluded.event, excluded.duration_seconds, excluded.rule) == (
             5,
             3600,
             "reads_two_sets",
         )
+
+    def test_the_end_of_2014_is_inside_the_main_set(self) -> None:
+        """Amendment 2026-11-15: 2015 is the main set's last year, so the same window a year-end
+        later reads one set at every T. Until then its T = 3600 window read two and was excluded."""
+        plan = plan_event_windows(
+            EventRegistry(events=(_event(5, _at(2014, 12, 31, 22), _at(2015, 1, 1, 1, 29, 59)),))
+        )
+        assert sorted(w.duration_seconds for w in plan.windows) == [60, 300, 900, 3600]
+        assert {w.sample_set for w in plan.windows} == {"main"}
+        assert plan.excluded == ()
+
+    def test_a_window_past_the_end_of_2015_reads_outside_the_archive(self) -> None:
+        # Centre 23:45:00 on 2015-12-31: the T = 3600 window runs into 2016, which no set holds.
+        plan = plan_event_windows(
+            EventRegistry(events=(_event(5, _at(2015, 12, 31, 22), _at(2016, 1, 1, 1, 29, 59)),))
+        )
+        assert sorted(w.duration_seconds for w in plan.windows) == [60, 300, 900]
+        assert {w.sample_set for w in plan.windows} == {"main"}
+        assert [(x.duration_seconds) for x in plan.excluded] == [3600]
 
     def test_a_window_before_the_tuning_set_reads_no_set(self) -> None:
         plan = plan_event_windows(
@@ -193,7 +213,7 @@ class TestTheEventsPlanned:
             plan_event_windows(EventRegistry(events=()), durations=durations)
 
 
-_SETS: tuple[SampleSet, ...] = ("tuning", "main", "replication")
+_SETS: tuple[SampleSet, ...] = ("tuning", "main")
 _SNAPSHOT = (
     Path(__file__).resolve().parents[2] / "data" / "registry" / "pred_formal_2026-09-26.html"
 )
@@ -201,11 +221,15 @@ _SNAPSHOT = (
 
 @pytest.mark.skipif(not _SNAPSHOT.exists(), reason="GCP's registry page is not in the repository")
 def test_the_pinned_registry_gives_the_amendments_counts() -> None:
-    """Amendment 2026-11-14: at every T, 42 tuning, 451 main and 17 replication of the 510 parsed
-    events; #42/#43 tuning and #494/#495 main; #19 and #20 fail to parse."""
+    """Amendments 2026-11-14 and 2026-11-15: at every T, 42 tuning and 468 main of the 510 parsed
+    events (451 and 17 when 2015 was the replication set); #42/#43 tuning and #494/#495 main; #19
+    and #20 fail to parse. Of the 468, the Include column rejects three."""
     plan = plan_event_windows(load_event_registry(_SNAPSHOT))
     for t in TS:
-        assert [len(plan.of(s, t)) for s in _SETS] == [42, 451, 17]
+        assert [len(plan.of(s, t)) for s in _SETS] == [42, 468]
+        assert sum(not w.include_rejected for w in plan.of("main", t)) == 465
+        in_2015 = [w for w in plan.of("main", t) if w.t_start.year == 2015]
+        assert len(in_2015) == 17
     sets = {(w.event_id, w.sample_set) for w in plan.windows if w.event_id in (42, 43, 494, 495)}
     assert sets == {(42, "tuning"), (43, "tuning"), (494, "main"), (495, "main")}
     assert sorted((x.event, x.rule) for x in plan.excluded) == [

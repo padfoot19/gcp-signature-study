@@ -83,7 +83,8 @@ class TestTheRegisteredRead:
         assert plan.carrier_delta_sigma == 0.1
         assert (plan.m_events, plan.n_baseline_per_event) == (450, 10)
         assert (plan.T_seconds, plan.n_eggs, plan.depth, plan.sub_window_tau) == (900, 30, 5, 3)
-        assert plan.n_years == 15
+        # The main set's calendar years, 2000–2015 (15, to 2014, until amendment 2026-11-15).
+        assert plan.n_years == 16
         assert plan.seed == RNG_SEED
 
     def test_the_read_s_tau_is_the_headline_s(self) -> None:
