@@ -10324,7 +10324,7 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 
 **Cost.** About 14,000 to 15,000 core-hours, nearly all of it the §6.8.5 re-run, scaled from its last run's recorded costs: stage 1's 10,906 core-hours on a span 6.7% longer, stage 2 and the recall replicate about 550, the three fidelity scans about 1,800, and the gate-validation at most 90. §9's calibration at the exact event count was owed before this entry and is not counted.
 
-**In flight.** Stage 2 of §6.6's partial-windows measurement (design of 2026-11-14) was submitted on the 445-event calendar and the 5,479-day grid. Its record will say so.
+**In flight.** Stage 2 of §6.6's partial-windows measurement (design of 2026-11-14) was submitted on the 445-event calendar and the 5,479-day grid. Its record will say so. *(2026-11-15, later: the owner chose to measure stage 2 on the re-registered calendar instead. From `3179eeb` its driver reads the folded main set's 5,844 days and the 465-event calendar. Pack 0's 72 records on the old calendar and grid (job 1554598) are set aside, and composing refuses them. The design's own note records it: `docs/preregistration_design_notes.md` 2026-11-13, stage 2.)*
 
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-11-14 — **basis**. The replication set's power and §7.3's reading on it.
