@@ -1845,7 +1845,12 @@ commitments:
       heavy's outage and gap rates. C fails whenever an epoch holds a roster change. B's lost
       power is its unequal precision across pairs: a noise-equalised B (Bw, built as a
       diagnostic) holds level and reaches the ceiling's power, but does not read a strong uniform
-      lift as uniform. Awaiting the owner.
+      lift as uniform. The owner adopted Bw, roster-tracking epochs, R1 and D0 on 2026-11-14,
+      pending a direction residual for Bw. SECOND FOLLOW-UP MEASURED (same file, 2026-11-14):
+      read against Bw's own uniform template, the residual classifies its uniform lift at
+      strengths 3 and 4 in 100 of 100. At rho = 4e-4, the delocalisation cut fails 12% (base) and
+      55% (heavy) of it, so by the fixed reading Bw goes back to the owner. Nothing is amended
+      yet.
 
   - id: s2-07f-n-egg-reported
     study: 2
