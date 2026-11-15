@@ -2,28 +2,33 @@
 #PBS -N s1pwstage2
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=72:mem=240gb
-#PBS -l walltime=12:00:00
+#PBS -l walltime=09:00:00
 #PBS -j oe
 #
 # §6.6's scan on windows with few complete sub-paths, stage 2, on Vanda
 # (docs/preregistration_design_notes.md 2026-11-13, stage 2; lock-in reminder 27).
 #
 # One pack = 72 archives of `scripts/study1_phase4_partial_windows.py stage2-task`, each
-# single-threaded, 1,000 tasks in all (14 packs). Submit from ~/pw_stage2 with either
-#   qsub -v PACK=0 <this file>          (one pack)
-#   qsub -J 1-13 <this file>            (the rest, as an array)
+# single-threaded, 1,000 tasks in all (14 packs: 13 of 72, then 64). Submit from ~/pw_stage2_v2 with
+#   qsub -J 0-13 <this file>            (all 14, as an array; at most 6 run at once)
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it;
 # OUT holds calendar.json (the pinned main-set calendar), records/ and logs/.
-# The owner chose Vanda and personal-e1353371 (2026-11-13); about 3 core-hours an archive.
+# The owner chose Vanda and personal-e1353371 (2026-11-13). Pack 0 measured 5.6-5.7 core-hours an
+# archive on 5,479 days (job 1554598); on the folded main set's 5,844 days about 6.1, so a pack runs
+# about 6.1 h and the walltime is 9 h. About 6,100 core-hours in all.
+# Re-pointed 2026-11-15 at the folded main set (the owner's decision; amendment 2026-11-15, first
+# entry): the driver at 3179eeb reads 2000-2015 on 5,844 days and the re-registered calendar
+# (sha256 6fac79fc...). OUT is a fresh directory, ~/pw_stage2_v2: ~/pw_stage2 holds pack 0's 72
+# records on the 445-event calendar, set aside, which compose would refuse.
 # Guards brought to the calibration-guard audit's form 2026-11-14 (tree-clean diff, PYTHONPATH and
 # the gcpsig-resolves-to-the-clone check, one export per thread pin). Pack 0 (job 1553111) was
 # submitted with the clone's copy at 685fae7, which held the committed-change guard alone; the
 # later packs are submitted with this file, copied beside the outputs.
 set -euo pipefail
 
-PRECOMMIT_SHA="9820ae6"
+PRECOMMIT_SHA="3179eeb"
 REPO="${REPO:-$HOME/gcpsig-pw}"
-OUT="${OUT:-$HOME/pw_stage2}"
+OUT="${OUT:-$HOME/pw_stage2_v2}"
 PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
 PER_PACK=72
 DRIVER=scripts/study1_phase4_partial_windows.py
