@@ -1849,8 +1849,11 @@ commitments:
       pending a direction residual for Bw. SECOND FOLLOW-UP MEASURED (same file, 2026-11-14):
       read against Bw's own uniform template, the residual classifies its uniform lift at
       strengths 3 and 4 in 100 of 100. At rho = 4e-4, the delocalisation cut fails 12% (base) and
-      55% (heavy) of it, so by the fixed reading Bw goes back to the owner. Nothing is amended
-      yet.
+      55% (heavy) of it, so by the fixed reading Bw goes back to the owner. The owner chose on
+      2026-11-15 to measure first, then amend once. THIRD FOLLOW-UP SUBMITTED 2026-11-15: F3's
+      uniform branch read against Bw's own template, by overlap (U1) or relative participation
+      (U2), at 0.5. Code 5750e7e; Atlas jobs 1042710 (setup) and 1042711[] (sweeps). Nothing is
+      amended yet.
 
   - id: s2-07f-n-egg-reported
     study: 2
