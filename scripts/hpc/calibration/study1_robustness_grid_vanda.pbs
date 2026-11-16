@@ -1,0 +1,71 @@
+#!/bin/bash
+#PBS -N s1grid
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#
+# The power of Test A's 24 reported combinations under a true effect (§6.1's robustness grid), on
+# Vanda. The owner's go-ahead of 2026-11-16: this measurement, on Vanda. Charged to
+# personal-e1353371, as the tree-under-effect run of the same day was by the owner's choice.
+#
+# One pack = PER_PACK tasks of `scripts/study1_robustness_grid.py task`, each single-threaded and
+# one replicate set long. The full plan is 400 tasks: five packs of 72 and a last one of 40, which
+# takes 40 cores. Submit from OUT with
+#   qsub -J 0-4 <this file>
+#   qsub -v PACK=5 -l select=1:ncpus=40:mem=135gb <this file>
+# A workstation pilot of one full-size set (2026-11-16, the driver before its commit) sized this
+# file: 3,735 core-seconds and 1.99 GB a set. The walltime is 2.8 times that set, and 72 tasks at
+# the peak are 143 GB of the 240 asked for.
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
+# OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
+# takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="f845228"
+REPO="${REPO:-$HOME/gcpsig-grid}"
+OUT="${OUT:-$HOME/robustness_grid}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PER_PACK="${PER_PACK:-72}"
+DRIVER=scripts/study1_robustness_grid.py
+# The driver draws its events with the tree measurement's functions, so that file is pinned too.
+DEPS=(scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and both drivers unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK: tasks $FIRST..$LAST of $N_TASKS at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$FIRST" "$LAST" | xargs -P "$PER_PACK" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
