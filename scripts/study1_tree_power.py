@@ -99,7 +99,7 @@ import math
 import sys
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -211,6 +211,8 @@ CELLS: Final[tuple[tuple[str, str, float], ...]] = (
     ("span_2", "span", 2.0),
     ("span_3", "span", 3.0),
 )
+#: Seconds of the ``edge`` shape: the smallest start shift §6.4 makes, so the shift removes it.
+EDGE_SECONDS: Final[int] = 60
 #: A replicate's seed children, in the order they are spawned.
 _N_FIXED_SEEDS: Final[int] = 6
 REJECTIONS: Final[frozenset[Verdict]] = frozenset(
@@ -361,6 +363,12 @@ def rho_profile(shape: str, multiple: float, profile: EventProfile, geometry: Ge
         level = multiple * rho_window_equivalent(geometry.n_eggs, float(profile.registered_seconds))
         for first, end in profile.segments:
             rho[first:end] = level
+    elif shape == "edge":
+        # The window shape's total in the T-window's first seconds: what a boundary artefact is.
+        # No cell of this script draws it; ``study1_test_d_rule.py`` does.
+        if not 0 < EDGE_SECONDS <= geometry.T_seconds:
+            raise ValueError(f"an edge of {EDGE_SECONDS} s in a window of {geometry.T_seconds} s")
+        rho[REACH : REACH + EDGE_SECONDS] = multiple * rho_w * geometry.T_seconds / EDGE_SECONDS
     else:
         raise ValueError(f"unknown shape {shape!r}")
     return rho
@@ -564,8 +572,13 @@ def run_replicate(
     geometry: Geometry = REGISTERED,
     seed: int = SEED,
     cells: Sequence[tuple[str, str, float]] = CELLS,
+    unconditional_c: bool = True,
 ) -> dict[str, Any]:
-    """Run one replicate of cell ``cell`` of ``cells`` and return its row."""
+    """Run one replicate of cell ``cell`` of ``cells`` and return its row.
+
+    With ``unconditional_c`` false, Test C runs only where it decides §7.2's class: a run that
+    reads its AUCs against another run's null cell needs no others.
+    """
     _, shape, multiple = cells[cell]
     spans = perturbed_spans(geometry)
     root = np.random.SeedSequence([seed, cell, replicate])
@@ -670,9 +683,9 @@ def run_replicate(
     decides = zone_a in (Zone.CLEAN_REJECTION, Zone.MARGINAL) and zone_b is not Zone.CLEAN_REJECTION
     reason = (
         "null_cell"
-        if shape == "null"
+        if unconditional_c and shape == "null"
         else "unconditional"
-        if replicate < C_UNCONDITIONAL
+        if unconditional_c and replicate < C_UNCONDITIONAL
         else "decides"
         if decides
         else None
@@ -797,18 +810,29 @@ def read_records(records: Path, design: Mapping[str, Any]) -> tuple[dict[str, li
     Raises
     ------
     ValueError
+        As :func:`read_table`, for this script's own task table and design.
+    """
+    _, _, n_replicates = read_design(design)
+    return read_table(records, tasks(n_replicates), design_digest(design))
+
+
+def read_table(
+    records: Path, table: Sequence[TreeTask], digest: str
+) -> tuple[dict[str, list[Row]], str, Any]:
+    """Return the rows of a task table's records, by cell and in the table's order.
+
+    Raises
+    ------
+    ValueError
         If a task has no record, a record is off the table, ran under another design or holds
         another count of replicates, or the records name more than one commit.
     """
-    _, _, n_replicates = read_design(design)
-    table = tasks(n_replicates)
     missing = [t.name for t in table if not (records / f"{t.name}.json").exists()]
     if missing:
         raise ValueError(f"{len(missing)} of {len(table)} tasks have no record: {missing[:5]}")
     strays = sorted(p.stem for p in records.glob("*.json") if p.stem not in {t.name for t in table})
     if strays:
         raise ValueError(f"records off the task table: {strays[:5]}")
-    digest = design_digest(design)
     rows: dict[str, list[Row]] = {}
     commits = set()
     peak = 0.0
@@ -850,11 +874,18 @@ def is_robust(row: Row) -> bool:
     return all(test_d._p_value_band(p) == band for p, _ in row["test_d"].values())
 
 
-def classify(row: Row, null_aucs: Sequence[float], *, leave_out: int | None) -> dict[str, Any]:
+def classify(
+    row: Row,
+    null_aucs: Sequence[float],
+    *,
+    leave_out: int | None,
+    robust: Callable[[Row], bool] = is_robust,
+) -> dict[str, Any]:
     """Return one replicate's zones, §7.2 verdict and §7.4 outcomes.
 
     ``leave_out`` is the row's own position among ``null_aucs`` when it is a null-cell replicate,
-    which is read against the others.
+    which is read against the others. ``robust`` reads Test D's twelve contrasts; the default is
+    §6.4's criterion.
 
     Raises
     ------
@@ -869,7 +900,7 @@ def classify(row: Row, null_aucs: Sequence[float], *, leave_out: int | None) -> 
         raise ValueError(
             f"replicate {row['replicate']}: Test D, gate and locus do not follow Test A"
         )
-    robust = is_robust(row) if rejects else True
+    window_robust = robust(row) if rejects else True
 
     auc = row["test_c_auc"]
     if auc is None:
@@ -883,7 +914,9 @@ def classify(row: Row, null_aucs: Sequence[float], *, leave_out: int | None) -> 
                 effect_ci_excludes_null=False,
             ),
         )
-    verdicts = {combined_verdict(zone_a, zone_b, c, window_robust=robust) for c in candidates}
+    verdicts = {
+        combined_verdict(zone_a, zone_b, c, window_robust=window_robust) for c in candidates
+    }
     names = {v.value if v in REJECTIONS else NO_REJECTION for v in verdicts}
     if len(names) != 1:
         raise ValueError(f"replicate {row['replicate']}: Test C was not run where it decides")
@@ -921,7 +954,7 @@ def classify(row: Row, null_aucs: Sequence[float], *, leave_out: int | None) -> 
         "zone_b": zone_b.value,
         "zone_c": None if zone_c is None else zone_c.value,
         "rejects": rejects,
-        "robust": robust if rejects else None,
+        "robust": window_robust if rejects else None,
         "verdict": verdict_name,
         "outcomes": outcomes,
     }
@@ -941,12 +974,20 @@ def _counts(values: Sequence[Any], n: int) -> dict[str, Any]:
 
 
 def cell_summary(
-    rows: Sequence[Row], null_aucs: Sequence[float], *, null_cell: bool
+    rows: Sequence[Row],
+    null_aucs: Sequence[float],
+    *,
+    null_cell: bool,
+    robust: Callable[[Row], bool] = is_robust,
 ) -> dict[str, Any]:
-    """Return one cell's shares, in the order the reading names them."""
+    """Return one cell's shares, in the order the reading names them.
+
+    ``robust`` is :func:`classify`'s. The band changes are §6.4's whatever it is.
+    """
     n = len(rows)
     read = [
-        classify(row, null_aucs, leave_out=i if null_cell else None) for i, row in enumerate(rows)
+        classify(row, null_aucs, leave_out=i if null_cell else None, robust=robust)
+        for i, row in enumerate(rows)
     ]
     rejecting = [(row, r) for row, r in zip(rows, read, strict=True) if r["rejects"]]
     k = len(rejecting)

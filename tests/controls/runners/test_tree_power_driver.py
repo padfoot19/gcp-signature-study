@@ -230,6 +230,22 @@ def test_an_unknown_shape_is_refused() -> None:
         driver.rho_profile("burst", 1.0, PROFILES[0], TINY)
 
 
+def test_the_edge_shape_packs_the_window_shape_s_total_into_the_window_s_first_minute() -> None:
+    """Oracle: by hand. At T = 900 s, ρ_w·900/60 = 15 ρ_w on seconds 1,800 to 1,859 of the span,
+    the analysed window's first minute, and nothing elsewhere: the window shape's total."""
+    profile = _one([(0, 21_600)])
+    rho = driver.rho_profile("edge", 3.0, profile, driver.REGISTERED)
+    assert rho[1_800:1_860] == pytest.approx(3.0 * 15 * 0.334 / (29 * 450**0.5), rel=1e-12)
+    assert not rho[:1_800].any() and not rho[1_860:].any()
+    window = driver.rho_profile("window", 3.0, profile, driver.REGISTERED)
+    assert rho.sum() == pytest.approx(window.sum(), rel=1e-12)
+
+
+def test_an_edge_longer_than_the_window_is_refused() -> None:
+    with pytest.raises(ValueError):
+        driver.rho_profile("edge", 1.0, PROFILES[0], replace(TINY, T_seconds=30))
+
+
 # --- draws ---------------------------------------------------------------------------------------
 
 
@@ -394,6 +410,28 @@ def test_an_effect_at_every_second_holds_under_all_twelve(
     assert driver.is_robust(row)
 
 
+def test_a_one_minute_shift_removes_the_edge_and_only_a_third_of_the_window_shape(
+    no_test_c: list[tuple[int, int]],
+) -> None:
+    """The construction's answer is known. At T = 180 s the edge is the window's first 60 s: a
+    start 60 s earlier keeps all of it, and one 60 s later, or any larger shift, none. The window
+    shape at the same total loses a third of its seconds to the same shift, so its MMD² keeps
+    about (2/3)². An edge drawn at the window's end, or over all of it, fails one line or other."""
+    geometry = replace(TINY, T_seconds=180)
+    profiles = driver.event_profiles(_calendar(), geometry)
+    cells = (("edge", "edge", 30.0), ("window", "window", 30.0))
+    edge, window = (
+        driver.run_replicate(cell, 0, profiles=profiles, geometry=geometry, cells=cells)
+        for cell in (0, 1)
+    )
+    assert edge["test_a_p"] == window["test_a_p"] == FLOOR_P
+    kept = {label: mmd / edge["test_a_mmd"] for label, (_, mmd) in edge["test_d"].items()}
+    assert kept["start-60s"] > 0.5
+    gone = [label for label in kept if label.startswith("start") and label != "start-60s"]
+    assert len(gone) == 7 and max(abs(kept[label]) for label in gone) < 0.15
+    assert 0.2 < window["test_d"]["start+60s"][1] / window["test_a_mmd"] < 0.8
+
+
 def test_every_contrast_draws_baselines_of_its_own_and_of_its_own_duration(
     no_test_c: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -474,6 +512,26 @@ def test_test_c_runs_on_the_null_cell_on_the_first_replicates_and_where_it_decid
     monkeypatch.setattr(driver, "EFFECT_THRESHOLD", 1e9)  # both now marginal: Test C decides
     assert _row(3)["test_c_reason"] == "decides"
     assert _row(0)["test_c_reason"] == "null_cell"
+
+
+def test_with_its_unconditional_runs_off_test_c_runs_only_where_it_decides(
+    no_test_c: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The null cell and an effect cell's first replicate, the two places it runs unasked."""
+
+    def row(cell: int) -> dict[str, Any]:
+        read: dict[str, Any] = driver.run_replicate(
+            cell, 0, profiles=PROFILES, geometry=TINY, cells=STRONG, unconditional_c=False
+        )
+        return read
+
+    null, effect = row(0), row(3)
+    assert (null["test_c_auc"], null["test_c_reason"]) == (None, None)
+    assert (effect["test_c_auc"], effect["test_c_reason"]) == (None, None)
+    assert no_test_c == []
+    monkeypatch.setattr(driver, "EFFECT_THRESHOLD", 1e9)  # Tests A and B marginal: it decides
+    assert row(3)["test_c_reason"] == "decides"
+    assert no_test_c == [(12, 36)]
 
 
 def test_test_c_s_auc_is_production_s() -> None:
@@ -810,6 +868,43 @@ def test_the_target_is_four_in_five() -> None:
     """The protocol's 0.80, on strong rejection and suggestive confirmation together."""
     rows = [_hand(replicate=i) for i in range(4)] + [_hand(replicate=4, a_p=0.30)]
     assert driver.cell_summary(rows, NULL_AUCS, null_cell=False)["reaches_target"] is True
+
+
+def test_another_reading_of_test_d_takes_section_6_4_s_place_in_the_verdict() -> None:
+    """§7.2 by hand: a row §6.4 reads fragile is a strong rejection under a reading that calls it
+    robust, and Outcome 1 or 4 with it. The reading is asked only where Test A rejects."""
+    row = _hand(d_p={"start+900s": 0.30})
+    assert _read(row)["verdict"] == "fragile_signal"
+    read = driver.classify(row, NULL_AUCS, leave_out=None, robust=lambda _row: True)
+    assert (read["robust"], read["verdict"]) == (True, "strong_rejection")
+    assert read["outcomes"] == {"enriched": "outcome_1", "not_enriched": "outcome_4"}
+    capped = driver.classify(_hand(), NULL_AUCS, leave_out=None, robust=lambda _row: False)
+    assert (capped["robust"], capped["verdict"]) == (False, "fragile_signal")
+
+    def unasked(_row: Any) -> bool:
+        raise AssertionError("Test D is not read where Test A does not reject")
+
+    quiet = driver.classify(_hand(a_p=0.30), NULL_AUCS, leave_out=None, robust=unasked)
+    assert (quiet["robust"], quiet["verdict"]) == (None, "no_rejection")
+
+
+def test_a_cell_is_summarised_under_the_reading_it_is_given() -> None:
+    """Three rejections, one out of band on one shift. §6.4 reads two robust; a reading that
+    tolerates one change reads three, and the band changes stay §6.4's count."""
+    rows = [_hand(replicate=0), _hand(replicate=1), _hand(replicate=2, d_p={"start+900s": 0.30})]
+
+    def at_most_one_change(row: Any) -> bool:
+        band = production_test_d._p_value_band(row["test_a_p"])
+        return (
+            sum(production_test_d._p_value_band(p) != band for p, _ in row["test_d"].values()) < 2
+        )
+
+    registered = driver.cell_summary(rows, NULL_AUCS, null_cell=False)
+    tolerant = driver.cell_summary(rows, NULL_AUCS, null_cell=False, robust=at_most_one_change)
+    assert registered["test_d"]["robust_given_rejection"]["count"] == 2
+    assert tolerant["test_d"]["robust_given_rejection"]["count"] == 3
+    assert (registered["positive"]["count"], tolerant["positive"]["count"]) == (2, 3)
+    assert tolerant["test_d"]["band_changes"]["start+900s"]["count"] == 1
     assert driver.TARGET == 0.80
 
 
@@ -953,6 +1048,24 @@ def test_incomplete_or_foreign_records_are_refused(
         refused()
     first.write_text(original, encoding="utf-8")
     driver.read_records(records, design)
+
+
+def test_the_records_are_read_against_the_table_and_digest_they_are_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second driver reads its own table through the same checks."""
+    monkeypatch.setattr(driver, "run_replicate", _fake_replicate)
+    design = _design(6)
+    records = _write_records(tmp_path, design)
+    table, digest = driver.tasks(6), driver.design_digest(design)
+    rows, commit, _ = driver.read_table(records, table, digest)
+    assert commit == "c0ffee" and [row["replicate"] for row in rows["span_1"]] == list(range(6))
+    with pytest.raises(ValueError):
+        driver.read_table(records, table, "0" * 64)  # another design
+    with pytest.raises(ValueError):
+        driver.read_table(records, table[:-1], digest)  # a record off the table
+    with pytest.raises(ValueError):
+        driver.read_table(records, [*table, driver.TreeTask("null", 6, 1)], digest)  # none for it
 
 
 def test_a_null_cell_off_its_level_is_refused(

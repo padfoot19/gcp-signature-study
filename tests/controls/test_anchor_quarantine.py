@@ -167,6 +167,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_test_b_fwer.py",  # rho_window_equivalent: its synthetic generators sit at rho_w
         "study1_test_c_interval.py",  # through event_set_calibration; reads no anchor value
         "study1_test_d_band_reading.py",
+        "study1_test_d_rule.py",  # rho_window_equivalent, and study1_tree_power's cells at rho_w
         "study1_tree_power.py",  # rho_window_equivalent: its injections are multiples of rho_w
         "study1_xor_ablation_subpath_reverification.py",
         "study1_xor_edge.py",
