@@ -86,7 +86,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §5.3, §6.4, §6.8.6, §6.8.7, §7.1, §7.2, §7.4, §7.6.
 - ``docs/phase3_diagnostics.md`` 2026-10-07 (Test D's bands); ``docs/phase6_diagnostics.md``
-  2026-10-10 (the tree under the null), 2026-10-30 (the gate at §9.2's geometry).
+  2026-10-10 (the tree under the null), 2026-10-30 (the gate at §9.2's geometry), 2026-11-16
+  (this measurement's pilot) and 2026-11-16, second entry (its result).
 """
 
 from __future__ import annotations

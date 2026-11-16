@@ -4121,3 +4121,133 @@ The reading: the scoping run's first block was a low draw, about 3×10⁻⁴ und
 - **Any rate.** The pilot measures cost and memory.
 - **The cost of a full node.** The pilot ran 10 tasks on a node. Seventy-two together may run slower, which the walltime allows for by a factor of 2.5.
 - **The balance.** `amgr` could not be read on 2026-11-16; the last reading was 7,018.5 CPU-hours on 2026-11-13.
+
+## 2026-11-16 (second entry) — the confirmatory tree under a true effect: no positive verdict in 400 replicates on §6.8.7's own anchor at once or twice ρ_w, 15% for ρ_w held at every second Test D reads, 92% at 1.5 times it
+
+**Why.** The entry above. The ten cells and the reading are fixed in `scripts/study1_tree_power.py`'s docstring (`c24d686`) before any replicate. This entry is the result.
+
+**Run.** Vanda array `1561608[0-10]` and job `1561609` on `personal-e1353371`: the 800 tasks of the full plan, five replicates each, 400 a cell, through `scripts/hpc/calibration/study1_tree_power_vanda.pbs` as committed at `aba126d`. The clone `~/gcpsig-tree` was at `b04894f`, whose `src/` and driver are `c24d686`'s, and every record names `b04894f`. The first six packs started 2026-11-16 at 09:02 +08 and the last ended at 12:39 +08, on seven nodes, every pack exit 0. 800 records, no task failed.
+
+- Seed 2026111501. Plan sha256 `6e348a8a…`, design digest `4a95e79c…`, composed `tree.json` sha256 `2870fa06…`.
+- Cost: 1,032 core-hours of process time and 1,315 charged, since a pack holds its node until its longest task ends. The longest task took 1.84 h and the largest peak RSS was 1.94 GB. With 72 tasks on a node a replicate that runs everything cost about 1,300 core-seconds, against the pilot's 1,150 with ten.
+- The records, the plan and `tree.json` are in `results/study1_tree_power_2026-11-16/`, outside the repository, and in `~/tree_power` on Vanda.
+
+**Result: the §7.2 verdict, with Test D as run.** Counts of 400. A positive verdict is a strong rejection or a suggestive confirmation.
+
+| cell | the effect | Test A p < 0.05 | Test A clean rejection | Test D robust, of the rejections | fragile signal | positive verdict | its 95% Wilson interval |
+|---|---|---|---|---|---|---|---|
+| `null` | none | 18 | 2 | 0 of 18 | 2 | 0 | [0.000, 0.010] |
+| `window_1` | ρ_w in the analysed 900 s and nowhere else | 394 | 335 | 0 of 394 | 362 | 0 | [0.000, 0.010] |
+| `window_2` | 2 ρ_w there | 400 | 400 | 0 of 400 | 400 | 0 | [0.000, 0.010] |
+| `event_1` | the claimed per-event total over the registered seconds | 40 | 1 | 0 of 40 | 1 | 0 | [0.000, 0.010] |
+| `event_2` | twice that total | 146 | 37 | 0 of 146 | 44 | 0 | [0.000, 0.010] |
+| `event_4` | four times it | 394 | 321 | 4 of 394 | 342 | 4 | [0.004, 0.025] |
+| `span_1` | ρ_w at every second of the 4,500 s Test D reads | 387 | 322 | 61 of 387 | 292 | 61 | [0.121, 0.191] |
+| `span_1.5` | 1.5 ρ_w there | 400 | 400 | 369 of 400 | 31 | 369 | [0.892, 0.945] |
+| `span_2` | 2 ρ_w there | 400 | 400 | 400 of 400 | 0 | 400 | [0.990, 1.000] |
+| `span_3` | 3 ρ_w there | 400 | 400 | 400 of 400 | 0 | 400 | [0.990, 1.000] |
+
+- Every positive verdict was a strong rejection.
+- Three cells reach the 0.80 target: `span_1.5`, `span_2` and `span_3`.
+- On §6.8.7's anchor as it is defined, the whole per-event Z₀ inside the analysed window, Test A rejects in 394 of 400 replicates and the verdict is the fragile signal in 362, no rejection in 38 and positive in none. At twice the size it is the fragile signal in all 400.
+
+**Result: Test D by perturbation.** The share of Test A's rejections whose p leaves its §7.1 band.
+
+| perturbation | `window_1` | `window_2` | `event_4` | `span_1` | `span_1.5` |
+|---|---|---|---|---|---|
+| start −1,800 s | 0.995 | 0.993 | 0.693 | 0.271 | 0 |
+| start −900 s | 0.995 | 0.995 | 0.525 | 0.248 | 0 |
+| start −300 s | 0.668 | 0.003 | 0.228 | 0.181 | 0 |
+| start −60 s | 0.183 | 0 | 0.157 | 0.145 | 0 |
+| start +60 s | 0.142 | 0 | 0.155 | 0.103 | 0 |
+| start +300 s | 0.635 | 0.003 | 0.241 | 0.186 | 0 |
+| start +900 s | 0.990 | 0.995 | 0.581 | 0.243 | 0 |
+| start +1,800 s | 0.985 | 0.998 | 0.680 | 0.251 | 0 |
+| duration ×0.5 | 0.541 | 0 | 0.536 | 0.568 | 0.075 |
+| duration ×0.75 | 0.279 | 0 | 0.350 | 0.292 | 0.007 |
+| duration ×1.25 | 0.274 | 0 | 0.170 | 0.140 | 0 |
+| duration ×1.5 | 0.343 | 0 | 0.147 | 0.134 | 0 |
+
+**Result: the §6.8.6 gate, among Test A's rejections.** The last three columns count the replicates in which a family's lowest admissible subset falls under the floor. A replicate can be in more than one.
+
+| cell | rejections | full set already under the floor | survived | triggered | an egg | a year | the sliver |
+|---|---|---|---|---|---|---|---|
+| `window_1` | 394 | 59 | 251 | 84 | 80 | 56 | 6 |
+| `event_2` | 146 | 109 | 5 | 32 | 31 | 23 | 2 |
+| `event_4` | 394 | 73 | 208 | 113 | 106 | 86 | 11 |
+| `span_1` | 387 | 64 | 230 | 93 | 89 | 71 | 8 |
+| `window_2`, `span_1.5`, `span_2`, `span_3` | 400 each | 0 | 400 | 0 | 0 | 0 | 0 |
+
+At ρ_w the gate triggers on 84 of the 335 rejections it applies to in `window_1`, 93 of 323 in `span_1` and 113 of 321 in `event_4`. There the mean effect over the rejections is 1.7 to 1.8 times the floor, the median worst egg leaves 0.73 of the full set's effect and the median worst year 0.79 to 0.81. At twice ρ_w, and at 1.5 ρ_w sustained, it never triggers. No year was inadmissible in any replicate.
+
+**Result: the §7.4 outcome,** by production `assemble_base_outcome`. Phase 4's enrichment present gives Outcome 1 where its absence gives Outcome 4, and the two arms differ in nothing else.
+
+| cell | no rejection | Outcome 3 | Outcome 1 or 4 | Outcome 7 |
+|---|---|---|---|---|
+| `null` | 398 | 2 | 0 | 0 |
+| `window_1` | 38 | 362 | 0 | 0 |
+| `window_2` | 0 | 400 | 0 | 0 |
+| `event_1` | 399 | 1 | 0 | 0 |
+| `event_2` | 356 | 44 | 0 | 0 |
+| `event_4` | 54 | 342 | 4 | 0 |
+| `span_1` | 47 | 292 | 57 | 4 |
+| `span_1.5` | 0 | 31 | 369 | 0 |
+| `span_2`, `span_3` | 0 | 0 | 400 | 0 |
+
+Test D acts before the gate, so the gate decided 4 replicates of the 4,000. In the seven cells where Test A rejects at 0.96 or more, the §7.6 locus read correlation in all but 0 to 4 of the rejections.
+
+**Why Test D reads fragile: four mechanisms.** These are read from the rows after the fixed reading above. Each row keeps the p and MMD² of all twelve contrasts.
+
+1. **Four of the twelve windows hold none of a window-locked effect.** The shifts of ±900 s and ±1,800 s move a 900-s window wholly off itself. In `window_1` and `window_2` those four contrasts carry 0.00 of the unperturbed MMD² and reject at 0.04 to 0.07, the null's rate, so a rejection leaves its band in 0.985 to 0.998 of replicates. At 2 ρ_w the other eight contrasts changed band in 2 of 3,200 readings, and 390 of the 400 replicates changed band in exactly four. No size of this shape can be read robust.
+2. **At the claimed size the band is drawn again at every window.** In `span_1` every perturbed window holds the same effect: the mean perturbed MMD² is 0.97 to 1.02 of the unperturbed, and each start shift still rejects at 0.05 in 0.98 to 1.00 of the rejections. The unperturbed p is under 0.005 in 334 of the 400 replicates, and each shifted contrast, with its own baselines, lands under 0.005 in 0.82 to 0.87 of the rejections. The rule needs thirteen such readings in one band, and 61 of 387 give it. No rejection in the middle band, 0.005 ≤ p < 0.05, was read robust in any cell: 0 of 329.
+3. **The halved window.** At ×0.5 the mean MMD² is unchanged, 1.02 in `span_1`, but p is under 0.005 in 0.38 of that cell's rejections and under 0.05 in 0.77. The same ρ over 450 s is 0.71 of that window's own ρ_w. Where the effect covers every window this is the contrast that changes band most often: 0.568 in `span_1`, and 30 of the 31 fragile readings in `span_1.5`.
+4. **A spread effect thins away from the centre.** In `event_4` the mean MMD² is 0.59 to 0.62 of the unperturbed at ±900 s and 0.46 at ±1,800 s, since some events' registered seconds do not reach the shifted window.
+
+**The same rows under other readings of the twelve p-values.** Positive verdicts of 400. This table is post hoc and proposes nothing: it shows which part of the rule costs what. It was made with the driver's `cell_summary`, its `is_robust` replaced.
+
+| reading | `null` | `window_1` | `window_2` | `event_4` | `span_1` | `span_1.5` |
+|---|---|---|---|---|---|---|
+| as registered: one band under all 12 | 0 | 0 | 0 | 4 | 61 | 369 |
+| one band under the 8 that overlap the analysed window | 0 | 38 | 398 | 106 | 113 | 369 |
+| one band under at least 10 of the 12 | 0 | 0 | 0 | 61 | 234 | 400 |
+| p < 0.05 under all 12 | 0 | 0 | 0 | 99 | 250 | 398 |
+| p < 0.05 under the 8 that overlap | 0 | 184 | 400 | 279 | 269 | 398 |
+| Test D not read | 2 | 362 | 400 | 346 | 353 | 400 |
+
+- With Test D not read, the null cell's two positives are Test A's two clean rejections, and the gate is the next conjunct. `window_1` then reads Outcome 1 in 250 replicates with Phase 4 present, Outcome 7 in 84, §7.5 in 27, an unlocalised rejection in 1 and no rejection in 38.
+- None of the null cell's 18 rejections is robust under any reading that reads Test D. Eighteen put the upper limit on that share at 0.18.
+- The 2026-10-10 entry's 1.6% counts a rejection as positive whatever Test D reads, so it bounds every row of this table under the null.
+
+**Against the model fixed during the run.** `results/scratch_tree_model_2026-11-16/predictions_for_tree_power.json` (sha256 `942e0156…`, written 09:47 +08 by another session, which reports reading no record of this run) gives each share a 95% range for a 400-replicate cell from a Gaussian model of Test A's statistic, Test D's twelve contrasts and the gate.
+
+- Of 368 shares compared, the two Phase 4 arms counted separately, 345 fall inside the model's range and 23 outside.
+- The two headline shares, the positive verdict and Test D robust given a rejection, are inside in all ten cells. `span_1`: predicted 0.157 [0.120, 0.193] positive, measured 0.1525. `span_1.5`: predicted 0.901 [0.870, 0.925], measured 0.9225.
+- The gate at `span_1`: predicted triggered 0.235, survived 0.600, not applicable 0.165; measured 0.240, 0.594, 0.165.
+- The misses with a pattern: Test B's clean share is 4 to 5 points higher in the run in six cells (1.000 against 0.96 at `window_2` and the three larger `span` cells), which carries `span_1.5`'s Outcome 1 above its range (0.9225 against [0.845, 0.905]); and the duration contrasts change band more often in the `event` cells than the model has it.
+- The model puts the 0.80 crossing near 1.4 ρ_w sustained. The run has no cell between 1 and 1.5.
+
+**What it says.**
+
+- **The protocol as written returns no positive verdict on the effect its own anchor defines,** at the claimed size or at twice it: 0 of 400 in each, an upper limit of 1.0%. The reading such an effect gets is the fragile signal, Outcome 3, in 0.905 of replicates at ρ_w and in all of them at 2 ρ_w. Test A's own power there is 0.985.
+- **A positive verdict needs an effect held at every second from 30 minutes before the analysed window to 30 minutes after it, at about 1.5 ρ_w.** Over those 4,500 s, 1.5 ρ_w is a per-event Z of 1.12, 3.4 times the claimed 0.334.
+- **The claimed total spread over the registered seconds is not seen by Test A:** 0.100 at once the claim, 0.365 at twice. At four times Test A rejects in 0.985 and the verdict is positive in 0.010.
+- **Test D decides all of it.** The gate's triggers at ρ_w are real, 0.25 to 0.35 of the rejections it applies to, but they change 4 outcomes in 4,000 while Test D acts first.
+
+**The instrument.**
+
+- `compose` read 800 records at one commit and one design digest and refused nothing.
+- The null cell's Test A rejects at 0.05 in 18 of 400, 0.045 [0.029, 0.070], which holds its level, and the null cell has no positive verdict.
+- Replicates 0 to 4 of every cell equal the pilot's rows field for field, timings aside: 50 replicates, drawn again from the same seeds on other nodes.
+- `git diff b04894f HEAD -- src scripts/study1_tree_power.py` was empty when the records were composed and read.
+- Test C ran on all 400 null replicates, on the first 50 of every other cell and wherever it decided the class: 50 to 147 a cell.
+
+**What this does not establish.**
+
+- **Anything about the archive.** The events are generator (ii)'s Gaussian draws with a correlation set second by second, the baselines the binomial null, the integrity metrics independent uniform draws.
+- **The floors at lock.** The threshold 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³ are the provisional values of 2026-08-24.
+- **Where between 1 and 1.5 ρ_w the sustained effect reaches 0.80.** The model's 1.4 is not a measurement.
+- **A replacement rule.** The table of other readings was read after the result on the rows that suggested it, and its null side rests on 18 rejections. A rule taken from it needs its own null and power reading. Any rule on the twelve p-values or MMD²s can be read from these records without new compute.
+- **Phase 4.** It is taken present and absent, never run.
+- **Sizes other than these.** 450 of the calendar's 465 events, N = 30 throughout, one seed.
+
+**What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written until the owner decides, and a change to either is a dated amendment of its own.
