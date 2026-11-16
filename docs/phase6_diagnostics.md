@@ -4089,3 +4089,35 @@ The reading: the scoping run's first block was a low draw, about 3×10⁻⁴ und
 - **The RBF kernel, another T or L, Phase 4 or Phase 5** at this size.
 - **The locked values.** c, the threshold and the AUC floor are the provisional ones. The threshold does not bind here below 5.5×10⁻³; c and the AUC floor do matter.
 - **Whether §7.3 should change.** That is the owner's decision. This entry records what the rule does at 17 events.
+
+## 2026-11-16 — the tree-under-effect pilot: 1,150 core-seconds a replicate that runs Test D and 1.93 GB a task, so the full run is at most 1,280 core-hours
+
+**Why.** The confirmatory tree's false-positive rate is measured (2026-10-10 above). Its power is not: every power gate reads one test at α = 0.05, and Test D (§6.4) and the genuineness gate (§6.8.6) have never been run on an effect. The owner asked on 2026-11-15 whether sound rules of the protocol fail to fire at the GCP's scale, approved a design of ten cells of 400 replicates, and chose Vanda. The design and its reading are fixed in `scripts/study1_tree_power.py`'s docstring (`c24d686`) before any replicate. This entry is the pilot that sized the run. The result will have an entry of its own.
+
+**Run.** Vanda `1560785`, one 10-core job on `personal-e1353371`: `scripts/study1_tree_power.py task` over the 10 tasks of the pilot plan, five replicates in each of the ten cells, through `scripts/hpc/calibration/study1_tree_power_vanda.pbs`. The clone `~/gcpsig-tree` was at `b04894f`, whose `src/` and driver are `c24d686`'s, and every record names `b04894f`. It started 2026-11-16 at about 02:55 +08 on node CN-148 and ended at 04:13 +08, exit 0. Ten records, no task failed. The records and the composed `pilot.json` are in `~/tree_power_pilot` on Vanda, outside the repository.
+
+**Result,** from each replicate's own timing (process time, one worker a task, BLAS on one thread) and each record's `provenance`:
+
+| piece | run on | core-seconds a replicate, mean by cell | largest |
+|---|---|---|---|
+| base contrast: the draws, Tests A and B, Phase 5 | every replicate | 79–85 | 90 |
+| Test D, 12 contrasts with their own baselines | Test A's p < 0.05 | 775–787 | 836 |
+| the §6.8.6 gate over its full roster, 30 eggs included | the same | 138–140 | 143 |
+| the §7.6 locus | the same | 14–16 | 18 |
+| Test C's AUC | where the design runs it | 112–134 | 154 |
+
+- A replicate that runs everything costs 1,120 to 1,153 core-seconds by cell. One that does not reject costs about 200, Test C included.
+- A five-replicate task took 1.56 to 1.61 h of wall where Test A rejected throughout, and 0.28 h where it never did.
+- Peak RSS of a task: 1.93 GB with Test D, 1.10 GB without.
+- One production replicate timed on the workstation before submission read 1,657 core-seconds and 2.0 GB, so Vanda's cores are about 1.4 times faster on this load.
+
+**What it sizes.** The full plan is 800 tasks of five replicates, 4,000 replicates. With every replicate running everything that is 4.61×10⁶ core-seconds, **1,281 core-hours**, against the 1,900 expected and 2,350 allowed when the run was sized from recorded figures on 2026-11-15. A pack holds its node until its longest task ends, so the charge is by pack: eleven packs of 72 tasks and a last one of 8, which takes 8 cores. The job file's walltime is 4 h, 2.5 times the longest task, and 72 tasks at the peak are 139 GB of the 240 GB it asks for.
+
+**Submitted.** The full run went to Vanda on 2026-11-16 at about 09:10 +08, on `personal-e1353371` by the owner's choice: array `1561608[0-10]` and job `1561609` for the last pack, from `~/tree_power` with the job file as committed at `aba126d`. Six packs started at once, the per-user cap, and each named `b04894f` on its node.
+
+**The instrument.** `compose` read all ten records at the one commit, held the null cell's Test A to its level and wrote every cell's shares. Five replicates a cell carry no power, so no share is read here. Before submission the driver's 63 tests passed and 21 planted faults at its call sites were each caught after an unmutated control.
+
+**What this does not establish.**
+- **Any rate.** The pilot measures cost and memory.
+- **The cost of a full node.** The pilot ran 10 tasks on a node. Seventy-two together may run slower, which the walltime allows for by a factor of 2.5.
+- **The balance.** `amgr` could not be read on 2026-11-16; the last reading was 7,018.5 CPU-hours on 2026-11-13.
