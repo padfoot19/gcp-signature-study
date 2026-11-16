@@ -2,18 +2,23 @@
 #PBS -N s1tree
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=72:mem=240gb
-#PBS -l walltime=06:00:00
+#PBS -l walltime=04:00:00
 #PBS -j oe
 #
 # The confirmatory tree under a true effect, with Test D and the §6.8.6 gate run, on Vanda
 # (lock-in reminder 32; the owner's go-ahead of 2026-11-15: this design, on Vanda).
 #
 # One pack = PER_PACK tasks of `scripts/study1_tree_power.py task`, each single-threaded and five
-# replicates long. The full plan is 800 tasks, 12 packs of 72. Submit from OUT with either
-#   qsub -v PACK=0 <this file>          (one pack)
-#   qsub -J 0-11 <this file>            (all of them, as an array)
+# replicates long. The full plan is 800 tasks: eleven packs of 72 and a last one of 8, which takes
+# 8 cores. Submit from OUT with
+#   qsub -J 0-10 <this file>
+#   qsub -v PACK=11 -l select=1:ncpus=8:mem=27gb <this file>
 # The pilot plan, five replicates a cell, is 10 tasks:
 #   qsub -v PACK=0,PER_PACK=10,OUT=$HOME/tree_power_pilot -l select=1:ncpus=10:mem=40gb <this file>
+# The pilot (job 1560785, 2026-11-16, docs/phase6_diagnostics.md) sized this file: 1,150
+# core-seconds a replicate that runs Test D, 1.61 h the longest task, 1.93 GB a task at peak. The
+# walltime is 2.5 times that task, and 72 tasks at the peak are 139 GB of the 240 asked for.
+# The owner chose Vanda (2026-11-15) and personal-e1353371 (2026-11-16).
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
 # takes records/ and logs/.
