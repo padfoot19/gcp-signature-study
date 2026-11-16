@@ -17,6 +17,13 @@
 # A workstation pilot of one full-size set (2026-11-16, the driver before its commit) sized this
 # file: 3,735 core-seconds and 1.99 GB a set. The walltime is 2.8 times that set, and 72 tasks at
 # the peak are 143 GB of the 240 asked for.
+# How it was run (2026-11-16): the pack of 40 started within 36 minutes (job 1563814, 1 h 19 min,
+# 4,418 core-seconds and 1.39 GB a set); the five packs of 72 (1563813[0-4]) found no free node in
+# seven hours. The owner's instruction that evening: forty cores, as the Test D rule run asks. So
+# tasks 0..359 were resubmitted from this same file as nine packs of 40,
+#   qsub -J 0-8 -v PER_PACK=40 -l select=1:ncpus=40:mem=135gb <this file>
+# (1567512[0-8]), and the array of five was held, not deleted: Vanda's qdel takes no array id. A
+# task whose record exists is skipped, so that array ends in seconds if released after the run.
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
 # takes records/ and logs/.
