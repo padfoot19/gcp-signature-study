@@ -4251,3 +4251,120 @@ Test D acts before the gate, so the gate decided 4 replicates of the 4,000. In t
 - **Sizes other than these.** 450 of the calendar's 465 events, N = 30 throughout, one seed.
 
 **What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written until the owner decides, and a change to either is a dated amendment of its own.
+
+## 2026-11-17 — a candidate reading of Test D on fresh replicates: a positive verdict in 0.815 on §6.8.7's anchor at ρ_w, 0.945 to 0.975 of a one-minute edge artefact's rejections read fragile, and 13% of the null's chance rejections read robust
+
+**Why.** The entry above: §6.4's criterion reads fragile on every rejection of the effect §6.8.7's anchor defines. The owner asked for a reading with power and on 2026-11-16 approved a run to confirm or refuse one before any amendment. The candidate came from the tree run's own rows, which therefore cannot confirm it. The candidate, three comparison readings, the four cells and the criteria are fixed in `scripts/study1_test_d_rule.py`'s docstring (`49fd328`) before any replicate. This entry is the result.
+
+**The candidate.** Test A's result is robust when its p stays under 0.05 in at least 6 of the 8 perturbations whose window shares a second with the analysed one: the start shifts of ±60 s and ±300 s and the four duration changes. The shifts of ±900 s and ±1,800 s gate nothing.
+
+**What suggested it.** Readings of the tree run's rows made on 2026-11-16 after the entry above and not recorded until now. Positive verdicts of 400; for `null`, the robust readings among its 18 rejections.
+
+| reading of the twelve p-values | `null` | `window_1` | `window_2` | `event_2` | `event_4` | `span_1` | `span_1.5` |
+|---|---|---|---|---|---|---|---|
+| as registered | 0 | 0 | 0 | 0 | 4 | 61 | 369 |
+| p < 0.05 in at least 6 of the 8 that overlap | 0 | 334 | 400 | 37 | 343 | 353 | 400 |
+| p < 0.05 in at least 7 of the 13 windows, the unperturbed one counted | 0 | 338 | 400 | 40 | 346 | 353 | 400 |
+| p < 0.05 under each of ±60 s, ×0.75 and ×1.25 | 0 | 339 | 400 | 25 | 330 | 335 | 400 |
+
+- The three counting readings are within 5 replicates of each other at `window_1`. Six of eight was made the candidate on the artefact below. An effect in the first minute of the analysed window lies in the unperturbed window and in four of the eight that overlap it: −60 s, −300 s, ×1.25 and ×1.5. Seven of thirteen passes it when two of the eight windows that miss it reject by chance. Six of eight passes it when two of four do.
+- A workstation check of the artefact's mechanics (2026-11-16, one replicate at each size, three baselines an event, seed 2026111699) found the burst in exactly those five windows and the other eight at p from 0.19 to 0.98.
+- That table was made with `cell_summary` and the rule passed in. The entry above made its table by replacing `is_robust` on the module. Since `49fd328` the rule is an argument, `robust=`, and replacing the module attribute changes nothing: the old script, run at that commit, prints the registered reading under every label.
+
+**Run.** Vanda, `personal-e1353371`, through `scripts/hpc/calibration/study1_test_d_rule_vanda.pbs` as committed at `c46b6ea`, pinned at `49fd328`. The clone `~/gcpsig-tree` was at `c46b6ea` and every record names it.
+
+- Pilot `1567310`: one replicate a cell on 4 cores, 2026-11-16 21:20 to 21:41 +08, exit 0.
+- Array `1567311[0-3]`, held until the pilot ended well: four packs of 40 cores, started 21:41 to 22:16 +08 and ended 00:30 to 01:26 +08 on 2026-11-17, on CN-133, CN-075, GN-A40-061 and CN-111, every pack exit 0. GN-A40-061 is a GPU node; the pack asked for no GPU and ran on its CPU cores in the `batch_cpu` queue.
+- 960 records, 4,800 replicates: `null` 4,000, `window_1` 400, `edge_1` 200, `edge_3` 200. No task failed.
+- Seed 2026111603. Plan sha256 `4f96ac60…`, design digest `d9721373…`, composed `rule.json` sha256 `a8168c80…`. The plan carries the tree run's 400 null-cell AUCs, which Test C is read against.
+- Cost: 397 core-hours of process time and 467 charged, 466 for the packs and 1.3 for the pilot. The longest pack took 3 h 10 min and the largest peak RSS was 1.95 GB. With 40 tasks on a node a replicate that runs everything cost about 1,100 core-seconds, against 1,300 with 72 in the tree run.
+- The records, the plans and `rule.json` are in `results/study1_test_d_rule_2026-11-16/`, outside the repository, and in `~/test_d_rule` on Vanda.
+
+**Result: the criteria.** `compose` reads the candidate as confirmed.
+
+| criterion, fixed before any replicate | cell | measured | 95% Wilson interval | needed | met |
+|---|---|---|---|---|---|
+| share of positive verdicts | `window_1` | 326 of 400, 0.815 | [0.774, 0.850] | at least 0.80 | yes |
+| share of Test A's rejections read fragile | `edge_1` | 194 of 199, 0.975 | [0.943, 0.989] | at least 0.90 | yes |
+| the same | `edge_3` | 189 of 200, 0.945 | [0.904, 0.969] | at least 0.90 | yes |
+| share of the null's rejections read robust | `null` | 26 of 196, 0.133 | [0.092, 0.187] | reported only | |
+| share of positive verdicts | `null` | 10 of 4,000, 0.0025 | [0.0014, 0.0046] | reported only | |
+
+The power criterion is met by 6 replicates, and its interval reaches below 0.80.
+
+**Result: the four readings on the same rows.** Only the first was a criterion.
+
+| reading | `null`: robust, of 196 rejections | `null`: positive, of 4,000 | `window_1`: robust, of 395 rejections | `window_1`: positive, of 400 | `edge_1`: robust, of 199 | `edge_3`: robust, of 200 |
+|---|---|---|---|---|---|---|
+| at least 6 of the 8 that overlap (the candidate) | 26 | 10 | 337 | 326 | 5 | 11 |
+| at least 7 of the 13 windows | 28 | 10 | 344 | 331 | 6 | 16 |
+| each of ±60 s, ×0.75 and ×1.25 | 17 | 7 | 352 | 332 | 2 | 3 |
+| as registered | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Result: the §7.4 outcome under the candidate,** by production `assemble_base_outcome`. Phase 4's enrichment present gives Outcome 1 where its absence gives Outcome 4, and the two arms differ in nothing else.
+
+| cell | replicates | no rejection | Outcome 3 | Outcome 1 or 4 | Outcome 7 | Outcome 12 | §7.5 | unlocalised |
+|---|---|---|---|---|---|---|---|---|
+| `null` | 4,000 | 3,985 | 5 | 0 | 9 | 1 | 0 | 0 |
+| `window_1` | 400 | 45 | 29 | 240 | 68 | 0 | 17 | 1 |
+| `edge_1` | 200 | 14 | 181 | 3 | 2 | 0 | 0 | 0 |
+| `edge_3` | 200 | 0 | 189 | 11 | 0 | 0 | 0 | 0 |
+
+- In `window_1` the §6.8.6 gate triggers on 81 of the 328 rejections it applies to, 0.25, as in the tree run (84 of 335). Of the 309 strong rejections, 240 read Outcome 1 or 4, 68 Outcome 7 and 1 is unlocalised. The 17 suggestive confirmations are §7.5's.
+- In `null` all ten positive verdicts come from the 14 replicates in Test A's clean-rejection zone. The gate triggers on nine of them, on an egg or a year, and they read Outcome 7. One survives it with a directional locus and reads Outcome 12. No null replicate reads Outcome 1 or 4: 0 of 4,000, an upper limit of 0.001.
+
+**Result: how many of the eight windows still reject,** among Test A's rejections. This describes where the candidate's 6 sits. No other count was fixed beforehand and this table moves nothing.
+
+| of the 8 with p < 0.05 | `null` (196) | `window_1` (395) | `edge_1` (199) | `edge_3` (200) |
+|---|---|---|---|---|
+| 0 to 3 | 134 | 14 | 16 | 0 |
+| 4 | 28 | 17 | 168 | 168 |
+| 5 | 8 | 27 | 10 | 21 |
+| 6 | 17 | 54 | 4 | 7 |
+| 7 | 6 | 99 | 1 | 3 |
+| 8 | 3 | 184 | 0 | 1 |
+
+**How the artefact gets through: two chance rejections among the four windows that miss it.**
+
+- The four windows that hold the first minute reject at 0.05 in all 200 `edge_3` rejections each, and in 185 to 198 of `edge_1`'s 199. All four reject together in 181 of 199 and 200 of 200.
+- The four overlapping windows that miss it, +60 s, +300 s, ×0.5 and ×0.75, read null: they reject at 0.05 in 73 of 1,596 readings, 0.046, with median p from 0.43 to 0.55. The four windows that share no second reject in 72 of 1,596, 0.045.
+- A robust reading therefore needs two of those four null windows to reject. That happens in 5 of 199 and 11 of 200, together 16 of 399, 0.040 [0.025, 0.064]. Four independent windows would give 0.014; these share most of their seconds.
+- The leak is set by the count, not by the artefact's size: the burst supplies four rejections at either size and chance must supply two. The two cells' shares, 0.025 and 0.055, do not differ beyond sampling (exact p ≈ 0.2). In `edge_3` the window that rejects most often among the four is ×0.5, 17 of 200, which starts 165 s after the burst ends.
+
+**Why chance rejections read robust: the perturbed windows share the seconds the chance sits in.**
+
+- Among the null's 196 rejections the shifts of ±60 s reject again in 101 and 97, and the other six overlapping windows in 51 to 81. The four windows that share no second reject in 6 to 10, the null's rate.
+- Six of the eight reject in 26 of 196. Of the 14 in the clean-rejection zone, 10 read robust; of the other 182, 16.
+- The registered criterion read 0 of 196 robust, as it reads every cell. The tree run's 18 null rejections could not show this: at a rate of 0.133 none in 18 has chance 0.08.
+- Test D was not written to refuse a chance rejection and the candidate does not: what holds the null is Test A's zone, the gate and the locus. The 2026-10-10 entry's 1.6% counts a rejection as positive whatever Test D reads, so it bounds the null's share under any reading of Test D.
+
+**Against the rows that suggested it.** `window_1` positive verdicts of 400, tree rows then these: 334 then 326 for six of eight, 338 then 331 for seven of thirteen, 339 then 332 for the four smallest. The robust share of rejections went from 0.891 to 0.853 under the candidate. Each drop is 7 or 8 replicates, inside the sampling error of two counts of 400.
+
+**What it says.**
+
+- **The candidate is confirmed on the criteria fixed before the run.** On the anchor's own effect at ρ_w the positive verdict goes from 0 of 400 as registered to 326 of 400. A one-minute effect at the window's leading edge is read fragile in 0.975 and 0.945 of its rejections.
+- **It is not a tight screen in either direction.** About one edge artefact in 25 gets a positive verdict, and 14 of the 400 read Outcome 1 or 4. Test D still reads one real effect in seven that Test A rejects as fragile, 58 of 395.
+- **The reading under each of the four smallest perturbations did better here on all three counts:** 332 positive against 326, 5 of 399 artefacts through against 16, and 17 of 196 chance rejections robust against 26. It was named as a comparison and not as the candidate. On the tree rows it trailed on the spread shapes, 330 against 343 at `event_4` and 335 against 353 at `span_1`, and this run has no spread cell.
+- **With the candidate the gate is the next conjunct.** The anchor's effect reaches a positive verdict in 0.815 and Outcome 1 in 0.60: the gate sends 68 of 400, 0.17, to Outcome 7.
+- **Under the null the candidate's positives are 0.25%,** against none as registered, and nine in ten of them read Outcome 7.
+
+**The instrument.**
+
+- `compose` read 960 records at one commit and one design digest and refused nothing. Composed again on the workstation from the copied records, `rule.json` is byte for byte the same.
+- The null cell's Test A rejects at 0.05 in 196 of 4,000, 0.049 [0.043, 0.056]; the exact binomial p against 0.05 is 0.80.
+- The pilot's four rows equal replicate 0 of each cell field for field, timings aside, drawn again from the same seeds on other nodes.
+- The artefact was what the design says: present in the four windows that hold its minute and absent from the eight that do not, at the rates above.
+- `git diff 49fd328 HEAD -- src scripts/study1_test_d_rule.py scripts/study1_tree_power.py` was empty when the records were composed and read.
+- Test C ran where it decides §7.2's class: on 186 null replicates, 67 of `window_1`, 20 of `edge_1` and none of `edge_3`.
+- All 960 task logs hold one line, the record written.
+
+**What this does not establish.**
+
+- **Anything about the archive,** or the floors at lock. As in the entry above: generator (ii)'s draws, provisional floors of 2026-08-24, 450 of the calendar's 465 events, N = 30, one seed.
+- **Power on any shape but the anchor's.** The candidate's numbers for the spread shapes, 343 of 400 at `event_4` and 353 at `span_1`, are still the tree rows' and post hoc.
+- **Any artefact but a 60-s one at the leading edge.** The trailing edge was not run. An effect wider than a minute at the boundary was not run either: one confined to the first five minutes is held whole by four of the eight windows and in part by three more, and no reading here should be expected to refuse it. An effect a minute long that sits two minutes or more inside the window is in at least six of the eight and reads robust under every counting rule, which is what robust to the boundary means.
+- **Which counting rule is best.** The four smallest lead on one shape and one artefact, read after the run.
+- **The tree's null rate with Phase 4 run.** It is taken present and absent.
+- **Anything about the gate.** Its triggers on a real effect at ρ_w are measured here and in the entry above, and no change to it has been proposed or tested.
+
+**What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written. Adopting the candidate, another reading or none is the owner's decision, and a change is a dated amendment of its own.

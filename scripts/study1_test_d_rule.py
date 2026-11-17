@@ -81,6 +81,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.4, §7.1, §7.2.
 - ``docs/phase6_diagnostics.md`` 2026-11-16, second entry (the run that suggested the candidate).
+- ``docs/phase6_diagnostics.md`` 2026-11-17 (this measurement's result: the criteria were met).
 - ``scripts/study1_tree_power.py`` (the replicate, the 450 events, the reading of a row).
 - May, E. C. & Spottiswoode, S. J. P. (2002), as ``docs/proposal_v2.tex`` cites them for the
   event-window criticism.
