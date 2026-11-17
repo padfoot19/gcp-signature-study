@@ -57,6 +57,24 @@ It does not measure the τ_s = 15 s rung, Tests B and C off the headline, or the
 
 The seed is this measurement's own (amendment 2026-10-08), fixed here before any replicate.
 
+**The null follow-up (2026-11-17).** The run read its null cell at 36 of 400 sets with p < 0.05 at
+T = 3,600 s, linear, L = 5, an exact binomial upper tail of 0.0006 against 0.05, and its RBF
+combinations at 900 s at 28 to 34 (``docs/phase3_diagnostics.md`` 2026-11-17). A check of the draw
+found no mechanism, which is an inference and not a count. The owner asked for the count on
+2026-11-17. ``plan --follow-up`` writes it:
+
+- the null cell alone, at 900 and 3,600 s, at the three depths and both kernels;
+- 800 sets the run did not draw: sets 400 to 1,199 of the same design, each seeded as the design
+  seeds it, so a set's null cell is what the full set would hold.
+
+*Its reading, fixed here before any fresh set.* The count of the 800 with p < 0.05 at T = 3,600 s,
+linear, L = 5, and its exact binomial upper tail against 0.05. A tail below 0.01, which is 56 sets
+or more, reads as the excess recurring: Test A does not hold its level at 3,600 s in this harness,
+a calibration finding for the owner. Fewer reads the 36 as a fluctuation. A true rate of 0.09
+gives 56 or more with probability 0.98, and one of 0.05 with probability 0.008. The other eleven
+combinations are reported the same way and decide nothing. ``compose`` does not refuse a follow-up
+whose null cell is off its level: that level is what it reads.
+
 Usage::
 
     python scripts/study1_robustness_grid.py plan --calendar calendar.json --out plan.json
@@ -64,7 +82,8 @@ Usage::
     python scripts/study1_robustness_grid.py task --plan plan.json --index 0 --out records/
     python scripts/study1_robustness_grid.py compose --plan plan.json --records records/ --out grid.json
 
-``plan --pilot N`` writes a plan of N sets, and ``count`` prints a plan's tasks.
+``plan --pilot N`` writes a plan of N sets, ``plan --follow-up`` the null follow-up's, and ``count``
+prints a plan's tasks.
 
 References
 ----------
@@ -89,6 +108,7 @@ from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
+from scipy.stats import binom
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -144,6 +164,23 @@ FEATURES: Final[tree.Geometry] = replace(tree.REGISTERED, depth=max(DEPTHS))
 HEADLINE: Final[tuple[int, int, str]] = (DRAW.T_seconds, HEADLINE_DEPTH, "linear")
 #: Windows a chunk holds at the 900-s window; longer windows take fewer, for the same memory.
 _CHUNK_SECONDS: Final[int] = FEATURES.chunk_size * DRAW.T_seconds
+
+
+@dataclass(frozen=True)
+class Part:
+    """The part of the design a plan runs: its cells, its windows, and its first set."""
+
+    cells: tuple[str, ...]
+    durations: tuple[int, ...]
+    first: int
+
+
+#: The measurement: every cell at every window, from set 0.
+WHOLE: Final[Part] = Part(cells=tuple(name for name, _, _ in CELLS), durations=DURATIONS, first=0)
+#: The null follow-up, fixed here before any fresh set: the null cell at the two windows the run
+#: read above the level, on the sets after the run's own.
+FOLLOW_UP: Final[Part] = Part(cells=("null",), durations=(900, 3_600), first=REPLICATES)
+FOLLOW_UP_REPLICATES: Final[int] = 800
 
 
 @dataclass(frozen=True)
@@ -237,8 +274,26 @@ def run_set(
     seed: int = SEED,
     cells: Sequence[tuple[str, str, float]] = CELLS,
     durations: Sequence[int] = DURATIONS,
+    only_cells: Sequence[str] | None = None,
+    only_durations: Sequence[int] | None = None,
 ) -> dict[str, Any]:
-    """Run one replicate set and return its row: every cell's 24 ``[p, MMD²]`` pairs."""
+    """Run one replicate set and return its row: every cell's 24 ``[p, MMD²]`` pairs.
+
+    ``only_cells`` and ``only_durations`` run a part of the set. The seeds are spawned for the
+    whole of ``cells`` and ``durations`` whatever is run, so a part holds what the whole set
+    would hold for it.
+
+    Raises
+    ------
+    ValueError
+        If a part names a cell or a window the set does not have, or names none.
+    """
+    kept_cells = [name for name, _, _ in cells] if only_cells is None else list(only_cells)
+    kept_durations = list(durations) if only_durations is None else list(only_durations)
+    if not kept_cells or set(kept_cells) - {name for name, _, _ in cells}:
+        raise ValueError(f"cells {kept_cells} are not a part of this set's")
+    if not kept_durations or set(kept_durations) - set(durations):
+        raise ValueError(f"windows {kept_durations} are not a part of this set's")
     root = np.random.SeedSequence([seed, replicate])
     children = root.spawn(len(durations) + len(cells) + 1)
     baseline_seqs = children[: len(durations)]
@@ -255,8 +310,10 @@ def run_set(
 
     events: dict[tuple[str, int], F64] = {}
     for (name, shape, multiple), seq in zip(cells, event_seqs, strict=True):
+        if name not in kept_cells:
+            continue
         spans = tree.event_spans(shape, multiple, profiles, draw, seq)
-        for duration in durations:
+        for duration in kept_durations:
             first = window_first(duration, draw)
             events[name, duration], _ = tree.window_features(
                 spans[:, first : first + duration],
@@ -266,11 +323,13 @@ def run_set(
         del spans
     lap("events")
 
-    rows: dict[str, dict[str, Any]] = {name: {} for name, _, _ in cells}
+    rows: dict[str, dict[str, Any]] = {name: {} for name, _, _ in cells if name in kept_cells}
     for duration, seq in zip(durations, baseline_seqs, strict=True):
+        if duration not in kept_durations:
+            continue
         y, _ = tree.baselines(_at_duration(features, duration), duration, seq, with_triples=False)
         lap("baselines")
-        for name, _, _ in cells:
+        for name in rows:
             x = events.pop((name, duration))
             linear = linear_cells(x, y, c=C_PHI, n_perm=features.B, seed=perm_seed)
             lap("linear")
@@ -283,9 +342,9 @@ def run_set(
     return {"replicate": replicate, "cells": rows, "seconds": seconds}
 
 
-def tasks(n_replicates: int = REPLICATES) -> list[GridTask]:
-    """Return the task table: one replicate set a task."""
-    return [GridTask(replicate=r) for r in range(n_replicates)]
+def tasks(n_replicates: int = REPLICATES, first: int = 0) -> list[GridTask]:
+    """Return the task table: one replicate set a task, from set ``first``."""
+    return [GridTask(replicate=r) for r in range(first, first + n_replicates)]
 
 
 def design_record(
@@ -296,9 +355,14 @@ def design_record(
     seed: int = SEED,
     draw: tree.Geometry = DRAW,
     features: tree.Geometry = FEATURES,
+    follow_up: bool = False,
 ) -> dict[str, Any]:
-    """Return what every record of a run is computed under, as JSON reads it."""
-    record = {
+    """Return what every record of a run is computed under, as JSON reads it.
+
+    The measurement's own record has no ``follow_up`` entry, so its plans read as they were
+    written. The null follow-up's names its part of the design.
+    """
+    record: dict[str, Any] = {
         "seed": seed,
         "events_seed": tree.SEED,
         "c_phi": C_PHI,
@@ -316,6 +380,8 @@ def design_record(
         "calendar_sha256": calendar_sha256,
         "profiles": [asdict(profile) for profile in profiles],
     }
+    if follow_up:
+        record["follow_up"] = asdict(FOLLOW_UP)
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -355,6 +421,7 @@ def read_design(
             seed=int(design["seed"]),
             draw=draw,
             features=features,
+            follow_up="follow_up" in design,
         )
     except (KeyError, TypeError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
@@ -367,14 +434,41 @@ def read_design(
     return profiles, draw, features, n_replicates
 
 
+def part_of(design: Mapping[str, Any]) -> Part:
+    """Return the part of the design a plan runs. The plan is one :func:`read_design` accepts."""
+    return FOLLOW_UP if "follow_up" in design else WHOLE
+
+
+def task_table(design: Mapping[str, Any]) -> list[GridTask]:
+    """Return a plan's tasks: its sets, from its part's first."""
+    _, _, _, n_replicates = read_design(design)
+    return tasks(n_replicates, part_of(design).first)
+
+
 def run_task(
     task: GridTask, design: Mapping[str, Any], *, git_head: str | None = None
 ) -> dict[str, Any]:
-    """Run one replicate set and return its record."""
+    """Run one replicate set, or the plan's part of it, and return its record.
+
+    Raises
+    ------
+    ValueError
+        If the task is not one of the plan's.
+    """
     profiles, draw, features, _ = read_design(design)
+    if task not in task_table(design):
+        raise ValueError(f"{task.name} is not a task of this plan")
+    part = part_of(design)
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
-    row = run_set(task.replicate, profiles=profiles, draw=draw, features=features)
+    row = run_set(
+        task.replicate,
+        profiles=profiles,
+        draw=draw,
+        features=features,
+        only_cells=part.cells,
+        only_durations=part.durations,
+    )
     return {
         "task": asdict(task),
         "design_sha256": design_digest(design),
@@ -394,8 +488,7 @@ def read_records(records: Path, design: Mapping[str, Any]) -> tuple[list[Row], s
         If a task has no record, a record is off the table, ran under another design or holds
         another set, or the records name more than one commit.
     """
-    _, _, _, n_replicates = read_design(design)
-    table = tasks(n_replicates)
+    table = task_table(design)
     missing = [t.name for t in table if not (records / f"{t.name}.json").exists()]
     if missing:
         raise ValueError(f"{len(missing)} of {len(table)} tasks have no record: {missing[:5]}")
@@ -427,23 +520,28 @@ def combination(duration: int, depth: int, kernel: str) -> str:
     return f"T{duration}_L{depth}_{kernel}"
 
 
-def combinations() -> list[str]:
-    """Return the 24 combinations, in §6.1's order: window, then depth, then kernel."""
-    return [combination(t, d, k) for t in DURATIONS for d in DEPTHS for k in KERNELS]
+def combinations(durations: Sequence[int] = DURATIONS) -> list[str]:
+    """Return the combinations at ``durations``, in §6.1's order: window, then depth, then kernel.
+
+    At §6.1's four windows they are its 24.
+    """
+    return [combination(t, d, k) for t in durations for d in DEPTHS for k in KERNELS]
 
 
-def set_values(row: Row, cell: str, index: int) -> dict[str, float]:
+def set_values(
+    row: Row, cell: str, index: int, durations: Sequence[int] = DURATIONS
+) -> dict[str, float]:
     """Return one cell's p-values (``index`` 0) or MMD²s (``index`` 1) of a set, by combination.
 
     Raises
     ------
     ValueError
-        If the set does not hold exactly the 24 combinations for the cell.
+        If the set lacks one of the cell's combinations at ``durations``.
     """
     try:
         values = {
             combination(t, d, k): float(row["cells"][cell][str(t)][k][str(d)][index])
-            for t in DURATIONS
+            for t in durations
             for d in DEPTHS
             for k in KERNELS
         }
@@ -461,12 +559,17 @@ def _rate(count: int, n: int) -> dict[str, Any]:
     }
 
 
-def cell_summary(rows: Sequence[Row], cell: str) -> dict[str, Any]:
-    """Return one cell's shares, in the order the reading names them."""
+def cell_summary(
+    rows: Sequence[Row], cell: str, durations: Sequence[int] = DURATIONS
+) -> dict[str, Any]:
+    """Return one cell's shares over the combinations at ``durations``, in the reading's order.
+
+    ``durations`` hold the headline's window.
+    """
     n = len(rows)
-    p_values = [set_values(row, cell, 0) for row in rows]
-    statistics = [set_values(row, cell, 1) for row in rows]
-    names = combinations()
+    p_values = [set_values(row, cell, 0, durations) for row in rows]
+    statistics = [set_values(row, cell, 1, durations) for row in rows]
+    names = combinations(durations)
     headline = combination(*HEADLINE)
     with_headline = [p for p in p_values if p[headline] < ALPHA]
     k = len(with_headline)
@@ -496,24 +599,42 @@ def cell_summary(rows: Sequence[Row], cell: str) -> dict[str, Any]:
 def compose(records: Path, design: Mapping[str, Any]) -> dict[str, Any]:
     """Compose the records into the result, with the instrument's check.
 
+    The null follow-up has no such check, since the null cell's level is what it reads. Its
+    result carries each combination's exact binomial upper tail against 0.05 instead: the
+    probability of its count or more among as many sets at that level.
+
     Raises
     ------
     ValueError
-        If the records are incomplete (:func:`read_records`), or the null cell's headline does
-        not hold its level: its rejection rate at 0.05 must have a Wilson interval containing 0.05.
+        If the records are incomplete (:func:`read_records`), or the measurement's null cell does
+        not hold its level on the headline: its rejection rate at 0.05 must have a Wilson
+        interval containing 0.05.
     """
     rows, commit, peak = read_records(records, design)
-    cells = {name: cell_summary(rows, name) for name, _, _ in CELLS}
-    low, high = cells[CELLS[0][0]]["rejects_at_alpha"][combination(*HEADLINE)]["wilson"]
-    if not low <= ALPHA <= high:
-        raise ValueError(
-            f"the null cell's headline rejects at [{low:.4f}, {high:.4f}], not at {ALPHA}"
-        )
+    part = part_of(design)
+    cells = {name: cell_summary(rows, name, part.durations) for name in part.cells}
+    null = cells[CELLS[0][0]]["rejects_at_alpha"]
+    follow_up: dict[str, Any] = {}
+    if part == WHOLE:
+        low, high = null[combination(*HEADLINE)]["wilson"]
+        if not low <= ALPHA <= high:
+            raise ValueError(
+                f"the null cell's headline rejects at [{low:.4f}, {high:.4f}], not at {ALPHA}"
+            )
+    else:
+        follow_up = {
+            "first_set": part.first,
+            "null_upper_tail": {
+                name: float(binom.sf(rate["count"] - 1, rate["n"], ALPHA))
+                for name, rate in null.items()
+            },
+        }
     seconds: dict[str, list[float]] = {}
     for row in rows:
         for key, value in row["seconds"].items():
             seconds.setdefault(key, []).append(float(value))
     return {
+        **follow_up,
         "commit": commit,
         "design_sha256": design_digest(design),
         "seed": design["seed"],
@@ -538,6 +659,7 @@ def main() -> int:
     plan.add_argument("--calendar", type=Path, required=True)
     plan.add_argument("--out", type=Path, required=True)
     plan.add_argument("--pilot", type=int, default=None)
+    plan.add_argument("--follow-up", action="store_true")
     count = steps.add_parser("count")
     count.add_argument("--plan", type=Path, required=True)
     task = steps.add_parser("task")
@@ -553,7 +675,9 @@ def main() -> int:
     if args.step == "plan":
         if args.out.exists():
             sys.exit(f"refused: {args.out} already exists")
-        n_replicates = REPLICATES if args.pilot is None else args.pilot
+        n_replicates = FOLLOW_UP_REPLICATES if args.follow_up else REPLICATES
+        if args.pilot is not None:
+            n_replicates = args.pilot
         if n_replicates < 1:
             sys.exit("refused: a pilot needs at least one set")
         try:
@@ -565,18 +689,19 @@ def main() -> int:
             profiles,
             n_replicates=n_replicates,
             calendar_sha256=hashlib.sha256(args.calendar.read_bytes()).hexdigest(),
+            follow_up=args.follow_up,
         )
         write_exclusive(args.out, json.dumps(design, indent=1).encode("utf-8"))
-        print(f"{len(tasks(n_replicates))} tasks, design {design_digest(design)} -> {args.out}")
+        print(f"{len(task_table(design))} tasks, design {design_digest(design)} -> {args.out}")
         return 0
 
     design = json.loads(args.plan.read_text(encoding="utf-8"))
     try:
-        _, _, _, n_replicates = read_design(design)
+        table = task_table(design)
     except ValueError as refused:
         sys.exit(f"refused: {refused}")
     if args.step == "count":
-        print(len(tasks(n_replicates)))
+        print(len(table))
         return 0
     if args.step == "compose":
         if args.out.exists():
@@ -589,7 +714,6 @@ def main() -> int:
         print(f"composed {len(doc['cells'])} cells at {doc['commit']} -> {args.out}")
         return 0
 
-    table = tasks(n_replicates)
     if not 0 <= args.index < len(table):
         sys.exit(f"refused: --index {args.index} is outside the {len(table)} tasks")
     target = table[args.index]

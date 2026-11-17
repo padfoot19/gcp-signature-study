@@ -9,6 +9,8 @@ Oracles, by part:
 - **A set**: constructions whose answer is known (an effect placed where one window reads it and
   another does not), and the design's own statements about what is drawn once.
 - **The reading**: shares counted by hand on hand-built sets.
+- **The null follow-up**: the whole set, for what a part of it holds; the driver's docstring, typed
+  here by hand, for its part and its sets; the binomial tail from its closed form.
 """
 
 from __future__ import annotations
@@ -573,7 +575,7 @@ def _fake_set(replicate: int, **_: Any) -> dict[str, Any]:
 def _write_records(tmp_path: Path, design: dict[str, Any], *, commit: str = "c0ffee") -> Path:
     records = tmp_path / "records"
     records.mkdir()
-    for task in driver.tasks(design["replicates"]):
+    for task in driver.task_table(design):
         record = driver.run_task(task, design, git_head=commit)
         (records / f"{task.name}.json").write_text(json.dumps(record), encoding="utf-8")
     return records
@@ -782,3 +784,252 @@ def test_the_steps_refuse_a_foreign_plan_and_an_existing_output(
     with pytest.raises(SystemExit):
         _main(monkeypatch, "plan", "--calendar", str(plan), "--out", str(taken))
     assert taken.read_text(encoding="utf-8") == "{}"
+
+
+# --- the null follow-up --------------------------------------------------------------------------
+
+TWO_CELLS = (("null", "null", 0.0), ("span", "span", 30.0))
+
+
+def _part_kwargs() -> dict[str, Any]:
+    return {
+        "profiles": PROFILES,
+        "draw": TINY,
+        "features": TINY_FEATURES,
+        "cells": TWO_CELLS,
+        "durations": (60, 300),
+    }
+
+
+def test_a_part_of_a_set_holds_what_the_whole_set_holds_for_it() -> None:
+    """Oracle: the whole set. A part seeded by its own size would draw other baselines, other
+    events and another index stream, and every value below would differ."""
+    whole = driver.run_set(3, **_part_kwargs())
+    for cell, duration in (("null", 300), ("span", 60), ("null", 60)):
+        part = driver.run_set(3, **_part_kwargs(), only_cells=(cell,), only_durations=(duration,))
+        assert part["replicate"] == 3
+        assert part["cells"] == {cell: {str(duration): whole["cells"][cell][str(duration)]}}
+    both = driver.run_set(3, **_part_kwargs(), only_cells=("span", "null"))
+    assert both["cells"] == whole["cells"] and list(both["cells"]) == ["null", "span"]
+
+
+def test_a_part_draws_only_what_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The follow-up's cost: one cell's events and one window's baselines, not the set's."""
+    events: list[str] = []
+    baselines: list[int] = []
+    draw_events, draw_baselines = tree.event_spans, tree.baselines
+
+    def spy_events(shape: str, *args: Any) -> Any:
+        events.append(shape)
+        return draw_events(shape, *args)
+
+    def spy_baselines(geometry: Any, duration: int, seed_seq: Any, *, with_triples: bool) -> Any:
+        baselines.append(duration)
+        return draw_baselines(geometry, duration, seed_seq, with_triples=with_triples)
+
+    featured: list[int] = []
+    compute = tree.window_features
+
+    def spy_features(trial_sums: Any, geometry: Any, *, with_triples: bool) -> Any:
+        featured.append(trial_sums.shape[1])
+        return compute(trial_sums, geometry, with_triples=with_triples)
+
+    monkeypatch.setattr(tree, "event_spans", spy_events)
+    monkeypatch.setattr(tree, "baselines", spy_baselines)
+    monkeypatch.setattr(tree, "window_features", spy_features)
+    driver.run_set(0, **_part_kwargs(), only_cells=("null",), only_durations=(300,))
+    assert events == ["null"] and baselines == [300] and featured == [300]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"only_cells": ()},
+        {"only_cells": ("null", "stranger")},
+        {"only_durations": ()},
+        {"only_durations": (300, 900)},
+    ],
+)
+def test_a_part_that_names_nothing_or_a_stranger_is_refused(part: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        driver.run_set(0, **_part_kwargs(), **part)
+
+
+def _follow_up(n_replicates: int = 1) -> dict[str, Any]:
+    design: dict[str, Any] = driver.design_record(
+        PROFILES,
+        n_replicates=n_replicates,
+        calendar_sha256=None,
+        draw=TINY,
+        features=TINY_FEATURES,
+        follow_up=True,
+    )
+    return design
+
+
+def test_the_follow_up_is_the_null_cell_at_two_windows_on_sets_the_run_did_not_draw() -> None:
+    """Oracle: the driver's docstring, typed here by hand."""
+    design = _follow_up(3)
+    assert design["follow_up"] == {"cells": ["null"], "durations": [900, 3_600], "first": 400}
+    assert {k: v for k, v in design.items() if k != "follow_up"} == _design(3)
+    assert [t.replicate for t in driver.task_table(design)] == [400, 401, 402]
+    assert driver.task_table(design)[0].name == "set_r0400"
+    assert driver.part_of(design) == driver.FOLLOW_UP
+    assert driver.FOLLOW_UP_REPLICATES == 800
+    assert driver.FOLLOW_UP.first == len(driver.tasks())  # the run's own sets end where it starts
+
+
+def test_the_measurement_s_own_plan_is_as_it_was_written() -> None:
+    """The run's plan and records must read under this code: no entry added, every set from 0."""
+    design = _design(2)
+    assert set(design) == {
+        "seed",
+        "events_seed",
+        "c_phi",
+        "alpha",
+        "strict",
+        "replicates",
+        "cells",
+        "durations",
+        "depths",
+        "kernels",
+        "headline",
+        "geometry",
+        "feature_depth",
+        "window_first",
+        "calendar_sha256",
+        "profiles",
+    }
+    assert [t.replicate for t in driver.task_table(design)] == [0, 1]
+    whole = driver.part_of(design)
+    assert whole.cells == tuple(name for name, _, _ in driver.CELLS)
+    assert (whole.durations, whole.first) == (driver.DURATIONS, 0)
+
+
+def test_a_follow_up_plan_reads_back_and_an_edited_part_is_refused() -> None:
+    design = _follow_up(2)
+    assert driver.read_design(json.loads(json.dumps(design)))[3] == 2
+    block = design["follow_up"]
+    for edit in (
+        {**block, "first": 0},
+        {**block, "durations": [3_600]},
+        {**block, "cells": ["null", "span_1"]},
+        {},
+    ):
+        with pytest.raises(ValueError):
+            driver.read_design({**design, "follow_up": edit})
+
+
+def test_a_task_runs_its_plan_s_part_of_its_own_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[int, Any, Any]] = []
+
+    def spy(replicate: int, **kwargs: Any) -> dict[str, Any]:
+        asked.append((replicate, kwargs["only_cells"], kwargs["only_durations"]))
+        return _hand(replicate)
+
+    monkeypatch.setattr(driver, "run_set", spy)
+    record = driver.run_task(driver.GridTask(replicate=400), _follow_up(2), git_head="abc")
+    assert record["task"] == {"replicate": 400}
+    driver.run_task(driver.GridTask(replicate=1), _design(2), git_head="abc")
+    every_cell = tuple(name for name, _, _ in driver.CELLS)
+    assert asked == [(400, ("null",), (900, 3_600)), (1, every_cell, (60, 300, 900, 3_600))]
+    for task, design in (
+        (driver.GridTask(replicate=0), _follow_up(2)),  # the run's own set
+        (driver.GridTask(replicate=402), _follow_up(2)),  # past the plan's last
+        (driver.GridTask(replicate=2), _design(2)),
+    ):
+        with pytest.raises(ValueError):
+            driver.run_task(task, design, git_head="abc")
+    assert len(asked) == 2
+
+
+def _hand_part(replicate: int, rejecting: tuple[str, ...]) -> dict[str, Any]:
+    """A follow-up set: the null cell at 900 and 3,600 s, p = 0.01 at ``rejecting`` and 0.9 else."""
+    cell = {
+        str(t): {
+            k: {
+                str(d): [0.01 if driver.combination(t, d, k) in rejecting else 0.9, 1.0]
+                for d in driver.DEPTHS
+            }
+            for k in driver.KERNELS
+        }
+        for t in driver.FOLLOW_UP.durations
+    }
+    return {"replicate": replicate, "cells": {"null": cell}, "seconds": {"events": 2.0}}
+
+
+def test_a_follow_up_composes_whatever_its_null_cell_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Six sets, every one rejecting on the headline, which the measurement's compose refuses.
+    Oracle for the tails: P(X ≥ k) for X binomial(6, 0.05), from its closed form."""
+
+    def fake(replicate: int, **_: Any) -> dict[str, Any]:
+        once = ("T900_L5_rbf",) if replicate == 400 else ()
+        return _hand_part(replicate, (HEAD, "T3600_L5_linear", *once))
+
+    monkeypatch.setattr(driver, "run_set", fake)
+    design = _follow_up(6)
+    doc = driver.compose(_write_records(tmp_path, design), design)
+    assert set(doc["cells"]) == {"null"} and (doc["sets"], doc["first_set"]) == (6, 400)
+    null = doc["cells"]["null"]
+    assert set(null["rejects_at_alpha"]) == set(driver.combinations((900, 3_600)))
+    assert len(null["rejects_at_alpha"]) == 12
+    assert null["rejects_at_alpha"]["T3600_L5_linear"]["count"] == 6
+    assert null["given_headline_rejects"]["T900_L5_rbf"] == {
+        "count": 1,
+        "n": 6,
+        "rate": 1 / 6,
+        "wilson": list(wilson_ci(1, 6)),
+    }
+    tail = doc["null_upper_tail"]
+    assert set(tail) == set(null["rejects_at_alpha"])
+    assert tail["T3600_L5_linear"] == pytest.approx(0.05**6, rel=1e-9)
+    assert tail["T900_L5_rbf"] == pytest.approx(1.0 - 0.95**6, rel=1e-9)
+    assert tail["T900_L4_linear"] == 1.0
+
+
+def test_the_measurement_s_result_carries_no_follow_up_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(driver, "run_set", _fake_set)
+    design = _design(6)
+    doc = driver.compose(_write_records(tmp_path, design), design)
+    assert "first_set" not in doc and "null_upper_tail" not in doc
+
+
+def test_the_plan_step_writes_the_follow_up_and_the_other_steps_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``plan --follow-up`` on a stand-in calendar; ``count`` and ``task`` then read its table."""
+    profiles = tree.event_profiles(_calendar(460), driver.DRAW)
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: "calendar")
+    monkeypatch.setattr(tree, "event_profiles", lambda _calendar, _draw: profiles)
+    calendar = tmp_path / "calendar.json"
+    calendar.write_text("[]", encoding="utf-8")
+    plan = tmp_path / "plan.json"
+    assert _main(monkeypatch, "plan", "--calendar", str(calendar), "--out", str(plan)) == 0
+    assert "follow_up" not in json.loads(plan.read_text(encoding="utf-8"))
+    assert capsys.readouterr().out.split()[0] == "400"
+    plan.unlink()
+    args = ("plan", "--calendar", str(calendar), "--out", str(plan), "--follow-up")
+    assert _main(monkeypatch, *args) == 0
+    design = json.loads(plan.read_text(encoding="utf-8"))
+    assert design["follow_up"]["first"] == 400 and design["replicates"] == 800
+    assert capsys.readouterr().out.split()[0] == "800"
+    plan.unlink()
+    assert _main(monkeypatch, *args, "--pilot", "2") == 0
+    assert _main(monkeypatch, "count", "--plan", str(plan)) == 0
+    assert capsys.readouterr().out.split()[-1] == "2"
+
+    monkeypatch.setattr(driver, "run_set", lambda replicate, **_: _hand_part(replicate, ()))
+    monkeypatch.setattr(driver, "start_state", lambda _driver: "c0ffee")
+    monkeypatch.setattr(driver, "unmoved", lambda _commit, _driver: None)
+    out = tmp_path / "records"
+    task = ("task", "--plan", str(plan), "--out", str(out))
+    assert _main(monkeypatch, *task, "--index", "1") == 0
+    assert (
+        json.loads((out / "set_r0401.json").read_text(encoding="utf-8"))["set"]["replicate"] == 401
+    )
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, *task, "--index", "2")
