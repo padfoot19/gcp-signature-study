@@ -1,7 +1,7 @@
 #!/bin/bash
 #PBS -N s1grid
 #PBS -P personal-e1353371
-#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l select=1:ncpus=40:mem=135gb
 #PBS -l walltime=03:00:00
 #PBS -j oe
 #
@@ -10,30 +10,34 @@
 # personal-e1353371, as the tree-under-effect run of the same day was by the owner's choice.
 #
 # One pack = PER_PACK tasks of `scripts/study1_robustness_grid.py task`, each single-threaded and
-# one replicate set long. The full plan is 400 tasks: five packs of 72 and a last one of 40, which
-# takes 40 cores. Submit from OUT with
-#   qsub -J 0-4 <this file>
-#   qsub -v PACK=5 -l select=1:ncpus=40:mem=135gb <this file>
-# A workstation pilot of one full-size set (2026-11-16, the driver before its commit) sized this
-# file: 3,735 core-seconds and 1.99 GB a set. The walltime is 2.8 times that set, and 72 tasks at
-# the peak are 143 GB of the 240 asked for.
-# How it was run (2026-11-16): the pack of 40 started within 36 minutes (job 1563814, 1 h 19 min,
-# 4,418 core-seconds and 1.39 GB a set); the five packs of 72 (1563813[0-4]) found no free node in
-# seven hours. The owner's instruction that evening: forty cores, as the Test D rule run asks. So
-# tasks 0..359 were resubmitted from this same file as nine packs of 40,
-#   qsub -J 0-8 -v PER_PACK=40 -l select=1:ncpus=40:mem=135gb <this file>
-# (1567512[0-8]), and the array of five was held, not deleted: Vanda's qdel takes no array id. A
-# task whose record exists is skipped, so that array ends in seconds if released after the run.
+# one replicate set long, on forty cores: a whole node of 72 was not to be had on 2026-11-16.
+#
+# The measurement (2026-11-16, this file as committed at b6c124e, pinned at f845228, then asking
+# for a node of 72): 400 tasks. Its pack of 40 started within 36 minutes (job 1563814, 1 h 19 min,
+# 4,418 core-seconds and 1.39 GB a set); its five packs of 72 (1563813[0-4]) found no free node in
+# seven hours. By the owner's instruction tasks 0..359 were resubmitted as nine packs of 40,
+#   qsub -J 0-8 -v PER_PACK=40 -l select=1:ncpus=40:mem=135gb <that file>
+# (1567512[0-8]). The array of five was held, since Vanda's qdel takes no array id, and released
+# on 2026-11-17 once every record existed: a task whose record exists is skipped, and it ended in
+# seconds. Result: docs/phase3_diagnostics.md 2026-11-17.
+#
+# The null follow-up (the owner's go-ahead of 2026-11-17: fresh no-effect sets, on Vanda), which
+# this file is now pinned for: 800 tasks, the plan `plan --follow-up` writes, in twenty packs of 40.
+# Submit from OUT, its own directory and not the measurement's, with
+#   qsub -J 0-19 <this file>
+# A workstation pilot of the follow-up's code path on the measurement's set 0 (2026-11-17) sized
+# it: 1,504 core-seconds and 1.50 GB a set, its twelve values the Vanda record's. Forty tasks at
+# the peak are 60 GB of the 135 asked for, and the walltime is seven times that set.
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
 # takes records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="f845228"
+PRECOMMIT_SHA="a5a52b6"
 REPO="${REPO:-$HOME/gcpsig-grid}"
-OUT="${OUT:-$HOME/robustness_grid}"
+OUT="${OUT:-$HOME/robustness_grid_null}"
 PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
-PER_PACK="${PER_PACK:-72}"
+PER_PACK="${PER_PACK:-40}"
 DRIVER=scripts/study1_robustness_grid.py
 # The driver draws its events with the tree measurement's functions, so that file is pinned too.
 DEPS=(scripts/study1_tree_power.py)
