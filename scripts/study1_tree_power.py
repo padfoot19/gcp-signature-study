@@ -148,13 +148,13 @@ from gcpsig.controls.runners.power_sweep import (
     _generate_window_trial_sums,
     _windows_from_trial_sums,
 )
-from gcpsig.controls.synthetic import _TRIAL_THEORETICAL_STD
+from gcpsig.controls.synthetic import _TRIAL_THEORETICAL_STD, MeanShiftGenerator
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.transforms import z_score
-from gcpsig.paths.window import centred_window_start
+from gcpsig.paths.window import Window, centred_window_start
 from gcpsig.supervised import test_d
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LevelLocus, classify_level_locus
@@ -384,6 +384,40 @@ def rho_profile(shape: str, multiple: float, profile: EventProfile, geometry: Ge
     return rho
 
 
+def event_weights(pattern: str | None, profiles: Sequence[EventProfile]) -> F64:
+    """Return each event's multiplier of a shape's effect under an event-level pattern.
+
+    A shape names a pattern after ``@``. With none, every event carries the shape and each weight
+    is 1. ``every_k`` puts the whole set's total in every k-th event of the calendar's order,
+    each at ``m / (events carrying)`` times the shape. ``year_Y`` puts the shape in the events of
+    calendar year Y, at weight 1, and in no other.
+
+    Raises
+    ------
+    ValueError
+        If the pattern is not one of these, its k is under 2, or its year holds no event.
+    """
+    m = len(profiles)
+    if pattern is None:
+        return np.ones(m, dtype=np.float64)
+    kind, _, value = pattern.partition("_")
+    if kind not in ("every", "year") or not value.isdigit():
+        raise ValueError(f"unknown event pattern {pattern!r}")
+    weights = np.zeros(m, dtype=np.float64)
+    if kind == "every":
+        if int(value) < 2:
+            raise ValueError(
+                f"an event pattern needs every second event or sparser, not {pattern!r}"
+            )
+        carriers = weights[:: int(value)]
+        carriers[:] = m / carriers.size
+    else:
+        weights[[profile.year == int(value) for profile in profiles]] = 1.0
+        if not weights.any():
+            raise ValueError(f"no event of the calendar is in year {value}")
+    return weights
+
+
 def event_span(rho: F64, n_eggs: int, seed: int) -> F32:
     """Draw one event's ``(seconds, eggs)`` trial sums as generator (ii) at a per-second ρ.
 
@@ -405,11 +439,32 @@ def event_spans(
     profiles: Sequence[EventProfile],
     geometry: Geometry,
     seed_seq: np.random.SeedSequence,
+    *,
+    missing: float = 0.0,
 ) -> F32:
-    """Draw every event's span: ``(events, seconds, eggs)``. The null cell's is the binomial null."""
+    """Draw every event's span: ``(events, seconds, eggs)``. The null cell's is the binomial null.
+
+    ``shape`` is one of :func:`rho_profile`'s, with an event-level pattern after ``@`` where the
+    effect is in some events only (:func:`event_weights`), or ``carrier``: every event the binomial
+    null with one egg's mean raised by ``multiple`` SD over the T-window, generator (i) on that
+    egg alone. ``missing`` is the share of each event's seconds no egg reports. Those seconds are
+    chosen singly and hold ``NaN``, as the archive's missing trials do.
+
+    Raises
+    ------
+    ValueError
+        If ``missing`` is not in [0, 1), or a pattern is given to a shape that has no effect to
+        place (``null``, ``carrier``).
+    """
+    if not 0.0 <= missing < 1.0:
+        raise ValueError(f"the share of seconds missing must be in [0, 1), not {missing}")
+    base, _, pattern = shape.partition("@")
+    if pattern and base in ("null", "carrier"):
+        raise ValueError(f"the shape {base!r} takes no event pattern")
+    weights = event_weights(pattern or None, profiles)
     spans = np.empty((len(profiles), geometry.span_seconds, geometry.n_eggs), dtype=np.float32)
     for i, (profile, child) in enumerate(zip(profiles, seed_seq.spawn(len(profiles)), strict=True)):
-        if shape == "null":
+        if base in ("null", "carrier"):
             spans[i] = _generate_window_trial_sums(
                 injection=EVENT_SET_INJECTION,
                 magnitude=0.0,
@@ -418,13 +473,43 @@ def event_spans(
                 n_eggs_per_window=geometry.n_eggs,
                 seed_seq=child,
             )[:, 0, :]
+            if base == "carrier":
+                (own,) = child.spawn(1)
+                shifted = MeanShiftGenerator(delta_sigma=multiple).generate(
+                    geometry.T_seconds, 1, seed=int(own.generate_state(1, dtype=np.uint32)[0])
+                )
+                spans[i, REACH : REACH + geometry.T_seconds, 0] = shifted[:, 0]
         else:
             spans[i] = event_span(
-                rho_profile(shape, multiple, profile, geometry),
+                rho_profile(base, multiple * float(weights[i]), profile, geometry),
                 geometry.n_eggs,
                 int(child.generate_state(1, dtype=np.uint32)[0]),
             )
+    if missing:
+        (gaps,) = seed_seq.spawn(1)
+        rng = np.random.default_rng(gaps)
+        count = round(missing * geometry.span_seconds)
+        for i in range(len(profiles)):
+            spans[i, rng.choice(geometry.span_seconds, size=count, replace=False), :] = np.nan
     return spans
+
+
+def _windows_with_gaps(chunk: F32) -> list[Window]:
+    """Wrap ``(windows, seconds, eggs)`` trial sums as Windows whose ``NaN`` trials are invalid."""
+    (blank,) = _windows_from_trial_sums(
+        np.full((chunk.shape[1], 1, 1), TRIAL_THEORETICAL_MEAN, dtype=np.float32)
+    )
+    egg_ids = tuple(range(1, chunk.shape[2] + 1))
+    return [
+        Window(
+            t_start=blank.t_start,
+            duration_seconds=int(chunk.shape[1]),
+            egg_ids=egg_ids,
+            trial_sums=np.ascontiguousarray(sums),
+            valid_mask=~np.isnan(sums),
+        )
+        for sums in chunk
+    ]
 
 
 def window_features(
@@ -432,14 +517,21 @@ def window_features(
 ) -> tuple[F64, F64 | None]:
     """Return the §5.1 features, and the Phase-5 triples, of ``(windows, seconds, eggs)`` trial sums.
 
-    The set-level engine's own steps (``_simulate_group``), on windows drawn elsewhere.
+    The set-level engine's own steps (``_simulate_group``), on windows drawn elsewhere. A ``NaN``
+    is a trial that was not reported: such a chunk's windows carry their validity mask, so
+    production's feature leaves out the sub-path of a second no egg reports, and the triples read
+    a missing trial as production's ``z_score`` does, at zero.
     """
     n_windows = trial_sums.shape[0]
     features: list[F64] = []
     triples = np.empty((n_windows, 3), dtype=np.float64) if with_triples else None
     for first in range(0, n_windows, geometry.chunk_size):
         chunk = trial_sums[first : first + geometry.chunk_size]
-        windows = _windows_from_trial_sums(np.ascontiguousarray(chunk.transpose(1, 0, 2)))
+        windows = (
+            _windows_with_gaps(chunk)
+            if np.isnan(chunk).any()
+            else _windows_from_trial_sums(np.ascontiguousarray(chunk.transpose(1, 0, 2)))
+        )
         features.append(
             np.asarray(
                 stack_window_features(windows, tau=geometry.tau, depth=geometry.depth),
@@ -583,11 +675,16 @@ def run_replicate(
     seed: int = SEED,
     cells: Sequence[tuple[str, str, float]] = CELLS,
     unconditional_c: bool = True,
+    missing: float = 0.0,
+    c_leading: int = 0,
 ) -> dict[str, Any]:
     """Run one replicate of cell ``cell`` of ``cells`` and return its row.
 
     With ``unconditional_c`` false, Test C runs only where it decides §7.2's class: a run that
-    reads its AUCs against another run's null cell needs no others.
+    reads its AUCs against another run's null cell needs no others. It then also runs on the
+    cell's first ``c_leading`` replicates whatever the other tests read, which is how a run gives
+    a cell of its own a pool of null AUCs. ``missing`` is :func:`event_spans`'s: the share of each
+    event's seconds no egg reports. The baselines are complete.
     """
     _, shape, multiple = cells[cell]
     spans = perturbed_spans(geometry)
@@ -604,7 +701,7 @@ def run_replicate(
         seconds[key] = seconds.get(key, 0.0) + now - clock
         clock = now
 
-    events = event_spans(shape, multiple, profiles, geometry, ev_seq)
+    events = event_spans(shape, multiple, profiles, geometry, ev_seq, missing=missing)
     window_sums = events[:, REACH : REACH + geometry.T_seconds]
     x, ev_triples = window_features(window_sums, geometry, with_triples=True)
     y, bl_triples = baselines(geometry, geometry.T_seconds, bl_seq, with_triples=True)
@@ -696,6 +793,8 @@ def run_replicate(
         if unconditional_c and shape == "null"
         else "unconditional"
         if unconditional_c and replicate < C_UNCONDITIONAL
+        else "leading"
+        if replicate < c_leading
         else "decides"
         if decides
         else None

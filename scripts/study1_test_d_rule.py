@@ -95,7 +95,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -178,6 +178,11 @@ class Spec:
     ``quarters``. ``primary`` names one of :func:`rules`. ``criteria`` takes the candidate's
     summaries by cell and returns the reading, which holds the key ``confirmed``. ``declared`` is
     whatever else the plan states, so that a plan read under other criteria is refused.
+
+    Two more are for a run that draws worlds beyond this file's. ``worlds`` gives a cell what
+    its replicate is drawn under where that is not the plan's geometry: ``n_eggs``, ``missing``
+    and ``c_leading``, as ``study1_tree_power.run_replicate`` takes them. ``composer`` composes
+    the records in place of :func:`compose`, with its arguments.
     """
 
     driver: str
@@ -188,6 +193,8 @@ class Spec:
     primary: str
     criteria: Callable[[Mapping[str, Mapping[str, Any]]], dict[str, Any]]
     declared: Mapping[str, Any] = field(default_factory=dict)
+    worlds: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    composer: Callable[[Path, Mapping[str, Any], Spec], dict[str, Any]] | None = None
 
 
 def overlapping(geometry: tree.Geometry) -> tuple[str, ...]:
@@ -424,8 +431,19 @@ def run_task(
     git_head: str | None = None,
     spec: Spec = FIRST,
 ) -> dict[str, Any]:
-    """Run one block and return its record."""
+    """Run one block and return its record.
+
+    Raises
+    ------
+    ValueError
+        If the run gives the block's cell a world this function does not pass on.
+    """
     profiles, geometry, _, _ = read_design(design, spec=spec)
+    world = dict(spec.worlds.get(task.cell, {}))
+    if "n_eggs" in world:
+        geometry = replace(geometry, n_eggs=int(world.pop("n_eggs")))
+    if not set(world) <= {"missing", "c_leading"}:
+        raise ValueError(f"the world of {task.cell} holds {sorted(world)}")
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
     cell = [name for name, _, _ in spec.cells].index(task.cell)
@@ -438,6 +456,7 @@ def run_task(
             seed=spec.seed,
             cells=spec.cells,
             unconditional_c=False,
+            **world,
         )
         for replicate in range(task.first, task.first + task.count)
     ]
@@ -462,6 +481,8 @@ def compose(records: Path, design: Mapping[str, Any], *, spec: Spec = FIRST) -> 
         of rejections at 0.05 has an exact two-sided binomial p under ``LEVEL_CHECK_P`` against
         0.05.
     """
+    if spec.composer is not None:
+        return spec.composer(records, design, spec)
     _, geometry, replicates, null_aucs = read_design(design, spec=spec)
     readers = rules(geometry)
     if spec.primary not in readers:
@@ -595,7 +616,8 @@ def main(
             sys.exit(f"refused: {refused}")
         write_exclusive(args.out, json.dumps(doc, indent=2).encode("utf-8"))
         verdict = "confirmed" if doc["criteria"]["confirmed"] else "not confirmed"
-        print(f"composed at {doc['commit']}: the candidate is {verdict} -> {args.out}")
+        headline = doc.get("headline") or f"the candidate is {verdict}"
+        print(f"composed at {doc['commit']}: {headline} -> {args.out}")
         return 0
 
     table = tasks(replicates, spec=spec)

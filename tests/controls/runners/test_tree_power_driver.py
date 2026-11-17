@@ -35,7 +35,10 @@ from gcpsig.controls.runners.power_sweep import (
     _windows_from_trial_sums,
 )
 from gcpsig.controls.synthetic import InterEggCorrelationGenerator
+from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.features import stack_window_features
+from gcpsig.paths.transforms import z_score
+from gcpsig.paths.window import Window
 from gcpsig.supervised import test_d as production_test_d
 from gcpsig.supervised.test_a import run_test_a_on_features
 
@@ -853,11 +856,14 @@ def test_test_c_s_p_counts_the_null_aucs_at_least_as_high() -> None:
 def test_a_null_cell_replicate_is_read_against_the_others_by_position() -> None:
     """A null cell of 201 whose last replicate holds the top AUC, 0.70. Against the other 200 it
     reads p = 1/201, under 0.005 and clean; counting itself it would read 2/202 and marginal.
-    Position, not value, leaves it out: a second replicate at 0.70 stays in the pool."""
+    Position, not value, leaves it out: a second replicate at 0.70 stays in the pool. A replicate
+    placed beyond the pool is none of its AUCs and is read against all of them: a null cell longer
+    than the replicates Test C ran on (``c_leading``) has such rows."""
     aucs = [*NULL_AUCS, 0.70]
     row = _hand(b_p=0.30, auc=0.70)
     assert driver.classify(row, aucs, leave_out=200)["zone_c"] == "clean_rejection"
     assert driver.classify(row, aucs, leave_out=None)["zone_c"] == "marginal"
+    assert driver.classify(row, aucs, leave_out=201)["zone_c"] == "marginal"
     tied = [*NULL_AUCS[:-1], 0.70, 0.70]
     assert driver.classify(row, tied, leave_out=200)["zone_c"] == "marginal"
 
@@ -1222,3 +1228,208 @@ def test_the_steps_refuse_a_foreign_plan_and_an_existing_output(
     with pytest.raises(SystemExit):
         _main(monkeypatch, "plan", "--calendar", str(plan), "--out", str(taken))
     assert taken.read_text(encoding="utf-8") == "{}"
+
+
+# --- worlds the stress run draws -----------------------------------------------------------------
+
+
+def test_an_event_pattern_puts_the_set_s_total_in_the_events_it_names() -> None:
+    """Oracle: by hand, on five events. Every second is events 0, 2 and 4, each at 5/3; every
+    fourth is events 0 and 4, each at 5/2; the total is five either way. With no pattern every
+    event is at 1."""
+    five = PROFILES[:5]
+    np.testing.assert_array_equal(driver.event_weights(None, five), np.ones(5))
+    np.testing.assert_allclose(driver.event_weights("every_2", five), [5 / 3, 0, 5 / 3, 0, 5 / 3])
+    np.testing.assert_allclose(driver.event_weights("every_4", five), [2.5, 0, 0, 0, 2.5])
+    assert driver.event_weights("every_2", PROFILES).sum() == pytest.approx(len(PROFILES))
+
+
+def test_a_year_pattern_names_that_year_s_events_and_no_others() -> None:
+    """Oracle: the calendar by hand. Its events are 200 days apart from 2003-06-01, and the third
+    and fourth of the twelve are 2005's."""
+    assert [profile.year for profile in PROFILES[:5]] == [2003, 2003, 2005, 2005, 2006]
+    weights = driver.event_weights("year_2005", PROFILES)
+    assert weights.tolist() == [0.0, 0.0, 1.0, 1.0] + [0.0] * 8
+
+
+@pytest.mark.parametrize(
+    "pattern", ["every_1", "every_x", "some_2", "month_2009", "year_1990", "year"]
+)
+def test_a_pattern_that_names_no_events_is_refused(pattern: str) -> None:
+    with pytest.raises(ValueError):
+        driver.event_weights(pattern, PROFILES)
+
+
+def test_a_patterned_shape_draws_its_effect_in_the_named_events_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Oracle: the correlation each event is drawn at, by hand. At 12 eggs and T = 60 s, ρ_w is
+    0.334 / (11·√30). ``window@every_2`` at a multiple of 1 gives the even events twice that in
+    the T-window, the odd events nothing, and no event anything outside it."""
+    drawn: list[Any] = []
+    real = driver.event_span
+
+    def spy(rho: Any, n_eggs: int, seed: int) -> Any:
+        drawn.append(rho.copy())
+        return real(rho, n_eggs, seed)
+
+    monkeypatch.setattr(driver, "event_span", spy)
+    driver.event_spans("window@every_2", 1.0, PROFILES, TINY, np.random.SeedSequence(3))
+    rho_w = 0.334 / (11 * 30**0.5)
+    assert len(drawn) == 12
+    for i, rho in enumerate(drawn):
+        inside = rho[driver.REACH : driver.REACH + 60]
+        assert inside == pytest.approx(2 * rho_w if i % 2 == 0 else 0.0, rel=1e-12)
+        assert not rho[: driver.REACH].any() and not rho[driver.REACH + 60 :].any()
+
+
+def test_the_carrier_shape_shifts_one_egg_in_the_window_and_leaves_the_rest_the_null() -> None:
+    """Oracle: generator (i)'s conversion by hand, δ·√50 counts on the carrier's mean, and the
+    null cell's own draw. At δ = 2 the carrier's window mean is 100 + 2·√50 = 114.1, in integer
+    counts, and every other trial is the null draw's at the same seed, value for value."""
+    null = driver.event_spans("null", 0.0, PROFILES, TINY, np.random.SeedSequence(5))
+    carrier = driver.event_spans("carrier", 2.0, PROFILES, TINY, np.random.SeedSequence(5))
+    untouched = np.ones(null.shape, dtype=bool)
+    untouched[:, driver.REACH : driver.REACH + 60, 0] = False
+    np.testing.assert_array_equal(carrier[untouched], null[untouched])
+    shifted = carrier[:, driver.REACH : driver.REACH + 60, 0]
+    assert shifted.mean() == pytest.approx(100 + 2 * 50**0.5, abs=4 * (50 / shifted.size) ** 0.5)
+    np.testing.assert_array_equal(shifted, np.round(shifted))
+
+
+def test_missing_seconds_are_whole_seconds_of_every_egg_and_leave_the_other_draws_alone() -> None:
+    """Oracle: counts by hand, and the complete draw. 8% of the 3,660-s span is 293 seconds an
+    event (292.8, rounded). Each is missing for all twelve eggs, each event has seconds of its
+    own, and every trial that is reported is the complete draw's at the same seed. The seconds
+    follow the seed: the same again under it, others under another."""
+    complete = driver.event_spans("window", 30.0, PROFILES, TINY, np.random.SeedSequence(5))
+    gapped = driver.event_spans(
+        "window", 30.0, PROFILES, TINY, np.random.SeedSequence(5), missing=0.08
+    )
+    assert not np.isnan(complete).any()
+    gone = np.isnan(gapped)
+    assert (gone.all(axis=2) | ~gone.any(axis=2)).all()
+    assert gone.all(axis=2).sum(axis=1).tolist() == [293] * 12
+    np.testing.assert_array_equal(gapped[~gone], complete[~gone])
+    assert len({tuple(np.flatnonzero(event.all(axis=1))) for event in gone}) == 12
+    again = driver.event_spans(
+        "window", 30.0, PROFILES, TINY, np.random.SeedSequence(5), missing=0.08
+    )
+    other = driver.event_spans(
+        "window", 30.0, PROFILES, TINY, np.random.SeedSequence(6), missing=0.08
+    )
+    np.testing.assert_array_equal(np.isnan(again), gone)
+    assert not np.array_equal(np.isnan(other), gone)
+
+
+def test_a_share_of_missing_seconds_outside_zero_to_one_and_a_pattern_on_no_effect_are_refused() -> (
+    None
+):
+    for missing in (-0.1, 1.0):
+        with pytest.raises(ValueError):
+            driver.event_spans(
+                "null", 0.0, PROFILES, TINY, np.random.SeedSequence(5), missing=missing
+            )
+    for shape in ("null@every_2", "carrier@every_2"):
+        with pytest.raises(ValueError):
+            driver.event_spans(shape, 1.0, PROFILES, TINY, np.random.SeedSequence(5))
+
+
+def test_a_window_with_missing_trials_is_read_as_production_reads_it() -> None:
+    """Oracle: production's feature on Windows built here by hand, and production's ``z_score``
+    for the Phase-5 triples. Window 1 loses three whole seconds and window 2 one egg's trial. A
+    window with nothing missing reads as it does through the engine's route, to the bit, and a
+    window with a second missing does not."""
+    rng = np.random.default_rng(2)
+    sums = rng.binomial(200, 0.5, size=(4, 60, 12)).astype(np.float32)
+    gapped = sums.copy()
+    gapped[1, [3, 4, 30], :] = np.nan
+    gapped[2, 10, 5] = np.nan
+    features, triples = driver.window_features(gapped, TINY, with_triples=True)
+    by_hand = [
+        Window(
+            t_start=T0.to_pydatetime(),
+            duration_seconds=60,
+            egg_ids=tuple(range(1, 13)),
+            trial_sums=window,
+            valid_mask=~np.isnan(window),
+        )
+        for window in gapped
+    ]
+    np.testing.assert_array_equal(
+        features, stack_window_features(by_hand, tau=TINY.tau, depth=TINY.depth)
+    )
+    assert triples is not None
+    for j in range(4):
+        expected = matrix_summary_triple(correlation_matrix(z_score(gapped[j]).T))
+        np.testing.assert_array_equal(triples[j], np.asarray(expected, dtype=np.float64))
+    whole, _ = driver.window_features(sums, TINY, with_triples=False)
+    np.testing.assert_array_equal(features[0], whole[0])
+    np.testing.assert_array_equal(features[3], whole[3])
+    assert not np.array_equal(features[1], whole[1])
+
+
+def test_test_c_runs_on_a_cell_s_leading_replicates_when_asked(
+    no_test_c: list[tuple[int, int]],
+) -> None:
+    """A run that reads a cell against a null of its own needs that null's AUCs. With the
+    unconditional schedule off, Test C still runs on a cell's replicates under ``c_leading``, and
+    is not run for that reason on a later one."""
+
+    def row(replicate: int, leading: int) -> dict[str, Any]:
+        read: dict[str, Any] = driver.run_replicate(
+            0,
+            replicate,
+            profiles=PROFILES,
+            geometry=TINY,
+            cells=STRONG,
+            unconditional_c=False,
+            c_leading=leading,
+        )
+        return read
+
+    assert row(0, 0)["test_c_reason"] is None
+    assert no_test_c == []
+    assert [row(replicate, 2)["test_c_reason"] for replicate in (0, 1)] == ["leading", "leading"]
+    assert no_test_c == [(12, 36), (12, 36)]
+    assert row(2, 2)["test_c_reason"] != "leading"
+
+
+def test_a_replicate_with_missing_seconds_reads_the_gapped_events_at_every_step(
+    no_test_c: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The events hold NaN where no egg reports, and every step that reads them reads them so:
+    the unperturbed contrast, Test D's twelve windows and the gate's twelve egg leave-outs, 25
+    calls in all. The baselines are drawn elsewhere and are complete. The gaps reach the
+    statistic: it is not the complete replicate's."""
+    seen: list[bool] = []
+    real = driver.window_features
+
+    def spy(trial_sums: Any, geometry: Any, *, with_triples: bool) -> Any:
+        seen.append(bool(np.isnan(trial_sums).any()))
+        return real(trial_sums, geometry, with_triples=with_triples)
+
+    monkeypatch.setattr(driver, "window_features", spy)
+    gapped = driver.run_replicate(
+        1, 0, profiles=PROFILES, geometry=TINY, cells=STRONG, missing=0.08
+    )
+    assert seen == [True] * 25
+    assert gapped["test_a_p"] == FLOOR_P and len(gapped["test_d"]) == 12
+    assert gapped["gate"] is not None and gapped["locus"] is not None
+    seen.clear()
+    complete = driver.run_replicate(1, 0, profiles=PROFILES, geometry=TINY, cells=STRONG)
+    assert seen == [False] * 25
+    assert gapped["test_a_mmd"] != complete["test_a_mmd"]
+
+
+def test_a_single_egg_can_trigger_at_ten_eggs_and_not_at_eight(
+    no_test_c: list[tuple[int, int]],
+) -> None:
+    """§6.8.6: a single egg holds 1/N of the evidence, and only a subset of 10% or less can
+    trigger. Oracle: by hand, 1/10 against 1/8, read off the gate's own admissible minimum."""
+    for n_eggs, admissible in ((10, True), (8, False)):
+        row = driver.run_replicate(
+            1, 0, profiles=PROFILES, geometry=replace(TINY, n_eggs=n_eggs), cells=STRONG
+        )
+        assert row["gate"] is not None
+        assert ("single_egg" in row["gate"]["lowest_admissible"]) is admissible

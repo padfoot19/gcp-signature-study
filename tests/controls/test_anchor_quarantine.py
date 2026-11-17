@@ -170,6 +170,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_test_d_rule.py",  # rho_window_equivalent, and study1_tree_power's cells at rho_w
         "study1_test_d_small.py",  # through study1_test_d_rule and study1_tree_power, at rho_w
         "study1_tree_power.py",  # rho_window_equivalent: its injections are multiples of rho_w
+        "study1_tree_stress.py",  # through study1_test_d_rule and study1_tree_power, at rho_w(N)
         "study1_xor_ablation_subpath_reverification.py",
         "study1_xor_edge.py",
         "study1_xor_verdict.py",

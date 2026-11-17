@@ -743,6 +743,50 @@ def test_the_compose_step_writes_the_result_once(
         _main(monkeypatch, *args)
 
 
+def test_a_world_the_replicate_cannot_be_drawn_under_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later run hands a cell's world to the tree replicate through this step: an egg count,
+    a share of missing seconds, a count of leading Test C runs. A key that is none of those
+    would be dropped without a word, so it is refused before any replicate."""
+    ran: list[int] = []
+    monkeypatch.setattr(tree, "run_replicate", lambda cell, replicate, **_: ran.append(cell))
+    odd = replace(driver.FIRST, worlds={"edge_3": {"missing": 0.08, "gravity": 2}})
+    with pytest.raises(ValueError):
+        driver.run_task(tree.TreeTask("edge_3", 0, 1), _design(), git_head="abc", spec=odd)
+    assert ran == []
+
+
+def test_a_run_with_a_composer_of_its_own_is_composed_by_it_and_says_its_own_headline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run that draws lines of its own composes its records itself. The step writes what its
+    composer returns and prints the composer's headline, not this file's verdict on a candidate."""
+    seen: list[tuple[Path, str]] = []
+
+    def composer(records: Path, design: Any, spec: Any) -> dict[str, Any]:
+        seen.append((records, spec.driver))
+        return {
+            "commit": "c0ffee",
+            "criteria": {"confirmed": False},
+            "headline": "three of the four lines held",
+        }
+
+    own = replace(driver.FIRST, composer=composer)
+    plan = _plan(tmp_path)
+    out = tmp_path / "own.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["own.py", "compose", "--plan", str(plan), "--records", str(tmp_path), "--out", str(out)],
+    )
+    assert driver.main(own) == 0
+    printed = capsys.readouterr().out
+    assert "three of the four lines held" in printed and "the candidate is" not in printed
+    assert seen == [(tmp_path, "study1_test_d_rule")]
+    assert json.loads(out.read_text(encoding="utf-8"))["headline"] == "three of the four lines held"
+
+
 def test_the_steps_refuse_a_foreign_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     foreign = tmp_path / "foreign.json"
     foreign.write_text(json.dumps({**_design(), "alpha": 0.10}), encoding="utf-8")
