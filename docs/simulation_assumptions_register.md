@@ -1,0 +1,332 @@
+# Simulation assumptions register (Study 1)
+
+Compiled 2026-11-17 from the dated measurement records and the drivers' docstrings, at the owner's request. It binds nothing and registers nothing. The protocol is `docs/pre_registration.md` with `docs/amendments.md`, and a measurement's record is its dated entry in `docs/*_diagnostics.md`. Where this register and a record disagree, the record is right and the register is corrected.
+
+## 1. What this is for
+
+Many of Study 1's values and rules were chosen on simulated data, and four decisions now open rest on it: Test D's reading, the genuineness gate, the reading of §6.1's grid, and Test C's interval. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
+
+- the world it drew;
+- how much of the real pipeline it ran;
+- what it varied;
+- what it never varied.
+
+Section 6 collects the last of these into the list of assumptions no simulation has moved.
+
+**Scope.** A Study 1 simulation is entered when one of these rests on it: a registered value, a registered rule, a recorded gate verdict, a scope disclosure of §7.8, or a decision that is open. Section 8 lists what is left out, Study 2 included.
+
+## 2. What a simulation can support
+
+§7.8-D3 divides what the design imports into two sides, and the same division applies to every entry here.
+
+- **The false-positive side does not rest on a simulation.** Tests A and B and Phase 5 are permutation tests, Test C's p is a label permutation, and Phase 4's null is a calendar shift. Each is exact under its own condition: for the permutation tests, that event and baseline windows are exchangeable under no effect; for Phase 4, that the score field's law is unchanged by the shift. Whether those hold is a fact about the archive. For Test A the protocol commits to checking it on real structure or real non-event data, after registration and before any event result is read: §6.8.1 (the pipeline on a clone of the archive with every value redrawn), §6.8.2 (the tuning set under permuted event dates) and §7.8-D2 (i) (non-event windows of the main-set era, epoch by epoch). None has run. The archive is unread.
+- **The sensitivity side rests on simulation entirely.** Power, the effect-size floor, the selected c, and the labels a rejection gets from Test D, the gate and the level locus are properties of the simulated effect in the simulated noise. No archive run can check them, since no real effect is known to check against.
+
+One caution. Several *rates under no effect* are simulation numbers too: the tree's 1.6% (R14) and the share of chance rejections a Test D reading calls robust (R02, R03). They are rates in a world that is exchangeable by construction.
+
+**Terms.** *Production code* is a function under `src/gcpsig/` that the archive run will call. *The engine* is `gcpsig.controls.runners.event_set_calibration`, the registered calibration's own code (§9). It computes Tests A and B and Phase 5 for a synthetic set through `replicate_outcome`. The archive run's Test A is `supervised.test_a.run_test_a_on_features`. The two were compared on one draw of 450 against 4,500 windows and gave the same p and the same statistic to ten digits (`docs/phase3_diagnostics.md` 2026-11-17).
+
+## 3. The simulated worlds
+
+Three worlds recur. An entry names its world and states only where it departs from it.
+
+### 3.1 World S: the synthetic main set
+
+The world of §6.8.7's "synthetic main-set replication", of §9's calibration, and of every outcome-tree run.
+
+| # | The simulation assumes | The archive | Where the protocol states it | Moved by |
+|---|---|---|---|---|
+| S1 | Under no effect, each egg's value each second is an independent Binomial(200, ½) draw: mean 100, variance 50, no dependence between eggs or seconds. | Hardware RNG output of three device families after XOR, standardised by the theoretical mean and variance, (x − 100)/√50. Real per-device moments are unmeasured. | §7.8-D3 (i); `BinomialNullGenerator`'s notes | R13 (bias and autocorrelation as detection substrates); R22 (variance scaled by era). Never as a property of baselines at production scale. |
+| S2 | The effect is generator (ii): every pair of eggs correlated at ρ through one common Gaussian factor a second, nothing carried between seconds, marginals unchanged. | Unknown. The GCP reports an inter-RNG correlation on a 1-second scale. | §7.8 preamble; §7.8-D3 (iv) | R12, R13, R19, R21 for Test A, Test B or Phase 5. Not in any run of Test D, the gate or the tree. |
+| S3 | The claimed size is ρ_w(N, 900 s) = Z₀ / ((N − 1)·√450) with Z₀ = 0.334: the whole per-event Z inside the analysed 15 minutes. At N = 30 it is 5.43×10⁻⁴, a 1.6% rise in the variance of the per-second network score. | Unknown. The GCP's measured correlation over whole registered periods is ξ₀ = 4.26×10⁻⁵, 12.7 times smaller at N = 30. | §6.8.7; §7.8-A4 | R08 (the bracket grid, ξ₀/3 to 3 ρ_w); R01–R04, R15, R21 (multiples). |
+| S4 | The effect is constant across the analysed window and absent outside it. | Unknown. Registered periods are hours long. | §7.8-A2, A3, A4 | R01, R03, R04 (spread and sustained shapes); R02, R03 (edges); R21 (bursts). |
+| S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. |
+| S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 (data missing from one arm). |
+| S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). |
+| S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. |
+| S9 | 450 events, 4,500 baselines, T = 900 s, τ_s = 3 s, L = 5, the linear kernel, B = 10,000. | 465 accepted events on the pinned registry; the calibration is re-run at the exact count before lock. | §6.8.7 | R04 (T, L, kernel); R09 (τ_s); R15 (17 events). |
+| S10 | c = 0.5, the effect floor 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³: the provisional values of 2026-08-24, measured in this world. | Re-derived at lock, in this world again. | §9.1, §9.2 | R08 (c over its grid). No run has moved a floor. |
+| S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. |
+| S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
+| S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
+| S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier, owed. |
+| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). |
+
+**Two rows carry most of the weight.** S3: every power figure, and every rule tuned for power, is at the most detectable reading of the claim. At ξ₀ the measured power is 0.05 (§9.2), and for the claimed total spread over the registered seconds Test A rejects in about 0.1 (R01, R04). S6 with S1: they are the false-positive side's only exposure, and the checks of section 2 are what test them.
+
+### 3.2 World P: the Phase-4 score field and the synthetic archives
+
+The world of §6.6's design measurements and of §6.8.5's control.
+
+| # | The simulation assumes | The archive | Moved by |
+|---|---|---|---|
+| P1 | At score level, a stationary score field with the overlap of the scan's shared seconds stands in for a scan. Neighbouring windows correlate at 2/3 and 1/3. | The real scan's kNN score reads 0.593 and 0.265, which §6.8.5 (a-iv) reports. | R17 (kNN archives beside the score-level arms) |
+| P2 | Structure the null must survive is modelled: era drift, seasonality peaking in December and in March, a New-Year feature, weekly and diurnal structure, and all together with bursts, each at once the GCP-scale excess. Twelve weekday arms were measured in the design. | Unknown. The records call the models "stress levels, not estimates". | R16, R17 |
+| P3 | A synthetic archive draws the per-second network z from the network-level law. Binomial discreteness at archive scale is not modelled. | Integer counts per egg. | — |
+| P4 | Events sit where the registered calendar puts them. | The same calendar. It was re-registered on 2026-11-15 with 465 events on 5,844 days, and the control is owed a re-run on it. | — |
+| P5 | The recall plant is generator (ii) in integer form. Its central placement plants in the window the `central` rule reads. | Unknown. That placement "flatters `central` and the min-p" (`docs/phase4_diagnostics.md` 2026-10-16). | R16 (twelve placement cells) |
+| P6 | Windows left unscored for missing data are not modelled as the archive will have them. One record measured the mechanism alone. | "The real archive's outages, which nobody has measured" (`docs/phase4_diagnostics.md` 2026-11-13). | — |
+
+### 3.3 World T: small-geometry mechanism checks
+
+Some findings were made at a small size, to see a mechanism quickly: 40 event windows of 60 s on 12 eggs with B = 200 (R20), 40 against 80 windows on 20 eggs (R10), 20 against 20 (R13, the size §6.8.4 registers). A rate measured there is not a rate at World S's size. An entry in this world says so.
+
+## 4. Entries: decisions that are open
+
+**R01. The confirmatory tree under a true effect.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-16 (second entry); pilot, 2026-11-16.
+- *Driver.* `scripts/study1_tree_power.py` (`c24d686`; records at `b04894f`). Vanda, 4,000 replicates.
+- *Steers.* The open decision on §6.4's criterion and §7.2's cap. It also first showed the gate's triggers at the claimed size (R05).
+- *World.* S. Ten cells of 400: no effect; ρ_w and 2 ρ_w in the analysed 900 s; the claimed per-event total over each event's registered seconds at 1, 2 and 4 times; ρ_w at every second Test D reads at 1, 1.5, 2 and 3 times.
+- *Production code.* Test D's window placement and band rule, the gate, the level locus, Test C, the outcome assembly. *Its own:* the per-second correlation profile and the event draw.
+- *Varied.* Where the effect sits in time (S4) and its size (S3).
+- *Not varied.* S1, S2, S5–S10, S13–S15.
+- *Limits the record states.* Nothing about the archive; provisional floors; no cell between 1 and 1.5 ρ_w; 450 of 465 events; one seed.
+- *Status.* Recorded. No rule changed.
+
+**R02. Test D read as six of the eight overlapping perturbations.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-17.
+- *Driver.* `scripts/study1_test_d_rule.py` (`49fd328`; records at `c46b6ea`). Vanda, 4,800 replicates.
+- *Steers.* The same open decision. The candidate was read from R01's rows, so this run drew fresh ones against criteria fixed beforehand.
+- *World.* S. Four cells: no effect (4,000); ρ_w in the window (400); the window shape's total, and three times it, in the window's first 60 s (200 each).
+- *Production code.* As R01.
+- *Varied.* S4, by a one-minute artefact at the leading edge; its size, at two levels.
+- *Not varied.* As R01. Also: the artefact's width, its end of the window, and any spread shape.
+- *Limits the record states.* Power on the anchor's shape only; a 60-s artefact at the leading edge only; which counting rule is best; the tree's null rate with Phase 4 run; anything about the gate.
+- *Status.* Criteria met. No rule changed.
+
+**R03. Test D read under the four smallest perturbations.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-17 (second entry).
+- *Driver.* `scripts/study1_test_d_small.py` (`9561037`; records at `ffa4eaf`), through R02's steps and R01's replicate. Vanda, 5,200 replicates.
+- *Steers.* The same open decision: this reading, R02's, or neither.
+- *World.* S. Ten cells: no effect (2,000); ρ_w in the window and ρ_w sustained (800 each); four times the claim over the registered seconds (400); three times the total in the first and in the last 60 s (200 each); three times the total in the first 2, 3 and 5 minutes, and the claimed total in the first 5 (200 each).
+- *Production code.* As R01.
+- *Varied.* S4, by spread and sustained shapes, both edges, and the edge's width.
+- *Not varied.* As R01. Also: a wide edge at the trailing end; widths between 2 and 3 minutes; an artefact inside the window; an edge at any size but three times the total, or once it for the 5-minute edge.
+- *Limits the record states.* The above, and that the 0.85 bar for the spread cell was this run's own choice.
+- *Status.* Criteria met. No rule changed.
+
+**R04. §6.1's robustness grid, and its no-effect follow-up.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-17 and 2026-11-17 (second entry). Another session's run.
+- *Driver.* `scripts/study1_robustness_grid.py` (`f845228`, records at `b6c124e`; the follow-up `a5a52b6`, records at `b22f6cc`). Vanda, 400 sets, then 800 no-effect sets.
+- *Steers.* An open decision: §6.1 reports 24 combinations and does not say how they are read.
+- *World.* S. Six cells in each set: no effect; ρ_w in the window; the claimed total over the registered seconds; ρ_w sustained at 1, 1.5 and 2 times. Each at four windows (60, 300, 900, 3,600 s), three depths and both kernels. A set's cells share their baselines at each window.
+- *Production code.* The features. The statistic at each combination is the driver's and the engine's, checked against production Test A on one draw (section 2).
+- *Varied.* S9 (window length, depth, kernel); S4 and S3 by the six cells.
+- *Not varied.* S1, S2, S5–S8, S10. The follow-up drew only the no-effect cell, at 900 and 3,600 s.
+- *Limits the record states.* Generator (ii) only; provisional c and N; the τ_s = 15 s rung and Tests B and C off the headline unmeasured.
+- *Status.* Recorded. The first run's high no-effect row at 3,600 s (36 of 400) did not recur (46 of 800).
+
+**R05. The genuineness gate.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-10-30. The gate's readings at the claimed size are in R01–R03's records.
+- *Driver.* `scripts/study1_genuineness_sliver.py` (the simulator of `1df23aa`). Workstation: 200 replicates on the window axes, 20 on the egg axis.
+- *Steers.* Amendment 2026-10-30 (seventh entry): the sliver is chosen on integrity, and the gate's validation is specified. And the open question R01–R03 raised: at ρ_w the gate triggers on 0.24 to 0.33 of the evenly spread rejections it applies to.
+- *World.* S. A uniform effect at ρ\*, ρ_w, 1.5 ρ_w and 2 ρ_w; an effect carried by 15 windows; no effect. On the egg axis, a uniform effect at 2 ρ_w and a single-egg carrier (a mean shift of 0.02 to 0.5 SD). Its years are 15 equal random groups, and baselines are not re-matched for a leave-out.
+- *Production code.* Its own effect-size and leave-out functions, which the record checked against production's to 10⁻¹⁶. R01–R03 run production `genuineness_gate`.
+- *Varied.* S3; concentration in 15 windows; concentration in one egg; whether the metric flags all the carrying windows or half.
+- *Not varied.* The egg axis at ρ_w, which R01–R03 ran first and where it is the main trigger; real integrity metrics; concentration in a year; S7 and S9; re-matched baselines.
+- *Limits the record states.* "Near the floor the gate is noisy whatever chooses the sliver"; the egg rows are 20 replicates.
+- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry.
+
+**R06. Test C's interval.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-12.
+- *Driver.* `scripts/study1_test_c_interval.py` (`2ef4906`, pinned at `d5fae41`). Atlas, 1,000 replicates an arm.
+- *Steers.* Amendment 2026-11-09 (decision 2): Test C's interval is replaced by a calibrated one, chosen by the owner on this comparison. Open as far as this register has verified.
+- *World.* S. Two arms, no effect and an effect; four interval constructions on the same replicates; Test C's nested 5 × 5 cross-validation once a replicate.
+- *Not varied.* Everything but the construction. The record: "coverage at any other ρ, geometry or depth".
+- *Limits the record states.* The archive's AUC distribution; for the permutation-shift candidate, the difference between a replicate's own permutation null and the across-replicate null standing in for it (S14), which a second tier measures.
+- *Status.* By this session's notes a second tier was submitted on Atlas. No dated entry records it.
+
+## 5. Entries: registered values and rules, and scope disclosures
+
+**R07. Test B's family-wise p.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-13; 2026-11-12.
+- *Driver.* `scripts/study1_test_b_fwer.py` (`d408b00`). Workstation, 200 replicates.
+- *Steers.* Amendment 2026-11-13: single-step maxT on standardised level statistics.
+- *World.* S, over the generators and the six-point c grid; the geometry is in the record.
+- *Limits the record states.* τ_s = 15, L of 4 and 6, another T, generator (iv); 15 of the 24 generator cells had fewer than 20 clean-Test-A replicates.
+
+**R08. §9's calibration: c, ρ\*, and the floors.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-08-24, the authoritative provisional set; 2026-07-10 for the first run at the corrected anchor.
+- *Driver.* `scripts/study1_event_set_calibration.py`; the engine. Atlas.
+- *Steers.* c = 0.5; ρ\* = 4.11×10⁻⁴; the effect floor 2.59×10⁻⁴, the median set-level MMD² at ρ\*; the AUC and Phase-5 floors. Every zone, the gate's floor and every later run in World S read these (S10).
+- *World.* S exactly. Generator (ii) on the 11-point bracket grid; the Type-I arm is binomial against binomial; 2,000 replicates at the selection.
+- *Varied.* ρ over the grid; c over six values.
+- *Not varied.* Everything else in S. The feature weighting and the floor are tuned to generator (ii) at N = 30.
+- *Limits the record states.* c = 0.5's Type-I is 0.0500, on the gate's boundary by construction.
+- *Status.* Provisional. Re-run at lock at the exact event count.
+
+**R09. §5.1's feature: sub-paths of 3 s, restarted at the origin.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-07-10 (its sub-records of 2026-07-11, 07-12/13 and 07-16); 2026-08-19.
+- *Driver.* `scripts/study1_subpath_signature_exploration.py`. B = 2,000, 50 replicates a cell, at World S's size.
+- *Steers.* Amendments 2026-07-11 and 2026-08-19; §7.8-A5 and A6.
+- *World.* S.
+- *Varied.* τ_s, c, ρ.
+- *Not varied.* S2. The whole-window feature had power at the level α at the corrected anchor; the sub-path scale was chosen for power against generator (ii).
+
+**R10. §5.1's rule for a second no egg reports.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-11.
+- *Driver.* `scripts/study1_empty_second_feature.py`. Workstation.
+- *Steers.* Amendment 2026-11-11 (fourth entry).
+- *World.* T: 40 event and 80 baseline windows, 20 eggs, T = 900 s, B = 200, 400 replicates, nothing planted. An arm removes 8% of a window's data from one side: single cells, one block of seconds, or scattered seconds.
+- *Production code.* `run_test_a_on_features` and both feature constructions.
+- *Varied.* S8, and S6 by the imbalance.
+- *Limits the record states.* "How often the archive holds an empty second, and in what shape. The archive is unread."
+
+**R11. §6.4 read as p-value bands.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-10-07.
+- *Driver.* `scripts/study1_test_d_band_reading.py`. Workstation, 16 s.
+- *Steers.* Amendment 2026-10-07 (third entry).
+- *World.* Not S: a Gaussian quadratic-form approximation of the null from 1,200 windows; the perturbations "modelled by the 900/T′ rescaling, not run"; the effects one recorded run's 400 replicates at ρ_w.
+- *Status.* It compared two readings of "the same decision zone". How often either holds under an effect was first measured in R01, which ran the perturbed windows.
+
+**R12. §7.6's level locus.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-09-18, 2026-09-18 (second entry), 2026-09-19, 2026-10-06.
+- *Driver.* `scripts/study1_level_locus_verification.py`, `scripts/study1_level_locus_persistence_verification.py`, `scripts/study1_lag_structure_verification.py`. Atlas, at World S's size; plans fixed in `docs/preregistration_design_notes.md` beforehand.
+- *Steers.* The §7.6 rule (amendments 2026-09-18, 2026-09-19, 2026-10-06).
+- *World.* S, with directional, sign-mixed and persistent effects beside generator (ii).
+- *Limits the records state.* "A synthetic-injection verification of a decision rule, not evidence about the archive"; rates at one operating point; the weakest cells rest on one and two events.
+
+**R13. §6.8.4's XOR ablation.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-10-01 and 2026-10-01 (second entry).
+- *Driver.* `scripts/study1_xor_edge.py`; `scripts/study1_xor_verdict.py` (`bb28a2a`). Atlas.
+- *Steers.* Amendment 2026-10-01: the registered magnitudes, a bias offset of 2.323×10⁻⁴ and an AR coefficient of 7.433×10⁻².
+- *World.* T at the size §6.8.4 registers: N = 30, 20 against 20 windows, T = 900 s, B = 10,000, 400 simulations a substrate.
+- *Limits the record states.* "The check validates the level bookkeeping, not an effect."
+
+**R14. The tree under no effect.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-10-10; 2026-11-06 for Outcomes 2 and 11.
+- *Driver.* `scripts/study1_protocol_null_rate.py` (`11df6a8`). 1,920 replicates.
+- *Steers.* Amendment 2026-11-10 (sixth entry): "Phase 5 rejects" is its clean-rejection zone. Amendment 2026-11-06: Outcomes 2 and 11 as written.
+- *World.* S, no effect only; Phase 4's rate from World P's stationary arm, combined as independent.
+- *Not run.* Test D, the gate, the locus and the battery; Test C's p emulated (S14).
+- *Limits the record states.* "No era, roster or weekday structure."
+
+**R15. The replication set.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-14.
+- *Driver.* `scripts/study1_replication_power.py` (`218adb7`).
+- *Steers.* Amendment 2026-11-15: the set is removed and 2015 joins the main set.
+- *World.* S at 17 events against 170 baselines. Cells at N = 10 and 65, at 2 and 4 times their own ρ_w, Test A only.
+- *Limits the record states.* Test D not simulated; the real 2015's egg count, missing data and baseline pool unknown; generator (ii) uniform in the window only.
+
+**R16. §6.6's test.**
+- *Record.* `docs/phase4_diagnostics.md` 2026-09-19, 2026-09-20, 2026-10-08, 2026-10-09.
+- *Driver.* `scripts/study1_phase4_power_gcp_scale.py`, `scripts/study1_phase4_knn_aggregate.py`, `scripts/study1_phase4_combined_design.py` (`6f1a0da`), `scripts/study1_phase4_maxt.py`. Atlas.
+- *Steers.* Amendment 2026-09-25 (fifth entry), which replaced the top-500 count; amendment 2026-10-10, the min-p of the `full` and `central` rules under whole-week shifts.
+- *World.* P.
+- *Varied.* P2's structure models; where in an event the effect sits (twelve cells); day shifts against week shifts as the null.
+- *Limits the records state.* "The real archive's structure is unknown. Both Type-I models are stress levels, not estimates"; the weekday profiles are unmeasured on the re-registered calendar.
+
+**R17. §6.8.5's control.**
+- *Record.* `docs/phase4_diagnostics.md` 2026-10-16; 2026-10-21 (second entry).
+- *Driver.* `scripts/study1_phase4_control_run.py` (records at `95acd4d`; the fresh streams fixed in `14e3bac`). Atlas.
+- *Steers.* The control's recorded verdict, which keeps Outcomes 1, 4, 5 and 13 confirmatory (§10).
+- *World.* P: score-level arms of 9,900 replicates and 7,000 kNN archive fields, on the calendar registered before 2026-11-15.
+- *Limits the records state.* "Anything about the real archive"; an effect concentrated away from the window's centre.
+- *Status.* Passed. A re-run on the 465-event calendar is owed before lock (amendment 2026-11-15).
+
+**R18. Generator (ii)'s Gaussian marginal.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-09-28; `docs/phase4_diagnostics.md` 2026-09-27.
+- *Driver.* `scripts/study1_splice_visibility.py` (clone at `965a374`): production `run_bracket_curve` at ρ = 10⁻⁹, 1,000 replicates at each of two c.
+- *Steers.* §9 keeps the Gaussian form (S11); Phase 4's recall plant takes the integer form (P5).
+- *World.* S.
+- *Limits the record states.* Why the scan sees what Test A does not; generator (v), also Gaussian, was not run.
+
+**R19. The Outcome-8 control.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-07-10 (its sub-record of 2026-07-18).
+- *Driver.* The engine's `run_outcome8_verdict_discrimination` (`5692409`); 100 replicates a point.
+- *Steers.* Amendment 2026-07-19: the clean Outcome-8 window is absent under the locked thresholds, reported as a finding.
+- *World.* S, with generator (v) in place of (ii).
+
+**R20. An effect carried by a minority of events.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-07-29.
+- *Driver.* `scripts/study1_window_heterogeneity.py`.
+- *Steers.* §7.8-A7.
+- *World.* T: 40 windows of 60 s, 12 eggs, B = 200.
+- *Varied.* S5.
+- *Not run.* World S's size; Test D; the gate.
+
+**R21. Burst shapes.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-10; pilot, 2026-11-08.
+- *Driver.* `scripts/study1_burst_power.py` (`81c72d4`). Atlas, five arms on the 11-point grid, 800 replicates a point.
+- *Steers.* Amendment 2026-11-10: §6.8.7's disclosure states the result.
+- *World.* S.
+- *Varied.* S4 within the window, and a fluctuating correlation.
+- *Limits the record states.* Several bursts a window, or a window that misses its burst; the RBF kernel, Test B, Phase 4; another N or T. "ρ\*, c, the threshold and every gate stay as measured on generator (ii)."
+
+**R22. Exchangeability across eras.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-07-10 (its sub-record of 2026-07-18); 2026-10-01 (third entry) and (fourth entry).
+- *Driver.* `scripts/study1_era_uniformity_validation.py`; `gcpsig.controls.runners.era_uniformity`.
+- *Steers.* §7.8-D2: the era-augmented match is the mechanical response if the committed check fails.
+- *World.* A harness of its own windows. A planted era imbalance raised the pooled Type-I to 0.41, and the era-augmented match brought it to 0.04.
+- *Limits the record states.* "The drift model is marginal variance scaling only"; "nothing here measures the archive's actual era structure"; the real-path run is at a tiny geometry and one seed.
+
+## 6. What has been moved, and what never has
+
+"At size" means at World S's or World P's production size. The last column is the runs behind the open decisions on Test D, the gate and the grid (R01–R05).
+
+| Assumption | Moved anywhere | At size | Through Test D, the gate or the tree |
+|---|---|---|---|
+| S1 ideal devices | R13, R22 | no | no |
+| S2 the effect's mechanism | R12, R13, R19, R21 | yes | no |
+| S3 its size | R01–R04, R08, R15, R21 | yes | yes |
+| S4 where it sits in time | R01–R04, R21 | yes | yes |
+| S5 every event alike | R20 | no | no |
+| S6 exchangeable baselines | R10, R22 | no | no |
+| S7 thirty eggs, one roster | R15 | at 17 events | no |
+| S8 complete data | R10 | no | no |
+| S9 geometry | R04, R09, R15 | yes | no |
+| S10 c and the floors | R08 (c only) | yes | no |
+| S11 Gaussian events | R18 | yes | no |
+| S12 the calibration engine's path | one draw | — | no |
+| S13 Phase 4 not run | — | — | no |
+| S14 Test C's pooled null | R06 (owed) | — | no |
+| S15 the gate's inputs | R05 | partly | partly |
+
+**Never moved by any run.**
+
+- The egg count and the roster, in any run of Test D, the gate or the tree. The gate removes one egg of thirty.
+- Missing data in those runs. A perturbed window can differ from its unperturbed one in coverage.
+- Events that differ from each other, at production size or through Test D and the gate.
+- Devices that depart from the ideal, as a property of baselines at production size.
+- A baseline set drawn from other years than its events, in those runs.
+- The floors. Every zone and the gate read 2.587×10⁻⁴, and no run has asked what a floor ten percent higher or lower does to an outcome.
+- Phase 4 run on the same replicate as Phases 3 and 5.
+- An effect present in the baselines.
+- The archive run's own Test A path over a full run of replicates.
+
+**Candidate stress runs for the open decisions.** These are candidates, not plans, and none is owed by a registered text.
+
+1. Test D's two readings and the gate at N = 10 and N = 65, each at its own ρ_w.
+2. The same with the effect in half and in a quarter of the events, at the same total.
+3. The same with data missing from one side, in the shapes of R10.
+4. The gate with a single-egg and a single-year carrier at sizes near the floor, beside a uniform effect at ρ_w.
+5. The gate and the zones with the floor moved by a tenth either way.
+
+## 7. Where a simulated world, or a reading of one, has been wrong
+
+Each was found by a later measurement, and each is on the record cited.
+
+- **The effect was 123 times the claimed size.** The first anchor, ρ = 0.067, read a per-event Z as a per-second correlation (§6.8.7's retired anchor; amendment 2026-07-10).
+- **The registered feature had no power at the corrected size.** The whole-window signature rejected at the level α across the bracket (`docs/phase6_diagnostics.md` 2026-07-10), which led to R09.
+- **A gate was deciding a hyperparameter on Monte Carlo noise.** At 200 replicates the Type-I arm excluded the highest-power c (2026-08-24).
+- **The scan could see the simulated effect's values, not its correlation.** A Gaussian plant with no correlation scored apart from integer windows (`docs/phase4_diagnostics.md` 2026-09-27; R18).
+- **A sliver chosen on the statistic collapsed a uniform effect** (`docs/phase6_diagnostics.md` 2026-10-30; R05).
+- **Test C's interval covered 0.5 on 83.5% of no-effect replicates,** not 95% (`docs/phase6_diagnostics.md` 2026-11-09; R06).
+- **An outage in one arm read as an effect.** A no-effect Test A rejected in 400 of 400 replicates until the feature left such seconds out (R10).
+- **A reading was chosen without running what it reads.** R11 modelled Test D's perturbed windows. R01 ran them and found no rejection of the claimed effect robust under the band rule.
+
+## 8. Not in this register
+
+- **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. Their records are `docs/study2_sweep_diagnostics.md` (43 entries), `docs/study2_l2_diagnostics.md`, `docs/study2_families_diagnostics.md`, `docs/study2_projection_diagnostics.md`, `docs/study2_clustering_diagnostics.md`, `docs/study2_streaming_diagnostics.md`, `docs/study2_translation_a_diagnostics.md` and `docs/study2_translation_b_measure_diagnostics.md`. None is entered here.
+- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8).
+- **Build notes, cost and sizing pilots, mutation campaigns and numerical-stability records.** They steer no protocol decision.
+
+## 9. Keeping it current
+
+Proposed practice, not a registered rule.
+
+- A simulation that steers a decision gets an entry here in the commit that records its result, in the form of sections 4 and 5.
+- A run that moves an assumption of section 3 for the first time updates that row and section 6.
+- A report of a simulated result names its world and the assumptions it did not move.
+- The register is not machine-checked. Its references were checked by script when it was compiled: every dated entry it cites resolves to a heading, every driver exists, and every commit is in the history.
