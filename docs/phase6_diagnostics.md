@@ -4368,3 +4368,128 @@ The power criterion is met by 6 replicates, and its interval reaches below 0.80.
 - **Anything about the gate.** Its triggers on a real effect at ρ_w are measured here and in the entry above, and no change to it has been proposed or tested.
 
 **What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written. Adopting the candidate, another reading or none is the owner's decision, and a change is a dated amendment of its own.
+
+## 2026-11-17 (second entry) — the four-smallest reading of Test D on fresh replicates: positive in 0.830 on the anchor and 0.853 on the sustained effect, 0.985 to 0.990 of one-minute edge artefacts refused at either end, and an edge effect of three minutes or more at three times the total read robust every time
+
+**Why.** The entry above. One of its named comparisons, Test A's p under 0.05 under each of §6.4's four smallest perturbations, did better there than the candidate on all three counts, but had trailed on the spread shapes in the tree run's rows, and that run drew no spread shape, no artefact at the trailing edge and none wider than a minute. On 2026-11-17 the owner asked for that reading to be confirmed first on a fresh run that includes spread shapes, and for those artefacts to be tested. The candidate, three comparison readings, the ten cells, the criteria and what the construction implies for the wider edges are fixed in `scripts/study1_test_d_small.py`'s docstring (`9561037`) before any replicate. This entry is the result.
+
+**The candidate.** Test A's result is robust when its p stays under 0.05 under each of the start shifts of ±60 s and the durations ×0.75 and ×1.25. The other eight perturbations gate nothing.
+
+**Run.** Vanda, `personal-e1353371`, through `scripts/hpc/calibration/study1_test_d_small_vanda.pbs` as committed at `ffa4eaf`, pinned at `9561037`. The clone `~/gcpsig-tree` was at `ffa4eaf` and every record names it.
+
+- Pilot `1574077`: one replicate a cell on 10 cores, 2026-11-17 11:31 to 11:51 +08, exit 0.
+- Array `1574078[0-7]`, held until the pilot ended well: eight packs of 40 cores. Six started 11:52 to 12:01 +08 and the last two at 15:34 and 15:41, as the first ended; the last ended 19:37 +08. Nodes GN-A40-079, CN-118, CN-091 and CN-135 twice each, GN-A40-046 and CN-088. Every pack exit 0. The two GN nodes are GPU nodes; the packs asked for no GPU and ran on their CPU cores in `batch_cpu`.
+- 1,040 records, 5,200 replicates. No task failed.
+- Seed 2026111701. Plan sha256 `f6440648…`, design digest `6c325eb0…`, composed `small.json` sha256 `011550ae…`. The plan carries the tree run's 400 null-cell AUCs, the same pool as the entry above.
+- Cost: 1,100 core-hours of process time and 1,230 charged. A pack took 3 h 40 min to 3 h 57 min and the largest peak RSS was 1.96 GB. A replicate that runs everything cost 1,120 to 1,180 core-seconds with 40 tasks on a node.
+- The records, the plans and `small.json` are in `results/study1_test_d_small_2026-11-17/`, outside the repository, and in `~/test_d_small` on Vanda.
+
+**Result: the criteria.** `compose` reads the candidate as confirmed.
+
+| criterion, fixed before any replicate | cell | measured | 95% Wilson interval | needed | met |
+|---|---|---|---|---|---|
+| share of positive verdicts | `window_1`, ρ_w in the analysed 900 s | 664 of 800, 0.830 | [0.802, 0.854] | at least 0.80 | yes |
+| the same | `span_1`, ρ_w at every second Test D reads | 682 of 800, 0.853 | [0.826, 0.875] | at least 0.80 | yes |
+| share of Test A's rejections read robust | `event_4`, four times the claim over the registered seconds | 364 of 392, 0.929 | [0.899, 0.950] | at least 0.85 | yes |
+| share of Test A's rejections read fragile | `edge_3`, three times the total in the first 60 s | 198 of 200, 0.990 | [0.964, 0.997] | at least 0.90 | yes |
+| the same | `trail_3`, three times the total in the last 60 s | 197 of 200, 0.985 | [0.957, 0.995] | at least 0.90 | yes |
+
+Reported, with no criterion:
+
+| cell | Test A's rejections | read robust | positive verdicts |
+|---|---|---|---|
+| `null`, 2,000 replicates | 105 | 12, 0.114 [0.067, 0.189] | 7, 0.0035 [0.0017, 0.0072] |
+| `lead120_3`, three times the total in the first 2 minutes | 200 of 200 | 18, 0.090 [0.058, 0.138] | 18 |
+| `lead180_3`, in the first 3 minutes | 200 of 200 | 200 | 200 |
+| `lead300_3`, in the first 5 minutes | 200 of 200 | 200 | 200 |
+| `lead300_1`, the claimed total in the first 5 minutes | 200 of 200 | 152, 0.760 [0.696, 0.814] | 148, 0.740 [0.675, 0.796] |
+
+**Result: the four readings on the same rows.** Robust readings among Test A's rejections, then positive verdicts among all replicates. Only the first column was held to a criterion.
+
+| cell | rejections, of replicates | the four smallest (the candidate) | at least 6 of the 8 that overlap | at least 7 of the 13 windows | as registered |
+|---|---|---|---|---|---|
+| `null` | 105 of 2,000 | 12, 7 | 14, 8 | 16, 8 | 0, 0 |
+| `window_1` | 791 of 800 | 714, 664 | 682, 645 | 695, 653 | 0, 0 |
+| `span_1` | 786 of 800 | 729, 682 | 775, 714 | 785, 720 | 141, 141 |
+| `event_4` | 392 of 400 | 364, 331 | 385, 344 | 392, 344 | 2, 2 |
+| `edge_3` | 200 of 200 | 2, 2 | 11, 11 | 15, 15 | 0, 0 |
+| `trail_3` | 200 of 200 | 3, 3 | 10, 10 | 15, 15 | 0, 0 |
+| `lead120_3` | 200 of 200 | 18, 18 | 36, 36 | 74, 74 | 0, 0 |
+| `lead180_3` | 200 of 200 | 200, 200 | 200, 200 | 200, 200 | 0, 0 |
+| `lead300_3` | 200 of 200 | 200, 200 | 200, 200 | 200, 200 | 0, 0 |
+| `lead300_1` | 200 of 200 | 152, 148 | 148, 144 | 155, 150 | 0, 0 |
+
+- The four smallest against six of eight, row by row among the rejections. On `window_1` both keep 667, the four smallest alone keep 47 and six of eight alone keep 15. On `span_1` and `event_4` every row the four smallest keep, six of eight keep too, and six of eight keep 46 and 21 more.
+- One-minute artefacts read robust, the two ends together: 5 of 400 under the four smallest, 0.013 [0.005, 0.029]; 21 of 400 under six of eight, 0.053 [0.035, 0.079]; 30 of 400 under seven of thirteen.
+
+**Result: the §7.4 outcome under the candidate,** by production `assemble_base_outcome`. Phase 4's enrichment present gives Outcome 1 where its absence gives Outcome 4, and the two arms differ in nothing else.
+
+| cell | replicates | no rejection | Outcome 3 | Outcome 1 or 4 | Outcome 7 | Outcome 12 | §7.5 | unlocalised |
+|---|---|---|---|---|---|---|---|---|
+| `null` | 2,000 | 1,987 | 6 | 0 | 5 | 2 | 0 | 0 |
+| `window_1` | 800 | 85 | 51 | 488 | 144 | 0 | 31 | 1 |
+| `span_1` | 800 | 79 | 39 | 461 | 173 | 0 | 48 | 0 |
+| `event_4` | 400 | 56 | 13 | 215 | 88 | 1 | 25 | 2 |
+| `edge_3` | 200 | 0 | 198 | 2 | 0 | 0 | 0 | 0 |
+| `trail_3` | 200 | 0 | 197 | 3 | 0 | 0 | 0 | 0 |
+| `lead120_3` | 200 | 0 | 182 | 18 | 0 | 0 | 0 | 0 |
+| `lead180_3`, `lead300_3` | 200 each | 0 | 0 | 200 | 0 | 0 | 0 | 0 |
+| `lead300_1` | 200 | 16 | 36 | 116 | 26 | 0 | 6 | 0 |
+
+- The §6.8.6 gate triggers on 161 of the 663 rejections it applies to in `window_1`, 185 of 654 in `span_1` and 96 of 317 in `event_4`: 0.24, 0.28 and 0.30. Outcome 1 or 4 is reached in 0.61, 0.58 and 0.54 of replicates.
+- In `null` the seven positive verdicts are among the 13 replicates in Test A's clean-rejection zone. The gate triggers on five, which read Outcome 7; two survive it with a directional locus and read Outcome 12. No null replicate reads Outcome 1 or 4.
+
+**Which of the four windows fails, and why the reading trails on the sustained shapes: the window at ×0.75.**
+
+- In `span_1` every window holds the same effect: each perturbed MMD² is 0.98 to 1.01 of the unperturbed. The shifts of ±60 s reject in 777 and 778 of the 786 rejections and ×1.25 in 784, but ×0.75 in 739. The same ρ over 675 s is 0.87 of that window's own ρ_w.
+- Where exactly three of the four hold, the one that fails is ×0.75 in 42 of 51 rows in `span_1`, 19 of 24 in `event_4` and 33 of 58 in `window_1`.
+- Six of eight tolerates two failures. Of the 57 rejections the four smallest lose in `span_1` it keeps 46, and of the 28 in `event_4`, 21. On the anchor it needs two of the four larger perturbations as well: the shifts of ±300 s and ×1.5 hold 0.44 to 0.46 of a window-locked effect's MMD², ×0.5 reads half the seconds, and the four reject in 560 to 720 of 791.
+- The same window does the refusing. It leaves out the first and the last 112.5 s of the analysed window, so it holds none of a one-minute edge at either end and 7.5 s of a two-minute one.
+
+**The artefacts, as designed.**
+
+- `edge_3`: the four windows that hold the first minute reject in all 200. The four overlapping windows that miss it keep −0.001 to 0.001 of the MMD² and reject at 0.05 in 47 of 800 readings. The candidate reads robust where both +60 s and ×0.75 reject by chance: 2 of 200.
+- `trail_3`, the mirror: +60 s, +300 s, ×1.25 and ×1.5 reject in all 200; −300 s, −60 s, ×0.5 and ×0.75 keep −0.001 to 0.001 and reject in 39 of 800 readings. Robust where both −60 s and ×0.75 reject: 3 of 200.
+
+**The wider edges, against what the docstring wrote down.** The shares of the unperturbed MMD² that the start one minute later and the window at ×0.75 keep, expected then measured:
+
+| cell | +60 s, expected | measured | ×0.75, expected | measured | ×0.75 rejects | the candidate |
+|---|---|---|---|---|---|---|
+| `lead120_3` | 0.25 | 0.249 | 0.007 | 0.004 | 18 of 200 | expected to refuse most: refuses 182 |
+| `lead180_3` | 0.44 | 0.447 | 0.25 | 0.245 | 200 of 200 | expected to keep most: keeps 200 |
+| `lead300_3` | 0.64 | 0.642 | 0.69 | 0.693 | 200 of 200 | expected to keep most: keeps 200 |
+
+At the claimed total, `lead300_1`, the two windows keep 0.61 and 0.63 and reject in 185 and 159 of 200.
+
+**Against the rows that suggested it.** Under the four smallest: `window_1` positive 332 of 400 in the entry above and 664 of 800 here, 0.830 both times; one-minute artefacts robust 5 of 399 there and 5 of 400 here; the null's rejections robust 17 of 196 there and 12 of 105 here. Against the tree run's rows, which were post hoc: `event_4` 330 of 400 then 331 of 400, `span_1` 335 of 400 then 682 of 800. Nothing shrank.
+
+**What it says.**
+
+- **The four-smallest reading is confirmed on the criteria fixed before the run,** and not by a thin margin: the anchor's interval lies above 0.80.
+- **Against six of eight it is a trade, now measured on fresh rows.** It gives 2.4 points more on the anchor (664 against 645 of 800), lets a quarter as many one-minute artefacts through (5 against 21 of 400) and half as many two-minute edges (18 against 36 of 200). It gives 4.0 points less on the sustained effect (682 against 714 of 800) and 3.3 less on the spread one (331 against 344 of 400).
+- **Neither counting rule refuses an effect that fills the window's first three minutes or more.** At three times the total every one of 400 such replicates reads robust under each of them. At the claimed total a five-minute edge reads robust in 0.76 and gets a positive verdict in 0.74, against the anchor's 0.83, and Outcome 1 or 4 in 0.58 against 0.61. What these readings refuse is an effect within about two minutes of the boundary. The registered criterion refuses all of them and every real effect too.
+- **The gate is the next conjunct, as before.** With the candidate the anchor reaches a positive verdict in 0.83 and Outcome 1 in 0.61.
+- **Under the null the candidate's positives are 0.35%,** five of the seven reading Outcome 7.
+
+**The instrument.**
+
+- `compose` read 1,040 records at one commit and one design digest and refused nothing. Composed again on the workstation from the copied records, `small.json` is byte for byte the same.
+- The null cell's Test A rejects at 0.05 in 105 of 2,000, 0.053 [0.044, 0.063]; the exact binomial p against 0.05 is 0.61.
+- The pilot's ten rows equal replicate 0 of each cell field for field, timings aside, drawn again from the same seeds on other nodes.
+- Each boundary shape was what the design says: the windows that miss a one-minute burst keep under 0.002 of the MMD² and reject at the null's rate, and the shares the wider edges keep are the construction's to two decimals.
+- `git diff 9561037 HEAD -- src scripts/study1_test_d_small.py scripts/study1_test_d_rule.py scripts/study1_tree_power.py` was empty when the records were composed and read.
+- Before the run, with `scripts/study1_test_d_rule.py` changed to take a run's seed, cells and candidate, the entry above's 960 records recomposed to its `rule.json` byte for byte, and the tree run's 800 to `tree.json`. The tree driver's `rho_profile` is bit-identical to the old code's on every shape it had, over 33,750 profiles.
+- Test C ran where it decides §7.2's class: on 99 null replicates, 128 of `window_1`, 134 of `span_1`, 77 of `event_4`, 25 of `lead300_1` and none elsewhere.
+- All 1,040 task logs hold one line, the record written.
+
+**What this does not establish.**
+
+- **Anything about the archive,** or the floors at lock. As in the two entries above: generator (ii)'s draws, provisional floors of 2026-08-24, 450 of the calendar's 465 events, N = 30, one seed.
+- **Where between two and three minutes an edge starts to read robust,** or how that moves with its size. A larger artefact passes at a narrower width: ×0.75 holds 7.5 s of a two-minute edge, and already rejects in 18 of 200 at three times the total against the 10 chance would give.
+- **A wider edge at the trailing end.** Only the leading end was drawn at 2, 3 and 5 minutes. The two one-minute cells read alike: 2 and 3 robust under the candidate, 11 and 10 under six of eight.
+- **That 0.85 is the right bar for a spread effect.** It was this run's own choice, argued in the docstring. The measured share is 0.929.
+- **Whether an effect in the window's first minutes should be refused at all.** §6.4 names shifts of 1, 5, 15 and 30 minutes and does not say which a real effect may fail.
+- **A reading that would refuse a five-minute edge.** One that required both ±300 s windows would: each rejects in 560 to 585 of the anchor's 791 rejections, so it would cost the anchor power. None was fixed or tested here.
+- **The tree's null rate with Phase 4 run,** or anything about the gate.
+
+**What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written. Adopting the four smallest, six of eight or neither is the owner's decision, and a change is a dated amendment of its own.
