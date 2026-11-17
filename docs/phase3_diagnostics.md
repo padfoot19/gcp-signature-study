@@ -1679,3 +1679,90 @@ Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean 
 **Caveats.**
 - The per-candidate cost is one synthetic week's. The archive's day files differ in size and in reporting gaps.
 - The candidate count reads criteria 1, 2 and 4 only. Criteria 3 and 5 and the sub-path check are part of the measured per-candidate cost, not of the count.
+
+## 2026-11-17 — §6.1's robustness grid under a true effect: depth and kernel repeat the headline, the window decides, and an effect of the claimed size makes all 24 combinations reject in 3% of sets
+
+**Why.** §6.1 reports Test A at 24 combinations and reads one. Power was measured for that one alone, so nothing said what a true effect puts in the other 23, and the table could be read either way after the fact. The six cells and the reading are fixed in `scripts/study1_robustness_grid.py`'s docstring (`f845228`) before any replicate. This entry is the result.
+
+**Run.** Vanda, `personal-e1353371`, the 400 tasks of the full plan, one replicate set each, through `scripts/hpc/calibration/study1_robustness_grid_vanda.pbs` as committed at `b6c124e`. The clone `~/gcpsig-grid` was at `b6c124e`, whose `src/` and drivers are `f845228`'s, and every record names `b6c124e`.
+
+- Job `1563814` ran tasks 360–399 on 40 cores, 2026-11-16 15:46 to 17:05 +08. The five packs of 72 (`1563813[0-4]`) found no free node in seven hours. By the owner's instruction they gave way to nine packs of 40 from the same file (`1567512[0-8]`, tasks 0–359), the first started 2026-11-16 22:19 +08 and the last ended 2026-11-17 02:37 +08. Seven nodes, every pack exit 0, 400 records, no task failed.
+- The array of five was held, since Vanda's `qdel` takes no array id, then shrunk and released on 2026-11-17 once the 400 records existed. Each of its packs skipped its recorded sets and ended in 30 s, and the records' digest was the same before and after.
+- Seed 2026111602. Plan sha256 `37f09030…`, design digest `7892c149…`, composed `grid.json` sha256 `db952608…`.
+- Cost: 472 core-hours of process time and 505 charged; 4,249 core-seconds a set, against the workstation pilot's 3,735. The longest task took 1.31 h and the largest peak RSS was 2.0 GB.
+- Set 0 has the pilot's 144 p-values exactly, and its statistics to a relative 1.7 × 10⁻¹⁰.
+- The records, the plan and `grid.json` are in `results/study1_robustness_grid_2026-11-16/vanda/`, outside the repository, and in `~/robustness_grid` on Vanda.
+
+**Result 1: each combination's rejections at p < 0.05.** Counts of 400. The first number is the linear kernel at L = 5; the range in brackets is over the six depth-by-kernel combinations at that window.
+
+| cell | the effect | T = 60 s | 300 s | 900 s | 3,600 s |
+|---|---|---|---|---|---|
+| `null` | none | 22 (17–22) | 25 (21–28) | 24 (24–34) | 36 (30–36) |
+| `window_1` | ρ_w in the analysed 900 s and nowhere else | 44 (44–57) | 213 (213–234) | 395 (395–396) | 149 (149–167) |
+| `event_1` | the claimed per-event total over the registered seconds | 23 (22–25) | 30 (30–38) | 36 (36–43) | 102 (102–115) |
+| `span_1` | ρ_w at every second drawn | 43 (43–54) | 218 (218–254) | 396 (396–399) | 400 (400–400) |
+| `span_1.5` | 1.5 ρ_w there | 109 (109–126) | 380 (380–390) | 400 (400–400) | 400 (400–400) |
+| `span_2` | 2 ρ_w there | 186 (186–206) | 400 (400–400) | 400 (400–400) | 400 (400–400) |
+
+At p < 0.005, the p half of §7.1's clean-rejection zone:
+
+| cell | T = 60 s | 300 s | 900 s | 3,600 s |
+|---|---|---|---|---|
+| `null` | 3 (3–4) | 2 (2–2) | 1 (1–3) | 3 (2–4) |
+| `window_1` | 7 (6–9) | 77 (77–97) | 353 (353–373) | 39 (39–50) |
+| `event_1` | 3 (0–3) | 6 (4–7) | 7 (5–9) | 21 (21–27) |
+| `span_1` | 7 (6–8) | 70 (70–94) | 357 (357–368) | 400 (400–400) |
+| `span_1.5` | 15 (15–26) | 274 (274–302) | 400 (400–400) | 400 (400–400) |
+| `span_2` | 49 (49–69) | 387 (387–393) | 400 (400–400) | 400 (400–400) |
+
+**Result 2: beside a rejecting headline.** Among the sets whose headline has p < 0.05, the count of each window's combinations that reject too, as a range over them.
+
+| cell | sets whose headline rejects | T = 60 s | 300 s | the other five at 900 s | 3,600 s |
+|---|---|---|---|---|---|
+| `null` | 24 | 3–4 | 4–5 | 21–23 | 5 |
+| `window_1` | 395 | 44–57 | 213–233 | 394–395 | 148–166 |
+| `event_1` | 36 | 1–2 | 8–12 | 26–35 | 18–21 |
+| `span_1` | 396 | 43–53 | 217–253 | 396 | 396 |
+| `span_1.5` | 400 | 109–126 | 380–390 | 400 | 400 |
+| `span_2` | 400 | 186–206 | 400 | 400 | 400 |
+
+**Result 3: how many of the 24 reject.** Sets of 400.
+
+| cell | none | at least one | median | 18 or more | all 24 | all 24, 95% Wilson |
+|---|---|---|---|---|---|---|
+| `null` | 288 | 112 | 0 | 3 | 0 | [0.000, 0.010] |
+| `window_1` | 3 | 397 | 12 | 93 | 11 | [0.015, 0.049] |
+| `event_1` | 207 | 193 | 0 | 3 | 0 | [0.000, 0.010] |
+| `span_1` | 0 | 400 | 18 | 208 | 22 | [0.037, 0.082] |
+| `span_1.5` | 0 | 400 | 18 | 378 | 83 | [0.171, 0.250] |
+| `span_2` | 0 | 400 | 21 | 400 | 164 | [0.363, 0.459] |
+
+**What the tables say.**
+
+- **Depth and kernel repeat the headline.** At a given window the six combinations agree on every set in 82–100% of sets, in every cell. Their rates differ by at most 36 sets in 400 (`span_1` at 300 s), and in the effect cells RBF is ahead of linear and L = 4 ahead of L = 5 wherever they differ. Under the null a rejecting headline carries the other five 900-s combinations with it in 21–23 of 24 sets. So agreement across depth and kernel at 900 s does not tell an effect from a false positive: the six are close to one test.
+- **The window decides.** For §6.8.7's anchor as defined (`window_1`) the linear L = 5 rates are 0.11, 0.53, 0.99 and 0.37 at 60, 300, 900 and 3,600 s. A window shorter than the effect holds less of it; the longer one dilutes it with 2,700 null seconds.
+- **A true effect of the claimed size leaves most of the grid not rejecting.** The median count is 12 of 24 for `window_1` and 18 for ρ_w held at every second. All 24 reject in 11 sets of 400 for the first and 22 for the second, and in 164 of 400 at twice ρ_w. The 60-s row is the limit: 0.11 at ρ_w, 0.27 at 1.5 times it, 0.47 at twice.
+- **One rejecting combination means little.** Under the null at least one of the 24 rejects in 112 sets of 400, 0.28 [0.24, 0.33].
+- **For an effect spread over the registered period the 3,600-s row is the strongest.** `event_1` reads 102 of 400 there against the headline's 36.
+
+**Against predictions fixed beforehand.** The scratch Gaussian model's rates for the linear L = 5 combinations were written on 2026-11-16 at 15:15 +08, before the first pack started (`results/scratch_tree_model_2026-11-16/predictions_for_robustness_grid.json`). Ten of the 48 were predicted at 1.000 and read 400 of 400. Of the other 38, 35 fall inside the measured 95% Wilson interval. The three outside: the null cell at 3,600 s (below), and the 0.005 cut at 900 s for `window_1` and `span_1`, where the model said 0.84 and the run read 0.88 and 0.89. The model made no prediction for RBF or for L = 4 and 6.
+
+### The null cell at 3,600 s, followed up before this was recorded
+
+- **What was read.** The driver's control is the headline's null rate, 24 of 400, 0.060 [0.041, 0.088], and `compose` passed it. But at 3,600 s the null cell reads 36 of 400 at linear L = 5, an exact binomial upper tail of 0.0006 against 0.05, and 30–36 over the six combinations there. The RBF combinations at 900 s read 28, 32 and 34 beside the linear ones' 25, 24 and 26. At p < 0.005 the null cell is nominal at every window, 1–4 of 400 against 2 expected. A Kolmogorov–Smirnov test of the 400 linear L = 5 p-values against uniform gives 0.043 at 3,600 s and 0.41–0.74 at the others.
+- **How many tests that is.** The six combinations at a window agree in 95–97% of null sets, so the 24 null rates are about four tests' worth. One of four at a tail of 0.0006, found after looking, is about a 1-in-400 reading for the family.
+- **Why the test should be exact here.** Both samples are the binomial null, each window from its own seed, and the engine computes the observed and the permuted statistics by one function of the same sums. The one thing that differs between the samples is that an event's window is cut from a 4,500-s draw and a baseline's is drawn at its own length. On one draw of the check's windows at the run's size (450 against 4,500 at 3,600 s, L = 5, B = 200, one seed) the engine and production's `run_test_a_on_features` give the same p, 0.1443, and the same statistic to ten digits.
+- **The check** (scratch, seed 2026111701, design and reading fixed in its docstring before any window was drawn: `results/scratch_grid_null_T3600_2026-11-17/exchangeability_T3600.py`, output `exchangeability_T3600.json` and `run.log` beside it). With the run's functions at its geometry, 45,000 null event windows of 3,600 s cut as the run cuts them, against 45,000 null baselines of 3,600 s, features at depth 5. The run's linear statistic at c = 0.5 with B = 2,000 gives **p = 0.64 at L = 4 and 0.66 at L = 5**. The fixed reading called p < 0.01 a defect in the draw. Descriptively: of 1,364 coordinates four are constant and equal in both samples; over the other 1,360 the standardised mean differences have root mean square 0.99, 5.4% beyond 1.96 and a maximum of 2.65; the variance ratio has median 1.0000 and 1st to 99th percentiles 0.978 to 1.016; and the 90,000 windows are all distinct.
+- **Reading.** The cut windows and the drawn windows are the same at 100 times the run's resolution on the event side. With the engine's symmetry that leaves no mechanism, and the 36 read as a fluctuation. That is an inference from the check, not a fresh count: **no new null sets were run at 3,600 s.** The headline window has a second count: the tree run's null cell read 18 of 400 there (`docs/phase6_diagnostics.md` 2026-11-16, second entry), 42 of 800 with this run's.
+
+**What it steers, and options not taken here** (the owner's). It gates nothing and moves no registered value.
+
+1. §6.1 says the 24 are reported and does not say how they are read. These tables are what an effect of the claimed size and no effect each put there. A reading rule fixed before the archive is read is an option; so is leaving the table as a report beside these rates.
+2. Fresh null sets at 3,600 s at the run's geometry would settle the null cell by count. The check's draws took about 600 core-seconds for one set's worth at depth 5 (4,500 baselines 510 s, 450 events 27 s), so 400 sets with the linear kernel alone are about 70 core-hours; the driver has no mode for sets beyond its 400.
+
+**What this does not establish.**
+
+- The effect is generator (ii), an inter-egg correlation fresh each second, with Gaussian events against binomial baselines. Another mechanism would fill the grid differently.
+- c = 0.5 and N = 30 are §9's provisional values.
+- A set's six cells share their baselines at each window, so differences between cells are paired; each cell's own rates are what baselines of its own would give.
+- The τ_s = 15 s rung, Tests B and C off the headline, and the archive were not measured.
