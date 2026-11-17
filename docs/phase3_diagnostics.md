@@ -1753,7 +1753,7 @@ At p < 0.005, the p half of §7.1's clean-rejection zone:
 - **How many tests that is.** The six combinations at a window agree in 95–97% of null sets, so the 24 null rates are about four tests' worth. One of four at a tail of 0.0006, found after looking, is about a 1-in-400 reading for the family.
 - **Why the test should be exact here.** Both samples are the binomial null, each window from its own seed, and the engine computes the observed and the permuted statistics by one function of the same sums. The one thing that differs between the samples is that an event's window is cut from a 4,500-s draw and a baseline's is drawn at its own length. On one draw of the check's windows at the run's size (450 against 4,500 at 3,600 s, L = 5, B = 200, one seed) the engine and production's `run_test_a_on_features` give the same p, 0.1443, and the same statistic to ten digits.
 - **The check** (scratch, seed 2026111701, design and reading fixed in its docstring before any window was drawn: `results/scratch_grid_null_T3600_2026-11-17/exchangeability_T3600.py`, output `exchangeability_T3600.json` and `run.log` beside it). With the run's functions at its geometry, 45,000 null event windows of 3,600 s cut as the run cuts them, against 45,000 null baselines of 3,600 s, features at depth 5. The run's linear statistic at c = 0.5 with B = 2,000 gives **p = 0.64 at L = 4 and 0.66 at L = 5**. The fixed reading called p < 0.01 a defect in the draw. Descriptively: of 1,364 coordinates four are constant and equal in both samples; over the other 1,360 the standardised mean differences have root mean square 0.99, 5.4% beyond 1.96 and a maximum of 2.65; the variance ratio has median 1.0000 and 1st to 99th percentiles 0.978 to 1.016; and the 90,000 windows are all distinct.
-- **Reading.** The cut windows and the drawn windows are the same at 100 times the run's resolution on the event side. With the engine's symmetry that leaves no mechanism, and the 36 read as a fluctuation. That is an inference from the check, not a fresh count: **no new null sets were run at 3,600 s.** The headline window has a second count: the tree run's null cell read 18 of 400 there (`docs/phase6_diagnostics.md` 2026-11-16, second entry), 42 of 800 with this run's.
+- **Reading.** The cut windows and the drawn windows are the same at 100 times the run's resolution on the event side. With the engine's symmetry that leaves no mechanism, and the 36 read as a fluctuation. That is an inference from the check, not a fresh count: **no new null sets were run at 3,600 s.** (They were run the same day: the second entry of this date.) The headline window has a second count: the tree run's null cell read 18 of 400 there (`docs/phase6_diagnostics.md` 2026-11-16, second entry), 42 of 800 with this run's.
 
 **What it steers, and options not taken here** (the owner's). It gates nothing and moves no registered value.
 
@@ -1766,3 +1766,42 @@ At p < 0.005, the p half of §7.1's clean-rejection zone:
 - c = 0.5 and N = 30 are §9's provisional values.
 - A set's six cells share their baselines at each window, so differences between cells are paired; each cell's own rates are what baselines of its own would give.
 - The τ_s = 15 s rung, Tests B and C off the headline, and the archive were not measured.
+
+## 2026-11-17 (second entry) — the robustness grid's null cell on 800 fresh sets: 46 reject at 3,600 s where 56 would have read as the excess recurring, so the first run's 36 of 400 was a fluctuation
+
+**Why.** The entry above read the null cell at 36 of 400 at T = 3,600 s, linear, L = 5, found no mechanism in the draw, and said that was an inference and not a count. The owner asked for the count on 2026-11-17. The design and the reading are fixed in `scripts/study1_robustness_grid.py`'s docstring (`a5a52b6`) before any fresh set: the null cell alone, at 900 and 3,600 s, at the three depths and both kernels, on sets 400 to 1,199 of the same design, each seeded as the whole set is. **56 or more of the 800 with p < 0.05 at T = 3,600 s, linear, L = 5, an exact binomial upper tail below 0.01, reads as the excess recurring.** A true rate of 0.09 gives that with probability 0.98, one of 0.05 with probability 0.008.
+
+**Run.** Vanda, `personal-e1353371`, the 800 tasks of `plan --follow-up`, through `scripts/hpc/calibration/study1_robustness_grid_vanda.pbs` as committed at `b22f6cc`. The clone `~/gcpsig-grid` was at `b22f6cc`, whose `src/` and drivers are `a5a52b6`'s, and every record names `b22f6cc`.
+
+- Before the run, the follow-up's code path at full size on the measurement's set 0 gave the twelve values the Vanda record of that set holds for the null cell (workstation, 1,504 core-seconds, 1.5 GB).
+- Array `1574305[0-19]`, twenty packs of 40, submitted 2026-11-17 at 12:18 +08. Packs 0–5 ran 15:46 to 16:30 +08, exit 0: sets 400–639.
+- Pack 6 failed to launch 21 times at 16:15 ("too many failed attempts to run", exit status −3, no node recorded), before any task of it ran, and PBS put a system hold on the array, which a user cannot release. Packs 6–19 were resubmitted from the same file as fourteen separate jobs (`1579451`–`1579464`, `qsub -v PACK=i`), 19:44 to 20:42 +08, every one exit 0. The held array is still in the queue; every set it would run is recorded.
+- 800 records on twelve nodes, no task failed. Seed 2026111602, the measurement's. Plan sha256 `32a08d3d…`, design digest `80a174be…`, composed `null.json` sha256 `f4e89d54…`.
+- Cost: 258 core-hours of process time and 267 charged; 1,162 core-seconds a set. The longest task took 0.35 h and the largest peak RSS was 1.45 GB.
+- The records, the plan and `null.json` are in `results/study1_robustness_grid_null_2026-11-17/vanda/`, outside the repository, and in `~/robustness_grid_null` on Vanda.
+
+**Result.** Counts of the 800 fresh sets with p < 0.05, by depth L = 4, 5, 6.
+
+| window | linear | exact upper tail against 0.05 | RBF | exact upper tail |
+|---|---|---|---|---|
+| 900 s | 47, 45, 43 | 0.15, 0.23, 0.34 | 41, 40, 42 | 0.46, 0.52, 0.40 |
+| 3,600 s | 47, **46**, 47 | 0.15, **0.18**, 0.15 | 40, 37, 37 | 0.52, 0.71, 0.71 |
+
+- **The reading: 46 of 800 at T = 3,600 s, linear, L = 5.** That is 0.058, 95% Wilson interval [0.043, 0.076], tail 0.18, and ten sets short of the 56 fixed beforehand. The excess did not recur, and the first run's 36 of 400 read as a fluctuation.
+- The interval holds 0.05 and does not hold the first run's 0.090.
+- The other eleven combinations read 37 to 47, with tails of 0.15 to 0.71. The RBF combinations at 900 s, which the first run read at 28 to 34 of 400, read 40 to 42 of 800.
+- At p < 0.005 the twelve read 1 to 6 of 800, against 4 expected.
+- The 800 linear L = 5 p-values at 3,600 s give a Kolmogorov–Smirnov p of 0.94 against uniform, and 0.25 at 900 s.
+- The two ways the sets were run agree: 15 of the 240 the array ran and 31 of the 560 the separate jobs ran.
+
+**Beside the earlier counts.**
+
+- Pooled with the first run, 3,600 s reads 82 of 1,200, 0.068, tail 0.003. That pool holds the count that prompted the follow-up, so it is not a test of anything; it is stated because a reader can compute it.
+- The headline has four counts now: 24 of 400 in the measurement, 45 of 800 here and 18 of 400 in the tree run (`docs/phase6_diagnostics.md` 2026-11-16, second entry), 87 of 1,600, 0.054.
+
+**What it steers.** Nothing is gated and no registered value moves. The first entry's tables stand as recorded; its null row at 3,600 s and its RBF null counts at 900 s were the high end of sampling. The first entry's option 1, how §6.1's table is read, is still the owner's.
+
+**What this does not establish.**
+
+- It is this harness's null: binomial events against binomial baselines, at N = 30, c = 0.5 and τ_s = 3 s. It says nothing of the archive's baselines.
+- The 60-s and 300-s windows were not drawn again; the first run read them at 17 to 28 of 400.

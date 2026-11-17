@@ -28,6 +28,11 @@
 # A workstation pilot of the follow-up's code path on the measurement's set 0 (2026-11-17) sized
 # it: 1,504 core-seconds and 1.50 GB a set, its twelve values the Vanda record's. Forty tasks at
 # the peak are 60 GB of the 135 asked for, and the walltime is seven times that set.
+# How it was run (2026-11-17): packs 0..5 by the array (1574305[0-5]). Pack 6 failed to launch 21
+# times and PBS held the whole array, a system hold a user cannot release, so packs 6..19 went
+# from this same file as fourteen jobs of their own, which one failed launch cannot stall:
+#   for i in $(seq 6 19); do qsub -v PACK=$i <this file>; done
+# (1579451..1579464). Result: docs/phase3_diagnostics.md 2026-11-17, second entry.
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
 # takes records/ and logs/.

@@ -90,6 +90,7 @@ References
 - ``docs/pre_registration.md`` §5.1, §5.3, §6.1, §6.8.7.
 - ``scripts/study1_tree_power.py`` (the cells, the event draw and the 450 events).
 - ``docs/phase3_diagnostics.md`` 2026-11-17 (this measurement's result).
+- ``docs/phase3_diagnostics.md`` 2026-11-17, second entry (the null follow-up's result).
 """
 
 from __future__ import annotations
