@@ -1,0 +1,84 @@
+#!/bin/bash
+#PBS -N s1dsmall
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=40:mem=135gb
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#
+# The four-smallest reading of Test D on replicates that did not suggest it, on Vanda (lock-in
+# reminder 32). The owner's request of 2026-11-17: confirm that reading on a fresh run with spread
+# shapes, and test a trailing edge and edges wider than a minute.
+#
+# One pack = one of PACKS equal parts of the plan's tasks, run PAR at a time by
+# `scripts/study1_test_d_small.py task`, each single-threaded and five replicates long. The full
+# plan is 1,040 tasks in eight parts of 130. A part is 80 blocks of the effect cells, which run
+# first and take about 1.6 to 1.9 h each, then 50 null blocks of about 12 minutes: on 40 cores the
+# long ones run in two rounds and the short ones follow, about 3.8 h a pack and 1,220 core-hours
+# in all against 1,060 of process time. Submit from OUT with
+#   qsub -J 0-7 <this file>
+# The pilot plan, one replicate a cell, is 10 tasks:
+#   qsub -v PACK=0,PACKS=1,PAR=10,OUT=$HOME/test_d_small_pilot -l select=1:ncpus=10:mem=40gb \
+#        -l walltime=01:30:00 <this file>
+# and the full run is submitted to start only if it ends well (-W depend=afterok:<its id>).
+# The first confirmation run (1567311[0-3], 2026-11-16, docs/phase6_diagnostics.md 2026-11-17)
+# sized this file: with 40 tasks on a node, 1,100 core-seconds a replicate that runs Test D, 135
+# a null replicate on average, 1.95 GB a task at peak; its packs of 40 effect blocks and 200 null
+# blocks took 2.8 to 3.2 h. Forty tasks at the peak are 78 GB of the 135 asked for. The walltime
+# is one and a half times the pack's expected time: the site debits the walltime asked for when
+# a pack starts, and a pack cut short is run again with `qsub -v PACK=k`, which skips the tasks
+# already recorded.
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
+# OUT holds plan.json, written on the workstation from the pinned calendar and the tree run's
+# records and copied here, and takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="9561037"
+REPO="${REPO:-$HOME/gcpsig-tree}"
+OUT="${OUT:-$HOME/test_d_small}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PACKS="${PACKS:-8}"
+PAR="${PAR:-40}"
+DRIVER=scripts/study1_test_d_small.py
+# The driver runs the first confirmation run's steps and the tree measurement's replicate, so
+# those two files are pinned too.
+DEPS=(scripts/study1_test_d_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the three drivers unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+PER_PACK=$(( (N_TASKS + PACKS - 1) / PACKS ))
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK of $PACKS: tasks $FIRST..$LAST of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$FIRST" "$LAST" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
