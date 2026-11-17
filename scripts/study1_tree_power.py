@@ -213,6 +213,14 @@ CELLS: Final[tuple[tuple[str, str, float], ...]] = (
 )
 #: Seconds of the ``edge`` shape: the smallest start shift §6.4 makes, so the shift removes it.
 EDGE_SECONDS: Final[int] = 60
+#: The boundary shapes: which end of the T-window each sits at, and how many seconds it fills.
+EDGES: Final[Mapping[str, tuple[str, int]]] = {
+    "edge": ("first", EDGE_SECONDS),
+    "trail": ("last", EDGE_SECONDS),
+    "lead_120": ("first", 120),
+    "lead_180": ("first", 180),
+    "lead_300": ("first", 300),
+}
 #: A replicate's seed children, in the order they are spawned.
 _N_FIXED_SEEDS: Final[int] = 6
 REJECTIONS: Final[frozenset[Verdict]] = frozenset(
@@ -363,12 +371,14 @@ def rho_profile(shape: str, multiple: float, profile: EventProfile, geometry: Ge
         level = multiple * rho_window_equivalent(geometry.n_eggs, float(profile.registered_seconds))
         for first, end in profile.segments:
             rho[first:end] = level
-    elif shape == "edge":
-        # The window shape's total in the T-window's first seconds: what a boundary artefact is.
-        # No cell of this script draws it; ``study1_test_d_rule.py`` does.
-        if not 0 < EDGE_SECONDS <= geometry.T_seconds:
-            raise ValueError(f"an edge of {EDGE_SECONDS} s in a window of {geometry.T_seconds} s")
-        rho[REACH : REACH + EDGE_SECONDS] = multiple * rho_w * geometry.T_seconds / EDGE_SECONDS
+    elif shape in EDGES:
+        # The window shape's total in the seconds at one end of the T-window: what a boundary
+        # artefact is. No cell of this script draws one; the Test D rule drivers do.
+        side, seconds = EDGES[shape]
+        if not 0 < seconds <= geometry.T_seconds:
+            raise ValueError(f"an edge of {seconds} s in a window of {geometry.T_seconds} s")
+        start = REACH if side == "first" else REACH + geometry.T_seconds - seconds
+        rho[start : start + seconds] = multiple * rho_w * geometry.T_seconds / seconds
     else:
         raise ValueError(f"unknown shape {shape!r}")
     return rho

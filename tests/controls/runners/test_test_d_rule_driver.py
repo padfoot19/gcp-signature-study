@@ -290,6 +290,31 @@ def test_the_plan_states_the_reading_it_was_written_under() -> None:
     assert design["effect_threshold"] == tree.EFFECT_THRESHOLD and design["seed"] == driver.SEED
 
 
+def test_a_run_s_own_declarations_are_part_of_its_plan_and_cannot_overwrite_it() -> None:
+    """A second run reads through this driver's steps under its own specification. What it
+    declares is in its plan, so a plan read under other declarations is refused; a declaration
+    under a key the plan already holds, the seed say, is refused when the plan is written."""
+    declaring = replace(driver.FIRST, declared={"kept_target": 0.85})
+    design = driver.design_record(
+        PROFILES, SMALL_SET, replicates=SOME, calendar_sha256=None, null=NULL, spec=declaring
+    )
+    assert design == {**_design(), "kept_target": 0.85}
+    assert driver.read_design(design, spec=declaring)[2] == SOME
+    with pytest.raises(ValueError):
+        driver.read_design(design)
+    with pytest.raises(ValueError):
+        driver.read_design({**design, "kept_target": 0.5}, spec=declaring)
+    with pytest.raises(ValueError):
+        driver.design_record(
+            PROFILES,
+            SMALL_SET,
+            replicates=SOME,
+            calendar_sha256=None,
+            null=NULL,
+            spec=replace(driver.FIRST, declared={"seed": 7}),
+        )
+
+
 def _tree_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing: int | None = None
 ) -> Any:
@@ -601,6 +626,32 @@ def test_incomplete_or_foreign_records_are_refused(
     (records / "window_1_r0000.json").unlink()
     with pytest.raises(ValueError):
         driver.compose(records, design)
+
+
+def test_a_candidate_that_is_not_one_of_the_readings_is_refused_at_compose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run names its candidate among the four readings. One it misnames has no summaries to
+    hold to its criteria, and the records are refused rather than read under some other."""
+    monkeypatch.setattr(tree, "run_replicate", _replicate())
+    misnamed = replace(driver.FIRST, primary="five_of_eight")
+    design = driver.design_record(
+        PROFILES, SMALL_SET, replicates=SOME, calendar_sha256=None, null=NULL, spec=misnamed
+    )
+    records = tmp_path / "records"
+    records.mkdir()
+    for task in driver.tasks(SOME, spec=misnamed):
+        record = driver.run_task(task, design, git_head="c0ffee", spec=misnamed)
+        (records / f"{task.name}.json").write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError):
+        driver.compose(records, design, spec=misnamed)
+    named = replace(driver.FIRST, primary="four_small")
+    renamed = {**design, "rules": {**design["rules"], "primary": "four_small"}}
+    for path in records.iterdir():
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["design_sha256"] = tree.design_digest(renamed)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    assert driver.compose(records, renamed, spec=named)["primary"] == "four_small"
 
 
 # --- the steps -----------------------------------------------------------------------------------

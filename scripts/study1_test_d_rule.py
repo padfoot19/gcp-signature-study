@@ -95,7 +95,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -168,6 +168,28 @@ _SHARED: Final[tuple[str, ...]] = (
 )
 
 
+@dataclass(frozen=True)
+class Spec:
+    """One confirmation run: what it draws, which reading is its candidate, and how that is read.
+
+    Every step takes one and reads the run's seed, cells and candidate from it and from nowhere
+    else. The default is this file's run, :data:`FIRST`. ``cells`` holds the null cell first.
+    ``parts`` is the number of packs the task table is ordered in, written to the plan as
+    ``quarters``. ``primary`` names one of :func:`rules`. ``criteria`` takes the candidate's
+    summaries by cell and returns the reading, which holds the key ``confirmed``. ``declared`` is
+    whatever else the plan states, so that a plan read under other criteria is refused.
+    """
+
+    driver: str
+    seed: int
+    cells: tuple[tuple[str, str, float], ...]
+    replicates: Mapping[str, int]
+    parts: int
+    primary: str
+    criteria: Callable[[Mapping[str, Mapping[str, Any]]], dict[str, Any]]
+    declared: Mapping[str, Any] = field(default_factory=dict)
+
+
 def overlapping(geometry: tree.Geometry) -> tuple[str, ...]:
     """Return the perturbations whose window shares a second with the analysed one."""
     first, end = tree.REACH, tree.REACH + geometry.T_seconds
@@ -208,21 +230,72 @@ def rules(geometry: tree.Geometry) -> dict[str, Rule]:
     }
 
 
-def tasks(replicates: Mapping[str, int] = REPLICATES) -> list[tree.TreeTask]:
-    """Return the task table: every cell's blocks, in quarters with the effect cells first."""
+def _fragile(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the share of a cell's rejections that the reading calls fragile."""
+    robust = summary["test_d"]["robust_given_rejection"]
+    fragile: dict[str, Any] = tree._rate(robust["n"] - robust["count"], robust["n"])
+    return fragile
+
+
+def criteria(cells: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the docstring's reading of the candidate's summaries, cell by cell."""
+    power = cells["window_1"]["positive"]
+    artefact = {}
+    for name, shape, _ in CELLS:
+        if shape == "edge":
+            fragile = _fragile(cells[name])
+            artefact[name] = {
+                "fragile_given_rejection": fragile,
+                "target": FRAGILE_TARGET,
+                "met": fragile["rate"] is not None and fragile["rate"] >= FRAGILE_TARGET,
+            }
+    null = cells[CELLS[0][0]]
+    power_met = power["rate"] >= POWER_TARGET
+    return {
+        "power": {"cell": "window_1", "positive": power, "target": POWER_TARGET, "met": power_met},
+        "artefact": artefact,
+        "null": {
+            "robust_given_rejection": null["test_d"]["robust_given_rejection"],
+            "positive": null["positive"],
+        },
+        "confirmed": power_met and all(cell["met"] for cell in artefact.values()),
+    }
+
+
+#: This file's run: the candidate of 2026-11-16 and the reading fixed in the docstring.
+FIRST: Final[Spec] = Spec(
+    driver=Path(__file__).stem,
+    seed=SEED,
+    cells=CELLS,
+    replicates=REPLICATES,
+    parts=QUARTERS,
+    primary=PRIMARY,
+    criteria=criteria,
+)
+
+
+def tasks(
+    replicates: Mapping[str, int] | None = None, *, spec: Spec = FIRST
+) -> list[tree.TreeTask]:
+    """Return the task table: every cell's blocks, in parts with the effect cells first.
+
+    ``replicates`` defaults to the run's own counts.
+    """
+    counts = spec.replicates if replicates is None else replicates
     blocks = {
         name: [
-            tree.TreeTask(cell=name, first=first, count=min(tree.BLOCK, replicates[name] - first))
-            for first in range(0, replicates[name], tree.BLOCK)
+            tree.TreeTask(cell=name, first=first, count=min(tree.BLOCK, counts[name] - first))
+            for first in range(0, counts[name], tree.BLOCK)
         ]
-        for name, _, _ in CELLS
+        for name, _, _ in spec.cells
     }
-    order = sorted((name for name, _, _ in CELLS), key=lambda name: name == CELLS[0][0])
+    null = spec.cells[0][0]
+    order = sorted((name for name, _, _ in spec.cells), key=lambda name: name == null)
     return [
         task
-        for quarter in range(QUARTERS)
+        for part in range(spec.parts)
         for name in order
-        for task in blocks[name][quarter::QUARTERS]
+        for task in blocks[name][part :: spec.parts]
     ]
 
 
@@ -263,18 +336,25 @@ def design_record(
     replicates: Mapping[str, int],
     calendar_sha256: str | None,
     null: Mapping[str, Any],
+    spec: Spec = FIRST,
 ) -> dict[str, Any]:
-    """Return what every record of a run is computed and read under, as JSON reads it."""
+    """Return what every record of a run is computed and read under, as JSON reads it.
+
+    Raises
+    ------
+    ValueError
+        If the run declares a key this record already holds.
+    """
     base = tree.design_record(profiles, geometry, n_replicates=0, calendar_sha256=calendar_sha256)
     record = {
-        "driver": Path(__file__).stem,
-        "seed": SEED,
-        "cells": [list(cell) for cell in CELLS],
-        "replicates": {name: int(replicates[name]) for name, _, _ in CELLS},
-        "quarters": QUARTERS,
+        "driver": spec.driver,
+        "seed": spec.seed,
+        "cells": [list(cell) for cell in spec.cells],
+        "replicates": {name: int(replicates[name]) for name, _, _ in spec.cells},
+        "quarters": spec.parts,
         "edge_seconds": tree.EDGE_SECONDS,
         "rules": {
-            "primary": PRIMARY,
+            "primary": spec.primary,
             "alpha": ALPHA,
             "overlapping": list(overlapping(geometry)),
             "primary_need": PRIMARY_NEED,
@@ -289,19 +369,22 @@ def design_record(
         "null": dict(null),
         **{key: base[key] for key in _SHARED},
     }
+    if set(spec.declared) & set(record):
+        raise ValueError(f"the run declares {sorted(set(spec.declared) & set(record))} again")
+    record.update(spec.declared)
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
 
 def read_design(
-    design: Mapping[str, Any],
+    design: Mapping[str, Any], *, spec: Spec = FIRST
 ) -> tuple[tuple[tree.EventProfile, ...], tree.Geometry, dict[str, int], list[float]]:
     """Return a plan's profiles, geometry, replicate counts and null AUCs.
 
     Raises
     ------
     ValueError
-        If the plan differs from the record this code writes for its own contents.
+        If the plan differs from the record this code writes for its own contents under ``spec``.
     """
     try:
         geometry = tree.Geometry(**design["geometry"])
@@ -314,7 +397,7 @@ def read_design(
             )
             for p in design["profiles"]
         )
-        replicates = {name: int(design["replicates"][name]) for name, _, _ in CELLS}
+        replicates = {name: int(design["replicates"][name]) for name, _, _ in spec.cells}
         null = design["null"]
         aucs = [float(auc) for auc in null["aucs"]]
         expected = design_record(
@@ -323,6 +406,7 @@ def read_design(
             replicates=replicates,
             calendar_sha256=design["calendar_sha256"],
             null=null,
+            spec=spec,
         )
     except (KeyError, TypeError, ValueError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
@@ -334,21 +418,25 @@ def read_design(
 
 
 def run_task(
-    task: tree.TreeTask, design: Mapping[str, Any], *, git_head: str | None = None
+    task: tree.TreeTask,
+    design: Mapping[str, Any],
+    *,
+    git_head: str | None = None,
+    spec: Spec = FIRST,
 ) -> dict[str, Any]:
     """Run one block and return its record."""
-    profiles, geometry, _, _ = read_design(design)
+    profiles, geometry, _, _ = read_design(design, spec=spec)
     started = datetime.now(timezone.utc)
     clock = time.perf_counter()
-    cell = [name for name, _, _ in CELLS].index(task.cell)
+    cell = [name for name, _, _ in spec.cells].index(task.cell)
     rows = [
         tree.run_replicate(
             cell,
             replicate,
             profiles=profiles,
             geometry=geometry,
-            seed=SEED,
-            cells=CELLS,
+            seed=spec.seed,
+            cells=spec.cells,
             unconditional_c=False,
         )
         for replicate in range(task.first, task.first + task.count)
@@ -363,58 +451,32 @@ def run_task(
     }
 
 
-def _fragile(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the share of a cell's rejections that the reading calls fragile."""
-    robust = summary["test_d"]["robust_given_rejection"]
-    fragile: dict[str, Any] = tree._rate(robust["n"] - robust["count"], robust["n"])
-    return fragile
-
-
-def criteria(cells: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """Return the docstring's reading of the candidate's summaries, cell by cell."""
-    power = cells["window_1"]["positive"]
-    artefact = {}
-    for name, shape, _ in CELLS:
-        if shape == "edge":
-            fragile = _fragile(cells[name])
-            artefact[name] = {
-                "fragile_given_rejection": fragile,
-                "target": FRAGILE_TARGET,
-                "met": fragile["rate"] is not None and fragile["rate"] >= FRAGILE_TARGET,
-            }
-    null = cells[CELLS[0][0]]
-    power_met = power["rate"] >= POWER_TARGET
-    return {
-        "power": {"cell": "window_1", "positive": power, "target": POWER_TARGET, "met": power_met},
-        "artefact": artefact,
-        "null": {
-            "robust_given_rejection": null["test_d"]["robust_given_rejection"],
-            "positive": null["positive"],
-        },
-        "confirmed": power_met and all(cell["met"] for cell in artefact.values()),
-    }
-
-
-def compose(records: Path, design: Mapping[str, Any]) -> dict[str, Any]:
+def compose(records: Path, design: Mapping[str, Any], *, spec: Spec = FIRST) -> dict[str, Any]:
     """Compose the records into the result, with the instrument's check.
 
     Raises
     ------
     ValueError
-        If the records are incomplete or foreign (``study1_tree_power.read_table``), or the null
-        cell's Test A is off its level: its count of rejections at 0.05 has an exact two-sided
-        binomial p under ``LEVEL_CHECK_P`` against 0.05.
+        If the run's candidate is not one of :func:`rules`, the records are incomplete or foreign
+        (``study1_tree_power.read_table``), or the null cell's Test A is off its level: its count
+        of rejections at 0.05 has an exact two-sided binomial p under ``LEVEL_CHECK_P`` against
+        0.05.
     """
-    _, geometry, replicates, null_aucs = read_design(design)
-    rows, commit, peak = tree.read_table(records, tasks(replicates), tree.design_digest(design))
+    _, geometry, replicates, null_aucs = read_design(design, spec=spec)
+    readers = rules(geometry)
+    if spec.primary not in readers:
+        raise ValueError(f"the candidate {spec.primary!r} is not one of {sorted(readers)}")
+    rows, commit, peak = tree.read_table(
+        records, tasks(replicates, spec=spec), tree.design_digest(design)
+    )
     readings = {
         rule: {
             name: tree.cell_summary(rows[name], null_aucs, null_cell=False, robust=robust)
-            for name, _, _ in CELLS
+            for name, _, _ in spec.cells
         }
-        for rule, robust in rules(geometry).items()
+        for rule, robust in readers.items()
     }
-    level = readings[PRIMARY][CELLS[0][0]]["test_a"]["rejects_at_alpha"]
+    level = readings[spec.primary][spec.cells[0][0]]["test_a"]["rejects_at_alpha"]
     level_p = float(binomtest(level["count"], level["n"], ALPHA).pvalue)
     if level_p < LEVEL_CHECK_P:
         raise ValueError(
@@ -430,9 +492,9 @@ def compose(records: Path, design: Mapping[str, Any]) -> dict[str, Any]:
         "null_auc_count": len(null_aucs),
         "null_level_binomial_p": level_p,
         "peak_rss_gb": peak,
-        "primary": PRIMARY,
-        "criteria": criteria(readings[PRIMARY]),
-        "cells": readings[PRIMARY],
+        "primary": spec.primary,
+        "criteria": spec.criteria(readings[spec.primary]),
+        "cells": readings[spec.primary],
         "comparisons": {
             rule: {
                 name: {
@@ -445,14 +507,23 @@ def compose(records: Path, design: Mapping[str, Any]) -> dict[str, Any]:
                 for name, summary in by_cell.items()
             }
             for rule, by_cell in readings.items()
-            if rule != PRIMARY
+            if rule != spec.primary
         },
     }
 
 
-def main() -> int:
-    """Write the plan, count its tasks, run one, or compose the records."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+def main(
+    spec: Spec = FIRST, *, description: str | None = None, files: Sequence[Path] | None = None
+) -> int:
+    """Write the plan, count its tasks, run one, or compose the records.
+
+    ``files`` are the driver files a task's record answers for: each must be at one commit before
+    the task and unmoved after it. The default is this file and the tree driver.
+    """
+    drivers = (Path(__file__), Path(tree.__file__)) if files is None else tuple(files)
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n")[0] if description is None else description
+    )
     steps = parser.add_subparsers(dest="step", required=True)
     plan = steps.add_parser("plan")
     plan.add_argument("--calendar", type=Path, required=True)
@@ -478,7 +549,9 @@ def main() -> int:
         if args.pilot is not None and args.pilot < 1:
             sys.exit("refused: a pilot needs at least one replicate a cell")
         replicates = (
-            dict(REPLICATES) if args.pilot is None else {name: args.pilot for name, _, _ in CELLS}
+            dict(spec.replicates)
+            if args.pilot is None
+            else {name: args.pilot for name, _, _ in spec.cells}
         )
         try:
             calendar = load_main_set_calendar(args.calendar)
@@ -495,9 +568,10 @@ def main() -> int:
             replicates=replicates,
             calendar_sha256=hashlib.sha256(args.calendar.read_bytes()).hexdigest(),
             null=null,
+            spec=spec,
         )
         write_exclusive(args.out, json.dumps(design, indent=1).encode("utf-8"))
-        table = tasks(replicates)
+        table = tasks(replicates, spec=spec)
         print(
             f"{len(table)} tasks, {sum(t.count for t in table)} replicates, "
             f"{len(null['aucs'])} null AUCs, design {tree.design_digest(design)} -> {args.out}"
@@ -506,17 +580,17 @@ def main() -> int:
 
     design = json.loads(args.plan.read_text(encoding="utf-8"))
     try:
-        _, _, replicates, _ = read_design(design)
+        _, _, replicates, _ = read_design(design, spec=spec)
     except ValueError as refused:
         sys.exit(f"refused: {refused}")
     if args.step == "count":
-        print(len(tasks(replicates)))
+        print(len(tasks(replicates, spec=spec)))
         return 0
     if args.step == "compose":
         if args.out.exists():
             sys.exit(f"refused before reading: {args.out} already exists")
         try:
-            doc = compose(args.records, design)
+            doc = compose(args.records, design, spec=spec)
         except ValueError as refused:
             sys.exit(f"refused: {refused}")
         write_exclusive(args.out, json.dumps(doc, indent=2).encode("utf-8"))
@@ -524,7 +598,7 @@ def main() -> int:
         print(f"composed at {doc['commit']}: the candidate is {verdict} -> {args.out}")
         return 0
 
-    table = tasks(replicates)
+    table = tasks(replicates, spec=spec)
     if not 0 <= args.index < len(table):
         sys.exit(f"refused: --index {args.index} is outside the {len(table)} tasks")
     target = table[args.index]
@@ -532,14 +606,13 @@ def main() -> int:
     if path.exists():
         print(f"{target.name} is already recorded; skipped")
         return 0
-    # The replicate is the tree measurement's, so both files must be the commit's.
-    drivers = (Path(__file__), Path(tree.__file__))
+    # The replicate is the tree measurement's, so every driver file must be the commit's.
     try:
         commits = {start_state(driver) for driver in drivers}
         if len(commits) != 1:
-            raise RuntimeError(f"the two drivers name commits {sorted(commits)}")
+            raise RuntimeError(f"the driver files name commits {sorted(commits)}")
         (commit,) = commits
-        record = run_task(target, design, git_head=commit)
+        record = run_task(target, design, git_head=commit, spec=spec)
         for driver in drivers:
             unmoved(commit, driver)
     except RuntimeError as refused:

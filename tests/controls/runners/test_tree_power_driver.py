@@ -244,6 +244,36 @@ def test_the_edge_shape_packs_the_window_shape_s_total_into_the_window_s_first_m
 def test_an_edge_longer_than_the_window_is_refused() -> None:
     with pytest.raises(ValueError):
         driver.rho_profile("edge", 1.0, PROFILES[0], replace(TINY, T_seconds=30))
+    with pytest.raises(ValueError):
+        driver.rho_profile("lead_300", 1.0, PROFILES[0], replace(TINY, T_seconds=180))
+
+
+def test_the_trail_shape_packs_the_total_into_the_window_s_last_minute() -> None:
+    """Oracle: by hand. At T = 900 s the window is seconds 1,800 to 2,699 of the span, so its last
+    minute is 2,640 to 2,699, at 15 ρ_w a multiple, and nothing elsewhere."""
+    profile = _one([(0, 21_600)])
+    rho = driver.rho_profile("trail", 3.0, profile, driver.REGISTERED)
+    assert rho[2_640:2_700] == pytest.approx(3.0 * 15 * 0.334 / (29 * 450**0.5), rel=1e-12)
+    assert not rho[:2_640].any() and not rho[2_700:].any()
+    window = driver.rho_profile("window", 3.0, profile, driver.REGISTERED)
+    assert rho.sum() == pytest.approx(window.sum(), rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("shape", "seconds"), [("lead_120", 120), ("lead_180", 180), ("lead_300", 300)]
+)
+def test_a_wider_lead_fills_the_window_s_first_seconds_at_the_window_shape_s_total(
+    shape: str, seconds: int
+) -> None:
+    """Oracle: by hand. The first ``seconds`` of the window, 1,800 onward, at ρ_w·900/seconds a
+    multiple: 7.5, 5 and 3 ρ_w."""
+    profile = _one([(0, 21_600)])
+    rho = driver.rho_profile(shape, 2.0, profile, driver.REGISTERED)
+    level = 2.0 * (900 / seconds) * 0.334 / (29 * 450**0.5)
+    assert rho[1_800 : 1_800 + seconds] == pytest.approx(level, rel=1e-12)
+    assert not rho[:1_800].any() and not rho[1_800 + seconds :].any()
+    window = driver.rho_profile("window", 2.0, profile, driver.REGISTERED)
+    assert rho.sum() == pytest.approx(window.sum(), rel=1e-12)
 
 
 # --- draws ---------------------------------------------------------------------------------------
@@ -430,6 +460,23 @@ def test_a_one_minute_shift_removes_the_edge_and_only_a_third_of_the_window_shap
     gone = [label for label in kept if label.startswith("start") and label != "start-60s"]
     assert len(gone) == 7 and max(abs(kept[label]) for label in gone) < 0.15
     assert 0.2 < window["test_d"]["start+60s"][1] / window["test_a_mmd"] < 0.8
+
+
+def test_a_one_minute_shift_removes_the_trailing_edge_the_other_way(
+    no_test_c: list[tuple[int, int]],
+) -> None:
+    """The mirror of the test above. At T = 180 s the trailing edge is the window's last 60 s: a
+    start 60 s later keeps all of it, and one 60 s earlier, or any larger shift, none. An edge
+    drawn at the window's start fails both lines."""
+    geometry = replace(TINY, T_seconds=180)
+    profiles = driver.event_profiles(_calendar(), geometry)
+    cells = (("trail", "trail", 30.0),)
+    trail = driver.run_replicate(0, 0, profiles=profiles, geometry=geometry, cells=cells)
+    assert trail["test_a_p"] == FLOOR_P
+    kept = {label: mmd / trail["test_a_mmd"] for label, (_, mmd) in trail["test_d"].items()}
+    assert kept["start+60s"] > 0.5
+    gone = [label for label in kept if label.startswith("start") and label != "start+60s"]
+    assert len(gone) == 7 and max(abs(kept[label]) for label in gone) < 0.15
 
 
 def test_every_contrast_draws_baselines_of_its_own_and_of_its_own_duration(
