@@ -43,7 +43,7 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. R23, at size: the total in every second or every fourth event, and in one year's events. |
 | S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 and, at size, R23 (data missing from one arm). |
 | S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). R23 (N = 10 and 65 at size, one count throughout a set). |
-| S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. R23, at size, in the events only. |
+| S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. R23, at size, in the events only. R24, at size, one blank block in either arm. |
 | S9 | 450 events, 4,500 baselines, T = 900 s, τ_s = 3 s, L = 5, the linear kernel, B = 10,000. | 465 accepted events on the pinned registry; the calibration is re-run at the exact count before lock. | §6.8.7 | R04 (T, L, kernel); R09 (τ_s); R15 (17 events). |
 | S10 | c = 0.5, the effect floor 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³: the provisional values of 2026-08-24, measured in this world. | Re-derived at lock, in this world again. | §9.1, §9.2 | R08 (c over its grid). No run has moved a floor. |
 | S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. |
@@ -147,6 +147,20 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Not varied.* S1, S3, S4 (the anchor's shape and a one-minute leading edge only), S9, S10 (the floors are thirty eggs' at every count), S13, S14. No two assumptions together; no roster that changes within a set; missing seconds in one dose, one shape and one arm; a carrier in one egg or one year only.
 - *Limits the record states.* The above; how often the archive holds a second no egg reports; that its reading of why Test A leaves its level is a calculation the spread fits and not an experiment; a cut other than one half for the share reading.
 - *Status.* 21 of 25 lines held. Not held: Test A's level with the missing seconds (0.069 at 0.05, p above 0.95 in 0.167), both readings' share of a real effect kept in that world (0.835, 0.832 against 0.85), and six of eight with the effect in every second event (0.843). Reported with no line: the share reading triggers on 0.28 of even effects at ten eggs, and gives up the registered gate's hold on the null's chance rejections; Phase 5 reads a clean rejection in every replicate of the missing-data world. No rule changed.
+
+**R24. The tolerance of §4.5's sixth criterion: the share of complete sub-paths.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-18, which carries a dated note on R23's measurement beyond its range.
+- *Driver.* `scripts/study1_share_tolerance.py` (`1810238`; run at `f93ccc5`). Atlas `1040557[]`, 200 replicates. Design: `docs/preregistration_design_notes.md` 2026-11-12, fixed before any replicate.
+- *Steers.* The open decision on the sixth criterion's tolerance (lock-in reminder 26). The pre-fixed rule's bound is 1/60, so the choice is the owner's. Four options are listed in the record.
+- *World.* S at §9's geometry (450 against 4,500, 30 eggs, T = 900 s, L = 5, c = 0.5), with B = 200. A thinned window has one block of 1/60, 3/60 or 6/60 of its seconds in which no egg reports, on the 15-second grid.
+- *Production code.* Test A through `run_test_a_on_features`, on the linear and RBF kernels, at τ_s = 3 and 15 s.
+- *Varied.* S8, with S6 broken in one arm, in one block shape. All events or all baselines are thinned, and 5% or 20% of events at 6/60.
+- *Not varied.*
+  - S1–S5, S7, S9–S15.
+  - Scattered missing seconds: R23 drew those, at 8% in the events only, and its 0.22 imbalance in the share is past this record's largest.
+  - A dose between the arms; another T, N or number of events.
+- *Limits the record states.* That at 200 replicates the bar of 0.08 is about two standard errors; how many baselines a tolerance leaves an event, which needs the archive; power; §6.6's scan.
+- *Status.* The linear tests held at every imbalance tried, up to 6/60. RBF failed at τ_s = 3 from 3/60 and at τ_s = 15 at 6/60. Beyond this record's range, R23's scattered 8% moved the linear headline off its level (0.069 at 0.05 against the benchmark's 0.054; p above 0.95 in 0.167).
 
 ## 5. Entries: registered values and rules, and scope disclosures
 
@@ -332,7 +346,7 @@ Each was found by a later measurement, and each is on the record cited.
 ## 8. Not in this register
 
 - **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. They have a register of their own, `docs/study2_simulation_assumptions_register.md` (compiled 2026-11-18). None is entered here.
-- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8); the tolerance of §4.5's sixth criterion at production size, another session's run (`docs/phase3_diagnostics.md` 2026-11-18: S8, S6).
+- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8). The tolerance of §4.5's sixth criterion at production size has an entry since 2026-11-18 (R24).
 - **Build notes, cost and sizing pilots, mutation campaigns and numerical-stability records.** They steer no protocol decision.
 
 ## 9. Keeping it current

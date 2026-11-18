@@ -1862,3 +1862,12 @@ No cell's share of replicates with p < 0.005 exceeds 0.025.
 - §6.6's scan, which matches nothing.
 
 Also, at 200 replicates the 0.08 bar is about two standard errors above 0.05, and the reference arm's RBF report at τ_s = 3 itself reads 0.075.
+
+*(Note 2026-11-18, later. The Study 1 stress run (`docs/phase6_diagnostics.md` 2026-11-18) measured the linear headline at one point beyond this entry's largest dose, in another shape. It thinned the events only, with 8% of each event's seconds reported by no egg, scattered singly. That gives a share of complete 3-s sub-paths of about 0.78 against 1.00, an imbalance of 0.22, while the cell coverage of 0.92 sits inside criterion 5. Run at B = 10,000 on 2,000 replicates, the headline did not hold. Test A rejected at 0.05 in 0.069 of replicates, against the same driver's no-effect benchmark of 0.054, and read p above 0.95 in 0.167 against 0.046. Its statistic stayed centred, but its spread was 1.205 times the benchmark's. That run's own reading, a calculation and not an experiment, puts the spread ratio at about 1.09 at this entry's 6/60, which 200 replicates would not resolve, and makes baselines-thinner conservative.*
+
+*What it changes in the options above:*
+- *"The headline holds without the criterion" holds only within this entry's range: one block of up to 6/60.*
+- *Option 4, no criterion, now leaves the headline exposed to imbalances of the size the stress run drew.*
+- *Option 3, ±0.10, bounds the imbalance near this entry's largest dose, where a small spread inflation of the headline is possible and unresolved here.*
+- *Option 2, ±0.05, keeps the imbalance inside the range measured to hold.*
+- *No option's own figures move.)*
