@@ -266,11 +266,19 @@ def regate(row: Row, reading: str) -> Row:
     return {**row, "gate": {**row["gate"], "verdict": gate_verdict(row["gate"], reading)}}
 
 
-def pool(name: str, rows: Mapping[str, Sequence[Row]], tree_aucs: Sequence[float]) -> list[float]:
+def pool(
+    name: str,
+    rows: Mapping[str, Sequence[Row]],
+    tree_aucs: Sequence[float],
+    *,
+    pools: Mapping[str, str] = POOLS,
+) -> list[float]:
     """Return the null AUCs a cell's Test C is read against.
 
     A block's pool is the leading replicates of its own null cell. They must open the cell's rows
     in replicate order: a null-cell replicate is read against the others by its place among them.
+    ``pools`` names each cell's null cell; the default is this run's, and a run that draws other
+    cells in the same way gives its own.
 
     Raises
     ------
@@ -278,14 +286,14 @@ def pool(name: str, rows: Mapping[str, Sequence[Row]], tree_aucs: Sequence[float
         If a block's own null cell does not open with its leading replicates in order, or holds
         no AUC on one of them.
     """
-    if name not in POOLS:
+    if name not in pools:
         return list(tree_aucs)
-    leading = rows[POOLS[name]][:C_LEADING]
+    leading = rows[pools[name]][:C_LEADING]
     if [row["replicate"] for row in leading] != list(range(len(leading))):
-        raise ValueError(f"{POOLS[name]} does not open with its leading replicates in order")
+        raise ValueError(f"{pools[name]} does not open with its leading replicates in order")
     aucs = [row["test_c_auc"] for row in leading]
     if not aucs or any(auc is None for auc in aucs):
-        raise ValueError(f"{POOLS[name]} holds no AUC on one of its leading replicates")
+        raise ValueError(f"{pools[name]} holds no AUC on one of its leading replicates")
     return [float(auc) for auc in aucs]
 
 
