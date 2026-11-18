@@ -1,8 +1,8 @@
 #!/bin/bash
 #PBS -N s1stress
 #PBS -P personal-e1353371
-#PBS -l select=1:ncpus=40:mem=200gb
-#PBS -l walltime=06:30:00
+#PBS -l select=1:ncpus=72:mem=480gb
+#PBS -l walltime=07:30:00
 #PBS -j oe
 #
 # Test D's two candidate readings and the genuineness gate in worlds no earlier run drew, on Vanda
@@ -11,25 +11,33 @@
 #
 # One pack = one of PACKS equal parts of the plan's tasks, run PAR at a time by
 # `scripts/study1_tree_stress.py task`, each single-threaded and five replicates long. The full
-# plan is 1,660 tasks in ten parts of 166. A part is 70 blocks of the effect cells, the
-# sixty-five-egg ones first, which take about 1.4 to 2.0 h each, then 96 blocks of the four null
-# cells of 12 to 24 minutes: on 40 cores the long ones run in two rounds and the short ones fill
-# in, about 3.9 h a pack and 1,560 core-hours in all against 1,380 of process time. Submit from
-# OUT with
-#   qsub -J 0-9 <this file>
+# plan is 1,660 tasks, ordered in ten parts of 166: 70 blocks of the effect cells, the
+# sixty-five-egg ones first, then 96 short blocks of the four null cells. A pack is two of those
+# parts, 332 tasks, on a whole node of 72 cores. Submit from OUT with
+#   qsub -J 0-4 <this file>
 # The pilot plan, one replicate a cell, is 17 tasks:
 #   qsub -v PACK=0,PACKS=1,PAR=17,OUT=$HOME/tree_stress_pilot -l select=1:ncpus=17:mem=68gb \
 #        -l walltime=01:30:00 <this file>
-# and the full run is submitted to start only if it ends well (-W depend=afterok:<its id>).
-# The second confirmation run (1574078[0-7], 2026-11-17, docs/phase6_diagnostics.md, second
-# entry of that date) sized this file: with 40 tasks on a node, 1,120 to 1,180 core-seconds a
-# replicate that runs Test D at thirty eggs and 141 a null replicate; 1.96 GB a task at peak.
-# A workstation timing of the feature step at 10, 30 and 65 eggs (12.5, 13.8 and 15.8 ms a
-# window, 2026-11-18) and the gate's one leave-out an egg put a sixty-five-egg replicate near
-# 1,450 core-seconds and a ten-egg one near 1,000. A sixty-five-egg task holds 0.5 GB of event
-# spans where a thirty-egg one holds 0.25, so forty tasks are under 110 GB of the 200 asked for.
-# The walltime is about one and two thirds of the pack's expected time: the site debits the
-# walltime asked for when a pack starts, and a pack cut short is run again with
+#
+# Why a whole node. The pilot (1582587, 2026-11-18, 17 cores of CN-152) ended well and ran slow:
+# each task's elapsed time was 1.45 to 2.10 times its processor time, where no task of the three
+# earlier runs read over 1.01, on seventeen nodes, CN-152 among them. A one-core job on the same
+# node (1582624) showed why: 36 `vasp_std` processes of another user, each on a core of its own
+# and using 84 to 100% of it, nine of them on cores of the pilot's seventeen, while 18 of the
+# node's 72 cores sat idle. The scheduler lists a job on that node that has no job cgroup
+# there. Two more one-off jobs (1582622, 1582623) showed that a job is otherwise held to exactly
+# its own cores. A pack that shares a node can be handed such a neighbour at any time; one that
+# asks for all 72 cores shares with nobody.
+#
+# Sizes, from the pilot's processor seconds a replicate: 1,710 at sixty-five eggs, 1,240 to
+# 1,300 at thirty, 1,090 at ten (Test C adds 120 to 135), 100 a null replicate and 300 one on
+# which Test C runs; 2.19 GB a task at most. A part is then about 154 core-hours and the run
+# about 1,540. With 72 at a time a pack's first 70 long blocks start at once, the short ones
+# and the second part's long ones follow as cores free, and the pack ends with its last
+# sixty-five-egg blocks at about 4.5 h: 325 core-hours a pack, 1,620 in all. The second
+# confirmation run's replicates cost 12% more processor time with 40 on a node than its pilot's
+# did with 13, so 72 on a node may cost more again; the walltime leaves two thirds over 4.5 h.
+# The site debits the walltime asked for when a pack starts. A pack cut short is run again with
 # `qsub -v PACK=k`, which skips the tasks already recorded.
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and the tree run's
@@ -40,8 +48,8 @@ PRECOMMIT_SHA="cf22d1c"
 REPO="${REPO:-$HOME/gcpsig-tree}"
 OUT="${OUT:-$HOME/tree_stress}"
 PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
-PACKS="${PACKS:-10}"
-PAR="${PAR:-40}"
+PACKS="${PACKS:-5}"
+PAR="${PAR:-72}"
 DRIVER=scripts/study1_tree_stress.py
 # The driver runs the first confirmation run's steps and the tree measurement's replicate, so
 # those two files are pinned too.
