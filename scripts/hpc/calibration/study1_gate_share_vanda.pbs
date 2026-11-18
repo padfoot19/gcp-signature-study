@@ -1,0 +1,89 @@
+#!/bin/bash
+#PBS -N s1gate
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=480gb
+#PBS -l walltime=07:00:00
+#PBS -j oe
+#
+# §6.8.6's gate read by the share of the effect a subset carries, on fresh replicates, on Vanda
+# (lock-in reminder 32). The owner's instruction of 2026-11-18: confirm the share reading on
+# fresh replicates and charge it to CFP05-SF-180.
+#
+# One pack = one of PACKS equal parts of the plan's tasks, run PAR at a time by
+# `scripts/study1_gate_share.py task`, each single-threaded and five replicates long. The full
+# plan is 2,200 tasks, ordered in ten parts of 220: 60 blocks of the effect cells, the
+# sixty-five-egg ones first, then 160 short blocks of the three null cells. A pack is two of those
+# parts, 440 tasks, on a whole node of 72 cores. Submit from OUT, one job a pack (the site's qdel
+# takes no array id, so a pack of an array cannot be withdrawn):
+#   for k in 0 1 2 3 4; do qsub -v PACK=$k <this file>; done
+# The pilot plan, one replicate a cell, is 14 tasks:
+#   qsub -v PACK=0,PACKS=1,PAR=14,OUT=$HOME/gate_share_pilot -l select=1:ncpus=14:mem=56gb \
+#        -l walltime=01:30:00 <this file>
+#
+# Why a whole node. The stress run's pilot (1582587, 2026-11-18) ran at half speed on 17 cores of
+# a shared node: another user's processes, in no job's own cores, sat on nine of them. A pack
+# that asks for all 72 cores shares with nobody (`study1_tree_stress_vanda.pbs`).
+#
+# Sizes, from the stress run's processor seconds a replicate on which Test A rejects: 1,490 at
+# sixty-five eggs, 1,160 at thirty, 970 at ten; about 95 a null replicate, and 115 to 155 more
+# where Test C runs. The effect cells are then about 930 core-hours and the three null cells
+# about 370, 1,300 in all and 260 a pack. With 72 at a time a pack's 60 long blocks of the first
+# part start at once and the pack ends at about 4.2 h: 300 core-hours a pack, 1,500 in all. The
+# walltime leaves two thirds over that. The site debits the walltime asked for when a pack
+# starts. A pack cut short is run again with `qsub -v PACK=k`, which skips the tasks already
+# recorded.
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
+# OUT holds plan.json, written on the workstation from the pinned calendar and the tree run's
+# records and copied here, and takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="aea08ff"
+REPO="${REPO:-$HOME/gcpsig-tree}"
+OUT="${OUT:-$HOME/gate_share}"
+PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK or submit as an array}}"
+PACKS="${PACKS:-5}"
+PAR="${PAR:-72}"
+DRIVER=scripts/study1_gate_share.py
+# The driver reads the stress run's worlds and pools, runs the first confirmation run's steps and
+# the tree measurement's replicate, so those three files are pinned too.
+DEPS=(scripts/study1_tree_stress.py scripts/study1_test_d_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the four drivers unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+PER_PACK=$(( (N_TASKS + PACKS - 1) / PACKS ))
+FIRST=$((PACK * PER_PACK))
+LAST=$((FIRST + PER_PACK - 1))
+if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+echo "pack $PACK of $PACKS: tasks $FIRST..$LAST of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$FIRST" "$LAST" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
