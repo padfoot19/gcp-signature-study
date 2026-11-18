@@ -1805,3 +1805,60 @@ At p < 0.005, the p half of §7.1's clean-rejection zone:
 
 - It is this harness's null: binomial events against binomial baselines, at N = 30, c = 0.5 and τ_s = 3 s. It says nothing of the archive's baselines.
 - The 60-s and 300-s windows were not drawn again; the first run read them at 17 to 28 of 400.
+
+## 2026-11-18 — §4.5's sixth criterion, its tolerance at production size: the linear tests hold at every imbalance tried, the RBF report fails from 3/60 at τ_s = 3, so the rule's bound is 1/60 and the choice goes to the owner
+
+**Why.** Lock-in reminder 26. Amendment 2026-11-11 (fourth entry) left precision as the residual of the §5.1 feature: a window with fewer complete sub-paths is a noisier estimate, which §4.5's coverage criterion does not bound. The owner decided on 2026-11-12 to add a sixth matching criterion on the share of complete sub-paths, with its tolerance checked at production size before the amendment is written.
+- **The design:** the measurement, the seed and the rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-12, "§4.5's sixth criterion").
+
+**What ran.**
+- **The job:** Atlas array `1040557[]`, 200 one-replicate tasks in 9 packs of 24 cores, through `scripts/study1_share_tolerance.py`.
+- **The code:** from a clone at `f93ccc5`, the pin being `1810238`.
+- **The draws:** seed 2026111201; 450 binomial event windows against 4,500 binomial baselines; N = 30, T = 900 s, L = 5, c = 0.5, B = 200.
+- **The tests:** Test A on the linear and RBF kernels, at τ_s = 3 and 15 s.
+- **The arms:** thinning blanks one block of 1/60, 3/60 or 6/60 of the window, in which no egg reports. It is applied to every event against complete baselines, or to every baseline against complete events, or at 6/60 to the first 5% or 20% of the events.
+- **When:** records finished on 2026-11-16.
+- **The composition:** on the Atlas login node on 2026-11-18, giving `/hpctmp/e1353371/s1_share_tolerance/tolerance.json`, md5 `2f668225c6a0250ff59880cc6f0cb4dd`.
+- **Cost:** about 3.8 core-hours a replicate (13,670 s), about 760 in all, against the 2.4 estimated from a multithreaded workstation timing.
+
+**Results.** The share of the 200 replicates with p < 0.05, with its Wilson 95% interval. Bold marks a cell above the rule's 0.08.
+
+| Arm | Linear, τ_s = 3 | Linear, τ_s = 15 | RBF, τ_s = 3 | RBF, τ_s = 15 |
+|---|---|---|---|---|
+| reference | 0.055 (0.031–0.096) | 0.065 (0.038–0.108) | 0.075 (0.046–0.120) | 0.060 (0.035–0.102) |
+| events thinned 1/60 | 0.050 (0.027–0.090) | 0.075 (0.046–0.120) | 0.070 (0.042–0.114) | 0.065 (0.038–0.108) |
+| baselines thinned 1/60 | 0.045 (0.024–0.083) | 0.065 (0.038–0.108) | 0.075 (0.046–0.120) | 0.065 (0.038–0.108) |
+| events thinned 3/60 | 0.055 (0.031–0.096) | 0.060 (0.035–0.102) | **0.090 (0.058–0.138)** | 0.060 (0.035–0.102) |
+| baselines thinned 3/60 | 0.035 (0.017–0.070) | 0.055 (0.031–0.096) | **0.100 (0.066–0.149)** | 0.070 (0.042–0.114) |
+| events thinned 6/60 | 0.065 (0.038–0.108) | 0.080 (0.050–0.126) | **0.225 (0.173–0.288)** | **0.140 (0.099–0.195)** |
+| baselines thinned 6/60 | 0.035 (0.017–0.070) | 0.060 (0.035–0.102) | **0.210 (0.159–0.272)** | **0.150 (0.107–0.206)** |
+| 5% of events thinned 6/60 | 0.050 (0.027–0.090) | 0.050 (0.027–0.090) | 0.080 (0.050–0.126) | 0.045 (0.024–0.083) |
+| 20% of events thinned 6/60 | 0.060 (0.035–0.102) | 0.070 (0.042–0.114) | **0.105 (0.070–0.155)** | 0.055 (0.031–0.096) |
+
+No cell's share of replicates with p < 0.005 exceeds 0.025.
+
+**The rule's reading.**
+- **Every statistic holds** in the reference arm and at 1/60.
+- **At 3/60** the RBF report at τ_s = 3 does not hold, in either direction (0.090 and 0.100).
+- **At 6/60** neither RBF report holds (0.14 to 0.225).
+- **The bound** is therefore 1/60, and by step 3 the choice goes back to the owner, with the prevalence arms beside it. At 6/60 the 5% arm holds and the 20% arm does not (RBF at τ_s = 3, 0.105).
+
+**What it means.**
+- **The headline holds without the criterion.** Linear Test A at τ_s = 3 reads at most 0.065 under every imbalance tried, up to every event or every baseline missing 6/60 of its window. Linear at τ_s = 15 reads at most 0.080.
+- **What the criterion would protect is the RBF report,** chiefly at τ_s = 3. There, an imbalance of 3/60 in either direction roughly doubles the nominal rate, and 6/60 multiplies it about four times.
+- **This agrees with the 40-against-80 result of 2026-11-11** (an imbalance of 0.22 raised the RBF report to about 0.09), now at the production size.
+
+**Options for the owner** (none taken here; the choice is its own amendment, and a choice against the rule is stated as one):
+1. **±1/60, the bound the rule found.** Every statistic is protected at the levels tried. It is close to exact matching on the share: an event whose window holds an outage of more than about 15 seconds is matched only to baselines with nearly the same loss, so its pool shrinks. How many events that leaves with fewer than ten baselines needs the archive; the design note says this measurement cannot establish it.
+2. **±0.05, the 3/60 step.** The headline and both τ_s = 15 reports hold. RBF at τ_s = 3 can run at about 0.09–0.10 under an imbalance of that size, which would be disclosed beside the RBF cells of §6.1's table.
+3. **±0.10, criterion 5's own tolerance and the note's proposal.** RBF at τ_s = 3 can reach about 0.2, and at τ_s = 15 about 0.15, under total imbalance at that size. At a prevalence of 5% of events every statistic held.
+4. **No sixth criterion.** The share is unbounded. The 2026-11-11 run broke the RBF report at an imbalance of 0.72, and the linear tests are not measured beyond 6/60.
+
+**What this does not establish** (as the design note stated):
+- The bound at another T, N or number of events.
+- Arrangements of empty seconds that give the two scales different shares.
+- Power under an effect.
+- How many baselines a tolerance leaves an event, which needs the archive.
+- §6.6's scan, which matches nothing.
+
+Also, at 200 replicates the 0.08 bar is about two standard errors above 0.05, and the reference arm's RBF report at τ_s = 3 itself reads 0.075.

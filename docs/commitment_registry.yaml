@@ -3830,6 +3830,11 @@ commitments:
       report rejected a null in 0.855 to 0.980 of replicates at tau_s = 15, and the linear
       statistic at tau_s = 15 in 0.080 to 0.083. Whether §4.5 should match that share is the
       owner's. §6.6's scan on windows with few complete sub-paths is unmeasured.
+      The owner decided on 2026-11-12 to add the sixth criterion, its tolerance measured first.
+      MEASURED 2026-11-18 (docs/phase3_diagnostics.md 2026-11-18; Atlas 1040557[], 200 replicates
+      at the production size): the linear tests hold at every imbalance tried, up to 6/60. RBF at
+      tau_s = 3 fails from 3/60, so the pre-fixed rule's bound is 1/60 and the tolerance goes
+      back to the owner, with four options listed there. Not amended.
 
   - id: s1-path-lift-single-implementation
     study: 1
