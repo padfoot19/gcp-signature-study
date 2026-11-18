@@ -4493,3 +4493,215 @@ At the claimed total, `lead300_1`, the two windows keep 0.61 and 0.63 and reject
 - **The tree's null rate with Phase 4 run,** or anything about the gate.
 
 **What follows.** Nothing is changed by this entry. §6.4's criterion and §7.2's cap on a fragile rejection stand as written. Adopting the four smallest, six of eight or neither is the owner's decision, and a change is a dated amendment of its own.
+
+## 2026-11-18 — Test D's two readings and the gate where the egg count, the events, the coverage and the effect's carrier change: 21 of 25 lines held; with 8% of each event's seconds unreported Test A rejects a null in 0.069 and both readings keep 0.83 of a real effect; the share reading of the gate triggers on no even effect at thirty or sixty-five eggs, on every carrier, and on 0.28 of even effects at ten eggs
+
+**Why.** Every run of Test D, the gate and the outcome tree so far drew one world: thirty eggs, complete data, every event alike, and an effect spread evenly over the eggs (`docs/simulation_assumptions_register.md`, section 6). Two rules wait on those runs: §6.4's criterion, with two candidate readings (the two entries of 2026-11-17), and §6.8.6's gate, which at the claimed size triggers on a quarter of evenly spread rejections. On 2026-11-18 the owner asked for a run that moves the assumptions those runs held fixed before either rule is amended, and then to build it and submit it. The cells, the readings and the lines are fixed in `scripts/study1_tree_stress.py`'s docstring (`cf22d1c`) before any replicate.
+
+**The design.** Seventeen cells in six blocks, 8,300 replicates. Each block moves one assumption and leaves the others as the earlier runs had them. Otherwise it is the tree run's size, floors, 450 events and replicate.
+
+- *Benchmark:* thirty eggs, complete data, every event alike. `null` (2,000) and `window` (400), ρ_w in the analysed 900 s.
+- *Ten eggs and sixty-five eggs:* every window at that count, each effect at the count's own ρ_w(N). `n10_null`, `n65_null`, `n10_window`, `n65_window` (400 each); `n10_edge`, `n65_edge` (100 each), three times the window shape's total in the window's first 60 s.
+- *Uneven events:* `half` (400), the set's total in every second event; `quarter` (400), in every fourth.
+- *Missing data:* 8% of each event's seconds reported by no egg, single seconds over the whole span Test D reads, the baselines complete. `missing_null` (2,000), `missing_window` (400), `missing_edge` (100). The two sides' coverage differs by 0.08, inside §4.5's tolerance of 0.10. The events keep about 0.78 of their 3-second sub-paths.
+- *Carriers:* `egg_04` and `egg_05` (200 each), one egg's mean raised by 0.04 and 0.05 SD and no correlation; `year_12` and `year_15` (200 each), 12 and 15 ρ_w in the 33 events of 2009 and nothing elsewhere.
+
+**The readings.** Test D four ways, as in the second entry of 2026-11-17. The gate three ways: as registered; `half`, where an effect at or above the floor triggers when the worst admissible subset's removal leaves less than half of it; `both`, where the registered reading and `half` must both trigger. Four lines, 25 cells in all: a real effect is kept (at least 0.85 of Test A's rejections read robust, five cells under each of the two candidate readings); an artefact is refused (at least 0.90 read fragile, three cells under each); Test A holds its level with no effect (four null cells, an exact binomial upper tail of at least 0.01); and `half` tells a carrier from an even effect (at most 0.05 of `window`, at least 0.90 of each carrier).
+
+**Run.** Vanda, `personal-e1353371`, through `scripts/hpc/calibration/study1_tree_stress_vanda.pbs` as committed at `b087b1a`, pinned at `cf22d1c`. The clone `~/gcpsig-tree` was at `e2ea6b4`, whose `src/` and three drivers are `cf22d1c`'s, and every record names it.
+
+- Pilot `1582587`: one replicate a cell on 17 cores of CN-152, 07:20 to 08:01 +08, exit 0. It ran at half speed: each task's elapsed time was 1.45 to 2.10 times its processor time. Three one-core jobs (`1582622` to `1582624`) showed another user's processes, in no job's own cores, on nine of the pilot's seventeen.
+- So the run was five jobs of a whole 72-core node each, a fifth of the tasks a job: `1582648` (CN-041, 08:16 to 12:50), `1582649` (CN-130, 08:16 to 12:39), `1582650` (CN-123, 08:26 to 12:56), `1582651` (CN-038, 08:26 to 12:55) and `1582652` (CN-122, 17:30 to 22:02). The fifth waited first for the allocation's balance and then for a free node, and ran as submitted. Every job exit 0.
+- 1,660 records, 8,300 replicates. No task failed.
+- Seed 2026111801. Plan sha256 `99512eee…`, design digest `f7067ef2…`, composed `stress.json` sha256 `25699223…`. The plan carries the tree run's 400 null-cell AUCs.
+- Cost: 1,408 core-hours of process time and 1,617 charged for the five jobs. A job took 4 h 23 min to 4 h 34 min and the largest peak RSS was 2.20 GB. A replicate on which Test A rejects cost about 970 core-seconds at ten eggs, 1,160 at thirty and 1,490 at sixty-five, and Test C 115 to 155 more where it ran.
+- The records, the plans, the logs and `stress.json` are in `results/study1_tree_stress_2026-11-18/`, outside the repository, and in `~/tree_stress` on Vanda.
+
+**Result: the 25 lines.** `compose` reads 21 held. A line is read on the measured share, as fixed beforehand.
+
+| line | reading | cell | measured | 95% Wilson interval | needed | held |
+|---|---|---|---|---|---|---|
+| a real effect is kept | the four smallest | `n10_window` | 348 of 398, 0.874 | [0.838, 0.903] | at least 0.85 | yes |
+| | | `n65_window` | 350 of 395, 0.886 | [0.851, 0.914] | | yes |
+| | | `half` | 344 of 394, 0.873 | [0.837, 0.902] | | yes |
+| | | `quarter` | 367 of 396, 0.927 | [0.897, 0.949] | | yes |
+| | | `missing_window` | 324 of 388, 0.835 | [0.795, 0.869] | | **no** |
+| | six of eight | `n10_window` | 341 of 398, 0.857 | [0.819, 0.888] | at least 0.85 | yes |
+| | | `n65_window` | 343 of 395, 0.868 | [0.831, 0.898] | | yes |
+| | | `half` | 332 of 394, 0.843 | [0.803, 0.875] | | **no** |
+| | | `quarter` | 360 of 396, 0.909 | [0.877, 0.934] | | yes |
+| | | `missing_window` | 323 of 388, 0.832 | [0.792, 0.866] | | **no** |
+| an artefact is refused | the four smallest | `n10_edge` | 98 of 100 | [0.930, 0.994] | at least 0.90 | yes |
+| | | `n65_edge` | 99 of 100 | [0.946, 0.998] | | yes |
+| | | `missing_edge` | 97 of 100 | [0.915, 0.990] | | yes |
+| | six of eight | `n10_edge` | 96 of 100 | [0.902, 0.984] | at least 0.90 | yes |
+| | | `n65_edge` | 97 of 100 | [0.915, 0.990] | | yes |
+| | | `missing_edge` | 94 of 100 | [0.875, 0.972] | | yes |
+| Test A holds its level | | `null` | 108 of 2,000, 0.054; upper tail 0.22 | [0.045, 0.065] | an upper tail of at least 0.01 | yes |
+| | | `n10_null` | 25 of 400, 0.063; upper tail 0.15 | [0.043, 0.091] | | yes |
+| | | `n65_null` | 18 of 400, 0.045; upper tail 0.71 | [0.029, 0.070] | | yes |
+| | | `missing_null` | 137 of 2,000, 0.069; upper tail 0.00018 | [0.058, 0.080] | | **no** |
+| `half` tells a carrier from an even effect | | `window` | 0 of 329 | [0.000, 0.012] | at most 0.05 | yes |
+| | | `egg_04` | 168 of 168 | [0.978, 1.000] | at least 0.90 | yes |
+| | | `egg_05` | 199 of 199 | [0.981, 1.000] | | yes |
+| | | `year_12` | 130 of 131, 0.992 | [0.958, 0.999] | | yes |
+| | | `year_15` | 190 of 191, 0.995 | [0.971, 0.999] | | yes |
+
+Beside the first line, the benchmark `window`: 353 of 390 under the four smallest, 0.905 [0.872, 0.930], and 342 of 390 under six of eight, 0.877 [0.841, 0.906]. Each of the three shares under 0.85 has the bar inside its interval.
+
+**Result: the four readings on the same rows.** Robust readings among Test A's rejections, then positive verdicts among all replicates. Only the first two columns were held to a line.
+
+| cell | rejections, of replicates | the four smallest | at least 6 of the 8 that overlap | at least 7 of the 13 windows | as registered |
+|---|---|---|---|---|---|
+| `null`, the benchmark's | 108 of 2,000 | 14, 6 | 13, 5 | 16, 8 | 0, 0 |
+| `window`, the benchmark's | 390 of 400 | 353, 337 | 342, 331 | 349, 336 | 0, 0 |
+| `n10_null` | 25 of 400 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| `n10_window` | 398 of 400 | 348, 333 | 341, 327 | 345, 330 | 0, 0 |
+| `n10_edge` | 100 of 100 | 2, 2 | 4, 4 | 7, 7 | 0, 0 |
+| `n65_null` | 18 of 400 | 2, 1 | 2, 1 | 2, 1 | 0, 0 |
+| `n65_window` | 395 of 400 | 350, 338 | 343, 335 | 348, 339 | 0, 0 |
+| `n65_edge` | 100 of 100 | 1, 1 | 3, 3 | 8, 8 | 0, 0 |
+| `half` | 394 of 400 | 344, 323 | 332, 316 | 336, 319 | 0, 0 |
+| `quarter` | 396 of 400 | 367, 346 | 360, 341 | 363, 344 | 0, 0 |
+| `missing_null` | 137 of 2,000 | 16, 6 | 17, 7 | 21, 7 | 0, 0 |
+| `missing_window` | 388 of 400 | 324, 301 | 323, 304 | 332, 311 | 0, 0 |
+| `missing_edge` | 100 of 100 | 3, 3 | 6, 6 | 11, 11 | 0, 0 |
+| `egg_04` | 195 of 200 | 171, 160 | 171, 157 | 172, 158 | 0, 0 |
+| `egg_05` | 200 of 200 | 199, 198 | 196, 195 | 197, 196 | 0, 0 |
+| `year_12` | 187 of 200 | 147, 122 | 143, 123 | 146, 124 | 0, 0 |
+| `year_15` | 200 of 200 | 196, 189 | 192, 186 | 192, 186 | 0, 0 |
+
+- The four smallest keep as many rejections as six of eight or more in each of the six even-effect cells, and refuse as many or more in each of the three artefact cells. One-minute artefacts read robust, the three cells together: 6 of 300 under the four smallest, 13 of 300 under six of eight.
+- Row by row among the rejections of `window`: both keep 332, the four smallest alone 21, six of eight alone 10. In `half` 318, 26 and 14; in `missing_window` 299, 25 and 24.
+- A carrier reads robust. Test D does not tell one egg or one year from an even effect and was not built to: 0.79 to 1.00 of the carriers' rejections under the four smallest. The gate is the rule that stops them.
+- The registered criterion reads no rejection robust in any cell, as in the three earlier runs.
+
+**Result: the gate's three readings.** Triggers among the rejections at or above the floor, the ones the gate applies to.
+
+| cell | rejections at or above the floor | as registered | `half` | `both` |
+|---|---|---|---|---|
+| `window`, the benchmark's | 329 | 77, 0.234 [0.192, 0.283] | 0 [0.000, 0.012] | 0 |
+| `n65_window` | 340 | 75, 0.221 [0.180, 0.268] | 0 [0.000, 0.011] | 0 |
+| `half` | 326 | 87, 0.267 [0.222, 0.317] | 0 [0.000, 0.012] | 0 |
+| `quarter` | 344 | 88, 0.256 [0.213, 0.304] | 0 [0.000, 0.011] | 0 |
+| `missing_window` | 320 | 104, 0.325 [0.276, 0.378] | 2, 0.006 [0.002, 0.022] | 2 |
+| `n10_window` | 326 | 171, 0.525 [0.470, 0.578] | 90, 0.276 [0.230, 0.327] | 86, 0.264 [0.219, 0.314] |
+| `egg_04` | 168 | 165, 0.982 [0.949, 0.994] | 168, 1.000 [0.978, 1.000] | 165 |
+| `egg_05` | 199 | 199 | 199 | 199 |
+| `year_12` | 131 | 131 | 130, 0.992 [0.958, 0.999] | 130 |
+| `year_15` | 191 | 191 | 190, 0.995 [0.971, 0.999] | 190 |
+| `n10_edge`, `n65_edge`, `missing_edge` | 100 each | 0 | 0 | 0 |
+| `null`, the benchmark's | 10 | 9 | 0 | 0 |
+| `n10_null`, `n65_null`, `missing_null` | 2, 5, 19 | 2, 4, 15 | 1, 1, 1 | 1, 1, 1 |
+
+The share the worst admissible subset's removal leaves, among the same rejections:
+
+| cell | least | 5th percentile | median | 95th percentile | most |
+|---|---|---|---|---|---|
+| `window`, the benchmark's | 0.57 | 0.63 | 0.72 | 0.80 | 0.82 |
+| `n65_window` | 0.56 | 0.66 | 0.78 | 0.85 | 0.89 |
+| `half` | 0.51 | 0.62 | 0.72 | 0.79 | 0.83 |
+| `quarter` | 0.54 | 0.63 | 0.72 | 0.80 | 0.83 |
+| `missing_window` | 0.49 | 0.56 | 0.69 | 0.77 | 0.82 |
+| `n10_window` | 0.23 | 0.38 | 0.55 | 0.67 | 0.72 |
+| `egg_04` | −0.20 | −0.15 | −0.03 | 0.19 | 0.47 |
+| `egg_05` | −0.09 | −0.08 | −0.01 | 0.19 | 0.46 |
+| `year_12` | −0.28 | −0.17 | 0.00 | 0.31 | 0.68 |
+| `year_15` | −0.18 | −0.12 | −0.02 | 0.20 | 0.68 |
+
+- **At thirty and sixty-five eggs the two kinds do not overlap much.** An even effect keeps 0.49 or more of itself in every one of 1,659 rejections, and a carrier keeps under a half in all but one of each year cell. The cut of one half sits at the lower edge of the even effects: the least are 0.49 to 0.57.
+- **At ten eggs they overlap.** One egg of ten is a tenth of the trials, the share's limit, and its removal leaves a median 0.55. Every one of the 90 triggers under `half` is a single egg, and all 171 registered triggers are.
+- **The registered gate triggers on an even effect** in 0.22 to 0.27 of rejections at thirty and sixty-five eggs with complete data, 0.33 with the missing seconds and 0.53 at ten eggs. By family in `window`: a single egg 60, a calendar year 17. In `n65_window`: 27 and 48.
+- **`both` reads as `half` does,** but for the three `egg_04` rejections the registered gate lets through and the four ten-egg ones it does not trigger on.
+
+**Result: the §7.4 outcome,** by production `assemble_base_outcome`, Test D read under the four smallest. Phase 4's enrichment present gives Outcome 1 where its absence gives Outcome 4, and the two arms differ in nothing else.
+
+| cell | replicates | the gate read | no rejection | Outcome 3 | Outcome 1 or 4 | Outcome 7 | Outcome 12 | §7.5 | unlocalised |
+|---|---|---|---|---|---|---|---|---|---|
+| `null`, the benchmark's | 2,000 | as registered | 1,990 | 4 | 0 | 6 | 0 | 0 | 0 |
+| | | `half`, `both` | 1,990 | 4 | 0 | 0 | 5 | 0 | 1 |
+| `window`, the benchmark's | 400 | as registered | 41 | 22 | 243 | 71 | 1 | 21 | 1 |
+| | | `half`, `both` | 41 | 22 | 314 | 0 | 1 | 21 | 1 |
+| `n10_window` | 400 | as registered | 31 | 36 | 153 | 155 | 0 | 23 | 2 |
+| | | `half` | 31 | 36 | 226 | 80 | 0 | 23 | 4 |
+| | | `both` | 31 | 36 | 230 | 76 | 0 | 23 | 4 |
+| `n65_window` | 400 | as registered | 26 | 36 | 254 | 63 | 0 | 21 | 0 |
+| | | `half`, `both` | 26 | 36 | 315 | 0 | 1 | 21 | 1 |
+| `half` | 400 | as registered | 49 | 28 | 232 | 74 | 0 | 15 | 2 |
+| | | `half`, `both` | 49 | 28 | 304 | 0 | 0 | 16 | 3 |
+| `quarter` | 400 | as registered | 33 | 21 | 247 | 75 | 0 | 21 | 3 |
+| | | `half`, `both` | 33 | 21 | 322 | 0 | 0 | 21 | 3 |
+| `missing_window` | 400 | as registered | 56 | 43 | 200 | 85 | 1 | 11 | 4 |
+| | | `half`, `both` | 56 | 43 | 283 | 1 | 1 | 11 | 5 |
+| `missing_null` | 2,000 | as registered | 1,980 | 14 | 0 | 5 | 0 | 1 | 0 |
+| | | `half`, `both` | 1,980 | 14 | 1 | 0 | 4 | 1 | 0 |
+| `egg_04` | 200 | as registered, `both` | 32 | 8 | 0 | 157 | 2 | 0 | 1 |
+| | | `half` | 32 | 8 | 0 | 160 | 0 | 0 | 0 |
+| `egg_05` | 200 | each of the three | 1 | 1 | 0 | 198 | 0 | 0 | 0 |
+| `year_12` | 200 | as registered | 66 | 12 | 0 | 120 | 0 | 1 | 1 |
+| | | `half`, `both` | 66 | 12 | 1 | 119 | 0 | 1 | 1 |
+| `year_15` | 200 | as registered | 9 | 2 | 0 | 189 | 0 | 0 | 0 |
+| | | `half`, `both` | 9 | 2 | 1 | 188 | 0 | 0 | 0 |
+| `n10_edge`, `n65_edge`, `missing_edge` | 100 each | each of the three | 0 | 98, 99, 97 | 2, 1, 3 | 0 | 0 | 0 | 0 |
+| `n10_null` | 400 | each of the three | 398 | 2 | 0 | 0 | 0 | 0 | 0 |
+| `n65_null` | 400 | each of the three | 396 | 3 | 0 | 0 | 1 | 0 | 0 |
+
+- **A real even effect reaches Outcome 1 or 4** in 0.58 to 0.64 of replicates under the registered gate at thirty and sixty-five eggs with complete data, and in 0.76 to 0.81 under `half`: 243 against 314 of 400 on the benchmark. Under six of eight the same cells read 228 to 258 and 299 to 322.
+- **At ten eggs** it is 153 of 400 under the registered gate and 226 under `half`.
+- **A carrier reaches it in 0 of 800 replicates under the registered gate and in 2 under `half`,** one in each year cell.
+- **Under the benchmark null the registered gate is the last filter.** Nine of the ten chance rejections at or above the floor trigger it, and the six that had passed Test D read Outcome 7. Under `half` none triggers, and those six read Outcome 12 (five) and unlocalised (one). No null replicate of the benchmark reads Outcome 1 or 4 under any reading, since Phase 5 must reject too.
+
+**The missing-data block.**
+
+- **Test A is off its level.** With no effect it rejects at 0.05 in 137 of 2,000, 0.069, against 108 of 2,000 in the benchmark, and reads p above 0.95 in 334, 0.167 [0.151, 0.184], against 91. Both tails are heavy: p under 0.01 in 40 and above 0.99 in 216, against 23 and 17. The two cells are independent draws.
+- **The statistic is centred and too wide.** Its mean is 4×10⁻⁷ (standard error 1.6×10⁻⁶) and its standard deviation 7.10×10⁻⁵, 1.205 times the benchmark null's 5.90×10⁻⁵.
+- **A reading of why, which the spread fits and no experiment of its own isolated.** The events are the smaller arm, 450 against 4,500, and here the noisier: a feature averaged over 0.78 of the sub-paths has 1.28 times the variance. The unbiased statistic subtracts each arm's own variance, so it stays centred. The permutation pools the arms, and the pooled variance is 1.03 times the baselines'. The difference of means then has 1.23 times the variance the permutations give it. The measured ratio of standard deviations is 1.205.
+- **Against the earlier records.** §4.5 quotes the measurement of `docs/phase3_diagnostics.md` 2026-11-11, with scattered seconds in one arm: "The linear headline at τ_s\* = 3 s stayed at its level in every arm". That was 40 windows against 80, B = 200, 400 replicates: 0.058 for this arm against a reference row of 0.062. `docs/phase3_diagnostics.md` 2026-11-18, another session's run at 450 against 4,500, reads the linear statistic at 0.050 to 0.065 with one block of up to 6/60 of every event's window empty, on 200 replicates. Here the events' share of complete sub-paths is 0.22 below the baselines', the seconds are scattered, and there are 2,000 replicates at B = 10,000. The reading of the mechanism predicts a spread ratio of 1.09 at 6/60, which 200 replicates would not resolve.
+- **Test D keeps less.** Each perturbed window holds missing seconds of its own and rejects a little less often: ×0.75 in 356 of 388 and ×1.25 in 359, against 372 and 376 of 390 on the benchmark. The share of the unperturbed MMD² each window keeps is the benchmark's.
+- **Phase 5 reads a clean rejection in every replicate,** the null's 2,000 among them, with a median statistic 60 times its floor, against 4.5 times for the claimed effect in `window`. The driver builds M_b as production does, `correlation_matrix(z_score(...))`, a missing trial read at zero. This is the open item of `docs/phase5_diagnostics.md` 2026-09-08 (second entry), commitment `s1-phase5-coverage-matching`: the spectral summaries follow the count of measured seconds. It is measured here at the tree run's size.
+- **So one null replicate of 2,000 reads Outcome 1 or 4 under `half`,** and two under six of eight: a chance rejection that passed Test D, with Phase 5 rejecting for the missing seconds. Under the registered gate none does.
+
+**The benchmark against the earlier runs.** `window` under the four smallest: a positive verdict in 337 of 400, 0.843, against 664 of 800, 0.830, in the second entry of 2026-11-17. Under six of eight 331 of 400 against 645 of 800. The registered gate triggers on 77 of 329 against 161 of 663. The null's rejections read robust in 14 of 108 against 12 of 105.
+
+**What it says.**
+
+- **Both readings of Test D carry to another egg count and to uneven events.** The four smallest keep 0.87 to 0.93 of a real effect's rejections and refuse 0.97 to 0.99 of a one-minute artefact's. Six of eight keep 0.84 to 0.91 and refuse 0.94 to 0.97, and miss the bar in `half` by 0.007.
+- **Neither reaches 0.85 with the missing seconds,** 0.835 and 0.832, and in that world Test A itself is not at its level. The second fact is the larger one. By the reading above it belongs to §5.1's feature and §6.1's permutation at the registered allocation of ten baselines an event, wherever the events hold fewer complete sub-paths than their baselines.
+- **The share reading does what line 4 asked** at thirty eggs, and at sixty-five and with uneven events, where no line was drawn: no trigger on 1,339 even-effect rejections, and all but two of 689 carrier rejections triggered. It raises Outcome 1 or 4 on the benchmark from 0.61 to 0.79.
+- **It has two costs the lines did not draw.** At ten eggs it triggers on 0.28 of even effects. And it gives up the registered gate's hold on the null's chance rejections.
+- **A carrier in one egg or one year reads a positive verdict** in 0.61 to 0.99 of replicates. Only the gate stops it, and each of the three readings does.
+
+**The instrument.**
+
+- `compose` read 1,660 records at one commit and one design digest and refused nothing. Composed again on the workstation from the copied records, `stress.json` is byte for byte the same. The records' checksums on Vanda and on the workstation agree.
+- The benchmark `null`'s Test A rejects at 0.05 in 108 of 2,000; the exact two-sided binomial p against 0.05 is 0.41.
+- The registered gate's verdict recomputed from each row's stored effect sizes is the verdict production gave, on every row.
+- A recount written without the driver, each reading restated from the docstring (`results/study1_tree_stress_2026-11-18/scripts/recount.py`), reproduces every count of the three unregistered readings of Test D and the three of the gate on all 17 cells, and decides each of the 25 lines as `compose` did. It does not recount the registered reading of Test D, Test C's zones or the outcomes.
+- The pilot's 17 rows equal replicate 0 of each cell field for field, timings aside, drawn again from the same seeds on other nodes.
+- Each task's elapsed time was 1.003 to 1.004 times its processor time at the median on every node, and 1.006 at most.
+- All 1,660 task logs hold one line, the record written.
+- The edge cells are what the design says: the four overlapping windows that miss the first minute keep under 0.01 of the MMD² and reject in 2 to 11 of 100.
+- Test C ran where it decides §7.2's class, and on the first 400 replicates of each block's own null. On those 400 a null's zone counts are fixed by the construction (1, 18, 60 and 321, a rank among the other 399) and carry no information.
+- Before the run: the three earlier runs' records recomposed to their stored results byte for byte with the driver's new hooks in place, `rho_profile` was bit-identical on 33,750 profiles, and 97 of 98 and 25 of 25 planted faults were caught (the survivor was an unused option, removed). A pool read in the packs' order and not the replicates' was found on paper before submission and fixed, and a test now composes the run's own 1,660-task table (`cf22d1c`).
+
+**What this does not establish.**
+
+- **Anything about the archive,** or the floors at lock. Generator (ii)'s draws, the provisional floors of 2026-08-24, 450 of the calendar's 465 events, one seed.
+- **How often the archive holds a second no egg reports, in what shape, or whether events and their baselines differ in it.** The missing-data world is one dose, one shape and one side: 8% of every event's seconds, single seconds, the baselines complete. A second with no egg needs every egg silent at once.
+- **Test A's level at a smaller gap, with the seconds in blocks, or with the baselines the thinner arm.** The reading of the mechanism says the last is conservative. None was drawn here.
+- **That the reading of the mechanism is right.** The spread is measured and the calculation fits it.
+- **The floors at another egg count.** The effect, AUC and Phase-5 floors are thirty eggs'. At ten and sixty-five the median MMD² at the count's own ρ_w is 1.67 and 1.61 times the effect floor, against 1.69 at thirty.
+- **A cut other than one half,** or a share reading that knows the egg count. The cut was fixed beforehand and the table above is all that was measured.
+- **A carrier in two eggs, in a few years, or beside an even effect,** and a carrier at another size. The four cells are one egg and one year, at two sizes each.
+- **Two assumptions moved together,** or a roster that changes within a set.
+- **That 0.85 is the right bar.** It is the second confirmation run's.
+- **The tree's null rate with Phase 4 run,** Test C under its own label permutation, the gate with re-matched baselines or real integrity metrics.
+
+**What follows.** Nothing is changed by this entry. §6.4, §6.8.6, §4.5 and §6.7 stand as written. Four things are the owner's:
+
+- the reading of Test D, between the four smallest, six of eight and the registered criterion;
+- the gate's rule, where the share reading's two costs are now measured beside what it gains;
+- §4.5's sentence on the linear headline, which this run's missing-data null does not bear out at the registered allocation, and the tolerance of the sixth criterion the owner chose on 2026-11-12, for which `docs/phase3_diagnostics.md` 2026-11-18 lists four options and reads the linear statistic only to 6/60;
+- Phase 5's coverage tolerance, open since 2026-09-08.
+
+Each change is a dated amendment of its own.

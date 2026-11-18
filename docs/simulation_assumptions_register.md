@@ -37,20 +37,20 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | # | The simulation assumes | The archive | Where the protocol states it | Moved by |
 |---|---|---|---|---|
 | S1 | Under no effect, each egg's value each second is an independent Binomial(200, ½) draw: mean 100, variance 50, no dependence between eggs or seconds. | Hardware RNG output of three device families after XOR, standardised by the theoretical mean and variance, (x − 100)/√50. Real per-device moments are unmeasured. | §7.8-D3 (i); `BinomialNullGenerator`'s notes | R13 (bias and autocorrelation as detection substrates); R22 (variance scaled by era). Never as a property of baselines at production scale. |
-| S2 | The effect is generator (ii): every pair of eggs correlated at ρ through one common Gaussian factor a second, nothing carried between seconds, marginals unchanged. | Unknown. The GCP reports an inter-RNG correlation on a 1-second scale. | §7.8 preamble; §7.8-D3 (iv) | R12, R13, R19, R21 for Test A, Test B or Phase 5. Not in any run of Test D, the gate or the tree. |
+| S2 | The effect is generator (ii): every pair of eggs correlated at ρ through one common Gaussian factor a second, nothing carried between seconds, marginals unchanged. | Unknown. The GCP reports an inter-RNG correlation on a 1-second scale. | §7.8 preamble; §7.8-D3 (iv) | R12, R13, R19, R21 for Test A, Test B or Phase 5. Through Test D, the gate and the tree only as R23's one-egg carrier, a mean shift with no correlation. |
 | S3 | The claimed size is ρ_w(N, 900 s) = Z₀ / ((N − 1)·√450) with Z₀ = 0.334: the whole per-event Z inside the analysed 15 minutes. At N = 30 it is 5.43×10⁻⁴, a 1.6% rise in the variance of the per-second network score. | Unknown. The GCP's measured correlation over whole registered periods is ξ₀ = 4.26×10⁻⁵, 12.7 times smaller at N = 30. | §6.8.7; §7.8-A4 | R08 (the bracket grid, ξ₀/3 to 3 ρ_w); R01–R04, R15, R21 (multiples). |
 | S4 | The effect is constant across the analysed window and absent outside it. | Unknown. Registered periods are hours long. | §7.8-A2, A3, A4 | R01, R03, R04 (spread and sustained shapes); R02, R03 (edges); R21 (bursts). |
-| S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. |
-| S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 (data missing from one arm). |
-| S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). |
-| S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. |
+| S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. R23, at size: the total in every second or every fourth event, and in one year's events. |
+| S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 and, at size, R23 (data missing from one arm). |
+| S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). R23 (N = 10 and 65 at size, one count throughout a set). |
+| S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. R23, at size, in the events only. |
 | S9 | 450 events, 4,500 baselines, T = 900 s, τ_s = 3 s, L = 5, the linear kernel, B = 10,000. | 465 accepted events on the pinned registry; the calibration is re-run at the exact count before lock. | §6.8.7 | R04 (T, L, kernel); R09 (τ_s); R15 (17 events). |
 | S10 | c = 0.5, the effect floor 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³: the provisional values of 2026-08-24, measured in this world. | Re-derived at lock, in this world again. | §9.1, §9.2 | R08 (c over its grid). No run has moved a floor. |
 | S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. |
 | S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
 | S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
 | S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier, owed. |
-| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). |
+| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 (an effect carried by one egg or one year, through production's gate). |
 
 **Two rows carry most of the weight.** S3: every power figure, and every rule tuned for power, is at the most detectable reading of the claim. At ξ₀ the measured power is 0.05 (§9.2), and for the claimed total spread over the registered seconds Test A rejects in about 0.1 (R01, R04). S6 with S1: they are the false-positive side's only exposure, and the checks of section 2 are what test them.
 
@@ -136,6 +136,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Not varied.* Everything but the construction. The record: "coverage at any other ρ, geometry or depth".
 - *Limits the record states.* The archive's AUC distribution; for the permutation-shift candidate, the difference between a replicate's own permutation null and the across-replicate null standing in for it (S14), which a second tier measures.
 - *Status.* By this session's notes a second tier was submitted on Atlas. No dated entry records it.
+
+**R23. Test D's two readings and the gate where the egg count, the events, the coverage and the carrier change.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-18.
+- *Driver.* `scripts/study1_tree_stress.py` (`cf22d1c`; records at `e2ea6b4`), through R02's steps and R01's replicate. Vanda, 8,300 replicates.
+- *Steers.* The open decisions on Test D's reading and on the gate. It also bears on two the run was not built for: §4.5's coverage criterion and Phase 5's coverage tolerance.
+- *World.* S, with one assumption moved in each of five blocks and none in a sixth. Ten eggs and sixty-five, each at its own ρ_w(N); the set's total in every second or every fourth event; 8% of each event's seconds reported by no egg, the baselines complete; an effect carried by one egg (a mean shift of 0.04 or 0.05 SD, no correlation) or by the 33 events of one year (12 or 15 ρ_w). Each block has its own no-effect cell where its world differs under no effect.
+- *Production code.* As R01, and the feature's rule for a second no egg reports, Phase 5's M_b with a missing trial at zero, and `genuineness_gate` on the carriers. *Its own:* the gate's two share readings, computed from production's stored effect sizes.
+- *Varied.* S5, S7, S8 with S6, and S15 by the carriers. Twenty-five lines were fixed beforehand.
+- *Not varied.* S1, S3, S4 (the anchor's shape and a one-minute leading edge only), S9, S10 (the floors are thirty eggs' at every count), S13, S14. No two assumptions together; no roster that changes within a set; missing seconds in one dose, one shape and one arm; a carrier in one egg or one year only.
+- *Limits the record states.* The above; how often the archive holds a second no egg reports; that its reading of why Test A leaves its level is a calculation the spread fits and not an experiment; a cut other than one half for the share reading.
+- *Status.* 21 of 25 lines held. Not held: Test A's level with the missing seconds (0.069 at 0.05, p above 0.95 in 0.167), both readings' share of a real effect kept in that world (0.835, 0.832 against 0.85), and six of eight with the effect in every second event (0.843). Reported with no line: the share reading triggers on 0.28 of even effects at ten eggs, and gives up the registered gate's hold on the null's chance rejections; Phase 5 reads a clean rejection in every replicate of the missing-data world. No rule changed.
 
 ## 5. Entries: registered values and rules, and scope disclosures
 
@@ -263,7 +274,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 
 ## 6. What has been moved, and what never has
 
-"At size" means at World S's or World P's production size. The last column is the runs behind the open decisions on Test D, the gate and the grid (R01–R05).
+"At size" means at World S's or World P's production size. The last column is the runs behind the open decisions on Test D, the gate and the grid (R01–R05, R23).
 
 | Assumption | Moved anywhere | At size | Through Test D, the gate or the tree |
 |---|---|---|---|
@@ -271,23 +282,24 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S2 the effect's mechanism | R12, R13, R19, R21 | yes | no |
 | S3 its size | R01–R04, R08, R15, R21 | yes | yes |
 | S4 where it sits in time | R01–R04, R21 | yes | yes |
-| S5 every event alike | R20 | no | no |
-| S6 exchangeable baselines | R10, R22 | no | no |
-| S7 thirty eggs, one roster | R15 | at 17 events | no |
-| S8 complete data | R10 | no | no |
+| S5 every event alike | R20, R23 | yes | yes |
+| S6 exchangeable baselines | R10, R22, R23 | by missing seconds only | by missing seconds only |
+| S7 thirty eggs, one roster | R15, R23 | the count; never the roster | the count; never the roster |
+| S8 complete data | R10, R23 | yes, in the events only | yes, in the events only |
 | S9 geometry | R04, R09, R15 | yes | no |
 | S10 c and the floors | R08 (c only) | yes | no |
 | S11 Gaussian events | R18 | yes | no |
 | S12 the calibration engine's path | one draw | — | no |
 | S13 Phase 4 not run | — | — | no |
 | S14 Test C's pooled null | R06 (owed) | — | no |
-| S15 the gate's inputs | R05 | partly | partly |
+| S15 the gate's inputs | R05, R23 | partly | partly: carriers in one egg and one year |
 
 **Never moved by any run.**
 
-- The egg count and the roster, in any run of Test D, the gate or the tree. The gate removes one egg of thirty.
-- Missing data in those runs. A perturbed window can differ from its unperturbed one in coverage.
-- Events that differ from each other, at production size or through Test D and the gate.
+- A roster that changes within a set, or differs between an event and its baselines. R23 moved the count, the same in every window of a set.
+- Missing data in the baselines, in both arms, in blocks, or in some eggs only, through Test D, the gate or the tree. R23 drew single seconds no egg reports, in the events only, at one dose.
+- Events that differ in size at random, or by anything but which events carry the whole effect.
+- Two of these assumptions moved together.
 - Devices that depart from the ideal, as a property of baselines at production size.
 - A baseline set drawn from other years than its events, in those runs.
 - The floors. Every zone and the gate read 2.587×10⁻⁴, and no run has asked what a floor ten percent higher or lower does to an outcome.
@@ -295,7 +307,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - An effect present in the baselines.
 - The archive run's own Test A path over a full run of replicates.
 
-**Candidate stress runs for the open decisions.** These are candidates, not plans, and none is owed by a registered text.
+**Candidate stress runs for the open decisions.** These are candidates, not plans, and none is owed by a registered text. R23 ran the first four on 2026-11-18, the third in one of R10's shapes. The fifth has not been run.
 
 1. Test D's two readings and the gate at N = 10 and N = 65, each at its own ρ_w.
 2. The same with the effect in half and in a quarter of the events, at the same total.
@@ -314,12 +326,13 @@ Each was found by a later measurement, and each is on the record cited.
 - **A sliver chosen on the statistic collapsed a uniform effect** (`docs/phase6_diagnostics.md` 2026-10-30; R05).
 - **Test C's interval covered 0.5 on 83.5% of no-effect replicates,** not 95% (`docs/phase6_diagnostics.md` 2026-11-09; R06).
 - **An outage in one arm read as an effect.** A no-effect Test A rejected in 400 of 400 replicates until the feature left such seconds out (R10).
+- **The linear headline was read as holding its level with scattered seconds missing from one arm.** At 40 windows against 80 it read 0.058 against a reference of 0.062 (R10), and §4.5 quotes that. At 450 against 4,500 a no-effect Test A rejects in 0.069 of 2,000 replicates and reads p above 0.95 in 0.167 (R23).
 - **A reading was chosen without running what it reads.** R11 modelled Test D's perturbed windows. R01 ran them and found no rejection of the claimed effect robust under the band rule.
 
 ## 8. Not in this register
 
 - **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. They have a register of their own, `docs/study2_simulation_assumptions_register.md` (compiled 2026-11-18). None is entered here.
-- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8).
+- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8); the tolerance of §4.5's sixth criterion at production size, another session's run (`docs/phase3_diagnostics.md` 2026-11-18: S8, S6).
 - **Build notes, cost and sizing pilots, mutation campaigns and numerical-stability records.** They steer no protocol decision.
 
 ## 9. Keeping it current

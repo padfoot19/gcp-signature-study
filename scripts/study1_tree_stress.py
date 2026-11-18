@@ -88,8 +88,8 @@ be the verdict production gave: the two share readings are computed from those n
 - *The carrier egg* is drawn in integer counts, generator (i) on that egg alone. Its events hold
   no correlation.
 - *The tasks' order.* Ten parts, each holding every tenth block of every cell, the
-  sixty-five-egg blocks first and the null cells last (the job file). The records are read back
-  in replicate order.
+  sixty-five-egg blocks first and the null cells last. The job file runs two parts a pack, on a
+  whole node. The records are read back in replicate order.
 
 The seed is this measurement's own (amendment 2026-10-08), fixed here before any replicate.
 
@@ -109,6 +109,8 @@ References
 - ``docs/simulation_assumptions_register.md`` (sections 3 and 6: the assumptions moved here).
 - ``docs/phase6_diagnostics.md`` 2026-11-17, both entries (the two candidate readings), and
   2026-10-30 (the gate at the tree run's size).
+- ``docs/phase6_diagnostics.md`` 2026-11-18 (this measurement's result: 21 of the 25 lines held;
+  the four that did not are three of the missing-data block's and six of eight's in ``half``).
 - ``scripts/study1_test_d_rule.py`` (the readings of Test D, the plan, the records, the steps).
 - ``scripts/study1_tree_power.py`` (the replicate and every world it draws).
 """
@@ -172,7 +174,7 @@ REPLICATES: Final[Mapping[str, int]] = {
     "n10_null": 400,
     "missing_null": 2_000,
 }
-#: The parts the task table is ordered in: one pack of the job file each.
+#: The parts the task table is ordered in. The job file runs two of them a pack.
 PARTS: Final[int] = 10
 #: The share of each event's seconds no egg reports in the missing-data block.
 MISSING: Final[float] = 0.08

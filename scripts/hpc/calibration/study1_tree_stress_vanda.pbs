@@ -13,8 +13,9 @@
 # `scripts/study1_tree_stress.py task`, each single-threaded and five replicates long. The full
 # plan is 1,660 tasks, ordered in ten parts of 166: 70 blocks of the effect cells, the
 # sixty-five-egg ones first, then 96 short blocks of the four null cells. A pack is two of those
-# parts, 332 tasks, on a whole node of 72 cores. Submit from OUT with
-#   qsub -J 0-4 <this file>
+# parts, 332 tasks, on a whole node of 72 cores. Submit from OUT, one job a pack, as the run of
+# 2026-11-18 was (the site's qdel takes no array id, so a pack of an array cannot be withdrawn):
+#   for k in 0 1 2 3 4; do qsub -v PACK=$k <this file>; done
 # The pilot plan, one replicate a cell, is 17 tasks:
 #   qsub -v PACK=0,PACKS=1,PAR=17,OUT=$HOME/tree_stress_pilot -l select=1:ncpus=17:mem=68gb \
 #        -l walltime=01:30:00 <this file>
