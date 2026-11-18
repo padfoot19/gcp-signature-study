@@ -318,7 +318,7 @@ Each was found by a later measurement, and each is on the record cited.
 
 ## 8. Not in this register
 
-- **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. Their records are `docs/study2_sweep_diagnostics.md` (43 entries), `docs/study2_l2_diagnostics.md`, `docs/study2_families_diagnostics.md`, `docs/study2_projection_diagnostics.md`, `docs/study2_clustering_diagnostics.md`, `docs/study2_streaming_diagnostics.md`, `docs/study2_translation_a_diagnostics.md` and `docs/study2_translation_b_measure_diagnostics.md`. None is entered here.
+- **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. They have a register of their own, `docs/study2_simulation_assumptions_register.md` (compiled 2026-11-18). None is entered here.
 - **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8).
 - **Build notes, cost and sizing pilots, mutation campaigns and numerical-stability records.** They steer no protocol decision.
 
