@@ -30,7 +30,8 @@ its T-window to 1,800 s after, as generator (ii) with a correlation that depends
 2. Where Test A's p is under 0.05, the only place the next three can change the outcome:
    - **Test D.** Each of §6.4's 12 perturbed windows is cut from the event spans where production
      ``test_d`` places it, and contrasted with 4,500 baselines of its own duration drawn for it
-     (§6.4: freshly matched at every perturbation). The band rule is ``test_d._p_value_band``.
+     (§6.4: freshly matched at every perturbation). The band rule is ``test_d._p_value_band``,
+     §6.4's criterion until amendment 2026-11-18.
    - **The gate.** Production ``genuineness_gate`` over the full pre-named roster: 30 eggs, the
      calendar years of the 450 events, the leverage decile, the count and integrity tertiles and
      the integrity sliver.
@@ -978,7 +979,12 @@ def _phase5(row: Row) -> Phase5Resolution:
 
 
 def is_robust(row: Row) -> bool:
-    """§6.4's criterion on a replicate's 12 perturbed p-values, by production's band rule."""
+    """§6.4's criterion as it stood until amendment 2026-11-18: one p band under all 12.
+
+    Read on a replicate's 12 perturbed p-values by production's band function, which the curve
+    still reports. The records of this driver and of those that read its rows call it
+    ``registered``. Production's criterion since is ``test_d.window_robust``.
+    """
     band = test_d._p_value_band(row["test_a_p"])
     return all(test_d._p_value_band(p) == band for p, _ in row["test_d"].values())
 

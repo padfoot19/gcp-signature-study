@@ -4,7 +4,7 @@ Compiled 2026-11-17 from the dated measurement records and the drivers' docstrin
 
 ## 1. What this is for
 
-Many of Study 1's values and rules were chosen on simulated data, and four decisions now open rest on it: Test D's reading, the genuineness gate, the reading of §6.1's grid, and Test C's interval. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
+Many of Study 1's values and rules were chosen on simulated data, and three decisions now open rest on it: the genuineness gate, the reading of §6.1's grid, and Test C's interval. A fourth, Test D's reading, was decided on 2026-11-18 (amendment of that date) on R01–R03 and R23. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
 
 - the world it drew;
 - how much of the real pipeline it ran;
@@ -76,35 +76,35 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 **R01. The confirmatory tree under a true effect.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-16 (second entry); pilot, 2026-11-16.
 - *Driver.* `scripts/study1_tree_power.py` (`c24d686`; records at `b04894f`). Vanda, 4,000 replicates.
-- *Steers.* The open decision on §6.4's criterion and §7.2's cap. It also first showed the gate's triggers at the claimed size (R05).
+- *Steers.* §6.4's criterion, amended on 2026-11-18, and §7.2's cap, which stands. It also first showed the gate's triggers at the claimed size (R05).
 - *World.* S. Ten cells of 400: no effect; ρ_w and 2 ρ_w in the analysed 900 s; the claimed per-event total over each event's registered seconds at 1, 2 and 4 times; ρ_w at every second Test D reads at 1, 1.5, 2 and 3 times.
 - *Production code.* Test D's window placement and band rule, the gate, the level locus, Test C, the outcome assembly. *Its own:* the per-second correlation profile and the event draw.
 - *Varied.* Where the effect sits in time (S4) and its size (S3).
 - *Not varied.* S1, S2, S5–S10, S13–S15.
 - *Limits the record states.* Nothing about the archive; provisional floors; no cell between 1 and 1.5 ρ_w; 450 of 465 events; one seed.
-- *Status.* Recorded. No rule changed.
+- *Status.* Recorded. It is the finding behind amendment 2026-11-18, which replaced the band criterion it measured.
 
 **R02. Test D read as six of the eight overlapping perturbations.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-17.
 - *Driver.* `scripts/study1_test_d_rule.py` (`49fd328`; records at `c46b6ea`). Vanda, 4,800 replicates.
-- *Steers.* The same open decision. The candidate was read from R01's rows, so this run drew fresh ones against criteria fixed beforehand.
+- *Steers.* The same decision. The candidate was read from R01's rows, so this run drew fresh ones against criteria fixed beforehand.
 - *World.* S. Four cells: no effect (4,000); ρ_w in the window (400); the window shape's total, and three times it, in the window's first 60 s (200 each).
 - *Production code.* As R01.
 - *Varied.* S4, by a one-minute artefact at the leading edge; its size, at two levels.
 - *Not varied.* As R01. Also: the artefact's width, its end of the window, and any spread shape.
 - *Limits the record states.* Power on the anchor's shape only; a 60-s artefact at the leading edge only; which counting rule is best; the tree's null rate with Phase 4 run; anything about the gate.
-- *Status.* Criteria met. No rule changed.
+- *Status.* Criteria met. Not adopted: the owner chose R03's reading (amendment 2026-11-18).
 
 **R03. Test D read under the four smallest perturbations.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-17 (second entry).
 - *Driver.* `scripts/study1_test_d_small.py` (`9561037`; records at `ffa4eaf`), through R02's steps and R01's replicate. Vanda, 5,200 replicates.
-- *Steers.* The same open decision: this reading, R02's, or neither.
+- *Steers.* The same decision: this reading, R02's, or neither.
 - *World.* S. Ten cells: no effect (2,000); ρ_w in the window and ρ_w sustained (800 each); four times the claim over the registered seconds (400); three times the total in the first and in the last 60 s (200 each); three times the total in the first 2, 3 and 5 minutes, and the claimed total in the first 5 (200 each).
 - *Production code.* As R01.
 - *Varied.* S4, by spread and sustained shapes, both edges, and the edge's width.
 - *Not varied.* As R01. Also: a wide edge at the trailing end; widths between 2 and 3 minutes; an artefact inside the window; an edge at any size but three times the total, or once it for the 5-minute edge.
 - *Limits the record states.* The above, and that the 0.85 bar for the spread cell was this run's own choice.
-- *Status.* Criteria met. No rule changed.
+- *Status.* Criteria met. Its reading is §6.4's criterion since amendment 2026-11-18.
 
 **R04. §6.1's robustness grid, and its no-effect follow-up.**
 - *Record.* `docs/phase3_diagnostics.md` 2026-11-17 and 2026-11-17 (second entry). Another session's run.
@@ -140,13 +140,13 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 **R23. Test D's two readings and the gate where the egg count, the events, the coverage and the carrier change.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-18.
 - *Driver.* `scripts/study1_tree_stress.py` (`cf22d1c`; records at `e2ea6b4`), through R02's steps and R01's replicate. Vanda, 8,300 replicates.
-- *Steers.* The open decisions on Test D's reading and on the gate. It also bears on two the run was not built for: §4.5's coverage criterion and Phase 5's coverage tolerance.
+- *Steers.* Test D's reading, decided on 2026-11-18, and the open decision on the gate. It also bears on two the run was not built for: §4.5's coverage criterion and Phase 5's coverage tolerance.
 - *World.* S, with one assumption moved in each of five blocks and none in a sixth. Ten eggs and sixty-five, each at its own ρ_w(N); the set's total in every second or every fourth event; 8% of each event's seconds reported by no egg, the baselines complete; an effect carried by one egg (a mean shift of 0.04 or 0.05 SD, no correlation) or by the 33 events of one year (12 or 15 ρ_w). Each block has its own no-effect cell where its world differs under no effect.
 - *Production code.* As R01, and the feature's rule for a second no egg reports, Phase 5's M_b with a missing trial at zero, and `genuineness_gate` on the carriers. *Its own:* the gate's two share readings, computed from production's stored effect sizes.
 - *Varied.* S5, S7, S8 with S6, and S15 by the carriers. Twenty-five lines were fixed beforehand.
 - *Not varied.* S1, S3, S4 (the anchor's shape and a one-minute leading edge only), S9, S10 (the floors are thirty eggs' at every count), S13, S14. No two assumptions together; no roster that changes within a set; missing seconds in one dose, one shape and one arm; a carrier in one egg or one year only.
 - *Limits the record states.* The above; how often the archive holds a second no egg reports; that its reading of why Test A leaves its level is a calculation the spread fits and not an experiment; a cut other than one half for the share reading.
-- *Status.* 21 of 25 lines held. Not held: Test A's level with the missing seconds (0.069 at 0.05, p above 0.95 in 0.167), both readings' share of a real effect kept in that world (0.835, 0.832 against 0.85), and six of eight with the effect in every second event (0.843). Reported with no line: the share reading triggers on 0.28 of even effects at ten eggs, and gives up the registered gate's hold on the null's chance rejections; Phase 5 reads a clean rejection in every replicate of the missing-data world. No rule changed.
+- *Status.* 21 of 25 lines held. Not held: Test A's level with the missing seconds (0.069 at 0.05, p above 0.95 in 0.167), both readings' share of a real effect kept in that world (0.835, 0.832 against 0.85), and six of eight with the effect in every second event (0.843). Reported with no line: the share reading triggers on 0.28 of even effects at ten eggs, and gives up the registered gate's hold on the null's chance rejections; Phase 5 reads a clean rejection in every replicate of the missing-data world. §6.4 was amended on 2026-11-18 to the four smallest; the gate is unchanged.
 
 **R24. The tolerance of §4.5's sixth criterion: the share of complete sub-paths.**
 - *Record.* `docs/phase3_diagnostics.md` 2026-11-18, which carries a dated note on R23's measurement beyond its range.
@@ -203,7 +203,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Driver.* `scripts/study1_test_d_band_reading.py`. Workstation, 16 s.
 - *Steers.* Amendment 2026-10-07 (third entry).
 - *World.* Not S: a Gaussian quadratic-form approximation of the null from 1,200 windows; the perturbations "modelled by the 900/T′ rescaling, not run"; the effects one recorded run's 400 replicates at ρ_w.
-- *Status.* It compared two readings of "the same decision zone". How often either holds under an effect was first measured in R01, which ran the perturbed windows.
+- *Status.* It compared two readings of "the same decision zone". How often either holds under an effect was first measured in R01, which ran the perturbed windows. The band criterion it steered was replaced by amendment 2026-11-18.
 
 **R12. §7.6's level locus.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-09-18, 2026-09-18 (second entry), 2026-09-19, 2026-10-06.

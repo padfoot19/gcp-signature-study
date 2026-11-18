@@ -47,7 +47,7 @@ from gcpsig.supervised.phase3.run import (
     headline_test_b,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
-from gcpsig.supervised.test_d import TestDResult
+from gcpsig.supervised.test_d import ROBUSTNESS_LABELS, TestDResult
 
 #: The lead-lag path's channels, ``(τ_lead, S_lead, τ_lag, S_lag)`` (§5.1 step 5).
 _S_LEAD: Final[int] = 1
@@ -392,13 +392,18 @@ def echo_report(contrast: ContrastFeatures, config: Phase3Config) -> dict[str, o
 
 
 def robustness_curve(result: TestDResult) -> list[dict[str, object]]:
-    """Return Test D's curve: MMD² and p per perturbation, its band, and what each excluded."""
+    """Return Test D's curve: MMD² and p per perturbation, its band, and what each excluded.
+
+    ``decides`` marks the four perturbations §6.4's criterion reads (amendment 2026-11-18). The
+    bands are reported and gate nothing.
+    """
     rows: list[dict[str, object]] = [
         {
             "perturbation": "registered",
             "T_seconds": result.unperturbed_result.T_seconds,
             "mmd_squared": result.unperturbed_result.mmd_squared,
             "p_value": result.unperturbed_result.p_value,
+            "decides": False,
             "same_band": True,
             "excluded": {},
         }
@@ -410,6 +415,7 @@ def robustness_curve(result: TestDResult) -> list[dict[str, object]]:
                 "T_seconds": perturbed.T_seconds,
                 "mmd_squared": perturbed.mmd_squared,
                 "p_value": perturbed.p_value,
+                "decides": label in ROBUSTNESS_LABELS,
                 "same_band": result.band_consistency[label],
                 "excluded": {
                     str(e): str(r) for e, r in result.excluded_events.get(label, {}).items()

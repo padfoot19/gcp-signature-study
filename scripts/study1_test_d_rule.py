@@ -18,7 +18,7 @@ and not later choices, and they decide nothing:
 
 - p under 0.05 in at least 7 of the 13 windows, the unperturbed one counted;
 - p under 0.05 under each of the four smallest perturbations, ±1 minute and ±25%;
-- §6.4's criterion as registered.
+- §6.4's criterion as registered then: one p band under all 12 (until amendment 2026-11-18).
 
 **Design.** Four cells at the tree run's geometry, floors, 450 events and replicate
 (``study1_tree_power.run_replicate``), under this run's own seed:

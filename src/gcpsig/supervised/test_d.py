@@ -3,8 +3,10 @@
 Implements ``docs/pre_registration.md`` §6.4: Test A is re-run under
 12 systematic boundary perturbations of the registered event windows
 (8 start-time shifts and 4 duration scales about the window's centre),
-and the result is classified as **window-robust** if every perturbation's
-p-value lands in the same §7.1 p-value band as the unperturbed run's.
+and the result is classified as **window-robust** if Test A's p-value is
+under 0.05 under each of the four smallest: the start shifts of ±1 minute
+and the duration changes of ±25% (amendment 2026-11-18). The other eight
+are run and reported, and gate nothing.
 
 Pipeline (per pre-registration §6.4):
 
@@ -32,25 +34,31 @@ Pipeline (per pre-registration §6.4):
    - Run Test A on the admitted windows and their baselines via the locked depth and
      ``c_phi``, with kernel = ``"linear"`` per §6.4.
 
-3. Place each result's p-value in its §7.1 band: p < 0.005, 0.005 ≤ p < 0.05,
-   0.05 ≤ p < 0.20, p ≥ 0.20, read from the combination rule's own cut-offs.
-   §7.1's effect-size conjunct and its CI split are read on the unperturbed Test A
-   in §7.2, not here (amendment 2026-10-07, third entry). This classified by the same
-   bands under §7.1's zone names, calling the effect size deferred until §9.2 was
-   calibrated and "the same simplification Test A makes"; Test A makes no zone. At
-   T = 900 the §9.2 threshold sits on the p = 0.005 cut, and at the lengthened
-   windows it is uncalibrated (``docs/phase3_diagnostics.md`` 2026-10-07).
-4. Mark each perturbation as **consistent** if its band equals the
-   unperturbed band; the run is **robust** if all 12 are consistent.
+3. Read the criterion (:func:`window_robust`; amendment 2026-11-18): the run is **robust**
+   if the p-value is under 0.05, the combination rule's marginal cut-off, under each of
+   :data:`ROBUSTNESS_LABELS`. §7.1's effect-size conjunct and its CI split are read on the
+   unperturbed Test A in §7.2, not here (amendment 2026-10-07, third entry). Until 2026-11-18
+   the run was robust if all 12 p-values stayed in the unperturbed run's §7.1 band. No rejection
+   of an effect confined to its window could meet that, at any size: the shifts of 15 and 30
+   minutes move a 900-s window wholly off itself (``docs/phase6_diagnostics.md`` 2026-11-16,
+   second entry). The four the criterion reads were confirmed on fresh replicates
+   (2026-11-17, second entry) and in other simulated worlds (2026-11-18).
+4. Place each result's p-value in its §7.1 band: p < 0.005, 0.005 ≤ p < 0.05,
+   0.05 ≤ p < 0.20, p ≥ 0.20, read from the combination rule's own cut-offs, and mark each
+   perturbation **consistent** if its band is the unperturbed run's. The bands are reported
+   with the curve and gate nothing. Before amendment 2026-10-07 (third entry) they carried
+   §7.1's zone names; at T = 900 the §9.2 threshold sits on the p = 0.005 cut, and at the
+   lengthened windows it is uncalibrated (``docs/phase3_diagnostics.md`` 2026-10-07).
 
 Pre-registration perturbation count
 -----------------------------------
-Pre-reg §6.4 requires robustness under all **12** perturbations —
+Pre-reg §6.4 runs and reports **12** perturbations —
 ``±1, ±5, ±15, ±30 min`` start shifts (8) plus ``±25%, ±50%``
 duration changes (4). (An earlier §6.4 prose "all 9 perturbations"
 was a counting error, corrected to 12 by amendment 2026-06-15; the
 implementation always enumerated the listed set literally. See
-``docs/phase3_diagnostics.md``.)
+``docs/phase3_diagnostics.md``.) Since amendment 2026-11-18 the
+criterion reads four of them.
 
 References
 ----------
@@ -58,11 +66,13 @@ References
   §7.1 (decision zones).
 - ``docs/phase3_diagnostics.md`` (perturbation count); its 2026-10-07 entry (why bands, not
   the full §7.1 zones).
+- ``docs/amendments.md`` 2026-11-18 (the criterion), on ``docs/phase6_diagnostics.md``
+  2026-11-16 (second entry), 2026-11-17 (both entries) and 2026-11-18.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
@@ -83,10 +93,10 @@ from gcpsig.supervised.test_a import (
     run_test_a_on_features,
 )
 
-#: The four §7.1 p-value bands §6.4 compares (amendment 2026-10-07, third entry). They are §7.1's
-#: zones without the effect-size conjunct and the CI split, which §7.2 reads on the unperturbed
-#: Test A. The labels were §7.1's zone names, which read as though the effect size had been
-#: applied.
+#: The four §7.1 p-value bands the curve reports (amendment 2026-10-07, third entry). They are
+#: §7.1's zones without the effect-size conjunct and the CI split, which §7.2 reads on the
+#: unperturbed Test A. The labels were §7.1's zone names, which read as though the effect size had
+#: been applied. They were §6.4's criterion until amendment 2026-11-18 and gate nothing since.
 PValueBand = Literal["p<0.005", "0.005<=p<0.05", "0.05<=p<0.20", "p>=0.20"]
 
 
@@ -138,6 +148,38 @@ _PERTURBATIONS: Final[dict[str, tuple[Literal["start_offset", "duration_scale"],
 #: at the private dict.
 PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 
+#: The four perturbations §6.4's criterion reads (amendment 2026-11-18): the smallest start shift
+#: either way, and the smallest duration change either way. The other eight are run and reported.
+ROBUSTNESS_LABELS: Final[tuple[str, ...]] = (
+    "start-60s",
+    "start+60s",
+    "duration*0.75",
+    "duration*1.25",
+)
+
+
+def window_robust(p_values: Mapping[str, float]) -> bool:
+    """Return §6.4's window-robustness criterion on the perturbations' p-values.
+
+    The Test A result is robust if its p-value is under 0.05 under each of
+    :data:`ROBUSTNESS_LABELS` (amendment 2026-11-18). The cut-off is the combination rule's
+    ``P_MARGINAL``, and a p-value on it does not reject, as in §7.1's half-open bands. No other
+    perturbation's value is read, and neither is the unperturbed one: §7.2 applies the criterion
+    where Test A rejects, and reports it without gating elsewhere.
+
+    Raises
+    ------
+    KeyError
+        If one of the four has no p-value.
+    ValueError
+        If one of the four p-values lies outside [0, 1], NaN included.
+    """
+    read = [p_values[label] for label in ROBUSTNESS_LABELS]
+    if not all(0.0 <= p_value <= 1.0 for p_value in read):
+        raise ValueError(f"a p-value must lie in [0, 1]; got {read}")
+    return all(p_value < P_MARGINAL for p_value in read)
+
+
 #: Why an event leaves one perturbation's contrast (amendment 2026-11-10, second entry), by the rule
 #: that would not admit the perturbed window, in the order the rules are read: §4.3's sets, §4.2's
 #: null fraction, §5.1's complete sub-path, §4.5's matching. ``split_boundary`` covers a day of
@@ -170,13 +212,15 @@ class TestDResult:
         unperturbed ``T_seconds`` for ``duration_scale``
         perturbations).
     band_unperturbed
-        §7.1 p-value band of the unperturbed result.
+        §7.1 p-value band of the unperturbed result. Reported.
     band_consistency
         ``{label: bool}`` — ``True`` iff that perturbation's band
-        equals ``band_unperturbed``.
+        equals ``band_unperturbed``. Reported with the curve; it gates nothing since
+        amendment 2026-11-18.
     is_robust
-        ``True`` iff every entry in :attr:`band_consistency`
-        is ``True``. The pre-reg's §6.4 robustness criterion.
+        The pre-reg's §6.4 robustness criterion, :func:`window_robust` on the perturbations'
+        p-values: ``True`` iff p < 0.05 under each of :data:`ROBUSTNESS_LABELS`
+        (amendment 2026-11-18; until then, iff every entry of :attr:`band_consistency`).
     depth
         Truncation depth ``L``.
     c_phi
@@ -463,7 +507,7 @@ _HEADLINE_FIELDS: Final[tuple[str, ...]] = (
 def _require_headline(unperturbed: TestAResult, headline: TestAResult) -> None:
     """Refuse an unperturbed run that is not the headline Test A §7.2 zones.
 
-    §6.4 compares each perturbation's band with "the Test A result". Recomputed here, the run is
+    §6.4 perturbs "the Test A result", and the curve is reported about it. Recomputed here, the run is
     that result only if the factory returns each registered window's baselines in the order the
     headline stacked them, at the headline's seed: the same baselines in another order gave the
     same statistic and p = 0.0420 against 0.0539, across the 0.05 cut, and a factory drawing at
@@ -541,7 +585,7 @@ def run_test_d(
     headline
         The headline Test A result §7.2 zones, on these event windows. The unperturbed run is
         recomputed and must reproduce it field for field (statistic, p, B, depth, T, c, kernel,
-        sample sizes), or the run is refused: the band §6.4 compares against is then the one §7.2
+        sample sizes), or the run is refused: the result §6.4 perturbs is then the one §7.2
         zones, whatever the factory does (``supervised/`` chunk 1, S2).
     seed
         Optional integer seed: the headline Test A's. The unperturbed run uses it as a direct
@@ -661,7 +705,7 @@ def run_test_d(
         label: _p_value_band(res.p_value) == band_unperturbed
         for label, res in perturbation_results.items()
     }
-    is_robust = all(consistency.values())
+    is_robust = window_robust({label: res.p_value for label, res in perturbation_results.items()})
 
     return TestDResult(
         unperturbed_result=unperturbed_result,

@@ -198,8 +198,8 @@ def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool | np.bool
     """Return the §7.2 combined verdict — the exhaustive table, transcribed.
 
     ``window_robust`` is Test D's binary gate (§6.4: the Test-A result is robust if its
-    p-value stays in the same §7.1 p-value band under all 12 perturbations; amendment 2026-10-07,
-    third entry). D is **not** a
+    p-value is under 0.05 under each of the four smallest perturbations; amendment 2026-11-18).
+    D is **not** a
     countable rejection; it gates routing, and it is load-bearing only where a rejection
     exists — A clean, or A marginal with class P — reported but non-gating elsewhere.
 

@@ -317,7 +317,8 @@ coverage:
                  #   the 8 start shifts and 4 centred duration changes  s1-test-d-window-robustness
                  #   baselines re-matched per perturbed window          s1-test-d-window-robustness
                  #   MMD^2 and p reported against the perturbation      s1-test-d-window-robustness
-                 #   robust iff the p band holds under all 12           s1-test-d-window-robustness
+                 #   robust iff p < 0.05 under the four smallest        s1-test-d-window-robustness
+                 #     (amendments.md 2026-11-18; until then, iff the p band held under all 12)
                  #   the gate's consumer                                s1-combination-rule
                  "6.4",
                  # Reconciled 2026-10-07, clause by clause against supervised/test_b.py, with the
@@ -2296,14 +2297,15 @@ commitments:
       docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
       docs/amendments.md 2026-06-15 (twelve perturbations), 2026-10-07 (third entry: the
       p-value bands; the durations about the window's centre), 2026-11-10 (second and third
-      entries: the admission of a perturbed window) and 2026-11-11 (fourth entry: the complete
-      sub-path)
+      entries: the admission of a perturbed window), 2026-11-11 (fourth entry: the complete
+      sub-path) and 2026-11-18 (the criterion reads the four smallest perturbations at 0.05)
     statement: >
       Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
       window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
       +-50% about the window's centre (the perturbed window starts floor(T/2) - floor(T'/2) seconds
-      later), each with freshly matched baselines. The result is window-robust if the p-value stays
-      in the same §7.1 p-value band (p < 0.005, < 0.05, < 0.20, >= 0.20) under all twelve; the
+      later), each with freshly matched baselines. The result is window-robust if Test A's p-value
+      is under 0.05 under each of the four smallest perturbations, the start shifts of +-1 minute
+      and the duration changes of +-25%; the other eight are run and reported and gate nothing; the
       effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. MMD^2 and
       p are reported as functions of the perturbation. Each perturbed window is admitted by the
       rules a registered window meets, in order: it reads no day of a §4.3 set its unperturbed
@@ -2318,6 +2320,8 @@ commitments:
     symbols:
       - gcpsig.supervised.test_d.run_test_d
       - gcpsig.supervised.test_d.PERTURBATION_LABELS
+      - gcpsig.supervised.test_d.ROBUSTNESS_LABELS
+      - gcpsig.supervised.test_d.window_robust
       - gcpsig.supervised.test_d.PValueBand
       - gcpsig.paths.window.Window.with_duration_scale
       - gcpsig.paths.window.Window.start_offset_span
@@ -2334,6 +2338,16 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
     note: >
+      AMENDED 2026-11-18 (amendments.md 2026-11-18, the owner's decision): the criterion is
+      test_d.window_robust, p < 0.05 under each of ROBUSTNESS_LABELS (start -+60 s, duration
+      x0.75 and x1.25), at combination.P_MARGINAL. Under the band criterion no rejection of an
+      effect confined to its window read robust (phase6 diagnostics 2026-11-16, second entry);
+      the four smallest were confirmed on fresh replicates (2026-11-17, second entry) and read in
+      other simulated worlds (2026-11-18). The bands stay in TestDResult and the reported curve,
+      which marks the four rows the criterion reads. Planted faults at the call site and in the
+      criterion are killed by tests/supervised/test_test_d.py (an effect inside the window reads
+      robust though the far shifts lose it; one in the first minute reads fragile; the criterion
+      reads the four and nothing else).
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 calls run_headline_test_d and records its curve, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14 (the Phase-3 driver, piece 5): phase3.run.run_headline_test_d runs Test D on the

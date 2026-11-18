@@ -10339,3 +10339,69 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase3_diagnostics.md` 2026-11-14 — **unmeasured**. The matcher was priced at 451 main-set events over 15 years. A run now matches 468 over 16, about a tenth more by its own scaling.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-15.
+
+## 2026-11-18 — Test D's window-robustness criterion reads the four smallest perturbations at 0.05, and the other eight are reported
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Test D has never run on real data.
+- **Found by:** the measurement of the outcome tree under a true effect, which the owner asked for on 2026-11-16 (`docs/phase6_diagnostics.md` 2026-11-16, second entry; lock-in reminder 32).
+- **Verification:** three further runs on the §6.8.7 synthetic main set through production's Test D, each with its readings and its criteria fixed in the driver before any replicate (`docs/phase6_diagnostics.md` 2026-11-17, 2026-11-17 second entry, and 2026-11-18).
+- **Decided:** by the owner on 2026-11-18, on the recommendation put with the last run's result.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (the window-robustness criterion) and §6.9.5 (the 2026-10-07 annotation that names Test D's bands).
+- **Cascade into `proposal_v2.tex`:** §5.1, the Test D item of its Phase 3 paragraph, which states the same verdict rule. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** The criterion of amendment 2026-10-07 (third entry) called a Test A result robust if its p-value stayed in one §7.1 band under all 12 perturbations. Under it a real effect of the claimed size could not reach a positive verdict.
+- **Measured (2026-11-16, second entry), 400 replicates a cell.** With ρ_w in the analysed 900 s, §6.8.7's own anchor, Test A rejected in 394 replicates and none of the rejections read robust. At twice ρ_w none of 400 did. With ρ_w held at every second Test D reads, 61 of 387 did. The same rows of later runs: 0 of 791 and 0 of 390 on the anchor.
+- **Why, first.** The shifts of ±15 and ±30 minutes move a 900-s window wholly off itself. Those four contrasts hold none of an effect confined to its window and reject at the null's rate, so the p-value leaves its band whatever the effect's size.
+- **Why, second.** Where every window holds the effect, the rule needs thirteen permutation p-values in one band. Each perturbed contrast has baselines of its own, and at the claimed size a p-value near 0.005 falls either side of that cut from one contrast to the next.
+- **The consequence.** §7.2 caps a fragile rejection at Outcome 3. Outcomes 1, 4, 6, 7, 8 and 12 were therefore out of reach of an effect confined to its window, at any size.
+
+**The decision** (the owner, 2026-11-18):
+1. **The criterion.** The Test A result is robust if Test A's p-value is under 0.05 under each of the four smallest perturbations: the start shifts of ±1 minute and the duration changes of ±25%.
+2. **The other eight perturbations** are run, plotted and reported as before, and gate nothing.
+3. **Unchanged:** the twelve perturbations, the admission of a perturbed window, and §7.2, in which a fragile reading caps any rejection at Outcome 3 and Test D gates only where a rejection exists.
+
+**What was measured of the criterion.** Each figure is on the §6.8.7 synthetic set at 450 events, with the criterion fixed before the replicates were drawn.
+- **The claimed effect in the analysed window:** a positive verdict in 664 of 800 replicates, 0.830 (2026-11-17, second entry), and in 337 of 400 on a later seed (2026-11-18).
+- **The claimed effect at every second Test D reads:** 682 of 800, 0.853.
+- **An artefact of three times the effect's total in the window's first or last minute:** 0.985 to 0.990 of its rejections read fragile, and 0.97 to 0.99 at ten and at sixty-five eggs and with seconds missing from the events.
+- **Other worlds (2026-11-18):** 0.87 to 0.93 of a real effect's rejections read robust at ten and sixty-five eggs and with the whole effect in a half or a quarter of the events.
+- **No effect:** about a tenth of Test A's chance rejections read robust (17 of 196, 12 of 105 and 14 of 108), and 6 or 7 of 2,000 replicates reach a positive verdict.
+
+**What is given up, stated.**
+- **The eight larger perturbations no longer gate.** An effect that is gone when the window moves five minutes is not read fragile for that. The curve still shows it.
+- **An effect that fills the window's first three minutes or more is read robust.** At three times the claimed total, all 400 rejections of an effect confined to the window's first three or first five minutes read robust. Confined to the first two minutes, 18 of 200 did. A wide edge at the trailing end was not drawn.
+- **Test D is not a guard against chance rejections.** A tenth of them read robust. §7.1's zones and §7.2's corroboration classes carry that load.
+- **With 8% of each event's seconds unreported** the criterion kept 0.835 of a real effect's rejections, under the 0.85 that run had drawn, in a world where Test A itself was off its level (2026-11-18).
+- **The criterion is tuned to one construction.** It was read from simulated rows and confirmed on fresh ones of the same generator, at provisional floors. Nothing about the archive is established by it.
+
+**Where Test A does not reject.** §7.2 applies Test D where a rejection exists: Test A in clean rejection, or marginal with class P. There the unperturbed p-value is under 0.05, and the criterion is the one measured. Elsewhere Test D is reported and gates nothing. The criterion is read the same way there, so a result with no rejection is recorded as not robust, and no verdict depends on it.
+
+**Chosen over:**
+- **at least six of the eight perturbations that overlap the analysed window.** It was confirmed on its own criteria (2026-11-17). On the same rows it kept more of a sustained and of a spread effect (714 against 682 of 800, and 344 against 331 of 400 positive verdicts), let through four times as many one-minute artefacts (21 against 5 of 400), and with the effect in every second event kept 0.843 of the rejections against the 0.85 drawn (2026-11-18);
+- **at least seven of the thirteen windows,** reported beside the others in each run and held to no criterion;
+- **the criterion as it stood,** with the measured rates disclosed beside it.
+
+**The original text.** `pre_registration.md` §6.4's criterion, replaced:
+
+> **Window-robustness criterion:** the Test A result is robust if the p-value remains in the same §7.1 p-value band — p < 0.005, 0.005 ≤ p < 0.05, 0.05 ≤ p < 0.20, p ≥ 0.20 — under all 12 perturbations. §7.1's effect-size conjunct and its CI split are read on the unperturbed Test A in §7.2, not on the perturbations.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The criterion.** `supervised.test_d.window_robust` reads `ROBUSTNESS_LABELS` at the combination rule's 0.05, and `TestDResult.is_robust` is its value. A p-value outside [0, 1] is refused.
+- **The bands** stay in the result and in the reported curve, which now marks the four rows the criterion reads.
+- **The tests.** An effect inside the window reads robust though the far shifts lose it; one in the window's first minute reads fragile; the criterion reads the four and nothing else, at a strict cut.
+- **The registry.** `s1-test-d-window-robustness` states the criterion.
+- **The measurement drivers** (`scripts/study1_tree_power.py` and the three that read its rows) keep the band rule under the name "registered", so their records still recompose.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **basis**. The band criterion under a true effect, and why it reads fragile.
+- `docs/phase6_diagnostics.md` 2026-11-17 — **basis**. Six of eight confirmed, with the four smallest beside it.
+- `docs/phase6_diagnostics.md` 2026-11-17 (second entry) — **basis**. The four smallest confirmed on fresh replicates, and the edges it does not refuse.
+- `docs/phase6_diagnostics.md` 2026-11-18 — **basis**. The criterion at other egg counts, with uneven events, with missing seconds and on carriers.
+- `docs/phase3_diagnostics.md` 2026-10-07 — **superseded**. It compared two readings of the band criterion, which no longer gates. Its figures stay true of the bands the curve reports.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. The tree's complete-null rate counts a rejection as positive whatever Test D reads, so it bounds the rate under this criterion too.
+- `docs/phase6_diagnostics.md` 2026-11-14 — **unaffected**. The replication set's power took Test D as robust, and §7.3 is removed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-18.

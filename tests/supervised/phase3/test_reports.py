@@ -256,9 +256,13 @@ def test_the_robustness_curve_reads_every_perturbation() -> None:
         "T_seconds": 450,
         "mmd_squared": 5e-4,
         "p_value": 0.03,
+        "decides": False,
         "same_band": False,
         "excluded": {"4": "null_fraction"},
     }
+    # §6.4's criterion reads the four smallest perturbations (amendment 2026-11-18): the curve
+    # marks them, and neither the registered row nor a larger perturbation.
+    assert [r["decides"] for r in curve] == [False, True, False]
 
 
 def test_the_null_stratum_reads_test_a_against_its_own_baselines() -> None:

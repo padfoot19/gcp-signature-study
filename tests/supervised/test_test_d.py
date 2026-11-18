@@ -13,11 +13,12 @@ Cover:
   is asserted of the perturbations. (This said the unperturbed run is
   indeterminate or clean null and the perturbations stay in its zone;
   review, ``supervised/`` chunk 1, C7.)
-- **Fragility detection**: signal injected only in a narrow
-  per-day band so that ±900s and ±1800s start-shifts move the
-  event window outside the signal region. Verify Test D detects
-  this fragility (``is_robust == False`` and at least one of the
-  far start-shift perturbations is inconsistent).
+- **Where the effect sits**: signal injected only in a narrow
+  per-day band. Inside the window it reads robust, though the
+  ±900 s and ±1800 s start shifts move the window off it; in the
+  window's first minute it reads fragile (amendment 2026-11-18).
+- **The criterion**: ``window_robust`` reads the four smallest
+  perturbations' p-values against 0.05 and nothing else.
 - Reproducibility (same seed → same observed statistic).
 """
 
@@ -59,9 +60,11 @@ from gcpsig.supervised.test_a import (
 )
 from gcpsig.supervised.test_d import (
     _PERTURBATIONS,
+    ROBUSTNESS_LABELS,
     _p_value_band,
     _perturb_one,
     _perturbed_span,
+    window_robust,
 )
 
 from .conftest import SUB_FLOOR_TEST, NarrowSignalDayGenerator
@@ -467,36 +470,28 @@ class TestRobustnessUnderNull:
 
 
 @pytest.mark.slow
-class TestFragilityDetection:
-    """Signal in a narrow per-day band — far start-shifts lose signal.
+class TestWhereTheEffectSitsInTheWindow:
+    """§6.4's criterion on two effects of the same kind: one inside the window, one at its edge.
 
-    Setup: events sampled from a ``NarrowSignalDayGenerator`` with
-    ``p_offset = 0.05`` injected at seconds [50000, 50100) of each day.
-    Event windows are 900 s starting at second 49600 of each day, so
-    the signal sits at relative seconds [400, 500). Baseline windows
-    are 900 s at second 21600 (06:00 UTC), far from the signal band.
+    Events are drawn from a ``NarrowSignalDayGenerator``: the null everywhere but one band of
+    seconds each day, where the rate is raised. Event windows are 900 s from second 49600, and
+    baselines 900 s at second 21600 (06:00 UTC), on a null archive.
 
-    Perturbations:
-
-    - ``start ± 60s``, ``start ± 300s``: the whole signal band stays in
-      the window, at relative [100, 200) to [700, 800) → MMD² typically still
-      rejects. (This said "partially"; chunk 1, C7.)
-    - ``start ± 900s``, ``start ± 1800s``: window entirely outside
-      the signal band → null-vs-null pattern, MMD² should not
-      reject.
-    - duration scales keep the window's centre, second 50050 (amendment 2026-10-07, third
-      entry), so all four contain the whole signal band: ×0.5 runs over [49825, 50275), ×1.5
-      over [49375, 50725). Kept at the start, as before that amendment, ×0.5 captured only
-      [400, 450) of it.
-
-    The test asserts that **at least one of the far-shift
-    perturbations** (``start±900s`` or ``start±1800s``) lands in a
-    different decision zone from the unperturbed result. The literal
-    pre-reg robustness criterion (`is_robust == False`) is the
-    headline failure flag.
+    The criterion reads the four smallest perturbations (amendment 2026-11-18). The windows they
+    give, in seconds of the day: ``start-60s`` [49540, 50440), ``start+60s`` [49660, 50560),
+    ``duration*0.75`` [49713, 50388) and ``duration*1.25`` [49488, 50613), each duration change
+    about the centre, second 50050.
     """
 
-    def test_far_start_shifts_break_zone(self, tmp_path: Path) -> None:
+    def test_an_effect_inside_the_window_is_robust_though_the_far_shifts_lose_it(
+        self, tmp_path: Path
+    ) -> None:
+        """The band at [50000, 50100), relative [400, 500): every one of the four holds all of it.
+
+        The shifts of 15 and 30 minutes move the window wholly off the band, so their p leaves the
+        unperturbed band. Until amendment 2026-11-18 that made this effect fragile, as it made
+        every rejection of an effect confined to its window. The far shifts are now reported.
+        """
         ev = _emit(
             tmp_path / "events",
             generator=NarrowSignalDayGenerator(
@@ -507,25 +502,8 @@ class TestFragilityDetection:
             seed=40,
             n_days=12,
         )
-        ba = _emit(
-            tmp_path / "baselines",
-            generator=BinomialNullGenerator(),
-            seed=41,
-            n_days=12,
-        )
-        # Event windows: 900 s starting at 13:46:40 UTC (= 49600 s
-        # past midnight), signal at relative [400, 500).
-        events = _windows(
-            ev,
-            hour=13,
-            minute=46,
-            second=40,
-            duration_seconds=900,
-            n_days=12,
-        )
-        # Baselines: 900 s at 06:00 UTC (= 21600 s past midnight),
-        # comfortably outside the signal band on the event archive
-        # (and irrelevant on the null baseline archive anyway).
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=41, n_days=12)
+        events = _windows(ev, hour=13, minute=46, second=40, duration_seconds=900, n_days=12)
         baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
         res = _run_d(
             events,
@@ -536,25 +514,105 @@ class TestFragilityDetection:
             exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
-        # Unperturbed: signal in window → expect rejection (p < 0.05).
-        assert res.band_unperturbed in ("p<0.005", "0.005<=p<0.05"), (
-            f"unperturbed should reject; got band={res.band_unperturbed}, "
-            f"p={res.unperturbed_result.p_value:.4f}"
-        )
-        # Fragility: at least one of the far-shift perturbations
-        # must land in a different zone.
+        p_values = {label: r.p_value for label, r in res.perturbation_results.items()}
+        assert res.unperturbed_result.p_value < 0.05, res.unperturbed_result.p_value
         far_shifts = ["start-1800s", "start-900s", "start+900s", "start+1800s"]
-        far_shift_zone_changes = [label for label in far_shifts if not res.band_consistency[label]]
-        assert far_shift_zone_changes, (
-            "no far-shift perturbation left the p-value band — fragility "
-            f"not detected; per-perturbation p="
-            f"{ {k: v.p_value for k, v in res.perturbation_results.items()} }"
+        assert any(not res.band_consistency[label] for label in far_shifts), p_values
+        assert all(p_values[label] < 0.05 for label in ROBUSTNESS_LABELS), p_values
+        assert res.is_robust
+
+    def test_an_effect_in_the_window_s_first_minute_is_fragile(self, tmp_path: Path) -> None:
+        """The band at [49600, 49660), the window's first minute.
+
+        ``start-60s`` and ``duration*1.25`` hold all of it. ``start+60s`` and ``duration*0.75``
+        hold none, so each is a no-effect contrast, and the criterion fails on either.
+        """
+        ev = _emit(
+            tmp_path / "events",
+            generator=NarrowSignalDayGenerator(
+                p_offset=0.08,
+                signal_start_second=49600,
+                signal_duration_seconds=60,
+            ),
+            seed=50,
+            n_days=12,
         )
-        # And the headline robustness flag should be False.
-        assert not res.is_robust, (
-            "is_robust should be False under narrow signal injection; "
-            f"consistency={res.band_consistency}"
+        ba = _emit(tmp_path / "baselines", generator=BinomialNullGenerator(), seed=51, n_days=12)
+        events = _windows(ev, hour=13, minute=46, second=40, duration_seconds=900, n_days=12)
+        baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
+        res = _run_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=300,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=52,
         )
+        p_values = {label: r.p_value for label, r in res.perturbation_results.items()}
+        assert res.unperturbed_result.p_value < 0.05, res.unperturbed_result.p_value
+        assert p_values["start-60s"] < 0.05 and p_values["duration*1.25"] < 0.05, p_values
+        assert p_values["start+60s"] >= 0.05 or p_values["duration*0.75"] >= 0.05, p_values
+        assert not res.is_robust
+
+
+def _p_values(**changed: float) -> dict[str, float]:
+    """Twelve p-values: the four the criterion reads rejecting, the other eight at 1."""
+    values = dict.fromkeys(PERTURBATION_LABELS, 1.0)
+    values.update(dict.fromkeys(ROBUSTNESS_LABELS, 0.01))
+    values.update(changed)
+    return values
+
+
+class TestTheCriterionReadsTheFourSmallest:
+    """§6.4's criterion (amendment 2026-11-18): p < 0.05 under each of the four smallest."""
+
+    def test_the_four_are_the_smallest_shift_and_duration_change_either_way(self) -> None:
+        """Read from the perturbation table, not from the list under test."""
+        shifts = {k: abs(v) for k, (kind, v) in _PERTURBATIONS.items() if kind == "start_offset"}
+        scales = {
+            k: abs(v - 1.0) for k, (kind, v) in _PERTURBATIONS.items() if kind == "duration_scale"
+        }
+        smallest = {k for k, v in shifts.items() if v == min(shifts.values())}
+        smallest |= {k for k, v in scales.items() if v == min(scales.values())}
+        assert set(ROBUSTNESS_LABELS) == smallest
+        assert len(ROBUSTNESS_LABELS) == len(smallest) == 4
+        assert min(shifts.values()) == 60.0 and min(scales.values()) == 0.25
+
+    def test_it_is_robust_when_the_four_reject_whatever_the_other_eight_read(self) -> None:
+        assert window_robust(_p_values()) is True
+
+    @pytest.mark.parametrize("label", ROBUSTNESS_LABELS)
+    @pytest.mark.parametrize("p_value", [0.05, 0.2, 1.0])
+    def test_it_is_fragile_when_any_one_of_the_four_does_not_reject(
+        self, label: str, p_value: float
+    ) -> None:
+        """0.05 itself does not reject: §7.1's bands are half-open."""
+        assert window_robust(_p_values(**{label: p_value})) is False
+
+    @pytest.mark.parametrize("label", ROBUSTNESS_LABELS)
+    def test_just_under_the_cut_rejects(self, label: str) -> None:
+        assert window_robust(_p_values(**{label: 0.0499})) is True
+
+    @pytest.mark.parametrize("label", sorted(set(PERTURBATION_LABELS) - set(ROBUSTNESS_LABELS)))
+    def test_none_of_the_other_eight_is_read(self, label: str) -> None:
+        values = _p_values()
+        del values[label]
+        assert window_robust(values) is True
+
+    @pytest.mark.parametrize("label", ROBUSTNESS_LABELS)
+    def test_one_of_the_four_missing_is_refused(self, label: str) -> None:
+        values = _p_values()
+        del values[label]
+        with pytest.raises(KeyError):
+            window_robust(values)
+
+    @pytest.mark.parametrize("label", ROBUSTNESS_LABELS)
+    @pytest.mark.parametrize("p_value", [float("nan"), -0.1, 1.7])
+    def test_a_p_value_outside_0_1_is_refused(self, label: str, p_value: float) -> None:
+        """A NaN compares false with every cut, so it would read as fragile and say nothing."""
+        with pytest.raises(ValueError):
+            window_robust(_p_values(**{label: p_value}))
 
 
 class TestTheDurationPerturbationsAreCentred:
@@ -616,14 +674,15 @@ _SECTION_7_1_BANDS = [
 
 
 class TestThePValueBands:
-    """§6.4 compares §7.1's p-value bands (amendment 2026-10-07, third entry), at §7.2's cut-offs.
+    """§6.4's curve reports §7.1's p-value bands (amendment 2026-10-07, third entry).
 
     The bands were a private transcription of §7.1 in inline literals beside
-    ``supervised.combination.zone_of``'s named constants, under §7.1's zone names. Test D's whole
-    verdict is "does the perturbed p land in the same band as the unperturbed one", so a boundary
-    drifting between the two would move ``is_robust`` and nothing else. The band function now
-    reads the combination rule's constants; these cells pin §7.1's numbers through it, and that
-    each band is the p range of the §7.2 zone it sits under.
+    ``supervised.combination.zone_of``'s named constants, under §7.1's zone names. Until
+    amendment 2026-11-18 Test D's whole verdict was "does the perturbed p land in the same band
+    as the unperturbed one", so a boundary drifting between the two moved ``is_robust`` and
+    nothing else; the bands are reported since. The band function reads the combination rule's
+    constants; these cells pin §7.1's numbers through it, and that each band is the p range of
+    the §7.2 zone it sits under.
     """
 
     @pytest.mark.parametrize("p_value", [float("nan"), -0.1, 1.7, float("inf")])
