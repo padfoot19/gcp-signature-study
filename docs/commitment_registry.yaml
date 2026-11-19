@@ -3261,6 +3261,9 @@ commitments:
       the 333 served 2018 files, plus one day that answers 404. The statement's
       "via the wget manifests" stays until the owner decides the §4.1 and
       `proposal_v2.tex` wording, by amendment.
+      ON MAIN SINCE 2026-11-19: the owner had the branch's change land ahead of that amendment,
+      which is drafted next. Until it is made, the code on `main` asks for each day by URL and
+      §4.1 names the manifests.
 
 
       DIVERGES FROM §4.1 AND NO AMENDMENT RECORDS IT — filed 2026-09-09 (review finding K4).
@@ -3344,8 +3347,9 @@ commitments:
       not: its files' `11,1` header was altered to say they were pseudorandom. Here every file is
       kept as the archive holds it, as §6.8 item 1 says, and the directory carries the label.
       `download.download_archive(pseudorandom=True)` names nothing that can be downloaded; its
-      removal waits for branch archive-download-route, which rewrites the downloader. What follows
-      is the entry as filed, kept for the history.
+      removal waits for branch archive-download-route, which rewrites the downloader. (That
+      rewrite reached `main` on 2026-11-19 and keeps the parameter; the removal is not made.)
+      What follows is the entry as filed, kept for the history.
 
 
       THE PRE-REGISTERED SUBSTRATE CANNOT BE ACQUIRED, and the substitution actually used is
