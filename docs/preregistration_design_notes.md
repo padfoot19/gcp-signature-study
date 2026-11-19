@@ -1818,6 +1818,12 @@ The owner decides, as an amendment.
   - Scaled by the span, an archive now takes about 6.1 hours, and the 1,000 archives about 6,100 core-hours, against the 4,000 budgeted.
   - The 408 core-hours pack 0 used are spent.
 
+**Moved to Atlas (2026-11-19, the owner's decision).** The Vanda personal allocation is nearly spent, so stage 2 runs on Atlas instead. Nothing in the design changes: the same driver at the same pinned commit (`3179eeb`), the same 1,000 tasks, seed and calendar (sha256 `6fac79fc…`, checked on arrival).
+- **How it runs:** one archive per one-core subjob on Atlas's `serial` queue, at most 40 running at once, under `scripts/hpc/calibration/study1_phase4_partial_windows_stage2_atlas.pbs`. The Vanda file packed 72 to a node.
+- **The interpreter:** Atlas's calibration environment (`~/gcpsig-mm` with `~/p4ctl-extra`), as Test C's tier 2 ran. Vanda's would have been the uv-synced one. Each record names the commit and its provenance.
+- **Throughput:** about 25 rounds of 40 tasks of about 6 hours, so roughly a week if the queue keeps its 40 slots.
+- **No stage-2 record exists on Vanda** (`~/pw_stage2_v2/records` is empty), so nothing is split between the clusters.
+
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
 **Why.** Lock-in reminder 29 asks for the headline's exclusion at τ_s = 15: an event whose window has no complete 15-second sub-path leaves that scale's run, and is reported. The rule is built (`window_feature` raises `NoCompleteSubpathError`). What is missing is the driver that runs Phase 3 on the archive, catches that per scale, and reports it. That driver does not exist, nor does §4.5's baseline matcher, and 24 Study 1 registry entries wait on one or both. The registration commit R holds "all the analysis code" (the Lock-in clause), so the driver is owed before registration. The owner chose on 2026-11-14 to see the design first, then build it in pieces with a review round before R.

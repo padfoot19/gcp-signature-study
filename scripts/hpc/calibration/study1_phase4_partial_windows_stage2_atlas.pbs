@@ -1,0 +1,75 @@
+#!/bin/bash
+# ===========================================================================
+# §6.6's scan on windows with few complete sub-paths, stage 2, on Atlas: one archive per one-core
+# subjob (docs/preregistration_design_notes.md 2026-11-13, stage 2; lock-in reminder 27).
+#
+# WHY HERE: the owner moved stage 2 from Vanda to Atlas on 2026-11-19, the Vanda personal
+# allocation being nearly spent. The design, the seed, the tasks and the pinned code are unchanged:
+# this file runs the same driver at the same commit as study1_phase4_partial_windows_stage2_vanda.pbs,
+# one task a subjob instead of 72 a node, on Atlas's `serial` queue (1 core, 40 running a user).
+# WHAT: one task of `scripts/study1_phase4_partial_windows.py stage2-task`, the archive whose index
+# is PBS_ARRAY_INDEX (1,000 tasks, 0..999), one JSON record in $OUTDIR/records. A task already
+# recorded is skipped, so a refused or killed subjob is resubmitted as is.
+# COST: Vanda's pack 0 took 5.6-5.7 core-hours an archive on 5,479 days with a 1.5 GB peak; on the
+# folded main set's 5,844 days about 6.1, so about 6,100 core-hours for the 1,000. Atlas's serial
+# nodes ran Test C's tier 2 at the workstation's speed. 4gb and 24 h a subjob.
+# Pinned at 3179eeb, the stage-2 geometry: 2000-01-01 on 5,844 days and the re-registered calendar
+# (sha256 6fac79fc...), which OUTDIR holds as calendar.json.
+#
+# SUBMIT on Atlas, from a clone at 3179eeb, with this file copied beside the outputs:
+#   OUT=/hpctmp/$USER/pw_stage2 && mkdir -p "$OUT/records" "$OUT/logs" && cd "$OUT"   # calendar.json in $OUT
+#   qsub -J 0-999 -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=24:00:00 \
+#     -N s1pwst2 \
+#     -v REPO=$HOME/gcpsig-pw,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#     "$OUT/study1_phase4_partial_windows_stage2_atlas.pbs"
+# THEN, once every record is in:
+#   python scripts/study1_phase4_partial_windows.py stage2-compose --records $OUT/records --out $OUT/stage2.json
+# ===========================================================================
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1pwst2
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?PBS_ARRAY_INDEX not set: this script is one task of the table}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="3179eeb"
+DRIVER=scripts/study1_phase4_partial_windows.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+# EXTRA_PYTHONPATH: on Atlas, the pure-Python packages its micromamba env lacks, pinned to uv.lock
+# (as the tier-2 and burst jobs read them). Vanda's uv-synced env needs none.
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/records" "$OUTDIR/logs"
+LOG="$OUTDIR/logs/task_$PBS_ARRAY_INDEX.log"
+{
+  echo "=== §6.6 partial windows, stage 2, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+test -f "$OUTDIR/calendar.json"
+"$PY" "$DRIVER" stage2-task --index "$PBS_ARRAY_INDEX" --calendar "$OUTDIR/calendar.json" \
+  --out "$OUTDIR/records" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
