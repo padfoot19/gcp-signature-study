@@ -1,11 +1,16 @@
 """Tests for ``gcpsig.acquisition.download.download_archive``.
 
 The bulk-download library is exercised against a mocked HTTP layer
-(``requests_mock``); no test in this file makes a live network call.
-The single network-dependent integration test is committed under
-``@pytest.mark.network`` and ``@pytest.mark.xfail`` because the GCP
-archive is currently under repair (``docs/phase1_diagnostics.md``,
-2026-05-05 entry).
+(``requests_mock``); no test in this file makes a live network call except the two
+``@pytest.mark.network`` ones at the end, which CI excludes.
+
+Since 2026-11-08 ``download_archive`` asks for every day of its span by URL rather than
+through GCP's year manifests, which were gone (``docs/phase1_diagnostics.md``
+2026-11-07). The mocked archive here therefore answers 404 for any URL it does not
+serve, as the real one does, and a 404 is an absent day rather than a failed one.
+
+**Fetching a real day before lock-in is RNG contact.** The live route is checked with a
+HEAD, which carries no trial value, and the live fetch is skipped until lock-in.
 """
 
 from __future__ import annotations
@@ -23,16 +28,15 @@ import requests_mock as rm_module
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.download import (
     DAILY_URL_TEMPLATE,
+    DEFAULT_MIN_SIZE_BYTES,
     DEFAULT_RATE_LIMIT_BPS,
     DEFAULT_USER_AGENT,
     RETRYABLE_STATUS_CEILING,
     RETRYABLE_STATUS_FLOOR,
-    YEAR_MANIFEST_URL_TEMPLATE,
     DownloadReport,
     _looks_like_gzip,
     download_archive,
     download_event_registry,
-    parse_year_manifest,
 )
 from gcpsig.acquisition.registry import (
     REGISTRY_HTML_URL,
@@ -51,54 +55,11 @@ def test_daily_url_template_matches_gcp_documented_format() -> None:
     assert DAILY_URL_TEMPLATE.format(year=2010, month=1, day=1) == expected
 
 
-def test_year_manifest_url_template_matches_gcp_documented_format() -> None:
-    expected = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
-    assert YEAR_MANIFEST_URL_TEMPLATE.format(year=2010) == expected
-
-
-# ---------------------------------------------------------------------------
-# Manifest parsing
-# ---------------------------------------------------------------------------
-
-
-def test_parse_year_manifest_extracts_dates_and_resolves_relative_urls() -> None:
-    manifest_url = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
-    html = """
-    <html><body>
-      <a href="../2010/basketdata-2010-01-01.csv.gz">Jan 1</a>
-      <a href="../2010/basketdata-2010-01-02.csv.gz">Jan 2</a>
-      <a href="../2010/basketdata-2010-12-31.csv.gz">Dec 31</a>
-      <a href="https://example.com/unrelated.html">unrelated link</a>
-      <a>no href</a>
-    </body></html>
-    """
-    pairs = parse_year_manifest(manifest_url, html)
-    assert pairs == [
-        (
-            date(2010, 1, 1),
-            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-01.csv.gz",
-        ),
-        (
-            date(2010, 1, 2),
-            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-02.csv.gz",
-        ),
-        (
-            date(2010, 12, 31),
-            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-12-31.csv.gz",
-        ),
-    ]
-
-
-def test_parse_year_manifest_deduplicates_repeat_links() -> None:
-    """A manifest that lists the same date twice still yields one entry."""
-    manifest_url = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
-    html = """
-    <html><body>
-      <a href="../2010/basketdata-2010-01-01.csv.gz">first</a>
-      <a href="basketdata-2010-01-01.csv.gz">duplicate</a>
-    </body></html>
-    """
-    assert len(parse_year_manifest(manifest_url, html)) == 1
+def test_the_template_zero_pads_month_and_day() -> None:
+    """Oracle: a URL written out by hand, for a day whose month and day are single digits."""
+    assert DAILY_URL_TEMPLATE.format(year=2004, month=2, day=9) == (
+        "https://global-mind.org/data/eggsummary/2004/basketdata-2004-02-09.csv.gz"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -106,13 +67,18 @@ def test_parse_year_manifest_deduplicates_repeat_links() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _manifest_html_for(year: int, days: list[date]) -> str:
-    """Synthetic year-manifest HTML mirroring the live GCP layout."""
-    links = "".join(
-        f'<a href="../{year:04d}/basketdata-{d.isoformat()}.csv.gz">{d.isoformat()}</a>'
-        for d in days
-    )
-    return f"<html><body>{links}</body></html>"
+def _url(day: date) -> str:
+    return DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
+
+
+def _archive_holding_nothing(m: rm_module.Mocker) -> None:
+    """Make every unregistered URL answer 404, as GCP's server does for a day it lacks.
+
+    Registered FIRST: ``requests_mock`` tries the most recently registered matcher first, so
+    a day a test serves afterwards overrides this. Without it an unserved day raises
+    ``NoMockAddress``, a ``ConnectionError``, and reads as a failure rather than an absence.
+    """
+    m.get(rm_module.ANY, status_code=404)
 
 
 def _gzip_magic_body(n: int) -> bytes:
@@ -157,15 +123,11 @@ def _gzipped_payload(text: str | None = None, *, rows: int = 1200) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def test_download_archive_fetches_manifest_then_daily_files(
+def test_download_archive_fetches_each_day_at_its_url(
     tmp_path: Path, requests_mock: rm_module.Mocker
 ) -> None:
-    """Manifest GET, then two daily GETs, all under the requests-mock layer."""
+    """Two daily GETs and nothing else: no index page is read."""
     days = [date(2010, 1, 1), date(2010, 1, 2)]
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, days),
-    )
     payload = _gzipped_payload()
     for d in days:
         requests_mock.get(
@@ -179,6 +141,10 @@ def test_download_archive_fetches_manifest_then_daily_files(
         rate_limit_bps=0,  # disable sleeping during tests
     )
 
+    assert [r.url for r in requests_mock.request_history] == [
+        "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-01.csv.gz",
+        "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-02.csv.gz",
+    ]
     assert report.n_requested == 2
     assert report.n_downloaded == 2
     assert report.n_skipped == 0
@@ -197,53 +163,68 @@ def test_download_archive_fetches_manifest_then_daily_files(
             assert fh.read() == gzip.decompress(_gzipped_payload())
 
 
-def test_download_archive_orders_days_chronologically_not_lexicographically(
-    tmp_path: Path, requests_mock: rm_module.Mocker
-) -> None:
-    """Days are fetched in date order even when URL order disagrees.
+class TestEveryDayOfTheSpanIsRequestedOnce:
+    """The date walk replaces three manifest properties, each with a test that pinned it.
 
-    ``_enumerate_daily_urls`` sorts its ``(date, url)`` pairs on the date. For
-    the live archive's URL scheme the two orders coincide — the zero-padded
-    ``YYYY-MM-DD`` in the filename sorts lexicographically — so sorting on the
-    URL instead would be indistinguishable on any real manifest. That
-    coincidence is a property of GCP's naming, not of our code, and nothing in
-    the module asserts it.
+    - **Order.** It was a sort on the manifest's `(date, url)` pairs.
+    - **One request per day.** Review finding I7, 2026-09-09: a day listed by two manifests
+      was fetched twice.
+    - **No day lost to the index.** Finding S1: a day listed only in a neighbouring year's
+      manifest was never enumerated.
 
-    ``parse_year_manifest`` accepts an arbitrary href: it ``search``es for the
-    daily filename anywhere in the string and ``urljoin``s the whole thing, so
-    a manifest carrying a path component *before* the date is inside the
-    documented input domain. Here ``z/`` holds the earlier day and ``a/`` the
-    later one, which reverses the two orderings against each other.
+    A walk has none of those failure modes by construction, which is why the oracle here is
+    a list of URLs written out by hand, not a second walk.
     """
-    manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=2010)
-    base = "https://global-mind.org/data/eggsummary/2010"
-    # Earlier date under the lexicographically later prefix, and vice versa.
-    subdirs = {date(2010, 1, 1): "z", date(2010, 1, 2): "a"}
-    links = "".join(
-        f'<a href="../2010/{sub}/basketdata-{d.isoformat()}.csv.gz">{d.isoformat()}</a>'
-        for d, sub in subdirs.items()
-    )
-    requests_mock.get(manifest_url, text=f"<html><body>{links}</body></html>")
-    payload = _gzipped_payload()
-    for d, sub in subdirs.items():
-        requests_mock.get(f"{base}/{sub}/basketdata-{d.isoformat()}.csv.gz", content=payload)
 
-    report = download_archive(
-        start_date=date(2010, 1, 1),
-        end_date=date(2010, 1, 2),
-        output_dir=tmp_path,
-        rate_limit_bps=0,
-    )
+    def test_a_year_boundary_is_crossed_in_date_order(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        _archive_holding_nothing(requests_mock)
+        report = download_archive(
+            start_date=date(2003, 12, 30),
+            end_date=date(2004, 1, 2),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert [r.url for r in requests_mock.request_history] == [
+            "https://global-mind.org/data/eggsummary/2003/basketdata-2003-12-30.csv.gz",
+            "https://global-mind.org/data/eggsummary/2003/basketdata-2003-12-31.csv.gz",
+            "https://global-mind.org/data/eggsummary/2004/basketdata-2004-01-01.csv.gz",
+            "https://global-mind.org/data/eggsummary/2004/basketdata-2004-01-02.csv.gz",
+        ]
+        assert report.n_requested == 4
 
-    assert report.n_downloaded == 2
-    # Exclude every manifest, not just the in-span one: neighbouring-year manifests are
-    # probed best-effort since 2026-09-09 (review finding S1), and this test is about the
-    # order DAILY files are fetched in.
-    fetched = [r.url for r in requests_mock.request_history if "/wget/wget" not in r.url]
-    assert fetched == [
-        f"{base}/z/basketdata-2010-01-01.csv.gz",
-        f"{base}/a/basketdata-2010-01-02.csv.gz",
-    ]
+    @pytest.mark.parametrize(
+        ("start", "end", "n_days"),
+        [
+            (date(2004, 2, 28), date(2004, 3, 1), 3),  # leap year: 29 February exists
+            (date(2003, 2, 28), date(2003, 3, 1), 2),  # common year: it does not
+            (date(2000, 2, 28), date(2000, 3, 1), 3),  # divisible by 400: a leap year
+        ],
+    )
+    def test_february_has_the_calendar_s_length(
+        self,
+        tmp_path: Path,
+        requests_mock: rm_module.Mocker,
+        start: date,
+        end: date,
+        n_days: int,
+    ) -> None:
+        _archive_holding_nothing(requests_mock)
+        report = download_archive(
+            start_date=start, end_date=end, output_dir=tmp_path, rate_limit_bps=0
+        )
+        urls = [r.url for r in requests_mock.request_history]
+        assert len(urls) == len(set(urls)) == n_days == report.n_requested
+
+    def test_a_single_day_span_requests_that_day(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """`range(... + 1)`: an off-by-one would request nothing for a one-day span."""
+        _archive_holding_nothing(requests_mock)
+        day = date(2012, 8, 12)
+        download_archive(start_date=day, end_date=day, output_dir=tmp_path, rate_limit_bps=0)
+        assert [r.url for r in requests_mock.request_history] == [_url(day)]
 
 
 def test_download_archive_skips_existing_non_empty_files(
@@ -251,10 +232,6 @@ def test_download_archive_skips_existing_non_empty_files(
 ) -> None:
     """Resume semantics: ``exists and size >= min_size_bytes`` ⇒ skip."""
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     # Pre-populate the target with a file larger than the resume threshold.
     target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
     # A REAL gzip body: resume now asks the same question the write side asks (review
@@ -285,10 +262,6 @@ def test_download_archive_redownloads_when_existing_file_is_too_small(
 ) -> None:
     """A truncated leftover (< min_size_bytes) is overwritten."""
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
     target.write_bytes(b"truncated")  # 9 bytes, well under 1 KB threshold
     payload = _gzipped_payload()
@@ -312,10 +285,6 @@ def test_download_archive_retries_on_5xx_with_eventual_success(
 ) -> None:
     """503 twice, then 200 — the file lands and the report counts one success."""
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     payload = _gzipped_payload()
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
@@ -343,10 +312,6 @@ def test_download_archive_gives_up_after_max_retries_on_5xx(
     """Persistent 5xx exhausts retries and lands the day in failed_dates."""
     day = date(2010, 1, 1)
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         status_code=503,
     )
@@ -363,138 +328,111 @@ def test_download_archive_gives_up_after_max_retries_on_5xx(
     assert report.failed_dates == (day,)
 
 
-def test_download_archive_skip_and_warn_on_404(
-    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A specific day's 404 is logged and counted as failed; the run continues."""
-    days = [date(2010, 1, 1), date(2010, 1, 2)]
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, days),
-    )
-    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2010, month=1, day=1), status_code=404)
-    payload = _gzipped_payload()
-    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2010, month=1, day=2), content=payload)
-    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
-        report = download_archive(
-            start_date=date(2010, 1, 1),
-            end_date=date(2010, 1, 2),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-        )
-    assert report.n_downloaded == 1
-    assert report.n_failed == 1
-    assert report.failed_dates == (date(2010, 1, 1),)
-    assert any("HTTP 404" in rec.message for rec in caplog.records)
+class TestAbsentIsNotFailed:
+    """A 404 day is one the archive does not hold; every other failure is transient.
 
-
-def test_download_archive_continues_when_year_manifest_404s(
-    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A missing year manifest contributes 0 daily URLs — and now SAYS SO.
-
-    This test used to assert only `n_requested == 1` and `n_downloaded == 1` for a
-    two-year span, which locked in the defect: `n_requested` is derived from what the
-    manifests returned, so it can never disagree with the download counts, and a whole
-    missing year reported a clean success. §4.1 commits to "the **full** GCP raw archive",
-    so completeness is a protocol property (review finding K5, 2026-09-09).
+    Until 2026-11-08 a daily 404 landed in `failed_dates`. A full run over either study's
+    span meets 429 real gaps (`docs/phase1_diagnostics.md` 2026-11-07), and filing them
+    with the timeouts would leave no way to tell what a rerun can recover.
     """
-    requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2010), status_code=404)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-        text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-    )
-    requests_mock.get(
-        DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15),
-        content=_gzipped_payload(),
-    )
-    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
-        report = download_archive(
-            start_date=date(2010, 1, 1),
-            end_date=date(2011, 12, 31),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-        )
-    assert report.n_requested == 1
-    assert report.n_downloaded == 1
-    assert report.n_failed == 0
-    # ...and the year that vanished is now in the record rather than only in a log line.
-    assert report.unavailable_years == (2010,)
-    assert not report.is_complete, "a run missing a whole year must not report complete"
-    assert any("manifest" in rec.message.lower() for rec in caplog.records)
 
+    def test_a_404_day_is_absent_and_the_run_continues(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _archive_holding_nothing(requests_mock)
+        requests_mock.get(_url(date(2010, 1, 2)), content=_gzipped_payload())
+        with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
+            report = download_archive(
+                start_date=date(2010, 1, 1),
+                end_date=date(2010, 1, 2),
+                output_dir=tmp_path,
+                rate_limit_bps=0,
+            )
+        assert report.n_downloaded == 1
+        assert report.n_absent == 1
+        assert report.absent_dates == (date(2010, 1, 1),)
+        assert report.n_failed == 0
+        assert report.failed_dates == ()
+        assert not report.is_complete, "a span with a day missing is not complete"
+        assert any(rec.levelname == "WARNING" for rec in caplog.records)
 
-def test_year_manifest_is_retried_on_5xx_and_then_succeeds(
-    tmp_path: Path, requests_mock: rm_module.Mocker
-) -> None:
-    """The *manifest* fetch retries too — only the daily fetch had a retry test.
-
-    ``_fetch_text`` and ``_download_one`` each carry their own
-    ``for attempt in range(max_retries + 1)`` loop, and only the daily one was
-    ever exercised across a retry. With the manifest loop shortened, a year
-    whose manifest 503s once is dropped entirely: ``n_requested`` falls to 0 and
-    the run reports a clean success having downloaded nothing, because
-    ``_enumerate_daily_urls`` swallows the failure with a warning.
-    """
-    day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        [
-            {"status_code": 503},
-            {"status_code": 503},
-            {"text": _manifest_html_for(2010, [day]), "status_code": 200},
-        ],
-    )
-    requests_mock.get(
-        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
-        content=_gzipped_payload(),
-    )
-
-    report = download_archive(
-        start_date=day,
-        end_date=day,
-        output_dir=tmp_path,
-        rate_limit_bps=0,
-        max_retries=2,
-        initial_backoff=0.0,
-    )
-    assert report.n_requested == 1
-    assert report.n_downloaded == 1
-
-
-def test_year_manifest_404_is_not_retried(
-    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A 404 manifest is a definitive absence: one request, no backoff, no retries.
-
-    ``_fetch_text`` documents "retry-on-5xx semantics", and 404 is routed out of
-    the retry path by its own branch. The existing manifest-404 test asserts only
-    that *a* warning mentioning "manifest" was logged — which both branches emit
-    — so with the 404 branch disabled the request is retried
-    ``max_retries`` times with exponential backoff against a resource known to be
-    absent, and the test still passes. Since 2026-05-06 every request this
-    project makes to the archive returns 404 (``docs/freeze_provenance.md`` §2),
-    so that path is the live one.
-    """
-    manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=2010)
-    requests_mock.get(manifest_url, status_code=404)
-
-    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
-        report = download_archive(
-            start_date=date(2010, 1, 1),
-            end_date=date(2010, 1, 1),
+    def test_a_404_is_requested_once(self, tmp_path: Path, requests_mock: rm_module.Mocker) -> None:
+        """A definitive answer: no retry, no backoff against a resource known to be absent."""
+        _archive_holding_nothing(requests_mock)
+        day = date(2010, 1, 1)
+        download_archive(
+            start_date=day,
+            end_date=day,
             output_dir=tmp_path,
             rate_limit_bps=0,
             max_retries=3,
             initial_backoff=0.0,
         )
+        assert [r.url for r in requests_mock.request_history] == [_url(day)]
 
-    assert report.n_requested == 0
-    # The in-span manifest is requested exactly once — a 404 is not retried. Neighbour
-    # manifests are probed too (finding S1) and are not what this test measures.
-    in_span_requests = [req.url for req in requests_mock.request_history if req.url == manifest_url]
-    assert in_span_requests == [manifest_url]
-    assert any("not found" in rec.message for rec in caplog.records)
+    def test_a_connection_error_is_a_failure_not_an_absence(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The other direction: a timeout must not be filed as a gap in GCP's archive."""
+        day = date(2011, 6, 15)
+        requests_mock.get(_url(day), exc=requests.exceptions.ConnectTimeout("host unreachable"))
+        report = download_archive(
+            start_date=day, end_date=day, output_dir=tmp_path, rate_limit_bps=0, max_retries=0
+        )
+        assert report.failed_dates == (day,)
+        assert report.absent_dates == ()
+        assert not report.is_complete
+
+    def test_a_span_the_archive_mostly_lacks_counts_every_day(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """K5's property, under the walk: the denominator is the span, not what was found.
+
+        Finding K5 (2026-09-09) was a 518-day span reporting three days and a clean success,
+        because `n_requested` counted what the manifests listed. Here 59 days are asked for,
+        one is served, and the record says 58 are absent.
+        """
+        _archive_holding_nothing(requests_mock)
+        requests_mock.get(_url(date(2011, 2, 14)), content=_gzipped_payload())
+        report = download_archive(
+            start_date=date(2011, 1, 1),
+            end_date=date(2011, 2, 28),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert report.n_requested == 59
+        assert report.n_downloaded == 1
+        assert report.n_absent == 58
+        assert not report.is_complete
+
+    def test_the_counts_partition_the_span(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """Every day is exactly one of downloaded, skipped, absent or failed.
+
+        Oracle: a four-day span built so each outcome happens once, counted by hand.
+        """
+        _archive_holding_nothing(requests_mock)
+        downloaded, skipped, absent, failed = (date(2011, 6, d) for d in (15, 16, 17, 18))
+        requests_mock.get(_url(downloaded), content=_gzipped_payload())
+        (tmp_path / f"basketdata-{skipped.isoformat()}.csv.gz").write_bytes(_gzipped_payload())
+        requests_mock.get(_url(failed), status_code=503)
+        report = download_archive(
+            start_date=downloaded,
+            end_date=failed,
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert (report.n_downloaded, report.n_skipped, report.n_absent, report.n_failed) == (
+            1,
+            1,
+            1,
+            1,
+        )
+        assert report.absent_dates == (absent,)
+        assert report.failed_dates == (failed,)
+        assert report.n_requested == 4
 
 
 # ---------------------------------------------------------------------------
@@ -555,10 +493,6 @@ def test_download_archive_rate_limit_paces_total_run(
     # (off), 67x (review finding V2).
     payload = _gzipped_payload(rows=1200)  # 4 KB of ungzipped bytes; opaque to the writer
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=payload,
     )
@@ -603,10 +537,6 @@ def test_download_archive_uses_polite_user_agent_header(
     """The default User-Agent identifies the project; manifest GETs carry it."""
     day = date(2010, 1, 1)
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=_gzipped_payload(),
     )
@@ -625,12 +555,8 @@ def test_download_archive_uses_polite_user_agent_header(
 def test_download_archive_filters_to_requested_date_range(
     tmp_path: Path, requests_mock: rm_module.Mocker
 ) -> None:
-    """Manifest may list more days than requested; only the in-range ones download."""
+    """The archive serves days either side of the span; neither is requested."""
     days = [date(2010, 1, 1), date(2010, 1, 2), date(2010, 1, 3), date(2010, 1, 4)]
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, days),
-    )
     payload = _gzipped_payload()
     for d in days:
         requests_mock.get(
@@ -643,6 +569,7 @@ def test_download_archive_filters_to_requested_date_range(
         output_dir=tmp_path,
         rate_limit_bps=0,
     )
+    assert [r.url for r in requests_mock.request_history] == [_url(days[1]), _url(days[2])]
     assert report.n_requested == 2
     assert report.n_downloaded == 2
     assert (tmp_path / "basketdata-2010-01-01.csv.gz").exists() is False
@@ -659,13 +586,10 @@ def test_download_archive_filters_to_requested_date_range(
 def test_download_report_is_a_frozen_dataclass(
     tmp_path: Path, requests_mock: rm_module.Mocker
 ) -> None:
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, []),
-    )
+    _archive_holding_nothing(requests_mock)
     report = download_archive(
         start_date=date(2010, 1, 1),
-        end_date=date(2010, 1, 31),
+        end_date=date(2010, 1, 1),
         output_dir=tmp_path,
         rate_limit_bps=0,
     )
@@ -675,24 +599,45 @@ def test_download_report_is_a_frozen_dataclass(
 
 
 # ---------------------------------------------------------------------------
-# Live-archive integration test — currently xfail; flips to xpass on restore
+# Live archive — a HEAD now; the fetch waits for lock-in
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.network
-@pytest.mark.xfail(
+def test_live_daily_route_serves_a_gzip_without_any_trial_being_read() -> None:
+    """The route is up, checked by headers alone: a HEAD carries no body.
+
+    Replaces the fetch below as the live check, 2026-11-08. On 2026-11-07 the route answered
+    200 again, and the fetch's `xfail` would have turned into a real download of a 2010 day
+    the next time anyone ran `-m network`. Oracle: 2010-01-01 answered `200`,
+    `application/x-gzip` and `Content-Length: 5272547` on 2026-11-07
+    (`docs/phase1_diagnostics.md`). Only the type and the floor are asserted, since the
+    length is GCP's to change.
+    """
+    response = requests.head(
+        _url(date(2010, 1, 1)),
+        headers={"User-Agent": DEFAULT_USER_AGENT},
+        timeout=30,
+        allow_redirects=False,
+    )
+    assert response.status_code == 200
+    assert response.headers.get("Content-Type") == "application/x-gzip"
+    assert int(response.headers.get("Content-Length", "0")) >= DEFAULT_MIN_SIZE_BYTES
+    assert response.content == b"", "a HEAD must not have returned a body"
+
+
+@pytest.mark.network
+@pytest.mark.skip(
     reason=(
-        "GCP archive currently under repair as of 2026-05-05 — daily files and "
-        "year manifests at https://global-mind.org/data/eggsummary/ both return "
-        "HTTP 404. This test will pass once the archive is restored; remove the "
-        "xfail marker in a separate commit at that time."
-    ),
-    strict=False,
+        "Fetching a real day before lock-in is RNG contact (docs/freeze_provenance.md §1). "
+        "The route is live as of 2026-11-07, so this would download 2010-01-01. Remove this "
+        "marker in a separate commit after lock-in."
+    )
 )
 def test_live_archive_2010_01_01_returns_valid_gzipped_csv(tmp_path: Path) -> None:
     """Sanity-check fetch of one specific day from the live archive.
 
-    Asserted invariants once the archive is back:
+    Asserted invariants, after lock-in:
 
     1. ``download_archive`` returns a ``DownloadReport`` with
        ``n_downloaded == 1`` and ``n_failed == 0``.
@@ -708,6 +653,7 @@ def test_live_archive_2010_01_01_returns_valid_gzipped_csv(tmp_path: Path) -> No
     )
     assert report.n_downloaded == 1, report
     assert report.n_failed == 0, report
+    assert report.n_absent == 0, report
     target = tmp_path / f"basketdata-{target_day.isoformat()}.csv.gz"
     assert target.exists()
     with gzip.open(target, "rt", encoding="utf-8") as fh:
@@ -723,7 +669,8 @@ def test_live_archive_2010_01_01_returns_valid_gzipped_csv(tmp_path: Path) -> No
 def test_default_rate_limit_is_gcps_documented_125_kb_per_second() -> None:
     """``--limit-rate=125k`` from https://global-mind.org/wget.html, in bytes/s.
 
-    Both URL templates above are pinned literally against the same page; the
+    The URL template above is pinned literally against the same page (the year
+    manifest's template was too, until it went with the manifests on 2026-11-08); the
     rate GCP asks bulk users to hold to was not. No test can exercise the
     default rate — doing so would make the suite download at 125 KB/s — so the
     constant is reachable only by assertion, and all five of its mutants
@@ -761,10 +708,6 @@ def test_resume_skips_a_file_of_exactly_min_size_bytes(
     day = date(2010, 1, 1)
     threshold = 2048
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=b"REPLACED",
     )
@@ -798,10 +741,6 @@ def test_download_archive_creates_a_nested_output_directory(
     """
     day = date(2010, 1, 1)
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=_gzipped_payload(),
     )
@@ -826,10 +765,6 @@ def test_report_elapsed_seconds_is_a_duration_not_a_clock_reading(
     wall clock, which is independent of the module's.
     """
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=_gzipped_payload(),
@@ -894,10 +829,6 @@ def test_retry_backoff_doubles_and_stops_after_max_retries(
     monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
     day = date(2010, 1, 1)
     daily_url = DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     requests_mock.get(daily_url, status_code=503)
 
     report = download_archive(
@@ -935,10 +866,6 @@ def test_rate_limiter_sleeps_one_chunk_worth_of_time_per_chunk(
     day = date(2010, 1, 1)
     chunk, rate, n_chunks = 512, 4096, 8
     requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
-    requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=_gzip_magic_body(chunk * n_chunks),
     )
@@ -967,10 +894,6 @@ def test_rate_limiting_applies_at_the_slowest_positive_rate(
     clock = _FakeClock()
     monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
         content=_gzip_magic_body(3),
@@ -1010,10 +933,6 @@ def test_rate_limiter_never_sleeps_a_negative_duration(
     clock = _FakeClock(tick=1e-3)
     monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
     day = date(2010, 1, 1)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
-        text=_manifest_html_for(2010, [day]),
-    )
     # Gzip-magic-prefixed so the transport-level check accepts it (finding S2); the exact
     # 2048-byte length is what the sleep arithmetic below depends on.
     payload = _gzip_magic_body(2048)
@@ -1058,15 +977,13 @@ class TestPreRegisteredSpanIsVisibleInTheRecord:
         self, tmp_path: Path, requests_mock: rm_module.Mocker
     ) -> None:
         requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
-        requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
         )
+        # One day, not the year this used to request: under the date walk every unserved
+        # day of a year is absent, and this test is about the span flag.
         report = download_archive(
-            start_date=date(2011, 1, 1),
-            end_date=date(2011, 12, 31),
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
             output_dir=tmp_path,
             rate_limit_bps=0,
         )
@@ -1078,15 +995,11 @@ class TestPreRegisteredSpanIsVisibleInTheRecord:
     ) -> None:
         """The oracle for the test above: the flag must be capable of being False."""
         requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2020),
-            text=_manifest_html_for(2020, [date(2020, 6, 15)]),
-        )
-        requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2020, month=6, day=15), content=_gzipped_payload()
         )
         report = download_archive(
-            start_date=date(2020, 1, 1),
-            end_date=date(2020, 12, 31),
+            start_date=date(2020, 6, 15),
+            end_date=date(2020, 6, 15),
             output_dir=tmp_path,
             rate_limit_bps=0,
         )
@@ -1142,10 +1055,6 @@ class TestUserAgentIsIdentifiable:
         assertions above do not.
         """
         requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
-        requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
         )
         download_archive(
@@ -1159,46 +1068,55 @@ class TestUserAgentIsIdentifiable:
             assert request.headers.get("User-Agent") == DEFAULT_USER_AGENT
 
 
-class TestCompletenessRequiresEnumerationYield:
-    """I1 — a total outage answering HTTP 200 reported `is_complete = True`.
+class TestATotalOutageIsNeverComplete:
+    """I1's property, under the walk: no outage may read as a perfect fetch.
 
-    Round 1's `unavailable_years` reads FETCH failure (`_NotFoundError`,
-    `RequestException`). A manifest that is reachable, parses, and yields nothing takes
-    neither handler. Measured over the full §4.1 span: every manifest answering 200 with a
-    repair-status interstitial gave `n_requested=0, n_downloaded=0, n_failed=0,
-    unavailable_years=()` and `is_complete=True` — bit-identical to a perfect fetch of
-    6,362 days. The host has served 404 since 2026-05-06 and is documented "under repair",
-    so a 200-carrying interstitial is the live failure mode, not a hypothetical.
+    Finding I1 (2026-09-09) was a manifest answering 200 with a repair interstitial: it
+    yielded no days, so `is_complete` read True over 6,362 days. The host has since shown
+    both outage shapes. It answered 404 everywhere from 2026-05-06, and an interstitial at
+    200 is the other one. Each shape must leave every day accounted for and the run
+    incomplete.
     """
 
-    def test_a_reachable_manifest_yielding_nothing_is_not_complete(
+    SPAN = (date(1998, 8, 1), date(1998, 8, 10))
+
+    def test_an_interstitial_at_200_fails_every_day(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
     ) -> None:
-        for year in (1998, 1999):
-            requests_mock.get(
-                YEAR_MANIFEST_URL_TEMPLATE.format(year=year),
-                text="<html><body>Archive under repair</body></html>",
-            )
+        requests_mock.get(rm_module.ANY, text="<html><body>Archive under repair</body></html>")
         report = download_archive(
-            start_date=date(1998, 8, 1),
-            end_date=date(1999, 12, 31),
+            start_date=self.SPAN[0],
+            end_date=self.SPAN[1],
             output_dir=tmp_path,
             rate_limit_bps=0,
+            max_retries=0,
         )
-        assert report.n_requested == 0
-        assert report.n_failed == 0
-        assert report.unavailable_years == (), "these manifests were reachable"
-        assert report.empty_years == (1998, 1999)
+        assert report.n_requested == 10
+        assert report.n_failed == 10
+        assert report.n_downloaded == 0
         assert not report.is_complete
+
+    def test_a_404_everywhere_makes_every_day_absent_and_says_the_route_may_be_down(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _archive_holding_nothing(requests_mock)
+        with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
+            report = download_archive(
+                start_date=self.SPAN[0],
+                end_date=self.SPAN[1],
+                output_dir=tmp_path,
+                rate_limit_bps=0,
+            )
+        assert report.n_requested == report.n_absent == 10
+        assert not report.is_complete
+        # One record per day, plus the run-level one that names the possibility of a dead
+        # route. Counted rather than matched on wording.
+        assert sum(rec.levelname == "WARNING" for rec in caplog.records) == 11
 
     def test_a_real_fetch_is_still_complete(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
     ) -> None:
         """The oracle: `is_complete` must still be capable of being True."""
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
         requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
         )
@@ -1208,7 +1126,8 @@ class TestCompletenessRequiresEnumerationYield:
             output_dir=tmp_path,
             rate_limit_bps=0,
         )
-        assert report.empty_years == () and report.is_complete
+        assert report.is_complete
+        assert report.absent_dates == () and report.failed_dates == ()
 
 
 class TestShortBodiesAreNotCountedAsDownloads:
@@ -1239,10 +1158,6 @@ class TestShortBodiesAreNotCountedAsDownloads:
     def test_a_body_below_the_floor_is_a_failure_not_a_download(
         self, tmp_path: Path, requests_mock: rm_module.Mocker, body: bytes
     ) -> None:
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
         requests_mock.get(DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=body)
         report = download_archive(
             start_date=date(2011, 6, 15),
@@ -1289,107 +1204,6 @@ class TestNumericKeywordsAreValidated:
             )
 
 
-class TestCrossManifestDuplicatesAreCountedOnce:
-    """I7 — dedup lived inside `parse_year_manifest`, so it was per-page only.
-
-    Measured: a day listed by both `wget1998.html` and `wget1999.html` was fetched twice and
-    counted twice — `n_requested = n_downloaded = 2` for one file on disk, doubling
-    `total_bytes` and spending the polite-rate budget twice on the same bytes. `n_requested`
-    is the denominator `is_complete` reasons about, so the duplicate inflated numerator and
-    denominator together.
-    """
-
-    def test_a_day_listed_by_two_manifests_is_fetched_once(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        day = date(1998, 8, 1)
-        for year in (1998, 1999):
-            requests_mock.get(
-                YEAR_MANIFEST_URL_TEMPLATE.format(year=year), text=_manifest_html_for(1998, [day])
-            )
-        requests_mock.get(
-            DAILY_URL_TEMPLATE.format(year=1998, month=8, day=1), content=_gzipped_payload()
-        )
-        report = download_archive(
-            start_date=day, end_date=date(1999, 12, 31), output_dir=tmp_path, rate_limit_bps=0
-        )
-        assert report.n_requested == 1
-        assert report.n_downloaded == 1
-        daily_gets = [
-            r
-            for r in requests_mock.request_history
-            if r.url.endswith("basketdata-1998-08-01.csv.gz")
-        ]
-        assert len(daily_gets) == 1, f"fetched {len(daily_gets)} times"
-
-
-class TestNeighbouringYearManifestsAreProbed:
-    """S1 — the omission half of round 3's cross-manifest premise.
-
-    Round 3's dedup (I7) rests on GCP's hand-maintained pages cross-listing days. That
-    premise has two directions and I7 closed only the double-count one. The other loses
-    data: a day listed ONLY in a neighbour's page was never enumerated, because the loop
-    fetched manifests for the requested span's years alone. Measured: `wget1998` listing
-    1999-01-01 and -02 while `wget1999` lists only -03 gave `n_requested=1, n_downloaded=1,
-    n_failed=0, unavailable_years=(), empty_years=(), is_complete=True` — two of three days
-    gone with every completeness signal reading clean.
-    """
-
-    @staticmethod
-    def _mock_days(m: rm_module.Mocker, days: list[date]) -> None:
-        for d in days:
-            m.get(
-                DAILY_URL_TEMPLATE.format(year=d.year, month=d.month, day=d.day),
-                content=_gzipped_payload(),
-            )
-
-    def test_a_day_listed_only_next_door_is_still_fetched(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        days = [date(1999, 1, 1), date(1999, 1, 2), date(1999, 1, 3)]
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=1998), text=_manifest_html_for(1999, days[:2])
-        )
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=1999), text=_manifest_html_for(1999, days[2:])
-        )
-        self._mock_days(requests_mock, days)
-        report = download_archive(
-            start_date=days[0], end_date=days[2], output_dir=tmp_path, rate_limit_bps=0
-        )
-        assert report.n_requested == 3
-        assert report.n_downloaded == 3
-        assert report.is_complete
-
-    def test_an_unreachable_neighbour_is_not_a_completeness_defect(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        """§4.1 completeness is about the REQUESTED span's years, not the neighbours.
-
-        A neighbour is strictly optional — it exists only to catch a cross-listed day — so
-        no failure of any kind may abort the run or mark the archive short. An in-span year
-        is different and still lands in `unavailable_years`.
-        """
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
-        requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2010), status_code=404)
-        requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2012), status_code=500)
-        requests_mock.get(
-            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
-        )
-        report = download_archive(
-            start_date=date(2011, 1, 1),
-            end_date=date(2011, 12, 31),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-            max_retries=0,
-        )
-        assert report.unavailable_years == (), "a neighbour must not count as unavailable"
-        assert report.is_complete
-
-
 class TestDownloadedBytesMustBeGzip:
     """S2 — `.csv.gz` was a filename, not a check.
 
@@ -1417,10 +1231,6 @@ class TestDownloadedBytesMustBeGzip:
         self, tmp_path: Path, requests_mock: rm_module.Mocker, label: str, body: bytes
     ) -> None:
         assert len(body) > 1024, f"{label} must clear the byte floor, or this proves nothing"
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
         requests_mock.get(DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=body)
         report = download_archive(
             start_date=date(2011, 6, 15),
@@ -1439,10 +1249,6 @@ class TestDownloadedBytesMustBeGzip:
     ) -> None:
         """The oracle: the magic check must not reject an ordinary archive body."""
         requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
-        requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
         )
         report = download_archive(
@@ -1459,72 +1265,31 @@ def test_the_completion_log_names_every_loss_mode(
 ) -> None:
     """S7 — `download_archive` has no production caller, so this log IS the record.
 
-    `empty_years` (round 3) and `within_pre_registered_span` (round 1) both reached the
-    dataclass and neither reached the summary line an operator greps. Measured: a run
-    outside §4.1's span whose manifests all answered 200 with an interstitial logged
-    `unavailable_years=none` and said nothing about either.
+    History: `empty_years` (round 3) and `within_pre_registered_span` (round 1) both reached
+    the dataclass and neither reached the summary line an operator greps, and corrupting a
+    token's format string to `f4iled=%d` left the suite green while the fixture gave it no
+    content (review finding V5). Since 2026-11-08 the loss modes are an absent day and a
+    failed day, and this run has one of each, out of §4.1's span, so every token has content.
     """
-    for year in (2015, 2016, 2017):
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=year),
-            text="<html><body>Archive under repair</body></html>",
-        )
-    with caplog.at_level("INFO", logger="gcpsig.acquisition.download"):
-        download_archive(
-            start_date=date(2016, 1, 1),
-            end_date=date(2016, 12, 31),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-        )
-    done = next(r.message for r in caplog.records if "download_archive done" in r.message)
-    assert "empty_years=(2016,)" in done
-    assert "within_pre_registered_span=False" in done
-    assert "complete=False" in done
-    # `unavailable_years` and `failed` were named by the test's own title ("EVERY loss
-    # mode") and asserted by nothing — measured, corrupting either format string to
-    # `unavail4ble_years=%s` / `f4iled=%d` left all 364 tests green (review finding V5).
-    # The fixture above carries neither, so they are exercised in the sibling below.
-    assert "unavailable_years=" in done
-    assert "failed=" in done
-
-
-def test_the_completion_log_carries_all_five_loss_modes_at_once(
-    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
-) -> None:
-    """One run in which every loss mode is non-trivial, so each token has content.
-
-    The sibling above asserts three modes on a fixture that cannot produce the other two.
-    This one is out of span, has an unreachable year, an empty year, and a failed day.
-    """
-    requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2016), status_code=404)
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2017),
-        text="<html><body>Archive under repair</body></html>",
-    )
-    requests_mock.get(
-        YEAR_MANIFEST_URL_TEMPLATE.format(year=2018),
-        text=_manifest_html_for(2018, [date(2018, 3, 4)]),
-    )
-    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2018, month=3, day=4), status_code=500)
+    _archive_holding_nothing(requests_mock)
+    requests_mock.get(_url(date(2016, 1, 2)), status_code=500)
     with caplog.at_level("INFO", logger="gcpsig.acquisition.download"):
         report = download_archive(
             start_date=date(2016, 1, 1),
-            end_date=date(2018, 12, 31),
+            end_date=date(2016, 1, 2),
             output_dir=tmp_path,
             rate_limit_bps=0,
             max_retries=0,
         )
-    assert report.unavailable_years == (2016,)
-    assert report.empty_years == (2017,)
-    assert report.n_failed == 1
+    assert (report.n_absent, report.n_failed) == (1, 1)
     assert not report.within_pre_registered_span
     assert not report.is_complete
 
     done = next(r.message for r in caplog.records if "download_archive done" in r.message)
     for token in (
+        "requested=2",
+        "absent=1",
         "failed=1",
-        "unavailable_years=(2016,)",
-        "empty_years=(2017,)",
         "within_pre_registered_span=False",
         "complete=False",
     ):
@@ -1545,44 +1310,19 @@ class TestRetryableBandIsPinnedOnBothPaths:
     500, the floor exactly, on both paths. The blast radii are asymmetric by ~365x: an
     exhausted retry on the daily path costs one day and lands in `failed_dates`; on the
     manifest path it costs a whole year's enumeration.
+
+    *Since 2026-11-08* there is one path: the manifests and `_fetch_text` were removed, and
+    the manifest case with them. The daily case below is the one that still pins the floor.
     """
 
     def test_the_floor_is_the_documented_value(self) -> None:
         assert RETRYABLE_STATUS_FLOOR == 500
         assert RETRYABLE_STATUS_CEILING == 600
 
-    def test_a_500_manifest_is_retried(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        """The manifest path, at the floor exactly — the 365x blast radius."""
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            [
-                {"status_code": 500},
-                {"text": _manifest_html_for(2011, [date(2011, 6, 15)])},
-            ],
-        )
-        requests_mock.get(
-            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
-        )
-        report = download_archive(
-            start_date=date(2011, 6, 15),
-            end_date=date(2011, 6, 15),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-            initial_backoff=0.0,
-        )
-        assert report.unavailable_years == (), "a 500 manifest must be retried, not dropped"
-        assert report.n_downloaded == 1
-
     def test_a_500_daily_file_is_retried(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
     ) -> None:
         """The daily path, at the floor exactly."""
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
         requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15),
             [{"status_code": 500}, {"content": _gzipped_payload()}],
@@ -1611,10 +1351,6 @@ class TestSpanBoundariesAndFailurePaths:
 
     @staticmethod
     def _one_day(m: rm_module.Mocker, day: date) -> None:
-        m.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=day.year),
-            text=_manifest_html_for(day.year, [day]),
-        )
         m.get(
             DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
             content=_gzipped_payload(),
@@ -1647,29 +1383,6 @@ class TestSpanBoundariesAndFailurePaths:
         )
         assert not report.within_pre_registered_span
 
-    def test_a_manifest_connection_error_counts_as_unavailable(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        """`unavailable.append(year)` has TWO branches and only the 404 one was tested.
-
-        Round 1's test uses a 404, taking the `_NotFoundError` handler. The
-        `RequestException` handler — a connection error, a timeout, an exhausted 5xx retry
-        — appends on its own line, and dropping that line survived the suite.
-        """
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            exc=requests.exceptions.ConnectTimeout("host unreachable"),
-        )
-        report = download_archive(
-            start_date=date(2011, 1, 1),
-            end_date=date(2011, 12, 31),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-            max_retries=0,
-        )
-        assert report.unavailable_years == (2011,)
-        assert not report.is_complete
-
     def test_a_4xx_that_is_not_404_is_a_failure(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
     ) -> None:
@@ -1679,10 +1392,6 @@ class TestSpanBoundariesAndFailurePaths:
         Gone, 429 — reaches `raise_for_status`. Dropping it made those statuses succeed
         with whatever body came back.
         """
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
         # The body must be a VALID, above-floor gzip stream, or the content guards added in
         # rounds 3-5 reject it regardless and the status check is never isolated. My first
         # version of this test used `b"forbidden"` — nine non-gzip bytes — and the mutant
@@ -1703,30 +1412,6 @@ class TestSpanBoundariesAndFailurePaths:
         assert report.n_failed == 1
         assert not (tmp_path / "basketdata-2011-06-15.csv.gz").exists()
 
-    def test_a_4xx_manifest_is_not_parsed_as_a_manifest(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        """The manifest path has no content guard at all, so it isolates the status check.
-
-        `_fetch_text` returns `response.text`, and a 403 body that happens to contain
-        anchors would be parsed as a year manifest if `raise_for_status` were dropped.
-        """
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
-            status_code=403,
-            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
-        )
-        report = download_archive(
-            start_date=date(2011, 1, 1),
-            end_date=date(2011, 12, 31),
-            output_dir=tmp_path,
-            rate_limit_bps=0,
-            max_retries=0,
-        )
-        assert report.n_requested == 0, "a 403 body must not be parsed as a manifest"
-        assert report.unavailable_years == (2011,)
-        assert not report.is_complete
-
     def test_an_unreadable_file_is_not_treated_as_gzip(self, tmp_path: Path) -> None:
         """`_looks_like_gzip`'s `except OSError: return False` was flippable to True.
 
@@ -1741,7 +1426,11 @@ class TestSpanBoundariesAndFailurePaths:
 
 
 class TestLinearLensFixes:
-    """Round 8 — three behavioural findings, all against code this round wrote."""
+    """Round 8 — three behavioural findings, all against code this round wrote.
+
+    The third, L3 (a malformed manifest `href` aborting the run), went with the manifests on
+    2026-11-08: the walk reads no page, so no anchor can reach `urljoin`.
+    """
 
     def test_resume_does_not_skip_a_non_gzip_file(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
@@ -1760,9 +1449,6 @@ class TestLinearLensFixes:
         target.write_bytes(b"<html><body>Archive under repair</body></html>" * 24)
         assert target.stat().st_size > 1024, "must clear the byte floor, or this proves nothing"
 
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=_manifest_html_for(2011, [day])
-        )
         requests_mock.get(
             DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
         )
@@ -1789,9 +1475,6 @@ class TestLinearLensFixes:
         earlier, pinned nothing behavioural. The count of GETs is what separates them.
         """
         day = date(2011, 6, 15)
-        requests_mock.get(
-            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=_manifest_html_for(2011, [day])
-        )
         requests_mock.get(DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), status_code=status)
         report = download_archive(
             start_date=day,
@@ -1803,30 +1486,3 @@ class TestLinearLensFixes:
         gets = sum(1 for r in requests_mock.request_history if r.url.endswith(".csv.gz"))
         assert gets == expected_gets, f"HTTP {status} took {gets} attempts"
         assert report.n_failed == 1
-
-    def test_a_malformed_href_does_not_abort_the_run(
-        self, tmp_path: Path, requests_mock: rm_module.Mocker
-    ) -> None:
-        """L3 — `urljoin` raises `ValueError` too, and sat outside the guard above it.
-
-        Measured before the fix: one anchor of the form `http://[::1/basketdata-...csv.gz`
-        — which the filename regex matches — killed a 6,362-day fetch with a bare
-        `ValueError` before writing a single file, including days listed EARLIER in the
-        same manifest. `download_archive` documents `ValueError` as meaning
-        "end_date < start_date", and round 4's neighbour comment promised that no failure
-        of any kind may abort the run.
-        """
-        good, bad = date(2011, 6, 15), date(2011, 6, 16)
-        html = (
-            f'<a href="../2011/basketdata-{good.isoformat()}.csv.gz">ok</a>'
-            f'<a href="http://[::1/basketdata-{bad.isoformat()}.csv.gz">bad</a>'
-        )
-        requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=html)
-        requests_mock.get(
-            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
-        )
-        report = download_archive(
-            start_date=good, end_date=bad, output_dir=tmp_path, rate_limit_bps=0
-        )
-        assert report.n_downloaded == 1, "the good day, listed first, must still land"
-        assert report.n_requested == 1

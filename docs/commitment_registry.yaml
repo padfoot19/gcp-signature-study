@@ -3221,6 +3221,15 @@ commitments:
       the hazard. `unavailable_years` and `is_complete` now make it visible.
 
 
+      CHANGED 2026-11-08, with the manifests (`docs/phase1_diagnostics.md` 2026-11-07).
+      `download_archive` now asks for every day of the span, so `n_requested` is the span's
+      length and a short archive shows up as `absent_dates` (404) apart from `failed_dates`.
+      `unavailable_years` and `empty_years` were removed. `is_complete` requires both lists
+      empty. Measured 2026-11-07: 31 of the span's 6,362 days have no file, and four accepted
+      formal events touch them, so a complete fetch of this span is not possible from GCP's
+      server as it stands.
+
+
       STILL ABSENT: Phase 1 has no driver. `download_archive` has no production caller
       anywhere (`grep` over src/, scripts/, notebooks/), so nothing composes span + fetch +
       clean + §11 gate. Consequence axis: E2 · verdict · latent.
@@ -3239,11 +3248,21 @@ commitments:
     symbols:
       - gcpsig.acquisition.download.download_archive
       - gcpsig.acquisition.download.DAILY_URL_TEMPLATE
-      - gcpsig.acquisition.download.YEAR_MANIFEST_URL_TEMPLATE
     exercised_by:
       - tests/acquisition/test_download.py
     wired_into: []
     note: >
+      DIVERGES FROM §4.1 AGAIN, 2026-11-08, PENDING THE OWNER. The statement above and §4.1 say
+      the daily files are found "through the per-year wget manifests". On 2026-11-07 every
+      manifest answered 404 except 2018's, so that route fetched nothing, while the files
+      themselves are served (`docs/phase1_diagnostics.md` 2026-11-07). On branch
+      `archive-download-route` the code asks for each day at `DAILY_URL_TEMPLATE` instead, and
+      `YEAR_MANIFEST_URL_TEMPLATE` is gone. The bytes are the same files: 2018's manifest names
+      the 333 served 2018 files, plus one day that answers 404. The statement's
+      "via the wget manifests" stays until the owner decides the §4.1 and
+      `proposal_v2.tex` wording, by amendment.
+
+
       DIVERGES FROM §4.1 AND NO AMENDMENT RECORDS IT — filed 2026-09-09 (review finding K4).
       §4.1 names `extract.html`, the CGI extract form whose backing `cgi-bin/eggdatareq.pl`
       is the 404 recorded in `freeze_provenance.md` §2. The code implements the bulk wget

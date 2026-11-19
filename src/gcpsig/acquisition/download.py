@@ -4,20 +4,23 @@ Two public entry points:
 
 * :func:`download_event_registry` — fetches the live HTML page at
   ``pred_formal.html`` (primary source, see ``registry.py``).
-* :func:`download_archive` — bulk download of daily ``basketdata-*.csv.gz``
-  files following the protocol GCP documents at
-  ``https://global-mind.org/wget.html``. Iteration is driven by the
-  per-year ``wget{YYYY}.html`` manifest pages, links resolved via
-  :func:`urllib.parse.urljoin`. Rate-limited to 125 KB/s by default
-  (GCP's documented polite rate). Files are kept gzipped on disk;
-  ``gcpsig.acquisition.parse.load_raw_day`` accepts both ``.csv`` and
-  ``.csv.gz`` paths transparently.
+* :func:`download_archive` — bulk download of GCP's daily ``basketdata-*.csv.gz``
+  files, at the URL ``https://global-mind.org/wget.html`` documents. Every day of
+  the requested span is asked for by that URL, in date order, and a 404 records the
+  day as one the archive does not hold. Rate-limited to 125 KB/s by default (GCP's
+  documented polite rate). Files are kept gzipped on disk;
+  ``gcpsig.acquisition.parse.load_raw_day`` accepts both ``.csv`` and ``.csv.gz``
+  paths transparently.
 
-Status (2026-05-06): the GCP archive is currently under repair — the
-daily files and the manifest pages all return HTTP 404. The library is
-implemented to GCP's documented conventions; a network integration test
-is committed under the ``network`` and ``xfail`` markers and will switch
-to xpass once the archive is restored. See ``docs/phase1_diagnostics.md``.
+Status (2026-11-07): the daily files are served again, 9,679 days from 1998-08-05
+to 2025-10-31 with 429 of 1998-08-01 to 2026-04-03 missing. The per-year
+``wget{YYYY}.html`` manifests this module used to find them through are gone except
+2018's, so it no longer reads them (``docs/phase1_diagnostics.md`` 2026-11-07).
+**Fetching a day is RNG contact.** No test fetches one: the network test sends a
+HEAD, and the full fetch stays skipped until lock-in.
+
+§4.1 and ``proposal_v2.tex`` still say the files are "found through the per-year
+wget manifests". That text waits on the owner's decision and an amendment.
 
 References
 ----------
@@ -31,16 +34,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import time
-import urllib.parse
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Final
 
 import requests
-from bs4 import BeautifulSoup, Tag
 
 from gcpsig.acquisition._gcp_format import (
     ARCHIVE_END,
@@ -68,11 +68,12 @@ DAILY_URL_TEMPLATE: Final[str] = (
     "basketdata-{year:04d}-{month:02d}-{day:02d}.csv.gz"
 )
 
-#: Template for the per-year manifest page (HTML with relative links to
-#: every daily file in that year).
-YEAR_MANIFEST_URL_TEMPLATE: Final[str] = (
-    "https://global-mind.org/data/eggsummary/wget/wget{year:04d}.html"
-)
+# The per-year manifest template, `data/eggsummary/wget/wget{year:04d}.html`, was removed
+# 2026-11-08. On 2026-11-07 every year's manifest answered 404 except 2018's, whose 334 links
+# name the 333 served 2018 files and one that answers 404. A manifest can no longer say which
+# days exist, and the year directory listings cannot either: 2024's stops at 03-11 while 290
+# later 2024 days are served. Asking for each day can (`docs/phase1_diagnostics.md`
+# 2026-11-07).
 
 #: GCP's documented polite rate (``--limit-rate=125k`` in their wget
 #: example), in bytes per second. 125 KB/s = 128 000 B/s.
@@ -84,8 +85,9 @@ DEFAULT_RATE_LIMIT_BPS: Final[int] = 125 * 1024
 #: avoid per-chunk-sleep overhead dominating the wall clock.
 DEFAULT_CHUNK_SIZE: Final[int] = 8192
 
-# Everything above this line is fixed by GCP: the two URL templates and the
-# ``--limit-rate=125k`` polite rate. **Those three are pinned against literals**
+# Everything above this line is fixed by GCP: the daily URL template and the
+# ``--limit-rate=125k`` polite rate. (Until 2026-11-08 a second template, the year
+# manifest's, sat here too.) **Both are pinned against literals**
 # by ``test_download.py`` — the daily-URL-template test and the rate test, which asserts
 # both ``125 * 1024`` and ``128_000``. Cited by NAME since 2026-09-09 (review finding L5):
 # the line numbers this comment carried were `:47` and `:688-690`, both correct when
@@ -171,9 +173,6 @@ DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
 DEFAULT_USER_AGENT: Final[str] = f"gcpsig-reanalysis/0.1 (research; {PROJECT_URL})"
 
 _REGISTRY_MAX_BYTES: Final[int] = 50 * 1024 * 1024
-_DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"basketdata-(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})\.csv\.gz$"
-)
 
 
 # ---------------------------------------------------------------------------
@@ -187,40 +186,31 @@ class DownloadReport:
 
     start_date: date
     end_date: date
-    #: Days the year manifests ENUMERATED inside the requested span — not the number of
-    #: days the span contains. The two differ whenever a manifest is unreachable.
+    #: Days in the requested span. Every one is requested, so this is the span's length, and
+    #: `n_downloaded + n_skipped + n_absent + n_failed` always equals it.
+    #:
+    #: Until 2026-11-08 it counted the days the year manifests ENUMERATED. A missing manifest
+    #: therefore shrank the denominator, and with it the failure (review findings K5 and I1,
+    #: 2026-09-09: a 518-day span with one manifest missing reported three days and a clean
+    #: success). Two fields existed to make that visible, `unavailable_years` and `empty_years`.
+    #: They went with the manifests: a span's days can no longer go unrequested, so a short
+    #: archive shows up as `absent_dates`.
     n_requested: int
     n_downloaded: int
     n_skipped: int
     n_failed: int
+    #: Days whose request failed in a way that says nothing about the archive: an exhausted
+    #: retry, a connection error, a 4xx other than 404, or a body that is not a gzip stream
+    #: above the size floor. A rerun may fetch them.
     failed_dates: tuple[date, ...]
+    #: Days whose URL answered 404: the archive serves no file for them. Kept apart from
+    #: `failed_dates` because the two answer different questions. Measured 2026-11-07, 429 of
+    #: 1998-08-01 to 2026-04-03 are absent, so a full run over either study's span cannot
+    #: honestly report complete, and must not report the gap as transient.
+    n_absent: int
+    absent_dates: tuple[date, ...]
     total_bytes: int
     elapsed_seconds: float
-    #: Years whose manifest could not be fetched, so none of their days was ever
-    #: enumerated. **This is the field that makes a short archive visible** (review
-    #: finding K5, 2026-09-09).
-    #:
-    #: `n_requested` is derived from what the manifests returned, so it can never
-    #: disagree with `n_downloaded + n_skipped + n_failed`, and a year that 404s simply
-    #: shrinks it. Measured: a 518-day span with 1999's manifest missing reported
-    #: `n_requested=3, n_downloaded=3, n_failed=0` — a 17-month fetch that retrieved
-    #: three days, reporting a clean success. `test_download.py` already stated the
-    #: hazard in its own docstring and then asserted only that the retry worked.
-    #:
-    #: §4.1 commits to "the **full** GCP raw archive", so completeness is a protocol
-    #: property, not an operational nicety.
-    unavailable_years: tuple[int, ...] = ()
-    #: Years whose manifest was fetched successfully and yielded **no daily URLs**.
-    #:
-    #: Round 1's `unavailable_years` reads FETCH failure; this reads ENUMERATION yield, and
-    #: the difference is the whole finding (review finding I1, 2026-09-09). A manifest that
-    #: answers HTTP 200 with a repair-status interstitial takes neither the `_NotFoundError`
-    #: nor the `RequestException` handler, so it was invisible. Measured over the full §4.1
-    #: span: every manifest answering 200 with no links gave `n_requested=0, n_downloaded=0,
-    #: n_failed=0, unavailable_years=()` and **`is_complete = True`** — bit-identical to a
-    #: perfect fetch of 6,362 days. The host has served 404 since 2026-05-06 and is
-    #: documented "under repair", so a 200-carrying interstitial is the live failure mode.
-    empty_years: tuple[int, ...] = ()
     #: True when the requested span lies inside `_gcp_format.ARCHIVE_START/END` (§4.1).
     #: False is not an error — fetching a neighbouring day to diagnose a format question
     #: is legitimate — but it must be visible in the record.
@@ -228,12 +218,14 @@ class DownloadReport:
 
     @property
     def is_complete(self) -> bool:
-        """Every enumerated day landed, and no year went missing.
+        """Every day of the span is on disk: none absent from the archive, none failed.
 
-        The check a caller actually wants and could not previously write: `n_failed == 0`
-        was satisfiable by a run that enumerated almost nothing.
+        §4.1 commits to "the **full** GCP raw archive", so completeness is a protocol
+        property. A total outage answering 404 makes every day absent and so reads
+        incomplete. One answering 200 with an interstitial makes every day fail the gzip
+        check and so reads incomplete too.
         """
-        return self.n_failed == 0 and not self.unavailable_years and not self.empty_years
+        return self.n_absent == 0 and self.n_failed == 0
 
 
 # ---------------------------------------------------------------------------
@@ -360,11 +352,19 @@ def download_archive(
 ) -> DownloadReport:
     """Download GCP raw daily files for ``[start_date, end_date]`` (inclusive).
 
-    Iteration is driven by the per-year ``wget{YYYY}.html`` manifest
-    pages — a year-level manifest lists every daily file the archive has
-    for that year, and we filter to the requested date range. Each daily
-    file is saved gzipped to ``output_dir`` exactly as the archive serves
-    it.
+    Every day of the span is requested at ``DAILY_URL_TEMPLATE``, in date order. A day
+    whose URL answers 404 is recorded in ``absent_dates``, and any other failure in
+    ``failed_dates``. Each daily file is saved gzipped to ``output_dir`` exactly as the
+    archive serves it.
+
+    Until 2026-11-08 days were found through GCP's per-year ``wget{YYYY}.html``
+    manifests. On 2026-11-07 every manifest but 2018's answered 404, so that route fetched
+    nothing, while the files themselves are served (``docs/phase1_diagnostics.md``
+    2026-11-07). Asking for each day needs no index, and an index that omits a served day
+    cannot lose it.
+
+    **A call fetches real RNG data.** Before lock-in that is RNG contact, which the
+    project's blinding claim rests on not making (``docs/freeze_provenance.md`` §1).
 
     Parameters
     ----------
@@ -395,7 +395,7 @@ def download_archive(
     max_retries
         Maximum retry attempts on transient failures (HTTP 5xx, network
         error). HTTP 404 is *not* retried — it is logged as a warning
-        and counted in ``n_failed``.
+        and the day is recorded in ``absent_dates``.
     initial_backoff
         Initial retry delay in seconds; doubled after each subsequent
         retry attempt.
@@ -425,7 +425,8 @@ def download_archive(
     # somewhere unrecognisable (review finding I6, 2026-09-09). Measured against a HEALTHY
     # server: `max_retries=-1` raised a bare `AssertionError` (and `TypeError` under `-O`,
     # so the type a caller sees depended on an interpreter flag) from an internal invariant
-    # at the bottom of `_fetch_text`, because `range(max_retries + 1)` is empty and
+    # at the bottom of `_fetch_text` (the manifest fetcher, removed 2026-11-08; `_download_one`
+    # carries the same invariant), because `range(max_retries + 1)` is empty and
     # `last_exc` stays None. `initial_backoff=-1.0` was worse in blast radius: `time.sleep`
     # raised from inside `_download_one`'s except clause, which the day loop does not catch,
     # so the FIRST transient 5xx anywhere in a 6,362-day fetch aborted the whole run — with
@@ -453,23 +454,17 @@ def download_archive(
     sess = session if session is not None else _build_session(user_agent)
 
     started = time.monotonic()
-    daily_urls, unavailable_years, empty_years = _enumerate_daily_urls(
-        sess,
-        start_date,
-        end_date,
-        timeout=timeout,
-        max_retries=max_retries,
-        initial_backoff=initial_backoff,
-    )
-    in_range = [(d, url) for d, url in daily_urls if start_date <= d <= end_date]
+    days = [start_date + timedelta(days=i) for i in range((end_date - start_date).days + 1)]
 
     n_downloaded = 0
     n_skipped = 0
     n_failed = 0
     failed_dates: list[date] = []
+    absent_dates: list[date] = []
     total_bytes = 0
 
-    for day, url in in_range:
+    for day in days:
+        url = DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
         target = out_dir / DAILY_FILENAME_TEMPLATE.format(day=day.isoformat())
         # `_looks_like_gzip` as well as the byte count (review finding L1, 2026-09-09).
         # Round 5's S2 guard hardened the WRITE side and left this one, so the sentence its
@@ -505,9 +500,11 @@ def download_archive(
                 min_size_bytes=min_size_bytes,
             )
         except _NotFoundError:
-            logger.warning("HTTP 404 for %s (%s); skipping day", day, url)
-            n_failed += 1
-            failed_dates.append(day)
+            # Absent, not failed: the archive serves no file for this day. Recorded apart
+            # so that a gap GCP's archive really has is not reported as a transient error,
+            # nor a transient error as a gap.
+            logger.warning("HTTP 404 for %s (%s); the archive holds no file for this day", day, url)
+            absent_dates.append(day)
             continue
         except (requests.RequestException, _RetryableHTTPError, _NonRetryableHTTPError) as exc:
             logger.warning("Failed to download %s (%s): %s", day, url, exc)
@@ -517,177 +514,46 @@ def download_archive(
         n_downloaded += 1
         total_bytes += bytes_written
 
+    if days and len(absent_dates) == len(days):
+        # The 2026-05-06 state: every URL answered 404. That reads the same as an archive
+        # that holds none of the span, and is more likely a route that is down.
+        logger.warning(
+            "every one of %d days answered 404: the route may be down rather than the archive empty",
+            len(days),
+        )
+
     elapsed = time.monotonic() - started
     report = DownloadReport(
         start_date=start_date,
         end_date=end_date,
-        n_requested=len(in_range),
+        n_requested=len(days),
         n_downloaded=n_downloaded,
         n_skipped=n_skipped,
         n_failed=n_failed,
         failed_dates=tuple(failed_dates),
+        n_absent=len(absent_dates),
+        absent_dates=tuple(absent_dates),
         total_bytes=total_bytes,
         elapsed_seconds=elapsed,
-        unavailable_years=tuple(unavailable_years),
-        empty_years=tuple(empty_years),
         within_pre_registered_span=(ARCHIVE_START <= start_date and end_date <= ARCHIVE_END),
     )
     logger.info(
-        "download_archive done: requested=%d downloaded=%d skipped=%d failed=%d "
-        "unavailable_years=%s empty_years=%s within_pre_registered_span=%s complete=%s "
-        "bytes=%d elapsed=%.1fs",
+        "download_archive done: requested=%d downloaded=%d skipped=%d absent=%d failed=%d "
+        "within_pre_registered_span=%s complete=%s bytes=%d elapsed=%.1fs",
         report.n_requested,
         report.n_downloaded,
         report.n_skipped,
+        # `download_archive` has no production caller, so nothing persists the returned
+        # dataclass — this log IS the record, and every loss mode must reach it (review
+        # finding S7, 2026-09-09).
+        report.n_absent,
         report.n_failed,
-        report.unavailable_years or "none",
-        # `empty_years` and `within_pre_registered_span` were added by rounds 3 and 1 and
-        # neither reached this line (review finding S7). `download_archive` has no
-        # production caller, so nothing persists the returned dataclass — this log IS the
-        # record, and it enumerated one loss mode while reading clean on the other.
-        report.empty_years or "none",
         report.within_pre_registered_span,
         report.is_complete,
         report.total_bytes,
         report.elapsed_seconds,
     )
     return report
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers — manifest enumeration
-# ---------------------------------------------------------------------------
-
-
-def _enumerate_daily_urls(
-    sess: requests.Session,
-    start_date: date,
-    end_date: date,
-    *,
-    timeout: float,
-    max_retries: int,
-    initial_backoff: float,
-) -> tuple[list[tuple[date, str]], list[int], list[int]]:
-    """Fetch one year manifest per year; return ``(date, url)`` pairs and the years lost.
-
-    The second element is the finding: a year whose manifest is unreachable contributes no
-    URLs, so it silently shrinks the enumerated set. Returning it lets `download_archive`
-    say "this archive is short" instead of "0 failures" (review finding K5, 2026-09-09).
-    """
-    urls: list[tuple[date, str]] = []
-    unavailable: list[int] = []
-    empty: list[int] = []
-    seen_days: set[date] = set()
-    # Neighbouring years are fetched BEST-EFFORT (review finding S1, 2026-09-09).
-    #
-    # Round 3's cross-manifest dedup (I7) rests on the premise that GCP's hand-maintained
-    # pages cross-list — a 1998 day appearing in wget1999.html. That premise has two
-    # directions and I7 closed only one. The other loses data: a day listed ONLY in a
-    # neighbour's page was never enumerated, because this loop fetched manifests for the
-    # requested span's years alone. Measured: wget1998 cross-listing 1999-01-01 and -02
-    # while wget1999 lists only -03 gave `n_requested=1, n_downloaded=1, n_failed=0,
-    # unavailable_years=(), empty_years=(), is_complete=True` — two of three days gone,
-    # every completeness signal rounds 1 and 3 added reading clean.
-    #
-    # A neighbour's failure is NOT a completeness defect: §4.1 completeness is about the
-    # requested span's years, so an unreachable neighbour is skipped silently while an
-    # unreachable in-span year still lands in `unavailable_years`. `in_range` below filters
-    # anything a neighbour contributes outside the span, so `n_requested` is unchanged.
-    span_years = range(start_date.year, end_date.year + 1)
-    neighbours = [start_date.year - 1, end_date.year + 1]
-    for year in [*span_years, *neighbours]:
-        in_span = year in span_years
-        manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=year)
-        try:
-            html = _fetch_text(
-                sess,
-                manifest_url,
-                timeout=timeout,
-                max_retries=max_retries,
-                initial_backoff=initial_backoff,
-            )
-        except _NotFoundError:
-            if in_span:
-                logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
-                unavailable.append(year)
-            continue
-        except (requests.RequestException, _RetryableHTTPError, _NonRetryableHTTPError) as exc:
-            if in_span:
-                logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
-                unavailable.append(year)
-            continue
-        except Exception as exc:
-            # A NEIGHBOUR is strictly optional: it exists only to catch a day GCP
-            # cross-listed, and nothing about the requested span depends on it. So no
-            # failure of any kind may abort the run — not just the `requests` family. An
-            # in-span year is different and re-raises, keeping the documented contract.
-            if in_span:
-                raise
-            logger.debug("Neighbour manifest %s unavailable (%s); ignoring", manifest_url, exc)
-            continue
-        found = parse_year_manifest(manifest_url, html)
-        if not found and in_span:
-            # I1: reachable, parsed, and yielded nothing.
-            logger.warning(
-                "Year manifest %s listed no daily files; year %d is empty", manifest_url, year
-            )
-            empty.append(year)
-        for day, url in found:
-            # I7: `parse_year_manifest` deduplicates WITHIN one page; nothing deduplicated
-            # ACROSS pages. Measured: a day listed by both wget1998 and wget1999 was fetched
-            # twice and counted twice — `n_requested = n_downloaded = 2` for one file on
-            # disk, doubling `total_bytes` and spending the polite-rate budget twice on the
-            # same bytes. `n_requested` is the denominator `is_complete` reasons about, so a
-            # duplicate inflated numerator and denominator together.
-            if day in seen_days:
-                logger.debug("Day %s listed by more than one manifest; keeping the first", day)
-                continue
-            seen_days.add(day)
-            urls.append((day, url))
-    urls.sort(key=lambda pair: pair[0])
-    return urls, unavailable, empty
-
-
-def parse_year_manifest(manifest_url: str, html: str) -> list[tuple[date, str]]:
-    """Parse a ``wget{YYYY}.html`` page, returning ``(date, absolute_url)`` pairs."""
-    soup = BeautifulSoup(html, "html.parser")
-    seen: set[date] = set()
-    out: list[tuple[date, str]] = []
-    for anchor in soup.find_all("a"):
-        href = anchor.get("href") if isinstance(anchor, Tag) else None
-        if not isinstance(href, str):
-            continue
-        match = _DAILY_FILENAME_RE.search(href)
-        if match is None:
-            continue
-        try:
-            day = date(
-                int(match.group("year")),
-                int(match.group("month")),
-                int(match.group("day")),
-            )
-        except ValueError:
-            continue
-        if day in seen:
-            continue
-        try:
-            absolute = urllib.parse.urljoin(manifest_url, href)
-        except ValueError:
-            # `urljoin` raises `ValueError("Invalid IPv6 URL")` on an href like
-            # `http://[::1/basketdata-2011-06-16.csv.gz`, which `_DAILY_FILENAME_RE.search`
-            # matches — and it sat OUTSIDE the guard one statement above (review finding L3,
-            # 2026-09-09). Two contracts broke: `download_archive`'s `Raises` documents
-            # `ValueError` as meaning "end_date < start_date", and round 4's neighbour
-            # comment promised "no failure of ANY kind may abort the run", while
-            # `parse_year_manifest` runs outside the try that promise describes.
-            #
-            # Measured: one malformed anchor killed a 6,362-day fetch before writing a
-            # single file — including days listed EARLIER in the same manifest.
-            logger.warning("Malformed href %r in %s; skipping", href, manifest_url)
-            continue
-        seen.add(day)
-        out.append((day, absolute))
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -699,34 +565,6 @@ def _build_session(user_agent: str) -> requests.Session:
     sess = requests.Session()
     sess.headers["User-Agent"] = user_agent
     return sess
-
-
-def _fetch_text(
-    sess: requests.Session,
-    url: str,
-    *,
-    timeout: float,
-    max_retries: int,
-    initial_backoff: float,
-) -> str:
-    """GET ``url`` with retry-on-5xx semantics, returning the response body as text."""
-    backoff = initial_backoff
-    last_exc: Exception | None = None
-    for attempt in range(max_retries + 1):
-        try:
-            response = sess.get(url, timeout=timeout)
-            _classify_response(response, url)
-            return response.text
-        except (_NotFoundError, _NonRetryableHTTPError):
-            raise
-        except (_RetryableHTTPError, requests.RequestException) as exc:
-            last_exc = exc
-            if attempt >= max_retries:
-                break
-            time.sleep(backoff)
-            backoff *= 2
-    assert last_exc is not None
-    raise last_exc
 
 
 #: HTTP statuses worth retrying. Named so a policy edit is one line in one place.
@@ -761,6 +599,10 @@ def _classify_response(response: requests.Response, url: str) -> None:
     `raise_for_status()` fed `requests.HTTPError` into the same retry clause: 429 was
     already retried, so adding it was a no-op, and narrowing the band could not stop a 5xx
     being retried. It is one edit now.
+
+    *Since 2026-11-08* `_download_one` is the only caller: the manifests and `_fetch_text`
+    went together, so the 365x asymmetry above is history, kept because the tests that pin
+    the band were written against it.
     """
     if response.status_code == 404:
         raise _NotFoundError(url)
