@@ -4870,3 +4870,45 @@ The share the worst admissible subset's removal leaves, among the same rejection
 - **The tree's null rate with Phase 4 run,** Test C under its own label permutation, the gate with re-matched baselines or real integrity metrics.
 
 **What follows.** Nothing is changed by this entry. §6.8.6 stands as written, and the gate's rule is the owner's decision: the reading at a third, the registered rule, or another. A change is a dated amendment of its own, and it would reach §6.8.6's validation plan and Outcome 7's wording with it.
+
+## 2026-11-19 (second entry) — Test C's interval, tier 2: on each replicate's own 1,000 label permutations the permutation-shift interval covers its target in 95 of 100, as wide as its stand-in (median ratio 1.008); the rule reads it confirmed
+
+**Why.** The core tier (2026-11-12) read the permutation-shift interval as the leader. There the null arm's AUCs stood in for each replicate's own label permutations. Tier 2 reads the interval on each replicate's own permutations, under the details fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-12, tier 2, and its note of 2026-11-13). It moves no registered value. The choice of interval is the owner's, as its own amendment (amendment 2026-11-09, decision 2).
+
+**Run.** `scripts/study1_test_c_interval.py` at `f93ccc5`, seed 2026110901, stream 2. The core tier's effect replicates 0–99 were redrawn. Each one's 4,950 labels were permuted 1,000 times, with the full nested 5 × 5 CV run again on each permutation: 1,000 tasks of 100 permutations, on Atlas from the clone `~/gcpsig-testci`.
+- **`1040558[]`, from 2026-11-12:** 912 records. 72 tasks were never reached in packs 0, 2 and 3, which were killed at their walltime. 16 ran and were refused by the driver's end-of-task check: 24 tasks ending together on one clone left `git` unable to read the tree in time (the git race; 2026-11-12 entry, run).
+- **`1045118[]`, 2026-11-18 to 19:** those 88 tasks as one-core subjobs on the `serial` queue. A parallel retry, `1045114[]`, was held and deleted unrun so that no task ran twice. All 88 wrote their records, and no end check refused, with the tasks ending apart.
+- **Records:** written 2026-11-13 01:04 to 2026-11-19 14:38. 9,086 core-hours of recorded task time, at a median 302 s a permutation. The estimate of 2026-11-13 was about 13,000; work lost in the killed packs is not in the figure.
+- **Composed 2026-11-19** on Atlas's login node, from the same clone and its environment (`~/gcpsig-mm`), in 182 s. 1,000 records at one commit, every redrawn replicate's fold AUCs equal to the core tier's record of it. `tier2.json` md5 `cd9d405d…` is on `/hpctmp/e1353371/s1_testc_interval`, outside the repository, with copies of it and the core tier's `intervals.json` (`fb34b257…`) in `results/study1_test_c_interval/atlas/`. `/hpctmp` purges after 60 days.
+
+**Result.** The target is the core tier's: each replicate's mean fold-mean AUC over the other 999 effect replicates. Coverage is given with its 95% Wilson interval. Misses are intervals wholly below or wholly above the target.
+
+| on the same 100 effect replicates at ρ* | own null (tier 2) | stand-in (the core tier's null arm) |
+|---|---|---|
+| covers its target | **0.95** (0.888–0.978) | 0.95 (0.888–0.978) |
+| misses below / above | 1 / 4 | 1 / 4 |
+| median half-width | 0.0388 | 0.0384 |
+| wholly above 0.5 | 0.66 | 0.66 |
+
+- **Width.** The own-null interval's half-width over the stand-in's: median **1.008**, 5th to 95th percentile 0.960 to 1.055.
+- **Agreement.** The two agree about lying wholly above 0.5 on 98 of 100 replicates.
+- **Centre.** The own nulls' mean centre, less 0.5, is −9.4 × 10⁻⁶.
+- **The redraw.** The largest fold-AUC difference between a redrawn replicate and the core tier's record is 0.0; the design allowed 10⁻³.
+
+**The rule's reading.** Coverage holds: 0.95 lies in its Wilson interval, 0.888 to 0.978. Width holds: the median ratio of 1.008 lies in [0.90, 1.10]. **Candidate 4, the permutation shift, is confirmed.**
+
+**Reading it honestly.**
+- **The test is consistency with 95%, not precision.** At 100 replicates the Wilson interval spans 0.888 to 0.978, as the design said it would (±0.05).
+- **The stand-in was a good proxy.** On these replicates the two intervals are nearly the same interval: the same misses, a width ratio of 1.008, and 98 of 100 agreeing about 0.5. Each replicate's own permutation null centres on 0.5 to within 10⁻⁵, as exchangeability says it should. So the core tier's coverage of 0.949 under the effect carries over to the construction §6.3 would actually run.
+- **B differs from the real run.** Here the quantiles come from 1,000 permutations a replicate. On the archive they would come from the 10,000 the label-permutation p runs, which are the same fits. The interval then costs nothing beyond the p, and its Monte Carlo error is smaller than here.
+
+**What follows.** The choice between the two eligible candidates is the owner's, as its own amendment.
+- **The permutation shift:** the rule's leader, now confirmed on each replicate's own null.
+- **Nadeau–Bengio:** null coverage 0.955 and effect coverage 0.958 in the core tier, with an interval 22% wider. At ρ\* it lies wholly above 0.5 in 39.4% of replicates, against 61.1% for the permutation shift.
+
+Until the choice, the Phase-3 driver reports the per-fold t-interval and labels it as a placeholder (`supervised/phase3/driver.py`). Wiring the chosen construction into the record follows the amendment. For the permutation shift, it would read the quantiles of the label-permutation blocks' AUCs, which `phase3/record.py` already holds.
+
+**What it does not establish.**
+- Coverage under the null with each replicate's own permutations; exchangeability gives it, up to the CV's own randomness, and it was not run.
+- Coverage at any other ρ, geometry or depth, and the quantiles at B = 10,000.
+- The real archive's AUC distribution.
