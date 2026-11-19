@@ -22,6 +22,20 @@
 #     -N s1pwst2 \
 #     -v REPO=$HOME/gcpsig-pw,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #     "$OUT/study1_phase4_partial_windows_stage2_atlas.pbs"
+# PACKED on the parallel queue instead (2026-11-19, the owner's decision): the serial queue is one
+# 96-core node every user shares, and it had 1 GB free. The serial array (1045651[], 0-899, none
+# started) was deleted and this file runs unchanged, once an index, inside three 24-core packs
+# (scripts/hpc/pack_parallel.pbs), one index in three to a pack. Three, not four: Atlas runs 4
+# parallel jobs a user, and the fourth slot is the Study 2 L2 run's. 24 x ~1.6 GB a task, so 56gb:
+#   PK=$HOME/hpc-packers/3179eeb   # pack_parallel.{sh,pbs} copied from the clone
+#   for k in 0 1 2; do seq $k 3 999 | tr '\n' ' '; echo; done > "$OUT/packs.txt"
+#   V=PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$OUT/study1_phase4_partial_windows_stage2_atlas.pbs
+#   V=$V,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/packs,REPO=$HOME/gcpsig-pw,OUTDIR=$OUT
+#   V=$V,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -J 0-2 -q parallel -l select=1:ncpus=24:mem=56gb -l walltime=240:00:00 -N s1pwst2p \
+#     -v "$V" "$PK/pack_parallel.pbs"
+# A task refused by the end-of-task git check (a git read racing in the shared clone, 6 of 2,200
+# in the burst run) leaves no record; one more pack of the missing indices finishes them.
 # THEN, once every record is in:
 #   python scripts/study1_phase4_partial_windows.py stage2-compose --records $OUT/records --out $OUT/stage2.json
 # ===========================================================================

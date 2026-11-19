@@ -1823,6 +1823,11 @@ The owner decides, as an amendment.
 - **The interpreter:** Atlas's calibration environment (`~/gcpsig-mm` with `~/p4ctl-extra`), as Test C's tier 2 ran. Vanda's would have been the uv-synced one. Each record names the commit and its provenance.
 - **Throughput:** about 25 rounds of 40 tasks of about 6 hours, so roughly a week if the queue keeps its 40 slots.
 - **No stage-2 record exists on Vanda** (`~/pw_stage2_v2/records` is empty), so nothing is split between the clusters.
+- **Packed on the `parallel` queue, the same day (the owner's decision).** The `serial` queue proved to be one 96-core node shared by every user, with 1 GB free. The serial array (`1045651[]`, 0–899) was deleted before any subjob started.
+  - The same job file now runs, unchanged, once an index, inside three 24-core packs (`scripts/hpc/pack_parallel.pbs`), one index in three to each pack.
+  - Three, not four: Atlas runs four `parallel` jobs a user, and the fourth slot is the Study 2 L2 run's.
+  - Throughput: 72 cores, about 14 rounds of 24 tasks of about 6 hours, so 3–4 days once the packs start.
+  - A task refused by its end-of-task git check (a git read racing in the shared clone) leaves no record, and one more pack of the missing indices finishes it.
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
