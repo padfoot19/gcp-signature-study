@@ -135,6 +135,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",
         "study1_gate_share.py",  # through study1_tree_stress and study1_tree_power, at rho_w(N)
+        "study1_gate_third_arms.py",  # through study1_genuineness_sliver and study1_tree_power
         "study1_generator_battery.py",
         "study1_generator_routing.py",  # lock-in reminder 17: synthetic generators at rho_w
         "study1_genuineness_sliver.py",
