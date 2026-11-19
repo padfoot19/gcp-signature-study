@@ -6,13 +6,30 @@ are separated by one question: is the rejection **genuinely distributed**, or is
 separation. It runs **regardless of the primary-test outcome** and **before** the §6.9
 battery, and it decides genuineness only — it attributes no mechanism.
 
-The rule, in one line: **if removing ≤ 10 % of the evidence drops the effect below its own
-detection floor, the effect was carried by that sliver.**
+The rule, in one line: **if removing ≤ 10 % of the evidence leaves less than a third of the
+effect, the effect was carried by that subset.**
+
+A third of the effect, not the floor
+------------------------------------
+Until amendment 2026-11-19 (second entry) the line was the §9.2 floor: a subset triggered when
+its removal left the effect under the floor. That asks whether the rejection would still have
+been called, and an effect that clears the floor by little fails it on noise: an even effect at
+the claimed size triggered it in 0.28 of its rejections at thirty eggs, 0.55 at ten and 0.21 at
+sixty-five. The owner replaced it with the share the removal leaves, R_s, read against
+:data:`ATTENUATION_CUT`.
+
+The cut is a **disclosed threshold choice** read from simulation; no source gives one for this
+statistic. Its carrier's removal leaves a carried effect near none of itself, and an egg's leaves
+an even effect about ((N − 2)/(N − 1))² of itself, 0.79 at ten eggs. On the §6.8.7 synthetic set
+cuts from about 0.23 to 0.38 kept an even effect's triggers at or under 5 % at ten eggs and
+caught at least 90 % of each carried effect drawn, on two sets of rows; a third is inside that
+range, and a seventh caught 0.85 and 0.82 of the weakest carrier (``docs/phase6_diagnostics.md``
+2026-11-19, first and third entries).
 
 Why the structure can be built now
 ----------------------------------
 The spec is explicit that the gate's *structure* — the four axes, the pre-named subsets,
-R_s, the ≤ 10 % admissibility, the trigger/survive logic — **is fixed and is not
+R_s, the ≤ 10 % admissibility, the cut on R_s, the trigger/survive logic — **is fixed and is not
 anchor-gated**; only the ES floor's *value* is (§9.2, provisional pre-lock 2.59 × 10⁻⁴).
 So everything here is buildable without the archive, and the floor arrives as a parameter.
 
@@ -37,11 +54,12 @@ cannot trigger (:func:`leverage_decile`).
 
 Below its floor the gate has no verdict
 ---------------------------------------
-A trigger needs an effect at or above the floor to fall below it. Below the floor nearly every
-leave-out is already under it, and the worst year's always was (all 144 sub-floor replicates,
-``docs/phase6_diagnostics.md`` 2026-10-30), which would read a distributed sub-floor effect as
-carried by a subset, so the gate reports what it measured and returns ``NOT_APPLICABLE``, as it does when no
-subset on any axis could trigger (K2, K3).
+The gate reads an effect at or above the floor. Below it the gate reports what it measured and
+returns ``NOT_APPLICABLE``, as it does when no subset on any axis could trigger (K2, K3). The case
+was made for the floor reading, under which nearly every leave-out of a sub-floor effect was
+already under the floor (all 144 sub-floor replicates, ``docs/phase6_diagnostics.md``
+2026-10-30). The share reading keeps it: it was measured only at or above the floor, and under
+it R_s is a ratio of two effect sizes that are mostly noise.
 
 The 10 % line is a **disclosed threshold choice**, not an anchor-gated one — the spec says
 so, and says why it is defensible anyway: it is the **decile** boundary, a
@@ -65,7 +83,10 @@ attempted until 2026-10-30; it was built 2026-07-29, and §6.8.6 carries the cor
 References
 ----------
 - ``docs/pre_registration.md`` §6.8.6; ``docs/amendments.md`` 2026-07-08 (the amendment that
-  specified it), §7.7 (the routing paragraph it feeds).
+  specified it) and 2026-11-19, second entry (the share reading); §7.7 (the routing paragraph
+  it feeds).
+- ``docs/phase6_diagnostics.md`` 2026-11-18, and 2026-11-19, first and third entries (the share
+  reading measured, and the range of cuts that held its lines).
 """
 
 from __future__ import annotations
@@ -85,6 +106,11 @@ ADMISSIBLE_SHARE: Final[float] = 0.10
 
 #: The additional boundaries the spec requires be reported as a robustness read.
 ROBUSTNESS_SHARES: Final[tuple[float, ...]] = (0.05, 0.15)
+
+#: The share of the full effect an admissible subset's removal must leave: R_s under it triggers
+#: (§6.8.6, amendment 2026-11-19, second entry). A disclosed threshold choice (module
+#: docstring), pre-named.
+ATTENUATION_CUT: Final[float] = 1.0 / 3.0
 
 #: Tertiles on the network-composition and instrumental axes; the §6.9.4 metrics a window's
 #: integrity reads; and the sliver's share of the flagged tertile (§6.8.6).
@@ -132,7 +158,7 @@ TRIGGERING_FAMILIES: Final[frozenset[SubsetFamily]] = frozenset(
 class GateVerdict(str, Enum):
     """The gate's decision on the O6/O7 boundary; the values are ``GenuinenessGate``'s."""
 
-    TRIGGERED = "triggered"  # → Outcome 7: carried by a ≤10% sliver
+    TRIGGERED = "triggered"  # → Outcome 7: a ≤10% subset's removal leaves under a third
     SURVIVED = "survived"  # → Outcome-6-eligible: genuine at the gate
     NOT_APPLICABLE = "not_applicable"  # ES_full below the floor, or no subset could trigger
 
@@ -174,6 +200,13 @@ class SubsetResult:
             raise ValueError("es_full must be positive to form R_s")
         return self.es_without / es_full
 
+    def carries(self, es_full: float) -> bool:
+        """Whether its removal leaves under :data:`ATTENUATION_CUT` of ``es_full``: R_s < 1/3.
+
+        The rule's comparison, read where the gate applies, at ``es_full`` at or above the floor.
+        """
+        return self.es_without < ATTENUATION_CUT * es_full
+
     def is_admissible(self, *, share_cap: float = ADMISSIBLE_SHARE) -> bool:
         """Whether this subset is *allowed* to trigger the gate: its family, and its share.
 
@@ -194,18 +227,23 @@ class SubsetRow:
 
 @dataclass(frozen=True)
 class AxisReport:
-    """§6.8.6's report for one axis: every subset, the minimum, and whether it clears the floor.
+    """§6.8.6's report for one axis: every subset, the minimum, and whether it keeps the cut.
 
     The minimum reads what the decision rule reads, the axis's admissible subsets, so it and
-    :attr:`status` cannot contradict each other. Both are ``None`` on an axis with no admissible
-    subset. The minimum over all its subsets is context, so a global decile that cannot trigger
-    no longer reads as failing to clear the floor (amendment 2026-10-30, ninth entry).
+    :attr:`status` cannot contradict each other. It and the two readings of it are ``None`` on an
+    axis with no admissible subset. The minimum over all its subsets is context, so a global
+    decile that cannot trigger no longer reads as failing (amendment 2026-10-30, ninth entry).
     """
 
     axis: Axis
     status: AxisStatus
     rows: tuple[SubsetRow, ...]
     min_es_without: float | None
+    #: Whether the minimum is at least :data:`ATTENUATION_CUT` of ES_full, the rule's reading.
+    #: ``None`` too where ES_full ≤ 0 and R_s is undefined.
+    keeps_cut: bool | None
+    #: Whether the minimum is at or above the floor: the rule's reading until amendment
+    #: 2026-11-19, second entry, reported beside the other and deciding nothing.
     clears_floor: bool | None
     min_es_without_all_subsets: float
 
@@ -328,14 +366,14 @@ def _roster_failures(
 def _verdict_at(
     subsets: tuple[SubsetResult, ...], *, es_full: float, es_floor: float, share_cap: float
 ) -> tuple[GateVerdict, SubsetResult | None]:
-    """Trigger if an effect above the floor falls below it on removing an admissible subset."""
+    """Trigger if an admissible removal leaves under a third of an effect at or above the floor."""
     admissible = [s for s in subsets if s.is_admissible(share_cap=share_cap)]
     if es_full < es_floor or not admissible:
         return GateVerdict.NOT_APPLICABLE, None
-    below = [s for s in admissible if s.es_without < es_floor]
-    if not below:
+    carriers = [s for s in admissible if s.carries(es_full)]
+    if not carriers:
         return GateVerdict.SURVIVED, None
-    return GateVerdict.TRIGGERED, min(below, key=lambda s: s.es_without)
+    return GateVerdict.TRIGGERED, min(carriers, key=lambda s: s.es_without)
 
 
 def _axis_report(
@@ -353,7 +391,7 @@ def _axis_report(
         status = AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
     elif es_full < es_floor:
         status = AxisStatus.NOT_APPLICABLE
-    elif any(s.es_without < es_floor for s in admissible):
+    elif any(s.carries(es_full) for s in admissible):
         status = AxisStatus.TRIGGERED
     else:
         status = AxisStatus.SURVIVED
@@ -369,6 +407,9 @@ def _axis_report(
             for s in on_axis
         ),
         min_es_without=lowest,
+        keeps_cut=(
+            None if lowest is None or es_full <= 0.0 else lowest >= ATTENUATION_CUT * es_full
+        ),
         clears_floor=None if lowest is None else lowest >= es_floor,
         min_es_without_all_subsets=min(s.es_without for s in on_axis),
     )
@@ -399,10 +440,10 @@ def genuineness_gate(
         The Test-A headline effect size on the full evidence. It may be negative: unbiased
         MMD² is, on about 60 % of null archives (``docs/phase6_diagnostics.md`` 2026-10-30).
     es_floor
-        The §9.2 clean-rejection threshold. Anchor-gated: its *value* is locked at §9-time
-        (provisional pre-lock 2.587e-4, re-measured 2026-08-24 under the origin-restart
-        construction; was 8.28e-5), which is why it is a parameter rather than a constant
-        here — the gate's structure is fixed, the floor's value is not yet.
+        The §9.2 clean-rejection threshold, at or above which the gate applies. Anchor-gated:
+        its *value* is locked at §9-time (provisional pre-lock 2.587e-4, re-measured 2026-08-24
+        under the origin-restart construction; was 8.28e-5), which is why it is a parameter
+        rather than a constant here — the gate's structure is fixed, the floor's value is not yet.
     eggs
         The names of the eggs contributing to any event window, as ``subsets`` names them.
     years
@@ -418,10 +459,10 @@ def genuineness_gate(
 
     Notes
     -----
-    The floor is the natural attenuation reference for an effect that clears it: "drops below
-    the floor" is then "the rejection would not have been called without this subset". Below it
-    the verdict is ``NOT_APPLICABLE`` (module docstring). So is a gate with no admissible subset
-    on any axis, which could not have triggered: that is not having survived.
+    A subset triggers when its removal leaves under :data:`ATTENUATION_CUT` of ``es_full``; the
+    floor decides only whether the gate applies (module docstring). Below it the verdict is
+    ``NOT_APPLICABLE``. So is a gate with no admissible subset on any axis, which could not have
+    triggered: that is not having survived.
     """
     if not (np.isfinite(es_full) and np.isfinite(es_floor) and es_floor > 0.0):
         raise ValueError(f"es_full and a positive es_floor must be finite: {es_full}, {es_floor}")

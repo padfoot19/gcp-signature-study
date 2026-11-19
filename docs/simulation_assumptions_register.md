@@ -4,7 +4,7 @@ Compiled 2026-11-17 from the dated measurement records and the drivers' docstrin
 
 ## 1. What this is for
 
-Many of Study 1's values and rules were chosen on simulated data, and three decisions now open rest on it: the genuineness gate, the reading of §6.1's grid, and Test C's interval. A fourth, Test D's reading, was decided on 2026-11-18 (amendment of that date) on R01–R03 and R23. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
+Many of Study 1's values and rules were chosen on simulated data, and one decision now open rests on it: the reading of §6.1's grid. Three were decided on it: Test D's reading on 2026-11-18 (amendment of that date) on R01–R03 and R23, Test C's interval on 2026-11-19 (amendment of that date) on R06 and its second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry), and the genuineness gate's rule on 2026-11-19 (that date's second amendment) on R23 and R25. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
 
 - the world it drew;
 - how much of the real pipeline it ran;
@@ -126,7 +126,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* S3; concentration in 15 windows; concentration in one egg; whether the metric flags all the carrying windows or half.
 - *Not varied.* The egg axis at ρ_w, which R01–R03 ran first and where it is the main trigger; real integrity metrics; concentration in a year; S7 and S9; re-matched baselines.
 - *Limits the record states.* "Near the floor the gate is noisy whatever chooses the sliver"; the egg rows are 20 replicates.
-- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates).
+- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates). Amendment 2026-11-19 (second entry) made the reading at a third §6.8.6's rule. This entry's counts were read against the floor and its rows were not kept, so the sliver-carried effect has not been read under the rule, and the registered validation has not been run under either reading.
 
 **R06. Test C's interval.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-12.
@@ -140,7 +140,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 **R23. Test D's two readings and the gate where the egg count, the events, the coverage and the carrier change.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-18.
 - *Driver.* `scripts/study1_tree_stress.py` (`cf22d1c`; records at `e2ea6b4`), through R02's steps and R01's replicate. Vanda, 8,300 replicates.
-- *Steers.* Test D's reading, decided on 2026-11-18, and the open decision on the gate. It also bears on two the run was not built for: §4.5's coverage criterion and Phase 5's coverage tolerance.
+- *Steers.* Test D's reading, decided on 2026-11-18, and the gate's rule, decided on 2026-11-19. It also bears on two the run was not built for: §4.5's coverage criterion and Phase 5's coverage tolerance.
 - *World.* S, with one assumption moved in each of five blocks and none in a sixth. Ten eggs and sixty-five, each at its own ρ_w(N); the set's total in every second or every fourth event; 8% of each event's seconds reported by no egg, the baselines complete; an effect carried by one egg (a mean shift of 0.04 or 0.05 SD, no correlation) or by the 33 events of one year (12 or 15 ρ_w). Each block has its own no-effect cell where its world differs under no effect.
 - *Production code.* As R01, and the feature's rule for a second no egg reports, Phase 5's M_b with a missing trial at zero, and `genuineness_gate` on the carriers. *Its own:* the gate's two share readings, computed from production's stored effect sizes.
 - *Varied.* S5, S7, S8 with S6, and S15 by the carriers. Twenty-five lines were fixed beforehand.
@@ -163,15 +163,15 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Status.* The linear tests held at every imbalance tried, up to 6/60. RBF failed at τ_s = 3 from 3/60 and at τ_s = 15 at 6/60. Beyond this record's range, R23's scattered 8% moved the linear headline off its level (0.069 at 0.05 against the benchmark's 0.054; p above 0.95 in 0.167).
 
 **R25. The gate read by share at a third, on fresh replicates.**
-- *Record.* `docs/phase6_diagnostics.md` 2026-11-19.
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-19, and that date's third entry for the cut's range.
 - *Driver.* `scripts/study1_gate_share.py` (`aea08ff`; records at `2b71c3d`), through R23's worlds and pools, R02's steps and R01's replicate. Vanda, 11,000 replicates.
-- *Steers.* The open decision on the gate's rule. The cut was read from R23's rows after that run, so this run drew fresh ones against lines fixed beforehand.
+- *Steers.* The gate's rule, decided on 2026-11-19: §6.8.6 reads the share at a third (that date's second amendment). The cut was read from R23's rows after that run, so this run drew fresh ones against lines fixed beforehand.
 - *World.* S at ten, thirty and sixty-five eggs. At each count: no effect; an even effect at the count's own ρ_w; one egg's mean raised (0.04 SD at thirty eggs, and at thirty also 0.05; scaled by √(N/30) at the other counts); and 12 ρ_w in the 33 events of one year (15 too at thirty eggs).
 - *Production code.* As R01, with `genuineness_gate` on the carriers and Test D read by `window_robust`, §6.4's criterion since amendment 2026-11-18. *Its own:* the share readings, computed from production's stored effect sizes.
 - *Varied.* S7 by the count, and S15 by the carriers, each at three counts.
 - *Not varied.* S1–S6, S8–S10 (the floors are thirty eggs' at every count), S13, S14. No roster that changes within a set; no carrier in two eggs or a few years, or beside an even effect; no missing data or uneven events on fresh replicates.
 - *Limits the record states.* The above; that 0.05 and 0.90 are this run's own bars and a third one of three cuts read; that whether a gate should also stop chance rejections is not a measurement.
-- *Status.* 14 of 14 lines held: the reading triggers on none of 504 even-effect rejections at thirty and sixty-five eggs and on 0.019 at ten, and on 0.949 to 1.000 of carried ones. With no effect it lets 19 positive verdicts in 8,000 through against the registered gate's 6; they read Outcome 12, and none reads Outcome 1 or 4. No rule changed: §6.8.6 stands until the owner decides.
+- *Status.* 14 of 14 lines held: the reading triggers on none of 504 even-effect rejections at thirty and sixty-five eggs and on 0.019 at ten, and on 0.949 to 1.000 of carried ones. With no effect it lets 19 positive verdicts in 8,000 through against the registered gate's 6; they read Outcome 12, and none reads Outcome 1 or 4. The owner adopted the reading on 2026-11-19. The cut has no source and is not derived: read afterwards on these rows and on R23's, both lines hold for cuts from about 0.23 to 0.38, a third is inside that range and a seventh is not (third entry). That range is this world's, and its two bars are choices.
 
 ## 5. Entries: registered values and rules, and scope disclosures
 

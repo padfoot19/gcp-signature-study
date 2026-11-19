@@ -26,6 +26,11 @@ correlates arms within a replicate, not within an arm. They are not re-matched f
 same law. Years are 15 equal random groups. The seed is this measurement's own, fixed here before
 any replicate: ``SeedSequence([20261030, stream, replicate])``, streams 51 and 52.
 
+``read`` counts the removals that leave the effect under the floor, §6.8.6's line when this ran.
+Since amendment 2026-11-19 (second entry) the gate reads the share of the effect a removal
+leaves, at a third. These arms have not been read under it: the rows of the 2026-10-30 run were
+not kept.
+
 Usage::
 
     python scripts/study1_genuineness_sliver.py windows --out W.jsonl --replicates 200 --workers 9

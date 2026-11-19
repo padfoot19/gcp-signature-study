@@ -32,7 +32,10 @@ its T-window to 1,800 s after, as generator (ii) with a correlation that depends
      ``test_d`` places it, and contrasted with 4,500 baselines of its own duration drawn for it
      (§6.4: freshly matched at every perturbation). The band rule is ``test_d._p_value_band``,
      §6.4's criterion until amendment 2026-11-18.
-   - **The gate.** Production ``genuineness_gate`` over the full pre-named roster: 30 eggs, the
+   - **The gate.** Production ``genuineness_gate`` over the full pre-named roster, its verdict
+     read against the floor as §6.8.6 stood until amendment 2026-11-19, second entry
+     (:func:`floor_reading`; the amendment reads the share of the effect a removal leaves): 30
+     eggs, the
      calendar years of the 450 events, the leverage decile, the count and integrity tertiles and
      the integrity sliver.
    - **The §7.6 locus**, by production ``classify_level_locus`` on production Test B's readout.
@@ -116,6 +119,7 @@ from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.genuineness import (
     N_INTEGRITY_METRICS,
     N_TERTILES,
+    GateVerdict,
     GenuinenessReport,
     SubsetFamily,
     SubsetResult,
@@ -632,15 +636,32 @@ def gate(
     )
 
 
+def floor_reading(report: GenuinenessReport) -> tuple[GateVerdict, SubsetResult | None]:
+    """Return §6.8.6's verdict and trigger as registered until amendment 2026-11-19, second entry.
+
+    A subset then triggered when its removal left the effect under the floor. This driver's
+    records, and those of the drivers that read its rows, were made under that reading and name it
+    "registered". Production reads the share of the effect a removal leaves since the amendment
+    (``report.verdict``), so the earlier reading is restated here and a row drawn again holds the
+    verdict recorded. The trigger is the removal that leaves least, as production named it.
+    """
+    weakest = report.weakest_admissible
+    if report.es_full < report.es_floor or weakest is None:
+        return GateVerdict.NOT_APPLICABLE, None
+    if weakest.es_without < report.es_floor:
+        return GateVerdict.TRIGGERED, weakest
+    return GateVerdict.SURVIVED, None
+
+
 def _gate_row(report: GenuinenessReport) -> dict[str, Any]:
     lowest: dict[str, float] = {}
     for subset in report.subsets:
         if subset.is_admissible(share_cap=report.share_cap):
             key = subset.family.value
             lowest[key] = min(lowest.get(key, math.inf), subset.es_without)
-    trigger = report.triggering_subset
+    verdict, trigger = floor_reading(report)
     return {
-        "verdict": report.verdict.value,
+        "verdict": verdict.value,
         "es_full": report.es_full,
         "es_floor": report.es_floor,
         "lowest_admissible": lowest,

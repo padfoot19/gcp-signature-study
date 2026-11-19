@@ -4916,3 +4916,106 @@ Until the choice, the Phase-3 driver reports the per-fold t-interval and labels 
 - Coverage under the null with each replicate's own permutations; exchangeability gives it, up to the CV's own randomness, and it was not run.
 - Coverage at any other ρ, geometry or depth, and the quantiles at B = 10,000.
 - The real archive's AUC distribution.
+
+## 2026-11-19 (third entry) — the cut of the gate's share reading across its range: both of its lines hold for cuts from 0.22 to 0.39 on the fresh rows and from 0.23 to 0.38 on the stress run's; a third is inside both and a seventh is not
+
+**Why.** This date's first entry confirmed the share reading of §6.8.6's gate at a third. On 2026-11-19 the owner asked where a third came from and why not a seventh: a cut needs a citation or a reason. No source gives a cut for this statistic. This entry reads the rows already drawn at other cuts, to say what range of cuts a third stands for. It is post hoc. Nothing here was fixed before the rows were drawn, and no replicate was drawn for it.
+
+**How a third was reached.**
+
+1. Before the stress run (2026-11-18) a half was fixed as the share reading, on a round-number judgment.
+2. At ten eggs it triggered on 0.276 of even effects.
+3. Six cuts were then read on that run's rows, and a third was taken as the round fraction at which both rates looked acceptable (`results/study1_tree_stress_2026-11-18/scripts/share_cuts.log`).
+4. The run of this date's first entry held that choice to lines fixed beforehand on fresh replicates, with a half, a quarter and an egg-count scaling beside it.
+
+**What is read.** For each rejection at or above the floor, the share of the effect that the worst admissible subset's removal leaves. A cut triggers on the shares under it. The two lines are that entry's: an even effect triggers in at most 0.05 of such rejections in every even cell, and a carried effect is caught in at least 0.90 in every carrier cell. Its third line does not bound the cut: at a third and at every cut under it the reading triggers on none of the 38 chance rejections.
+
+**Result: the fresh rows** (the first entry's 2,200 records).
+
+| cut | even effect triggers: ten eggs | thirty | sixty-five | weakest carrier caught (`n65_year`) | all eight carriers | lines |
+|---|---|---|---|---|---|---|
+| a half | 218 of 671, 0.325 | 0 of 340 | 1 of 164 | 133 of 137, 0.971 | 1,314 of 1,321, 0.995 | the even line fails |
+| 0.45 | 100, 0.149 | 0 | 1 | 130, 0.949 | 1,307, 0.989 | the even line fails |
+| 0.40 | 41, 0.061 | 0 | 0 | 130, 0.949 | 1,305, 0.988 | the even line fails |
+| three eighths | 26, 0.039 | 0 | 0 | 130, 0.949 | 1,303, 0.986 | both hold |
+| a third | 13, 0.019 | 0 | 0 | 130, 0.949 | 1,299, 0.983 | both hold |
+| 0.30 | 9, 0.013 | 0 | 0 | 129, 0.942 | 1,293, 0.979 | both hold |
+| a quarter | 2, 0.003 | 0 | 0 | 127, 0.927 | 1,284, 0.972 | both hold |
+| a fifth | 1, 0.001 | 0 | 0 | 123, 0.898 | 1,264, 0.957 | the carrier line fails |
+| a sixth | 0 | 0 | 0 | 119, 0.869 | 1,241, 0.939 | the carrier line fails |
+| a seventh | 0 | 0 | 0 | 116, 0.847 | 1,220, 0.924 | the carrier line fails |
+| a tenth | 0 | 0 | 0 | 109, 0.796 | 1,158, 0.877 | the carrier line fails |
+
+**Result: the stress run's rows** (the 2026-11-18 entry's 1,660 records; four carriers, all at thirty eggs).
+
+| cut | even effect triggers: ten eggs | the five other even cells | weakest carrier caught (`year_12`) | all four carriers | lines |
+|---|---|---|---|---|---|
+| a half | 90 of 326, 0.276 | 2 of 1,659 | 130 of 131, 0.992 | 687 of 689, 0.997 | the even line fails |
+| 0.45 | 52, 0.160 | 0 | 129, 0.985 | 684, 0.993 | the even line fails |
+| 0.40 | 29, 0.089 | 0 | 128, 0.977 | 681, 0.988 | the even line fails |
+| three eighths | 13, 0.040 | 0 | 128, 0.977 | 678, 0.984 | both hold |
+| a third | 6, 0.018 | 0 | 125, 0.954 | 673, 0.977 | both hold |
+| 0.30 | 2, 0.006 | 0 | 124, 0.947 | 671, 0.974 | both hold |
+| a quarter | 1, 0.003 | 0 | 122, 0.931 | 665, 0.965 | both hold |
+| a fifth | 0 | 0 | 113, 0.863 | 645, 0.936 | the carrier line fails |
+| a sixth | 0 | 0 | 112, 0.855 | 640, 0.929 | the carrier line fails |
+| a seventh | 0 | 0 | 107, 0.817 | 629, 0.913 | the carrier line fails |
+| a tenth | 0 | 0 | 94, 0.718 | 594, 0.862 | the carrier line fails |
+
+The five other even cells are thirty and sixty-five eggs at ρ_w, the effect in a half and in a quarter of the events, and 8% of each event's seconds unreported.
+
+**The range, exactly.** The even line holds for a cut up to the share at which one more trigger would pass 0.05, and the carrier line for a cut above the share at which one fewer catch would pass under 0.90.
+
+| rows | the even line holds up to | set by | the carrier line holds above | set by |
+|---|---|---|---|---|
+| fresh | 0.3895 | ten eggs, the 34th smallest of 671 shares | 0.2199 | `n65_year`, the 124th smallest of 137 |
+| stress run | 0.3827 | ten eggs, the 17th smallest of 326 | 0.2266 | `year_12`, the 118th smallest of 131 |
+
+- **A third, 0.333, is inside both ranges.**
+- **A seventh, 0.143, is outside both,** on the carrier side.
+- At thirty and sixty-five eggs the even line would hold up to 0.63 and 0.67 on the fresh rows. Ten eggs sets the upper end, the smallest roster at which one egg is admissible.
+- Every carrier but the weakest is caught in 0.90 at any cut above 0.18 on the fresh rows. The weakest sets the lower end.
+
+**Why the range sits there.** The two cases leave different shares, and the cut has to clear each side's noise.
+
+- **A carried effect** leaves about none of itself without its carrier: a median of −0.03 to −0.06 of the effect in every carrier cell. What is left is noise about zero, and its 95th percentile is 0.10 to 0.46 of the effect. A cut of a seventh sits inside that noise.
+- **An even effect** keeps about ((N − 2)/(N − 1))² without one egg, 0.79 at ten eggs, 0.93 at thirty and 0.97 at sixty-five, and about all of itself without one year. The gate reads the worst of every admissible removal, so the measured share is lower: a median of 0.54, 0.73 and 0.79, and a 5th percentile of 0.39, 0.63 and 0.67.
+
+**The earlier runs at a third.** The three runs before the stress run drew thirty-egg even effects, edge artefacts and sets with no effect, and no carrier. Their recorded gate verdicts are the floor reading's.
+
+| run | entry | rejections at or above the floor | triggered against the floor | triggered at a third |
+|---|---|---|---|---|
+| the tree under a true effect | 2026-11-16, second | 2,619 | 323 | 0 |
+| Test D's candidate reading | 2026-11-17 | 721 | 120 | 0 |
+| Test D's four smallest | 2026-11-17, second | 2,822 | 492 | 0 |
+
+- On §6.8.7's anchor at ρ_w the floor reading triggered on 84 of 335, 81 of 328 and 161 of 663 rejections, 0.24 to 0.25. At a third it triggers on none.
+- The same holds in every cell of the three runs: none of 6,162.
+
+**The small two-sided control.** `genuineness_control`'s recorded counts over ten seeds are the same under the share reading: the rule held on 10 of 10 at a carrier shift of 6, on 0 of 10 at 3, on 5 of 10 at eleven eggs and on 1 of 10 at 59 s a window. Where it does not hold, the carrier arm's effect is under the control's own floor, which neither reading reaches.
+
+**What it says.**
+
+- **A third is not derived, and no source is cited for it.** It is one cut of a range that holds both lines, and the range is the reason for it: about 0.22 to 0.39, on two sets of rows drawn under different seeds.
+- **A seventh is outside the range.** It catches 0.85 and 0.82 of the weakest carrier, and it gains nothing on an even effect, which a fifth already triggers on once in 671.
+- **Within the range the choice is a judgment.** A third leaves room at ten eggs, 0.019 against 0.05, and catches more of the weakest carrier than a quarter does, 0.949 against 0.927.
+
+**The instrument.**
+
+- `cut_range.py` reads the records alone and imports no project code. At a half, a third and a quarter its counts equal the composed `share.json`'s on all 14 cells (42 counts, `check_cut_range.log`), and on the stress rows they equal `share_cuts.log`.
+- `reread.py` recomputes each recorded verdict from the row's own effect sizes and stops on a disagreement. It found none among the three runs' 2,979, 990 and 3,274 rejections, nor among the stress run's 3,731.
+- **A recorded replicate drawn again.** The measurement drivers now restate the floor reading for their rows, since production reads the share. Replicate 4 of the fresh run's `window` cell is one on which the two differ: its record reads triggered on one egg, whose removal leaves 0.74 floors of an effect of 1.14, 0.65 of it. Drawn again on the workstation at the working tree, it holds the recorded verdict and trigger, every recorded permutation p-value and the recorded locus. Its 22 effect sizes that differ do so by a relative 4 × 10⁻¹¹ at most. The workstation is another machine than the node that drew the record, and which of machine and library accounts for that was not looked into. Production reads the same replicate as survived.
+- The five recorded runs (the tree run, the two Test D runs, the stress run and the fresh run) recompose to their stored documents byte for byte at the working tree.
+- 26 planted faults in the rule, the control's reading and the drivers' floor reading were each caught by a failing test, after an unmutated run passed.
+- The scripts and their logs are in `results/study1_gate_amendment_2026-11-19/`, outside the repository.
+
+**What this does not establish.**
+
+- **That 0.05 and 0.90 are the right bars.** Both are choices. Other bars give another range.
+- **A range for the archive.** It is this simulator's: generator (ii), the provisional floors, ten, thirty and sixty-five eggs, and carriers of one egg or one year whose effect is 1.6 to 3.2 floors at the median.
+- **The lower end for a weaker carrier.** It is set by the weakest carrier drawn. One nearer the floor leaves a noisier share and would raise it.
+- **The upper end under ten eggs.** There a single egg is over §6.8.6's tenth and is not admissible.
+- **An effect carried by the integrity sliver.** No run drew one: each draws its integrity metrics independently of the effect.
+- **The ends to more than two figures.** Each is one order statistic of 131 to 671 shares, and both sets of rows had been seen when the cuts were read.
+
+**What follows.** On 2026-11-19 the owner adopted the reading at a third (`docs/amendments.md` 2026-11-19, second entry).

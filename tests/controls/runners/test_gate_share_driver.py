@@ -31,6 +31,12 @@ import pandas as pd
 import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.controls.genuineness import (
+    ATTENUATION_CUT,
+    SubsetFamily,
+    SubsetResult,
+    genuineness_gate,
+)
 
 _ROOT = Path(__file__).parents[3]
 _PATH = _ROOT / "scripts" / "study1_gate_share.py"
@@ -424,6 +430,45 @@ def test_the_gate_s_five_readings_on_effect_sizes_chosen_by_hand(
     gate = _gate(es, lowest, names[expected[0]])
     read = [driver.gate_verdict(gate, reading, n_eggs=n_eggs) for reading in READINGS]
     assert read == [names[letter] for letter in expected]
+
+
+@pytest.mark.parametrize(
+    ("es_full", "egg", "third", "registered"),
+    [
+        pytest.param(10.0, 2.0, "triggered", "survived", id="over the floor, under a third"),
+        pytest.param(1.5, 0.9, "survived", "triggered", id="under the floor, over a third"),
+        pytest.param(10.0, 0.5, "triggered", "triggered", id="under both"),
+        pytest.param(10.0, 5.0, "survived", "survived", id="over both"),
+        pytest.param(3.0, 1.0, "survived", "survived", id="exactly a third, and at the floor"),
+        pytest.param(0.9, 0.1, "not_applicable", "not_applicable", id="an effect under the floor"),
+    ],
+)
+def test_the_candidate_measured_is_the_rule_production_reads(
+    es_full: float, egg: float, third: str, registered: str
+) -> None:
+    """Oracle: amendment 2026-11-19, second entry, which made the candidate §6.8.6's rule; the
+    expected verdicts are by hand, in floors. On a report production builds, the row the tree
+    driver makes of it reads ``third`` as production's verdict and ``registered`` as the floor's,
+    so the rule adopted is the rule that was measured, on the cells where the two differ and
+    where they agree."""
+    assert driver.CUTS[driver.CANDIDATE] == ATTENUATION_CUT
+    kept = es_full
+    subsets = (
+        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"count-{i}", 1 / 3, kept) for i in range(3)),
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-0", 0.05, egg),
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-1", 0.05, kept),
+        SubsetResult(SubsetFamily.CALENDAR_YEAR, "year-2001", 0.05, kept),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.1, kept),
+        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"int-{i}", 1 / 3, kept) for i in range(3)),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.05, kept),
+    )
+    report = genuineness_gate(
+        subsets, es_full=es_full, es_floor=1.0, eggs=["egg-0", "egg-1"], years=["year-2001"]
+    )
+    row = driver.tree._gate_row(report)
+    assert report.verdict.value == third
+    assert driver.gate_verdict(row, "third", n_eggs=30) == third
+    assert driver.gate_verdict(row, "registered", n_eggs=30) == registered == row["verdict"]
 
 
 def test_what_an_even_effect_keeps_without_one_egg_is_the_squared_ratio_by_hand() -> None:

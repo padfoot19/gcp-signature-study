@@ -10480,3 +10480,89 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase6_diagnostics.md` 2026-11-18 — **unaffected**, likewise.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-19.
+
+## 2026-11-19 (second entry) — §6.8.6's gate triggers when a removal leaves less than a third of the effect, not when it leaves the effect under the floor
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and the gate has never run on real data.
+- **Found by:** the measurement of the outcome tree under a true effect (`docs/phase6_diagnostics.md` 2026-11-16, second entry; lock-in reminder 32), in which the gate triggered on a quarter of the anchor's rejections at or above the floor.
+- **Verification:** two runs on the §6.8.7 synthetic main set through production's gate. The first read the gate by share at a half beside the registered reading (2026-11-18). The second read it at a third on fresh replicates, with its cells and its lines fixed in the driver before any replicate (2026-11-19). The cut's range was then read on both runs' rows (2026-11-19, third entry).
+- **Decided:** by the owner on 2026-11-19, after asking where a third came from and why not a seventh.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (the decision rule, the reason for the cut, the rationale, the gate-validation, anchor-gating and reporting), §7.4 (Outcomes 6 and 7), §7.7 (the gate paragraph and attribution rule 3) and Appendix A (the gate-validation row and the attenuation row).
+- **Cascade into `proposal_v2.tex`:** §5.1, the genuineness-gate item of its Phase 6 paragraph, and §7.2, its Outcomes 6 and 7, which state the same rule. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** The rule of amendment 2026-07-08 triggered the gate when the removal of one admissible subset left the effect under the §9.2 floor. Under it an evenly spread effect of the claimed size was sent to Outcome 7 in a fifth to a half of its rejections.
+- **Measured, at ρ_w in the analysed window, among rejections at or above the floor.** On three runs at thirty eggs: 84 of 335, 81 of 328 and 161 of 663 (2026-11-16 second entry, 2026-11-17 and 2026-11-17 second entry, counted in 2026-11-19 third entry). On the stress run: 77 of 329 at thirty eggs, 75 of 340 at sixty-five and 171 of 326 at ten (2026-11-18). On fresh replicates: 96 of 340, 35 of 164 and 366 of 671 (2026-11-19).
+- **Why.** The claimed size puts an even effect about 1.8 floors. The floor reading asks whether what a removal leaves is still over the floor, and the gate reads the worst of every admissible removal, each a noisy estimate. One of them lands under the floor often, with nothing carried.
+- **The consequence.** An even effect reached Outcome 1 or 4 in 0.60 of replicates at thirty eggs, 0.63 at sixty-five and 0.38 at ten (2026-11-19).
+
+**The decision** (the owner, 2026-11-19): **the rule of a third.** An effect at or above the §9.2 floor triggers the gate when the removal of some admissible subset leaves less than a third of it, R_s < 1/3. It survives when every admissible removal leaves a third or more.
+
+**Unchanged:** the four axes and the pre-named subsets; the ≤10% admissibility and its 5% and 15% robustness read; the not-applicable case, an effect under the floor or no admissible subset; §7.7's routing; the gate-validation's arms, sizes and pass counts; §10's row.
+
+**What follows from the rule in the text, and was not put to the owner as a separate question:**
+1. **The gate-validation is read by the rule.** The uniform arm survives when no admissible removal leaves less than a third. The carrier arm holds when the carrier egg triggers and no other egg's removal leaves less than a third. Both read against the floor before.
+2. **The floor's reading stays in the report.** Each axis reports whether its lowest admissible removal is at least a third of the effect, and beside it whether it clears the floor, which decides nothing.
+3. **Outcome 7's description.** "The rejection dissolves" described a removal that left the effect under the floor. It now reads that the effect is mostly that subset's.
+
+**What was measured of the rule.** Each figure is on the §6.8.7 synthetic set at 450 events.
+- **An even effect at ρ_w, lines fixed beforehand (2026-11-19):** it triggers on none of 340 rejections at thirty eggs, none of 164 at sixty-five and 13 of 671 at ten, 0.019, against a line of 0.05.
+- **A carried effect, lines fixed beforehand:** caught in 0.949 to 1.000 of rejections in eight cells, one egg or one year at ten, thirty and sixty-five eggs, against a line of 0.90. In all, 1,299 of 1,321.
+- **Earlier rows read afterwards (2026-11-19, third entry):** none of 6,162 rejections of the three thirty-egg runs triggers. On the stress run's rows, 6 of 326 at ten eggs, none of 1,659 in its five other even cells, and 673 of 689 carried.
+- **The outcome:** an even effect reaches Outcome 1 or 4 in 0.80 of replicates at thirty eggs, 0.79 at sixty-five and 0.77 at ten.
+- **No effect:** the rule triggers on none of 38 chance rejections at or above the floor. Of 8,000 sets, 19 reach a positive verdict past it, against 6 past the floor reading. Seventeen read Outcome 12 and none reads Outcome 1 or 4.
+
+**Why a third.** No source is cited: none was found that gives a cut for this statistic.
+- **The range.** An even effect triggers in at most 0.05 and every carried effect is caught in at least 0.90 for cuts from 0.22 to 0.39 on the fresh rows and from 0.23 to 0.38 on the stress run's (2026-11-19, third entry). A third is inside both.
+- **A seventh,** the owner's question, is outside both. It caught 0.85 and 0.82 of the weakest carrier, and gained nothing on an even effect.
+- **Why the range sits there.** Its carrier's removal leaves a carried effect about none of itself, with noise that reaches 0.10 to 0.46 of the effect at the 95th percentile. An egg's removal leaves an even effect about ((N − 2)/(N − 1))² of itself, 0.79 at ten eggs, and the worst of every removal left 0.39 at the 5th percentile there.
+- **Within the range the choice is a judgment.** A third leaves room at ten eggs and catches more of the weakest carrier than a quarter, 0.949 against 0.927.
+- **How it was reached.** A half was fixed before the stress run and failed at ten eggs. A third was read from that run's rows afterwards, then held to lines fixed beforehand on fresh replicates.
+
+**What is given up, stated.**
+- **The gate is not a guard against chance rejections.** The floor reading triggered on 31 of the 38, by accident of the floor. §7.1's zones and §7.2's classes carry that load.
+- **A carried effect is caught a little less often:** 1,299 against 1,313 of 1,321. The 22 misses kept 0.34 to 0.67 of the effect, and 18 of them were under two floors.
+- **An effect that keeps a third or more without its largest contributor is not read as carried.** Two eggs or a few years sharing an effect, or a carrier beside an even effect, were not drawn.
+- **A large effect can trigger with a rejection left behind.** Ten floors with three left triggers, where the floor reading survived. No run drew that case.
+- **An effect carried by the integrity sliver has not been read under the rule** (2026-10-30 read it against the floor).
+- **The registered gate-validation has not been run** under either reading. The nearest measured cells are the even effect at ρ_w and one egg at 0.04 and 0.05 SD.
+- **The cut is tuned to one simulator.** Generator (ii), the provisional floors, three egg counts. The bars of 0.05 and 0.90 are choices, and the range was read on rows already seen. Nothing about the archive is established by it.
+
+**Chosen over:**
+- **the rule as it stood,** with its measured rates disclosed beside it;
+- **a half,** which triggered on 0.33 and 0.28 of even effects at ten eggs;
+- **a quarter,** which holds both lines and catches less of the weakest carrier;
+- **a half scaled to the egg count,** which read 0.052 at ten eggs against the 0.05 and takes the generator's model of the effect into the rule;
+- **a cut set at §9 by a stated calibration rule** on the final floors, which was put beside the fixed cut on 2026-11-19.
+
+**The original text.** `pre_registration.md` §6.8.6's two rule bullets, replaced in part:
+
+> - **Triggers → Outcome 7** if ES_full ≥ the §9.2 clean-rejection threshold and some *admissible* subset s (event-window share ≤ 10%: any single egg, single calendar year, or the integrity sliver within a flagged instrumental tertile) has ES_without_s **< the §9.2 clean-rejection threshold** — removing ≤ 10% of the evidence drops the effect below its own detection floor.
+> - **Survives → Outcome-6-eligible** if ES_full ≥ the floor and no axis triggers (ES_without_s ≥ the §9.2 floor for every admissible subset on every axis). The base rejection is genuine at the gate and proceeds to §6.9 / §7.7.
+
+Its rationale's second sentence, replaced:
+
+> The §9.2 clean-rejection floor is the natural attenuation reference for an effect that clears it, so "drops below the floor" is exactly "the rejection would not have been called without the subset."
+
+**In the same commit, adding nothing further to the protocol:**
+- **The rule.** `controls.genuineness.ATTENUATION_CUT` is a third, `SubsetResult.carries` is the comparison, and the verdict and each axis's status read it. `AxisReport.keeps_cut` reports it beside `clears_floor`.
+- **The control.** `controls.genuineness_control.carrier_triggered` reads the other eggs by the rule. Its recorded counts over ten seeds are unchanged.
+- **The lock-in gate.** The gate-validation's verdict echoes the cut its arms were read by, and the gate's config audit requires it. A verdict made under the floor reading echoes none and is refused.
+- **The tests.** A removal that leaves the effect over the floor and under a third triggers; one that leaves it under the floor and over a third survives; exactly a third survives; a third is told from a quarter and from a half.
+- **The registry.** `s1-genuineness-gate` and its validation entries state the rule.
+- **The measurement drivers** (`scripts/study1_tree_power.py` and the four that read its rows) keep the floor reading under the name "registered", by `floor_reading`, so their records still recompose and a replicate drawn again holds its recorded verdict.
+- **The record.** `docs/phase6_diagnostics.md` 2026-11-19, third entry.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-19 — **basis**. The rule at a third on fresh replicates, with its lines fixed beforehand.
+- `docs/phase6_diagnostics.md` 2026-11-19 (third entry) — **basis**. The range of cuts, and the earlier rows read at a third.
+- `docs/phase6_diagnostics.md` 2026-11-18 — **basis**. The share reading at a half beside the floor reading, and the rows a third was read from.
+- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **re-measured**. Its gate counts and outcome shares are the floor reading's. At a third none of its 2,619 rejections at or above the floor triggers (2026-11-19, third entry); its outcome shares were not recomposed.
+- `docs/phase6_diagnostics.md` 2026-11-17 — **re-measured**. The same: none of 721.
+- `docs/phase6_diagnostics.md` 2026-11-17 (second entry) — **re-measured**. The same: none of 2,822.
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unmeasured**. The gate at §9.2's geometry, every count read against the floor. Its rows were not kept, so it could not be read again. The even effect and the egg and year carriers are measured under the rule in the 2026-11-19 entry. The effect carried by the integrity sliver is not.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. The tree under the null was routed with the gate set to not applicable in every replicate.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-19.

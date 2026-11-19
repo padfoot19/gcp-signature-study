@@ -27,7 +27,12 @@ import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.genuineness import GateVerdict, SubsetFamily
+from gcpsig.controls.genuineness import (
+    GateVerdict,
+    SubsetFamily,
+    SubsetResult,
+    genuineness_gate,
+)
 from gcpsig.controls.runners import event_set_calibration as esc
 from gcpsig.controls.runners.event_set_calibration import wilson_ci
 from gcpsig.controls.runners.power_sweep import (
@@ -698,6 +703,126 @@ def test_a_year_leaves_with_its_events_baselines() -> None:
     assert report.es_full > 0.1
     assert abs(without["year-2001"]) < 1e-3 * report.es_full
     assert without["year-2002"] > report.es_full
+
+
+def _hand_report(
+    *, es_full: float, floor: float, egg: float, year: float | None = None, share: float = 0.05
+) -> Any:
+    """A gate read with one egg's and one year's removal set by hand; every other removal leaves
+    the whole effect."""
+    kept = es_full
+    subsets = (
+        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"count-{i}", 1 / 3, kept) for i in range(3)),
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-0", share, egg),
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-1", share, kept),
+        SubsetResult(
+            SubsetFamily.CALENDAR_YEAR, "year-2001", share, kept if year is None else year
+        ),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.1, kept),
+        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"int-{i}", 1 / 3, kept) for i in range(3)),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", share, kept),
+    )
+    return genuineness_gate(
+        subsets, es_full=es_full, es_floor=floor, eggs=["egg-0", "egg-1"], years=["year-2001"]
+    )
+
+
+_EGG = ["single_egg", "egg-0"]
+
+
+@pytest.mark.parametrize(
+    ("report", "production", "stored", "trigger"),
+    [
+        pytest.param(
+            {"es_full": 10.0, "floor": 1.0, "egg": 2.0},
+            GateVerdict.TRIGGERED,
+            "survived",
+            None,
+            id="2 floors left of 10: over the floor, under a third",
+        ),
+        pytest.param(
+            {"es_full": 1.5, "floor": 1.0, "egg": 0.9},
+            GateVerdict.SURVIVED,
+            "triggered",
+            _EGG,
+            id="0.9 floors left of 1.5: under the floor, over a third",
+        ),
+        pytest.param(
+            {"es_full": 1.5, "floor": 1.0, "egg": 0.9, "year": 0.8},
+            GateVerdict.SURVIVED,
+            "triggered",
+            ["calendar_year", "year-2001"],
+            id="two under the floor: the lower is named",
+        ),
+        pytest.param(
+            {"es_full": 10.0, "floor": 1.0, "egg": 0.5},
+            GateVerdict.TRIGGERED,
+            "triggered",
+            _EGG,
+            id="under both",
+        ),
+        pytest.param(
+            {"es_full": 10.0, "floor": 1.0, "egg": 5.0},
+            GateVerdict.SURVIVED,
+            "survived",
+            None,
+            id="over both",
+        ),
+        pytest.param(
+            {"es_full": 1.5, "floor": 1.0, "egg": 1.0},
+            GateVerdict.SURVIVED,
+            "survived",
+            None,
+            id="exactly at the floor is not under it",
+        ),
+        pytest.param(
+            {"es_full": 1.5, "floor": 1.0, "egg": float(np.nextafter(1.0, 0.0))},
+            GateVerdict.SURVIVED,
+            "triggered",
+            _EGG,
+            id="one ulp under the floor",
+        ),
+        pytest.param(
+            {"es_full": 0.9, "floor": 1.0, "egg": 0.1},
+            GateVerdict.NOT_APPLICABLE,
+            "not_applicable",
+            None,
+            id="an effect under the floor",
+        ),
+        pytest.param(
+            {"es_full": 10.0, "floor": 1.0, "egg": 0.5, "share": 0.5},
+            GateVerdict.NOT_APPLICABLE,
+            "not_applicable",
+            None,
+            id="no subset small enough to trigger",
+        ),
+    ],
+)
+def test_a_row_keeps_the_gate_s_reading_against_the_floor(
+    report: dict[str, float], production: GateVerdict, stored: str, trigger: list[str] | None
+) -> None:
+    """Oracle: §6.8.6 as it stood until amendment 2026-11-19, second entry, "ES_without_s < the §9.2
+    clean-rejection threshold", by hand on each cell of the rule. The recorded runs were made
+    under it, so a row holds it whatever production's verdict has become, and the first three
+    cells are the ones on which the two differ."""
+    read = _hand_report(**report)
+    assert read.verdict is production
+    row = driver._gate_row(read)
+    assert (row["verdict"], row["trigger"]) == (stored, trigger)
+
+
+def test_the_gate_s_row_is_the_floor_reading_through_the_gate_itself() -> None:
+    """The same through ``gate``, on drawn windows. A floor midway between the full effect and what
+    the worst removal leaves: that removal leaves over a third, so production survives, and it
+    leaves the effect under the floor, which the row records with the subset's name."""
+    x, y, sums = _gate_inputs(rho=0.5)
+    probe = _run_gate(x, y, sums, 1e-12)
+    worst = probe.weakest_admissible
+    assert worst is not None and worst.es_without > probe.es_full / 3.0
+    report = _run_gate(x, y, sums, 0.5 * (worst.es_without + probe.es_full))
+    assert report.verdict is GateVerdict.SURVIVED
+    row = driver._gate_row(report)
+    assert (row["verdict"], row["trigger"]) == ("triggered", [worst.family.value, worst.name])
 
 
 # --- the reading ---------------------------------------------------------------------------------

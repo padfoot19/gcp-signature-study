@@ -18,6 +18,7 @@ import pytest
 
 from gcpsig.controls.genuineness import (
     ADMISSIBLE_SHARE,
+    ATTENUATION_CUT,
     ROBUSTNESS_SHARES,
     Axis,
     AxisStatus,
@@ -35,6 +36,8 @@ from gcpsig.supervised.outcome import GenuinenessGate
 # Provisional pre-lock §9.2 value, re-measured 2026-08-24 under the origin-restart
 # construction (was 8.28e-5). FULL is scaled with it so the FULL/FLOOR ratio these
 # tests exercise (~3.6x) is unchanged — the gate's logic is relational, not absolute.
+# The floor is 0.276 of FULL, under a third: a subset below the floor here is under the cut too,
+# so the tests that tell the two readings apart set their own effect sizes.
 FLOOR = 2.587e-4
 FULL = 9.37e-4
 
@@ -46,25 +49,25 @@ def _subset(family: SubsetFamily, name: str, share: float, es: float) -> SubsetR
     return SubsetResult(family=family, name=name, event_window_share=share, es_without=es)
 
 
-def _roster(**over: SubsetResult) -> tuple[SubsetResult, ...]:
-    """§6.8.6's pre-named roster, every subset healthy, overridable by key."""
+def _roster(full: float = FULL, /, **over: SubsetResult) -> tuple[SubsetResult, ...]:
+    """§6.8.6's pre-named roster, every subset healthy at ``full``, overridable by key."""
     base = {
         **{
-            f"count{i}": _subset(SubsetFamily.COUNT_TERTILE, f"count-{i}", 0.33, FULL * 0.7)
+            f"count{i}": _subset(SubsetFamily.COUNT_TERTILE, f"count-{i}", 0.33, full * 0.7)
             for i in range(3)
         },
-        "egg1": _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.04, FULL * 0.95),
-        "egg2": _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FULL * 0.96),
-        "year1": _subset(SubsetFamily.CALENDAR_YEAR, "year-2003", 0.08, FULL * 0.92),
-        "year2": _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, FULL * 0.93),
-        "decile": _subset(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.10, FULL * 0.5),
+        "egg1": _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.04, full * 0.95),
+        "egg2": _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, full * 0.96),
+        "year1": _subset(SubsetFamily.CALENDAR_YEAR, "year-2003", 0.08, full * 0.92),
+        "year2": _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, full * 0.93),
+        "decile": _subset(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.10, full * 0.5),
         **{
             f"integrity{i}": _subset(
-                SubsetFamily.INTEGRITY_TERTILE, f"integrity-{i}", 0.33, FULL * 0.7
+                SubsetFamily.INTEGRITY_TERTILE, f"integrity-{i}", 0.33, full * 0.7
             )
             for i in range(3)
         },
-        "sliver": _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.033, FULL * 0.9),
+        "sliver": _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.033, full * 0.9),
     }
     base.update(over)
     return tuple(base.values())
@@ -87,11 +90,19 @@ def _roster_by_key() -> dict[str, SubsetResult]:
 
 
 def _gate(
-    subsets: tuple[SubsetResult, ...], *, es_full: float = FULL, **kwargs: Any
+    subsets: tuple[SubsetResult, ...],
+    *,
+    es_full: float = FULL,
+    es_floor: float = FLOOR,
+    **kwargs: Any,
 ) -> GenuinenessReport:
     return genuineness_gate(
-        subsets, es_full=es_full, es_floor=FLOOR, eggs=EGGS, years=YEARS, **kwargs
+        subsets, es_full=es_full, es_floor=es_floor, eggs=EGGS, years=YEARS, **kwargs
     )
+
+
+def _axis(report: GenuinenessReport, axis: Axis) -> Any:
+    return next(a for a in report.axes if a.axis is axis)
 
 
 def test_attenuation_statistic_is_the_ratio() -> None:
@@ -109,7 +120,7 @@ def test_a_distributed_effect_survives() -> None:
 
 
 def test_a_single_small_egg_carrying_the_effect_triggers() -> None:
-    """Remove one egg holding 4 % of windows, effect drops below its own floor -> O7."""
+    """Remove one egg holding 4 % of windows and 0.14 of the effect is left -> O7."""
     collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
     report = _gate(_roster(egg2=collapse))
     assert report.verdict is GateVerdict.TRIGGERED
@@ -184,12 +195,101 @@ def test_admissibility_is_measured_at_the_boundary_not_assumed() -> None:
     assert _gate(_roster(egg2=over_cap)).verdict is GateVerdict.SURVIVED
 
 
-def test_the_floor_is_the_trigger_line_not_the_attenuation_ratio() -> None:
-    """ "Drops below the floor" is the rule — a large R_s drop that stays above it survives."""
-    big_drop = _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, FLOOR * 1.01)
-    report = _gate(_roster(year2=big_drop))
+def test_a_removal_leaving_the_effect_over_the_floor_and_under_a_third_triggers() -> None:
+    """Oracle: §6.8.6 as amended 2026-11-19, second entry, "R_s < 1/3". By hand: 2 floors left of
+    10 is a fifth.
+
+    The floor reading called this survived, since what is left would still be a rejection. It is
+    the cell that tells the share of the effect from the share of the floor."""
+    full = FLOOR * 10.0
+    carried = _subset(SubsetFamily.CALENDAR_YEAR, "year-2004", 0.08, FLOOR * 2.0)
+    report = _gate(_roster(full, year2=carried), es_full=full)
+    assert carried.attenuation(full) == pytest.approx(0.2)
+    assert report.verdict is GateVerdict.TRIGGERED
+    assert report.triggering_subset is carried
+    temporal = _axis(report, Axis.TEMPORAL)
+    assert temporal.status is AxisStatus.TRIGGERED
+    assert temporal.keeps_cut is False
+    assert temporal.clears_floor is True, "the reading it replaced, reported beside it"
+
+
+def test_a_removal_leaving_the_effect_under_the_floor_and_over_a_third_survives() -> None:
+    """Oracle: the same sentence. By hand: 0.9 floors left of 1.5 is 0.6 of the effect.
+
+    The case the amendment was made for: an even effect a little over the floor, with a leave-out
+    a little under it. The floor reading called it carried by that subset."""
+    full = FLOOR * 1.5
+    dip = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.9)
+    report = _gate(_roster(full, egg2=dip), es_full=full)
+    assert dip.attenuation(full) == pytest.approx(0.6)
     assert report.verdict is GateVerdict.SURVIVED
-    assert big_drop.attenuation(FULL) < 0.3, "a severe attenuation..."
+    assert report.triggering_subset is None
+    assert report.weakest_admissible is dip
+    egg_axis = _axis(report, Axis.EGG_IDENTITY)
+    assert egg_axis.status is AxisStatus.SURVIVED
+    assert egg_axis.keeps_cut is True
+    assert egg_axis.clears_floor is False, "the reading it replaced, reported beside it"
+
+
+def test_the_cut_is_the_third_the_spec_names() -> None:
+    """Oracle: §6.8.6 and Appendix A, "R_s < 1/3". The fixtures below state their own numbers, so
+    this is the one place the literal is read."""
+    assert ATTENUATION_CUT == 1.0 / 3.0
+
+
+@pytest.mark.parametrize(
+    ("left", "verdict"),
+    [
+        pytest.param(0.30, GateVerdict.TRIGGERED, id="0.30 left: a cut of a quarter would survive"),
+        pytest.param(0.40, GateVerdict.SURVIVED, id="0.40 left: a cut of a half would trigger"),
+    ],
+)
+def test_a_third_is_told_from_a_quarter_and_from_a_half(left: float, verdict: GateVerdict) -> None:
+    """Oracle: by hand, on an effect of 1 with a floor of 0.1 that neither number is near."""
+    subset = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, left)
+    report = _gate(_roster(1.0, egg2=subset), es_full=1.0, es_floor=0.1)
+    assert report.verdict is verdict
+
+
+def test_a_removal_that_leaves_exactly_a_third_survives() -> None:
+    """Oracle: "R_s < 1/3" is strict, and the survive arm reads "R_s ≥ 1/3". A third of 3.0 is
+    1.0, exactly in float64, so equality is reachable and one ulp under it is under it.
+
+    Read on the verdict, the named subset and the axis, which the same comparison decides."""
+    at = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, 1.0)
+    report = _gate(_roster(3.0, egg2=at), es_full=3.0, es_floor=0.5)
+    assert report.verdict is GateVerdict.SURVIVED
+    assert report.triggering_subset is None
+    assert report.weakest_admissible is at, "it was seen, not skipped"
+    egg_axis = _axis(report, Axis.EGG_IDENTITY)
+    assert egg_axis.status is AxisStatus.SURVIVED
+    assert egg_axis.min_es_without == 1.0
+    assert egg_axis.keeps_cut is True
+    under = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, math.nextafter(1.0, 0.0))
+    below = _gate(_roster(3.0, egg2=under), es_full=3.0, es_floor=0.5)
+    assert below.verdict is GateVerdict.TRIGGERED
+    assert below.triggering_subset is under
+    assert _axis(below, Axis.EGG_IDENTITY).keeps_cut is False
+
+
+def test_a_removal_that_leaves_a_negative_effect_triggers() -> None:
+    """Oracle: the rule, on the case a carrier gives. Unbiased MMD² without the carrier is noise
+    about zero: the median left was −0.03 to −0.06 of the effect in every carried cell
+    (``docs/phase6_diagnostics.md`` 2026-11-19)."""
+    gone = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, -0.05 * FULL)
+    report = _gate(_roster(egg2=gone))
+    assert report.verdict is GateVerdict.TRIGGERED
+    assert report.triggering_subset is gone
+
+
+def test_the_lowest_of_several_carriers_is_the_one_named() -> None:
+    """Oracle: §6.8.6's Reporting, "the triggering subset named": the removal that leaves least."""
+    egg = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, 0.2 * FULL)
+    year = _subset(SubsetFamily.CALENDAR_YEAR, "year-2003", 0.08, 0.1 * FULL)
+    sliver = _subset(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.033, 0.3 * FULL)
+    report = _gate(_roster(egg2=egg, year1=year, sliver=sliver))
+    assert report.verdict is GateVerdict.TRIGGERED
+    assert report.triggering_subset is year
 
 
 def test_robustness_reads_at_five_and_fifteen_percent() -> None:
@@ -283,11 +383,14 @@ def test_below_the_floor_the_gate_reports_and_does_not_trigger(es_full: float) -
     assert not egg_axis.clears_floor
     attenuations = {row.attenuation is None for row in egg_axis.rows}
     assert attenuations == {es_full <= 0.0}
+    # 0.5 floors left of 0.9 is over a third; at or under zero R_s is undefined, and so is this.
+    assert egg_axis.keeps_cut is (True if es_full > 0.0 else None)
 
 
 def test_an_effect_exactly_at_the_floor_can_trigger() -> None:
-    """Oracle: "A trigger requires ES_full ≥ floor": the boundary is inclusive."""
-    collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
+    """Oracle: "A trigger requires ES_full ≥ floor": the boundary is inclusive. The removal
+    leaves a tenth of an effect of one floor."""
+    collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.1)
     at_floor = _gate(_roster(egg2=collapse), es_full=FLOOR)
     assert at_floor.verdict is GateVerdict.TRIGGERED
     egg_axis = next(a for a in at_floor.axes if a.axis is Axis.EGG_IDENTITY)
@@ -296,15 +399,18 @@ def test_an_effect_exactly_at_the_floor_can_trigger() -> None:
     assert _gate(_roster(egg2=collapse), es_full=below).verdict is GateVerdict.NOT_APPLICABLE
 
 
-def test_a_subset_exactly_at_the_floor_survives_on_its_axis_too() -> None:
-    """Oracle: "ES_without_s < the floor" triggers, so equality survives, and clears it."""
-    at = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR)
-    report = _gate(_roster(egg2=at))
-    egg_axis = next(a for a in report.axes if a.axis is Axis.EGG_IDENTITY)
-    assert report.verdict is GateVerdict.SURVIVED
-    assert egg_axis.status is AxisStatus.SURVIVED
-    assert egg_axis.min_es_without == FLOOR
-    assert egg_axis.clears_floor is True
+def test_the_floor_s_reading_is_still_reported_at_its_own_boundary() -> None:
+    """Oracle: §6.8.6's Reporting, "whether it clears the §9.2 floor" beside the rule's reading.
+    At the floor clears it; one ulp under does not. Neither decides: both are over a third of an
+    effect of 1.5 floors."""
+    full = FLOOR * 1.5
+    for es_without, clears in ((FLOOR, True), (math.nextafter(FLOOR, 0.0), False)):
+        at = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, es_without)
+        report = _gate(_roster(full, egg2=at), es_full=full)
+        egg_axis = _axis(report, Axis.EGG_IDENTITY)
+        assert report.verdict is GateVerdict.SURVIVED
+        assert egg_axis.clears_floor is clears
+        assert egg_axis.keeps_cut is True
 
 
 def test_an_axis_no_subset_of_which_can_trigger_is_not_reported_as_survived() -> None:
@@ -346,6 +452,7 @@ def test_each_axis_reports_every_subset_its_minimum_and_the_floor() -> None:
         "leverage-decile",
     }
     assert temporal.min_es_without == FULL * 0.92, "the year: the decile cannot trigger"
+    assert temporal.keeps_cut is True
     assert temporal.clears_floor is True
     assert temporal.min_es_without_all_subsets == FULL * 0.5
     flags = {row.subset.name: row.admissible for row in temporal.rows}
@@ -479,6 +586,7 @@ class TestAnEmptySliver:
         axis = next(a for a in report.axes if a.axis is Axis.INSTRUMENTAL)
         assert axis.status is AxisStatus.NON_TRIGGERING_BY_CONSTRUCTION
         assert axis.min_es_without is None
+        assert axis.keeps_cut is None
         assert axis.clears_floor is None
         assert axis.min_es_without_all_subsets is not None
 
@@ -499,18 +607,25 @@ class TestTheAxisMinimum:
         report, axis = self._temporal(decile=FLOOR * 0.1)
         assert report.verdict is GateVerdict.SURVIVED
         assert axis.status is AxisStatus.SURVIVED
+        assert axis.keeps_cut is True
         assert axis.clears_floor is True
         assert axis.min_es_without >= FLOOR
         assert axis.min_es_without_all_subsets == FLOOR * 0.1
 
-    def test_status_and_floor_check_agree_on_every_axis(self) -> None:
-        collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 0.5)
-        report = _gate(_roster(egg2=collapse))
+    def test_status_and_the_cut_s_reading_agree_on_every_axis(self) -> None:
+        """An effect of 10 floors with one egg's removal leaving 2: the egg axis triggers and
+        clears the floor, so only the cut's reading can agree with every status."""
+        full = FLOOR * 10.0
+        collapse = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR * 2.0)
+        report = _gate(_roster(full, egg2=collapse), es_full=full)
+        statuses = {axis.axis: axis.status for axis in report.axes}
+        assert statuses[Axis.EGG_IDENTITY] is AxisStatus.TRIGGERED
+        assert statuses[Axis.TEMPORAL] is statuses[Axis.INSTRUMENTAL] is AxisStatus.SURVIVED
         for axis in report.axes:
             if axis.status is AxisStatus.SURVIVED:
-                assert axis.clears_floor is True
+                assert axis.keeps_cut is True
             if axis.status is AxisStatus.TRIGGERED:
-                assert axis.clears_floor is False
+                assert axis.keeps_cut is False
 
     def test_the_axes_read_the_verdict_s_cap(self) -> None:
         """A cap below every share left the verdict `not_applicable` beside axes reading
@@ -583,26 +698,3 @@ def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
     """
     assert ADMISSIBLE_SHARE == 0.10
     assert ADMISSIBLE_SHARE == pytest.approx(1.0 / 10.0), "the cap is the decile boundary"
-
-
-def test_a_subset_landing_exactly_on_the_floor_survives() -> None:
-    """§6.8.6's rule is strict: triggers on ``ES_without_s < floor``, survives on ``>=``.
-
-    The existing fixtures sit at ``FLOOR * 0.5`` and ``FLOOR * 1.01``, so the trigger
-    line could shift by an epsilon in either direction unnoticed. Equality is the one
-    input that separates the two spellings, and it is not a contrived one: the spec
-    writes the survive arm as "ES_without_s ≥ the §9.2 floor for every admissible
-    subset", so a subset resting exactly on its own detection floor must *not* dissolve
-    the rejection. Both readings are exercised — the whole-report verdict and the
-    named triggering subset, which is chosen by the same comparison.
-    """
-    on_floor = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, FLOOR)
-    report = _gate(_roster(egg2=on_floor))
-    assert report.verdict is GateVerdict.SURVIVED
-    assert report.triggering_subset is None
-    # ...and it is still the weakest admissible subset, so it was seen, not skipped.
-    assert report.weakest_admissible is on_floor
-    # One ulp below the floor is below the floor.
-    just_below = _subset(SubsetFamily.SINGLE_EGG, "egg-2", 0.04, math.nextafter(FLOOR, 0.0))
-    assert just_below.es_without < FLOOR, "fixture must actually sit below the line"
-    assert _gate(_roster(egg2=just_below)).verdict is GateVerdict.TRIGGERED

@@ -151,6 +151,7 @@ from gcpsig.controls.calibration_utils import (
     monotone_within,
     replicates_for_cut,
 )
+from gcpsig.controls.genuineness import ATTENUATION_CUT
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import (
@@ -665,6 +666,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         "n_years": int(N_YEARS),
         "streams": dict(VALIDATION_STREAMS),
+        # The gate's rule the arms were read by (amendment 2026-11-19, second entry). A verdict
+        # made under the floor reading echoes no cut, and validated another gate.
+        "attenuation_cut": float(ATTENUATION_CUT),
     },
     # §6.8.1/§6.8.2 run §6.1's Test A, so they are audited at τ_s*: a whole-window verdict passed
     # this row while calibrating a feature the primary analysis does not use (chunk-3 finding K1,

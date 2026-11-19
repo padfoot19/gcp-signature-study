@@ -8,6 +8,7 @@ triggers on **the egg that actually carries the anomaly**.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -128,24 +129,35 @@ def test_one_calendar_year_is_enough() -> None:
     assert set(archive.years.tolist()) == {0}
 
 
-def test_another_egg_exactly_at_the_floor_does_not_stop_the_carrier_holding() -> None:
-    """Oracle: §6.8.6, "no other egg below the floor": at it is not below it."""
+@pytest.mark.parametrize(
+    ("other", "held"),
+    [
+        pytest.param(1.0, True, id="exactly a third left"),
+        pytest.param(math.nextafter(1.0, 0.0), False, id="one ulp under a third"),
+    ],
+)
+def test_another_egg_leaving_exactly_a_third_does_not_stop_the_carrier_holding(
+    other: float, held: bool
+) -> None:
+    """Oracle: §6.8.6, "no other egg's removal leaving less than a third": a third is not less.
+    A third of 3.0 is 1.0, exactly in float64. Both are over the floor of 0.5, which the reading
+    before amendment 2026-11-19 (second entry) held them to."""
     eggs = [egg_name(i) for i in range(12)]
     years = ["year-0", "year-1"]
     subsets = [
-        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"c{i}", 0.33, 5.0) for i in range(3)),
-        SubsetResult(SubsetFamily.SINGLE_EGG, egg_name(CARRIER_EGG), 1 / 12, 0.5),
-        SubsetResult(SubsetFamily.SINGLE_EGG, eggs[1], 1 / 12, 1.0),
-        *(SubsetResult(SubsetFamily.SINGLE_EGG, e, 1 / 12, 5.0) for e in eggs[2:]),
-        *(SubsetResult(SubsetFamily.CALENDAR_YEAR, y, 0.5, 5.0) for y in years),
-        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "decile", 0.1, 5.0),
-        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"i{i}", 0.33, 5.0) for i in range(3)),
-        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "sliver", 0.033, 5.0),
+        *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"c{i}", 0.33, 2.5) for i in range(3)),
+        SubsetResult(SubsetFamily.SINGLE_EGG, egg_name(CARRIER_EGG), 1 / 12, 0.6),
+        SubsetResult(SubsetFamily.SINGLE_EGG, eggs[1], 1 / 12, other),
+        *(SubsetResult(SubsetFamily.SINGLE_EGG, e, 1 / 12, 2.5) for e in eggs[2:]),
+        *(SubsetResult(SubsetFamily.CALENDAR_YEAR, y, 0.5, 2.5) for y in years),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "decile", 0.1, 2.5),
+        *(SubsetResult(SubsetFamily.INTEGRITY_TERTILE, f"i{i}", 0.33, 2.5) for i in range(3)),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "sliver", 0.033, 2.5),
     ]
-    report = genuineness_gate(tuple(subsets), es_full=10.0, es_floor=1.0, eggs=eggs, years=years)
+    report = genuineness_gate(tuple(subsets), es_full=3.0, es_floor=0.5, eggs=eggs, years=years)
     assert report.triggering_subset is not None
     assert report.triggering_subset.name == egg_name(CARRIER_EGG)
-    assert genuineness_control.carrier_triggered(report)
+    assert genuineness_control.carrier_triggered(report) is held
 
 
 def test_years_cover_every_window_however_they_divide() -> None:
@@ -205,8 +217,11 @@ def test_an_archive_with_no_anomaly_does_not_discriminate(seed: int) -> None:
     assert not result.discriminates
 
 
-def _report(*eggs: tuple[str, float], sliver: float = 1.0, year: float = 1.0) -> GenuinenessReport:
-    """A gate read over ``eggs``' effects, every other subset at ``year`` or ``sliver``."""
+def _report(
+    *eggs: tuple[str, float], sliver: float = 1.0, year: float = 1.0, floor: float = 0.5
+) -> GenuinenessReport:
+    """A gate read of an effect of 1 over ``eggs``' effects, every other subset at ``year`` or
+    ``sliver``. A removal carries the effect when it leaves under a third."""
     roster = [
         *(SubsetResult(SubsetFamily.COUNT_TERTILE, f"c{i}", 0.33, 1.0) for i in range(3)),
         *(SubsetResult(SubsetFamily.SINGLE_EGG, name, 0.05, es) for name, es in eggs),
@@ -218,7 +233,7 @@ def _report(*eggs: tuple[str, float], sliver: float = 1.0, year: float = 1.0) ->
     return genuineness_gate(
         tuple(roster),
         es_full=1.0,
-        es_floor=0.5,
+        es_floor=floor,
         eggs=[name for name, _ in eggs],
         years=["year-0"],
     )
@@ -247,17 +262,32 @@ class TestDiscriminates:
 
     def test_a_trigger_off_the_egg_axis_is_not_the_carrier(self) -> None:
         """The sliver falling lowest: "*that egg* rather than merely some admissible subset"."""
-        wrong = _report((egg_name(0), 0.4), (egg_name(1), 1.0), sliver=0.1)
+        wrong = _report((egg_name(0), 0.3), (egg_name(1), 1.0), sliver=0.1)
         assert wrong.triggering_subset is not None
         assert wrong.triggering_subset.family is SubsetFamily.INTEGRITY_SLIVER
         assert not TwoSidedControlResult(self.SURVIVES, wrong).discriminates
 
-    def test_a_second_egg_below_the_floor_fails_it(self) -> None:
+    def test_a_second_egg_leaving_under_a_third_fails_it(self) -> None:
         """The carrier is the lowest, yet the effect is not one egg's."""
-        two = _report((egg_name(0), 0.1), (egg_name(1), 0.4))
+        two = _report((egg_name(0), 0.1), (egg_name(1), 0.3))
         assert two.triggering_subset is not None
         assert two.triggering_subset.name == egg_name(CARRIER_EGG)
         assert not TwoSidedControlResult(self.SURVIVES, two).discriminates
+
+    def test_a_second_egg_under_the_floor_and_over_a_third_does_not_fail_it(self) -> None:
+        """Oracle: §6.8.6 as amended 2026-11-19, second entry. 0.4 left is under the floor of 0.5,
+        which failed it before, and over a third of an effect of 1."""
+        two = _report((egg_name(0), 0.1), (egg_name(1), 0.4))
+        assert TwoSidedControlResult(self.SURVIVES, two).discriminates
+
+    def test_a_second_egg_over_the_floor_and_under_a_third_fails_it(self) -> None:
+        """The other side: 0.25 left clears a floor of 0.2, which passed it before, and is under
+        a third."""
+        survives = _report((egg_name(0), 1.0), (egg_name(1), 1.0), floor=0.2)
+        two = _report((egg_name(0), 0.1), (egg_name(1), 0.25), floor=0.2)
+        assert two.triggering_subset is not None
+        assert two.triggering_subset.name == egg_name(CARRIER_EGG)
+        assert not TwoSidedControlResult(survives, two).discriminates
 
 
 def test_the_gate_reads_the_c_it_is_given() -> None:

@@ -38,7 +38,9 @@ a replicate among them is read against the others.
 confirmation run: under the four smallest perturbations, six of the eight that overlap, seven of
 the thirteen windows, and as registered. The gate is read three ways:
 
-- ``registered``: §6.8.6 as written, production's verdict.
+- ``registered``: §6.8.6 as written when this ran, a removal that leaves the effect under the
+  floor. It was production's verdict then and is ``tree.floor_reading`` since amendment
+  2026-11-19, second entry, under which §6.8.6 reads the share a removal leaves, at a third.
 - ``half``: an effect at or above the floor triggers when the worst admissible subset's removal
   leaves less than half of it. Below the floor it is not applicable, as registered.
 - ``both``: it triggers when the registered reading and ``half`` both do.

@@ -414,6 +414,10 @@ class TestTheRun:
         echo = doc["result"]["config_echo"]
         assert echo["streams"] == VALIDATION_STREAMS
         assert (echo["es_floor"], echo["c_phi"]) == (TINY.es_floor, TINY.c_phi)
+        # Every value the lock-in gate audits is echoed, and the gate's cut by its value: a verdict
+        # that echoed none would be refused at lock-in with nothing here to say why.
+        assert set(aggregator.PREREGISTERED_DEFAULTS[module.CONTROL_ID]) <= set(echo)
+        assert echo["attenuation_cut"] == 1.0 / 3.0
         assert np.isfinite(doc["result"]["uniform_es_full"]).all()
 
 
@@ -499,13 +503,13 @@ class TestTheStatistic:
 
 class TestTheCounts:
     def test_a_uniform_arm_that_triggers_is_counted_so(self) -> None:
-        """A floor just under the full ES, so most leave-outs (18 of 24) fall below it."""
-        floor = 0.999 * min(validation_replicate(TINY, "uniform", r).es_full for r in range(2))
-        plan = replace(TINY, es_floor=floor)
+        """A tenth of the effect over a floor near zero: three replicates keep over a third under
+        every removal, and the fourth's full ES is noise that a removal takes below zero."""
+        plan = replace(TINY, rho=0.1 * TINY.rho, es_floor=1e-12, n_replicates=4)
         result = run_genuineness_validation(plan)
-        verdicts = [validation_replicate(plan, "uniform", r).verdict for r in range(2)]
-        assert result.uniform_triggered == verdicts.count(GateVerdict.TRIGGERED) > 0
-        assert result.uniform_survived == verdicts.count(GateVerdict.SURVIVED)
+        verdicts = [validation_replicate(plan, "uniform", r).verdict for r in range(4)]
+        assert result.uniform_triggered == verdicts.count(GateVerdict.TRIGGERED) == 1
+        assert result.uniform_survived == verdicts.count(GateVerdict.SURVIVED) == 3
 
     def test_more_than_the_pass_count_passes(self) -> None:
         plan = replace(TINY, es_floor=_floor(), pass_count=1)

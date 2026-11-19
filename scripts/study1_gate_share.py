@@ -42,8 +42,10 @@ read.
 **Readings.** Test D is read as §6.4 reads it since amendment 2026-11-18, by production's
 ``window_robust``. The gate is read five ways:
 
-- ``registered``: §6.8.6 as written, production's verdict.
-- ``third``: the candidate.
+- ``registered``: §6.8.6 as written when this ran, a removal that leaves the effect under the
+  floor. It was production's verdict then and is ``tree.floor_reading`` since amendment
+  2026-11-19, second entry, which made the candidate the rule.
+- ``third``: the candidate, and production's verdict since that amendment.
 - ``half`` and ``quarter``: the same reading at those cuts.
 - ``scaled_half``: at a half, with a single egg's removal read against what an even pairwise
   effect would keep at that egg count, ((N − 2)/(N − 1))². It is the other rule for a small
@@ -98,7 +100,9 @@ Usage::
 References
 ----------
 - ``docs/pre_registration.md`` §6.4, §6.8.6, §7.2, §7.4.
-- ``docs/amendments.md`` 2026-11-18 (§6.4's criterion, by which Test D is read here).
+- ``docs/amendments.md`` 2026-11-18 (§6.4's criterion, by which Test D is read here) and
+  2026-11-19, second entry (§6.8.6 reads the candidate since; "registered" here is the reading
+  before it).
 - ``docs/phase6_diagnostics.md`` 2026-11-18 (the stress run: the share reading at a half, its
   line and its two costs) and 2026-10-30 (the gate at the tree run's size).
 - ``docs/phase6_diagnostics.md`` 2026-11-19 (this measurement's result: all 14 lines held).

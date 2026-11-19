@@ -1,14 +1,18 @@
 """§6.8.6's own two-sided positive control: does the genuineness gate discriminate.
 
 The gate (:mod:`.genuineness`) decides whether a rejection is *genuinely distributed* or
-*carried by a ≤ 10 % sliver*. The spec attaches its own validation:
+*carried by a ≤ 10 % subset*. The spec attaches its own validation:
 
     "a *uniform* generator-(ii) injection (all eggs / all windows) at **2ρ_w** must **survive**
-    the gate (no admissible removal drops ES below the floor) in at least 190 of 200 replicates,
-    and a **single-egg marginal anomaly** (a generator-(i)-type mean shift of 0.1 SD on one
-    carrier egg, all windows) must **trigger** it in at least 190 of 200, with the triggering
-    subset required to be *that egg* rather than merely some admissible subset, and no other egg
-    below the floor. This is the gate's own two-sided positive control."
+    the gate (no admissible removal leaves less than a third of ES_full) in at least 190 of 200
+    replicates, and a **single-egg marginal anomaly** (a generator-(i)-type mean shift of 0.1 SD
+    on one carrier egg, all windows) must **trigger** it in at least 190 of 200, with the
+    triggering subset required to be *that egg* rather than merely some admissible subset, and no
+    other egg's removal leaving less than a third. This is the gate's own two-sided positive
+    control."
+
+*(Until amendment 2026-11-19 (second entry) both halves were read against the floor: "no
+admissible removal drops ES below the floor", and "no other egg below the floor".)*
 
 This module is that control's construction and its verdict rule, on a small synthetic geometry
 with a self-scaling floor. The registered read at §9.2's geometry is
@@ -47,8 +51,8 @@ at a chosen magnitude, on synthetic null data, with the real feature and statist
 
 It does **not** establish the gate's operating characteristics at GCP scale: the injection
 magnitude here is chosen to put the full-set ES clearly above the floor and the
-concentrated leave-out clearly below it, because the control's job is discrimination, not
-sensitivity. The §9.2 floor, the §6.8.7 anchor and the real network geometry all set the
+concentrated leave-out clearly under a third of it, because the control's job is discrimination,
+not sensitivity. The §9.2 floor, the §6.8.7 anchor and the real network geometry all set the
 scale at which the gate would actually operate, and none of them is exercised here. A
 sensitivity curve — how small a sliver, at what magnitude, still trips it — is a separate
 measurement and is not attempted.
@@ -234,7 +238,9 @@ def build_injected_archive(
     §6.8.6 was amended accordingly (amendment 2026-07-29, carried into the section 2026-10-30).
 
     ``concentrated_delta_sigma`` sizes the carrier anomaly so the full-set ES sits above the
-    floor and the leave-out falls below it: at this module's default geometry the rule
+    floor and the carrier's removal leaves under a third of it (the counts that follow were read
+    against the floor and are the same against a third, re-read 2026-11-19: where the rule does
+    not hold the full-set ES is under the floor): at this module's default geometry the rule
     :attr:`TwoSidedControlResult.discriminates` reads held on 10 of 10 seeds at 6, and 0 of 10 at
     3. The second count is sensitive to the geometry: at 11 eggs it reads 5 of 10, and at 59 s a
     window 1 of 10 (measured, the ``controls/`` round, chunk 3, lens 8, L3). It was 0.9, where the full-set ES never reached the floor (the ``controls/`` round, chunk 3,
@@ -349,11 +355,12 @@ def run_gate_on_archive(
 
 
 def carrier_triggered(report: GenuinenessReport) -> bool:
-    """§6.8.6's trigger half: the carrier egg triggers, and no other egg is below the floor.
+    """§6.8.6's trigger half: the carrier egg triggers, and no other egg carries the effect.
 
     "The triggering subset required to be *that egg* rather than merely some admissible subset."
     This read the verdict alone, which an archive with no anomaly passed (the ``controls/`` round,
-    chunk 3, lens 1, K4).
+    chunk 3, lens 1, K4). An egg carries the effect when its removal leaves under a third of it;
+    the other eggs were read against the floor until amendment 2026-11-19, second entry.
     """
     trigger = report.triggering_subset
     if trigger is None:
@@ -363,8 +370,8 @@ def carrier_triggered(report: GenuinenessReport) -> bool:
         for s in report.subsets
         if s.family is SubsetFamily.SINGLE_EGG and s.name != egg_name(CARRIER_EGG)
     ]
-    return trigger.name == egg_name(CARRIER_EGG) and all(
-        s.es_without >= report.es_floor for s in others
+    return trigger.name == egg_name(CARRIER_EGG) and not any(
+        s.carries(report.es_full) for s in others
     )
 
 

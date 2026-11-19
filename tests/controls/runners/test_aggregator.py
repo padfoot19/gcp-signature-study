@@ -284,6 +284,7 @@ def _genuineness_validation_result(
         "n_years": 16,
         "seed": RNG_SEED,
         "streams": dict(VALIDATION_STREAMS),
+        "attenuation_cut": 1.0 / 3.0,
         **config_overrides,
     }
     return {
@@ -4246,6 +4247,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "sub_window_tau",
         "n_years",
         "streams",
+        "attenuation_cut",
     },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
@@ -5875,6 +5877,18 @@ class TestGenuinenessValidationRow:
         self._rewrite(verdict_dir, _genuineness_validation_result(**change))
         assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
+    def test_a_verdict_made_under_the_floor_reading_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Oracle: amendment 2026-11-19, second entry. A verdict written before it echoes no cut:
+        its arms were read against the floor, which is not the gate the main set will be read
+        by."""
+        result = _genuineness_validation_result()
+        del result["config_echo"]["attenuation_cut"]
+        self._rewrite(verdict_dir, result)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))
+
     @pytest.mark.parametrize(
         "change",
         [
@@ -5885,6 +5899,7 @@ class TestGenuinenessValidationRow:
             {"n_eggs": 12},
             {"seed": 1},
             {"streams": {"uniform": 1, "carrier": 2}},
+            {"attenuation_cut": 0.5},
         ],
     )
     def test_a_registered_value_off_the_echo_is_refused(

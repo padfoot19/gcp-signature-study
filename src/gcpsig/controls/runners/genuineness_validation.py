@@ -2,13 +2,18 @@
 
 :mod:`gcpsig.controls.genuineness_control` holds the two-sided control on a small synthetic
 geometry with a self-scaling floor, which shows the gate discriminates. This reads it where the
-gate operates, at the §9.2 floor (amendment 2026-10-30, seventh entry):
+gate operates, at the §9.2 floor (amendment 2026-10-30, seventh entry), by the gate's rule: a
+removal that leaves under a third of the effect (amendment 2026-11-19, second entry):
 
 - **Uniform arm.** Generator (ii) at 2ρ_w, all eggs and all windows. It must survive in at least
   :data:`PASS_COUNT` of :data:`VALIDATION_REPLICATES`. At §9.2's own magnitude the floor is the
-  median effect, so half of replicates failed before anything was removed.
+  median effect, so half of replicates would be under it, where the gate has no verdict.
 - **Carrier arm.** A generator-(i)-type mean shift of 0.1 SD on one egg, in all windows. It must
-  trigger on that egg, with no other egg below the floor, in at least as many.
+  trigger on that egg, with no other egg's removal leaving under a third, in at least as many.
+
+Neither arm has been run under the share reading at this geometry. The nearest measured cells are
+an even effect at ρ_w, which triggered in none of 340 rejections at thirty eggs, and one egg at
+0.04 and 0.05 SD, caught in 368 of 372 (``docs/phase6_diagnostics.md`` 2026-11-19).
 
 Each replicate runs the whole roster: every egg left out, 15 calendar years, the tertiles, the
 leverage decile and the integrity sliver. Its integrity metrics are drawn independently of the
@@ -21,7 +26,7 @@ replicate cost 4–7 core-minutes there, so a run takes up to about 45 core-hour
 References
 ----------
 - ``docs/pre_registration.md`` §6.8.6, §9.2, §10, §11; ``docs/amendments.md`` 2026-10-30, seventh
-  entry; ``docs/phase6_diagnostics.md`` 2026-10-30.
+  entry, and 2026-11-19, second entry; ``docs/phase6_diagnostics.md`` 2026-10-30 and 2026-11-19.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.genuineness import (
+    ATTENUATION_CUT,
     N_INTEGRITY_METRICS,
     N_TERTILES,
     GateVerdict,
@@ -306,7 +312,13 @@ def run_genuineness_validation(
         passed=survived >= plan.pass_count and held >= plan.pass_count,
         uniform_es_full=tuple(row[4] for row in uniform),
         carrier_es_full=tuple(row[4] for row in carrier),
-        config_echo={**asdict(plan), "streams": dict(VALIDATION_STREAMS)},
+        # The cut the gate read each replicate at: a verdict made under the floor reading, before
+        # amendment 2026-11-19, second entry, carries none and is not this control's.
+        config_echo={
+            **asdict(plan),
+            "streams": dict(VALIDATION_STREAMS),
+            "attenuation_cut": ATTENUATION_CUT,
+        },
     )
 
 
