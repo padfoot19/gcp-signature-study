@@ -42,7 +42,7 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S4 | The effect is constant across the analysed window and absent outside it. | Unknown. Registered periods are hours long. | §7.8-A2, A3, A4 | R01, R03, R04 (spread and sustained shapes); R02, R03 (edges); R21 (bursts). |
 | S5 | Every event carries the same effect. | Unknown. | §7.8-A7, C1 | R20, at a small geometry, Test A only. R23, at size: the total in every second or every fourth event, and in one year's events. |
 | S6 | Baselines are fresh independent draws of the no-effect world, of the event windows' length and egg count, ten an event. Events and baselines are exchangeable by construction. | Stretches of the archive outside every registered window, no two sharing a second, matched on time of day, weekday, egg count ±2, season and coverage. Not matched on year or egg identity. | §4.5; §7.8-D2 | R22 (an era imbalance); R10 and, at size, R23 (data missing from one arm). |
-| S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). R23 (N = 10 and 65 at size, one count throughout a set). |
+| S7 | Thirty eggs report in every window, the same thirty throughout. | A roster that grows, churns and differs between an event and its baselines. | §6.8.7 (N_cal = 30, "era-typical"); §7.8-D2 | R15 (N = 10 and 65, Test A only, at 17 events). R23 and R25 (N = 10 and 65 at size, one count throughout a set). |
 | S8 | Every egg reports every second. | Outages and missing trials. §5.1 reads complete sub-paths only and §4.5 matches coverage. | §4.5; §5.1 | R10. R23, at size, in the events only. R24, at size, one blank block in either arm. |
 | S9 | 450 events, 4,500 baselines, T = 900 s, τ_s = 3 s, L = 5, the linear kernel, B = 10,000. | 465 accepted events on the pinned registry; the calibration is re-run at the exact count before lock. | §6.8.7 | R04 (T, L, kernel); R09 (τ_s); R15 (17 events). |
 | S10 | c = 0.5, the effect floor 2.587×10⁻⁴, the AUC floor 0.540 and the Phase-5 floor 2.239×10⁻³: the provisional values of 2026-08-24, measured in this world. | Re-derived at lock, in this world again. | §9.1, §9.2 | R08 (c over its grid). No run has moved a floor. |
@@ -50,7 +50,7 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
 | S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
 | S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier, owed. |
-| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 (an effect carried by one egg or one year, through production's gate). |
+| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 and R25 (an effect carried by one egg or one year, through production's gate; R25 at three egg counts). |
 
 **Two rows carry most of the weight.** S3: every power figure, and every rule tuned for power, is at the most detectable reading of the claim. At ξ₀ the measured power is 0.05 (§9.2), and for the claimed total spread over the registered seconds Test A rejects in about 0.1 (R01, R04). S6 with S1: they are the false-positive side's only exposure, and the checks of section 2 are what test them.
 
@@ -126,7 +126,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* S3; concentration in 15 windows; concentration in one egg; whether the metric flags all the carrying windows or half.
 - *Not varied.* The egg axis at ρ_w, which R01–R03 ran first and where it is the main trigger; real integrity metrics; concentration in a year; S7 and S9; re-matched baselines.
 - *Limits the record states.* "Near the floor the gate is noisy whatever chooses the sliver"; the egg rows are 20 replicates.
-- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry.
+- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates).
 
 **R06. Test C's interval.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-12.
@@ -161,6 +161,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
   - A dose between the arms; another T, N or number of events.
 - *Limits the record states.* That at 200 replicates the bar of 0.08 is about two standard errors; how many baselines a tolerance leaves an event, which needs the archive; power; §6.6's scan.
 - *Status.* The linear tests held at every imbalance tried, up to 6/60. RBF failed at τ_s = 3 from 3/60 and at τ_s = 15 at 6/60. Beyond this record's range, R23's scattered 8% moved the linear headline off its level (0.069 at 0.05 against the benchmark's 0.054; p above 0.95 in 0.167).
+
+**R25. The gate read by share at a third, on fresh replicates.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-19.
+- *Driver.* `scripts/study1_gate_share.py` (`aea08ff`; records at `2b71c3d`), through R23's worlds and pools, R02's steps and R01's replicate. Vanda, 11,000 replicates.
+- *Steers.* The open decision on the gate's rule. The cut was read from R23's rows after that run, so this run drew fresh ones against lines fixed beforehand.
+- *World.* S at ten, thirty and sixty-five eggs. At each count: no effect; an even effect at the count's own ρ_w; one egg's mean raised (0.04 SD at thirty eggs, and at thirty also 0.05; scaled by √(N/30) at the other counts); and 12 ρ_w in the 33 events of one year (15 too at thirty eggs).
+- *Production code.* As R01, with `genuineness_gate` on the carriers and Test D read by `window_robust`, §6.4's criterion since amendment 2026-11-18. *Its own:* the share readings, computed from production's stored effect sizes.
+- *Varied.* S7 by the count, and S15 by the carriers, each at three counts.
+- *Not varied.* S1–S6, S8–S10 (the floors are thirty eggs' at every count), S13, S14. No roster that changes within a set; no carrier in two eggs or a few years, or beside an even effect; no missing data or uneven events on fresh replicates.
+- *Limits the record states.* The above; that 0.05 and 0.90 are this run's own bars and a third one of three cuts read; that whether a gate should also stop chance rejections is not a measurement.
+- *Status.* 14 of 14 lines held: the reading triggers on none of 504 even-effect rejections at thirty and sixty-five eggs and on 0.019 at ten, and on 0.949 to 1.000 of carried ones. With no effect it lets 19 positive verdicts in 8,000 through against the registered gate's 6; they read Outcome 12, and none reads Outcome 1 or 4. No rule changed: §6.8.6 stands until the owner decides.
 
 ## 5. Entries: registered values and rules, and scope disclosures
 
@@ -288,7 +299,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 
 ## 6. What has been moved, and what never has
 
-"At size" means at World S's or World P's production size. The last column is the runs behind the open decisions on Test D, the gate and the grid (R01–R05, R23).
+"At size" means at World S's or World P's production size. The last column is the runs behind the decisions on Test D, the gate and the grid (R01–R05, R23, R25).
 
 | Assumption | Moved anywhere | At size | Through Test D, the gate or the tree |
 |---|---|---|---|
@@ -298,7 +309,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S4 where it sits in time | R01–R04, R21 | yes | yes |
 | S5 every event alike | R20, R23 | yes | yes |
 | S6 exchangeable baselines | R10, R22, R23 | by missing seconds only | by missing seconds only |
-| S7 thirty eggs, one roster | R15, R23 | the count; never the roster | the count; never the roster |
+| S7 thirty eggs, one roster | R15, R23, R25 | the count; never the roster | the count; never the roster |
 | S8 complete data | R10, R23 | yes, in the events only | yes, in the events only |
 | S9 geometry | R04, R09, R15 | yes | no |
 | S10 c and the floors | R08 (c only) | yes | no |
@@ -306,7 +317,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S12 the calibration engine's path | one draw | — | no |
 | S13 Phase 4 not run | — | — | no |
 | S14 Test C's pooled null | R06 (owed) | — | no |
-| S15 the gate's inputs | R05, R23 | partly | partly: carriers in one egg and one year |
+| S15 the gate's inputs | R05, R23, R25 | partly | partly: carriers in one egg and one year, at three egg counts |
 
 **Never moved by any run.**
 

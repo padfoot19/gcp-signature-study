@@ -4705,3 +4705,168 @@ The share the worst admissible subset's removal leaves, among the same rejection
 - Phase 5's coverage tolerance, open since 2026-09-08.
 
 Each change is a dated amendment of its own.
+
+## 2026-11-19 — the gate read by share at a third, on fresh replicates: 14 of 14 lines held; it triggers on no even effect at thirty or sixty-five eggs and on 0.019 at ten, on 0.95 to 1.00 of carried effects, and with no effect it lets 19 positive verdicts in 8,000 through where the registered gate lets 6
+
+**Why.** The entry above read §6.8.6's gate by the share of the effect a subset carries, at a half. At thirty and sixty-five eggs that reading told a carried effect from an even one. It had two costs no line was drawn for: at ten eggs it triggered on 0.28 of even effects, and it triggered on none of the chance rejections of a set with no effect. On 2026-11-18 the owner asked for the share reading to be confirmed on fresh replicates. The candidate, the cells and the lines are fixed in `scripts/study1_gate_share.py`'s docstring (`aea08ff`) before any replicate.
+
+**The candidate.** An effect at or above the floor triggers the gate when the worst admissible subset's removal leaves less than a third of it. Below the floor the gate is not applicable, as registered. The cut was read from the rows of the entry above, after that run: at a third the reading triggered there on 6 of 326 even-effect rejections at ten eggs and on 673 of 689 carried ones. That is why these replicates are fresh.
+
+**The design.** Fourteen cells at three egg counts, 11,000 replicates, under a seed of the run's own. Each count has a cell with no effect, an even effect at its own ρ_w(N), an effect carried by one egg and one carried by the 33 events of one year. Otherwise the stress run's size, floors, 450 events and replicate. The carrier egg's shift at ten and sixty-five eggs is thirty eggs' 0.04 SD scaled by √(N/30), which holds the shift of the network score; it was not tuned.
+
+**The readings.** Test D is read as §6.4 reads it since amendment 2026-11-18, by production's `window_robust`. The gate is read five ways: as registered; at a third, the candidate; at a half and at a quarter; and `scaled_half`, a half with a single egg's removal read against what an even pairwise effect keeps at that egg count, ((N − 2)/(N − 1))². Three lines were drawn for the candidate, fourteen cells in all.
+
+**Run.** Vanda, `CFP05-SF-180`, through `scripts/hpc/calibration/study1_gate_share_vanda.pbs` as committed at `2b71c3d`, pinned at `aea08ff`. The clone `~/gcpsig-tree` was at `2b71c3d` and every record names it.
+
+- Pilot `1586575`: one replicate a cell on 14 cores of CN-009, 00:32 to 00:58 +08, exit 0. Each task's elapsed time was its processor time.
+- Five jobs of a whole 72-core node each, a fifth of the tasks a job: `1586656` (CN-122, 01:08 to 05:16), `1586657` (CN-093, 01:09 to 05:22), `1586658` (CN-130, 01:15 to 05:26), `1586659` (CN-112, 01:28 to 05:45) and `1586660` (CN-062, 02:50 to 06:54). Every job exit 0.
+- 2,200 records, 11,000 replicates. No task failed.
+- Seed 2026111802. Plan sha256 `18ccccd7…`, design digest `09ea096f…`, composed `share.json` sha256 `e076314a…`. The plan carries the tree run's 400 null-cell AUCs.
+- Cost: 1,344 core-hours of process time, and 1,505 charged for the five jobs and 6 for the pilot. A job took 4 h 04 min to 4 h 18 min and the largest peak RSS was 2.20 GB. A replicate on which Test A rejects cost about 980 core-seconds at ten eggs, 1,160 at thirty and 1,490 at sixty-five.
+- The records, the plans, the logs and `share.json` are in `results/study1_gate_share_2026-11-19/`, outside the repository, and in `~/gate_share` on Vanda.
+
+**Result: the 14 lines.** `compose` reads all 14 held. A line is read on the measured share, as fixed beforehand.
+
+| line | cell | measured | 95% Wilson interval | needed | held |
+|---|---|---|---|---|---|
+| an even effect survives | `window`: thirty eggs, ρ_w in the analysed 900 s | 0 of 340, 0.000 | [0.000, 0.011] | at most 0.05 | yes |
+|  | `n10_window`: ten eggs, the same | 13 of 671, 0.019 | [0.011, 0.033] |  | yes |
+|  | `n65_window`: sixty-five eggs, the same | 0 of 164, 0.000 | [0.000, 0.023] |  | yes |
+| a carried effect is caught | `egg_04`: thirty eggs, one egg at 0.04 SD | 175 of 175, 1.000 | [0.979, 1.000] | at least 0.90 | yes |
+|  | `egg_05`: thirty eggs, one egg at 0.05 SD | 193 of 197, 0.980 | [0.949, 0.992] |  | yes |
+|  | `year_12`: thirty eggs, 2009 at 12 ρ_w | 133 of 137, 0.971 | [0.927, 0.989] |  | yes |
+|  | `year_15`: thirty eggs, 2009 at 15 ρ_w | 188 of 191, 0.984 | [0.955, 0.995] |  | yes |
+|  | `n10_egg`: ten eggs, one egg at 0.023 SD | 171 of 171, 1.000 | [0.978, 1.000] |  | yes |
+|  | `n10_year`: ten eggs, 2009 at 12 ρ_w | 135 of 137, 0.985 | [0.948, 0.996] |  | yes |
+|  | `n65_egg`: sixty-five eggs, one egg at 0.059 SD | 174 of 176, 0.989 | [0.960, 0.997] |  | yes |
+|  | `n65_year`: sixty-five eggs, 2009 at 12 ρ_w | 130 of 137, 0.949 | [0.898, 0.975] |  | yes |
+| what the gate lets through with no effect | `null`: thirty eggs, no effect | 7 of 4,000, 0.0018; upper tail 1.00 | [0.0008, 0.0036] | an upper tail of at least 0.01 against 0.005 | yes |
+|  | `n10_null`: ten eggs, no effect | 8 of 2,000, 0.0040; upper tail 0.78 | [0.0020, 0.0079] |  | yes |
+|  | `n65_null`: sixty-five eggs, no effect | 4 of 2,000, 0.0020; upper tail 0.99 | [0.0008, 0.0051] |  | yes |
+
+The first two lines count triggers among the rejections at or above the floor, the ones the gate applies to. The third counts, among all of a cell's replicates, the positive verdicts the candidate does not trigger on.
+
+**Result: the five readings on the same rows.** Triggers among the rejections at or above the floor. Only the candidate's column was held to a line.
+
+| cell | rejections at or above the floor | as registered | a third (the candidate) | a half | a quarter | `scaled_half` |
+|---|---|---|---|---|---|---|
+| `window` | 340 | 96, 0.282 | 0, 0.000 | 0, 0.000 | 0, 0.000 | 0, 0.000 |
+| `n10_window` | 671 | 366, 0.545 | 13, 0.019 | 218, 0.325 | 2, 0.003 | 35, 0.052 |
+| `n65_window` | 164 | 35, 0.213 | 0, 0.000 | 1, 0.006 | 0, 0.000 | 1, 0.006 |
+| `egg_04` | 175 | 175, 1.000 | 175, 1.000 | 175, 1.000 | 175, 1.000 | 175, 1.000 |
+| `egg_05` | 197 | 197, 1.000 | 193, 0.980 | 196, 0.995 | 192, 0.975 | 195, 0.990 |
+| `year_12` | 137 | 135, 0.985 | 133, 0.971 | 135, 0.985 | 129, 0.942 | 135, 0.985 |
+| `year_15` | 191 | 189, 0.990 | 188, 0.984 | 191, 1.000 | 185, 0.969 | 191, 1.000 |
+| `n10_egg` | 171 | 171, 1.000 | 171, 1.000 | 171, 1.000 | 171, 1.000 | 171, 1.000 |
+| `n10_year` | 137 | 136, 0.993 | 135, 0.985 | 137, 1.000 | 133, 0.971 | 137, 1.000 |
+| `n65_egg` | 176 | 176, 1.000 | 174, 0.989 | 176, 1.000 | 172, 0.977 | 176, 1.000 |
+| `n65_year` | 137 | 134, 0.978 | 130, 0.949 | 133, 0.971 | 127, 0.927 | 133, 0.971 |
+| `null` | 17 | 13 | 0 | 0 | 0 | 0 |
+| `n10_null` | 11 | 10 | 0 | 4 | 0 | 2 |
+| `n65_null` | 10 | 8 | 0 | 0 | 0 | 0 |
+
+- **At a half the reading fails at ten eggs again,** 0.325, against 0.276 in the entry above.
+- **A quarter triggers on almost no even effect at ten eggs,** 2 of 671, and catches less: 0.927 and 0.942 of the two year carriers nearest the floor at sixty-five and thirty eggs.
+- **`scaled_half` reads 0.052 at ten eggs,** over the 0.05 the candidate was held to, and catches 0.971 to 1.000.
+- **The registered gate triggers on an even effect** in 0.282 of rejections at thirty eggs, 0.213 at sixty-five and 0.545 at ten.
+
+The share the worst admissible subset's removal leaves, among the same rejections:
+
+| cell | median effect, in floors | least | 5th percentile | median | 95th percentile | most |
+|---|---|---|---|---|---|---|
+| `window` | 1.80 | 0.56 | 0.63 | 0.73 | 0.80 | 0.86 |
+| `n10_window` | 1.79 | 0.20 | 0.39 | 0.54 | 0.66 | 0.73 |
+| `n65_window` | 1.79 | 0.41 | 0.67 | 0.79 | 0.84 | 0.86 |
+| `egg_04` | 2.11 | −0.17 | −0.14 | −0.05 | 0.10 | 0.15 |
+| `egg_05` | 3.18 | −0.09 | −0.08 | −0.03 | 0.21 | 0.67 |
+| `year_12` | 1.55 | −0.25 | −0.19 | −0.06 | 0.30 | 0.60 |
+| `year_15` | 2.32 | −0.16 | −0.13 | −0.03 | 0.19 | 0.48 |
+| `n10_egg` | 2.19 | −0.19 | −0.13 | −0.03 | 0.10 | 0.21 |
+| `n10_year` | 1.60 | −0.22 | −0.19 | −0.04 | 0.21 | 0.47 |
+| `n65_egg` | 2.08 | −0.18 | −0.14 | −0.05 | 0.15 | 0.45 |
+| `n65_year` | 1.59 | −0.23 | −0.19 | −0.03 | 0.46 | 0.64 |
+
+- All 13 triggers on an even effect at ten eggs are a single egg's removal.
+- The candidate misses 22 of the 1,321 carried rejections it applies to. The share left in them is 0.34 to 0.67, and in 18 the effect is under two floors.
+
+**Result: the §7.4 outcome,** by production `assemble_base_outcome`, Test D read as §6.4 now reads it. Phase 4's enrichment present gives Outcome 1 where its absence gives Outcome 4, and the two arms differ in nothing else.
+
+| cell | replicates | the gate read | no rejection | Outcome 3 | Outcome 1 or 4 | Outcome 7 | Outcome 12 | §7.5 | unlocalised |
+|---|---|---|---|---|---|---|---|---|---|
+| `window` | 400 | as registered | 37 | 25 | 239 | 82 | 0 | 16 | 1 |
+| | | a third | 37 | 25 | 321 | 0 | 0 | 16 | 1 |
+| `n10_window` | 800 | as registered | 46 | 77 | 300 | 327 | 0 | 47 | 3 |
+| | | a third | 46 | 77 | 615 | 10 | 1 | 47 | 4 |
+| `n65_window` | 200 | as registered | 19 | 9 | 126 | 32 | 0 | 13 | 1 |
+| | | a third | 19 | 9 | 158 | 0 | 0 | 13 | 1 |
+| `egg_04` | 200 | either | 24 | 11 | 0 | 164 | 0 | 1 | 0 |
+| `egg_05` | 200 | as registered | 3 | 1 | 0 | 196 | 0 | 0 | 0 |
+| | | a third | 3 | 1 | 0 | 192 | 4 | 0 | 0 |
+| `year_12` | 200 | as registered | 62 | 21 | 1 | 114 | 1 | 1 | 0 |
+| | | a third | 62 | 21 | 2 | 113 | 1 | 1 | 0 |
+| `year_15` | 200 | as registered | 9 | 5 | 2 | 184 | 0 | 0 | 0 |
+| | | a third | 9 | 5 | 3 | 183 | 0 | 0 | 0 |
+| `n10_egg` | 200 | either | 26 | 5 | 0 | 166 | 0 | 3 | 0 |
+| `n10_year` | 200 | as registered | 55 | 16 | 1 | 123 | 0 | 5 | 0 |
+| | | a third | 55 | 16 | 2 | 122 | 0 | 5 | 0 |
+| `n65_egg` | 200 | as registered | 24 | 9 | 0 | 167 | 0 | 0 | 0 |
+| | | a third | 24 | 9 | 0 | 165 | 1 | 0 | 1 |
+| `n65_year` | 200 | as registered | 62 | 19 | 3 | 115 | 0 | 1 | 0 |
+| | | a third | 62 | 19 | 5 | 112 | 1 | 1 | 0 |
+| `null` | 4,000 | as registered | 3,981 | 12 | 0 | 4 | 3 | 0 | 0 |
+| | | a third | 3,981 | 12 | 0 | 0 | 6 | 0 | 1 |
+| `n10_null` | 2,000 | as registered | 1,984 | 8 | 0 | 6 | 1 | 1 | 0 |
+| | | a third | 1,984 | 8 | 0 | 0 | 7 | 1 | 0 |
+| `n65_null` | 2,000 | as registered | 1,989 | 7 | 0 | 3 | 1 | 0 | 0 |
+| | | a third | 1,989 | 7 | 0 | 0 | 4 | 0 | 0 |
+
+- **An even effect reaches Outcome 1 or 4** in 0.60 of replicates under the registered gate and 0.80 under the candidate at thirty eggs (239 and 321 of 400), 0.63 and 0.79 at sixty-five, and 0.38 and 0.77 at ten.
+- **A carried effect reaches it** in 7 of 1,600 replicates under the registered gate and in 12 under the candidate, every one a year carrier. An egg carrier holds no correlation, so Phase 5 does not reject and Outcome 1 is closed to it under either reading.
+- **With no effect no replicate of 8,000 reaches Outcome 1 or 4** under either reading.
+
+**What the gate lets through with no effect.** Positive verdicts the gate does not trigger on, in the three null cells together:
+
+| | as registered | a third |
+|---|---|---|
+| chance rejections at or above the floor that trigger, of 38 | 31 | 0 |
+| positive verdicts let through, of 8,000 replicates | 6 | 19 |
+| which read Outcome 12 | 5 | 17 |
+| which read §7.5 or unlocalised | 1 | 2 |
+
+- The 19 are 0.24% of the replicates, and each cell's count is under Test A's own bound: a positive verdict needs Test A in or near its clean-rejection zone, p under 0.005.
+- Seventeen of the eighteen that are clean and robust read a directional locus, which is why they read Outcome 12.
+- Under the registered gate the thirteen that trigger read Outcome 7.
+
+**Against the rows that suggested it.** At a third: ten eggs 6 of 326 there and 13 of 671 here, 0.018 and 0.019; thirty-egg carriers 673 of 689 there and 689 of 700 here, 0.977 and 0.984. Nothing shrank.
+
+**What it says.**
+
+- **The reading at a third is confirmed on the lines fixed before the run,** at ten, thirty and sixty-five eggs.
+- **It removes the registered gate's cost to a real effect.** The registered gate triggers on a fifth to a half of even effects at the claimed size, by egg count, and the candidate on none of 504 at thirty and sixty-five eggs and 0.019 at ten.
+- **It catches a carried effect a little less often than the registered gate:** 1,299 of 1,321 against 1,313, the misses nearly all within two floors.
+- **It is not a guard against chance rejections,** and the registered gate was one by accident of the floor: 19 positive verdicts in 8,000 pass, against 6. They read Outcome 12 and none reads Outcome 1 or 4.
+- **A third is the cut of the three that holds both lines at ten eggs with room.** A half fails there, a quarter gives up carriers near the floor, and the egg-count scaling reads 0.052.
+
+**The instrument.**
+
+- `compose` read 2,200 records at one commit and one design digest and refused nothing. Composed again on the workstation from the copied records, `share.json` is byte for byte the same. The records' checksums on Vanda and on the workstation agree.
+- The thirty-egg `null`'s Test A rejects at 0.05 in 211 of 4,000; the exact two-sided binomial p against 0.05 is 0.42. At ten eggs it is 96 of 2,000 and at sixty-five 114 of 2,000, an upper tail of 0.085.
+- The registered gate's verdict recomputed from each row's stored effect sizes is the verdict production gave, on every row.
+- A recount written without the driver, with §7.2's verdict and every reading restated from the docstring and the pre-registration (`results/study1_gate_share_2026-11-19/scripts/recount.py`), reproduces every count of the five readings on all 14 cells, every count of what each lets through, and decides each of the 14 lines as `compose` did. It does not recount the outcomes.
+- The pilot's 14 rows equal replicate 0 of each cell field for field, timings aside, drawn again from the same seeds on other nodes. In the pilot the smaller year carrier at thirty eggs did not reject at its one replicate; in the run that cell rejects in 186 of 200.
+- Each task's elapsed time was 1.003 to 1.004 times its processor time at the median on every node, and 1.006 at most.
+- All 2,200 task logs hold one line, the record written.
+- Before the run: 45 planted faults in the driver and in the pool function it shares were each caught, two of them only after a test for a line that does not hold was added and the stress driver's tests were run beside this one's; the stress run's, the tree run's and the two Test D runs' records recomposed to their stored results byte for byte.
+- The full test suite was not completed at the run's commit: the workstation ran short of memory and the run was stopped at 34% with no failure. The tests of `supervised/`, the audits and the four drivers had passed.
+
+**What this does not establish.**
+
+- **Anything about the archive,** or the floors at lock. Generator (ii)'s draws, the provisional floors of 2026-08-24 used at every egg count, 450 of the calendar's 465 events, one seed.
+- **A roster that changes within a set,** or an egg count other than these three. Under ten eggs a single egg is over §6.8.6's tenth and is not admissible.
+- **A carried effect of another kind:** two or more eggs, a few years, a carrier beside an even effect, or another size. Each carrier here is one egg or one year within about three floors.
+- **Missing data and uneven events on fresh replicates.** On the entry above's rows the reading at a third triggered on none of 320 and none of 670.
+- **That 0.05 and 0.90 are the right bars,** or that a third is the best cut. Three cuts were read.
+- **That the null's 0.24% is acceptable.** Line 3 bounds it by Test A's own cut; whether a gate should also stop chance rejections is not a measurement.
+- **The tree's null rate with Phase 4 run,** Test C under its own label permutation, the gate with re-matched baselines or real integrity metrics.
+
+**What follows.** Nothing is changed by this entry. §6.8.6 stands as written, and the gate's rule is the owner's decision: the reading at a third, the registered rule, or another. A change is a dated amendment of its own, and it would reach §6.8.6's validation plan and Outcome 7's wording with it.

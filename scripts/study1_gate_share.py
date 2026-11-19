@@ -101,6 +101,7 @@ References
 - ``docs/amendments.md`` 2026-11-18 (§6.4's criterion, by which Test D is read here).
 - ``docs/phase6_diagnostics.md`` 2026-11-18 (the stress run: the share reading at a half, its
   line and its two costs) and 2026-10-30 (the gate at the tree run's size).
+- ``docs/phase6_diagnostics.md`` 2026-11-19 (this measurement's result: all 14 lines held).
 - ``docs/simulation_assumptions_register.md`` (R05, R23).
 - ``scripts/study1_tree_stress.py`` (the worlds, the pools, the registered verdict's check),
   ``scripts/study1_test_d_rule.py`` (the plan, the records, the steps) and
