@@ -49,7 +49,7 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S11 | In an effect cell the events are Gaussian and the baselines integer counts. | Integer counts throughout. | `InterEggCorrelationGenerator`'s notes | R18: Tests A and Phase 5 do not see it; the Phase-4 scan does. |
 | S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
 | S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
-| S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier, owed. |
+| S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry): on each replicate's own permutations the interval matched the pooled stand-in's, width ratio 1.008. |
 | S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 and R25 (an effect carried by one egg or one year, through production's gate; R25 at three egg counts). |
 
 **Two rows carry most of the weight.** S3: every power figure, and every rule tuned for power, is at the most detectable reading of the claim. At ξ₀ the measured power is 0.05 (§9.2), and for the claimed total spread over the registered seconds Test A rejects in about 0.1 (R01, R04). S6 with S1: they are the false-positive side's only exposure, and the checks of section 2 are what test them.
@@ -129,13 +129,13 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates). Amendment 2026-11-19 (second entry) made the reading at a third §6.8.6's rule. This entry's counts were read against the floor and its rows were not kept, so the sliver-carried effect has not been read under the rule, and the registered validation has not been run under either reading.
 
 **R06. Test C's interval.**
-- *Record.* `docs/phase6_diagnostics.md` 2026-11-12.
-- *Driver.* `scripts/study1_test_c_interval.py` (`2ef4906`, pinned at `d5fae41`). Atlas, 1,000 replicates an arm.
-- *Steers.* Amendment 2026-11-09 (decision 2): Test C's interval is replaced by a calibrated one, chosen by the owner on this comparison. Open as far as this register has verified.
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-12, and its second tier 2026-11-19 (second entry).
+- *Driver.* `scripts/study1_test_c_interval.py` (`2ef4906`, pinned at `d5fae41`). Atlas, 1,000 replicates an arm. The second tier at `f93ccc5`: 100 effect replicates, each with its own 1,000 label permutations, on Atlas (`1040558[]` and the serial retry `1045118[]`).
+- *Steers.* Amendment 2026-11-09 (decision 2): Test C's interval is replaced by a calibrated one, chosen by the owner on this comparison. Decided on 2026-11-19 (amendment of that date): the permutation shift, read off the label permutations Test C's p reads.
 - *World.* S. Two arms, no effect and an effect; four interval constructions on the same replicates; Test C's nested 5 × 5 cross-validation once a replicate.
 - *Not varied.* Everything but the construction. The record: "coverage at any other ρ, geometry or depth".
-- *Limits the record states.* The archive's AUC distribution; for the permutation-shift candidate, the difference between a replicate's own permutation null and the across-replicate null standing in for it (S14), which a second tier measures.
-- *Status.* By this session's notes a second tier was submitted on Atlas. No dated entry records it.
+- *Limits the record states.* The archive's AUC distribution; for the permutation-shift candidate, the difference between a replicate's own permutation null and the across-replicate null standing in for it (S14), which the second tier measured: on 100 effect replicates the own-null interval covered its target in 95, with a median width 1.008 times the stand-in's. The second tier did not run the null arm on its own permutations, and its quantiles came from 1,000 permutations, not 10,000.
+- *Status.* Both tiers recorded.
 
 **R23. Test D's two readings and the gate where the egg count, the events, the coverage and the carrier change.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-18.
@@ -316,7 +316,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S11 Gaussian events | R18 | yes | no |
 | S12 the calibration engine's path | one draw | — | no |
 | S13 Phase 4 not run | — | — | no |
-| S14 Test C's pooled null | R06 (owed) | — | no |
+| S14 Test C's pooled null | R06 (second tier) | yes, on 100 effect replicates | no |
 | S15 the gate's inputs | R05, R23, R25 | partly | partly: carriers in one egg and one year, at three egg counts |
 
 **Never moved by any run.**

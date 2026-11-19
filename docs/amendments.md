@@ -10474,7 +10474,7 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase6_diagnostics.md` 2026-11-09 — **re-measured**. With the cell empty, its third row, "the interval ignored", is this amendment's reading on replicates 0–479; its re-read through production moves as above. A dated note says so. Its figures for the per-fold interval stay true of that interval.
 - `docs/phase6_diagnostics.md` 2026-11-06 — **re-measured**, by the 2026-11-09 entry's third row.
 - `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its paired routing, re-read: two replicates move from Outcome 11 to Outcome 2 in each reading. The entry carries a dated note.
-- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **unaffected**. The tree under a true effect reports verdicts and Test D's readings, which the tension cell does not move, and no Outcome 2/11 split.
+- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **unaffected**. The tree under a true effect reports verdicts and Test D's readings, which the tension cell does not move, and no split between Outcomes 2 and 11.
 - `docs/phase6_diagnostics.md` 2026-11-17 — **unaffected**, likewise.
 - `docs/phase6_diagnostics.md` 2026-11-17 (second entry) — **unaffected**, likewise.
 - `docs/phase6_diagnostics.md` 2026-11-18 — **unaffected**, likewise.
