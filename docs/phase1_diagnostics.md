@@ -1443,6 +1443,210 @@ A fresh download can therefore hold trials GCP did not have when it computed an 
   archive is cleaned. The sidecars will then record it (`rotten_egg_seconds`,
   `unsynchronised_egg_seconds`).
 
+## 2026-11-07 — The daily files are served again, the wget manifests are not, and what the archive holds
+
+**What was run.** The owner asked how long the download would take, so `wget.html` was read again
+and the routes it names were probed on 2026-11-07 and 2026-11-08, by headers and directory listings
+only: 745 HEAD requests and 44 GETs of HTML pages (the year directory listings, the `wget/`
+directory, the 2018 manifest, the front page, three data-help pages and the three manifests below).
+Requests were paced at about one a second. **No `.csv.gz` body was requested.** The one run of
+`download_archive` went through a session that refused any `.gz` URL, and it asked for none. The
+evidence is kept on the local workstation and not committed, in the main checkout's git-ignored
+`results/gcp_archive_probe_2026-11-07/`. `gcp_files.json` (sha256 `2d55dfc49dfcbe9e…`) is the listings' parse, and
+`gap_scan.jsonl` (sha256 `5d1bdd3f232299ec…`) is a HEAD of every day the listings omit. GCP's pages
+are not kept, for the reason the 2026-11-05 entry gives.
+
+**The routes.**
+
+| route | 2026-05-06 | 2026-08-01 | 2026-11-07 |
+|---|---|---|---|
+| daily file, `data/eggsummary/<year>/basketdata-<date>.csv.gz` | 404 | not tested | **200**, `application/x-gzip`; 2010-01-01 is 5,272,547 bytes |
+| year manifest, `data/eggsummary/wget/wget<year>.html` | 404 | not tested | 404 for every year except 2018 |
+| month manifest, `wget201001.html` (the page's example) | not tested | not tested | 404 |
+| old extract form's CGI, `cgi-bin/eggdatareq.pl` | not recorded | 404 | 500 on HEAD, for a listed day and for a gap day |
+| new extract form's CGI, `cgi-bin/eggdatareq.py` | – | – | not tested: a request returns trial data |
+| year directory listing, `data/eggsummary/<year>/` | not tested | not tested | 200 for 1998 to 2025; 404 for 2026 |
+
+The 2026-11-05 entry tested no route. `wget2018.html` lists 334 days, all as `../2018/…`. One of
+them, 2018-05-14, answers 404, and the other 333 are exactly the served 2018 files.
+
+**When the daily files came back is not known exactly, but it can be bracketed.** The route was last
+recorded closed on 2026-05-06. GCP's director then said in writing that the data was not yet
+available. The owner had asked him for a bulk download of 1998-2015 on 2026-04-07, and on 2026-05-22
+asked whether the data could still be downloaded. His reply the same day said that the data would
+be available, that the extract function would be different, that this might take a couple of
+weeks, and that he would change the data facilities menu when it was. The reply is reported and
+not quoted. This is the owner's Gmail thread "Data", shown on 2026-11-08 and not kept here. Its
+times are Google's, so the author cannot set them.
+
+The new extract function is visible in two places:
+- **The current page.** `data/extract.html` is a "Daily Basket Data Request" form posting to a new
+  script, `cgi-bin/eggdatareq.py`. The old "Custom Basket Data Request" form, posting to
+  `eggdatareq.pl`, is kept as `extract_oldserver.html`.
+- **The Internet Archive.** Its capture of the extract page from 2026-01-23 shows the old form, and
+  its capture from 2026-09-10 shows the new one. Its 2026 index holds no capture of a daily file or
+  either script.
+
+So by GCP's own word the data was unavailable to at least 2026-05-22. A third party witnesses the
+changed extract function by 2026-09-10. The server's times below put the change on 2026-08-02.
+That fits the daily files returning between those dates, most likely around 2026-08-02, but no
+record shows a daily file served before 2026-11-07. The server's own times give the rest of the
+context:
+- The listing shows `data/eggsummary/` at 2026-04-27 01:59, with `wget2018.html` at 03:25 and
+  `retrieval.html` at 02:49 (listing times, in the server's unstated zone).
+- `extract.html` is at 2026-08-02 18:00 and `extract_oldserver.html` at 17:27.
+- A 46-byte `basketdata-2014-01-01.csv.gz` carries `Last-Modified: Sun, 02 Aug 2026 21:34:16 GMT`.
+
+That fits the data area being copied in on 2026-04-27 and worked on during 2026-08-02, the day
+after the last CGI check. But a file's time is not the time a server began to serve it: the
+2010-01-01 file was not served on 2026-05-06, after its directory's time. The front page's source
+carries script URLs rewritten by the Wayback Machine (`//web.archive.orghttps://…`), which suggests
+it was rebuilt from an Internet Archive copy. Its outage notice is unchanged (page fetched
+2026-11-08, sha256 `0db64904b145272c…`).
+
+**The listings are not complete,** so they cannot be used to find the files. 2024's listing stops
+at 2024-03-11, yet 290 later 2024 days answer 200, and a refetch of the listing returned the same
+bytes. Every day of 1998-08-01 to 2026-04-03 that no listing names was therefore sent a HEAD: 719
+days. Three of those requests failed to connect, were retried, and all three answered 404.
+
+| span | days | files served | days missing | GB | at 125 KB/s |
+|---|---|---|---|---|---|
+| Study 1, 1998-08-01 to 2015-12-31 | 6,362 | 6,331 | 31 (0.5%) | 26.64 | 2.4 days |
+| Study 2, 2015-02-19 to 2026-04-03 | 4,062 | 3,646 | 416 (10.2%) | 7.73 | 0.7 days |
+| both | 10,108 | 9,679 | 429 (4.2%) | 33.33 | 3.0 days |
+
+For the 290 unlisted files a size is the `Content-Length`. For the rest it is the listing's rounded
+figure: one decimal in MiB, about ±1% a file, so the 2010-01-01 listing reads 5.0M against
+5,272,547 bytes. 125 KB/s is `--limit-rate=125k`, 128,000 B/s, which is `DEFAULT_RATE_LIMIT_BPS`.
+The first file is 1998-08-05 and the last is 2025-10-31.
+
+**The page's sizes are uncompressed.** "About 20 to 25 Mb per day uncompressed", "~750 Mb" a month
+and "~9 Gb" a year agree with each other only as uncompressed sizes. Taken as transfer sizes they
+would give about three weeks. The files are sent gzipped, at roughly a quarter of that. This
+file's 2026-05-06 estimate of "~10-12 MB compressed ... ~64 GB" was never measured, and it is
+about 2.4 times the Study 1 span's 26.6 GB.
+
+**Study 1's missing days.**
+- 1998-08-01 to 04, 2005-09-28, 2008-07-19, 2008-12-29, 2010-05-01, 2011-08-20 to 23,
+  2012-08-12, and 2015-12-14 to 31.
+- None of them is in `BAD_DAYS_REMOVED`, and the four days that set does hold (1998-08-05 to 08)
+  all have files.
+- `basketdata-2014-01-01.csv.gz` is served at 46 bytes, too small to hold a day.
+  `download_archive`'s size floor refuses it, so it will land in `failed_dates`.
+
+Four accepted formal events touch these days. The registry snapshot is
+`data/registry/pred_formal_2026-09-26.html`, read by `parse_registry_html`, and the same check found
+events 80 and 81 on 2001-09-11, as a control.
+
+| event | name | window's days | missing |
+|---|---|---|---|
+| 387 | Libya Rebel Day 1 | 2011-08-21 | the whole window |
+| 388 | Earthquake East Coast | 2011-08-23 | the whole window |
+| 473 | New Year Mean 2014 | 2013-12-31, 2014-01-01 | 2014-01-01 |
+| 474 | New Year Variance 2014 | 2013-12-31, 2014-01-01 | 2014-01-01 |
+
+The last event ends on 2015-12-12, so December 2015's gap costs none. §4.2's 30% rule on null trials
+excludes 387 and 388, whose windows hold no trial. For 473 and 474 it depends on how much of each
+window falls on 1 January. What four fewer events do to the §11 gate is unmeasured, and it is to be
+diagnosed with spec §13's other candidates, not tuned.
+
+**Study 2's missing days.** 70 of the first half's 2,031 days are missing (3.4%), against 346 of
+the second half's (17.0%), splitting at the span's middle day, 2020-09-11. Six runs make up 399 of
+the 416:
+
+| run | days |
+|---|---|
+| 2025-11-01 to 2026-04-03 | 154 |
+| 2023-09-01 to 2023-12-31 | 122 |
+| 2021-11-01 to 2021-12-31 | 61 |
+| 2018-12-03 to 2018-12-31 | 29 |
+| 2015-12-14 to 2015-12-31 | 18 |
+| 2020-08-17 to 2020-08-31 | 15 |
+
+Thirteen shorter runs hold the other 17 days.
+
+**The network, roughly.** A file's size tracks how many eggs it carries. Synthetic files were
+written in the fixture's row shape: 86,400 rows of Binomial(200, 1/2) values at 4 to 70 eggs,
+gzipped at level 9 (seed 1). Each egg adds about 0.076 MB. Anchored on the fixture's four eggs at
+0.575 MB, eggs ≈ 4 + (MB − 0.575) / 0.0762, and the 2010-01-01 file reads as 66. The figure counts
+delivered trials, not devices: an egg missing half a day counts as half. A file's size depends on
+its values only through their entropy, which an effect of the size either study looks for does not
+move measurably. A stuck or low-variance egg would shrink a file, but no file was examined for that.
+`proposal_study2.tex` `sec:power-eggs` assesses N(t) from four other sources, and this coarse reading
+is recorded, not used.
+
+| year | days in span | files served | days missing | GB | median MB | eggs, rough |
+|---|---|---|---|---|---|---|
+| 1998 | 153 | 149 | 4 | 0.10 | 0.72 | 6 |
+| 1999 | 365 | 365 | 0 | 0.60 | 1.68 | 18 |
+| 2000 | 366 | 366 | 0 | 0.90 | 2.41 | 28 |
+| 2001 | 365 | 365 | 0 | 1.12 | 3.04 | 36 |
+| 2002 | 365 | 365 | 0 | 1.46 | 3.98 | 49 |
+| 2003 | 365 | 365 | 0 | 1.56 | 4.30 | 53 |
+| 2004 | 366 | 366 | 0 | 1.83 | 5.03 | 63 |
+| 2005 | 365 | 364 | 1 | 1.85 | 5.14 | 64 |
+| 2006 | 365 | 365 | 0 | 1.87 | 5.24 | 65 |
+| 2007 | 365 | 365 | 0 | 1.78 | 4.82 | 60 |
+| 2008 | 366 | 364 | 2 | 1.72 | 4.72 | 58 |
+| 2009 | 365 | 365 | 0 | 1.97 | 5.45 | 68 |
+| 2010 | 365 | 364 | 1 | 2.06 | 5.66 | 71 |
+| 2011 | 365 | 361 | 4 | 1.98 | 5.56 | 69 |
+| 2012 | 366 | 365 | 1 | 1.72 | 4.72 | 58 |
+| 2013 | 365 | 365 | 0 | 1.51 | 4.09 | 50 |
+| 2014 | 365 | 365 | 0 | 1.38 | 3.88 | 47 |
+| 2015 | 365 | 347 | 18 | 1.22 | 3.57 | 43 |
+| 2016 | 366 | 365 | 1 | 1.06 | 2.83 | 34 |
+| 2017 | 365 | 364 | 1 | 0.91 | 2.52 | 29 |
+| 2018 | 365 | 333 | 32 | 0.82 | 2.52 | 29 |
+| 2019 | 365 | 362 | 3 | 0.78 | 2.20 | 25 |
+| 2020 | 366 | 350 | 16 | 0.70 | 2.10 | 24 |
+| 2021 | 365 | 304 | 61 | 0.59 | 1.99 | 23 |
+| 2022 | 365 | 363 | 2 | 0.66 | 1.78 | 20 |
+| 2023 | 365 | 243 | 122 | 0.43 | 1.78 | 20 |
+| 2024 | 366 | 360 | 6 | 0.39 | 1.10 | 11 |
+| 2025 | 365 | 304 | 61 | 0.35 | 1.15 | 12 |
+| 2026 (to 04-03) | 93 | 0 | 93 | 0.00 | – | – |
+
+**Defects exposed.**
+1. **`download_archive` requests no file.** It finds days through the year manifests, and only
+   2018's survives. It was driven for 2010-01-01 to 03 through the refusing session and made
+   three GETs (wget2010, wget2009, wget2011), all 404. It reported `n_requested=0` and
+   `is_complete=False`, so the failure was visible but total. GCP's own month and year wget
+   commands fail the same way. A date walk is drafted on branch `archive-download-route`. §4.1 and
+   `proposal_v2.tex` both say the files are "found through the per-year wget manifests", so the
+   change waits on the owner and an amendment.
+2. **A network test becomes a pre-lock fetch once the manifests stop mattering.**
+   `test_live_archive_2010_01_01_returns_valid_gzipped_csv` (`-m network`, `xfail`, excluded from
+   CI) fails at the 2010 manifest today. Under a date walk it would download a real 2010 day. The
+   draft replaces it with a HEAD-only check of the route, and skips the full fetch until lock-in.
+3. **Three binding statements are now false or cannot be checked.** `pre_registration.md` §4.5
+   says "the archive has been inaccessible for the project's life". `proposal_v2.tex`'s "Data
+   Description and Access" says "The archive is not currently retrievable".
+   `proposal_study2.tex` `app:fam-market` says that spec was frozen "while the GCP archive was
+   inaccessible", on 2026-09-04, a date no check covers. These go to the owner with §4.1, not
+   edited here.
+4. **Two estimates in this file were wrong.** One is the archive's size, above. The other is
+   2026-05-06's "the smallest legitimate `basketdata-*.csv.gz` files in the archive are several
+   MB", already corrected in `download.py` against the fixture. The served files go down to
+   0.05 MB on 1998-09-06, a `BAD_DAYS_SHORT` day.
+
+**What this does not establish.**
+- **When the route reopened, or that no one used it in the meantime.** Git history has only ever
+  added one archive file, the fixture. On 2026-11-08 no other `basketdata-*` file was found on the
+  workstation (home and `/mnt/d/gcp-study2`), Atlas (`/hpctmp/e1353371`) or Vanda (home), and each
+  search also found the fixture's copies, as a control. The searches of Atlas home and Vanda
+  `/scratch/e1353371` ran past a 23-minute limit and were stopped, so those are unsearched. That
+  is absence on the searched disks now, not a record of what anyone read.
+- **That the served files are the bytes GCP analysed.** The 2026-11-05 entry's late
+  "dial and drop" data and the restoration itself could each make them differ.
+- **The rate the server sustains.** Measuring it needs a download. The 3.0 days assume 125 KB/s
+  holds, with nothing allowed for retries.
+- **Whether the missing days exist anywhere else.** `retrieval.html` names raw data under
+  `/usr0/rawdata/` and the `basketran` program on GCP's own server. The new extract form is a
+  second route GCP built, and it was not tried, because a request to it returns trial data. Only
+  GCP can say, and the owner is asking.
+- **Egg counts better than the rough proxy above.**
+
 ## 2026-11-10 — §11's band, modelled: leaving out the events the pipeline cannot compute puts a correct pipeline near 7.14, not 7.31
 
 **Why.** §11 said the published Z = 7.31 must be reproduced "within rounding tolerance" and fixed no

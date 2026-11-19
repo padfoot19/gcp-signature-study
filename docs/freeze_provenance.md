@@ -1,12 +1,17 @@
 # Freeze provenance — what was fixed before the outcome data could be seen
 
-**Status: evidence record, assembled 2026-07-28; last reconciled 2026-08-03. Not a claim of
-result.**
+**Status: evidence record, assembled 2026-07-28; last reconciled 2026-08-03; status refreshed
+2026-11-08, on a change in archive reachability (§2, row 2026-11-07). Not a claim of result.**
 
 Pre-registration answers the question *"could these choices have been tuned to the
 answer?"* with a promise. This project can answer it with a **fact**: the GCP outcome data
 was unavailable for the entire life of the repository. This file marshals the evidence for
 that, and — more importantly — states precisely where it stops.
+
+> **Narrowed 2026-11-08.** The sentence above is not supported as written. On 2026-11-07 GCP's
+> daily files were found served again. The last check that found them closed was 2026-05-06, and
+> GCP's director wrote on 2026-05-22 that the data was not yet available. What the evidence now
+> supports is set out in §1's note.
 
 It exists now rather than later because the evidence is **perishable**. Contemporaneous
 404s, dated diagnostics and a public outage notice are cheap to assemble today and
@@ -56,6 +61,37 @@ version: RNG contact was not declined, it was **impossible**.
 This is a claim about the **outcome** side only. See §4 — it is emphatically *not* a claim
 that the project was blind to everything.
 
+> **Narrowed 2026-11-08: "impossible" is shown only up to 2026-05-22.**
+>
+> - **The daily files** answered 404 on 2026-05-06 and were served again on 2026-11-07. No
+>   check of that route came between.
+> - **GCP's director wrote on 2026-05-22** that the data would be available again, that the
+>   extract function would be different, and that this might take a couple of weeks. That was
+>   his reply to the owner's own request (§2, rows 2026-04-07 and 2026-05-22). His word is the
+>   latest evidence that the data could not be had.
+> - **The new extract function** that reply promised is on the server dated 2026-08-02, and the
+>   Internet Archive witnesses it by 2026-09-10 (§2, row 2026-08-02).
+> - **The CGI** answered 404 on 2026-08-01, but that was the old form's script, a different route
+>   from the daily files.
+>
+> So the daily files most likely came back between 2026-05-22 and 2026-09-10, probably around
+> 2026-08-02, but nothing records one being served before 2026-11-07.
+>
+> **For decisions made after 2026-05-22, the stronger claim falls back to the weaker one.**
+> That covers most of this repository, including all of Study 2's salience design from June. The
+> evidence is that RNG contact was **not made**:
+> - git history has only ever added one archive file, the §3 fixture;
+> - on 2026-11-08 no other was found on the machines the project ran on (§2, that date's row).
+>
+> It is no longer evidence that contact **could not have been made**. That is absence on disks
+> searched afterwards, which is weaker than a closed server.
+>
+> **From 2026-11-07 the data can be fetched,** and keeping the outcome unread before lock-in
+> rests on conduct. The proposal's own wording, "frozen … before any RNG contact", is the claim
+> that remains, with this record as its support.
+>
+> Recorded beside the claim and not over it, per this file's own rule.
+
 ---
 
 ## 2. Timeline and evidence
@@ -63,11 +99,16 @@ that the project was blind to everything.
 | date | event | evidence, and who can check it |
 |---|---|---|
 | **2026-04-03** | GCP hosting suffers catastrophic hardware failure; active data collection and linked features end | `global-mind.org` front page: *"Catastrophic hardware failure at our hosting service destroyed supporting structure ending active data collection and linked features on 3 April 2026."* **Third-party, not ours.** (Reported 2026-07-28; see §5 — this page should be captured.) |
+| **2026-04-07 / 04-08** | The owner asks GCP's director for a bulk download of the whole 1998–2015 archive, for an independent analysis | The owner's Gmail thread "Data", shown 2026-11-08; Google's server times. The reply (2026-04-08) says that the site was coming back online and did not yet seem fully recovered, and that its menu would link to the data facilities. His replies are reported in this file in paraphrase and are not quoted; the thread stays with the owner. No data was obtained. Recorded because it shows the project **sought** the outcome data before the repository existed. That is a fact a sceptic is entitled to, and it is also why the later replies are evidence. |
 | **2026-05-04** | Repository begins | `git log --reverse`: first commit `aac943c` "Initial scaffold". The repo **postdates the outage by a month.** |
 | **2026-05-06** | Bulk download implemented to GCP's published wget protocol; **both endpoint families return HTTP 404**, re-verified twice in-session | `docs/phase1_diagnostics.md` §"Bulk archive download", recording the response and the `Apache/2.4.52 (Ubuntu)` server banner. Contemporaneous, dated. |
+| **2026-05-22** | GCP's director says the data is **not yet available** | Same thread. The owner asks whether "the GCP 1.0 data collected so far [is] still available to download". The reply the same day says that the data will be available, that the extract function will be different, that this may take a couple of weeks, and that he will change the data facilities menu when it is. **Third-party**, with Google's timestamp. It is the latest evidence that the data could not be had. |
 | **2026-06-06 →** | *All* Study-2 salience design begins | `git log -- docs/gcp3_exploratory_design_notes.md`: first commit `74fb8c3` (2026-06-06). Families frozen through June; content-novelty frozen **2026-07-07** (§17). Every one postdates both the outage and the verified 404s. |
 | **2026-08-01** | The archive front end is **live and materially unchanged since May**; the data CGI still **404s** — a stable condition ~3 months on | `https://global-mind.org/` returns 200 and still carries the outage notice quoted in row 1 *verbatim*. `/extract.html` is served, and its form still targets `cgi-bin/eggdatareq.pl`, which returns **HTTP 404** behind `Apache/2.4.52 (Ubuntu) Server at global-mind.org Port 443` — **the same server banner recorded on 2026-05-06** in `phase1_diagnostics.md`. So this is the *same* condition re-verified after ~3 months, not a new one. Re-checkable: `curl -sS -o /dev/null -w '%{http_code}' 'https://global-mind.org/cgi-bin/eggdatareq.pl?z=1&year=1998&month=8&day=21&stime=00%3A00%3A00&etime=23%3A59%3A59&gzip=Yes&idate=Yes'`. |
-| ongoing | The code **cannot** silently consume RNG data | `ArchiveGatedSignatureProvider` and `ArchiveGatedCorrelationProvider` *raise* rather than return placeholder values; archive-dependent tests carry `xfail` markers naming the reason. A run that needed real signatures fails loudly. |
+| **2026-08-02** (server time; Internet Archive by **2026-09-10**) | The extract function changes, as the 2026-05-22 reply said it would when the data returned | `data/extract.html` is now a "Daily Basket Data Request" form posting to a new script, `cgi-bin/eggdatareq.py`. The old "Custom Basket Data Request" form, posting to `eggdatareq.pl`, is kept as `extract_oldserver.html`. Both pages carry 2026-08-02 in the server's listing, a time the server sets. The Internet Archive's capture of 2026-09-10 shows the new form, and its capture of 2026-01-23 the old one: a **third-party** witness. This dates the change of form. It does **not** show any daily file being served, and the Archive holds no 2026 capture of one. |
+| **2026-11-07** | GCP's **daily files are served again**; the wget manifests and the old form's CGI are not | `docs/phase1_diagnostics.md` 2026-11-07. `data/eggsummary/<year>/basketdata-<date>.csv.gz` answers 200 with `application/x-gzip` for 9,679 days from 1998-08-05 to 2025-10-31, with 429 days of 1998-08-01 to 2026-04-03 missing. `wget/wget<year>.html` answers 404 for every year but 2018. `cgi-bin/eggdatareq.pl`, the old form's script, answers 500, and the new form's `eggdatareq.py` was not tried, since a request returns trial data. Probed by 745 HEAD requests and 44 GETs of HTML pages; **no `.csv.gz` body was requested**. The front page still carries row 1's notice verbatim. Server file times (2026-04-27, 2026-08-02) do not date when the files began to be served. |
+| **2026-11-08** | No archive file other than the §3 fixture in git history or on the project's machines | `git log --all --diff-filter=A --name-only` has only ever added `tests/fixtures/basketdata-1998-08-21.csv`. A search for `basketdata-*` found no other file on the workstation (home and `/mnt/d/gcp-study2`), on Atlas (`/hpctmp/e1353371`) or on Vanda (home). Each search also found the fixture's copies in the clones, as a control that it can find a file at all. **Two searches did not finish:** Atlas home and Vanda `/scratch/e1353371` each ran past a 23-minute limit and were stopped, so they are unsearched. This is **absence on those disks after the fact**, not a record of what was read. |
+| ongoing | The code **cannot** silently consume RNG data | `ArchiveGatedSignatureProvider` and `ArchiveGatedCorrelationProvider` *raise* rather than return placeholder values; archive-dependent tests carry `xfail` markers naming the reason. A run that needed real signatures fails loudly. *2026-11-08:* the providers still raise. `download_archive` could fetch nothing while it depended on the manifests. A date walk that can fetch is drafted on branch `archive-download-route`, and its network test fetches no trial data before lock-in. |
 
 **Retraction, 2026-08-01 (same day, before any external use).** The 2026-08-01 row above
 first read *"`noosphere.princeton.edu` no longer resolves in DNS at all"*, and inferred
@@ -88,6 +129,9 @@ inspected; the outcome side (GCP RNG) was never obtainable at all. The design is
 *outcome-blind by circumstance*, which is the property that matters for the
 analytical-flexibility critique — the design could not have been steered toward an answer
 nobody could see.
+
+*Qualified 2026-11-08:* "never obtainable" is shown only to 2026-05-22, by GCP's own word. For
+the time after that, the outcome side was **not obtained**, which is §1's note.
 
 ---
 
@@ -167,8 +211,15 @@ the event calendar when these choices were made.
   OSF** (its own header, verified 2026-08-01), and `configs/registered.yaml` does not yet
   exist, so **no independent registry witnesses any of it.** §5 item 3 is still open and is
   still the highest-value item in this file.
+  *Refreshed 2026-11-08:* `origin/main` is at `2e05cd0` with one commit on `main` unpushed
+  (`996d0fe`). `pre_registration.md` is still DRAFT and `configs/registered.yaml` is still
+  absent, so no external registry witnesses anything yet.
 - **Not a guarantee about future conduct.** It says what was impossible until now, not what
   discipline will hold once data becomes available.
+  *Refreshed 2026-11-08:* the data became available again at a date that can only be bracketed,
+  most likely between 2026-05-22 and 2026-09-10 (§1's note), and the daily files are served as
+  of 2026-11-07. From then on, keeping them
+  unread until lock-in is a matter of discipline.
 
 ---
 
@@ -178,6 +229,9 @@ the event calendar when these choices were made.
    third-party element of this record, and it is a live web page that can change. Archive
    it (Internet Archive / a dated screenshot committed under `docs/`) so the claim does not
    rest on a quotation of a page that may later differ.
+   *2026-11-08:* the page was fetched (sha256 `0db64904b145272c2fb53b0fd7eebc68aa6e2799cc097b38924ed15c8529b670`)
+   and still carries the notice verbatim. It is kept outside the repository, as GCP's pages are,
+   so this item stays open for an Internet Archive capture.
 2. **Push.** For a project whose defence is "fixed before we could look," pushing is an
    *evidentiary* act, not a backup: it converts a forgeable local date into a server-side
    timestamp. Unpushed work is unwitnessed work. **Current as of 2026-08-01: pushed through
@@ -239,6 +293,19 @@ recovery prospects: someone is still keeping the pages up, which makes "ask the 
 directly" (§6, route iv) a live route rather than a formality. The operative conclusion is
 unchanged and is the modest one — **do not plan around restoration** — while the recovery
 routes above stay open and now look like the only ones.
+
+**Update 2026-11-08: the daily files are back, with gaps** (`docs/phase1_diagnostics.md`
+2026-11-07). The files run from 1998-08-05 to 2025-10-31: 9,679 files, 33.3 GB. Two parts of the
+§6 position change:
+- **"Do not plan around restoration" is superseded for the files that exist.** The download is
+  about three days at GCP's requested rate.
+- **The open question is now which days are missing.** These are 31 of Study 1's 6,362 days,
+  where four accepted formal events fall, and 416 of Study 2's 4,062. Nothing after
+  2025-10-31 is served, so Study 2's span, which runs to 2026-04-03, loses its last 154 days.
+
+`retrieval.html` names raw data on GCP's own server, so asking the GCP team directly is still
+the route for the gaps. The front page's script URLs carry Wayback Machine rewrites, which
+suggests the site was rebuilt from an Internet Archive copy.
 
 ---
 
@@ -354,7 +421,8 @@ the honest state. Any future L1 is self-describing; this one is vouched for.
 - `docs/environments/cluster-atlas-gcpsig-env.md` — the environment that produced the results.
 - `docs/proposal_study2.tex` — `sec:preregistration` (the fixed-in-advance list),
   `sec:data-gdelt` (the span bounded above by the archive's close on 3 April 2026).
-- `docs/phase1_diagnostics.md` — the dated 404 verification (2026-05-06).
+- `docs/phase1_diagnostics.md` — the dated 404 verification (2026-05-06); the daily files
+  found served again, and what the archive holds (2026-11-07).
 - `docs/gcp3_exploratory_design_notes.md` — the dated family freezes; §16 for the
   data-recovery routes.
 - `global-mind.org` — the outage notice (to be captured; see §5).
