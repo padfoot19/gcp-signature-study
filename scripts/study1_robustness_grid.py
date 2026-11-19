@@ -91,6 +91,10 @@ References
 - ``scripts/study1_tree_power.py`` (the cells, the event draw and the 450 events).
 - ``docs/phase3_diagnostics.md`` 2026-11-17 (this measurement's result).
 - ``docs/phase3_diagnostics.md`` 2026-11-17, second entry (the null follow-up's result).
+- ``docs/pre_registration.md`` §6.1, "How the 24 are read" (amendment 2026-11-19, third entry): the
+  table of 24 is printed with this measurement's rates, counted by window in
+  ``docs/phase3_diagnostics.md`` 2026-11-19. If §9 locks a c other than 0.5 or an N other than 30,
+  this driver measures them again before a main-set file is read.
 """
 
 from __future__ import annotations

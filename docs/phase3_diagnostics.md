@@ -1871,3 +1871,46 @@ Also, at 200 replicates the 0.08 bar is about two standard errors above 0.05, an
 - *Option 3, ±0.10, bounds the imbalance near this entry's largest dose, where a small spread inflation of the headline is possible and unresolved here.*
 - *Option 2, ±0.05, keeps the imbalance inside the range measured to hold.*
 - *No option's own figures move.)*
+
+## 2026-11-19 — the robustness grid counted one window at a time: the counts §6.1's reading rule cites
+
+**Why.** The owner asked on 2026-11-19 for a reading rule for §6.1's table of 24. The rule reads one combination a window, and the entry of 2026-11-17 counts by combination. This is the same run counted by window. No set was drawn.
+
+**What ran.** `results/scratch_grid_reading_rule_2026-11-19/recount.py` over the 400 records of the measurement (`results/study1_robustness_grid_2026-11-16/vanda/records`), output `recount.json` beside it (sha256 `cf684554…`). A window's reading is its linear, L = 5 combination at p < 0.05.
+
+**The four readings.** Counts of 400 sets.
+
+| cell | 60 s | 300 s | 900 s | 3,600 s | at least one window | all four | all four at p < 0.005 |
+|---|---|---|---|---|---|---|---|
+| `null` | 22 | 25 | 24 | 36 | 90 | 1 | 0 |
+| `window_1` | 44 | 213 | 395 | 149 | 396 | 13 | 1 |
+| `event_1` | 23 | 30 | 36 | 102 | 145 | 0 | 0 |
+| `span_1` | 43 | 218 | 396 | 400 | 400 | 35 | 5 |
+| `span_1.5` | 109 | 380 | 400 | 400 | 400 | 107 | 13 |
+| `span_2` | 186 | 400 | 400 | 400 | 400 | 186 | 49 |
+
+**Beside the headline.** The other windows are the readings at 60, 300 and 3,600 s. A window's six split when some of its six combinations reject and some do not.
+
+| cell | headline silent | of those, another window rejects | headline rejects | of those, sets with 0, 1, 2, 3 other windows rejecting | the six at 900 s split | of those, beside a rejecting headline |
+|---|---|---|---|---|---|---|
+| `null` | 376 | 66 | 24 | 15, 5, 3, 1 | 16 | 3 |
+| `window_1` | 5 | 1 | 395 | 115, 168, 99, 13 | 3 | 1 |
+| `event_1` | 364 | 109 | 36 | 9, 23, 4, 0 | 32 | 12 |
+| `span_1` | 4 | 4 | 396 | 0, 171, 190, 35 | 3 | 0 |
+| `span_1.5` | 0 | 0 | 400 | 0, 18, 275, 107 | 0 | 0 |
+| `span_2` | 0 | 0 | 400 | 0, 0, 214, 186 | 0 | 0 |
+
+**What the counts say.**
+
+- **All four windows rarely reject together.** With ρ_w in the analysed 900 s they do in 13 sets of 400 at 0.05 and in 1 at 0.005; with ρ_w at every second, in 35 and 5.
+- **A window that rejects beside a silent headline does not tell a spread effect from none.** It happens in 109 of 364 sets with the claimed total spread over the registered seconds and in 66 of 376 with no effect.
+- **With no effect at least one of the four readings rejects in 90 sets of 400.**
+- **A split at 900 s beside a rejecting headline is rare with the claimed effect** (1 of 395) and less rare among chance rejections (3 of 24).
+
+**What it steers.** Amendment 2026-11-19 (third entry) prints these beside the counts of 2026-11-17 in §6.1. This entry gates nothing and moves no registered value.
+
+**Caveats.**
+
+- The run's own: generator (ii), Gaussian events against binomial baselines, c = 0.5 and N = 30 provisional, one seed, a set's cells sharing their baselines.
+- The chance-rejection rows rest on the 24 null sets whose headline rejects.
+- The null cell's 36 at 3,600 s was read at 46 of 800 on further sets (2026-11-17, second entry); these counts are the first run's.

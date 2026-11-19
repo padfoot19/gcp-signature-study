@@ -10566,3 +10566,67 @@ Its rationale's second sentence, replaced:
 - `docs/phase6_diagnostics.md` 2026-10-10 — **unaffected**. The tree under the null was routed with the gate set to not applicable in every replicate.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-19.
+
+## 2026-11-19 (third entry) — §6.1's table of 24 is read one window at a time, with no count of rejecting combinations and the other windows against measured rates; the proposal's Outcome 1 loses "across the reported window sizes"
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Test A has never run on real data.
+- **Found by:** the measurement of §6.1's grid under a true effect, which the owner asked for on 2026-11-16 (`docs/phase3_diagnostics.md` 2026-11-17; lock-in reminder 33). The proposal's phrase was found while the rule was drafted, by reading its Outcome 1 beside §7.4's.
+- **Verification:** the grid's null cell on 800 further sets (`docs/phase3_diagnostics.md` 2026-11-17 (second entry)), and the same run counted by window (`docs/phase3_diagnostics.md` 2026-11-19).
+- **Decided:** by the owner on 2026-11-19, the recommendations taken as put.
+
+**Sections affected:**
+- `pre_registration.md` §6.1 (a paragraph, three rules and a table of rates after "Robustness reports"), §8 (a sentence closing "How the arms are read") and Appendix A (one row).
+- **Cascade into `proposal_v2.tex`:** §5.1, the Test A item of its Phase 3 paragraph, which says the 24 are reported as robustness and now says how they are read; and §7.2, whose Outcome 1 loses a phrase the pre-registration never had. Its robustness item in §9 is not changed: it already says these analyses are reported and none of them decides. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.**
+- **No rule read the table.** §6.1 runs Test A at 24 combinations and reads one. Since amendment 2026-11-10 (sixth entry) §8's arms are reported and decide nothing. But §8 lists the depths and the kernels among its arms and not §6.1's other three windows, so no rule said how a rejection at 3,600 s beside a silent headline is read. Nothing said whether 24 agreeing combinations count for more than one, or what a table with half its combinations silent means beside a rejecting headline. The reading would have been chosen with the table in hand.
+- **Measured,** 400 sets a cell at §9.2's geometry, on generator (ii) at the claimed size. Each count is of sets in which a window's linear, L = 5 combination has p < 0.05, unless it says otherwise.
+  - *Depth and kernel repeat the headline.* A window's six combinations agree in 82% to 100% of sets, with an effect or without one. With no effect, a headline that rejects by chance has the other five at 900 s rejecting with it in 21 to 23 of 24 sets.
+  - *An effect of the claimed size leaves much of the table silent.* With ρ_w in the analysed 900 s the four windows read 44, 213, 395 and 149 of 400, and all four reject in 13. All 24 combinations reject in 11 sets, and in 164 of 400 at twice ρ_w held at every second.
+  - *One rejection means little.* With no effect at least one of the 24 combinations rejects in 112 sets of 400, and at least one of the four windows in 90.
+  - *The 3,600-s window is the more sensitive to a spread effect and does not identify one.* With the claimed total spread over the registered seconds it reads 102 of 400 against the headline's 36. But where the headline is silent another window rejects in 109 of 364 such sets, and in 66 of 376 with no effect.
+- **The proposal's Outcome 1 asked for more than §7.4's.** In the proposal's list of named outcomes, Outcome 1 had the clean rejection "at the headline configuration and across the reported window sizes". §7.4's Outcome 1 has no such condition: its window conjunct is Test D. The pre-registration governs where the two differ, so no verdict was at risk, but the documents disagreed. Read as written, the phrase put Outcome 1 out of reach: the claimed effect gives a rejection at all four windows in 13 sets of 400 at 0.05, and in 1 at the clean-rejection cut of 0.005.
+
+**The decision** (the owner, 2026-11-19):
+1. **One reading a window.** A window's reading is its linear, L = 5 combination at p < 0.05. The other five at that window are reported and not counted. The table states how many results it holds and no count of how many reject, and agreement among a window's six is not offered as support for the headline. A split among the six at 900 s beside a rejecting headline is stated.
+2. **The other windows are read against measured rates,** printed with the table. Beside a rejecting headline a silent window is not called fragility and a rejecting one is not called replication. Fragility stays Test D's to read.
+3. **A window that rejects beside a silent headline is not a rejection.** It is reported with the §7.8 limitation it bears on and founds no claim of an effect at another time scale.
+4. **§6.1's other three windows are arms of §8,** which its list did not name.
+5. **The rates are bound into §6.1,** at the provisional c = 0.5 and N = 30. If §9 locks another c or another N, they are measured again at the locked values before a main-set file is read, and the table is replaced by a dated amendment.
+6. **The proposal's Outcome 1 loses the phrase.** §7.4 is unchanged.
+7. **Unchanged:** the 24 combinations, the headline, every zone, verdict and outcome, and §8's rule.
+
+**What is given up, stated.**
+- **Agreement of depths and kernels is not support.** The proposal answers a reviewer's worry about truncation and kernel choice by reporting all of them, and still does. What it can no longer say is that six agreeing combinations are six confirmations: they agree as often with no effect.
+- **A rejection at 3,600 s beside a silent headline is not a finding,** though that window is the more sensitive to an effect spread over the registered period. §7.8's A4 leaves that question to a successor study, and the measured rates do not let the table answer it.
+- **No test is added.** There is no multiplicity-adjusted reading across the windows. The rule fixes how a table is described.
+- **A split at 900 s is stated and decides nothing.** Its two rates rest on 395 sets and on 24.
+- **The rates are one generator's,** at provisional c and N, on Gaussian events against binomial baselines. Nothing about the archive is established by them.
+
+**Chosen over:**
+- **the table as a report with no reading,** beside the diagnostics entry. The reading would be made after the archive is read;
+- **a conjunct on Outcome 1** that the rejection hold across the windows, which is the proposal's phrase. The claimed effect meets it in 13 sets of 400;
+- **a count with a bar,** such as at least half of the 24. Depth and kernel would be counted six times, and with ρ_w in the analysed window the median count is 12;
+- **a multiplicity-adjusted test over the four windows.** It would be a new test with its own power to measure, on a question §7.8's A4 defers;
+- **reporting the rates with a caveat** if §9 locks another c or N, without measuring them again.
+
+**The original text.** `pre_registration.md` §6.1 ended with two lines, which stand, and the new paragraph follows them:
+
+> **Headline result:** L = 5, T = 900 s, linear kernel.
+> **Robustness reports:** all 4 × 3 × 2 = 24 combinations.
+
+The proposal's Outcome 1 began: "The network-path sig-MMD returns a clean rejection in the sense of §7.3 (not merely p < 0.01: the effect size must also clear the calibrated threshold) at the headline configuration and across the reported window sizes, with the level-2 (correlation) share dominant per §7.4." It now reads "at the headline configuration, with".
+
+**In the same commit, adding nothing further to the protocol:**
+- **The registry.** A new entry, `s1-test-a-grid-reading`, states the reading and is `absent`: the 24 results exist in the Phase-3 record, and the report that groups them by window, marks each window's reading, states a split and prints the rates is not built. `s1-test-a-reporting-grid` points to it.
+- **The simulation register.** R04 names the decision as taken.
+- **The grid driver's docstring** cites the rule, since it is the instrument the owed measurement would use.
+- **No result-producing code changes.**
+
+**Owed.** The grid's rates at the locked c and N, if §9 locks values other than 0.5 and 30: the measurement of 2026-11-17 again, about 500 core-hours, before a main-set file is read.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-17 — **basis**. The grid under a true effect: the rates the rule prints, and the agreement of depth and kernel.
+- `docs/phase3_diagnostics.md` 2026-11-17 (second entry) — **basis**. The null cell on 800 further sets, which the table's no-effect row cites.
+- `docs/phase3_diagnostics.md` 2026-11-19 — **basis**. The same run counted by window: all four windows, the other windows beside a silent and beside a rejecting headline, and the split at 900 s.

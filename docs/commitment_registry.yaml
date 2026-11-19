@@ -306,6 +306,7 @@ coverage:
                  #   B = 10,000                                         s1-permutation-count
                  #   pooled re-assignment at the original sizes; p      s1-permutation-p-value
                  #   headline L = 5, T = 900, linear; all 24 cells      s1-test-a-reporting-grid (absent)
+                 #   how the 24 are read (amendment 2026-11-19, third)  s1-test-a-grid-reading (absent)
                  # The absence is the Phase-3 run itself, which is post-lock.
                  "6.1",
                  # Reconciled 2026-10-07, clause by clause against supervised/test_d.py and
@@ -460,6 +461,7 @@ coverage:
                  # through the Phase-3 run, which is post-lock; none is wired yet.
                  # How the arms are read (amendment 2026-11-10, sixth entry): none decides but
                  # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading (absent)
+                 # §6.1's other three windows are arms too (2026-11-19)     s1-test-a-grid-reading (absent)
                  "8",
                  # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
                  # decided by the owner (amendments.md 2026-10-08, fifth entry): §9.4's power gate
@@ -4366,6 +4368,8 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
     note: >
+      READING 2026-11-19: how the 24 are read is s1-test-a-grid-reading (amendments.md 2026-11-19,
+      third entry); this entry is the 24 results themselves.
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 runs the 24 cells and the record holds each, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-11-14: phase3.run.run_test_a_grid runs the 24 cells (4 T x 3 L x 2 kernels at tau_s = 3,
@@ -4380,6 +4384,37 @@ commitments:
       deferred while the archive is under repair, so no Phase-3 orchestrator exists yet.
       Recorded here so the grid is a tracked absence rather than an assumed one — and so
       the RBF arm's unreachability (s1-test-a-rbf-robustness-arm) has an owner.
+
+  - id: s1-test-a-grid-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §6.1 ("How the 24 are read"), §8 (the sentence closing "How the
+      arms are read") and Appendix A ("§6.1 table's reading"), as added by docs/amendments.md
+      2026-11-19 (third entry)
+    statement: >
+      §6.1's table of 24 is read one window at a time. A window's reading is its linear, L = 5
+      combination at p < 0.05; the other five at that window are reported and not counted. The
+      table states no count of rejecting combinations, and agreement among a window's six is not
+      offered as support. A split among the six at 900 s beside a rejecting headline is stated.
+      Beside a rejecting headline a silent window is not called fragility and a rejecting one is
+      not called replication; the table is printed with §6.1's measured rates. A window that
+      rejects beside a silent headline is not a rejection and is reported with the §7.8
+      limitation it bears on. If §9 locks another c or N, the rates are measured again before a
+      main-set file is read.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      DECIDED 2026-11-19 by the owner (amendments.md 2026-11-19, third entry), on the grid's
+      measurement under a true effect (docs/phase3_diagnostics.md 2026-11-17, its second entry,
+      and 2026-11-19). WHAT EXISTS: the 24 results, which phase3.run.run_test_a_grid computes and
+      the Phase-3 record holds as test_a_grid (s1-test-a-reporting-grid). WHAT IS ABSENT: the
+      report that groups them by window, marks each window's reading, states a split at 900 s,
+      prints the rates beside them and names the §7.8 limitation; and the re-measurement of the
+      rates, owed only if §9 locks a c other than 0.5 or an N other than 30
+      (scripts/study1_robustness_grid.py is its driver). A write-up obligation, owed with the
+      Phase-3 report.
 
   - id: s1-permutation-p-value
     study: 1

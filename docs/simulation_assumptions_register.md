@@ -4,7 +4,7 @@ Compiled 2026-11-17 from the dated measurement records and the drivers' docstrin
 
 ## 1. What this is for
 
-Many of Study 1's values and rules were chosen on simulated data, and one decision now open rests on it: the reading of §6.1's grid. Three were decided on it: Test D's reading on 2026-11-18 (amendment of that date) on R01–R03 and R23, Test C's interval on 2026-11-19 (amendment of that date) on R06 and its second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry), and the genuineness gate's rule on 2026-11-19 (that date's second amendment) on R23 and R25. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
+Many of Study 1's values and rules were chosen on simulated data. Four decisions were taken on it: Test D's reading on 2026-11-18 (amendment of that date) on R01–R03 and R23, Test C's interval on 2026-11-19 (amendment of that date) on R06 and its second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry), the genuineness gate's rule on 2026-11-19 (that date's second amendment) on R23 and R25, and the reading of §6.1's grid on 2026-11-19 (that date's third amendment) on R04. A simulation answers one conditional question: if the data were like this, what would the registered procedure report? This register states, for each simulation a decision rests on, what "like this" was:
 
 - the world it drew;
 - how much of the real pipeline it ran;
@@ -107,15 +107,15 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Status.* Criteria met. Its reading is §6.4's criterion since amendment 2026-11-18.
 
 **R04. §6.1's robustness grid, and its no-effect follow-up.**
-- *Record.* `docs/phase3_diagnostics.md` 2026-11-17 and 2026-11-17 (second entry). Another session's run.
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-17 and 2026-11-17 (second entry), and 2026-11-19, the same run counted by window. Another session's run.
 - *Driver.* `scripts/study1_robustness_grid.py` (`f845228`, records at `b6c124e`; the follow-up `a5a52b6`, records at `b22f6cc`). Vanda, 400 sets, then 800 no-effect sets.
-- *Steers.* An open decision: §6.1 reports 24 combinations and does not say how they are read.
+- *Steers.* §6.1's reading of its table of 24, decided on 2026-11-19 (that date's third amendment): one reading a window, no count of rejecting combinations, the other windows against the measured rates. It also showed the proposal's Outcome 1 asking for a rejection across the windows, which the claimed effect gives in 13 sets of 400; the phrase was struck.
 - *World.* S. Six cells in each set: no effect; ρ_w in the window; the claimed total over the registered seconds; ρ_w sustained at 1, 1.5 and 2 times. Each at four windows (60, 300, 900, 3,600 s), three depths and both kernels. A set's cells share their baselines at each window.
 - *Production code.* The features. The statistic at each combination is the driver's and the engine's, checked against production Test A on one draw (section 2).
 - *Varied.* S9 (window length, depth, kernel); S4 and S3 by the six cells.
 - *Not varied.* S1, S2, S5–S8, S10. The follow-up drew only the no-effect cell, at 900 and 3,600 s.
 - *Limits the record states.* Generator (ii) only; provisional c and N; the τ_s = 15 s rung and Tests B and C off the headline unmeasured.
-- *Status.* Recorded. The first run's high no-effect row at 3,600 s (36 of 400) did not recur (46 of 800).
+- *Status.* Recorded. The first run's high no-effect row at 3,600 s (36 of 400) did not recur (46 of 800). Its rates are bound into §6.1 at the provisional c and N, and are owed again if §9 locks other values.
 
 **R05. The genuineness gate.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-10-30. The gate's readings at the claimed size are in R01–R03's records.
