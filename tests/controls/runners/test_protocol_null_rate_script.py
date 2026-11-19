@@ -289,14 +289,14 @@ def test_the_read_out_routes_each_replicate_on_all_three_zones(
     }
 
 
-@pytest.mark.parametrize(
-    ("ci", "expected"), [([0.40, 0.48], "outcome_2"), ([0.52, 0.58], "outcome_11")]
-)
-def test_test_c_s_tension_cell_reads_the_side_its_p_tests(
-    nr: ModuleType, tmp_path: Path, ci: list[float], expected: str
+@pytest.mark.parametrize("ci", [[0.40, 0.48], [0.52, 0.58]], ids=["below", "above"])
+def test_test_c_s_interval_is_read_off_the_null_its_p_reads(
+    nr: ModuleType, tmp_path: Path, ci: list[float]
 ) -> None:
-    """Oracle: §7.1 as amended 2026-11-09. At p >= 0.20 an AUC interval wholly below 0.5 is a clean
-    null, and one wholly above it the tension cell, which keeps the replicate out of Outcome 2."""
+    """Oracle: §6.3 and §7.1 as amended 2026-11-19. Test C's interval is the permutation shift on
+    the null its p reads, so at p >= 0.20 it is never wholly above 0.5: the per-fold interval the
+    record keeps decides nothing, and the replicate is a clean null either way. Until then the
+    ``above`` case read the tension cell and kept the replicate out of Outcome 2."""
     _write_set(nr, tmp_path)
     path = tmp_path / "records" / "rep_00000_0.json"
     rec = json.loads(path.read_text())
@@ -305,6 +305,5 @@ def test_test_c_s_tension_cell_reads_the_side_its_p_tests(
     assert _summarise(nr, tmp_path) == 0
     summary = json.loads((tmp_path / "summary.json").read_text())
     counts = summary["readings"]["B=p_maxstat|P5=strict"]["paired_routing_counts"]
-    others = "outcome_11" if expected == "outcome_2" else "outcome_2"
-    assert counts[expected] == (nr.N_REPLICATES if expected == "outcome_2" else 1)
-    assert counts.get(others, 0) == (0 if expected == "outcome_2" else nr.N_REPLICATES - 1)
+    assert counts["outcome_2"] == nr.N_REPLICATES
+    assert counts.get("outcome_11", 0) == 0

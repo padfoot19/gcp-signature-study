@@ -74,6 +74,20 @@ class TestComposing:
         )
         assert p == (1 + int(np.sum(aucs >= 0.62))) / 31
 
+    def test_the_interval_is_the_permutation_shift_of_the_same_aucs(self) -> None:
+        """§6.3's interval (amendment 2026-11-19) from the blocks the p reads, in any order.
+        Oracle: the amendment's definition, on the 30 AUCs directly."""
+        contrast = _contrast()
+        aucs = np.linspace(0.40, 0.70, 30)
+        read = rec.compose_label_permutation(
+            _blocks(contrast, aucs)[::-1], contrast=contrast, observed_auc=0.62, config=CONFIG
+        )
+        q_lo, q_hi = np.quantile(aucs, [0.025, 0.975])
+        assert read.interval == (0.62 - (q_hi - 0.5), 0.62 - (q_lo - 0.5))
+        assert read.p == rec.compose_label_permutation_p(
+            _blocks(contrast, aucs), contrast=contrast, observed_auc=0.62, config=CONFIG
+        )
+
     def test_another_contrast_a_gap_a_repeat_or_a_short_block_is_refused(self) -> None:
         contrast, aucs = _contrast(), np.linspace(0.4, 0.7, 30)
         blocks = _blocks(contrast, aucs)

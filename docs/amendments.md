@@ -10405,3 +10405,78 @@ Test B's effect measure is the same total MMD², so the two tests read one inter
 - `docs/phase6_diagnostics.md` 2026-11-14 — **unaffected**. The replication set's power took Test D as robust, and §7.3 is removed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-18.
+
+## 2026-11-19 — Test C's AUC interval is the permutation shift on its own label permutations; read off the same permutations as its p, it leaves Test C's tension cell empty
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Test C has never run on real data.
+- **Found by:** amendment 2026-11-09 (decision 2), which owed this choice before lock, and the comparison it called for. The candidates, the rule and both tiers' details were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-09 and 2026-11-12). The results are in `docs/phase6_diagnostics.md` 2026-11-12 (the core tier) and 2026-11-19, second entry (tier 2).
+- **Decided:** by the owner on 2026-11-19, on the recommendation put with tier 2's result.
+
+**Sections affected:**
+- `pre_registration.md` §6.3: the chance criterion's interval. Its 2026-11-09 note is replaced by the construction.
+- `pre_registration.md` §7.1: a dated note after the paragraph that reads Test C on the side its p tests.
+- `pre_registration.md` §7.4: Outcome 11's note, its stated share.
+- `pre_registration.md` Appendix A: the "Test C zoning p / floor" row names the interval.
+- **`proposal_v2.tex` is not affected.** Its §7.3 rows read Test C against "its reported CI", and its Test C item names no construction. Neither states the per-fold interval or any other.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The measurement.**
+- **The core tier:** 1,000 replicates an arm at §9's geometry, under the complete null and at ρ*.
+  - Covering 0.5 under the null: the per-fold t-interval 0.845, Nadeau–Bengio 0.955, DeLong on the pooled scores 0.852, and the permutation shift 0.948.
+  - Only Nadeau–Bengio and the permutation shift lie within [0.94, 0.96].
+  - Under the effect they covered their targets in 0.958 and 0.949. The rule leads with the one nearer 0.95, the permutation shift.
+  - Its null coverage there was near 95% by construction, because the null arm's AUCs stood in for each replicate's own permutations.
+- **Tier 2:** each of 100 effect replicates with its own 1,000 label permutations.
+  - Coverage 0.95 (Wilson 0.888–0.978).
+  - A median half-width 1.008 times the stand-in's (5th–95th percentile 0.960–1.055).
+  - The two intervals agree about lying above 0.5 on 98 of 100 replicates.
+  - The rule reads it confirmed.
+
+**The decision** (the owner, 2026-11-19):
+1. **The interval.** Test C's 95% AUC interval is [AUC − (q₉₇.₅ − 0.5), AUC − (q₂.₅ − 0.5)].
+   - AUC is §6.3's nested-CV AUC.
+   - q₂.₅ and q₉₇.₅ are the 2.5th and 97.5th percentiles of the B = 10,000 label-permutation AUCs that §6.3's p computes, interpolated linearly between order statistics, as the measurement did.
+   - It is the permutation null's spread about 0.5, moved to the observed AUC.
+2. **It is read as before.** §6.3's chance criterion reads it two-sided. §7.1 reads it on the side Test C's p tests (amendment 2026-11-09).
+3. **Unchanged:** Test C's p, its AUC floor, B, the features, the classifier and the cross-validation.
+
+**What follows from reading the interval and the p off the same permutations.**
+- **No tension cell.** The interval lies wholly above 0.5 only when the observed AUC exceeds q₉₇.₅. Then at most about 2.5% of the permutation AUCs reach the observed AUC, so p is about 0.025 or less. A Test C result at p ≥ 0.20 therefore never has its interval wholly above 0.5. §7.1's power/estimation-tension cell is empty for Test C by construction, and its zone is set by its p and its AUC floor.
+- **The interval stays reported**, and the chance criterion reads it. It contains 0.5 exactly when the observed AUC lies within the central 95% of its own permutation null.
+- **Checked on the recorded null run.** Built on the stand-in null its p reads there, the interval lay wholly above 0.5 on 16 of 550 Test C runs, none of them at p ≥ 0.20; the largest p among them was 0.027.
+
+**What moves.** The recorded complete-null run (`docs/phase6_diagnostics.md` 2026-10-10) was re-read through `summarise` with this interval. Two replicates leave Test C's tension cell and move from Outcome 11 to Outcome 2 in each of the four readings. With the max-statistic Test B, strict: Outcome 2 1,350 → 1,352, Outcome 11 517 → 515. They are the two that amendment 2026-11-09 kept from Outcome 2. No §7.2 verdict, rejection, rate or other count moves, and the headline stays 0.016.
+
+**What does not move.**
+- No §7.2 verdict: class Z takes the tension cell and the clean null alike.
+- No rejection, power figure, cut, floor or Outcome 8.
+- Tests A and B, and their tension cell.
+- The interval costs no fit beyond the p's 10,000.
+
+**Chosen over:**
+- **Nadeau–Bengio's corrected per-fold interval.** It is eligible on coverage (0.955 under the null, 0.958 under the effect) but 22% wider. At ρ* it lies wholly above 0.5 in 39.4% of replicates, against the permutation shift's 61.1%.
+- **The per-fold t-interval** and **DeLong's interval on the pooled scores.** Each covered 0.5 about 85% of the time under the null.
+
+**The original text.** §6.3's note, replaced. The file it named is elided here, since that citation carries no date of its own:
+
+> *(Amendment 2026-11-09: the interval is the per-fold t-interval of [the Phase-3 diagnostics], and under the complete null it contained 0.5 on 83.5% of replicates, not 95%. It is to be replaced, before lock, by a construction the owner chooses on a measured comparison. Until then the report states this coverage beside the criterion.)*
+
+**In the same commit, adding nothing further to the protocol:**
+- `supervised.test_c.permutation_shift_interval` builds the interval from an AUC and its permutation AUCs.
+- The Phase-3 driver composes it with the p from the label-permutation blocks (`phase3.record.compose_label_permutation`), zones Test C on it, and records it with §6.3's chance criterion read on it. The per-fold t-interval is no longer reported as Test C's interval.
+- The §6.8 controls' zone routing (amendment 2026-11-14, third entry) reads the same construction on its shared null.
+- So does the null-rate read-out (`scripts/study1_protocol_null_rate.py summarise`), on the stand-in null its p reads.
+- The registry: `s1-test-c-calibrated-interval` becomes implemented and wired.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-12 — **basis**. The core tier.
+- `docs/phase6_diagnostics.md` 2026-11-19 (second entry) — **basis**. Tier 2.
+- `docs/phase6_diagnostics.md` 2026-11-09 — **re-measured**. With the cell empty, its third row, "the interval ignored", is this amendment's reading on replicates 0–479; its re-read through production moves as above. A dated note says so. Its figures for the per-fold interval stay true of that interval.
+- `docs/phase6_diagnostics.md` 2026-11-06 — **re-measured**, by the 2026-11-09 entry's third row.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **re-measured**. Its paired routing, re-read: two replicates move from Outcome 11 to Outcome 2 in each reading. The entry carries a dated note.
+- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **unaffected**. The tree under a true effect reports verdicts and Test D's readings, which the tension cell does not move, and no Outcome 2/11 split.
+- `docs/phase6_diagnostics.md` 2026-11-17 — **unaffected**, likewise.
+- `docs/phase6_diagnostics.md` 2026-11-17 (second entry) — **unaffected**, likewise.
+- `docs/phase6_diagnostics.md` 2026-11-18 — **unaffected**, likewise.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-19.

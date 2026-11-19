@@ -36,8 +36,8 @@ The readings that are not the real run's, each stated (amendment 2026-11-14, thi
 - **Test D** reads robust (a synthetic window has no neighbours to perturb), and the **§6.8.6
   gate** reads survived on a rejection and not applicable otherwise. Both choose only between
   positive outcomes.
-- **Test C's interval** is §6.3's per-fold t-interval until the owner's tier-2 choice; the records
-  hold the outer-fold AUCs every eligible candidate is computed from.
+- **Test C's interval** is §6.3's permutation shift (amendment 2026-11-19), read off the shared
+  null its p reads, so at p ≥ 0.20 it is never wholly above 0.5, as on the archive.
 
 References
 ----------
@@ -105,6 +105,7 @@ from gcpsig.supervised.test_c import (
     fold_auc_summary,
     full_signature_fold_aucs,
     label_permutation_p,
+    permutation_shift_interval,
 )
 
 #: The generators routed, and the arm whose replicates are Test C's shared null.
@@ -124,8 +125,8 @@ _LOCUS_REASON: Final[str] = (
 )
 #: The p below which Test A can be in a rejecting zone, so the locus is computed.
 _LOCUS_P: Final[float] = 0.05
-#: Test C's interval rules this reader implements. The owner's tier-2 choice is added when made.
-TestCIntervalRule = Literal["per_fold_t"]
+#: Test C's interval rule: §6.3's permutation shift (amendment 2026-11-19), the only one.
+TestCIntervalRule = Literal["permutation_shift"]
 
 
 def _rho_w_point(n_eggs: int, T_seconds: int) -> tuple[float, float]:  # noqa: N803
@@ -271,7 +272,7 @@ class ZoneValues:
     #: ``None`` when the Phase-5 curve never reached its target: Phase 5 then has no clean zone.
     phase5_floor: float | None
     test_b_family_wise: FamilyWiseControl = "max_statistic"
-    test_c_interval: TestCIntervalRule = "per_fold_t"
+    test_c_interval: TestCIntervalRule = "permutation_shift"
 
 
 def null_aucs(records: Sequence[Mapping[str, Any]]) -> npt.NDArray[np.float64]:
@@ -310,7 +311,7 @@ def route_replicate(
     record: Mapping[str, Any], *, zones: ZoneValues, null: npt.NDArray[np.float64]
 ) -> RoutedReplicate:
     """Route one generator replicate through §7.1's zones and §7.4's outcomes, both branches."""
-    if zones.test_c_interval != "per_fold_t":
+    if zones.test_c_interval != "permutation_shift":
         raise ValueError(f"Test C interval {zones.test_c_interval!r} is not implemented")
     interval = (record["effect_interval"][0], record["effect_interval"][1])
     effect = record["test_a_mmd"] > zones.effect_threshold
@@ -325,11 +326,12 @@ def route_replicate(
         else min(1.0, len(unadjusted) * min(unadjusted))
     )
     zone_b = zone_of(p_b, effect_exceeds_threshold=effect, effect_ci_excludes_null=above)
-    auc, fold_ci = fold_auc_summary(np.asarray(record["test_c_fold_aucs"], dtype=np.float64))
+    auc, _fold_ci = fold_auc_summary(np.asarray(record["test_c_fold_aucs"], dtype=np.float64))
+    # The p and the interval read the same null, as they read the same permutations on the archive.
     zone_c = zone_of(
         label_permutation_p(auc, null),
         effect_exceeds_threshold=auc > zones.auc_floor,
-        effect_ci_excludes_null=auc_interval_above_chance(fold_ci),
+        effect_ci_excludes_null=auc_interval_above_chance(permutation_shift_interval(auc, null)),
     )
     verdict = combined_verdict(zone_a, zone_b, zone_c, window_robust=True)
     locus: LevelLocus | None = None

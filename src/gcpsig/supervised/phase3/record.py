@@ -4,7 +4,9 @@ The driver's seventh piece (``docs/preregistration_design_notes.md`` 2026-11-14,
 cost section). Test C's label-permutation p at B = 10,000 dominates the run: each permutation is a
 nested 5 × 5 CV, about 300–470 core-seconds, so a contrast's permutations are split into blocks a
 cluster runs side by side (:func:`run_permutation_block`), and composed only when every index is
-present exactly once and every block read the same contrast (:func:`compose_label_permutation_p`).
+present exactly once and every block read the same contrast (:func:`compose_label_permutation`).
+The composition gives Test C's p and, from the same permutation AUCs, its §6.3 interval, the
+permutation shift (amendment 2026-11-19).
 
 The record is written once, under the verdict envelope's provenance: the import manifest that
 ties it to the registration commit R (amendment 2026-11-13, third entry), the seed streams it drew
@@ -16,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -34,6 +37,7 @@ from gcpsig.supervised.test_c import (
     LABEL_PERMUTATION_STREAM,
     label_permutation_aucs,
     label_permutation_p,
+    permutation_shift_interval,
 )
 
 #: Permutations per block: 100 blocks at B = 10,000, each about 8–13 core-hours.
@@ -89,14 +93,30 @@ def run_permutation_block(
     }
 
 
-def compose_label_permutation_p(
+@dataclass(frozen=True)
+class LabelPermutationRead:
+    """What Test C reads off one contrast's label permutations: its p and its §6.3 interval.
+
+    Attributes
+    ----------
+    p
+        ``(1 + #{AUC_perm >= AUC_obs}) / (B + 1)``.
+    interval
+        The permutation-shift interval on the same permutation AUCs (amendment 2026-11-19).
+    """
+
+    p: float
+    interval: tuple[float, float]
+
+
+def compose_label_permutation(
     blocks: Sequence[Mapping[str, Any]],
     *,
     contrast: ContrastFeatures,
     observed_auc: float,
     config: Phase3Config,
-) -> float:
-    """Return Test C's label-permutation p from a contrast's blocks.
+) -> LabelPermutationRead:
+    """Return Test C's p and interval from a contrast's blocks, both from the same B AUCs.
 
     Raises
     ------
@@ -130,7 +150,24 @@ def compose_label_permutation_p(
         context="Test C's label permutation",
         exploratory_reason=config.exploratory_reason,
     )
-    return label_permutation_p(observed_auc, np.asarray([seen[k] for k in range(len(seen))]))
+    aucs = np.asarray([seen[k] for k in range(len(seen))])
+    return LabelPermutationRead(
+        p=label_permutation_p(observed_auc, aucs),
+        interval=permutation_shift_interval(observed_auc, aucs),
+    )
+
+
+def compose_label_permutation_p(
+    blocks: Sequence[Mapping[str, Any]],
+    *,
+    contrast: ContrastFeatures,
+    observed_auc: float,
+    config: Phase3Config,
+) -> float:
+    """Return Test C's label-permutation p from a contrast's blocks (:func:`compose_label_permutation`)."""
+    return compose_label_permutation(
+        blocks, contrast=contrast, observed_auc=observed_auc, config=config
+    ).p
 
 
 def save_contrast(contrast: ContrastFeatures, path: Path) -> None:

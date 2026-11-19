@@ -3711,6 +3711,8 @@ which counts a marginal Phase 5 as a rejection and is not adopted: Outcome 11 51
 
 *(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
 
+*(Note 2026-11-19, amendment 2026-11-19: Test C's interval is now the permutation shift, read here on the stand-in null its p reads. Re-read with `summarise` on a scratch copy of the records, with the same two Phase-4 records, nothing written to `results/`. Two replicates leave Test C's tension cell and move from Outcome 11 to Outcome 2 in each reading. With max-statistic B, strict: 1,352 and 515; lenient: 1,301 and 488. With Bonferroni B, strict: 1,381 and 486; lenient: 1,330 and 459. Every other count, every rate and the 0.016 headline are unchanged. Of the 550 Test C runs, 16 have the interval wholly above 0.5, none of them at p ≥ 0.20.)*
+
 ### The reading
 
 - **Headline, fixed before any replicate:** 0.016. The chat's "low single digits at most" holds. The tree's three primary routes each run near or under their nominal levels, and the event-linked total is under twice the largest of them.
@@ -3895,6 +3897,8 @@ No §7.2 verdict differs between the rows: 365 suggestive nulls, 113 inconclusiv
 *(Note 2026-11-12, amendment 2026-11-12: a clean Phase 5 beside a Test A that neither rejects nor is null now goes to §7.5, not Outcome 11. In the first table, r = 70 is that pattern (Test A and B indeterminate, Test C marginal, Phase 5 at p = 0.0033 above its floor). So each row reads one fewer Outcome 11 and 3 for §7.5: 212, 173 and 171. In the re-read, three replicates move, r = 70, 1722 and 1801. Strict: Outcome 11 517, §7.5 6 with max-statistic B, and 488 and 6 with Bonferroni. The lenient readings are not adopted; they move 26 replicates, giving 490 and 29, and 461 and 29. Every other count, every rate and the 0.016 headline are unchanged. Re-read with `summarise` on a scratch copy of the records, as above.)*
 
 *(Note 2026-11-13, amendment 2026-11-13: Test B's family-wise p is now single-step maxT on standardised level statistics. This entry's Test-B readings use the raw maximum (`p_maxstat`), and the records hold no permuted level values to re-read them, so its B zones are unmeasured under the amended procedure until the lock-in re-run.)*
+
+*(Note 2026-11-19, amendment 2026-11-19: with Test C's interval read off the permutations its p reads, the cell is empty, so the first table's third row, "the interval ignored", is the protocol's reading: 301 and 171 after the 2026-11-12 note. The re-read through production moves two replicates, as the 2026-10-10 entry's note of the same date gives. The figures above for the per-fold interval stay true of that interval.)*
 
 ### What this does not establish
 

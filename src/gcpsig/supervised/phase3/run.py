@@ -13,8 +13,8 @@ contrasts' feature matrices (:mod:`gcpsig.supervised.phase3.features`) and the r
   - p < 0.005: each test's effect against its floor. Tests A and B read the headline total MMD²
     against §9.2's threshold, and Test C its AUC against §6.3's floor.
   - p ≥ 0.20: its interval read on the side its p tests. Tests A and B read the event bootstrap
-    (§6.9.5's convention, 10,000 resamples), and Test C the interval the owner chooses from tier 2,
-    which the caller passes (amendment 2026-11-09).
+    (§6.9.5's convention, 10,000 resamples), and Test C the permutation-shift interval on its own
+    label permutations, which the caller passes (amendment 2026-11-19).
 - **The verdict** (§7.2): :func:`gcpsig.supervised.combination.combined_verdict` with Test D's
   robustness.
 - **§7.6's locus** when Test A rejects (clean rejection or marginal). It is read on a Test B run at
@@ -275,9 +275,12 @@ def zone_test_c(
 ) -> Zone:
     """§7.1's zone for Test C.
 
-    ``auc_interval`` is the AUC interval §6.3 reports, by the construction the owner chooses from
-    the tier-2 measurement. It is passed in, not read from ``result``, because ``result`` carries
-    the per-fold t-interval, which that choice replaces (amendment 2026-11-09).
+    ``auc_interval`` is the AUC interval §6.3 reports: the permutation shift, read off the same
+    label-permutation AUCs as ``label_permutation_p`` (amendment 2026-11-19;
+    :func:`gcpsig.supervised.test_c.permutation_shift_interval`). It is passed in, not read from
+    ``result``, because ``result`` carries the per-fold t-interval, which that choice replaced. Read
+    off the same permutations as the p, it is never wholly above 0.5 at p ≥ 0.20, so Test C's
+    tension cell is empty and its zone is set by its p and its AUC floor.
     """
     return zone_of(
         label_permutation_p,

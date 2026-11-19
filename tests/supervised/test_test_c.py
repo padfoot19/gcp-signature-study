@@ -933,3 +933,86 @@ class TestTheLabelPermutationP:
 
         with pytest.raises(ValueError):
             label_permutation_p(observed, np.asarray(perms, dtype=float))
+
+
+class TestThePermutationShiftInterval:
+    """§6.3's interval since amendment 2026-11-19: [AUC − (q₉₇.₅ − 0.5), AUC − (q₂.₅ − 0.5)], the
+    quantiles those of the label-permutation AUCs, interpolated linearly between order statistics.
+
+    Oracles: the amendment's definition on a null whose quantiles are known exactly; the
+    measurement driver's own construction (``scripts/study1_test_c_interval.py``), which the
+    choice was made on; and the identity that the amendment's §7.1 note rests on, that the
+    interval and the p read off one null cannot put a result at p ≥ 0.20 above 0.5."""
+
+    def test_the_definition_on_a_null_with_known_quantiles(self) -> None:
+        from gcpsig.supervised.test_c import permutation_shift_interval
+
+        # 101 evenly spaced AUCs from 0.40 to 0.60: the 2.5th percentile sits at rank 2.5, 0.405,
+        # and the 97.5th at rank 97.5, 0.595, by linear interpolation.
+        null = np.linspace(0.40, 0.60, 101)
+        lo, hi = permutation_shift_interval(0.55, null)
+        assert lo == pytest.approx(0.55 - (0.595 - 0.5), abs=1e-12)
+        assert hi == pytest.approx(0.55 - (0.405 - 0.5), abs=1e-12)
+
+    def test_it_is_the_construction_the_choice_was_measured_on(self) -> None:
+        import importlib.util
+
+        # Registered under the name its own test module loads it by: its dataclasses resolve their
+        # annotations through ``sys.modules``.
+        import sys
+
+        from gcpsig.supervised.test_c import permutation_shift_interval
+
+        driver = sys.modules.get("study1_test_c_interval")
+        if driver is None:
+            path = Path(__file__).resolve().parents[2] / "scripts" / "study1_test_c_interval.py"
+            spec = importlib.util.spec_from_file_location("study1_test_c_interval", path)
+            assert spec is not None and spec.loader is not None
+            driver = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = driver
+            spec.loader.exec_module(driver)
+        rng = np.random.default_rng(1119)
+        null = 0.5 + 0.02 * rng.standard_normal(999)
+        aucs = np.asarray([0.47, 0.5, 0.52, 0.56])
+        theirs = driver.perm_shift_interval(aucs, null, leave_one_out=False)
+        for auc, (lo, hi) in zip(aucs, theirs, strict=True):
+            assert permutation_shift_interval(float(auc), null) == (lo, hi)
+
+    def test_a_weak_p_never_has_the_interval_wholly_above_chance(self) -> None:
+        """The §7.1 note: wholly above 0.5 needs AUC > q₉₇.₅, so p ≤ (1 + 2.5% of B)/(B + 1)."""
+        from gcpsig.supervised.test_c import (
+            auc_interval_above_chance,
+            label_permutation_p,
+            permutation_shift_interval,
+        )
+
+        rng = np.random.default_rng(20261119)
+        null = 0.5 + 0.02 * rng.standard_normal(10_000)
+        above = 0
+        for auc in np.linspace(0.44, 0.58, 2_801):
+            p = label_permutation_p(float(auc), null)
+            interval = permutation_shift_interval(float(auc), null)
+            if auc_interval_above_chance(interval):
+                above += 1
+                assert p <= (1 + 0.025 * null.size) / (null.size + 1)
+            if p >= 0.20:
+                assert not auc_interval_above_chance(interval)
+        assert above > 0, "no AUC on the grid put the interval above 0.5: the test read nothing"
+
+    @pytest.mark.parametrize(
+        ("observed", "perms", "level"),
+        [
+            (0.6, [], 0.95),
+            (float("nan"), [0.5], 0.95),
+            (0.6, [0.5, float("inf")], 0.95),
+            (0.6, [0.5, 0.6], 0.0),
+            (0.6, [0.5, 0.6], 1.0),
+        ],
+    )
+    def test_input_it_cannot_read_is_refused(
+        self, observed: float, perms: list[float], level: float
+    ) -> None:
+        from gcpsig.supervised.test_c import permutation_shift_interval
+
+        with pytest.raises(ValueError):
+            permutation_shift_interval(observed, np.asarray(perms, dtype=float), level=level)

@@ -18,8 +18,8 @@ Steps
 - ``test-c-plan``: print each contrast's block count.
 - ``test-c-block --contrast NAME --index K``: one block of label permutations, written once.
 - ``record``: prepare again (deterministic, so the blocks' fingerprints must match), compose each
-  contrast's Test C p, run Tests A to D, the zones, the verdict and the reports, and write the
-  record under its provenance.
+  contrast's Test C p and interval (the permutation shift, amendment 2026-11-19), run Tests A to
+  D, the zones, the verdict and the reports, and write the record under its provenance.
 
 Usage::
 
@@ -134,7 +134,7 @@ def main() -> int:
         print(f"wrote {path}")
         return 0
     prepared, (registry, index, first, last) = _prepare(args, config)
-    test_c_p = {}
+    test_c_reads = {}
     for name, contrast in _test_c_contrasts(prepared).items():
         block_docs = _blocks(args.out, name)
         if not block_docs:
@@ -142,12 +142,12 @@ def main() -> int:
             continue
         observed = headline_test_c(contrast, config).full_signature_auc
         try:
-            test_c_p[name] = rec.compose_label_permutation_p(
+            test_c_reads[name] = rec.compose_label_permutation(
                 block_docs, contrast=contrast, observed_auc=observed, config=config
             )
         except ValueError as refused:
             sys.exit(f"refused: {name}: {refused}")
-    if "primary" not in test_c_p:
+    if "primary" not in test_c_reads:
         sys.exit("refused: the headline's Test C blocks are not complete")
     body = run_phase3(
         prepared,
@@ -157,7 +157,7 @@ def main() -> int:
         registry=registry,
         first_day=first,
         last_day=last,
-        test_c_p=test_c_p,
+        test_c_reads=test_c_reads,
     )
     path = args.out / "phase3_record.json"
     try:

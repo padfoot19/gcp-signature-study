@@ -1,8 +1,8 @@
 """Phase 3 end to end on a synthetic archive: prepare, Test C's blocks, run, and the record.
 
 Oracles: a second ``prepare_phase3`` on the same inputs (Test C's blocks are composed against a
-recomputed contrast, so preparing must be deterministic); ``compose_label_permutation_p`` (the
-record's Test C p must be the blocks' own); ``phase3_verdict`` on the record's own zones; and the
+recomputed contrast, so preparing must be deterministic); ``compose_label_permutation`` (the
+record's Test C p and interval must be the blocks' own); ``phase3_verdict`` on the record's own zones; and the
 record's provenance as ``write_phase3_record`` states it.
 """
 
@@ -121,9 +121,10 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         rec.run_permutation_block(headline, CONFIG, b) for b in rec.permutation_blocks(20, 10)
     ]
     observed = headline_test_c(headline, CONFIG).full_signature_auc
-    p = rec.compose_label_permutation_p(
+    read = rec.compose_label_permutation(
         blocks, contrast=headline, observed_auc=observed, config=CONFIG
     )
+    p = read.p
     body = run_phase3(
         prepared,
         CONFIG,
@@ -132,9 +133,22 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         registry=setting["registry"],
         first_day=FIRST,
         last_day=LAST,
-        test_c_p={"primary": p},
+        test_c_reads={"primary": read},
     )
     assert body["test_c"]["label_permutation_p"] == p
+    # §6.3's interval is the permutation shift on the same blocks (amendment 2026-11-19), and the
+    # zone reads it: at p ≥ 0.20 Test C is a clean null whatever the per-fold interval says.
+    assert body["test_c"]["interval"] == list(read.interval)
+    assert body["test_c"]["interval_rule"].startswith("permutation_shift")
+    assert body["test_c"]["chance_consistent"] == (read.interval[0] <= 0.5 <= read.interval[1])
+    from gcpsig.supervised.combination import zone_of
+    from gcpsig.supervised.test_c import auc_interval_above_chance
+
+    assert Zone(body["zones"]["C"]) == zone_of(
+        p,
+        effect_exceeds_threshold=observed > CONFIG.auc_floor,
+        effect_ci_excludes_null=auc_interval_above_chance(read.interval),
+    )
     # An event no candidate matches leaves the contrast and is reported (§4.5, the design's step 5).
     unmatched = [
         e for e in body["exclusions"]["900"]["excluded"] if e["rule"] == "no_matched_baseline"

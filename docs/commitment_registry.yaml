@@ -3711,25 +3711,42 @@ commitments:
   - id: s1-test-c-calibrated-interval
     study: 1
     source: >
-      docs/amendments.md 2026-11-09 (decision 2); docs/pre_registration.md §6.3 (its dated note) and
-      §7.1
+      docs/amendments.md 2026-11-09 (decision 2) and 2026-11-19; docs/pre_registration.md §6.3,
+      §7.1 (its 2026-11-19 note) and Appendix A
     statement: >
-      Before lock, Test C's AUC interval is replaced by a calibrated construction, chosen by the
-      owner on a measured comparison under the complete null and under the §9.2 injection. The
-      candidates, the measurement and its cost go to the owner before it runs. Until then §6.3's
-      chance criterion reads the per-fold t-interval two-sided, and the report states its measured
-      null coverage beside it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      Test C's AUC interval is the permutation shift, [AUC - (q97.5 - 0.5), AUC - (q2.5 - 0.5)],
+      the quantiles those of the B = 10,000 label-permutation AUCs its p reads (linear
+      interpolation). §6.3's chance criterion reads it two-sided and §7.1 on the side the p tests;
+      read off the same permutations as the p, it is never wholly above 0.5 at p >= 0.20.
+    status: implemented
+    symbols:
+      - gcpsig.supervised.test_c.permutation_shift_interval
+      - gcpsig.supervised.phase3.record.compose_label_permutation
+      - gcpsig.supervised.phase3.driver.run_phase3
+      - gcpsig.controls.runners.generator_routing.route_replicate
+    exercised_by:
+      - tests/supervised/test_test_c.py
+      - tests/supervised/phase3/test_record.py
+      - tests/supervised/phase3/test_driver.py
+      - tests/controls/runners/test_generator_routing.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - scripts/study1_phase3_run.py
     note: >
+      CHOSEN AND WIRED 2026-11-19 (amendment 2026-11-19): the owner chose the permutation shift,
+      the rule's leader in the core tier (docs/phase6_diagnostics.md 2026-11-12: 0.948 null, 0.949
+      effect coverage) confirmed by tier 2 on each replicate's own 1,000 permutations (2026-11-19,
+      second entry: 95 of 100, width 1.008 of the stand-in's). phase3.record.compose_label_permutation
+      returns the p and the interval from the same blocks; run_phase3 zones Test C on it and records
+      it with §6.3's chance criterion. The §6.8 routing (route_replicate) and the null-rate read-out
+      read it on their shared or stand-in null. Re-read on the recorded null run: 2 replicates move
+      from Outcome 11 to Outcome 2 in each reading, nothing else.
       FILED 2026-11-09 with the amendment. The per-fold t-interval (test_c._summary_ci) contained 0.5
       on 83.5 % of 480 complete-null replicates (docs/phase6_diagnostics.md 2026-11-09). The
       measurement's design, approved by the owner the same day, is
       docs/preregistration_design_notes.md 2026-11-09, and its driver
       scripts/study1_test_c_interval.py (tests/controls/runners/test_test_c_interval_driver.py).
-      Absent until a construction is chosen and built into test_c.
+      (Absent until 2026-11-19, when the construction was chosen and built into test_c.)
 
   - id: s1-test-c-label-permutation
     study: 1
@@ -3758,8 +3775,8 @@ commitments:
       BUILT 2026-11-14 (the Phase-3 driver's fifth piece): test_c.label_permutation_aucs shuffles the
       labels (counts kept) from SeedSequence(RNG_SEED, (6301, k)) and reruns the nested CV with the
       observed fit's CV seed, in blocks that compose; label_permutation_p is (1 + #{>=}) / (B + 1).
-      phase3.run.zone_test_c zones on it against the AUC floor and the interval the owner chooses
-      from tier 2 (passed in, pending). UNWIRED: the cluster blocks and their composition are the
+      phase3.run.zone_test_c zones on it against the AUC floor and the interval the owner chose
+      from tier 2, the permutation shift (passed in; amendment 2026-11-19). UNWIRED: the cluster blocks and their composition are the
       driver's seventh piece; at B = 10,000 a run is about 850-1,300 core-hours.
       Found by external review 2026-08-05, and NOT previously registered — which is the
       finding behind the finding: this registry exists to make un-built commitments visible
@@ -5894,8 +5911,8 @@ commitments:
       BUILT 2026-11-14 with the driver scripts/study1_generator_routing.py (plan / task / compose /
       check): 3,400 tasks, the null arm's 800 then (ii) 800, (iii) 900 and (v) 900, priced from the
       parts at roughly 470 core-hours (Test C's nested CV dominates), owed a pilot. Each record holds
-      every p, effect and interval the zones read, and Test C's outer-fold AUCs, so the owner's
-      tier-2 interval can be read once chosen (only the per-fold t-interval is implemented). Phase
+      every p, effect and interval the zones read, and Test C's outer-fold AUCs; Test C's interval
+      is the permutation shift on the shared null since amendment 2026-11-19. Phase
       5's p >= 0.20 input is a new RBF event bootstrap, built as the linear one; its coverage is
       unmeasured. UNWIRED: it runs at the lock-in re-run, after §9 selects c and sets the floors.
       FILED 2026-11-12 (lock-in reminder 17, decided by the owner). The recorded routings

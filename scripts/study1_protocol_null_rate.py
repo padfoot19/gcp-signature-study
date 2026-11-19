@@ -123,7 +123,11 @@ from gcpsig.supervised.outcome import (
     assemble_base_outcome,
 )
 from gcpsig.supervised.test_b import run_test_b_on_features
-from gcpsig.supervised.test_c import auc_interval_above_chance, run_test_c_on_features
+from gcpsig.supervised.test_c import (
+    auc_interval_above_chance,
+    permutation_shift_interval,
+    run_test_c_on_features,
+)
 
 #: Seed arm of this measurement under ``RNG_SEED`` (the calibration uses 1-7, 9, 10 and 12, the
 #: sub-path scripts 8 and 11, the splice run 20). Its own slot: it reproduces the calibration's
@@ -522,6 +526,18 @@ def cmd_summarise(args: argparse.Namespace) -> int:
         )
         return float((1 + np.count_nonzero(pool >= auc)) / (pool.size + 1))
 
+    def c_interval(rec: dict[str, Any]) -> tuple[float, float]:
+        # §6.3's interval, the permutation shift (amendment 2026-11-19), on the stand-in null p_c
+        # reads, so the p and the interval read one null, as they read one set of permutations on
+        # the archive. The per-fold t-interval the records hold (`ci`) is no longer §6.3's.
+        auc = rec["test_c"]["auc"]
+        pool = (
+            null_aucs
+            if rec["r"] not in uncond
+            else np.delete(null_aucs, int(np.searchsorted(null_aucs, uncond[rec["r"]])))
+        )
+        return permutation_shift_interval(auc, pool)
+
     m2 = json.loads(Path(args.m2).read_text())
     m4 = json.loads(Path(args.m4).read_text())
     unpaired = phase4_problems(m2, m4)
@@ -563,7 +579,7 @@ def cmd_summarise(args: argparse.Namespace) -> int:
                     zc = zone_of(
                         p_c(rec),
                         effect_exceeds_threshold=rec["test_c"]["auc"] > AUC_FLOOR,
-                        effect_ci_excludes_null=auc_interval_above_chance(rec["test_c"]["ci"]),
+                        effect_ci_excludes_null=auc_interval_above_chance(c_interval(rec)),
                     )
                 elif za is Zone.MARGINAL:
                     print(

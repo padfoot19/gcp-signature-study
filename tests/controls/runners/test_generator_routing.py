@@ -210,13 +210,16 @@ class TestTheRouting:
         assert by_max.zones[1] is Zone.CLEAN_REJECTION
         assert by_bon.zones[1] is Zone.MARGINAL  # 5 × 0.004 = 0.02
 
-    def test_test_c_reads_its_p_off_the_shared_null(self) -> None:
-        # The mean AUC 0.53 sits inside the null's spread and below the floor 0.54.
+    def test_test_c_reads_its_p_and_its_interval_off_the_shared_null(self) -> None:
+        """Oracle: §6.3 and §7.1 as amended 2026-11-19. The mean AUC 0.53 sits inside the null's
+        spread and below the floor 0.54, so p > 0.2. Its folds agree exactly, so the per-fold
+        interval is (0.53, 0.53), wholly above 0.5, and read the tension cell until then. The
+        permutation shift on the same null holds 0.5, so the zone is a clean null."""
         record = _record(test_c_fold_aucs=[0.53] * 5)
         routed = gr.route_replicate(record, zones=ZONES, null=NULL)
         p = (1 + int(np.sum(NULL >= 0.53))) / (NULL.size + 1)
         assert p > 0.2
-        assert routed.zones[2] in (Zone.CLEAN_NULL, Zone.POWER_ESTIMATION_TENSION)
+        assert routed.zones[2] is Zone.CLEAN_NULL
 
     def test_a_rejecting_test_a_without_a_locus_is_refused(self) -> None:
         with pytest.raises(ValueError):

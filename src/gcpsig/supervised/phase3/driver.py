@@ -14,8 +14,8 @@ between them:
    locus, and assembles the reports. It returns the record's body;
    :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
 
-Test C's interval is the per-fold t-interval until the owner's tier-2 choice (amendment
-2026-11-09), and the record says so.
+Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
+(amendment 2026-11-19; :func:`gcpsig.supervised.phase3.record.compose_label_permutation`).
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from gcpsig.supervised.phase3.features import (
     ContrastFeatures,
     contrast_features,
 )
+from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.reports import (
     ArmsTable,
     arm_rows,
@@ -262,17 +263,18 @@ def run_phase3(
     registry: EventRegistry,
     first_day: date,
     last_day: date,
-    test_c_p: Mapping[str, float],
+    test_c_reads: Mapping[str, LabelPermutationRead],
 ) -> dict[str, Any]:
     """Run Tests A to D, the zones, the verdict, the locus and the reports; return the record body.
 
-    ``test_c_p`` holds each Test C contrast's composed label-permutation p, keyed ``"primary"``
-    and by arm (:func:`gcpsig.supervised.phase3.record.compose_label_permutation_p`).
+    ``test_c_reads`` holds each Test C contrast's composed label-permutation p and interval, keyed
+    ``"primary"`` and by arm (:func:`gcpsig.supervised.phase3.record.compose_label_permutation`).
+    The primary's interval is the one Test C is zoned on and §6.3's chance criterion reads.
 
     Raises
     ------
     KeyError
-        If the primary's Test C p is missing.
+        If the primary's Test C read is missing.
     """
     # The verdict layer holds §6.1's floor itself, before any test runs (the permutation-floor
     # wiring audit), as Phase3Config does when it is built.
@@ -286,11 +288,12 @@ def run_phase3(
     locus_b = headline_test_b(headline, config, c_phi=LOCUS_C)
     test_c = headline_test_c(headline, config)
     interval = effect_interval(headline, config)
-    p_c = test_c_p["primary"]
+    read_c = test_c_reads["primary"]
+    p_c = read_c.p
     zone_a = zone_test_a(head_a, interval, config)
     zone_b = zone_test_b(test_b, interval, config)
     zone_c = zone_test_c(
-        test_c, label_permutation_p=p_c, auc_interval=test_c.full_signature_auc_ci, config=config
+        test_c, label_permutation_p=p_c, auc_interval=read_c.interval, config=config
     )
     test_d = run_headline_test_d(
         processed_dir,
@@ -347,8 +350,8 @@ def run_phase3(
     rows = []
     for arm, contrast in prepared.arms.items():
         arm_c = (
-            (headline_test_c(contrast, config).full_signature_auc, test_c_p[arm])
-            if arm in test_c_p
+            (headline_test_c(contrast, config).full_signature_auc, test_c_reads[arm].p)
+            if arm in test_c_reads
             else None
         )
         rows.extend(arm_rows(contrast, config, headline_p=headline_p, test_c=arm_c))
@@ -368,8 +371,10 @@ def run_phase3(
         "test_b_locus_c": _test_b(locus_b),
         "test_c": {
             "auc": test_c.full_signature_auc,
-            "interval": list(test_c.full_signature_auc_ci),
-            "interval_rule": "per_fold_t, until the owner's tier-2 choice (amendment 2026-11-09)",
+            "interval": list(read_c.interval),
+            "interval_rule": "permutation_shift (amendment 2026-11-19)",
+            # §6.3's chance criterion, read two-sided on that interval.
+            "chance_consistent": bool(read_c.interval[0] <= 0.5 <= read_c.interval[1]),
             "label_permutation_p": p_c,
             "per_level_auc": test_c.per_level_auc,
         },

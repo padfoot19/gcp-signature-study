@@ -113,9 +113,14 @@ class TestCResult:
         Mean AUC across the ``n_outer_folds`` outer folds, computed on
         the full ``S^{≤L}_φ`` feature space.
     full_signature_auc_ci
-        Two-sided 95 % CI on ``full_signature_auc`` via
+        The per-fold t-interval on ``full_signature_auc``,
         ``mean ± t(0.975, K − 1) · sd / √K`` (Student t with
-        ``K = n_outer_folds`` degrees of freedom).
+        ``K = n_outer_folds`` degrees of freedom). **Not §6.3's interval
+        since amendment 2026-11-19:** that is the permutation shift
+        (:func:`permutation_shift_interval`), which needs the label
+        permutations, so the Phase-3 record builds it from them. Kept as a
+        summary of the fold AUCs; under the complete null it contained 0.5
+        on 83.5 % of replicates (amendment 2026-11-09).
     per_level_auc
         ``{n: mean_auc}`` for each level ``n ∈ {1, …, depth}``,
         computed on level-n features only.
@@ -123,8 +128,9 @@ class TestCResult:
         ``{n: (lo, hi)}`` for each level, same CI procedure as the
         full-signature run.
     chance_consistent
-        ``True`` iff ``0.5 ∈ full_signature_auc_ci`` — the pre-reg
-        §6.3 decision criterion for evidence consistent with H₀ˢᵘᵖ.
+        ``True`` iff ``0.5 ∈ full_signature_auc_ci``. §6.3's criterion
+        reads the permutation-shift interval since amendment 2026-11-19;
+        the Phase-3 record states it from that interval.
     n_events, n_baselines
         Counts of the two classes in the input.
     depth
@@ -690,6 +696,47 @@ def label_permutation_aucs(
             )
         )
     return aucs
+
+
+def permutation_shift_interval(
+    observed_auc: float, permuted_aucs: npt.NDArray[np.floating], *, level: float = 0.95
+) -> tuple[float, float]:
+    """Return §6.3's AUC interval: the label-permutation null's spread about 0.5, moved to the AUC.
+
+    ``[AUC − (q_hi − 0.5), AUC − (q_lo − 0.5)]``, with ``q_lo`` and ``q_hi`` the ``(1 − level)/2``
+    and ``(1 + level)/2`` quantiles of the permuted AUCs, interpolated linearly between order
+    statistics (``numpy.quantile``'s default), as the measurement that chose it did
+    (``scripts/study1_test_c_interval.py``, ``tier2_table``). Not clipped to [0, 1]: the reading
+    asks only where it lies against 0.5.
+
+    Read off the same permutations as :func:`label_permutation_p`, it lies wholly above 0.5 only
+    when the observed AUC exceeds ``q_hi``, so that at most about ``(1 − level)/2`` of the
+    permuted AUCs reach it and the p is about 0.025 or less at 95 %. A Test C result at
+    p ≥ 0.20 therefore never has it wholly above 0.5, and §7.1's tension cell is empty for Test C.
+
+    Raises
+    ------
+    ValueError
+        If there is no permuted AUC, the observed or any permuted AUC is not finite, or ``level``
+        is not in (0, 1).
+
+    References
+    ----------
+    - ``docs/amendments.md`` 2026-11-19 (the choice); ``docs/pre_registration.md`` §6.3, §7.1.
+    - ``docs/phase6_diagnostics.md`` 2026-11-12 (the core tier: 0.948 of null and 0.949 of effect
+      replicates covered) and 2026-11-19, second entry (tier 2: 95 of 100 on their own
+      permutations, width 1.008 of the stand-in's).
+    - ``docs/preregistration_design_notes.md`` 2026-11-09 (the candidates and the rule).
+    """
+    perm = np.asarray(permuted_aucs, dtype=np.float64)
+    if perm.ndim != 1 or perm.size == 0:
+        raise ValueError("a permutation-shift interval needs at least one permuted AUC")
+    if not np.isfinite(observed_auc) or not np.all(np.isfinite(perm)):
+        raise ValueError("the observed and permuted AUCs must be finite")
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must lie in (0, 1); got {level}")
+    q_lo, q_hi = np.quantile(perm, [(1.0 - level) / 2.0, (1.0 + level) / 2.0])
+    return float(observed_auc - (q_hi - 0.5)), float(observed_auc - (q_lo - 0.5))
 
 
 def label_permutation_p(observed_auc: float, permuted_aucs: npt.NDArray[np.floating]) -> float:
