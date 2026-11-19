@@ -1736,6 +1736,19 @@ commitments:
       - tests/study2/gdelt/sweep/structure/test_arm.py
     wired_into:
       - src/gcpsig/study2/gdelt/sweep/structure/__init__.py
+    note: >
+      OPEN QUESTION FOR THE OWNER, 2026-11-12 (docs/study2_sweep_diagnostics.md, the roster
+      measurement): F3 does not classify the uniform template as uniform. With no roster loss, a
+      global lift is T_global in 0-1 of 100 at every strength. The residual lambda_max - u'Mu is
+      never negative and is driven toward zero by a uniform lift, so its permutation-standardised
+      value, which the protocol names, is negative (median z -4.8 to -3.3), and classify_direction's
+      two-sided |G_z| <= 3 (made two-sided in 34854a3) rejects it. Also: the delocalisation cut of
+      0.15 is a fraction of N, so a 4-egg block stops reading as localised below about 27 eggs.
+      FOLLOW-UP 2026-11-13 (same file): on fresh replicates the one-sided rule (R1, the form before
+      34854a3) classifies the uniform template correctly in 100 of 100 at strengths 2-4, against
+      0 for the arm's rule, and labels no more null false alarms uniform. It is the measurement's
+      answer. The localisation cut has no answer: neither form is acceptable for B or C. Nothing
+      is changed until the owner decides.
 
   - id: s2-07b-roster-epoch-strata
     study: 2
@@ -1817,7 +1830,33 @@ commitments:
       ArchiveCorrelationProvider's (VALUE, COUNT) object, from which either matrix follows, and
       pooling.pairwise_complete_mean and pooling.complete_eggs. Until it is decided the dense
       reducers refuse that object (reducers.running_mean_matrices), so the arm cannot run on the
-      real archive.
+      real archive. MEASUREMENT SUBMITTED 2026-11-12 at the owner's request: the three options put
+      to them (A complete-case, B pairwise-complete zero-filled, C B within each roster epoch),
+      scripts/study2_structure_roster_measurement.py at 2302e8b, Atlas jobs 1040435 (setup and
+      full-scale profile; exit 0) and 1040493[] (sweeps; it replaces 1040436[], whose job file did
+      not parse, fixed e78fe36, no record written). Its reading is fixed in that docstring, and the
+      choice stays the owner's. MEASURED: docs/study2_sweep_diagnostics.md, 2026-11-12 entry. A is
+      undefined on every null curve under churn. In the world whose epochs sit at the roster's
+      changes, B is the only option that holds level, but it has little power in the literature's
+      range; C keeps power but is inflated on the spectral radius. Where the epochs are coarser than
+      the roster, no option holds level. FOLLOW-UP SUBMITTED 2026-11-13 at the owner's request:
+      heavy's inflation factor by factor, F3's candidate rules, and a noise-equalised B
+      diagnosing B's lost power (the script's docstring section "The follow-up", code 2965b70).
+      Atlas jobs 1041211 (setup) and 1041212[] (sweeps). FOLLOW-UP MEASURED
+      (docs/study2_sweep_diagnostics.md, 2026-11-13). heavy's inflation is its calendar epochs:
+      with epochs that track the roster, merged only as the floor requires, B holds level even at
+      heavy's outage and gap rates. C fails whenever an epoch holds a roster change. B's lost
+      power is its unequal precision across pairs: a noise-equalised B (Bw, built as a
+      diagnostic) holds level and reaches the ceiling's power, but does not read a strong uniform
+      lift as uniform. The owner adopted Bw, roster-tracking epochs, R1 and D0 on 2026-11-14,
+      pending a direction residual for Bw. SECOND FOLLOW-UP MEASURED (same file, 2026-11-14):
+      read against Bw's own uniform template, the residual classifies its uniform lift at
+      strengths 3 and 4 in 100 of 100. At rho = 4e-4, the delocalisation cut fails 12% (base) and
+      55% (heavy) of it, so by the fixed reading Bw goes back to the owner. The owner chose on
+      2026-11-15 to measure first, then amend once. THIRD FOLLOW-UP SUBMITTED 2026-11-15: F3's
+      uniform branch read against Bw's own template, by overlap (U1) or relative participation
+      (U2), at 0.5. Code 5750e7e; Atlas jobs 1042710 (setup) and 1042711[] (sweeps). Nothing is
+      amended yet.
 
   - id: s2-07f-n-egg-reported
     study: 2
