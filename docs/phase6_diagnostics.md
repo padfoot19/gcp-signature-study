@@ -5019,3 +5019,149 @@ The five other even cells are thirty and sixty-five eggs at ρ_w, the effect in 
 - **The ends to more than two figures.** Each is one order statistic of 131 to 671 shares, and both sets of rows had been seen when the cuts were read.
 
 **What follows.** On 2026-11-19 the owner adopted the reading at a third (`docs/amendments.md` 2026-11-19, second entry).
+
+## 2026-11-19 (fourth entry) — the rule of a third on the two arms it had not been read on: 11 of 11 lines held; an effect carried by the worst-integrity windows is caught in 185 of 187 and in 200 of 200, an even effect is read as carried in none of 655, and the gate-validation's two arms pass on 200 of 200 each
+
+**Why.** The owner adopted the rule of a third for §6.8.6's gate on 2026-11-19 (`docs/amendments.md` 2026-11-19, second entry). Two things had not been read under it, and the owner's instruction of the same day was to measure both.
+
+- **An effect carried by the worst-integrity windows.** Only the 2026-10-30 run drew one. It read every count against the floor, and its rows were not kept.
+- **The gate-validation's two arms** (§6.8.6, §10): a uniform effect at 2ρ_w, which must survive, and a 0.1-SD shift on one egg, which must trigger on that egg. They had not been run at the registered size under either rule.
+
+**Run.** `scripts/study1_gate_third_arms.py`, the driver as of `3235ee6`, run on Vanda from `c76ffd0` with `scripts/hpc/calibration/study1_gate_third_arms_vanda.pbs`.
+
+- Job `1592096`: one whole node, CN-091, 72 cores, 09:42:21Z to 10:16:13Z on 2026-11-19, 33 min 53 s, exit 0. 30.6 core-hours of process time and a peak of 13.1 GB.
+- Pilot `1592019`: CN-152, three cores, one replicate a stage, 09:13:01Z to 09:21:00Z, exit 0.
+- Charged to `CFP05-SF-180`, as the run of this date's first entry was: about 41 core-hours for the two jobs once the ledger settles. At 18:20 SGT the balance read 56,124.2 of 58,000, with the 364.5 core-hours the two jobs requested still held.
+
+**Part S: the 2026-10-30 run drawn again.** `scripts/study1_genuineness_sliver.py` on its recorded seed tags, `[20261030, 51, r]` and `[20261030, 52, r]`: `windows`, 200 replicates of ten arms, and `eggs`, 20 replicates of six. The geometry is that entry's: 450 event windows against 4,500 baselines, 30 eggs, T = 900 s, τ_s = 3, L = 5, c = 0.5, the floor 2.5866×10⁻⁴ and 15 year groups. A row holds the full effect and what each removal leaves, so both rules are read off the same row.
+
+- The driver holds the 57 counts of that entry's three tables (`RECORDED`), and the read compares them with the floor reading of the new rows. **All 57 are reproduced,** at a later commit and on another machine than the workstation that drew them. These are that entry's rows.
+
+**Part V: the validation's two arms.** Production's `validation_replicate`, 200 replicates an arm, at the registered plan: 450 events, 4,500 baselines, 30 eggs, T = 900 s, L = 5, τ_s = 3, 16 years, the uniform arm at 2ρ_w (ρ = 1.086×10⁻³), the carrier arm a 0.1-SD shift on one egg, and a pass at 190 of 200. The floor is 2.5866×10⁻⁴ and c is 0.5, the 2026-08-24 stage checkpoints. The seed is 2026111901, the measurement's own, fixed in the driver before any replicate.
+
+- **It is not §10's verdict.** The registered driver takes its floor and c from §9's event-set verdict, which does not exist before §9. Under its own seed this run draws none of the control's streams. The registered control still runs after §9.
+
+**The two readings.** Both are read among the replicates whose full effect is at or above the floor.
+
+- `third`, the rule in force: a removal leaves less than a third of the effect.
+- `floor`, the rule before the amendment: a removal leaves the effect under the floor.
+
+**Lines, fixed in the driver at `3235ee6`, before the pilot.** All eleven are on `third`.
+
+- The validation's own pass rule, in each arm: at least 190 of 200 (two lines).
+- An even effect is not read as carried: the sliver's or the worst year's removal leaves under a third in at most 0.05, in each of the four uniform arms.
+- A sliver-carried effect is caught: the sliver's removal leaves under a third in at least 0.90, in each of the five sliver arms.
+
+The floor reading, the half-flagged sliver, the leverage subsets, the null arm and the egg rows are reported and held to no line.
+
+**Result: the lines.** Intervals are Wilson's, at 95%.
+
+| line | bar | count | interval | |
+|---|---|---|---|---|
+| validation: the uniform arm survives | 190 of 200 | 200 of 200 | 0.981 to 1.000 | held |
+| validation: the carrier arm triggers on its egg and on no other | 190 of 200 | 200 of 200 | 0.981 to 1.000 | held |
+| an even effect read as carried, ρ\* | at most 0.05 | 0 of 92 | 0.000 to 0.040 | held |
+| ρ_w | at most 0.05 | 0 of 163 | 0.000 to 0.023 | held |
+| 1.5ρ_w | at most 0.05 | 0 of 200 | 0.000 to 0.019 | held |
+| 2ρ_w | at most 0.05 | 0 of 200 | 0.000 to 0.019 | held |
+| a sliver-carried effect caught, 30ρ_w in 15 windows | at least 0.90 | 185 of 187, 0.989 | 0.962 to 0.997 | held |
+| 60ρ_w | at least 0.90 | 200 of 200 | 0.981 to 1.000 | held |
+| 120ρ_w | at least 0.90 | 200 of 200 | 0.981 to 1.000 | held |
+| ρ = 0.2 | at least 0.90 | 200 of 200 | 0.981 to 1.000 | held |
+| ρ = 0.6 | at least 0.90 | 200 of 200 | 0.981 to 1.000 | held |
+
+**Result: an even effect** (part S). Each count is `third` / `floor`, among the replicates at or above the floor.
+
+| arm (n = 200) | at or above the floor | ES_full median, in floors | integrity sliver | worst year | either | least share either leaves |
+|---|---|---|---|---|---|---|
+| ρ\* | 92 | 0.90 | 0 / 8 | 0 / 38 | 0 / 38 | 0.559 |
+| ρ_w | 163 | 1.57 | 0 / 5 | 0 / 28 | 0 / 28 | 0.582 |
+| 1.5ρ_w | 200 | 4.01 | 0 / 0 | 0 / 0 | 0 / 0 | 0.755 |
+| 2ρ_w | 200 | 6.78 | 0 / 0 | 0 / 0 | 0 / 0 | 0.762 |
+
+- **None of the 655 is read as carried at a third.** The floor reading triggered on 66 of them: 38 of 92 at ρ\*, 0.41, and 28 of 163 at ρ_w, 0.17.
+- The sliver's removal leaves a median of 1.00 to 1.01 of the effect in every arm, and the worst year's 0.79, 0.81, 0.87 and 0.90.
+- **The null arm:** 1 of 200 clears the floor. On it the sliver's removal leaves 1.09 of the effect and the worst year's 0.60, so a third triggers on neither and the floor reading triggers on the year.
+
+**Result: an effect carried by the sliver** (part S). Counts are `third` / `floor`.
+
+| arm (n = 200) | at or above the floor | ES_full median, in floors | sliver removed | share it leaves: median, 95th percentile, most | half-flagged sliver removed | share it leaves: median, most |
+|---|---|---|---|---|---|---|
+| 30ρ_w in 15 windows | 187 | 1.92 | 185 / 186 | −0.03, 0.19, 0.67 | 154 / 162 | 0.19, 0.49 |
+| 60ρ_w | 200 | 9.54 | 200 / 198 | −0.01, 0.06, 0.09 | 199 / 17 | 0.21, 0.34 |
+| 120ρ_w | 200 | 56.9 | 200 / 199 | 0.00, 0.01, 0.02 | 200 / 0 | 0.22, 0.27 |
+| ρ = 0.2 | 200 | 1,701 | 200 / 199 | 0.00, 0.00, 0.00 | 200 / 0 | 0.21, 0.26 |
+| ρ = 0.6 | 200 | 88,636 | 200 / 200 | 0.00, 0.00, 0.00 | 200 / 0 | 0.21, 0.26 |
+
+- **The two readings catch a fully flagged sliver about equally,** and differ on seven replicates.
+  - A third misses two, both at 30ρ_w and both near the floor: effects of 1.10 and 1.33 floors, of which the sliver's removal leaves 0.67 and 0.46. The floor reading catches both.
+  - The floor reading misses five: one at 30ρ_w, two at 60ρ_w, and one each at 120ρ_w and ρ = 0.2. On each, what is left is noise that clears the floor by chance, 1.01 to 1.46 floors, and it is 0.29 of the effect at most. A third catches all of them.
+- **A half-flagged sliver is where the readings part.** A metric that flags 8 of the 15 carrying windows leaves about (7/15)² = 0.22 of the effect.
+  - A third catches it in 154 of 187 at 30ρ_w, 0.824 (0.763 to 0.871), in 199 of 200 at 60ρ_w and in every replicate above that.
+  - The floor reading's catch fades as the effect grows, since 0.22 of a large effect is over the floor: 162, 17, 0, 0 and 0. This was the 2026-10-30 entry's first stated limit.
+- One year's removal leaves under a third in 1 of the 187 at 30ρ_w, where it leaves 0.20 and the sliver's removal −0.13, and in none of the other four arms.
+- At 30ρ_w 13 of the 200 are under the floor, where neither reading applies.
+
+**Result: subsets chosen by leverage** (part S, the uniform arms; `third` / `floor`). These are not admissible subsets: amendment 2026-10-30, seventh entry, replaced them with the integrity sliver.
+
+| arm | at or above the floor | leverage, 15 windows | leverage, 45 | global decile |
+|---|---|---|---|---|
+| ρ\* | 92 | 9 / 78 | 89 / 92 | 91 / 92 |
+| ρ_w | 163 | 0 / 83 | 150 / 153 | 163 / 162 |
+| 1.5ρ_w | 200 | 0 / 0 | 34 / 37 | 199 / 126 |
+| 2ρ_w | 200 | 0 / 0 | 0 / 0 | 95 / 3 |
+
+- A subset chosen on the statistic is read as carrying an even effect under either rule, and the global decile more often at a third than against the floor. The replacement of 2026-10-30 is as necessary under the rule in force.
+
+**Result: the egg axis** (part S, n = 20; a carrier arm leaves out the carrier and 5 others). Counts are `third` / `floor`.
+
+| arm | at or above the floor | ES_full median, in floors | carrier removed | an other egg | least share an other egg leaves |
+|---|---|---|---|---|---|
+| uniform at 2ρ_w | 20 | 7.48 | — | 0 / 0 | 0.78 |
+| carrier, δ = 0.02 SD | 6 | 0.45 | 6 / 6 | 0 / 0 | 0.76 |
+| δ = 0.05 | 20 | 2.89 | 20 / 20 | 0 / 1 | 0.72 |
+| δ = 0.1 | 20 | 14.1 | 20 / 20 | 0 / 0 | 0.91 |
+| δ = 0.2 | 20 | 54.4 | 20 / 20 | 0 / 0 | 0.99 |
+| δ = 0.5 | 20 | 342 | 20 / 20 | 0 / 0 | 1.02 |
+
+**Result: the validation's two arms** (part V, 200 replicates each). Shares are least, median, most.
+
+| arm | ES_full, in floors | `third`: survived, triggered, not applicable | `floor` | share an egg's removal leaves at worst | a year's | the sliver's |
+|---|---|---|---|---|---|---|
+| uniform at 2ρ_w | 4.38, 6.98, 11.06 | 200, 0, 0 | 200, 0, 0 | 0.73, 0.83, 0.89 | 0.81, 0.91, 0.95 | 0.90, 1.00, 1.12 |
+| carrier, 0.1 SD on one egg | 7.48, 12.97, 25.24 | 0, 200, 0 | 1, 199, 0 | −0.02, −0.01, 0.09 | 0.83, 0.92, 0.96 | 0.90, 1.00, 1.10 |
+
+- **Both arms pass on 200 of 200 at a third.** Every one of the carrier arm's 200 triggers is the carrier egg, and no other egg's removal leaves under 0.88 of the effect.
+- **The floor reading passes too, on 200 and 199.** Its one miss is replicate 123, the arm's largest effect: 25.2 floors, of which the carrier's removal leaves 0.062, still 1.57 floors.
+- **The room to the cut is wide on both sides.** The nearest shares to a third are 0.73 on the uniform arm and 0.09 on the carrier arm.
+- At admissibility caps of 5% and 15% the verdict is the same on all 400.
+- Cost: 22.3 core-hours for the 400, a median of 205 s a uniform replicate and 192 s a carrier one, against 257 to 402 s on the workstation (2026-10-30).
+
+**What it says.**
+
+- **The effect carried by the worst-integrity windows is caught under the rule of a third:** in 0.989 at the smallest arm, whose effect is 1.9 floors at the median, and in every replicate of the four larger.
+- **Against the floor reading the rule loses nothing on a fully flagged sliver and gains on the other two cases.** No even effect is read as carried, where the floor reading triggered on 66 of 655. A half-flagged sliver is caught in 0.82 to 1.00, where the floor reading caught it in 0.87 at the smallest arm and in none at the three largest.
+- **The validation's design passes at the provisional floor and c under either reading,** with every replicate on its own side of the cut and far from it.
+
+**The instrument.**
+
+- **The pilot's rows are the full run's.** Its 18 rows, replicate 0 of every arm, equal the full run's on every field but the process time, on another node.
+- **The recorded counts.** All 57 of the 2026-10-30 entry's counts are reproduced (above).
+- **Stored verdicts against effect sizes.** The read recomputes each validation row's verdict and its carrier reading from the row's own effect sizes and stops on a disagreement. It found none in 400.
+- **An independent recount.** `recount.py` reads the three row files alone, imports no project code, and agrees with the composed `arms.json` on every count and all eleven lines. Before the run it passed a control and failed on each of nine planted disagreements.
+- **The read is repeatable.** Read a second time at `65ada2f`, `arms.json` is the same byte for byte (md5 `13e4e4c7…`).
+- **The driver's tests.** 44, and 35 planted faults in the driver each caught by a failing test after an unmutated run passed. Three of the 35 were caught only after three tests were added.
+- **One pilot flag.** The pilot's check asked that a random sliver's removal leave 0.8 to 1.2 of an even effect. At ρ_w, replicate 0 leaves 0.772 of an effect of 1.14 floors. It was read as chance before the full run. In the full run it is the smallest of that arm's 163 shares, whose 5th percentile is 0.87.
+- The rows, the logs and the scripts are in `results/study1_gate_third_arms_2026-11-19/`, outside the repository: `W.jsonl` md5 `a6f4849a…`, `E.jsonl` `1d5a3f42…`, `V.jsonl` `3b776cb0…`.
+
+**What this does not establish.**
+
+- **§10's verdict.** The registered control has not run, and cannot before §9. If §9 locks another floor or c, the arms sit elsewhere: here the uniform arm's effect is 4.4 to 11 floors.
+- **A real integrity metric.** A metric here is independent of the effect, tags its 15 windows exactly, or tags 8 of them. By the arithmetic above a metric that flags 6 of the 15 leaves about (9/15)² = 0.36, over a third, so the rule would not be expected to catch it. No such arm was drawn.
+- **A sliver-carried effect near the floor.** Both misses at a third are at effects under 1.4 floors, and the smallest arm's 13 replicates under the floor are not read at all.
+- **A half-flagged sliver to a line.** Its 0.824 at the smallest arm was held to none.
+- **The egg rows at scale.** They are 20 replicates an arm, and a carrier arm reads 5 of the 29 other eggs.
+- **Sixteen years in part S.** It ran the recorded 15 groups. Part V ran 16.
+- **The bars.** 0.05 and 0.90 are choices, and each part is one seed.
+
+**What follows.** The amendment's Measurements-affected field read `unmeasured` for the 2026-10-30 entry. It is `re-measured` as of this entry. The registered gate-validation is owed after §9, as before.

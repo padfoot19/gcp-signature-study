@@ -50,7 +50,7 @@ The world of §6.8.7's "synthetic main-set replication", of §9's calibration, a
 | S12 | Features come from production `stack_window_features`; the statistic from the engine. Acquisition, cleaning, window extraction and §4.5's matching are not run. | The whole pipeline. | — | — |
 | S13 | Phase 4 is not run. Its enrichment is taken present and absent. | Phase 4 scans the archive. | amendment 2026-11-14 (third entry) | — |
 | S14 | Test C's p is the replicate's AUC against a pool of AUCs from no-effect replicates, not its own label permutation. | Test C's own label permutation, B = 10,000. | amendment 2026-11-14 (third entry) | R06's second tier (`docs/phase6_diagnostics.md` 2026-11-19, second entry): on each replicate's own permutations the interval matched the pooled stand-in's, width ratio 1.008. |
-| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 and R25 (an effect carried by one egg or one year, through production's gate; R25 at three egg counts). |
+| S15 | The gate's integrity metrics are independent uniform draws, so its sliver is 15 random windows. Its years are the calendar's. An egg leaves the events' network path and the baselines' features are kept. | Real metrics; re-matched baselines for each leave-out. | §6.8.6 | R05 (a sliver that tags the carrying windows, or half of them). R23 and R25 (an effect carried by one egg or one year, through production's gate; R25 at three egg counts). R26 (R05's rows read under the rule of a third; the validation's two arms through production's gate). |
 
 **Two rows carry most of the weight.** S3: every power figure, and every rule tuned for power, is at the most detectable reading of the claim. At ξ₀ the measured power is 0.05 (§9.2), and for the claimed total spread over the registered seconds Test A rejects in about 0.1 (R01, R04). S6 with S1: they are the false-positive side's only exposure, and the checks of section 2 are what test them.
 
@@ -126,7 +126,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* S3; concentration in 15 windows; concentration in one egg; whether the metric flags all the carrying windows or half.
 - *Not varied.* The egg axis at ρ_w, which R01–R03 ran first and where it is the main trigger; real integrity metrics; concentration in a year; S7 and S9; re-matched baselines.
 - *Limits the record states.* "Near the floor the gate is noisy whatever chooses the sliver"; the egg rows are 20 replicates.
-- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates). Amendment 2026-11-19 (second entry) made the reading at a third §6.8.6's rule. This entry's counts were read against the floor and its rows were not kept, so the sliver-carried effect has not been read under the rule, and the registered validation has not been run under either reading.
+- *Status.* The registered validation (`scripts/study1_genuineness_validation.py`: a uniform effect at 2 ρ_w must survive and a single-egg carrier must trigger, 200 replicates each) is built and not run. A reading of R01–R03's rows by distance from the floor was made on 2026-11-17 and is not yet a dated entry. The gate read by the share a subset carries is R23 (at a half) and R25 (at a third, on fresh replicates). Amendment 2026-11-19 (second entry) made the reading at a third §6.8.6's rule. This entry's counts were read against the floor and its rows were not kept. R26 drew them again on the recorded seeds, read the sliver-carried effect under the rule, and ran the validation's two arms at the provisional floor under a seed of its own.
 
 **R06. Test C's interval.**
 - *Record.* `docs/phase6_diagnostics.md` 2026-11-12, and its second tier 2026-11-19 (second entry).
@@ -172,6 +172,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Not varied.* S1–S6, S8–S10 (the floors are thirty eggs' at every count), S13, S14. No roster that changes within a set; no carrier in two eggs or a few years, or beside an even effect; no missing data or uneven events on fresh replicates.
 - *Limits the record states.* The above; that 0.05 and 0.90 are this run's own bars and a third one of three cuts read; that whether a gate should also stop chance rejections is not a measurement.
 - *Status.* 14 of 14 lines held: the reading triggers on none of 504 even-effect rejections at thirty and sixty-five eggs and on 0.019 at ten, and on 0.949 to 1.000 of carried ones. With no effect it lets 19 positive verdicts in 8,000 through against the registered gate's 6; they read Outcome 12, and none reads Outcome 1 or 4. The owner adopted the reading on 2026-11-19. The cut has no source and is not derived: read afterwards on these rows and on R23's, both lines hold for cuts from about 0.23 to 0.38, a third is inside that range and a seventh is not (third entry). That range is this world's, and its two bars are choices.
+
+**R26. The rule of a third on the sliver's arms and on the validation's two.**
+- *Record.* `docs/phase6_diagnostics.md` 2026-11-19, fourth entry.
+- *Driver.* `scripts/study1_gate_third_arms.py` (`3235ee6`; run at `c76ffd0`). Vanda, one node: R05's 200 and 20 replicates drawn again on their recorded seeds, and 200 replicates of each validation arm under the measurement's own seed.
+- *Steers.* Nothing new. The owner asked for it on 2026-11-19, after adopting the rule: the two cases the amendment's record named as not read under it.
+- *World.* S. Part S is R05's world and rows: all 57 of that record's counts against the floor are reproduced. Part V is the registered validation's plan at the provisional floor and c: a uniform effect at 2 ρ_w and a 0.1-SD shift on one egg, 450 events, thirty eggs, 16 years.
+- *Production code.* Part S: R05's own effect-size and leave-out functions. Part V: `validation_replicate`, with production's `genuineness_gate` and its reading of the carrier. *Its own:* the two readings of part S's rows, and the floor reading beside production's verdict in part V.
+- *Varied.* As R05: S3, concentration in 15 windows or in one egg, and whether the metric flags all the carrying windows or half.
+- *Not varied.* As R05: real integrity metrics, a metric that flags under half of the carrying windows, concentration in a year, S7 and S9, re-matched baselines. In part V, the floor, c and the two arms' sizes.
+- *Limits the record states.* Part V is not §10's verdict: the registered driver takes its floor and c from §9's event-set verdict and draws the control's own streams. The egg rows are 20 replicates. A metric that flags 6 of the 15 carrying windows would leave about 0.36 of the effect, over the cut; that is arithmetic, and no such arm was drawn.
+- *Status.* 11 of 11 lines held. At a third the sliver's removal catches a sliver-carried effect in 185 of 187 at the smallest arm and in 200 of 200 at the four larger; no even effect is read as carried in 655, where the floor reading triggered on 66; a half-flagged sliver is caught in 0.82 to 1.00, where the floor reading's catch fades to none as the effect grows. Both validation arms pass on 200 of 200 at a third, and on 200 and 199 against the floor. The registered validation is still built and not run.
 
 ## 5. Entries: registered values and rules, and scope disclosures
 
@@ -299,7 +310,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 
 ## 6. What has been moved, and what never has
 
-"At size" means at World S's or World P's production size. The last column is the runs behind the decisions on Test D, the gate and the grid (R01–R05, R23, R25).
+"At size" means at World S's or World P's production size. The last column is the runs behind the decisions on Test D, the gate and the grid (R01–R05, R23, R25, R26).
 
 | Assumption | Moved anywhere | At size | Through Test D, the gate or the tree |
 |---|---|---|---|
@@ -317,7 +328,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 | S12 the calibration engine's path | one draw | — | no |
 | S13 Phase 4 not run | — | — | no |
 | S14 Test C's pooled null | R06 (second tier) | yes, on 100 effect replicates | no |
-| S15 the gate's inputs | R05, R23, R25 | partly | partly: carriers in one egg and one year, at three egg counts |
+| S15 the gate's inputs | R05, R23, R25, R26 | partly | partly: carriers in one egg and one year, at three egg counts, and the validation's two arms |
 
 **Never moved by any run.**
 

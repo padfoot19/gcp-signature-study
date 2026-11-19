@@ -77,6 +77,7 @@ References
   2026-10-30, seventh entry (the sliver, and the validation's pass rule).
 - ``docs/phase6_diagnostics.md`` 2026-10-30 (the arms read against the floor) and 2026-11-19,
   first and third entries (the rule confirmed, and the range of cuts).
+- ``docs/phase6_diagnostics.md`` 2026-11-19, fourth entry (this measurement's result).
 - ``scripts/study1_genuineness_sliver.py`` (part S's rows), ``scripts/study1_tree_power.py`` (the
   floor reading) and ``gcpsig.controls.runners.genuineness_validation`` (part V's replicate).
 """
