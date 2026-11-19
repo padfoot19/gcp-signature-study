@@ -1,0 +1,91 @@
+#!/bin/bash
+#PBS -N s1gate3
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=240gb
+#PBS -l walltime=05:00:00
+#PBS -j oe
+#
+# §6.8.6's rule of a third on the two arms it had not been read on, on Vanda. The owner's
+# instruction of 2026-11-19: measure the effect carried by the worst-integrity windows, and the
+# gate-validation's arms. Charged to CFP05-SF-180, as the run that confirmed the rule was.
+#
+# One job, three stages side by side on a whole node of 72 cores:
+#   - `study1_genuineness_sliver.py windows`: the 2026-10-30 run's 200 replicates of ten arms,
+#     drawn again on its recorded seeds, W_PAR at a time;
+#   - `study1_genuineness_sliver.py eggs`: its 20 replicates of six arms, E_PAR at a time;
+#   - `study1_gate_third_arms.py validation`: production's validation replicate, 200 of each arm
+#     under the measurement's own seed, V_PAR at a time.
+# Each stage appends a row a replicate and skips the replicates already there, so a job cut short
+# is submitted again as it is. The reading is done on the workstation from the three files:
+#   python scripts/study1_gate_third_arms.py read --windows W.jsonl --eggs E.jsonl \
+#       --validation V.jsonl --out arms.json
+# Submit from anywhere:
+#   qsub <this file>
+# The pilot, one replicate a stage on three cores:
+#   qsub -v W_REPS=1,E_REPS=1,V_REPS=1,W_PAR=1,E_PAR=1,V_PAR=1,OUT=$HOME/gate_third_arms_pilot \
+#        -l select=1:ncpus=3:mem=12gb -l walltime=01:30:00 <this file>
+#
+# Sizes, from `docs/phase6_diagnostics.md` 2026-10-30, measured on the workstation: the window
+# stage about 19 core-hours, the egg stage about 7, and a validation replicate of one arm 4 to 7
+# core-minutes, so 27 to 45 core-hours for the 400. About 70 core-hours in all. With 22, 10 and 40
+# at a time the validation stage is the longest, 200 pairs of about 12 minutes, 40 at a time:
+# about an hour. The walltime leaves room for a node four times slower. A whole node, because a
+# job beside a neighbour's stray processes ran at half speed (`study1_tree_stress_vanda.pbs`).
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
+set -euo pipefail
+
+PRECOMMIT_SHA="3235ee6"
+REPO="${REPO:-$HOME/gcpsig-tree}"
+OUT="${OUT:-$HOME/gate_third_arms}"
+W_REPS="${W_REPS:-200}"
+E_REPS="${E_REPS:-20}"
+V_REPS="${V_REPS:-200}"
+W_PAR="${W_PAR:-22}"
+E_PAR="${E_PAR:-10}"
+V_PAR="${V_PAR:-40}"
+DRIVER=scripts/study1_gate_third_arms.py
+# The driver runs the sliver measurement's stages and reads the tree measurement's floor reading,
+# so those two files are pinned too.
+DEPS=(scripts/study1_genuineness_sliver.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the three drivers unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+mkdir -p "$OUT/logs"
+HEAD_SHA=$(git rev-parse HEAD)
+echo "start $(date -u +%FT%TZ) commit $HEAD_SHA host $(hostname) job ${PBS_JOBID:-none} windows $W_REPS/$W_PAR eggs $E_REPS/$E_PAR validation $V_REPS/$V_PAR" | tee -a "$OUT/run.txt"
+
+"$PY" scripts/study1_genuineness_sliver.py windows --out "$OUT/W.jsonl" --replicates "$W_REPS" --workers "$W_PAR" > "$OUT/logs/windows.log" 2>&1 &
+PID_W=$!
+"$PY" scripts/study1_genuineness_sliver.py eggs --out "$OUT/E.jsonl" --replicates "$E_REPS" --workers "$E_PAR" > "$OUT/logs/eggs.log" 2>&1 &
+PID_E=$!
+"$PY" "$DRIVER" validation --out "$OUT/V.jsonl" --replicates "$V_REPS" --workers "$V_PAR" > "$OUT/logs/validation.log" 2>&1 &
+PID_V=$!
+
+FAILED=0
+wait "$PID_W" || { echo "FATAL: the window stage failed"; FAILED=1; }
+wait "$PID_E" || { echo "FATAL: the egg stage failed"; FAILED=1; }
+wait "$PID_V" || { echo "FATAL: the validation stage failed"; FAILED=1; }
+echo "end $(date -u +%FT%TZ) commit $HEAD_SHA host $(hostname) job ${PBS_JOBID:-none} failed $FAILED rows $(wc -l < "$OUT/W.jsonl") $(wc -l < "$OUT/E.jsonl") $(wc -l < "$OUT/V.jsonl")" | tee -a "$OUT/run.txt"
+exit "$FAILED"
