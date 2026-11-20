@@ -145,6 +145,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_level_locus_persistence_verification.py",
         "study1_level_locus_verification.py",
         "study1_level_share_directional.py",
+        "study1_period_rule.py",  # rho_window_equivalent and xi_0: its injections are multiples of them
         "study1_phase4_build_conformance.py",
         "study1_phase4_combined_design.py",
         "study1_phase4_combined_power.py",  # through study1_phase4_combined_design (lens 2, C1)
