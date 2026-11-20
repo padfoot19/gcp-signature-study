@@ -1037,13 +1037,13 @@ def test_grouped_test_c_hands_its_groups_to_the_inner_search(
     from gcpsig.supervised import test_c as tc
 
     seen: list[object] = []
-    fit = tc.GridSearchCV.fit
+    fit = GridSearchCV.fit
 
     def spy(self: object, X: object, y: object = None, **params: object) -> object:
         seen.append(params.get("groups"))
-        return fit(self, X, y, **params)  # type: ignore[arg-type]
+        return fit(self, X, y, **params)
 
-    monkeypatch.setattr(tc.GridSearchCV, "fit", spy)
+    monkeypatch.setattr(GridSearchCV, "fit", spy)
     rng = np.random.default_rng(4)
     ev, bl = rng.standard_normal((40, 340)), rng.standard_normal((200, 340))
     groups = (np.arange(40), np.tile(np.arange(40), 5))

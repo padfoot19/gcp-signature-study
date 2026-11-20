@@ -211,7 +211,7 @@ def nested_cv_out_of_fold(
     n_outer_folds: int = N_OUTER_FOLDS,
     n_inner_folds: int = N_INNER_FOLDS,
     seed: int,
-    groups: npt.NDArray[np.int_] | None = None,
+    groups: npt.ArrayLike | None = None,
 ) -> list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]]:
     """Run Test C's nested CV and return each outer fold's held-out labels and scores.
 
@@ -297,7 +297,7 @@ def _per_fold_auc_via_nested_cv(
     n_outer_folds: int,
     n_inner_folds: int,
     seed: int,
-    groups: npt.NDArray[np.int_] | None = None,
+    groups: npt.ArrayLike | None = None,
 ) -> npt.NDArray[np.float64]:
     """Run nested 5×5 CV and return the per-outer-fold AUC array (:func:`nested_cv_out_of_fold`)."""
     folds = nested_cv_out_of_fold(
