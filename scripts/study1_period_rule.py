@@ -108,6 +108,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.1, §5.3, §6.1, §6.6, §6.8.5, §6.8.7, §7.8-A4, §7.8-D2.
 - ``scripts/study1_tree_power.py`` (the generator, the features and the provisional constants).
+- ``docs/phase3_diagnostics.md`` 2026-11-20, the record of this stage's run (Vanda, 1,200 sets).
 - Westfall & Young (1993), the min-p of several tests; Bonferroni's bound is what the
   combination uses.
 """

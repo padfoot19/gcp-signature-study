@@ -1914,3 +1914,95 @@ Also, at 200 replicates the 0.08 bar is about two standard errors above 0.05, an
 - The run's own: generator (ii), Gaussian events against binomial baselines, c = 0.5 and N = 30 provisional, one seed, a set's cells sharing their baselines.
 - The chance-rejection rows rest on the 24 null sets whose headline rejects.
 - The null cell's 36 at 3,600 s was read at 46 of 800 on further sets (2026-11-17, second entry); these counts are the first run's.
+
+## 2026-11-20 — a second window rule, Test A over the registered periods: on 1,200 synthetic sets it holds its level, finds 92.5% of effects spread over the registered periods where the central window finds 12%, and keeps 97% of those in the window
+
+**Why.** §5.3's central window reads 116 of the main set's 5,824 registered hours, so an effect
+spread over the registered periods is almost invisible to Test A, and Outcome 13's reading rests
+on that. On 2026-11-20 the owner chose to add a second rule, Test A on every 15-minute tile of
+the registered periods decided with the central rule by min-p, measured before any amendment
+(the owner's decisions "Add a second rule", "Two readings, test
+decides", "Shifted schedules, by event", "Build and submit").
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_period_rule.py`,
+`53783d2`; job file `b65df50`, sizes from the pilot `1ed430e`):
+
+- *Tiles.* Each registered window of L s holds max(1, ⌊L/900⌋) tiles of 900 s, centred.
+- *Baselines.* Shadow schedules: the event's whole schedule shifted by whole weeks. The candidate
+  reads the five near shadows, within six weeks either side; two and all ten are compared.
+- *Null.* Which schedule of a block (the event and its shadows) is the event is permuted,
+  B = 10,000. The tile-level permutation is computed beside it, as the null not taken.
+- *Statistic.* The unbiased linear MMD² at L = 5, c = 0.5, under two weightings: every tile
+  equal, and every event equal (a tile weighs 1/√ its event's tiles).
+- *Combination.* p = min(1, 2 · min(p_central, p_period)).
+- *Lines.* (1) Level: every rule's rejection rate on `null`, and the period rule's on
+  `null_structured`, passes an exact binomial upper-tail test at 0.01. (2) Spread: the
+  combination detects ≥ 0.80 of `spread_1`. (3) Window: it keeps ≥ 0.95 of `window_1`. (4) The
+  weighting is the one with the higher lower rate over `spread_1` and `field_65`, tile unless
+  event's exceeds it by more than 2 SE.
+- *Sets.* 600 `plain` (eight cells), 400 `structured` (year terms and bursts, two cells), 200 at
+  65 eggs (one cell), on the main set's 465-event calendar. Seed 2026112001.
+
+**The run.** Vanda, six whole-node packs, 2026-11-20: `1597787`–`1597790`, `1597792`, and pack 4
+as `1598218` (its first submission, `1597791`, never started: 21 failed launches, exit −10, a
+node that could not resolve the user, then a system hold). All exit 0, 1,200 records, about
+1,544 core-hours against 1,580 planned, peak 1.75 GB.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are byte-
+  identical (SHA-256 `a50fad74…`).
+- The pilot's three sets (`1597310`) equal the full run's replicate 0 in every cell; only the
+  timing differs.
+- Rates recounted from the records' p-values, without the driver's composition, equal the table.
+- Records and the composition: `results/study1_period_rule_2026-11-20/vanda/full/`.
+
+**Result: rejection rate at α = 0.05** (near shadows; the second figure in each pair at 0.005).
+
+| cell | sets | central | period, tile | period, event | combination, tile | combination, event |
+|---|---|---|---|---|---|---|
+| null | 600 | 0.047 / 0.005 | 0.043 / 0.005 | 0.053 / 0.003 | 0.045 / 0.002 | 0.040 / 0.002 |
+| spread_0.5 | 600 | 0.055 | 0.253 | 0.328 | 0.182 | 0.247 |
+| spread_0.75 | 600 | 0.080 | 0.578 | 0.730 | 0.452 | 0.625 |
+| spread_1 | 600 | 0.122 / 0.017 | 0.883 | 0.962 | 0.803 / 0.447 | 0.925 / 0.680 |
+| spread_1.5 | 600 | 0.215 | 0.998 | 1.000 | 0.998 | 1.000 |
+| window_1 | 600 | 0.985 / 0.863 | 0.062 | 0.093 | 0.970 / 0.798 | 0.970 / 0.798 |
+| hour_1 | 600 | 0.498 | 0.102 | 0.228 | 0.383 | 0.437 |
+| field_30 | 600 | 0.057 | 0.455 | 0.327 | 0.330 | 0.217 |
+| null_structured | 400 | 0.115 | 0.055 | 0.068 | 0.102 | 0.095 |
+| spread_1_structured | 400 | 0.233 | 0.637 | 0.833 | 0.600 | 0.787 |
+| field_65 | 200 | 0.095 | 1.000 | 0.985 | 1.000 | 0.960 |
+
+**The lines.** All four held.
+1. *Level.* Every rule on `null` lies between 0.040 and 0.053, upper tails 0.38 to 0.89. On
+   `null_structured` the period rule reads 0.055 (tile) and 0.068 (event, 27 of 400, upper tail
+   0.073), the highest rate the line passes.
+2. *Spread.* 0.925 (555 of 600, Wilson 0.901–0.943) under the adopted weighting.
+3. *Window.* 0.970 (582 of 600, Wilson 0.953–0.981).
+4. *Weighting: event.* Its lower rate is 0.925 against tile's 0.803, 0.122 apart at an SE of
+   0.019.
+
+**What it says.**
+- **The rule finds what the central window cannot, and costs it little.** An effect spread at the
+  claimed total over the registered periods is found in 92.5% of sets against the central
+  window's 12.2%. An effect in the window is kept in 97.0% against 98.5%; an hour-long one in
+  43.7% against 49.8%.
+- **The near shadows are the right baselines.** On the structured background, all ten shadows,
+  reaching other years, put the combination at 0.292 under no effect; the near five at 0.095.
+- **The block null is needed.** The tile-level permutation null rejects 0.138 of
+  `null_structured`, the clustering the design predicted.
+- **The structured background's excess is the central rule's.** Under no effect the central rule
+  reads 0.115 there and the combination 0.095, while the period rule holds. That is §7.8-D2's
+  exposure of the central rule's baselines to other years' terms, known before this run and not
+  this rule's, and the level line was written for the period rule there for that reason.
+- **The field model at 30 eggs favours the tile weighting** (0.330 against 0.217 for the
+  combination); at 65 eggs both pass 0.96. The weighting line read the two cells it names.
+
+**What this does not establish.**
+- **Stage 2.** Test D, the genuineness gate and Phase 5 on the rule are not measured, and the
+  outcome tree's rates under it are unknown.
+- **The archive.** Synthetic sets from `scripts/study1_tree_power.py`'s generator on the
+  registered calendar; real per-egg variance, missingness and rosters are not modelled.
+- **Another rule.** One tile length, one shadow distance, one combination rule.
+
+**What follows.** Nothing is amended. The lines, the weighting and stage 2's sizing go to the
+owner (`docs/simulation_assumptions_register.md` R27).

@@ -184,6 +184,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* Part V is not §10's verdict: the registered driver takes its floor and c from §9's event-set verdict and draws the control's own streams. The egg rows are 20 replicates. A metric that flags 6 of the 15 carrying windows would leave about 0.36 of the effect, over the cut; that is arithmetic, and no such arm was drawn.
 - *Status.* 11 of 11 lines held. At a third the sliver's removal catches a sliver-carried effect in 185 of 187 at the smallest arm and in 200 of 200 at the four larger; no even effect is read as carried in 655, where the floor reading triggered on 66; a half-flagged sliver is caught in 0.82 to 1.00, where the floor reading's catch fades to none as the effect grows. Both validation arms pass on 200 of 200 at a third, and on 200 and 199 against the floor. The registered validation is still built and not run.
 
+**R27. A second window rule: Test A over the registered periods (stage 1).**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-20; pilot `1597310`, 2026-11-20.
+- *Driver.* `scripts/study1_period_rule.py` (`53783d2`; job file `b65df50`). Vanda, 1,200 sets read in eleven cells.
+- *Steers.* Whether Phase 3 adds the registered-period rule beside §5.3's central window, its baselines and its weighting, and so Outcome 13's reading (the owner's decisions of 2026-11-20; nothing amended).
+- *World.* S, on the main set's 465-event registered calendar, tiled at 900 s. Plain sets (null; spread over the registered periods at 0.5 to 1.5 times the claimed total; in the window; over an hour; a field at 30 eggs), structured sets (year terms and bursts: null, spread), and a field at 65 eggs.
+- *Production code.* §5.1's feature and the engine's linear level permutation test for the central rule. *Its own:* the tiles, the shadow schedules, the block null and the two weightings.
+- *Varied.* Where the effect sits in time (S4), its size (S3), the background (structured terms), the egg count at one cell, and the shadows read (two, five, ten).
+- *Not varied.* S1, S2, S5–S10, S13–S15; one tile length; one combination rule.
+- *Limits the record states.* Stage 2 (Test D, the gate, Phase 5 on the rule) unmeasured; the archive; the central rule's own excess on the structured background (§7.8-D2).
+- *Status.* All four lines held: level, spread 0.925, window 0.970, weighting event. The decision is the owner's.
+
 ## 5. Entries: registered values and rules, and scope disclosures
 
 **R07. Test B's family-wise p.**
