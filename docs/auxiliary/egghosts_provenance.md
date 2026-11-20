@@ -63,8 +63,8 @@ These are facts about the snapshot, for the owner. The first three are met by th
 
 ## What the draft mapping gives (2026-11-20)
 
-`configs/device_family_mapping.yaml`, a draft for the owner's review, reads 23 rows otherwise than
-by default, each with the table text it rests on; `gcpsig.alternatives.egghosts` builds the
+`configs/device_family_mapping.yaml`, a draft for the owner's review, reads 29 rows otherwise than
+by default (23 for histories, six more for coordinates, below), each with the text it rests on; `gcpsig.alternatives.egghosts` builds the
 periods. On this snapshot it gives **165 periods over 142 egg IDs**, none of one ID overlapping:
 93 Orion, 54 Mindsong, 6 PEAR and 12 `other`. Eight earlier rows are ended by a later row for the
 same ID (succession), and four eggs' sites are uncertain over part or all of their span (103, 108,
@@ -86,20 +86,32 @@ each year, as an upper bound:
 | 2011 | 78 | 40 | 4 | 6 |
 | 2014 | 83 | 42 | 4 | 9 |
 
-**Coordinates that disagree with the row's own location text,** by a reading of the place names
-(distances approximate). The draft leaves them as the table gives them, except egg 1026's
-longitude, whose comment states the correction. They matter to §6.9.2 only for eggs that
-contribute 30 events.
+**Coordinates that disagree with the row's own location text,** corrected to the named place
+from GeoNames, the owner's decision of 2026-11-20, each mapping entry citing its record. The
+GeoNames search pages were fetched on 2026-11-20 for these seven place names alone, and are kept
+out of tree in `data/auxiliary/geonames_2026-11-20/` (SHA-256 below). Before the correction two of
+the units counted nobody within 100 km (eggs 2093 and 4101), and the measurement of 2026-11-20
+(`docs/alternatives_diagnostics.md`, second entry) ran without them.
 
-| row | egg | location text | table coordinates | the place, roughly | note |
-|---|---|---|---|---|---|
-| 31 | 1026 | Bangalore, India | 13.8, 177.3 | 12.97, 77.59 | longitude corrected to 77.3 by the comment "add 100 lng"; latitude ~90 km off |
-| 110 | 2093 | Saint John, NB, Canada | 41.447, −66.076 | 45.27, −66.06 | ~420 km south; comment "No data" |
-| 117 | 1095 | Northcliff, South Africa | −28.072, 26.065 | −26.14, 27.97 | ~280 km |
-| 129 | 3103 | Al Hofuf, Saudi Arabia | 50.8, 49.5 | 25.38, 49.59 | latitude ~25° off; end "Never succeeded" |
-| 132 | 4101 | Kamuela, HI, USA | 20.183, −150.669 | 20.02, −155.67 | ~520 km, at sea |
-| 136 | 1295 | Capetown, South Africa | −34.583, 18.289 | −33.92, 18.42 | ~75 km, at sea |
-| 141 | 3106 | Coronation, Alberta, CA | 52.091, 111.446 | 52.09, −111.45 | longitude's sign |
+| row | egg | location text | table coordinates | corrected to | GeoNames | note |
+|---|---|---|---|---|---|---|
+| 31 | 1026 | Bangalore, India | 13.8, 177.3 | 12.97194, 77.59369 | 1277333 | the comment says 100 was added to the longitude; latitude ~90 km off |
+| 110 | 2093 | Saint John, NB, Canada | 41.447, −66.076 | 45.27076, −66.05616 | 6138517 | ~420 km south, at sea; comment "No data" |
+| 117 | 1095 | Northcliff, South Africa | −28.072, 26.065 | −26.14619, 27.97068 | 969688 | ~280 km |
+| 129 | 3103 | Al Hofuf, Saudi Arabia | 50.8, 49.5 | 25.36467, 49.58764 | 109571 | latitude ~25° off; end "Never succeeded" |
+| 132 | 4101 | Kamuela, HI, USA | 20.183, −150.669 | 20.02323, −155.67288 | 5854571 | ~520 km, at sea (Waimea, whose post office is Kamuela) |
+| 136 | 1295 | Capetown, South Africa | −34.583, 18.289 | −33.92584, 18.42322 | 3369157 | ~75 km, at sea |
+| 141 | 3106 | Coronation, Alberta, CA | 52.091, 111.446 | 52.09311, −111.44621 | 5928107 | longitude's sign |
+
+| GeoNames page | SHA-256 |
+|---|---|
+| `Al_Hufuf.html` | `29fdfc12ea481e3e322abe1ffa1125fd086a7f1fc8146958ffc42f34a14f532d` |
+| `Bengaluru.html` | `203e14e5ef96f33810272c3a070d4bfd97583e2c39357d2afed87df27e98875c` |
+| `Cape_Town.html` | `79a60dbe5627fec01ceb9e67d9f04a107cf769906fca8c1c95c350008e7bee67` |
+| `Coronation.html` | `d574afe8076d0db8bca9ece2d3f4e4972baeca3ce62ee6fe57c3bbb8955a374b` |
+| `Kamuela.html` | `2d86f694f0d797667cdbe2d9943f0214ea27288c2a7c0f7737d548c4a320f500` |
+| `Northcliff.html` | `2bded7ec03dc1cef3f9593903609a55d26987d22153bff6271ad1fdee3d157dd` |
+| `Saint_John.html` | `2d0a5b62a09c69bdd8976da0ab6910ab7bbb93c487c835339ffb2afd6e9380dd` |
 
 ## Re-verification
 

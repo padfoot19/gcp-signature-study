@@ -18,8 +18,10 @@
 #   later's begins, the earlier ends there.
 # - An undated device change sends the uncertain span to `other` (the owner, 2026-11-20).
 #
-# Not resolved here, and listed for the owner in docs/auxiliary/egghosts_provenance.md: rows
-# whose coordinates disagree with their own location text, and archive eggs with no row.
+# - Coordinates that contradict the row's own location text are corrected to the named place
+#   from GeoNames (the owner, 2026-11-20), each entry citing its GeoNames record.
+#
+# Not resolved here: archive eggs with no row (docs/auxiliary/egghosts_provenance.md).
 
 snapshot_sha256: 55518bd2ef21f73f729c51816c8e32ddaacedd07063bc87e7ceb2e684c835235
 
@@ -76,9 +78,9 @@ rows:
 
   - row: 31
     site_id: 1026-DD
-    basis: "comments 'OFF 2007? ISP blk add 100 lng': the longitude 177.3 carries 100 added, so 77.3 (Bangalore)"
+    basis: "location 'Bangalore, India'; table coordinates (13.8, 177.3), the longitude carrying the 100 its comment says was added ('ISP blk add 100 lng') and the latitude ~90 km off: corrected to the named place, GeoNames 1277333 (Bengaluru), the owner's decision of 2026-11-20"
     periods:
-      - {family: Orion, from: 1999-12-30, lat: 13.8, lon: 77.3}
+      - {family: Orion, from: 1999-12-30, lat: 12.97194, lon: 77.59369}
 
   - row: 34
     site_id: 142-ETH
@@ -170,6 +172,18 @@ rows:
       - {egg: 119, family: Mindsong, from: 2006-03-24}
       - {family: Mindsong, from: 2012-03-01}
 
+  - row: 110
+    site_id: 2093-ETH
+    basis: "location 'Saint John, NB, Canada'; table coordinates (41.447, -66.076) lie ~420 km south, at sea: corrected to the named place, GeoNames 6138517 (Saint John, New Brunswick), the owner's decision of 2026-11-20"
+    periods:
+      - {family: Orion, from: 2008-05-02, lat: 45.27076, lon: -66.05616}
+
+  - row: 117
+    site_id: 1095-ETH
+    basis: "location 'Northcliff, South Africa'; table coordinates (-28.072, 26.065) lie ~280 km from it: corrected to the named place, GeoNames 969688 (Northcliff, a section of Johannesburg), the owner's decision of 2026-11-20. Start '2009-??-??' gives no date"
+    periods:
+      - {family: Orion, lat: -26.14619, lon: 27.97068}
+
   - row: 122
     site_id: 4251-ETH
     basis: "comments 'Change to TrueRNG Feb 15 2015'"
@@ -177,11 +191,35 @@ rows:
       - {family: Orion, from: 2009-07-28, to: 2015-02-15}
       - {family: other, from: 2015-02-15}
 
+  - row: 129
+    site_id: 3103-ETH
+    basis: "location 'Al Hofuf, Saudi Arabia'; table coordinates (50.8, 49.5), latitude ~25 degrees off: corrected to the named place, GeoNames 109571 (Al Hufuf), the owner's decision of 2026-11-20"
+    periods:
+      - {family: other, from: 2011-05-06, lat: 25.36467, lon: 49.58764}
+
+  - row: 132
+    site_id: 4101-ETH
+    basis: "location 'Kamuela, HI, USA'; table coordinates (20.183, -150.669) lie ~520 km at sea: corrected to the named place, GeoNames 5854571 (Waimea, whose post office is Kamuela), the owner's decision of 2026-11-20"
+    periods:
+      - {family: other, from: 2011-09-28, lat: 20.02323, lon: -155.67288}
+
+  - row: 136
+    site_id: 1295-ETH
+    basis: "location 'Capetown, South Africa'; table coordinates (-34.58338, 18.2886) lie ~75 km away, at sea: corrected to the named place, GeoNames 3369157 (Cape Town), the owner's decision of 2026-11-20"
+    periods:
+      - {family: Orion, from: 2012-03-20, lat: -33.92584, lon: 18.42322}
+
   - row: 138
     site_id: 1096-ETH
     basis: "start '2009-05-14, 2012-07-28'; comments 'Egg 1086 moved from Singapore in 2012' (row 119 is egg 1096 at Singapore from 2009-05-14): here from 2012-07-28"
     periods:
       - {family: Orion, from: 2012-07-28}
+
+  - row: 141
+    site_id: 3106-ETH
+    basis: "location 'Coronation, Alberta, CA'; table coordinates (52.091, 111.446), the longitude's sign wrong: corrected to the named place, GeoNames 5928107 (Coronation, Alberta), the owner's decision of 2026-11-20. Start '2013-?-?' gives no date"
+    periods:
+      - {family: other, lat: 52.09311, lon: -111.44621}
 
   - row: 142
     site_id: 3066-ETH
