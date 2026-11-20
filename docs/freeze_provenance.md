@@ -187,6 +187,15 @@ of Phases 3-5. What a sceptic should know: that prose does describe faults in nu
 few hardware failures. None of it mentions an event, and the list's dates were not compared with
 the event calendar when these choices were made.
 
+**A third file from GCP: the egg-host table (added 2026-11-20).** On the owner's word of
+2026-11-20, GCP's egg-host page and the data file it is built from (`markers.xml`) were fetched,
+so that §6.9.1's device mapping and §6.9.2's coordinates can be written against the real format.
+The file gives each egg-site's device, coordinates, host, start date and comments, and holds no
+trial value; it stays out of tree, under `data/auxiliary/`, and its hashes and contents are
+recorded in `docs/auxiliary/egghosts_provenance.md`. What a sceptic should know: its comments
+record outages and transfers by date ("OFF 2007?", "No data"), as the error list does, and none
+mentions an event.
+
 ---
 
 ## 4. What this does **not** establish
