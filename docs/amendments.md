@@ -10704,3 +10704,75 @@ The Study 2 proposal's Market appendix had its specification frozen "before any 
 - `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. The probe: what the server holds, which routes answer, the days missing and the events they touch.
 - `docs/phase1_diagnostics.md` 2026-09-09 (fourth entry) — **unmeasured**. Its mutation campaign ran 198 mutants on the downloader that found its days through the manifests. The request by date replaced that code on 2026-11-19, and the campaign has not been run on it.
 - `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. §11's band with the events the pipeline cannot compute left out. It reads the days the server lacks, which the route does not change.
+
+## 2026-11-20 (second entry) — §7.7's rule 4 leaves out an underpowered test as it does a demoted one, and a base Outcome 8 is attributed by §6.9.9 alone
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. The battery's statistics and §7.7's rules were built on 2026-11-20 and run only on a scratch Gaussian model (`docs/alternatives_diagnostics.md` 2026-11-20).
+- **Found by:** that build. Writing `gcpsig.alternatives.attribution` against §7.7 and §10 met two places where the text gives a rule no single reading. The build returned one of them as undetermined and put both to the owner.
+- **Verification:** every pattern of the four verdicts was enumerated against §7.7's signature table, 192 for a base Outcome 1, 4, 6 or 12 (`tests/alternatives/test_attribution.py`).
+- **Decided:** by the owner, 2026-11-20, each on the options put to them, and on a third case the first decision opened.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 (Outcomes 9 and 10), §7.7 (the role paragraph, the base-outcome note, the signature-framework paragraph, rule 4, "Underpowered coordinates", "Calibration and fallback"), §9.4 (per-test power and the joint false-positive rate), §10 (two bullets), and Appendix A (two rows).
+- **Cascade into `proposal_v2.tex`:** §5.1, the *Alternative-Mechanism Battery* paragraph's sentence on attribution; §5.3, the battery item; §7.6, the sentence on what survives the battery. The PDF is rebuilt in the same commit.
+
+**The finding.**
+- **An underpowered test blocked rule 4, and a demoted test did not.** Rule 4 keeps the base outcome when every engaged primary test is not supported. §7.7's "Underpowered coordinates" sends a signature to §7.5 when a coordinate defining it is underpowered, and rule 4's signature is defined by all four of §6.9.1–§6.9.4. §10 excludes a demoted test from the rules. A test that failed its §9.4 calibration therefore left Outcome 1 standing, and a test that ran with one family or category under 30 events sent it to §7.5. The test that ran says more than the one that could not be calibrated, and the rule treated it worse.
+- **A base Outcome 8 was read two ways.** §7.7's scope paragraph says §6.9.1–§6.9.4 stratify the aggregate statistic, which is null for Outcome 8, and that its signature table and rules apply to base Outcomes 1, 4, 6 and 12 and not to 8, which §6.9.9 alone attributes. The base-outcome note applied the battery's modifiers to a base Outcome 8 "exactly as to Outcome 1". Rule 4 listed §6.9.1–§6.9.4 among its tests for it, the fallback divided by five for it, and §7.4 wrote Outcomes 9 and 10 for "Phase 3 and/or Phase 5", where a rejection by Phase 5 alone is a base Outcome 8. The two readings differ when one of the four reads consistent. The proposal's Outcomes 9 and 10 read "Phase 3 rejects", and its battery paragraph scopes the fifth test to Outcome 8 "whose defining aggregate-invisibility the other four cannot see".
+- **Leaving tests out can leave none.** With an underpowered test left out of rule 4 as a demoted one is, all four can be left out, and rule 4 would keep the base outcome on a battery that tested nothing.
+
+**The decision** (the owner, 2026-11-20):
+1. **Rule 4 leaves out an underpowered test, as it does a demoted one,** and the report names each beside the retained outcome. Rules 1 to 3 are unchanged: an underpowered coordinate defining their signatures still blocks them.
+2. **If rule 4 leaves out every test,** the result is reported under §7.5 with the caveat that the battery could not have attributed it, as §7.7's scope paragraph already reports a base Outcome 8 while §6.9.9 is unbuilt.
+3. **The scope paragraph governs a base Outcome 8.** §6.9.9 is the one primary test engaged for it, read on its two-tier rule, and §6.9.1–§6.9.4 are reported for it descriptively. The base-outcome note and rule 4 say so. The fallback's divisor is four for a base Outcome 1, 4, 6 or 12, and a base Outcome 8 needs none, one test being engaged. Per-test power under the fallback is re-measured at 0.0125, the one per-test level left; it was 0.010, the stricter of α/4 and α/5. §7.4's Outcomes 9 and 10 need a Phase 3 rejection, with or without Phase 5, as the proposal's already do.
+4. **Unchanged:** the five rules' order, the signature table, rules 1 to 3, the joint false-positive target and its count, and §6.9.9's two tiers. A test rule 4 leaves out does not change the divisor.
+
+**What is given up, stated.**
+- **A survivor's claim can rest on fewer tests.** "Signal present; tested alternatives not supported" may now be reported with a test underpowered as well as with one demoted. The report names it, so the claim says which alternatives were not tested.
+- **Outcomes 9 and 10 for a signal Test A cannot see.** A base Outcome 8 can no longer be attributed to sociological-electromagnetic coupling or to the archive layer. §6.9.1–§6.9.4 stratify a statistic that is null for it, so those attributions would have rested on stratum differences in noise.
+
+**Not decided here.**
+- **§9.4's calibration.** Where it runs, the tuning set's 34 events as written or the main set's geometry, waits on a measurement of both, the owner's decision of 2026-11-20. Nothing here changes §9.4's gates.
+- **The joint false-positive rate's computation.** §9.4 runs rules 1 to 4 under synthetic null. Rule 4 now leaves out underpowered tests, so the harness that measures it, not built, runs the rules as amended.
+
+**The original text.**
+
+§7.7's role paragraph read "the §6.9 primary battery (§6.9.1–§6.9.4, and §6.9.9 for a base Outcome 8) is applied as a *modifier*". It now reads "(§6.9.1–§6.9.4, or §6.9.9 alone for a base Outcome 8)".
+
+The base-outcome note's last sentence read:
+
+> The §6.9 battery modifiers below apply to a base Outcome 8 exactly as to Outcome 1 (rule 4 retains either as a battery-survivor).
+
+It now reads:
+
+> For a base Outcome 8 the battery is §6.9.9 alone, read on its two-tier rule (scope paragraph, above), and rule 4 retains either outcome as a battery-survivor.
+
+The signature-framework paragraph read "§6.9.1–§6.9.4, and §6.9.9 in addition for a base Outcome 8". It now reads "§6.9.1–§6.9.4 for a base Outcome 1, 4, 6 or 12, and §6.9.9 for a base Outcome 8".
+
+Rule 4 read:
+
+> 4. **Survives battery → base outcome retained (strengthened):** every *engaged* primary test not-supported — §6.9.1–§6.9.4, and §6.9.9 in addition where the base outcome is 8 (its own two-tier routing above governs how §6.9.9 is read).
+
+It now reads:
+
+> 4. **Survives battery → base outcome retained (strengthened):** every *engaged* primary test not-supported — §6.9.1–§6.9.4 for a base Outcome 1, 4, 6 or 12, and §6.9.9 for a base Outcome 8 (its own two-tier routing above governs how it is read). A test that is underpowered or demoted is left out of this rule and named beside the retained outcome (Underpowered coordinates, below; §10). If every test is left out, the result is reported under §7.5 with the caveat that the battery could not have attributed it.
+
+"Underpowered coordinates" gains a last sentence: "Rule 4 is the exception: an underpowered coordinate is left out of it, as a demoted test is, and named."
+
+"Calibration and fallback" read "**The divisor is the count of primary tests actually engaged, which is conditional:** α/4 = 0.0125 for a base outcome other than 8, and α/5 = 0.010 for a base Outcome 8, because §6.9.9 is engaged only for a base Outcome 8 (§6.9 preamble, and the Outcome-8 routing above)." It now reads "**The divisor is the count of primary tests engaged for the base outcome:** α/4 = 0.0125 for a base Outcome 1, 4, 6 or 12. A base Outcome 8 engages §6.9.9 alone, and one test needs no correction (§6.9 preamble, and the Outcome-8 routing above). A test rule 4 leaves out does not change the divisor."
+
+§9.4's per-test power read "each primary test's power is re-measured at **0.010**, the stricter of the fallback's per-test levels (α/4 = 0.0125, or α/5 = 0.010 for a base Outcome 8; for §6.9.9, its self-contained validation)". It now reads "the power of each of §6.9.1–§6.9.4 is re-measured at **0.0125**, the fallback's per-test level (α/4; §6.9.9, engaged alone for a base Outcome 8, needs no correction)". Its joint false-positive paragraph read "(α/4 = 0.0125 per primary test, or α/5 = 0.010 for a base Outcome 8, per §7.7's conditional divisor) is adopted, per-test power is re-measured at 0.010 (above)". It now reads "(α/4 = 0.0125 per primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which needs none) is adopted, per-test power is re-measured at 0.0125 (above)".
+
+§10's two bullets read "at 0.010, the stricter of the fallback's α/4 and α/5" and "(α/4 = 0.0125 per primary test, or α/5 = 0.010 for a base Outcome 8), and per-test power is re-checked at 0.010 (§9.4)". They now read "at 0.0125, the fallback's α/4" and "(α/4 = 0.0125 per primary test; a base Outcome 8 engages §6.9.9 alone, which needs none), and per-test power is re-checked at 0.0125 (§9.4)". Appendix A's two rows follow.
+
+§7.4's Outcomes 9 and 10 read "Phase 3 and/or Phase 5 reject". They now read "Phase 3 rejects, with or without Phase 5,".
+
+The proposal's battery paragraph read "all-null indicates a signal that survives the battery"; it now reads "all-null among the tests it can engage indicates a signal that survives the battery". Its calibration item read "re-checked at 0.010, the stricter of the fallback's two per-test levels"; it now reads "re-checked at 0.0125, the fallback's per-test level". Its attribution section read "if every battery test is null"; it now reads "if every battery test it can engage is null".
+
+**In the same commit, adding nothing further to the protocol:**
+- **`gcpsig.alternatives.attribution`** follows the amended rules. The undetermined result for a base Outcome 8 is removed, an `Attribution` names the tests reported descriptively, and an empty battery has its own §7.5 caveat. Its tests enumerate the 192 patterns against the amended table.
+- **The registry's** `s1-battery-attribution-rules` note follows.
+- **The proposal's PDF** is rebuilt and the reading copies refreshed.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **basis**. The build that found both readings and put them to the owner. Its scratch runs measured the stratified tests' rates and read no attribution rule, so this entry does not disturb them.

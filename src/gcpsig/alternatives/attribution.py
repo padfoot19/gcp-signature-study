@@ -10,29 +10,27 @@ mechanisms, and five precedence-ordered rules map their joint pattern to one rea
    do not constrain it.
 3. **Instrumental, Outcome 7**: the §6.8.6 gate survived, §6.9.1 consistent, and §6.9.2, §6.9.3
    and §6.9.4 not supported.
-4. **Survives the battery**: every engaged test not supported. The base outcome stands.
+4. **Survives the battery**: every engaged test not supported, an underpowered or demoted test
+   left out and named. The base outcome stands. With every test left out the result goes to
+   §7.5, with the caveat that the battery could not have attributed it.
 5. **Otherwise, §7.5**, with every verdict described and no single attribution.
 
-**Three readings this module makes, each from the text.**
+**How a test that did not run in full is read.**
 
-- *An underpowered coordinate.* A signature it defines cannot be asserted, so rules 1, 3 and 4
-  do not match where any of the four is underpowered, and rule 2 does not where §6.9.2 or §6.9.3
-  is. The result then falls to rule 5 with the coordinate named (§7.7, "Underpowered
-  coordinates").
+- *An underpowered coordinate.* A signature of rules 1 to 3 that it defines cannot be asserted:
+  rules 1 and 3 do not match where any of the four is underpowered, and rule 2 does not where
+  §6.9.2 or §6.9.3 is (§7.7, "Underpowered coordinates"). Rule 4 leaves it out and names it
+  (amendment 2026-11-20, second entry).
 - *A demoted test* (§10) is excluded from the rules, and a signature that requires it is
   modified. Where a signature asks the test to be not supported, the coordinate is dropped.
   Where it asks the test to be consistent, the signature cannot be asserted: with §6.9.2 or
   §6.9.3 demoted the other alone is not Outcome 9, which is §10's own example.
 - *The gate.* Outcomes 1, 4, 6 and 12 are reached only past a surviving gate, so rule 3's
-  precondition holds for them. A base Outcome 8 has a Test A in the null zone and no gate
-  verdict, so rule 3 does not apply to it.
+  precondition holds for them.
 
-**One place the text disagrees with itself, returned as undetermined.** For a base Outcome 8,
-§7.7's scope paragraph says the §6.9.1–§6.9.4 rules do not apply and §6.9.9 alone decides. Its
-base-outcome note, rule 4, the fallback's divisor of five and Outcomes 9 and 10 as §7.4 writes
-them say the four tests are engaged for it too. The two readings agree where none of the four is
-consistent or underpowered, and that case is routed by §6.9.9. Any other is refused with both
-clauses named (:data:`UNDETERMINED_OUTCOME_8_BATTERY`): a finding for the owner.
+**A base Outcome 8** engages §6.9.9 alone, read on its two tiers: §7.7's scope paragraph governs
+since amendment 2026-11-20, second entry. §6.9.1–§6.9.4 stratify the aggregate statistic, which is
+null for it, and are reported for it descriptively.
 
 Nothing here runs a test. It reads verdicts.
 
@@ -41,6 +39,7 @@ References
 - ``docs/pre_registration.md`` §7.7 (the rules, the signature table, underpowered coordinates),
   §6.9.9 (the two-tier rule for a base Outcome 8), §7.4 (Outcomes 7, 9 and 10), §10 (a demoted
   test).
+- ``docs/amendments.md`` 2026-11-20, second entry (rule 4, and a base Outcome 8).
 - :mod:`gcpsig.supervised.outcome` (the base outcome this overlay is applied to).
 """
 
@@ -101,13 +100,14 @@ class BatteryVerdicts:
 class Attribution:
     """What the battery makes of a base outcome.
 
-    One of four: a named outcome (``outcome``, with the ``mechanism`` a rule attributed it to
-    where one did); a mechanism §7.4 gives no number (``mechanism`` alone); a §7.5 report
-    (``section_7_5``); or a refusal (``undetermined``).
+    One of three: a named outcome (``outcome``, with the ``mechanism`` a rule attributed it to
+    where one did); a mechanism §7.4 gives no number (``mechanism`` alone); or a §7.5 report
+    (``section_7_5``).
     """
 
     base: BaseOutcome
-    #: The rule that applied, 1 to 5; ``None`` where §6.9.9's own routing decided, or on a refusal.
+    #: The rule that applied, 1 to 5; ``None`` where §6.9.9's own routing decided, or where rule 4
+    #: left out every test.
     rule: int | None
     #: The named outcome reported: 10, 9 or 7 by rules 1 to 3, or the base outcome it retains.
     outcome: int | None
@@ -115,36 +115,29 @@ class Attribution:
     mechanism: str | None
     #: Set where the result is reported under §7.5: what the report must state.
     section_7_5: str | None
-    #: Set where the protocol's clauses disagree about this pattern: which. A finding for the
-    #: owner, not a routing.
-    undetermined: str | None
-    #: The tests that returned underpowered, named as §7.7 asks.
+    #: The engaged tests that returned underpowered, named as §7.7 asks.
     underpowered: tuple[str, ...]
-    #: The tests that were demoted and so were not engaged.
+    #: The engaged tests that were demoted, and so were left out of the rules.
     demoted: tuple[str, ...]
+    #: The tests reported descriptively: §6.9.1 to §6.9.4 for a base Outcome 8.
+    descriptive: tuple[str, ...]
     #: The clause this reading rests on.
     basis: str
 
 
-#: The four tests §7.7's table reads for every base outcome, by section.
+#: The four tests §7.7's table reads for a base Outcome 1, 4, 6 or 12, by section.
 SECTIONS: Final[dict[str, str]] = {
     "device_family": "§6.9.1",
     "population_density": "§6.9.2",
     "event_category": "§6.9.3",
     "timing_archive": "§6.9.4",
 }
+#: The one test engaged for a base Outcome 8.
+MASK_SECTION: Final[str] = "§6.9.9"
 OUTCOME_ARCHIVE_HANDLING: Final[int] = 10
 OUTCOME_SOCIOLOGICAL_EM: Final[int] = 9
 OUTCOME_INSTRUMENTAL: Final[int] = 7
 
-UNDETERMINED_OUTCOME_8_BATTERY: Final[str] = (
-    "The base outcome is Outcome 8 and one of §6.9.1 to §6.9.4 is consistent or underpowered. "
-    "§7.7's scope paragraph applies the signature table and the rules to the aggregate-visible "
-    "base outcomes and not to a base Outcome 8, which §6.9.9 alone attributes. §7.7's "
-    "base-outcome note applies the battery's modifiers to a base Outcome 8 as to Outcome 1, rule "
-    "4 names §6.9.1 to §6.9.4 among its engaged tests, the fallback divides by five for it, and "
-    "§7.4 writes Outcomes 9 and 10 for a Phase-5 rejection too. The two readings differ here."
-)
 SECTION_7_5_NO_SIGNATURE: Final[str] = (
     "The battery's verdicts match none of §7.7's rules 1 to 4. Per rule 5 the result is reported "
     "under §7.5 with every battery verdict described and no single attribution."
@@ -154,6 +147,11 @@ SECTION_7_5_MASK_MAGNITUDE_ONLY: Final[str] = (
     "signs. Per its two-tier rule the base Outcome 8 is reported under §7.5, with the caveat "
     "that a device-family instrumental effect is present and the mask-phase mechanism is "
     "unconfirmed."
+)
+SECTION_7_5_BATTERY_NOT_ENGAGED: Final[str] = (
+    "Every one of §6.9.1 to §6.9.4 is underpowered or demoted, so rule 4 leaves out every test. "
+    "Per §7.7 rule 4 the result is reported under §7.5, with the caveat that the battery could "
+    "not have attributed it."
 )
 SECTION_7_5_MASK_NOT_ENGAGED: Final[str] = (
     "§6.9.9 is not engaged: unbuilt, or demoted. Per §7.7's scope paragraph a base Outcome 8 is "
@@ -187,8 +185,18 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
         verdicts.event_category,
         verdicts.timing_archive,
     )
-    underpowered = _named(verdicts, Coordinate.UNDERPOWERED)
-    demoted = _named(verdicts, Coordinate.DEMOTED)
+    is_eight = base is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+    underpowered: tuple[str, ...]
+    demoted: tuple[str, ...]
+    descriptive: tuple[str, ...]
+    if is_eight:
+        underpowered = ()
+        demoted = (MASK_SECTION,) if verdicts.mask_family is MaskFamily.DEMOTED else ()
+        descriptive = tuple(SECTIONS.values())
+    else:
+        underpowered = _named(verdicts, Coordinate.UNDERPOWERED)
+        demoted = _named(verdicts, Coordinate.DEMOTED)
+        descriptive = ()
 
     def result(
         rule: int | None,
@@ -197,7 +205,6 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
         outcome: int | None = None,
         mechanism: str | None = None,
         section_7_5: str | None = None,
-        undetermined: str | None = None,
     ) -> Attribution:
         return Attribution(
             base=base,
@@ -205,20 +212,21 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
             outcome=outcome,
             mechanism=mechanism,
             section_7_5=section_7_5,
-            undetermined=undetermined,
             underpowered=underpowered,
             demoted=demoted,
+            descriptive=descriptive,
             basis=basis,
         )
 
     def quiet(value: Coordinate) -> bool:
-        """Whether a coordinate a signature asks to be not supported lets the signature stand."""
+        """Whether a coordinate rules 1 and 3 ask to be not supported lets the signature stand."""
         return value in (Coordinate.NOT_SUPPORTED, Coordinate.DEMOTED)
 
-    is_eight = base is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+    def left_out(value: Coordinate) -> bool:
+        """Whether rule 4 leaves a coordinate out: underpowered or demoted."""
+        return value in (Coordinate.UNDERPOWERED, Coordinate.DEMOTED)
+
     if is_eight:
-        if not all(quiet(v) for v in (d, p, c, t)):
-            return result(None, "§7.7, two clauses", undetermined=UNDETERMINED_OUTCOME_8_BATTERY)
         mask = verdicts.mask_family
         if mask is MaskFamily.NOT_SUPPORTED:
             return result(4, "§7.7 rule 4 and §6.9.9, not supported", outcome=int(base))
@@ -244,6 +252,13 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
         return result(
             3, "§7.7 rule 3", outcome=OUTCOME_INSTRUMENTAL, mechanism=MECHANISM_INSTRUMENTAL
         )
-    if all(quiet(v) for v in (d, p, c, t)):
+    four = (d, p, c, t)
+    if all(v is Coordinate.NOT_SUPPORTED or left_out(v) for v in four):
+        if all(left_out(v) for v in four):
+            return result(
+                None,
+                "§7.7 rule 4, every test left out",
+                section_7_5=SECTION_7_5_BATTERY_NOT_ENGAGED,
+            )
         return result(4, "§7.7 rule 4", outcome=int(base))
     return result(5, "§7.7 rule 5", section_7_5=SECTION_7_5_NO_SIGNATURE)

@@ -106,18 +106,19 @@ def test_a_dangling_citation_would_be_caught(bad: str) -> None:
 def test_the_bonferroni_divisor_is_stated_conditionally_everywhere() -> None:
     """The 2026-09-08 defect, pinned where it actually lived: in four places at once.
 
-    §6.9.9 is engaged only for a base Outcome 8, so the divisor — which §7.7 defines as "the
-    count of primary tests actually engaged" — is 4 in general and 5 for a base Outcome 8.
-    Every place that states it must state both arms; a lone `α/4` or `α/5` is the shape that
-    survived the 2026-09-01 cascade in §9.4, §10 and Appendix A.
+    The divisor is conditional on the base outcome, and a lone `α/4` is the shape that survived
+    the 2026-09-01 cascade in §9.4, §10 and Appendix A. Until 2026-11-20 the conditional's other
+    arm was `α/5` for a base Outcome 8. Amendment 2026-11-20 (second entry) made §6.9.9 the one
+    test engaged for a base Outcome 8, which then needs no correction, so the other arm is now
+    stated as Outcome 8's, and `α/5` may survive only in a note citing that amendment.
     """
     text = PRE_REGISTRATION.read_text(encoding="utf-8")
     # Written as escapes because the codepoint is the check: these must be GREEK SMALL LETTER
     # ALPHA (U+03B1), exactly as the protocol writes them, not a Latin "a".
     four, five = "\u03b1/4", "\u03b1/5"
-    lonely = [
-        re.sub(r"\s+", " ", line).strip()[:110]
-        for line in text.splitlines()
-        if (four in line) != (five in line)
-    ]
-    assert not lonely, "divisor stated without its conditional partner:\n  " + "\n  ".join(lonely)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
+    lonely = [line[:110] for line in lines if four in line and "Outcome 8" not in line]
+    assert not lonely, "divisor stated without its Outcome 8 arm:\n  " + "\n  ".join(lonely)
+    stale = [line[:110] for line in lines if five in line and "2026-11-20" not in line]
+    assert not stale, "the Outcome 8 divisor stated as current:\n  " + "\n  ".join(stale)
+    assert any(four in line for line in lines), "the divisor is stated nowhere: nothing checked"

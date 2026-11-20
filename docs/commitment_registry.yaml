@@ -476,7 +476,7 @@ coverage:
                  #     the named injections (§6.9.4 in two arms)
                  #   below the gate → demoted (§10)                      s1-battery-power-calibration (absent)
                  #   joint FP ≥ 2,000 resamples ≤ 0.10, else the         s1-battery-joint-fp-fallback (absent)
-                 #     fallback, power re-checked at α/5, re-estimated
+                 #     fallback, power re-checked at α/4, re-estimated
                  #   κ ≥ 0.6 on the double coding, else recode once      s1-battery-event-category (deferred)
                  #   provisional minimums verified; stratum occupancy    s1-battery-power-calibration (absent)
                  #   exploratory tests carry no §9.4 gate                s1-battery-day-of-week, s1-battery-spectral-band,
@@ -5537,14 +5537,17 @@ commitments:
     source: >
       docs/pre_registration.md §7.7 (the canonical mechanism signatures, the five
       precedence-ordered attribution rules, "Underpowered coordinates"), §6.9.9 (the two-tier
-      rule for a base Outcome 8), §10 (a demoted test is excluded from the rules)
+      rule for a base Outcome 8), §10 (a demoted test is excluded from the rules), as amended by
+      docs/amendments.md 2026-11-20 (second entry)
     statement: >
       A base outcome holding a Phase-3 or Phase-5 rejection (1, 4, 6, 8, 12) is read against the
       primary battery's verdicts by five rules, first match applying: §6.9.4 consistent with the
       other three not supported is Outcome 10; §6.9.2 and §6.9.3 both consistent is Outcome 9;
       a surviving gate with §6.9.1 consistent and the other three not supported is Outcome 7;
-      every engaged test not supported retains the base outcome; anything else is §7.5. An
-      underpowered coordinate that defines a signature blocks it and is named.
+      every engaged test not supported retains the base outcome, an underpowered or demoted test
+      left out and named, and none engaged is §7.5 with its caveat; anything else is §7.5. An
+      underpowered coordinate that defines a signature of rules 1 to 3 blocks it and is named. A
+      base Outcome 8 is attributed by §6.9.9 alone, the four reported descriptively.
     status: implemented_unwired
     symbols:
     - gcpsig.alternatives.attribution.attribute
@@ -5558,10 +5561,11 @@ commitments:
       gcpsig.supervised.outcome returns the base outcome with battery_overlay_applies set, which
       nothing reads yet. Two readings are the module''s where the text gives one example or none:
       a demoted test is dropped from a signature that asks it to be not supported and blocks one
-      that asks it to be consistent (§10 gives Outcome 9''s case). ONE PATTERN IS REFUSED AS
-      UNDETERMINED, a finding for the owner: for a base Outcome 8 with one of §6.9.1 to §6.9.4
-      consistent or underpowered, §7.7''s scope paragraph and its base-outcome note, rule 4, the
-      fallback''s divisor and §7.4''s Outcomes 9 and 10 read differently. §6.9.9''s first tier
+      that asks it to be consistent (§10 gives Outcome 9''s case). AMENDED 2026-11-20 (second
+      entry), the owner''s decisions on what the build found: rule 4 leaves out an underpowered
+      test as it does a demoted one, every test left out goes to §7.5, and §7.7''s scope
+      paragraph governs a base Outcome 8. The undetermined result the build returned for a base
+      Outcome 8 is gone. §6.9.9''s first tier
       attributes a signal to the deterministic-mask route, which §7.4 gives no outcome number.
       docs/alternatives_diagnostics.md 2026-11-20.
 
@@ -9825,7 +9829,8 @@ commitments:
       On the tuning set, before any main-set analysis, each primary battery test (§6.9.1-§6.9.4,
       and §6.9.9 under its self-contained validation) reaches >= 80% power at alpha = 0.05 against
       its named synthetic injection, the §6.9.4 injection in both of its arms; and, if the §7.7
-      fallback is adopted, at 0.010, the stricter of its per-test levels. A test below either is demoted to exploratory. The
+      fallback is adopted, at 0.0125, its per-test level for §6.9.1-§6.9.4 (amendment 2026-11-20,
+      second entry; 0.010 before it). A test below either is demoted to exploratory. The
       provisional minimums are verified adequate for those targets, raised or the test demoted, and
       each primary test is confirmed to have stratum occupancy to run.
     status: absent
@@ -9942,9 +9947,9 @@ commitments:
       §9.4 measures the joint false-positive rate of the primary battery and the §7.7 attribution
       rules over at least 2,000 synthetic-null resamples. If the measured rate exceeds 0.10, the
       §7.7 Bonferroni fallback is adopted at §7.7's conditional divisor (alpha/4 = 0.0125 per
-      primary test, alpha/5 = 0.010 for a base Outcome 8), per-test power is re-checked at
-      0.010, the stricter level, and a test below 80% there demoted, the joint rate is re-estimated on the tests that
-      remain, and the adopted scheme is locked.
+      primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which
+      needs none), per-test power is re-checked at 0.0125, and a test below 80% there demoted,
+      the joint rate is re-estimated on the tests that remain, and the adopted scheme is locked.
     status: absent
     symbols: []
     exercised_by: []
@@ -9955,7 +9960,9 @@ commitments:
       s1-battery-mask-family-pairwise's note records the divisor's move from alpha/4 to alpha/5
       for a base Outcome 8. The §9.4 reconciliation (2026-10-08, amendments.md fifth entry) fixed
       the resample count, made the measured rate exceeding 0.10 the trigger (§7.7 had read
-      "materially exceeds"), and added the power re-check at 0.010.
+      "materially exceeds"), and added the power re-check at 0.010. Amendment 2026-11-20 (second
+      entry) took the divisor for a base Outcome 8 away, §6.9.9 being the one test engaged for it,
+      and moved the re-check to 0.0125.
 
   - id: s1-auxiliary-dataset-contingency
     study: 1

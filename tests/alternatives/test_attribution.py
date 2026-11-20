@@ -5,7 +5,8 @@ Oracles, by part:
 - **The whole table**: §7.7's signature table typed here as data (what each signature asks of each
   test), read in the rules' order; and the number of patterns each rule takes, counted by hand.
 - **The named cases**: §7.7's and §10's own examples, sentence by sentence.
-- **A base Outcome 8**: §6.9.9's two-tier rule, and the two clauses of §7.7 that disagree.
+- **A base Outcome 8**: §6.9.9's two-tier rule, which alone attributes it (§7.7's scope paragraph,
+  amendment 2026-11-20, second entry).
 """
 
 from __future__ import annotations
@@ -35,18 +36,25 @@ TIMING = (C.CONSISTENT, C.NOT_SUPPORTED, C.DEMOTED)
 TABLE = ((10, "nnnc"), (9, "-cc-"), (7, "cnnn"), (None, "nnnn"))
 
 
-def _asked(letter: str, value: C) -> bool:
+LEFT_OUT = (C.UNDERPOWERED, C.DEMOTED)
+
+
+def _asked(letter: str, value: C, rule: int) -> bool:
     if letter == "-":
         return True
     if letter == "c":
         return value is C.CONSISTENT
-    # A demoted test is dropped from a signature that asks it to be not supported (§10).
-    return value in (C.NOT_SUPPORTED, C.DEMOTED)
+    # A demoted test is dropped from a signature that asks it to be not supported (§10), and
+    # rule 4 leaves out an underpowered one too (amendment 2026-11-20, second entry).
+    return value is C.NOT_SUPPORTED or value is C.DEMOTED or (rule == 4 and value in LEFT_OUT)
 
 
-def _from_table(values: tuple[C, C, C, C]) -> tuple[int, int | None]:
+def _from_table(values: tuple[C, C, C, C]) -> tuple[int | None, int | None]:
+    """Return the rule and outcome; ``(None, None)`` where rule 4 leaves out every test."""
     for rule, (outcome, asks) in enumerate(TABLE, start=1):
-        if all(_asked(letter, value) for letter, value in zip(asks, values, strict=True)):
+        if all(_asked(letter, value, rule) for letter, value in zip(asks, values, strict=True)):
+            if rule == 4 and all(value in LEFT_OUT for value in values):
+                return None, None
             return rule, outcome
     return 5, None
 
@@ -70,19 +78,24 @@ def test_the_base_outcomes_and_the_sections_are_section_7_7_s() -> None:
 def test_every_pattern_reads_as_the_signature_table_does_in_the_rules_order(
     base: BaseOutcome,
 ) -> None:
-    rules: Counter[int] = Counter()
+    rules: Counter[int | None] = Counter()
     for d, p, c, t in product(ALL, ALL, ALL, TIMING):
         got = at.attribute(base, BatteryVerdicts(d, p, c, t))
         rule, outcome = _from_table((d, p, c, t))
-        assert got.rule == rule and got.undetermined is None and got.base is base
+        assert got.rule == rule and got.base is base and got.descriptive == ()
         assert got.outcome == (int(base) if rule == 4 else outcome)
-        assert (got.section_7_5 is not None) == (rule == 5)
+        assert got.section_7_5 == {
+            5: at.SECTION_7_5_NO_SIGNATURE,
+            None: at.SECTION_7_5_BATTERY_NOT_ENGAGED,
+        }.get(rule)
         assert (got.mechanism is not None) == (rule in (1, 2, 3))
         rules[rule] += 1
     # By hand, of the 4 × 4 × 4 × 3 = 192 patterns: rule 1 takes timing consistent with three
-    # quiet tests, 2³; rule 2 two consistent with the others free, 4 × 3; rule 3 device consistent
-    # with three quiet, 2³; rule 4 four quiet, 2⁴.
-    assert rules == {1: 8, 2: 12, 3: 8, 4: 16, 5: 148}
+    # quiet tests (not supported or demoted), 2³; rule 2 two consistent with the others free,
+    # 4 × 3; rule 3 device consistent with three quiet, 2³. Rule 4 takes the four each not
+    # supported, underpowered or demoted (timing cannot be underpowered), 3³ × 2 = 54, less the
+    # 2³ × 1 = 8 with none not supported, which rule 4 leaves empty and sends to §7.5.
+    assert rules == {1: 8, 2: 12, 3: 8, 4: 46, None: 8, 5: 110}
 
 
 def test_a_survivor_keeps_its_base_outcome() -> None:
@@ -90,7 +103,7 @@ def test_a_survivor_keeps_its_base_outcome() -> None:
     for base in VISIBLE:
         got = at.attribute(base, quiet)
         assert (got.rule, got.outcome, got.mechanism) == (4, int(base), None)
-        assert got.underpowered == () and got.demoted == ()
+        assert got.underpowered == () and got.demoted == () and got.descriptive == ()
 
 
 def test_the_three_mechanisms_are_named_with_their_outcomes() -> None:
@@ -126,13 +139,15 @@ def test_a_partial_gradient_or_two_signatures_at_once_go_to_section_7_5() -> Non
     assert at.attribute(base, BatteryVerdicts(c, n, n, c)).rule == 5
 
 
-def test_an_underpowered_coordinate_that_defines_a_signature_blocks_it_and_is_named() -> None:
-    n, c, u = C.NOT_SUPPORTED, C.CONSISTENT, C.UNDERPOWERED
+def test_an_underpowered_coordinate_blocks_rules_1_to_3_and_rule_4_leaves_it_out() -> None:
+    n, c, u, x = C.NOT_SUPPORTED, C.CONSISTENT, C.UNDERPOWERED, C.DEMOTED
     base = BaseOutcome.STRONG_CONFIRMATION
-    # The survivor's signature asks all four: one underpowered family and Outcome 1 is not kept.
+    # Rule 4 leaves it out and names it: one underpowered family and Outcome 1 is kept.
     got = at.attribute(base, BatteryVerdicts(u, n, n, n))
-    assert (got.rule, got.outcome, got.underpowered) == (5, None, ("§6.9.1",))
-    # Outcome 10's and Outcome 7's ask all four as well.
+    assert (got.rule, got.outcome, got.underpowered) == (4, 1, ("§6.9.1",))
+    both = at.attribute(base, BatteryVerdicts(u, x, n, n))
+    assert (both.rule, both.underpowered, both.demoted) == (4, ("§6.9.1",), ("§6.9.2",))
+    # Outcome 10's and Outcome 7's ask all four, and an underpowered one still blocks them.
     assert at.attribute(base, BatteryVerdicts(n, u, n, c)).rule == 5
     assert at.attribute(base, BatteryVerdicts(c, n, u, n)).rule == 5
     # Outcome 9's asks §6.9.2 and §6.9.3 alone: an underpowered §6.9.1 does not block it.
@@ -156,9 +171,13 @@ def test_a_demoted_test_is_dropped_where_it_was_asked_to_be_quiet_and_blocks_whe
     assert (survivor.rule, survivor.outcome, survivor.demoted) == (4, 6, ("§6.9.2", "§6.9.4"))
     # The test a signature rests on cannot be demoted: no §6.9.4, no Outcome 10.
     assert at.attribute(base, BatteryVerdicts(n, n, n, x)).outcome == 6
-    # With every test demoted the battery engaged nothing, and the base outcome stands by rule 4.
-    nothing = at.attribute(base, BatteryVerdicts(x, x, x, x))
-    assert (nothing.rule, nothing.outcome) == (4, 6) and len(nothing.demoted) == 4
+    # With every test left out the battery tested nothing: §7.5, with its caveat.
+    u = C.UNDERPOWERED
+    for verdicts in (BatteryVerdicts(x, x, x, x), BatteryVerdicts(u, u, u, x)):
+        nothing = at.attribute(base, verdicts)
+        assert (nothing.rule, nothing.outcome) == (None, None)
+        assert nothing.section_7_5 == at.SECTION_7_5_BATTERY_NOT_ENGAGED
+        assert len(nothing.demoted) + len(nothing.underpowered) == 4
 
 
 @pytest.mark.parametrize(
@@ -170,25 +189,29 @@ def test_a_demoted_test_is_dropped_where_it_was_asked_to_be_quiet_and_blocks_whe
         (MaskFamily.DEMOTED, None, None, at.SECTION_7_5_MASK_NOT_ENGAGED),
     ],
 )
-def test_a_base_outcome_8_is_routed_by_section_6_9_9_s_two_tiers(
+def test_a_base_outcome_8_is_routed_by_section_6_9_9_s_two_tiers_whatever_the_four_read(
     mask: MaskFamily, outcome: int | None, mechanism: str | None, report: str | None
 ) -> None:
-    for d, p, c, t in product((C.NOT_SUPPORTED, C.DEMOTED), repeat=4):
+    # §7.7's scope paragraph: the four stratify a statistic that is null for Outcome 8, and are
+    # reported for it descriptively.
+    for d, p, c, t in product(ALL, ALL, ALL, TIMING):
         got = at.attribute(EIGHT, BatteryVerdicts(d, p, c, t, mask))
         assert (got.outcome, got.mechanism, got.section_7_5) == (outcome, mechanism, report)
-        assert got.undetermined is None
+        assert got.rule == (4 if mask is MaskFamily.NOT_SUPPORTED else None)
+        assert got.descriptive == ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4")
+        assert got.underpowered == ()
+        assert got.demoted == (("§6.9.9",) if mask is MaskFamily.DEMOTED else ())
 
 
-def test_a_base_outcome_8_with_a_test_that_is_not_quiet_is_refused_with_both_clauses() -> None:
-    n = C.NOT_SUPPORTED
+def test_a_full_gradient_does_not_make_a_base_outcome_8_outcome_9() -> None:
+    # Amendment 2026-11-20, second entry: Outcomes 9 and 10 need a Phase 3 rejection.
+    c, n = C.CONSISTENT, C.NOT_SUPPORTED
     for verdicts in (
-        BatteryVerdicts(n, n, n, C.CONSISTENT, MaskFamily.NOT_SUPPORTED),
-        BatteryVerdicts(n, C.CONSISTENT, C.CONSISTENT, n, MaskFamily.NOT_SUPPORTED),
-        BatteryVerdicts(C.UNDERPOWERED, n, n, n, MaskFamily.NOT_SUPPORTED),
+        BatteryVerdicts(n, c, c, n, MaskFamily.NOT_SUPPORTED),
+        BatteryVerdicts(n, n, n, c, MaskFamily.NOT_SUPPORTED),
     ):
         got = at.attribute(EIGHT, verdicts)
-        assert got.undetermined == at.UNDETERMINED_OUTCOME_8_BATTERY
-        assert (got.rule, got.outcome, got.section_7_5, got.mechanism) == (None, None, None, None)
+        assert (got.rule, got.outcome, got.mechanism) == (4, 8, None)
 
 
 def test_the_mask_family_verdict_is_read_for_a_base_outcome_8_alone() -> None:
