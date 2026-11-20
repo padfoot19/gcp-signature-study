@@ -5471,12 +5471,18 @@ commitments:
     - gcpsig.alternatives.event_category.reconcile
     - gcpsig.alternatives.event_category.cohens_kappa
     - gcpsig.alternatives.event_category.write_event_category_verdict
+    - gcpsig.alternatives.event_category.coding_sheet_rows
+    - gcpsig.alternatives.event_category.read_coding_sheet
     - gcpsig.alternatives.stratified.run_stratified_test
     exercised_by:
     - tests/alternatives/test_event_category.py
     - tests/alternatives/test_stratified.py
     wired_into: []
-    note: 'BUILT 2026-11-20, UNWIRED: the split by category, the reconciliation of two raters (disagreement to unclassifiable), Cohen''s kappa and the statistic run on any coding given. Unwired because the two raters'' coding, data/auxiliary/event_category_locked.csv, does not exist and the Phase-3 archive driver does not call it. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Blocked on
+    note: 'CODING SHEETS WRITTEN 2026-11-20 (scripts/study1_category_sheets.py): 510 events, the
+      plan''s 42 tuning and 468 main, with the registry fields the rubric allows and no set,
+      Include column or result; the key stays with the owner. The raters are the owner and a second
+      person the owner names, and the rubric records the owner''s decisions on the audience bar and
+      multi-window events (both 2026-11-20). BUILT 2026-11-20, UNWIRED: the split by category, the reconciliation of two raters (disagreement to unclassifiable), Cohen''s kappa and the statistic run on any coding given. Unwired because the two raters'' coding, data/auxiliary/event_category_locked.csv, does not exist and the Phase-3 archive driver does not call it. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Blocked on
       the human double-coding lock-in artefact data/auxiliary/event_category_locked.csv. The rubric
       it is coded against, configs/event_category_rubric.md, DOES exist. Note the cross-dependency:
       §6.9.5''s Reporting clause requires the per-stratum event-category composition, so this artefact

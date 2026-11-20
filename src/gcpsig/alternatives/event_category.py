@@ -14,7 +14,10 @@ mechanism: §7.7's rule 2 needs §6.9.2 with it.
   ``unclassifiable``, and Cohen's κ of the two codings is reported (§9.4 holds it to 0.6).
 
 The real verdict needs the two raters' codings, frozen before the main set is read; the statistic
-runs on any coding it is given.
+runs on any coding it is given. :func:`coding_sheet_rows` and :func:`write_coding_sheet` give each
+rater the same sheet: the registry's description, windows, recipe and statistic for every event,
+and nothing else (no set, no Include column, no result). :func:`read_coding_sheet` reads a
+returned one.
 
 References
 ----------
@@ -26,14 +29,16 @@ References
 
 from __future__ import annotations
 
+import csv
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
 
+from gcpsig.acquisition.registry import EventRecord
 from gcpsig.alternatives.stratified import (
     MIN_EVENTS,
     N_BOOT,
@@ -57,6 +62,15 @@ CATEGORIES: Final[tuple[str, ...]] = (
 UNCLASSIFIABLE: Final[str] = "unclassifiable"
 #: §9.4 and §10: below this κ the rubric is sharpened and the events recoded once.
 KAPPA_MIN: Final[float] = 0.6
+#: A coding sheet's columns: what the rater reads, then what the rater writes.
+SHEET_READ: Final[tuple[str, ...]] = (
+    "event_id",
+    "description",
+    "windows_utc",
+    "recipe",
+    "statistic",
+)
+SHEET_WRITE: Final[tuple[str, ...]] = ("category", "rule_matched", "justification")
 
 
 def _checked(coding: Mapping[int, str], who: str) -> None:
@@ -109,6 +123,51 @@ def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> float:
     if expected == 1.0:
         raise ValueError("both raters put every event in one category: κ is undefined")
     return (observed - expected) / (1.0 - expected)
+
+
+def coding_sheet_rows(events: Iterable[EventRecord]) -> list[dict[str, str]]:
+    """Return a coding sheet's rows, one per event in registry-number order, the rater's blank.
+
+    Each row carries the registry fields the rubric lets a rater read: the description, every
+    window in UTC, the recipe and the statistic.
+    """
+    rows = []
+    for event in sorted(events, key=lambda e: e.id):
+        windows = "; ".join(
+            f"{start:%Y-%m-%d %H:%M:%S} to {end:%Y-%m-%d %H:%M:%S}" for start, end in event.windows
+        )
+        read = (str(event.id), event.description, windows, event.recipe, event.statistic)
+        rows.append(dict(zip(SHEET_READ, read, strict=True)) | dict.fromkeys(SHEET_WRITE, ""))
+    return rows
+
+
+def write_coding_sheet(rows: Sequence[Mapping[str, str]], path: Path) -> None:
+    """Write a coding sheet as CSV, in :data:`SHEET_READ` then :data:`SHEET_WRITE` order."""
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=(*SHEET_READ, *SHEET_WRITE))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_coding_sheet(path: Path) -> dict[int, str]:
+    """Return a returned sheet's coding: each event to its category.
+
+    Raises
+    ------
+    ValueError
+        If an event is uncoded or coded twice, or a category is not §6.9.3's.
+    """
+    coding: dict[int, str] = {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            event, category = int(row["event_id"]), row["category"].strip()
+            if not category:
+                raise ValueError(f"event {event} is not coded")
+            if event in coding:
+                raise ValueError(f"event {event} is coded twice")
+            coding[event] = category
+    _checked(coding, path.name)
+    return coding
 
 
 def category_contrasts(
