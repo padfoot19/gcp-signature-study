@@ -10830,3 +10830,30 @@ Its four-egg rule read "Events with fewer than **4 active eggs of family f** are
 
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-20 — **unaffected**. Its scratch runs drew strata of events and eggs from a Gaussian model and read no egg's device or site.
+
+## 2026-11-20 (fourth entry) — §6.9.2's interval on the slope is HC3's
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read.
+- **Found by:** the §6.9.2 build of 2026-11-20, which used the classical interval where §6.9.2 names none, and recorded the choice for the owner (`docs/alternatives_diagnostics.md` 2026-11-20).
+- **Verification:** a synthetic null on the egg-host periods, the owner's choice of 2026-11-20 before deciding (`docs/alternatives_diagnostics.md` 2026-11-20, second entry).
+- **Decided:** by the owner, 2026-11-20, on that measurement.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.2 (the sharp null's interval).
+- **No cascade into `proposal_v2.tex`:** the proposal does not describe the population-density test's slope or its interval.
+
+**The finding.** §6.9.2 assessed H₀: β = 0 "by the 95% CI on β" and named no interval. Units rest on very different numbers of windows, 31 to 468 events on the egg-host periods, so their Δ differ in variance, and the classical interval assumes one variance for all. Under the null, on 152 units from the egg-host periods with an exact Gamma model of each unit's mean ⟨z²⟩ (seed 2026112020, 20,000 replicates, the replicates' Var(β̂) within 1% of its exact value), the classical interval covered 0.9366 ± 0.0017, a Type-I rate of 6.3% at a nominal 5%. HC3's covered 0.9504 ± 0.0015 and was 6% wider on average.
+
+**The decision** (the owner, 2026-11-20): the interval is HC3's, β̂ ± t₀.₉₇₅(n − 2)·SE with SE² = Σ(xᵢ − x̄)²eᵢ²/(1 − hᵢ)² / (Σ(xᵢ − x̄)²)² (MacKinnon & White 1985). The robustness radii read the same interval. Unchanged: the regression, its units and minimums, the radius and the decision rule.
+
+**What is given up, stated.** About 6% of the interval's width under the measured model, so some power, which §9.4's population-scaled injection, not built, will measure.
+
+**Not decided here.** Whether HC3 holds on the archive's window counts, which are read only after lock-in; the spans measured were upper bounds.
+
+**The original text.** §6.9.2's sharp null read "assessed by the 95% CI on β." It now names HC3's interval and its formula.
+
+**In the same commit, adding nothing further to the protocol:** `gcpsig.alternatives.population_density.ols_slope` defaults to HC3, keeps the classical interval as an option for comparison, refuses a point of leverage one, and is tested against the matrix form of the sandwich; the registry's §6.9.2 note follows.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **basis**. The coverage of both intervals under the null.
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **unaffected**. Its scratch runs did not model §6.9.2.

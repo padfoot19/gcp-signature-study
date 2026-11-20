@@ -5445,7 +5445,8 @@ commitments:
       at each site and a span whose site is uncertain leaves the test, counted
       (population_density.egg_site_effects, egghosts.site_of). The 95% interval''s coverage was
       measured under the null on the egg-host periods: classical 0.937, HC3 0.950
-      (docs/alternatives_diagnostics.md 2026-11-20, second entry). The choice is the owner''s.
+      (docs/alternatives_diagnostics.md 2026-11-20, second entry). The owner chose HC3
+      (amendment 2026-11-20, fourth entry): ols_slope defaults to it.
       BUILT 2026-11-20, UNWIRED: the statistic, the population sum from the frozen raster (its SHA-256 pinned in the module) and the verdict run on any windows and regressor given. Unwired because the egg coordinates are not in the repository (data/auxiliary/egghosts_locked.csv, shared with §6.9.1) and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.2 IS SILENT, both for the owner: the 95% interval on beta is the classical OLS one, with one residual variance, though eggs differ in how many windows they rest on; and an egg with no usable regressor (no coordinates, or nobody within the radius) is left out and named. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
       blocker is DISCHARGED — the GPW v4.11 UN-WPP-adjusted 2015 raster was captured on 2026-06-15 and
       is SHA-256-frozen in docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, so the partition table''s

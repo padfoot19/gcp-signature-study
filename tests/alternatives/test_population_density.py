@@ -238,11 +238,11 @@ def test_a_point_off_the_globe_or_a_radius_of_nothing_is_refused(
                 pd_.population_within(dataset, lat, lon, radius)
 
 
-def test_the_slope_and_its_interval_are_scipy_s() -> None:
+def test_the_classical_slope_and_its_interval_are_scipy_s() -> None:
     rng = np.random.default_rng(5)
     x = rng.uniform(4.0, 7.5, size=37)
     y = 0.02 * x + rng.standard_normal(37) * 0.01
-    got = pd_.ols_slope(x, y)
+    got = pd_.ols_slope(x, y, interval="classical")
     fit = linregress(x, y)
     half = float(student_t.ppf(0.975, 35)) * float(fit.stderr)
     assert got.beta == pytest.approx(float(fit.slope), rel=1e-10)
@@ -255,6 +255,37 @@ def test_the_slope_and_its_interval_are_scipy_s() -> None:
         pd_.ols_slope(x[:2], y[:2])
     with pytest.raises(ValueError):
         pd_.ols_slope(np.ones(5), y[:5])
+
+
+def test_the_hc3_interval_is_the_matrix_sandwich_and_the_default() -> None:
+    # The oracle: (X'X)⁻¹ X' diag(eᵢ² / (1 − hᵢ)²) X (X'X)⁻¹ in matrix form, hᵢ the diagonal of
+    # the hat matrix, against the module's scalar form. Noise growing with x makes them differ
+    # from the classical interval.
+    rng = np.random.default_rng(6)
+    x = rng.uniform(4.0, 7.5, size=41)
+    y = 0.01 * x + rng.standard_normal(41) * 0.004 * (x - 3.0) ** 2
+    design = np.column_stack([np.ones_like(x), x])
+    inverse = np.linalg.inv(design.T @ design)
+    coef = inverse @ design.T @ y
+    resid = y - design @ coef
+    hat = np.einsum("ij,jk,ik->i", design, inverse, design)
+    meat = design.T @ (design * (resid**2 / (1.0 - hat) ** 2)[:, None])
+    se = math.sqrt((inverse @ meat @ inverse)[1, 1])
+    half = float(student_t.ppf(0.975, 39)) * se
+    got = pd_.ols_slope(x, y)
+    assert got.beta == pytest.approx(coef[1], rel=1e-10)
+    assert got.interval == pytest.approx((coef[1] - half, coef[1] + half), rel=1e-9)
+    assert pd_.ols_slope(x, y, interval="hc3") == got
+    classical = pd_.ols_slope(x, y, interval="classical")
+    assert abs((got.interval[1] - got.beta) / (classical.interval[1] - classical.beta) - 1) > 0.05
+
+
+def test_hc3_refuses_a_point_with_leverage_one() -> None:
+    # x = (0, 0, 1): the third point's leverage is 1/3 + (2/3)² / (2/3) = 1.
+    x, y = np.asarray([0.0, 0.0, 1.0]), np.asarray([0.0, 1.0, 5.0])
+    with pytest.raises(ValueError):
+        pd_.ols_slope(x, y)
+    assert pd_.ols_slope(x, y, interval="classical").beta == pytest.approx(4.5)
 
 
 def _effects(

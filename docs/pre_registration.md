@@ -535,7 +535,7 @@ aggregated over all windows in which the egg was active at that site, where ⟨z
 
 **Test statistic.** Between-egg ordinary least squares regression of Δ_egg on the log-population regressor, across all units with ≥ **30 contributing events** and valid coordinates. Slope β is the test statistic. (Computed within-egg first then regressed between-egg, avoiding the collinearity that an egg-level random intercept would create with a per-egg fixed covariate.)
 
-**Sharp null.** H₀: β = 0 (per-egg event-related effect-size change is uncorrelated with population proximity); assessed by the 95% CI on β.
+**Sharp null.** H₀: β = 0 (per-egg event-related effect-size change is uncorrelated with population proximity); assessed by the 95% CI on β, HC3's: β̂ ± t₀.₉₇₅(n − 2)·SE, with SE² = Σ(xᵢ − x̄)²eᵢ²/(1 − hᵢ)² / (Σ(xᵢ − x̄)²)², eᵢ the residuals and hᵢ the leverages (MacKinnon & White 1985) *(amendment 2026-11-20, fourth entry: no interval was named; the classical one, with one residual variance, covered 0.937 under the null on the egg-host periods and HC3's 0.950)*.
 
 **Decision rule.** Two-sided, per-test α = 0.05 (family-wise treatment via §7.7).
 - **Consistent with population-correlated EMI** — β 95% CI excludes zero.

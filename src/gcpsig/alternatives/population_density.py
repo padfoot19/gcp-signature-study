@@ -20,11 +20,11 @@ egg's variance that grows with the population around it.
    contains zero with at least 20 eggs; ``underpowered`` with fewer than 20 eggs, whatever the
    interval reads.
 
-**One thing §6.9.2 does not say, built as stated here and recorded for the owner.** The 95%
-interval on β is the classical one, β̂ ± t₀.₉₇₅(n − 2) · SE with one residual variance for every
-egg. Eggs differ in how many windows they were active in, so their Δ differ in precision. Measured
-on the egg-host periods under the null, it covers 0.937 and HC3's interval 0.950
-(``docs/alternatives_diagnostics.md`` 2026-11-20, second entry); the choice is the owner's.
+**The interval.** §6.9.2 named none. Units rest on very different numbers of windows, so their Δ
+differ in precision, and the classical interval, with one residual variance, covered 0.937 under
+the null on the egg-host periods against HC3's 0.950 (``docs/alternatives_diagnostics.md``
+2026-11-20, second entry). The owner chose HC3 (amendment 2026-11-20, fourth entry); the
+classical one is kept as an option for comparison.
 
 **The population.** The count within R km of a point is the sum of the raster's cells whose
 centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015
@@ -39,6 +39,8 @@ References
 - ``docs/pre_registration.md`` §6.9.2, §7.7 (rule 2 reads this verdict with §6.9.3's), §9.4.
 - ``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`` (the raster's capture and its SHA-256).
 - ``docs/amendments.md`` 2026-11-20, third entry (the unit, an egg at a site).
+- MacKinnon, J. G. & White, H. (1985), Some heteroskedasticity-consistent covariance matrix
+  estimators with improved finite sample properties, *Journal of Econometrics* 29(3), 305-325.
 - CIESIN (2018), Gridded Population of the World, Version 4.11, UN WPP-Adjusted Population
   Count, DOI 10.7927/H4PN93PB.
 """
@@ -51,7 +53,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Final, TypeVar
+from typing import Any, Final, Literal, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -78,6 +80,9 @@ ALPHA: Final[float] = 0.05
 GPW_SHA256: Final[str] = "c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96"
 #: The mean Earth radius of the IUGG, in km: the sphere distances are measured on.
 EARTH_RADIUS_KM: Final[float] = 6371.0088
+#: The slope's interval: HC3's, §6.9.2's since amendment 2026-11-20 (fourth entry), or the
+#: classical one, kept for comparison.
+SlopeInterval = Literal["hc3", "classical"]
 #: A unit of the regression: an egg's number, or an egg at a site.
 Unit = TypeVar("Unit", int, EggSite)
 #: An egg's site at a time, or ``None`` where it is uncertain (:func:`gcpsig.alternatives.egghosts.site_of`).
@@ -101,7 +106,7 @@ class EggEffect:
 
 @dataclass(frozen=True)
 class Slope:
-    """An ordinary-least-squares slope with its classical interval."""
+    """An ordinary-least-squares slope with its interval."""
 
     beta: float
     intercept: float
@@ -278,15 +283,19 @@ def population_within(
     return float(values[usable & (distance <= radius_km)].sum())
 
 
-def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA) -> Slope:
-    """Return the least-squares slope of ``y`` on ``x`` with its classical 1 − α interval.
+def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval = "hc3") -> Slope:
+    """Return the least-squares slope of ``y`` on ``x`` with its 1 − α interval.
 
-    β̂ ± t(n − 2) · √(RSS / (n − 2) / Σ(x − x̄)²).
+    ``"hc3"``, §6.9.2's (amendment 2026-11-20, fourth entry): β̂ ± t(n − 2) · SE, with
+    SE² = Σ (xᵢ − x̄)² eᵢ² / (1 − hᵢ)² / (Σ(x − x̄)²)², eᵢ the residuals and
+    hᵢ = 1/n + (xᵢ − x̄)² / Σ(x − x̄)² the leverages (MacKinnon & White 1985). ``"classical"``:
+    SE² = RSS / (n − 2) / Σ(x − x̄)², one residual variance for every point.
 
     Raises
     ------
     ValueError
-        If there are fewer than three points, or ``x`` does not vary.
+        If there are fewer than three points, ``x`` does not vary, or for HC3 a point has
+        leverage one, where its variance is undefined.
     """
     n = x.size
     if n < 3 or y.size != n:
@@ -298,7 +307,13 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA) -> Slope:
     beta = float(centred @ (y - y.mean())) / spread
     intercept = float(y.mean() - beta * x.mean())
     residual = y - intercept - beta * x
-    error = math.sqrt(float(residual @ residual) / (n - 2) / spread)
+    if interval == "classical":
+        error = math.sqrt(float(residual @ residual) / (n - 2) / spread)
+    else:
+        leverage = 1.0 / n + centred**2 / spread
+        if np.any(leverage >= 1.0 - 1e-12):
+            raise ValueError("a point has leverage one: HC3's variance is undefined")
+        error = math.sqrt(float(np.sum((centred * residual / (1.0 - leverage)) ** 2))) / spread
     half = float(student_t.ppf(1.0 - alpha / 2.0, n - 2)) * error
     return Slope(beta=beta, intercept=intercept, interval=(beta - half, beta + half), n_eggs=n)
 
@@ -387,7 +402,8 @@ def run_population_density_test(
         criterion={
             "statistic": "OLS slope of the per-egg event-minus-baseline mean squared z on "
             "log10 population within the radius",
-            "interval": "classical, beta +/- t(n - 2) * SE, one residual variance",
+            "interval": "HC3, beta +/- t(n - 2) * SE, the sandwich variance with each residual "
+            "divided by one less its leverage",
             "consistent": "the interval excludes zero, with at least the minimum of eggs",
             "underpowered": "fewer than the minimum of contributing eggs",
             "not_supported": "otherwise",
