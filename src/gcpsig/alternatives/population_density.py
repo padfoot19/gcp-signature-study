@@ -22,8 +22,9 @@ egg's variance that grows with the population around it.
 
 **One thing §6.9.2 does not say, built as stated here and recorded for the owner.** The 95%
 interval on β is the classical one, β̂ ± t₀.₉₇₅(n − 2) · SE with one residual variance for every
-egg. Eggs differ in how many windows they were active in, so their Δ differ in precision, and the
-interval's coverage under that is §9.4's to measure.
+egg. Eggs differ in how many windows they were active in, so their Δ differ in precision. Measured
+on the egg-host periods under the null, it covers 0.937 and HC3's interval 0.950
+(``docs/alternatives_diagnostics.md`` 2026-11-20, second entry); the choice is the owner's.
 
 **The population.** The count within R km of a point is the sum of the raster's cells whose
 centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015

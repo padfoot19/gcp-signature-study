@@ -576,3 +576,56 @@ route, for which §7.4 has no number.
 reading, the four silences, the base Outcome 8 clauses, and §9.4's calibration, which is written
 on the tuning set's 34 events against minimums of 30 a stratum and, on this model, would demote
 §6.9.1 and §6.9.3 at the injection it names.
+
+## 2026-11-20 (second entry) — §6.9.2's classical slope interval covers 0.937 under the null on the egg-host periods, and HC3's 0.950
+
+**Why.** §6.9.2 reads a 95% interval on its slope and names none. The build used the classical
+one, with one residual variance for every unit, while units rest on very different numbers of
+windows. The owner chose on 2026-11-20 to measure the coverage of the classical interval and of
+HC3 before deciding (`scripts/study1_beta_interval.py`).
+
+**The model, fixed in the script before any replicate.**
+
+- *Units*: the egg-host periods with a known site (the snapshot of 2026-11-20 and the draft
+  mapping, `gcpsig.alternatives.egghosts`), each clipped to 2000-01-01 to 2016-01-01. End dates
+  are mostly absent, so a span runs to the next period or the set's end: an upper bound on each
+  unit's windows. An undated start reads as the set's start (eggs 1095 and 3106).
+- *Windows*: a unit's event windows are the main set's 468 planned 900-s windows that start in
+  its span, and its baselines ten for each.
+- *The null*: every trial N(100, 50), so a unit's event mean of ⟨z²⟩ over n windows is
+  Gamma(450n, 1/(450n)), drawn exactly, and likewise its baseline mean; β = 0.
+- *The regression*: §6.9.2's, over the 152 units with at least 30 event windows and people within
+  100 km on the frozen raster. Events behind a unit: 31 to 468, median 340.
+- *Seed* 2026112020, 20,000 replicates. Output in `results/study1_beta_interval_2026-11-20/`.
+
+**The oracle.** Var(β̂) is known exactly in this model, Σ(xᵢ − x̄)²σᵢ² / (Σ(xᵢ − x̄)²)². The
+replicates give 2.011 × 10⁻⁷ against 2.001 × 10⁻⁷, within their 1% sampling error.
+
+**Result.**
+
+| interval | coverage | its SE | mean half-width |
+|---|---|---|---|
+| classical, t(n − 2) with one residual variance | 0.9366 | 0.0017 | 8.39 × 10⁻⁴ |
+| HC3, the same quantile on the sandwich variance | 0.9504 | 0.0015 | 8.89 × 10⁻⁴ |
+
+**What it says.**
+
+- **The classical interval under-covers here:** a Type-I rate of 6.3% at a nominal 5%, eight
+  standard errors off. Units resting on fewer windows have noisier Δ, and one residual variance
+  does not carry that into the slope's. Which units drive the shortfall was not measured.
+- **HC3 holds its level,** at the price of an interval 6% wider on average.
+
+**What this does not establish.**
+
+- **The archive's windows.** The spans are upper bounds, and eggs the table marks "OFF", "No data"
+  or "Never succeeded" are counted as reporting. The real counts are read from the archive.
+- **Power.** No effect was injected; §9.4's population-scaled injection is not built.
+- **Departures from the trial model** beyond its variance. Δ is a within-unit contrast, so a
+  unit's own bias cancels.
+
+**Found along the way.** Two units fall at sea and count nobody within 100 km: 2093 (Saint John,
+NB, latitude ~420 km off, "No data") and 4101 (Kamuela, HI, longitude ~520 km off, an egg that
+ran). Their coordinates are among those `docs/auxiliary/egghosts_provenance.md` lists as
+disagreeing with their own location text, and egg 4101 leaves §6.9.2 unless they are corrected.
+
+**What follows.** Nothing is changed. The interval is the owner's to choose.
