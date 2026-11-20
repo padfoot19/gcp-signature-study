@@ -23,14 +23,16 @@
 # a shared node: another user's processes, in no job's own cores, sat on nine of them. A pack
 # that asks for all 72 cores shares with nobody (`study1_tree_stress_vanda.pbs`).
 #
-# Sizes, estimated before the pilot from the tree run's 16 ms a window: a `plain` set draws about
-# 428,000 windows of 900 s (233,000 shadow tiles, eight cells of 23,300 event tiles) and takes
-# about 1.9 core-hours; a `structured` set 285,000 and 1.3; an `eggs_65` set 261,000 and 1.2. The
-# plan is then about 1,900 core-hours, and a pack about 320: four and a half hours on 72 cores,
-# and longer for the later packs, which hold `plain` sets only. The pilot's processor seconds
-# replace these figures before the packs are submitted. The site debits the walltime asked for
-# when a pack starts. A pack cut short is run again with `qsub -v PACK=k`, which skips the tasks
-# already recorded.
+# Sizes, from the pilot (1597310, 2026-11-20, one set a family on three cores of CN-152): a
+# `plain` set took 5,665 processor seconds, a `structured` set 3,783 and an `eggs_65` set 3,904,
+# about 12.5 ms a window, with a peak of 1.1 to 1.7 GB. The plan is then about 1,580 core-hours.
+# Tasks are ordered by replicate, so packs 0 to 2 hold all three families (about 250 core-hours
+# each, three and a half hours on 72 cores), packs 3 and 4 hold `plain` and `structured` sets
+# (about 260) and pack 5 `plain` sets only (about 315, four and a half hours). The pilot's
+# elapsed time was 1.3 to 1.45 times its processor time: CN-152 was shared, which a whole node
+# is not. The walltime leaves more than half over the longest pack. The site debits the walltime
+# asked for when a pack starts. A pack cut short is run again with `qsub -v PACK=k`, which skips
+# the tasks already recorded.
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # OUT holds plan.json, written on the workstation from the pinned calendar and copied here, and
 # takes records/ and logs/.
