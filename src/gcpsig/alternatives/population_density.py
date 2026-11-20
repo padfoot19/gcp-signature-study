@@ -1,0 +1,365 @@
+"""§6.9.2 population-density proximity: an egg's event-related change against population.
+
+The candidate mechanism is electromagnetic interference from coordinated electrical activity,
+for which population near an egg is the proxy. Its prediction is an event-related change in an
+egg's variance that grows with the population around it.
+
+**The statistic.**
+
+1. *Per egg.* Δ_egg is the mean over the event windows in which the egg was active of ⟨z²⟩, less
+   the same mean over its baseline windows. ⟨z²⟩ is the mean squared standardised trial of the
+   egg over the seconds it reported in a window, z = (x − 100) / √50.
+2. *Between eggs.* Ordinary least squares of Δ_egg on log₁₀ of the population within 100 km of
+   the egg, over the eggs with at least 30 contributing events and a usable regressor. The slope
+   β is the statistic.
+3. *The verdict.* ``consistent`` where β's 95% interval excludes zero; ``not_supported`` where it
+   contains zero with at least 20 eggs; ``underpowered`` with fewer than 20 eggs, whatever the
+   interval reads.
+
+**One thing §6.9.2 does not say, built as stated here and recorded for the owner.** The 95%
+interval on β is the classical one, β̂ ± t₀.₉₇₅(n − 2) · SE with one residual variance for every
+egg. Eggs differ in how many windows they were active in, so their Δ differ in precision, and the
+interval's coverage under that is §9.4's to measure.
+
+**The population.** The count within R km of a point is the sum of the raster's cells whose
+centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015
+raster at 2.5 arc-minutes. Its bytes are pinned (:data:`GPW_SHA256`).
+
+The real verdict needs the eggs' coordinates from the locked egg-host table, which the repository
+does not hold yet; the statistic runs on any windows and regressor it is given.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.9.2, §7.7 (rule 2 reads this verdict with §6.9.3's), §9.4.
+- ``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`` (the raster's capture and its SHA-256).
+- CIESIN (2018), Gridded Population of the World, Version 4.11, UN WPP-Adjusted Population
+  Count, DOI 10.7927/H4PN93PB.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+import numpy.typing as npt
+import rasterio
+from rasterio.windows import Window as RasterWindow
+from scipy.stats import t as student_t
+
+from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN, TRIAL_THEORETICAL_VARIANCE
+from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+from gcpsig.paths.window import Window
+
+F64 = npt.NDArray[np.float64]
+
+CONTROL_ID: Final[str] = "§6.9.2"
+#: The primary radius, and the three the reporting clause asks for.
+RADIUS_KM: Final[float] = 100.0
+ROBUSTNESS_RADII_KM: Final[tuple[float, ...]] = (50.0, 100.0, 200.0)
+#: §6.9.2's provisional minimums (§9.4 verifies them).
+MIN_EVENTS: Final[int] = 30
+MIN_EGGS: Final[int] = 20
+ALPHA: Final[float] = 0.05
+#: The frozen raster's SHA-256 (``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md``).
+GPW_SHA256: Final[str] = "c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96"
+#: The mean Earth radius of the IUGG, in km: the sphere distances are measured on.
+EARTH_RADIUS_KM: Final[float] = 6371.0088
+CONSISTENT: Final[str] = "consistent"
+NOT_SUPPORTED: Final[str] = "not_supported"
+UNDERPOWERED: Final[str] = "underpowered"
+
+
+@dataclass(frozen=True)
+class EggEffect:
+    """One egg's event-minus-baseline difference in mean squared z, and what it rests on."""
+
+    egg_id: int
+    delta: float
+    event_windows: int
+    baseline_windows: int
+
+
+@dataclass(frozen=True)
+class Slope:
+    """An ordinary-least-squares slope with its classical interval."""
+
+    beta: float
+    intercept: float
+    interval: tuple[float, float]
+    n_eggs: int
+
+
+@dataclass(frozen=True)
+class PopulationDensityResult:
+    """What §6.9.2 reports: the slope, its interval, the eggs behind it and the verdict.
+
+    ``slope`` is ``None`` with fewer than three eggs, which a slope's interval needs. ``rejected``
+    is ``True`` where the verdict is ``consistent``.
+    """
+
+    control_id: str
+    verdict: str
+    rejected: bool
+    slope: Slope | None
+    #: The slope at each robustness radius, by its radius in km.
+    robustness: Mapping[str, Slope | None]
+    contributing_eggs: tuple[int, ...]
+    #: Eggs left out, by reason: too few contributing events, no baseline window, no regressor.
+    excluded_eggs: Mapping[str, tuple[int, ...]]
+    min_events: int
+    min_eggs: int
+    alpha: float
+    radius_km: float
+    criterion: Mapping[str, Any]
+
+
+def window_mean_squares(window: Window) -> dict[int, float]:
+    """Return ⟨z²⟩ for each of a window's active eggs, over the seconds the egg reported."""
+    z2 = (window.trial_sums.astype(np.float64) - TRIAL_THEORETICAL_MEAN) ** 2 / float(
+        TRIAL_THEORETICAL_VARIANCE
+    )
+    valid = window.valid_mask
+    totals = np.where(valid, z2, 0.0).sum(axis=0)
+    counts = valid.sum(axis=0)
+    return {
+        egg: float(totals[i] / counts[i]) for i, egg in enumerate(window.egg_ids) if counts[i] > 0
+    }
+
+
+def egg_effects(events: Iterable[Window], baselines: Iterable[Window]) -> dict[int, EggEffect]:
+    """Return each egg's Δ over the headline contrast's windows, one window at a time.
+
+    An egg's event mean is over the event windows it was active in and its baseline mean over
+    the baseline windows it was active in, each window counted once. An egg active in no baseline
+    window, or in no event window, has no Δ and is not returned.
+    """
+    sums: dict[str, dict[int, float]] = {"event": {}, "baseline": {}}
+    counts: dict[str, dict[int, int]] = {"event": {}, "baseline": {}}
+    for arm, windows in (("event", events), ("baseline", baselines)):
+        for window in windows:
+            for egg, value in window_mean_squares(window).items():
+                sums[arm][egg] = sums[arm].get(egg, 0.0) + value
+                counts[arm][egg] = counts[arm].get(egg, 0) + 1
+    return {
+        egg: EggEffect(
+            egg_id=egg,
+            delta=sums["event"][egg] / counts["event"][egg]
+            - sums["baseline"][egg] / counts["baseline"][egg],
+            event_windows=counts["event"][egg],
+            baseline_windows=counts["baseline"][egg],
+        )
+        for egg in sorted(set(counts["event"]) & set(counts["baseline"]))
+    }
+
+
+def verify_raster(path: Path) -> None:
+    """Refuse a population raster whose bytes are not the frozen file's.
+
+    Raises
+    ------
+    ValueError
+        If the file's SHA-256 is not :data:`GPW_SHA256`.
+    """
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if digest != GPW_SHA256:
+        raise ValueError(f"{path} is not the frozen GPW raster: its SHA-256 is {digest}")
+
+
+def population_within(
+    dataset: rasterio.io.DatasetReader, latitude: float, longitude: float, radius_km: float
+) -> float:
+    """Return the population count within ``radius_km`` of a point, from a north-up raster.
+
+    The sum of the cells whose centres lie within the radius on a sphere of
+    :data:`EARTH_RADIUS_KM` (the haversine distance). Cells holding the raster's no-data value or
+    a negative count hold no population. Columns wrap across the antimeridian on a raster that
+    spans all 360°.
+
+    Raises
+    ------
+    ValueError
+        If the point is off the globe, the radius is not positive, or the raster is rotated.
+    """
+    if not (-90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0) or radius_km <= 0.0:
+        raise ValueError(f"point ({latitude}, {longitude}) or radius {radius_km} km is not usable")
+    transform = dataset.transform
+    if transform.b != 0.0 or transform.d != 0.0 or transform.e >= 0.0:
+        raise ValueError("the raster is not north-up")
+    cell_lon, cell_lat = transform.a, -transform.e
+    reach = math.degrees(radius_km / EARTH_RADIUS_KM)
+    row_low = max(0, math.floor((transform.f - (latitude + reach)) / cell_lat))
+    row_high = min(dataset.height, math.ceil((transform.f - (latitude - reach)) / cell_lat))
+    if row_low >= row_high:
+        return 0.0
+    cos_edge = math.cos(math.radians(min(89.999, abs(latitude) + reach)))
+    reach_lon = min(180.0, reach / cos_edge)
+    col_low = math.floor((longitude - reach_lon - transform.c) / cell_lon)
+    col_high = math.ceil((longitude + reach_lon - transform.c) / cell_lon)
+    wraps = abs(cell_lon * dataset.width - 360.0) < 1e-6
+    if not wraps:
+        col_low, col_high = max(0, col_low), min(dataset.width, col_high)
+    if col_low >= col_high:
+        return 0.0
+    columns = np.arange(col_low, min(col_high, col_low + dataset.width))
+    rows = np.arange(row_low, row_high)
+    read = columns % dataset.width if wraps else columns
+    values = np.empty((rows.size, columns.size), dtype=np.float64)
+    # A run of columns that crosses the raster's edge is read as two blocks.
+    breaks = np.flatnonzero(np.diff(read) != 1) + 1
+    for block in np.split(np.arange(columns.size), breaks):
+        window = RasterWindow(int(read[block[0]]), int(row_low), int(block.size), int(rows.size))
+        values[:, block] = dataset.read(1, window=window).astype(np.float64)
+    cell_lats = np.radians(transform.f - (rows + 0.5) * cell_lat)[:, None]
+    cell_lons = np.radians(transform.c + (columns + 0.5) * cell_lon)[None, :]
+    lat0, lon0 = math.radians(latitude), math.radians(longitude)
+    haversine = (
+        np.sin((cell_lats - lat0) / 2.0) ** 2
+        + math.cos(lat0) * np.cos(cell_lats) * np.sin((cell_lons - lon0) / 2.0) ** 2
+    )
+    distance = 2.0 * EARTH_RADIUS_KM * np.arcsin(np.sqrt(np.clip(haversine, 0.0, 1.0)))
+    usable = np.isfinite(values) & (values >= 0.0)
+    if dataset.nodata is not None:
+        usable &= values != dataset.nodata
+    return float(values[usable & (distance <= radius_km)].sum())
+
+
+def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA) -> Slope:
+    """Return the least-squares slope of ``y`` on ``x`` with its classical 1 − α interval.
+
+    β̂ ± t(n − 2) · √(RSS / (n − 2) / Σ(x − x̄)²).
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than three points, or ``x`` does not vary.
+    """
+    n = x.size
+    if n < 3 or y.size != n:
+        raise ValueError(f"a slope's interval needs three points or more; got {n}")
+    centred = x - x.mean()
+    spread = float(centred @ centred)
+    if spread == 0.0:
+        raise ValueError("the regressor does not vary")
+    beta = float(centred @ (y - y.mean())) / spread
+    intercept = float(y.mean() - beta * x.mean())
+    residual = y - intercept - beta * x
+    error = math.sqrt(float(residual @ residual) / (n - 2) / spread)
+    half = float(student_t.ppf(1.0 - alpha / 2.0, n - 2)) * error
+    return Slope(beta=beta, intercept=intercept, interval=(beta - half, beta + half), n_eggs=n)
+
+
+def _regress(
+    effects: Mapping[int, EggEffect], log_population: Mapping[int, float], eggs: tuple[int, ...]
+) -> Slope | None:
+    if len(eggs) < 3:
+        return None
+    return ols_slope(
+        np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
+        np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
+    )
+
+
+def run_population_density_test(
+    effects: Mapping[int, EggEffect],
+    log_population: Mapping[float, Mapping[int, float]],
+    *,
+    radius_km: float = RADIUS_KM,
+    min_events: int = MIN_EVENTS,
+    min_eggs: int = MIN_EGGS,
+) -> PopulationDensityResult:
+    """Run §6.9.2 and return its result.
+
+    Parameters
+    ----------
+    effects
+        Each egg's Δ and the windows behind it (:func:`egg_effects`).
+    log_population
+        For each radius in km, each egg's log₁₀ of the population within it. An egg with no
+        entry at a radius, or a non-finite one, has no usable regressor there.
+    radius_km
+        The radius the verdict reads. The others are reported as robustness.
+    min_events, min_eggs
+        The minimum of contributing events an egg, and of contributing eggs.
+
+    Raises
+    ------
+    ValueError
+        If ``log_population`` lacks the verdict's radius.
+    """
+    if radius_km not in log_population:
+        raise ValueError(f"no regressor at the verdict's radius of {radius_km} km")
+    thin = tuple(egg for egg, effect in effects.items() if effect.event_windows < min_events)
+
+    def usable(radius: float) -> tuple[int, ...]:
+        regressor = log_population[radius]
+        return tuple(
+            egg
+            for egg in sorted(effects)
+            if egg not in thin and egg in regressor and math.isfinite(regressor[egg])
+        )
+
+    eggs = usable(radius_km)
+    slope = _regress(effects, log_population[radius_km], eggs)
+    if len(eggs) < min_eggs or slope is None:
+        verdict = UNDERPOWERED
+    elif slope.interval[0] > 0.0 or slope.interval[1] < 0.0:
+        verdict = CONSISTENT
+    else:
+        verdict = NOT_SUPPORTED
+    return PopulationDensityResult(
+        control_id=CONTROL_ID,
+        verdict=verdict,
+        rejected=verdict == CONSISTENT,
+        slope=slope,
+        robustness={
+            f"{radius:g}": _regress(effects, log_population[radius], usable(radius))
+            for radius in sorted(log_population)
+        },
+        contributing_eggs=eggs,
+        excluded_eggs={
+            "too_few_events": tuple(sorted(thin)),
+            "no_regressor": tuple(
+                egg for egg in sorted(effects) if egg not in thin and egg not in eggs
+            ),
+        },
+        min_events=min_events,
+        min_eggs=min_eggs,
+        alpha=ALPHA,
+        radius_km=radius_km,
+        criterion={
+            "statistic": "OLS slope of the per-egg event-minus-baseline mean squared z on "
+            "log10 population within the radius",
+            "interval": "classical, beta +/- t(n - 2) * SE, one residual variance",
+            "consistent": "the interval excludes zero, with at least the minimum of eggs",
+            "underpowered": "fewer than the minimum of contributing eggs",
+            "not_supported": "otherwise",
+        },
+    )
+
+
+def write_population_density_verdict(
+    result: PopulationDensityResult,
+    path: Path,
+    *,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    git_commit: str | None = None,
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist a §6.9.2 result as a verdict JSON file."""
+    return write_verdict(
+        result,
+        path,
+        control_id=CONTROL_ID,
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
+    )

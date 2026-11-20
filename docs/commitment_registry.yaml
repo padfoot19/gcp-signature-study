@@ -5385,11 +5385,19 @@ commitments:
       events; underpowered below that.
 
       '
-    status: deferred
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.device_family.run_device_family_test
+    - gcpsig.alternatives.device_family.family_contrasts
+    - gcpsig.alternatives.device_family.restrict_to_family
+    - gcpsig.alternatives.device_family.write_device_family_verdict
+    - gcpsig.alternatives.stratified.run_stratified_test
+    - gcpsig.alternatives.stratified.paired_bootstrap
+    exercised_by:
+    - tests/alternatives/test_device_family.py
+    - tests/alternatives/test_stratified.py
     wired_into: []
-    note: 'Owed when the mapping is built (found 2026-11-05, errors.html): for egg 2000, the period from
+    note: 'BUILT 2026-11-20, UNWIRED: the statistic runs on any windows and any family mapping given; the family is read through a callable of the egg and the time, so egg 2000''s 14.5 hours on a Mindsong unit can be mapped. Unwired because data/auxiliary/egghosts_locked.csv and configs/device_family_mapping.yaml do not exist and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.1 IS SILENT, both for the owner: a baseline window with fewer than four active eggs of a family is left out of that family''s baselines, and a window whose family eggs leave no complete sub-path is left out and counted. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Owed when the mapping is built (found 2026-11-05, errors.html): for egg 2000, the period from
       2001-01-16 13:53:59 to 2001-01-17 04:24:08 UTC "was collected using Mindsong REG #139, rather than
       the normal Orion REG", so a family keyed by egg ID alone misfiles about 14.5 hours. Not built. Blocked on two lock-in auxiliaries, and the deferral is recorded in docs/phase5_diagnostics.md''s
       "§6.9 archive-dependency partition" and docs/alternatives_diagnostics.md (2026-06-15, "Out of
@@ -5410,11 +5418,18 @@ commitments:
       eggs; robustness at R in {50, 100, 200} km.
 
       '
-    status: deferred
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.population_density.run_population_density_test
+    - gcpsig.alternatives.population_density.egg_effects
+    - gcpsig.alternatives.population_density.population_within
+    - gcpsig.alternatives.population_density.ols_slope
+    - gcpsig.alternatives.population_density.verify_raster
+    - gcpsig.alternatives.population_density.write_population_density_verdict
+    exercised_by:
+    - tests/alternatives/test_population_density.py
     wired_into: []
-    note: 'Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
+    note: 'BUILT 2026-11-20, UNWIRED: the statistic, the population sum from the frozen raster (its SHA-256 pinned in the module) and the verdict run on any windows and regressor given. Unwired because the egg coordinates are not in the repository (data/auxiliary/egghosts_locked.csv, shared with §6.9.1) and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.2 IS SILENT, both for the owner: the 95% interval on beta is the classical OLS one, with one residual variance, though eggs differ in how many windows they rest on; and an egg with no usable regressor (no coordinates, or nobody within the radius) is left out and named. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
       blocker is DISCHARGED — the GPW v4.11 UN-WPP-adjusted 2015 raster was captured on 2026-06-15 and
       is SHA-256-frozen in docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, so the partition table''s
       "GPW v4 raster - external; capture now" is done. What remains is the archive and the egg coordinates
@@ -5433,11 +5448,19 @@ commitments:
       Cohen''s kappa reported.
 
       '
-    status: deferred
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.event_category.run_event_category_test
+    - gcpsig.alternatives.event_category.category_contrasts
+    - gcpsig.alternatives.event_category.reconcile
+    - gcpsig.alternatives.event_category.cohens_kappa
+    - gcpsig.alternatives.event_category.write_event_category_verdict
+    - gcpsig.alternatives.stratified.run_stratified_test
+    exercised_by:
+    - tests/alternatives/test_event_category.py
+    - tests/alternatives/test_stratified.py
     wired_into: []
-    note: 'Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Blocked on
+    note: 'BUILT 2026-11-20, UNWIRED: the split by category, the reconciliation of two raters (disagreement to unclassifiable), Cohen''s kappa and the statistic run on any coding given. Unwired because the two raters'' coding, data/auxiliary/event_category_locked.csv, does not exist and the Phase-3 archive driver does not call it. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Blocked on
       the human double-coding lock-in artefact data/auxiliary/event_category_locked.csv. The rubric
       it is coded against, configs/event_category_rubric.md, DOES exist. Note the cross-dependency:
       §6.9.5''s Reporting clause requires the per-stratum event-category composition, so this artefact
@@ -5509,6 +5532,39 @@ commitments:
       Retire to `implemented` when an adapter and a runner compose it.
 
       '
+  - id: s1-battery-attribution-rules
+    study: 1
+    source: >
+      docs/pre_registration.md §7.7 (the canonical mechanism signatures, the five
+      precedence-ordered attribution rules, "Underpowered coordinates"), §6.9.9 (the two-tier
+      rule for a base Outcome 8), §10 (a demoted test is excluded from the rules)
+    statement: >
+      A base outcome holding a Phase-3 or Phase-5 rejection (1, 4, 6, 8, 12) is read against the
+      primary battery's verdicts by five rules, first match applying: §6.9.4 consistent with the
+      other three not supported is Outcome 10; §6.9.2 and §6.9.3 both consistent is Outcome 9;
+      a surviving gate with §6.9.1 consistent and the other three not supported is Outcome 7;
+      every engaged test not supported retains the base outcome; anything else is §7.5. An
+      underpowered coordinate that defines a signature blocks it and is named.
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.attribution.attribute
+    - gcpsig.alternatives.attribution.BatteryVerdicts
+    - gcpsig.alternatives.attribution.Attribution
+    exercised_by:
+    - tests/alternatives/test_attribution.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-11-20. Unwired: no primary test but §6.9.4 has a real verdict, and
+      gcpsig.supervised.outcome returns the base outcome with battery_overlay_applies set, which
+      nothing reads yet. Two readings are the module''s where the text gives one example or none:
+      a demoted test is dropped from a signature that asks it to be not supported and blocks one
+      that asks it to be consistent (§10 gives Outcome 9''s case). ONE PATTERN IS REFUSED AS
+      UNDETERMINED, a finding for the owner: for a base Outcome 8 with one of §6.9.1 to §6.9.4
+      consistent or underpowered, §7.7''s scope paragraph and its base-outcome note, rule 4, the
+      fallback''s divisor and §7.4''s Outcomes 9 and 10 read differently. §6.9.9''s first tier
+      attributes a signal to the deterministic-mask route, which §7.4 gives no outcome number.
+      docs/alternatives_diagnostics.md 2026-11-20.
+
   - id: s1-battery-day-of-week
     study: 1
     source: 'docs/pre_registration.md §6.9.5 (day-of-week stratification) — exploratory, descriptive,

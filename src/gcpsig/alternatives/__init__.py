@@ -16,12 +16,22 @@ needing nothing beyond the cleaned archive's own integrity layer:
 * :mod:`gcpsig.alternatives.day_of_week` — §6.9.5 (exploratory; descriptive).
 * :mod:`gcpsig.alternatives.spectral_band` — §6.9.6 (exploratory; descriptive).
 
-The remaining **six** §6.9 tests are unbuilt. Five are data-gated — lock-in
-human/metadata artefacts (§6.9.1/§6.9.3), an external raster (§6.9.2), or
-unlocked codings (§6.9.7/§6.9.8); see the §6.9 partition in
-``docs/phase5_diagnostics.md``.
+Built 2026-11-20, each on any windows it is given and not yet called by a driver:
 
-The sixth is **§6.9.9** (mask-family-resolved pairwise structure), and it is
+* :mod:`gcpsig.alternatives.stratified` — the statistic §6.9.1 and §6.9.3 share: Test A by
+  stratum and the paired bootstrap over events.
+* :mod:`gcpsig.alternatives.device_family` — §6.9.1 (primary). Its real verdict waits on the
+  locked egg-host table and the device mapping.
+* :mod:`gcpsig.alternatives.event_category` — §6.9.3 (primary). Its real verdict waits on the
+  two raters' coding.
+* :mod:`gcpsig.alternatives.population_density` — §6.9.2 (primary). Its real verdict waits on
+  the eggs' coordinates; the raster is frozen.
+* :mod:`gcpsig.alternatives.attribution` — §7.7's rules, which read the verdicts.
+
+Three §6.9 tests are unbuilt. Two are exploratory and wait on unlocked codings (§6.9.7/§6.9.8);
+see the §6.9 partition in ``docs/phase5_diagnostics.md``.
+
+The third is **§6.9.9** (mask-family-resolved pairwise structure), and it is
 different in two ways worth stating rather than leaving to be rediscovered.
 It is a **primary** test — per §6.9 "Battery composition" the five primaries
 are §6.9.1–§6.9.4 *and* §6.9.9 — and it is the *only* coordinate that can

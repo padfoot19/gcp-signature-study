@@ -469,3 +469,110 @@ before.
 new statistical code landed, before that code had been pinned. The instrument did exactly its
 job: of the 45 survivors, 26 were real gaps in one day's work and the remaining 19 are the
 standing equivalence table from 2026-09-07, unchanged.
+
+## 2026-11-20 — §6.9.1, §6.9.2, §6.9.3 and §7.7's rules built; on a scratch model the stratified tests rarely read a confound that is not there, and rarely see one that is at the floor
+
+**Why.** Three of the battery's four aggregate-visible primary tests were unbuilt, and so were
+§7.7's attribution rules. The owner asked on 2026-11-20 for the battery to be built while the
+registered-period measurement runs (`scripts/study1_period_rule.py`). Nothing here reads the
+archive, and no verdict is real: the egg-host table, the device mapping and the two raters' coding
+are not in the repository.
+
+**What was built.**
+
+| module | what it holds |
+|---|---|
+| `alternatives/stratified.py` | §6.9.1's and §6.9.3's shared statistic: Test A by stratum, the paired bootstrap over events from per-event sums, the three-way verdict |
+| `alternatives/device_family.py` | §6.9.1: a family's window, the four-egg rule, the family read at the window's start |
+| `alternatives/event_category.py` | §6.9.3: the two raters' codings reconciled, Cohen's κ, the split by category |
+| `alternatives/population_density.py` | §6.9.2: the per-egg Δ, the population within a radius from the frozen raster, the slope and its interval |
+| `alternatives/attribution.py` | §7.7's five rules over the verdicts, and §6.9.9's two tiers for a base Outcome 8 |
+
+Every test takes its contrast as an argument. §6.9.4 (`timing_archive.py`) was built on
+2026-06-15. §6.9.9, the injection generators and §9.4's calibration are not built.
+
+**A scratch model, and why it was run.** §6.9.1 says of its paired bootstrap that the bias
+duplicated events put into the unbiased estimator "largely cancels" in a difference. Amendment
+2026-09-07 measured that bias for §6.9.5's interval at tr(Σ)/n, with n a stratum's own event
+count, so it need not cancel between strata of unequal size. The core therefore implements four
+readings of the bootstrap (baselines following their events or held fixed; each replicate with or
+without §6.9.5's correction), and the text as written is the default. Three scratch runs read
+them. They are a model, not a measurement of the pipeline:
+
+- *Features are Gaussian.* The null runs draw 20 coordinates with the leading 20 eigenvalues of
+  the φ-weighted feature's null covariance at N = 30, c = 0.5. The effect and power runs draw the
+  44-dimensional span with generator (ii)'s shift per unit ρ in it. Both come from the basis of
+  2026-11-16 (`results/scratch_tree_model_2026-11-16/basis.npz`), which reproduced the central
+  rule's measured rates (`docs/phase6_diagnostics.md` 2026-11-16, second entry).
+- *The size.* 450 events, 10 baselines an event, 2,000 resamples, three strata.
+- *Seeds* 2026112010, 2026112011 and 2026112012, fixed in the scripts. The scripts and their logs
+  are in `results/study1_battery_2026-11-20/`.
+
+**Result: no effect anywhere.** Share of 600 sets whose verdict read `consistent`:
+
+| strata, by contributing events | as written | baselines fixed | as written, corrected | fixed, corrected |
+|---|---|---|---|---|
+| families of 450, 300 and 60, nested | 0.007 | 0.013 | 0.000 | 0.000 |
+| families of 450, 450 and 100 | 0.007 | 0.008 | 0.002 | 0.002 |
+| categories of 200, 150 and 70 | 0.007 | 0.008 | 0.005 | 0.005 |
+| three of 150 | 0.003 | 0.003 | 0.000 | 0.005 |
+
+**Result: one effect of the claimed size in every stratum.** Share of 200 sets read `consistent`:
+
+| case | as written | baselines fixed | as written, corrected | fixed, corrected |
+|---|---|---|---|---|
+| categories of 200, 150 and 70, ρ_w in each | 0.040 | 0.050 | 0.025 | 0.030 |
+| families of 450, 300 and 60 events with equal eggs, ρ_w in each | 0.065 | 0.075 | 0.025 | 0.035 |
+| families of 14, 10 and 6 of 30 eggs, one correlation ρ_w among all 30 | 0.025 | 0.030 | 0.025 | 0.030 |
+
+In the last case a family of N_f eggs holds (N_f − 1)/29 of the network's excess, so the
+families' mean MMD² were 0.92, 0.39 and 0.21 × 10⁻⁴ with no hardware differing.
+
+**Result: an effect in one stratum alone.** Share of 150 sets read `consistent`:
+
+| case | as written | fixed, corrected |
+|---|---|---|
+| three strata of 450 events, one at the §9.2 floor (ρ\* = 0.757 ρ_w) | 0.367 | 0.447 |
+| three strata of 150 events, one at ρ\* | 0.020 | 0.033 |
+| three strata of 450 events, one at 2 ρ_w | 1.000 | 1.000 |
+
+**What it says.**
+
+- **The bootstrap's reading is a minor point.** With no effect every reading reads a confound in
+  about 1% of sets or fewer. With a common effect the uncorrected readings read one in 4.0% to
+  7.5% and the corrected ones in 2.5% to 3.5%. The three pairs together stay near one test's
+  nominal 5%, not three tests'.
+- **Unequal egg counts did not read as a confound at the claimed size,** though the families'
+  statistics differed fourfold: the test does not resolve differences that small.
+- **For the same reason it has little power where §9.4 asks for it.** An effect at the floor in
+  one stratum alone was read in 0.37 to 0.45 of sets with 450 events a stratum and in 0.02 to
+  0.03 with 150. §9.4 asks 0.80, and §10 demotes a test below it.
+
+**What this does not establish.**
+
+- **The pipeline's rates.** Gaussian features, one geometry, no real windows; the null runs used
+  20 coordinates. A measurement needs the injection generators §9.4 names, which do not exist.
+- **§6.9.2.** Its slope and interval were not modelled.
+- **Unequal egg counts at a larger effect,** where the fourfold difference would be resolved.
+- **Anything about the archive.**
+
+**Readings the code makes where the text is silent, each for the owner.**
+
+1. A baseline window with fewer than four active eggs of a family is left out of that family's
+   baselines, as an event is (§6.9.1 names events only).
+2. A window in which a family's eggs leave no complete sub-path is left out and counted.
+3. β's 95% interval is the classical least-squares one (§6.9.2 names none).
+4. A demoted test is dropped from a signature that asks it to be not supported, and blocks a
+   signature that asks it to be consistent (§10 gives the Outcome 9 example only).
+
+**Where §7.7 disagrees with itself.** For a base Outcome 8 the scope paragraph applies the
+signature table to the aggregate-visible outcomes alone, while the base-outcome note, rule 4, the
+fallback's divisor and Outcomes 9 and 10 as §7.4 writes them engage §6.9.1 to §6.9.4 for it too.
+`attribution.attribute` routes the patterns on which the readings agree and returns the others
+as undetermined. §6.9.9's first tier attributes an Outcome-8 signal to the deterministic-mask
+route, for which §7.4 has no number.
+
+**What follows.** Nothing in the protocol changes. The questions go to the owner: the bootstrap's
+reading, the four silences, the base Outcome 8 clauses, and §9.4's calibration, which is written
+on the tuning set's 34 events against minimums of 30 a stratum and, on this model, would demote
+§6.9.1 and §6.9.3 at the injection it names.

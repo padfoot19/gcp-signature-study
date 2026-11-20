@@ -1,0 +1,309 @@
+"""§6.9.2 population-density proximity: the per-egg effect, the population sum, the slope, the verdict.
+
+Oracles, by part:
+
+- **⟨z²⟩ and Δ_egg**: trial sums chosen so the squares are whole numbers, worked by hand.
+- **The population within a radius**: every cell of a small raster visited in turn, its centre's
+  haversine distance taken with ``math``, and the counts summed.
+- **The slope and its interval**: ``scipy.stats.linregress`` and Student's t quantile.
+- **The verdict**: §6.9.2's three clauses on effects built to a known slope.
+- **The frozen raster**: its SHA-256 as the provenance record gives it, typed here.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+import rasterio
+from rasterio.transform import from_origin
+from scipy.stats import linregress
+from scipy.stats import t as student_t
+
+from gcpsig.alternatives import population_density as pd_
+from gcpsig.paths.window import Window
+
+T0 = datetime(2005, 3, 1, tzinfo=timezone.utc)
+_RASTER = (
+    Path(__file__).parents[2]
+    / "data"
+    / "auxiliary"
+    / "gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif"
+)
+_MAIN_RASTER = Path("/home/prayas/projects/gcp-signature-reanalysis") / _RASTER.relative_to(
+    Path(__file__).parents[2]
+)
+
+
+def _window(columns: dict[int, list[float | None]]) -> Window:
+    eggs = tuple(sorted(columns))
+    rows = len(next(iter(columns.values())))
+    sums = np.asarray(
+        [[np.nan if columns[e][r] is None else columns[e][r] for e in eggs] for r in range(rows)],
+        dtype=np.float32,
+    )
+    return Window(
+        t_start=T0,
+        duration_seconds=rows,
+        egg_ids=eggs,
+        trial_sums=sums,
+        valid_mask=~np.isnan(sums),
+    )
+
+
+def test_the_constants_are_section_6_9_2_s() -> None:
+    assert pd_.CONTROL_ID == "§6.9.2"
+    assert (pd_.RADIUS_KM, pd_.ROBUSTNESS_RADII_KM) == (100.0, (50.0, 100.0, 200.0))
+    assert (pd_.MIN_EVENTS, pd_.MIN_EGGS, pd_.ALPHA) == (30, 20, 0.05)
+    # docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, "Frozen file".
+    assert pd_.GPW_SHA256 == "c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96"
+
+
+def test_an_egg_s_mean_squared_z_is_over_the_seconds_it_reported() -> None:
+    # (110 − 100)² / 50 = 2 and (95 − 100)² / 50 = 0.5; egg 2's second second is missing.
+    window = _window({1: [110.0, 95.0], 2: [90.0, None], 3: [None, None]})
+    assert pd_.window_mean_squares(window) == {1: 1.25, 2: 2.0}
+
+
+def test_an_egg_s_effect_is_its_event_mean_less_its_baseline_mean() -> None:
+    events = [_window({1: [110.0], 2: [100.0]}), _window({1: [100.0], 3: [110.0]})]
+    baselines = [_window({1: [95.0], 2: [110.0]}), _window({2: [100.0]})]
+    effects = pd_.egg_effects(events, baselines)
+    # Egg 1: events 2 and 0, baseline 0.5. Egg 2: event 0, baselines 2 and 0. Egg 3: no baseline.
+    assert effects == {
+        1: pd_.EggEffect(1, 0.5, 2, 1),
+        2: pd_.EggEffect(2, -1.0, 1, 2),
+    }
+
+
+def _raster(
+    path: Path,
+    values: np.ndarray,
+    *,
+    west: float,
+    north: float,
+    cell: float,
+    nodata: float = -9999.0,
+) -> Path:
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=values.shape[0],
+        width=values.shape[1],
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(west, north, cell, cell),
+        nodata=nodata,
+    ) as out:
+        out.write(values.astype(np.float32), 1)
+    return path
+
+
+def _by_every_cell(
+    values: np.ndarray,
+    west: float,
+    north: float,
+    cell: float,
+    lat: float,
+    lon: float,
+    radius: float,
+) -> float:
+    total = 0.0
+    for row in range(values.shape[0]):
+        for col in range(values.shape[1]):
+            value = float(values[row, col])
+            if value < 0.0:
+                continue
+            phi = math.radians(north - (row + 0.5) * cell)
+            lam = math.radians(west + (col + 0.5) * cell)
+            a = (
+                math.sin((phi - math.radians(lat)) / 2) ** 2
+                + math.cos(math.radians(lat))
+                * math.cos(phi)
+                * math.sin((lam - math.radians(lon)) / 2) ** 2
+            )
+            if 2 * 6371.0088 * math.asin(math.sqrt(a)) <= radius:
+                total += value
+    return total
+
+
+@pytest.fixture(scope="module")
+def globe(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, np.ndarray]:
+    rng = np.random.default_rng(3)
+    values = rng.integers(0, 1_000, size=(90, 180)).astype(np.float64)
+    values[rng.random(values.shape) < 0.05] = -9999.0
+    values[rng.random(values.shape) < 0.03] = -5.0  # a negative count that is not the no-data value
+    path = _raster(
+        tmp_path_factory.mktemp("raster") / "globe.tif", values, west=-180.0, north=90.0, cell=2.0
+    )
+    return path, values
+
+
+@pytest.mark.parametrize(
+    ("lat", "lon", "radius"),
+    [
+        (40.35, -74.66, 500.0),
+        (1.3, 103.8, 1_500.0),
+        (-33.9, 151.2, 700.0),
+        (75.0, 20.0, 900.0),  # high latitude: the circle is wide in longitude
+        (10.0, 179.5, 800.0),  # across the antimeridian
+        (-45.0, -179.9, 1_200.0),
+        (89.0, 0.0, 400.0),  # the pole is inside the circle
+        (0.0, 0.0, 30.0),  # smaller than a cell
+    ],
+)
+def test_the_population_within_a_radius_is_the_sum_over_every_cell_inside_it(
+    globe: tuple[Path, np.ndarray], lat: float, lon: float, radius: float
+) -> None:
+    path, values = globe
+    with rasterio.open(path) as dataset:
+        got = pd_.population_within(dataset, lat, lon, radius)
+    assert got == pytest.approx(
+        _by_every_cell(values, -180.0, 90.0, 2.0, lat, lon, radius), rel=1e-12
+    )
+
+
+def test_a_regional_raster_is_read_to_its_edge_and_no_further(tmp_path: Path) -> None:
+    values = np.arange(1.0, 101.0).reshape(10, 10)
+    path = _raster(tmp_path / "region.tif", values, west=0.0, north=10.0, cell=1.0)
+    with rasterio.open(path) as dataset:
+        near_edge = pd_.population_within(dataset, 5.0, 0.2, 300.0)
+        outside = pd_.population_within(dataset, 5.0, -40.0, 300.0)
+        far_north = pd_.population_within(dataset, 60.0, 5.0, 300.0)
+    assert near_edge == pytest.approx(_by_every_cell(values, 0.0, 10.0, 1.0, 5.0, 0.2, 300.0))
+    assert near_edge > 0.0 and outside == 0.0 and far_north == 0.0
+
+
+def test_a_cell_holding_the_no_data_value_holds_no_population_whatever_its_sign(
+    tmp_path: Path,
+) -> None:
+    values = np.full((10, 10), 7.0)
+    values[4, 4] = 65_535.0  # the declared no-data value, a positive one
+    path = _raster(
+        tmp_path / "positive.tif", values, west=0.0, north=10.0, cell=1.0, nodata=65_535.0
+    )
+    with rasterio.open(path) as dataset:
+        got = pd_.population_within(dataset, 5.5, 4.5, 2_000.0)
+    assert got == 7.0 * 99
+
+
+def test_a_point_off_the_globe_or_a_radius_of_nothing_is_refused(
+    globe: tuple[Path, np.ndarray],
+) -> None:
+    with rasterio.open(globe[0]) as dataset:
+        for lat, lon, radius in ((91.0, 0.0, 100.0), (0.0, 181.0, 100.0), (0.0, 0.0, 0.0)):
+            with pytest.raises(ValueError):
+                pd_.population_within(dataset, lat, lon, radius)
+
+
+def test_the_slope_and_its_interval_are_scipy_s() -> None:
+    rng = np.random.default_rng(5)
+    x = rng.uniform(4.0, 7.5, size=37)
+    y = 0.02 * x + rng.standard_normal(37) * 0.01
+    got = pd_.ols_slope(x, y)
+    fit = linregress(x, y)
+    half = float(student_t.ppf(0.975, 35)) * float(fit.stderr)
+    assert got.beta == pytest.approx(float(fit.slope), rel=1e-10)
+    assert got.intercept == pytest.approx(float(fit.intercept), rel=1e-9)
+    assert got.interval == pytest.approx(
+        (float(fit.slope) - half, float(fit.slope) + half), rel=1e-9
+    )
+    assert got.n_eggs == 37
+    with pytest.raises(ValueError):
+        pd_.ols_slope(x[:2], y[:2])
+    with pytest.raises(ValueError):
+        pd_.ols_slope(np.ones(5), y[:5])
+
+
+def _effects(
+    slope: float, n: int, *, seed: int = 7, events: int = 40
+) -> tuple[dict[int, pd_.EggEffect], dict[int, float]]:
+    rng = np.random.default_rng(seed)
+    population = {egg: float(rng.uniform(4.0, 7.5)) for egg in range(n)}
+    effects = {
+        egg: pd_.EggEffect(
+            egg, slope * population[egg] + float(rng.standard_normal()) * 0.01, events, 400
+        )
+        for egg in range(n)
+    }
+    return effects, population
+
+
+def test_the_verdict_follows_section_6_9_2_s_three_clauses() -> None:
+    effects, population = _effects(0.05, 30)
+    steep = pd_.run_population_density_test(effects, {100.0: population})
+    assert steep.verdict == "consistent" and steep.rejected is True
+    assert steep.slope is not None and steep.slope.interval[0] > 0.0 and steep.slope.n_eggs == 30
+    flat_effects, flat_population = _effects(0.0, 30)
+    flat = pd_.run_population_density_test(flat_effects, {100.0: flat_population})
+    assert flat.verdict == "not_supported" and flat.rejected is False
+    assert flat.slope is not None and flat.slope.interval[0] < 0.0 < flat.slope.interval[1]
+    # Nineteen eggs on a steep line: under the minimum, whatever the interval reads.
+    few_effects, few_population = _effects(0.05, 19)
+    few = pd_.run_population_density_test(few_effects, {100.0: few_population})
+    assert few.verdict == "underpowered" and few.slope is not None and few.slope.interval[0] > 0.0
+    assert pd_.run_population_density_test(
+        few_effects, {100.0: few_population}, min_eggs=19
+    ).verdict == ("consistent")
+
+
+def test_eggs_with_too_few_events_or_no_regressor_are_left_out_and_named() -> None:
+    effects, population = _effects(0.0, 26)
+    effects[0] = pd_.EggEffect(0, 9.0, 29, 400)  # one event short
+    population[1] = -math.inf  # no one within the radius
+    del population[2]  # no coordinates
+    result = pd_.run_population_density_test(effects, {100.0: population})
+    assert result.contributing_eggs == tuple(range(3, 26))
+    assert result.excluded_eggs == {"too_few_events": (0,), "no_regressor": (1, 2)}
+    assert result.slope is not None and result.slope.n_eggs == 23 and abs(result.slope.beta) < 0.01
+
+
+def test_every_radius_is_reported_and_the_verdict_reads_its_own(tmp_path: Path) -> None:
+    effects, population = _effects(0.05, 30)
+    noise = {
+        egg: float(v) for egg, v in enumerate(np.random.default_rng(1).uniform(4, 7.5, size=30))
+    }
+    result = pd_.run_population_density_test(
+        effects, {50.0: noise, 100.0: population, 200.0: population}
+    )
+    assert list(result.robustness) == ["50", "100", "200"]
+    assert result.robustness["100"] == result.slope == result.robustness["200"]
+    assert result.robustness["50"] != result.slope and result.radius_km == 100.0
+    with pytest.raises(ValueError):
+        pd_.run_population_density_test(effects, {50.0: noise})
+    path = tmp_path / "population_density.json"
+    pd_.write_population_density_verdict(
+        result, path, git_commit="abcd", timestamp=datetime(2026, 11, 20, tzinfo=timezone.utc)
+    )
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    assert loaded["control_id"] == "§6.9.2" and loaded["result"]["verdict"] == "consistent"
+    assert loaded["result"]["slope"]["n_eggs"] == 30
+
+
+def test_a_raster_that_is_not_the_frozen_file_is_refused(tmp_path: Path) -> None:
+    other = tmp_path / "other.tif"
+    other.write_bytes(b"not the raster")
+    with pytest.raises(ValueError):
+        pd_.verify_raster(other)
+
+
+@pytest.mark.skipif(
+    not _MAIN_RASTER.exists(), reason="the frozen GPW raster is held out of the tree"
+)
+def test_the_frozen_raster_reads_as_the_world_s_population() -> None:
+    pd_.verify_raster(_MAIN_RASTER)
+    with rasterio.open(_MAIN_RASTER) as dataset:
+        tokyo = pd_.population_within(dataset, 35.68, 139.77, 100.0)
+        pacific = pd_.population_within(dataset, -40.0, -130.0, 100.0)
+        new_york_far = pd_.population_within(dataset, 40.71, -74.01, 200.0)
+        new_york_near = pd_.population_within(dataset, 40.71, -74.01, 50.0)
+    # Greater Tokyo holds over thirty million people within 100 km of its centre.
+    assert 30e6 < tokyo < 45e6
+    assert pacific == 0.0
+    assert 10e6 < new_york_near < new_york_far < 40e6

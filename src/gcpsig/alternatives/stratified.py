@@ -1,0 +1,409 @@
+"""Test A by stratum, and paired differences between strata: §6.9.1's and §6.9.3's shared statistic.
+
+§6.9.1 runs Test A on each hardware family's eggs and §6.9.3 on each event category's events. Both
+then difference the strata's MMD² pair by pair, put a 95% interval on each difference by a
+**paired bootstrap over events**, and read one verdict from the intervals. This module is that
+statistic. What a stratum is, and how its windows are built, is the caller's:
+:mod:`gcpsig.alternatives.device_family` and :mod:`gcpsig.alternatives.event_category`.
+
+**The bootstrap, as §6.9.1 writes it.** Each iteration resamples the event set with replacement
+and recomputes every stratum's MMD² on the resampled events against their matched baselines; one
+resample serves every stratum, which is what pairs the differences. The interval is the 2.5th and
+97.5th percentiles of a difference's replicates.
+
+**Two readings of that sentence are implemented, and one correction it does not name.**
+
+- ``baselines="matched"`` (the default): an event drawn twice brings its baselines twice.
+  ``baselines="fixed"``: every replicate reads the stratum's whole baseline sample, which is how
+  §6.9.5's convention resamples (:mod:`gcpsig.mmd.bootstrap`).
+- ``tie_corrected`` (off by default): each replicate less the trace term duplicated rows put back,
+  ``tr(Σ̂)/n`` of every resampled arm, which is the correction amendment 2026-09-07 gave §6.9.5's
+  interval. §6.9.1 calls the bias small and says it largely cancels in a difference.
+
+The default is the text as written. On a scratch model of the feature the four readings differ
+little: with no effect anywhere the verdict read ``consistent`` in at most 1.3% of sets under any
+of them, and with one effect in every stratum in 4.0% to 7.5% uncorrected and 2.5% to 3.5%
+corrected (``docs/alternatives_diagnostics.md`` 2026-11-20). The reading is recorded with every
+result.
+
+A replicate is computed from sums. With c_e the times event e is drawn, a stratum's resampled
+event sum is ``Σ c_e x_e`` and its squared-norm sum ``Σ c_e ‖x_e‖²``, and likewise for its
+baselines through each event's baseline sum, so 5,000 replicates are a handful of matrix products.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.9.1, §6.9.3 (the statistic and its decision rule), §6.9.5 and
+  ``docs/amendments.md`` 2026-09-07 (the tie correction), §9.4 (the provisional minimums).
+- Gretton, Borgwardt, Rasch, Schölkopf & Smola (2012), *A kernel two-sample test*, JMLR 13: the
+  unbiased MMD² estimator.
+- Efron & Tibshirani (1993), *An Introduction to the Bootstrap*: the percentile interval.
+- ``docs/alternatives_diagnostics.md`` 2026-11-20 (the readings of the bootstrap on a scratch
+  model).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from itertools import combinations
+from typing import Any, Final, Literal
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.mmd.statistic import linear_mmd_squared
+from gcpsig.paths.features import phi_weight
+
+F64 = npt.NDArray[np.float64]
+
+#: §6.9.1's and §6.9.3's provisional minimum of contributing events a stratum (§9.4 verifies it).
+MIN_EVENTS: Final[int] = 30
+#: B_bs, the paired bootstrap's iterations.
+N_BOOT: Final[int] = 5_000
+#: The interval's percentiles: a two-sided 95%.
+CI_PERCENTILES: Final[tuple[float, float]] = (2.5, 97.5)
+#: The three verdicts a pair or a test can read.
+CONSISTENT: Final[str] = "consistent"
+NOT_SUPPORTED: Final[str] = "not_supported"
+UNDERPOWERED: Final[str] = "underpowered"
+
+BaselineResampling = Literal["matched", "fixed"]
+
+
+@dataclass(frozen=True, eq=False)
+class StratumContrast:
+    """One stratum's contrast: its contributing events' features and their matched baselines'.
+
+    ``eq=False`` because it carries arrays.
+
+    Attributes
+    ----------
+    name
+        The stratum's name: a hardware family, or an event category.
+    event_ids
+        The event each row of ``events`` belongs to. An event contributes at most one row.
+    baseline_event_ids
+        The event each row of ``baselines`` was matched to.
+    events, baselines
+        Raw (c = 1) §5.1 features, one row a window.
+    """
+
+    name: str
+    event_ids: tuple[int, ...]
+    baseline_event_ids: tuple[int, ...]
+    events: F64
+    baselines: F64
+
+
+@dataclass(frozen=True)
+class PairDifference:
+    """One pair of strata: the difference of their MMD², its interval and what it reads.
+
+    ``interval`` and ``excludes_zero`` are ``None`` where a stratum of the pair has fewer than the
+    minimum of contributing events: the difference is then descriptive, as §6.9.1 says.
+    """
+
+    first: str
+    second: str
+    delta: float | None
+    interval: tuple[float, float] | None
+    excludes_zero: bool | None
+    status: str
+
+
+@dataclass(frozen=True)
+class StratifiedResult:
+    """What §6.9.1 or §6.9.3 reports: each stratum's MMD², each pair's difference, the verdict.
+
+    ``rejected`` is ``True`` where the verdict is ``consistent``: the sharp null, every interval
+    containing zero, is rejected, as :class:`~gcpsig.alternatives.timing_archive.TimingArchiveResult`
+    reads its own.
+    """
+
+    control_id: str
+    verdict: str
+    rejected: bool
+    strata: tuple[str, ...]
+    contributing_events: Mapping[str, int]
+    mmd2: Mapping[str, float | None]
+    #: Each stratum's own interval from the same resamples, for §6.9.1's figure; ``None`` under the
+    #: minimum.
+    mmd2_interval: Mapping[str, tuple[float, float] | None]
+    pairs: tuple[PairDifference, ...]
+    min_events: int
+    n_boot: int
+    depth: int
+    c_phi: float
+    baselines: str
+    tie_corrected: bool
+    criterion: Mapping[str, Any]
+
+
+@dataclass(frozen=True, eq=False)
+class _Sums:
+    """A stratum's per-event sums over the event set's positions, φ-weighted."""
+
+    present: F64
+    x: F64
+    xx: F64
+    count_y: F64
+    y: F64
+    yy: F64
+
+
+def _sums(stratum: StratumContrast, position: Mapping[int, int], depth: int, c_phi: float) -> _Sums:
+    """Lay one stratum's rows over the event set: its event rows, and each event's baseline sums.
+
+    Raises
+    ------
+    ValueError
+        If an event has two rows, a row names an event outside the event set, or the feature
+        arrays disagree with their owners.
+    """
+    if len(set(stratum.event_ids)) != len(stratum.event_ids):
+        raise ValueError(f"{stratum.name}: an event contributes more than one row")
+    if stratum.events.shape[0] != len(stratum.event_ids) or stratum.baselines.shape[0] != len(
+        stratum.baseline_event_ids
+    ):
+        raise ValueError(f"{stratum.name}: the rows and their owners differ in number")
+    strangers = (set(stratum.event_ids) | set(stratum.baseline_event_ids)) - set(position)
+    if strangers:
+        raise ValueError(f"{stratum.name}: events {sorted(strangers)[:5]} are not in the event set")
+    x = phi_weight(stratum.events, c=c_phi, depth=depth)
+    y = phi_weight(stratum.baselines, c=c_phi, depth=depth)
+    n, dim = len(position), x.shape[1]
+    out = _Sums(
+        present=np.zeros(n),
+        x=np.zeros((n, dim)),
+        xx=np.zeros(n),
+        count_y=np.zeros(n),
+        y=np.zeros((n, dim)),
+        yy=np.zeros(n),
+    )
+    rows = np.asarray([position[e] for e in stratum.event_ids], dtype=np.intp)
+    out.present[rows] = 1.0
+    out.x[rows] = x
+    out.xx[rows] = np.einsum("ij,ij->i", x, x)
+    owners = np.asarray([position[e] for e in stratum.baseline_event_ids], dtype=np.intp)
+    np.add.at(out.count_y, owners, 1.0)
+    np.add.at(out.y, owners, y)
+    np.add.at(out.yy, owners, np.einsum("ij,ij->i", y, y))
+    return out
+
+
+def _replicates(
+    sums: _Sums, counts: F64, *, baselines: BaselineResampling, tie_corrected: bool
+) -> F64:
+    """Return a stratum's MMD² on each row of ``counts``: how often each event is drawn.
+
+    The unbiased estimator on the resampled rows, duplicates read as distinct draws as §6.9.1
+    states. Not finite where a replicate leaves an arm with fewer than two rows: the estimator
+    divides by n (n − 1).
+    """
+    n_x = counts @ sums.present
+    s_x = counts @ sums.x
+    q_x = counts @ sums.xx
+    if baselines == "matched":
+        n_y, s_y, q_y = counts @ sums.count_y, counts @ sums.y, counts @ sums.yy
+    else:
+        ones = np.ones(counts.shape[0])
+        n_y = ones * sums.count_y.sum()
+        s_y = ones[:, None] * sums.y.sum(axis=0)[None, :]
+        q_y = ones * sums.yy.sum()
+    norm_x = np.einsum("ij,ij->i", s_x, s_x)
+    norm_y = np.einsum("ij,ij->i", s_y, s_y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = (
+            (norm_x - q_x) / (n_x * (n_x - 1.0))
+            + (norm_y - q_y) / (n_y * (n_y - 1.0))
+            - 2.0 * np.einsum("ij,ij->i", s_x, s_y) / (n_x * n_y)
+        )
+        if tie_corrected:
+            out = out - (q_x / n_x - norm_x / n_x**2) / n_x
+            if baselines == "matched":
+                out = out - (q_y / n_y - norm_y / n_y**2) / n_y
+    return np.asarray(out, dtype=np.float64)
+
+
+def bootstrap_counts(n_events: int, n_boot: int, seed: int) -> F64:
+    """Return how often each event is drawn in each bootstrap resample of the event set.
+
+    Each of ``n_boot`` resamples draws ``n_events`` events with replacement.
+    """
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, n_events, size=(n_boot, n_events))
+    flat = (draws + n_events * np.arange(n_boot)[:, None]).ravel()
+    counts = np.bincount(flat, minlength=n_boot * n_events).reshape(n_boot, n_events)
+    return np.asarray(counts, dtype=np.float64)
+
+
+def stratum_mmd2(stratum: StratumContrast, *, depth: int, c_phi: float) -> float | None:
+    """Return a stratum's Test A statistic: the unbiased linear MMD² of its φ-weighted features.
+
+    ``None`` where the stratum has fewer than two events or two baselines, which the estimator
+    needs.
+    """
+    if min(stratum.events.shape[0], stratum.baselines.shape[0]) < 2:
+        return None
+    return float(
+        linear_mmd_squared(
+            phi_weight(stratum.events, c=c_phi, depth=depth),
+            phi_weight(stratum.baselines, c=c_phi, depth=depth),
+        )
+    )
+
+
+def paired_bootstrap(
+    strata: Sequence[StratumContrast],
+    event_ids: Sequence[int],
+    *,
+    depth: int,
+    c_phi: float,
+    n_boot: int = N_BOOT,
+    seed: int,
+    baselines: BaselineResampling = "matched",
+    tie_corrected: bool = False,
+) -> dict[str, F64]:
+    """Return each stratum's MMD² on every resample of the event set, one resample for all strata.
+
+    Parameters
+    ----------
+    strata
+        The strata, each with its contributing events' rows and their baselines'.
+    event_ids
+        The event set that is resampled: the headline contrast's events. A stratum's events are
+        among them, and an event a stratum lacks contributes nothing to it when drawn.
+    depth, c_phi
+        The signature depth of the features and the φ-scaling c, as §6.1 locks them.
+    n_boot, seed
+        The iterations, and the seed of the resampling.
+    baselines, tie_corrected
+        The reading of the bootstrap (module docstring).
+
+    Raises
+    ------
+    ValueError
+        If the event set repeats an event, ``n_boot`` is not positive, ``baselines`` is unknown,
+        two strata share a name, or a stratum's rows do not fit the event set.
+    """
+    if len(set(event_ids)) != len(event_ids):
+        raise ValueError("the event set repeats an event")
+    if n_boot < 1:
+        raise ValueError(f"n_boot must be positive; got {n_boot}")
+    if baselines not in ("matched", "fixed"):
+        raise ValueError(f"baselines must be 'matched' or 'fixed'; got {baselines!r}")
+    if len({s.name for s in strata}) != len(strata):
+        raise ValueError("two strata share a name")
+    position = {event: i for i, event in enumerate(event_ids)}
+    counts = bootstrap_counts(len(event_ids), n_boot, seed)
+    return {
+        stratum.name: _replicates(
+            _sums(stratum, position, depth, c_phi),
+            counts,
+            baselines=baselines,
+            tie_corrected=tie_corrected,
+        )
+        for stratum in strata
+    }
+
+
+def decide(pairs: Sequence[PairDifference]) -> str:
+    """Return the test's verdict from its pairs, by §6.9.1's rule.
+
+    ``consistent`` if some pair's interval excludes zero with both strata at the minimum;
+    otherwise ``underpowered`` if some stratum is under it; otherwise ``not_supported``.
+    """
+    statuses = {pair.status for pair in pairs}
+    if CONSISTENT in statuses:
+        return CONSISTENT
+    if UNDERPOWERED in statuses or not pairs:
+        return UNDERPOWERED
+    return NOT_SUPPORTED
+
+
+def run_stratified_test(
+    strata: Sequence[StratumContrast],
+    event_ids: Sequence[int],
+    *,
+    control_id: str,
+    depth: int,
+    c_phi: float,
+    seed: int,
+    n_boot: int = N_BOOT,
+    min_events: int = MIN_EVENTS,
+    baselines: BaselineResampling = "matched",
+    tie_corrected: bool = False,
+) -> StratifiedResult:
+    """Run the stratified statistic: each stratum's MMD², each pair's difference, and the verdict.
+
+    A pair with a stratum under ``min_events`` contributing events is ``underpowered`` and gets no
+    interval; its difference is reported where both MMD² exist. Any other pair is ``consistent``
+    where its interval excludes zero and ``not_supported`` where it contains it.
+
+    Raises
+    ------
+    ValueError
+        As :func:`paired_bootstrap`, or if a replicate of a stratum at the minimum has an arm
+        with fewer than two rows, so that its interval cannot be read.
+    """
+    replicates = paired_bootstrap(
+        strata,
+        event_ids,
+        depth=depth,
+        c_phi=c_phi,
+        n_boot=n_boot,
+        seed=seed,
+        baselines=baselines,
+        tie_corrected=tie_corrected,
+    )
+    contributing = {s.name: len(s.event_ids) for s in strata}
+    observed = {s.name: stratum_mmd2(s, depth=depth, c_phi=c_phi) for s in strata}
+    own: dict[str, tuple[float, float] | None] = {}
+    for name, draws in replicates.items():
+        if contributing[name] < min_events or not np.isfinite(draws).all():
+            own[name] = None
+        else:
+            own[name] = (
+                float(np.percentile(draws, CI_PERCENTILES[0])),
+                float(np.percentile(draws, CI_PERCENTILES[1])),
+            )
+    pairs = []
+    for a, b in combinations([s.name for s in strata], 2):
+        first, second = observed[a], observed[b]
+        delta = None if first is None or second is None else first - second
+        if min(contributing[a], contributing[b]) < min_events:
+            pairs.append(PairDifference(a, b, delta, None, None, UNDERPOWERED))
+            continue
+        difference = replicates[a] - replicates[b]
+        if not np.isfinite(difference).all():
+            raise ValueError(f"a resample left {a} or {b} with an arm of fewer than two rows")
+        low, high = (float(np.percentile(difference, q)) for q in CI_PERCENTILES)
+        excludes = low > 0.0 or high < 0.0
+        pairs.append(
+            PairDifference(
+                a, b, delta, (low, high), excludes, CONSISTENT if excludes else NOT_SUPPORTED
+            )
+        )
+    verdict = decide(pairs)
+    return StratifiedResult(
+        control_id=control_id,
+        verdict=verdict,
+        rejected=verdict == CONSISTENT,
+        strata=tuple(s.name for s in strata),
+        contributing_events=contributing,
+        mmd2=observed,
+        mmd2_interval=own,
+        pairs=tuple(pairs),
+        min_events=min_events,
+        n_boot=n_boot,
+        depth=depth,
+        c_phi=c_phi,
+        baselines=baselines,
+        tie_corrected=tie_corrected,
+        criterion={
+            "interval": "percentile, 2.5 to 97.5, of the paired bootstrap over events",
+            "consistent": "some pair's interval excludes zero with both strata at the minimum",
+            "underpowered": "otherwise, some stratum under the minimum of contributing events",
+            "not_supported": "otherwise",
+        },
+    )

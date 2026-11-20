@@ -1,0 +1,235 @@
+"""§6.9.3 event-category stratification: Test A on each category's events.
+
+The candidate mechanism is electrical activity that follows a simultaneous broadcast audience.
+Its prediction is an effect concentrated in broadcast-synchronous events, so the test runs Test A
+on each category's events against their own matched baselines and reads the pairwise differences
+(:mod:`gcpsig.alternatives.stratified`). §6.9.3 states that the test alone does not indict the
+mechanism: §7.7's rule 2 needs §6.9.2 with it.
+
+**What this module adds to the shared statistic.**
+
+- *The categories.* ``broadcast_synchronous``, ``diffuse_onset`` and ``scheduled_low_broadcast``.
+  An ``unclassifiable`` event is in no category's contrast and stays in §6.1–§6.7.
+- *The coding.* Two raters code every event. Where they disagree the event is
+  ``unclassifiable``, and Cohen's κ of the two codings is reported (§9.4 holds it to 0.6).
+
+The real verdict needs the two raters' codings, frozen before the main set is read; the statistic
+runs on any coding it is given.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.9.3, §7.7 (rule 2), §9.4 and §10 (the κ rule).
+- Cohen (1960), *A coefficient of agreement for nominal scales*, Educational and Psychological
+  Measurement 20(1).
+- ``configs/event_category_rubric.md`` (the rubric the raters code against).
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.alternatives.stratified import (
+    MIN_EVENTS,
+    N_BOOT,
+    BaselineResampling,
+    StratifiedResult,
+    StratumContrast,
+    run_stratified_test,
+)
+from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+
+F64 = npt.NDArray[np.float64]
+
+CONTROL_ID: Final[str] = "§6.9.3"
+#: The three categories §6.9.3 compares.
+CATEGORIES: Final[tuple[str, ...]] = (
+    "broadcast_synchronous",
+    "diffuse_onset",
+    "scheduled_low_broadcast",
+)
+#: Not cleanly assignable, or coded differently by the two raters: in no category's contrast.
+UNCLASSIFIABLE: Final[str] = "unclassifiable"
+#: §9.4 and §10: below this κ the rubric is sharpened and the events recoded once.
+KAPPA_MIN: Final[float] = 0.6
+
+
+def _checked(coding: Mapping[int, str], who: str) -> None:
+    strangers = sorted({c for c in coding.values() if c not in (*CATEGORIES, UNCLASSIFIABLE)})
+    if strangers:
+        raise ValueError(f"{who} uses categories {strangers} that §6.9.3 does not have")
+
+
+def reconcile(first: Mapping[int, str], second: Mapping[int, str]) -> dict[int, str]:
+    """Return the locked coding of two raters': their category where they agree.
+
+    Where they disagree the event is ``unclassifiable``, §6.9.3's pre-specified default.
+
+    Raises
+    ------
+    ValueError
+        If the raters coded different events, or one used a category §6.9.3 does not have.
+    """
+    if set(first) != set(second):
+        raise ValueError("the two raters coded different events")
+    _checked(first, "the first rater")
+    _checked(second, "the second rater")
+    return {
+        event: first[event] if first[event] == second[event] else UNCLASSIFIABLE
+        for event in sorted(first)
+    }
+
+
+def cohens_kappa(first: Mapping[int, str], second: Mapping[int, str]) -> float:
+    """Return Cohen's κ of two raters' codings of the same events.
+
+    κ = (p_o − p_e) / (1 − p_e), with p_o the share of events coded alike and p_e the share
+    expected from the raters' own category frequencies. ``unclassifiable`` is a category like
+    the others here: a rater chose it.
+
+    Raises
+    ------
+    ValueError
+        If the raters coded different events or none, used a category §6.9.3 does not have, or
+        both put every event in one category, where κ is undefined.
+    """
+    if set(first) != set(second) or not first:
+        raise ValueError("the two raters must code the same events, and at least one")
+    _checked(first, "the first rater")
+    _checked(second, "the second rater")
+    n = len(first)
+    observed = sum(first[event] == second[event] for event in first) / n
+    a, b = Counter(first.values()), Counter(second.values())
+    expected = sum(a[category] * b[category] for category in a) / n**2
+    if expected == 1.0:
+        raise ValueError("both raters put every event in one category: κ is undefined")
+    return (observed - expected) / (1.0 - expected)
+
+
+def category_contrasts(
+    event_ids: Sequence[int],
+    baseline_event_ids: Sequence[int],
+    events: F64,
+    baselines: F64,
+    category_of: Mapping[int, str],
+    *,
+    categories: Sequence[str] = CATEGORIES,
+) -> tuple[list[StratumContrast], dict[str, int]]:
+    """Split the headline contrast by event category.
+
+    Parameters
+    ----------
+    event_ids, baseline_event_ids, events, baselines
+        The headline contrast: each event row's event, each baseline row's matched event, and
+        their raw §5.1 features.
+    category_of
+        The locked coding: every event of the contrast, to a category or ``unclassifiable``.
+    categories
+        The categories compared.
+
+    Returns
+    -------
+    The categories' contrasts in ``categories``' order, and the count of events in each category
+    of the coding, ``unclassifiable`` among them.
+
+    Raises
+    ------
+    ValueError
+        If an event of the contrast has no coding, or the coding uses a category §6.9.3 does not
+        have.
+    """
+    _checked(category_of, "the coding")
+    uncoded = sorted(set(event_ids) - set(category_of))
+    if uncoded:
+        raise ValueError(f"events {uncoded[:5]} have no category")
+    event_category = np.asarray([category_of[e] for e in event_ids])
+    baseline_category = np.asarray([category_of[e] for e in baseline_event_ids])
+    ids = np.asarray(event_ids)
+    owners = np.asarray(baseline_event_ids)
+    contrasts = []
+    for category in categories:
+        rows, baseline_rows = event_category == category, baseline_category == category
+        contrasts.append(
+            StratumContrast(
+                name=category,
+                event_ids=tuple(int(e) for e in ids[rows]),
+                baseline_event_ids=tuple(int(e) for e in owners[baseline_rows]),
+                events=np.asarray(events[rows], dtype=np.float64),
+                baselines=np.asarray(baselines[baseline_rows], dtype=np.float64),
+            )
+        )
+    counts = Counter(str(c) for c in event_category)
+    return contrasts, {name: counts.get(name, 0) for name in (*categories, UNCLASSIFIABLE)}
+
+
+def run_event_category_test(
+    strata: Sequence[StratumContrast],
+    event_ids: Sequence[int],
+    *,
+    depth: int,
+    c_phi: float,
+    seed: int,
+    n_boot: int = N_BOOT,
+    min_events: int = MIN_EVENTS,
+    baselines: BaselineResampling = "matched",
+    tie_corrected: bool = False,
+) -> StratifiedResult:
+    """Run §6.9.3 on the categories' contrasts and return its result.
+
+    ``consistent`` reads "consistent with broadcast/engagement-dependent effect",
+    ``not_supported`` "engagement-independent", and ``underpowered`` that a category has fewer
+    than ``min_events`` events.
+
+    Raises
+    ------
+    ValueError
+        As :func:`gcpsig.alternatives.stratified.run_stratified_test`.
+    """
+    return run_stratified_test(
+        strata,
+        event_ids,
+        control_id=CONTROL_ID,
+        depth=depth,
+        c_phi=c_phi,
+        seed=seed,
+        n_boot=n_boot,
+        min_events=min_events,
+        baselines=baselines,
+        tie_corrected=tie_corrected,
+    )
+
+
+def write_event_category_verdict(
+    result: StratifiedResult,
+    path: Path,
+    *,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    git_commit: str | None = None,
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist a §6.9.3 result as a verdict JSON file.
+
+    Raises
+    ------
+    ValueError
+        If the result is another control's.
+    """
+    if result.control_id != CONTROL_ID:
+        raise ValueError(f"a {result.control_id} result is not §6.9.3's")
+    return write_verdict(
+        result,
+        path,
+        control_id=CONTROL_ID,
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
+    )
