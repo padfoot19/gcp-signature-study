@@ -24,7 +24,7 @@
 # and takes records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="16f2178"
+PRECOMMIT_SHA="c9f7aea"
 REPO="${REPO:-$HOME/gcpsig-tree}"
 OUT="${OUT:-$HOME/period_tree}"
 PACK="${PACK:?set PACK}"
