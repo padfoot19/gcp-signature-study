@@ -374,3 +374,19 @@ def test_the_frozen_raster_reads_as_the_world_s_population() -> None:
     assert 30e6 < tokyo < 45e6
     assert pacific == 0.0
     assert 10e6 < new_york_near < new_york_far < 40e6
+
+
+def test_squares_taken_ahead_give_the_same_effects_and_a_stranger_arm_is_refused() -> None:
+    def site_of(egg: int, when: datetime) -> tuple[int, float, float] | None:
+        return (egg, 1.0, 2.0)
+
+    events = [_window({1: [110.0], 2: [100.0]}), _window({1: [100.0]})]
+    baselines = [_window({1: [95.0], 2: [110.0]})]
+    squares = [("event", w.t_start, pd_.window_mean_squares(w)) for w in events] + [
+        ("baseline", w.t_start, pd_.window_mean_squares(w)) for w in baselines
+    ]
+    assert pd_.site_effects_from_squares(squares, site_of) == pd_.egg_site_effects(
+        events, baselines, site_of
+    )
+    with pytest.raises(ValueError):
+        pd_.site_effects_from_squares([("evnt", T0, {1: 1.0})], site_of)

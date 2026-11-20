@@ -9862,6 +9862,12 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      HARNESS BUILT 2026-11-20, NOT RUN (scripts/study1_battery_calibration.py, the owner's
+      decision of that day to measure both geometries before deciding): every primary test and
+      §7.7's rules on synthetic replicates at the tuning set's 42 events and the main set's 468,
+      the injections the owner accepted, sized by a search on the median target statistic. Its
+      thinned geometry's network size, and an exact fast path for §6.9.4 (its permutation test
+      takes longer than 20 minutes at B = 200 on the main set's windows), are open.
       FILED by the §9.4 reconciliation (2026-10-08). Lock-time, and blocked first on the battery
       itself: §6.9.1-§6.9.3 are deferred on lock-in auxiliaries (s1-battery-device-family,
       -population-density, -event-category) and §6.9.9 is unbuilt (s1-battery-mask-family-pairwise);

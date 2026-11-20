@@ -186,18 +186,40 @@ def egg_site_effects(
     A window's egg is at the site ``site_of`` gives at the window's start. Means are taken as
     :func:`egg_effects` takes them, one unit at a time.
     """
+    squares = [
+        (arm, window.t_start, window_mean_squares(window))
+        for arm, windows in (("event", events), ("baseline", baselines))
+        for window in windows
+    ]
+    return site_effects_from_squares(squares, site_of)
+
+
+def site_effects_from_squares(
+    squares: Iterable[tuple[str, datetime, Mapping[int, float]]], site_of: SiteOf
+) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
+    """Return :func:`egg_site_effects`' result from each window's ⟨z²⟩ by egg, already taken.
+
+    ``squares`` holds, per window, its arm (``"event"`` or ``"baseline"``), its start and
+    :func:`window_mean_squares` of it, so a caller can stream windows and keep only these.
+
+    Raises
+    ------
+    ValueError
+        If an arm is neither ``"event"`` nor ``"baseline"``.
+    """
     sums: dict[str, dict[EggSite, float]] = {"event": {}, "baseline": {}}
     counts: dict[str, dict[EggSite, int]] = {"event": {}, "baseline": {}}
     unsited: dict[int, int] = {}
-    for arm, windows in (("event", events), ("baseline", baselines)):
-        for window in windows:
-            for egg, value in window_mean_squares(window).items():
-                unit = site_of(egg, window.t_start)
-                if unit is None:
-                    unsited[egg] = unsited.get(egg, 0) + 1
-                    continue
-                sums[arm][unit] = sums[arm].get(unit, 0.0) + value
-                counts[arm][unit] = counts[arm].get(unit, 0) + 1
+    for arm, start, by_egg in squares:
+        if arm not in sums:
+            raise ValueError(f"a window's arm is 'event' or 'baseline'; got {arm!r}")
+        for egg, value in by_egg.items():
+            unit = site_of(egg, start)
+            if unit is None:
+                unsited[egg] = unsited.get(egg, 0) + 1
+                continue
+            sums[arm][unit] = sums[arm].get(unit, 0.0) + value
+            counts[arm][unit] = counts[arm].get(unit, 0) + 1
     effects = {
         unit: EggEffect(
             egg_id=unit[0],
