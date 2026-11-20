@@ -354,3 +354,30 @@ def test_the_combined_p_is_twice_the_smaller_and_does_not_reject_at_0_03() -> No
     assert row["combined_p"] == pytest.approx(0.06)
     assert pt.classify(row, POOLS, FLOORS, reading="combined", own=OWN)["rejects"] is False
     assert pt.classify(row, POOLS, FLOORS, reading="central", own=OWN)["rejects"] is True
+
+
+@needs_calendar
+def test_an_event_of_several_windows_has_one_row_of_sums_and_one_array_of_triples() -> None:
+    raw = pt.plan_json("floors", CALENDAR, floors={}, n_null=1, n_effect=0)
+    full = pt.read_plan(raw)
+    pick = [i for i, s in enumerate(full.schedules) if len(s.blocks) > 1 and s.n_tiles <= 8][:3]
+    assert len(pick) == 3
+    plan = replace(
+        full,
+        schedules=tuple(full.schedules[i] for i in pick),
+        extents=tuple(full.extents[i] for i in pick),
+        geometry=replace(full.geometry, m_events=3, B=99),
+    )
+
+    def draw(e: int, k: int) -> Any:
+        return pt.block_stream(plan, 1, 0, "event", 0, e, k)
+
+    stats = pt.schedule_stats(plan, draw, with_triples=True)
+    assert stats.sums.shape[0] == len(stats.triples) == 3
+    assert [t.shape[0] for t in stats.triples] == [s.n_tiles for s in plan.schedules]
+
+    def shadow(j: int) -> Any:
+        return lambda e, k: pt.block_stream(plan, 1, 0, "shadow", 0, e, k, j)
+
+    shadows = [pt.schedule_stats(plan, shadow(j), with_triples=True) for j in range(pt.SHADOWS)]
+    assert 0.0 < pt.period_phase5(stats, shadows, plan, seed=3)["p"] <= 1.0

@@ -345,6 +345,7 @@ def schedule_stats(
     triples: list[F64] = []
     for e, schedule in enumerate(plan.schedules):
         rows = []
+        tris = []
         for k, block in enumerate(schedule.blocks):
             windows = tile_windows(draw(e, k), block.tiles, offset, duration)
             if drop_egg is not None:
@@ -352,7 +353,11 @@ def schedule_stats(
             features, tri = tree.window_features(windows, plan.geometry, with_triples=with_triples)
             rows.append(features)
             if tri is not None:
-                triples.append(tri)
+                tris.append(tri)
+        if tris:
+            # One array an event, over all its blocks, as the sums are (found by the pilot
+            # 1599670: an array a block gave Phase 5's period reading more rows than events).
+            triples.append(np.concatenate(tris))
         stacked = np.concatenate(rows)
         sums[e] = stacked.sum(axis=0)
         squares[e] = period.level_squares(stacked, offsets)
