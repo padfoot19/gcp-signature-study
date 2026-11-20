@@ -74,6 +74,7 @@ import argparse
 import json
 import math
 import multiprocessing
+import resource
 import statistics
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -95,7 +96,12 @@ from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
 from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.permutation import _resolve_rng
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.features import (
+    SUBPATH_TAU_HEADLINE,
+    NoCompleteSubpathError,
+    stack_window_features,
+    window_feature,
+)
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
 from gcpsig.supervised.outcome import BaseOutcome
@@ -379,6 +385,8 @@ class ReplicateData:
     squares: list[tuple[str, datetime, dict[int, float]]]
     artefact_events: list[ta.ArtefactWindow]
     artefact_baselines: list[ta.ArtefactWindow]
+    #: Events left out because an arm left their window no complete sub-path, as admission would.
+    dropped: list[int]
 
 
 def simulate(
@@ -403,6 +411,7 @@ def simulate(
         [],
         [],
         [],
+        [],
     )
     slot = cell_slot(cell)
     for k, spec in enumerate(geometry.events):
@@ -421,6 +430,11 @@ def simulate(
                 window = make_window(spec, sums, t_seconds)
             windows.append(window)
         event, baselines = windows[0], windows[1:]
+        if cell.kind.startswith("missing") and not has_subpath(event):
+            # Admission leaves out an event whose window has no complete sub-path, before any
+            # test reads it (gcpsig.eventset.admission); an arm can make one so.
+            data.dropped.append(spec.event_id)
+            continue
         data.event_ids.append(spec.event_id)
         data.baseline_owners.extend([spec.event_id] * len(baselines))
         if "network" in views:
@@ -450,6 +464,15 @@ def simulate(
             data.artefact_events.append(ta.from_window(event))
             data.artefact_baselines.extend(ta.from_window(b) for b in baselines)
     return data
+
+
+def has_subpath(window: Window) -> bool:
+    """Whether a window has a complete sub-path, so §5.1 gives it a feature."""
+    try:
+        window_feature(window, tau=TAU, depth=DEPTH)
+    except NoCompleteSubpathError:
+        return False
+    return True
 
 
 def _matrix(rows: Sequence[F64]) -> F64:
@@ -573,7 +596,8 @@ def evaluate(data: ReplicateData, geometry: Geometry, seed_parts: Sequence[int])
     """Run the whole primary battery and §7.7's rules on a replicate, and return its record."""
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     record: dict[str, Any] = {
-        "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=C_PHI)
+        "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=C_PHI),
+        "events_dropped": len(data.dropped),
     }
     for name, strata in (
         ("device_family", family_strata(data)),
@@ -1007,6 +1031,13 @@ def compose(
     return out
 
 
+def _cpu_seconds() -> float:
+    """Return the processor time of this process and of its finished workers."""
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    workers = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return own.ru_utime + own.ru_stime + workers.ru_utime + workers.ru_stime
+
+
 def main() -> None:
     """Dispatch the subcommands."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1052,13 +1083,13 @@ def main() -> None:
         slot = names.index(args.geometry)
         geometry = geometry_from_json(plan["geometries"][slot])
         cell = Cell.parse(args.cell)
-        start = time.process_time()
+        start = _cpu_seconds()
         result = size_cell(geometry, slot, cell, args.replicates, args.workers)
         result |= {
             "geometry": args.geometry,
             "cell": args.cell,
             "replicates": args.replicates,
-            "cpu_seconds": time.process_time() - start,
+            "cpu_seconds": _cpu_seconds() - start,
             "finished": datetime.now(UTC).isoformat(),
         }
         args.out.mkdir(parents=True, exist_ok=True)

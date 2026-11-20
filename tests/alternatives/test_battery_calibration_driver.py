@@ -317,3 +317,13 @@ def test_the_task_table_reads_the_plan_s_counts_and_stays_below_the_sizing_draws
     ]
     with pytest.raises(ValueError):
         bc.tasks(plan | {"replicates": {"null": bc.SIZING_BASE, "power": 2}})
+
+
+def test_an_event_an_arm_leaves_no_sub_path_is_left_out_as_admission_would() -> None:
+    g = _geometry(20)
+    # With every egg silent in most event windows, those windows have no complete sub-path.
+    data = bc.simulate(g, 0, bc.Cell("missing_outage"), 0.95, 0, t_seconds=30)
+    assert data.dropped and sorted(data.event_ids + data.dropped) == list(range(20))
+    assert len(data.network_events) == len(data.event_ids)
+    assert len(data.network_baselines) == bc.BASELINES_PER_EVENT * len(data.event_ids)
+    assert bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=30).dropped == []
