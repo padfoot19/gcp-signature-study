@@ -1,0 +1,95 @@
+#!/bin/bash
+#PBS -N s1battery
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=480gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#
+# §9.4's battery calibration, measured on synthetic replicates at the tuning set's geometry and
+# the main set's before anything is decided. The owner's decisions of 2026-11-20: build and run
+# it at both geometries, the main set's as two cells (the egg-host periods as an upper bound, and
+# thinned to 65 eggs a year), pilot it, then submit the rest; charged to CFP05-SF-180.
+#
+# Two stages, one driver (`scripts/study1_battery_calibration.py`):
+#   STAGE=size   one geometry's sizing searches, one cell after another, each cell's replicates
+#                over PAR workers:  qsub -v STAGE=size,GEOMETRY=main_upper <this file>
+#   STAGE=power  one of PACKS equal parts of the plan's task table, PAR tasks at a time, each a
+#                block of replicates in one single-threaded process. Packs read the sizing
+#                records, so they are submitted after the size jobs, `-W depend=afterok:…`:
+#                for k in 0 1 2 3 4 5; do qsub -v STAGE=power,PACK=$k <this file>; done
+# A search or a task already recorded is skipped, so a job cut short is submitted again as it was.
+#
+# Sizes, from a main-set replicate timed on the workstation (2026-11-20): 408 processor seconds to
+# draw and featurise 468 events and 4,680 baselines in every view, 22 to run the battery, a peak of
+# 2.0 GB. A sizing step on the family view is about 225 s a replicate, on the network view about
+# 90. The whole run is about 1,800 core-hours; the pilot's rows refine that.
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it. It
+# is not the window-rule run's clone, which its queued pack still reads; it borrows that clone's
+# virtual environment, and the check below refuses to run unless gcpsig resolves to REPO's src/.
+# OUT holds plan.json, written on the workstation and copied here, and takes sized/, records/ and
+# logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="2f0e9dc"
+REPO="${REPO:-$HOME/gcpsig-battery}"
+OUT="${OUT:-$HOME/battery}"
+STAGE="${STAGE:?set STAGE=size or STAGE=power}"
+PAR="${PAR:-72}"
+DRIVER=scripts/study1_battery_calibration.py
+PY="${PY:-$HOME/gcpsig-tree/.venv/bin/python}"
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+# The code that runs must be the pinned commit's: src/ and the driver unchanged since it, nothing
+# uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/sized" "$OUT/records" "$OUT/logs"
+echo "stage $STAGE at $(git rev-parse --short HEAD) on $(hostname), $PAR at a time"
+
+if [ "$STAGE" = "size" ]; then
+  GEOMETRY="${GEOMETRY:?set GEOMETRY}"
+  SIZE_REPS="${SIZE_REPS:-100}"
+  for CELL in $("$PY" -c "import json, sys; print(' '.join(c for c in json.load(open(sys.argv[1]))['cells'] if c != 'null'))" "$OUT/plan.json"); do
+    if [ -f "$OUT/sized/${GEOMETRY}__${CELL/:/-}.json" ]; then continue; fi
+    "$PY" "$DRIVER" size --plan "$OUT/plan.json" --geometry "$GEOMETRY" --cell "$CELL" \
+        --replicates "$SIZE_REPS" --workers "$PAR" --out "$OUT/sized" \
+        > "$OUT/logs/size_${GEOMETRY}__${CELL/:/-}.log" 2>&1
+  done
+  echo "sizing of $GEOMETRY done at $(date -u +%FT%TZ)"
+elif [ "$STAGE" = "power" ]; then
+  PACK="${PACK:?set PACK}"
+  PACKS="${PACKS:-6}"
+  N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+  PER_PACK=$(( (N_TASKS + PACKS - 1) / PACKS ))
+  FIRST=$((PACK * PER_PACK))
+  LAST=$((FIRST + PER_PACK - 1))
+  if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+  echo "pack $PACK of $PACKS: tasks $FIRST..$LAST of $N_TASKS"
+  export PY
+  seq "$FIRST" "$LAST" | xargs -P "$PAR" -I{} sh -c \
+      '"$PY" "$1" task --plan "$0/plan.json" --sized "$0/sized" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+      "$OUT" "$DRIVER" {}
+  echo "pack $PACK done at $(date -u +%FT%TZ)"
+else
+  echo "FATAL: STAGE is size or power, not $STAGE"; exit 3
+fi
