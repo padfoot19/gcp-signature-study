@@ -70,6 +70,11 @@ scheduled low-broadcast observance?*
    opening ceremonies), state/royal ceremonies (funerals, weddings,
    coronations, inaugurations), televised spectacles, synchronized New Year
    broadcasts.
+   *The bar in (b) is judged, not counted (the owner, 2026-11-20).* The rater
+   asks whether the moment's live audience was of the prototypes' kind, and
+   codes `unclassifiable` when unsure. No audience figure is required: most
+   events have none, and a numeric bar would empty the category. The κ gate
+   (§5) tests whether the judgement is reliable.
 
 2. **`diffuse_onset`** — assign iff the event's impact **spread over hours as
    news propagated**, with **no single pre-scheduled synchronous broadcast
@@ -110,6 +115,11 @@ scheduled low-broadcast observance?*
   broadcast) → `scheduled_low_broadcast` (fails rule 1(b)'s *global* clause).
 - **When genuinely balanced between two categories → `unclassifiable`** rather
   than a coin-flip. Do not force a borderline event into a substantive category.
+- **A multi-window event** (one registry event with several windows, e.g.
+  id 351's 11 days; 15 of the main set's 465) **takes one category if every window
+  meets the same rule** — a series of daily meditations is
+  `scheduled_low_broadcast` — **and is `unclassifiable` otherwise** (the owner,
+  2026-11-20).
 
 ## 5. Double-coding protocol & the κ gate (references — not re-specified here)
 
@@ -117,7 +127,10 @@ This rubric is applied under the protocol locked in §6.9.3 and §9.4; it does n
 restate or modify it:
 
 - **Two independent raters** code every event from registry metadata **before
-  main-set unblinding**; the result is frozen in
+  main-set unblinding**: the owner, and a second person the owner names (the
+  owner, 2026-11-20; two sessions of one language model were ruled out, since
+  their κ would measure one model's agreement with itself). Each codes alone,
+  without seeing the other's codes; the result is frozen in
   `data/auxiliary/event_category_locked.csv` (§6.9.3, §11).
 - **Disagreements** are resolved by the pre-specified default: **assign to
   `unclassifiable`** (§6.9.3). Raters do **not** negotiate a substantive
@@ -145,11 +158,13 @@ at coding time, not by this draft.)*
 ---
 
 **Open questions for review (do not resolve unilaterally):**
-1. The "*global* simultaneous audience" threshold in rule 1(b) is qualitative —
-   should it be pinned to an explicit audience/broadcast criterion, or left to
-   rater judgement with `unclassifiable` as the safety valve?
-2. Handling of **multi-window** events (e.g. `event_window_overrides.json` id 351,
-   an 11-day concatenation) — code the *series* as one category, or is a
-   multi-window event `unclassifiable` by construction?
+1. ~~The "*global* simultaneous audience" threshold in rule 1(b)~~ — **decided
+   2026-11-20 by the owner:** judged against the prototypes, `unclassifiable`
+   when unsure (rule 1).
+2. ~~Handling of **multi-window** events~~ — **decided 2026-11-20 by the
+   owner:** one category if every window meets the same rule, else
+   `unclassifiable` (boundary heuristics).
 3. Whether `scheduled_low_broadcast` should be split (astronomical vs
-   meditation/observance) — §6.9.3 keeps them together; flagged only.
+   meditation/observance) — §6.9.3 keeps them together; flagged only. Not put to
+   the owner: §6.9.3 locks the four categories, so a split would be an
+   amendment.
