@@ -73,9 +73,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import multiprocessing
 import statistics
 import time
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -112,6 +114,8 @@ THRESHOLD: Final[float] = 2.59e-4
 RHO_STAR: Final[float] = 4.11e-4
 BASELINES_PER_EVENT: Final[int] = 10
 SIZING_REPLICATES: Final[int] = 100
+#: The first sizing replicate's number: above every power replicate's.
+SIZING_BASE: Final[int] = 1_000_000
 #: The search stops within this relative distance of the threshold, or after the steps.
 SIZING_TOLERANCE: Final[float] = 0.03
 SIZING_STEPS: Final[int] = 14
@@ -701,19 +705,67 @@ def size(
     }
 
 
-def sizing_median(
-    geometry: Geometry, slot: int, cell: Cell, magnitude: float, n: int
+def sizing_value(
+    geometry: Geometry, slot: int, cell: Cell, magnitude: float, r: int
 ) -> float | None:
-    """Return the median target statistic over the first ``n`` sizing replicates."""
+    """Return sizing replicate ``r``'s target statistic.
+
+    Sizing replicates are drawn at replicate numbers from :data:`SIZING_BASE`, which no power task
+    reaches, so the two never share a draw. (They were numbered -1, -2, … until a test found that
+    ``SeedSequence`` refuses a negative entropy.)
+    """
     views = frozenset({"families"} if cell.kind == "family" else {"network"})
-    values = []
-    for r in range(n):
-        data = simulate(geometry, slot, cell, magnitude, -1 - r, views=views)
-        value = target_statistic(data, geometry, cell)
-        if value is None:
-            return None
-        values.append(value)
-    return float(statistics.median(values))
+    data = simulate(geometry, slot, cell, magnitude, SIZING_BASE + r, views=views)
+    return target_statistic(data, geometry, cell)
+
+
+_WORKER: dict[str, Any] = {}
+
+
+def _init_worker(geometry: Geometry, slot: int) -> None:
+    _WORKER["geometry"], _WORKER["slot"] = geometry, slot
+
+
+def _worker_value(job: tuple[str, float, int]) -> float | None:
+    name, magnitude, r = job
+    return sizing_value(_WORKER["geometry"], _WORKER["slot"], Cell.parse(name), magnitude, r)
+
+
+def sizing_median(
+    geometry: Geometry,
+    slot: int,
+    cell: Cell,
+    magnitude: float,
+    n: int,
+    executor: Executor | None = None,
+) -> float | None:
+    """Return the median target statistic over the first ``n`` sizing replicates.
+
+    With ``executor``, a pool whose workers :func:`_init_worker` gave this geometry, the
+    replicates are drawn in parallel; each is its seed's, so the median is the same either way.
+    """
+    if executor is None:
+        values = [sizing_value(geometry, slot, cell, magnitude, r) for r in range(n)]
+    else:
+        values = list(executor.map(_worker_value, [(cell.name, magnitude, r) for r in range(n)]))
+    if any(v is None for v in values):
+        return None
+    return float(statistics.median(v for v in values if v is not None))
+
+
+def size_cell(geometry: Geometry, slot: int, cell: Cell, n: int, workers: int) -> dict[str, Any]:
+    """Run one cell's sizing search, its replicates over ``workers`` processes.
+
+    The pool is made once and its workers never recycled (``max_tasks_per_child`` hangs on
+    Python 3.11 after workers × N tasks).
+    """
+    if workers <= 1:
+        return size(lambda m: sizing_median(geometry, slot, cell, m, n), cell.kind)
+    context = multiprocessing.get_context("fork")
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=context, initializer=_init_worker, initargs=(geometry, slot)
+    ) as pool:
+        return size(lambda m: sizing_median(geometry, slot, cell, m, n, pool), cell.kind)
 
 
 # ---------------------------------------------------------------------------
@@ -821,6 +873,8 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
                     log_population[r][u] = math.log10(pop)
     out = {
         "seed": SEED,
+        "replicates": {"null": args.null_replicates, "power": args.power_replicates},
+        "block": args.block,
         "threshold": THRESHOLD,
         "c_phi": C_PHI,
         "network_size": sizes,
@@ -832,9 +886,23 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def tasks(
-    plan: Mapping[str, Any], replicates: Mapping[str, int], block: int
+    plan: Mapping[str, Any],
+    replicates: Mapping[str, int] | None = None,
+    block: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the power tasks: every geometry and cell, its replicates cut into blocks."""
+    """Return the power tasks: every geometry and cell, its replicates cut into blocks.
+
+    The counts and the block are the plan's unless given.
+
+    Raises
+    ------
+    ValueError
+        If a cell would reach :data:`SIZING_BASE` replicates, where the sizing draws begin.
+    """
+    replicates = plan["replicates"] if replicates is None else replicates
+    block = int(plan["block"]) if block is None else block
+    if max(replicates.values()) >= SIZING_BASE:
+        raise ValueError(f"a cell's replicates reach {SIZING_BASE}, the sizing draws' numbers")
     out = []
     for g in plan["geometries"]:
         for c in plan["cells"]:
@@ -948,20 +1016,23 @@ def main() -> None:
     p.add_argument("--snapshot", type=Path, required=True)
     p.add_argument("--raster", type=Path, required=True)
     p.add_argument("--network-size", default="", help='JSON {"year": eggs}; empty keeps every egg')
+    p.add_argument("--null-replicates", type=int, default=2_000)
+    p.add_argument("--power-replicates", type=int, default=500)
+    p.add_argument("--block", type=int, default=10)
     p.add_argument("--out", type=Path, required=True)
+    n = sub.add_parser("count")
+    n.add_argument("--plan", type=Path, required=True)
     s = sub.add_parser("size")
     s.add_argument("--plan", type=Path, required=True)
     s.add_argument("--geometry", required=True)
     s.add_argument("--cell", required=True)
     s.add_argument("--replicates", type=int, default=SIZING_REPLICATES)
+    s.add_argument("--workers", type=int, default=1)
     s.add_argument("--out", type=Path, required=True)
     t = sub.add_parser("task")
     t.add_argument("--plan", type=Path, required=True)
     t.add_argument("--sized", type=Path, required=True)
-    t.add_argument("--geometry", required=True)
-    t.add_argument("--cell", required=True)
-    t.add_argument("--first", type=int, required=True)
-    t.add_argument("--last", type=int, required=True)
+    t.add_argument("--index", type=int, required=True)
     t.add_argument("--out", type=Path, required=True)
     c = sub.add_parser("compose")
     c.add_argument("--plan", type=Path, required=True)
@@ -973,13 +1044,16 @@ def main() -> None:
         args.out.write_text(json.dumps(build_plan(args)) + "\n", encoding="utf-8")
         return
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
+    if args.command == "count":
+        print(len(tasks(plan)))
+        return
     if args.command == "size":
         names = [g["name"] for g in plan["geometries"]]
         slot = names.index(args.geometry)
         geometry = geometry_from_json(plan["geometries"][slot])
         cell = Cell.parse(args.cell)
         start = time.process_time()
-        result = size(lambda m: sizing_median(geometry, slot, cell, m, args.replicates), cell.kind)
+        result = size_cell(geometry, slot, cell, args.replicates, args.workers)
         result |= {
             "geometry": args.geometry,
             "cell": args.cell,
@@ -997,14 +1071,16 @@ def main() -> None:
         row = json.loads(f.read_text(encoding="utf-8"))
         magnitudes[f"{row['geometry']}|{row['cell']}"] = row
     if args.command == "task":
-        rows = run_block(
-            plan,
-            magnitudes,
-            {"geometry": args.geometry, "cell": args.cell, "first": args.first, "last": args.last},
-        )
+        task = tasks(plan)[args.index]
+        name = f"{task['geometry']}__{task['cell'].replace(':', '-')}__{task['first']:05d}.json"
+        target = args.out / name
+        if target.exists():
+            return  # a pack run again skips what it has recorded
+        rows = run_block(plan, magnitudes, task)
         args.out.mkdir(parents=True, exist_ok=True)
-        name = f"{args.geometry}__{args.cell.replace(':', '-')}__{args.first:05d}.json"
-        (args.out / name).write_text(json.dumps(rows) + "\n", encoding="utf-8")
+        partial = target.with_suffix(".part")
+        partial.write_text(json.dumps(rows) + "\n", encoding="utf-8")
+        partial.rename(target)
         return
     records: dict[str, list[dict[str, Any]]] = {}
     for f in sorted(args.records.glob("*.json")):

@@ -281,3 +281,39 @@ def test_the_fast_section_6_9_4_p_is_production_s(seed: int, extra: float) -> No
     assert abs(fast - production.joint_linear_p) <= 1.0 / (bc.B_TIMING + 1)
     if extra:
         assert production.rejected and fast < 0.05
+
+
+def test_a_sizing_median_is_the_same_drawn_in_parallel() -> None:
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    g = _geometry(6)
+    cell = bc.Cell("category", "diffuse_onset")
+    # The geometry's own six events in thirds hold two of the category: enough for a statistic.
+    serial = [bc.sizing_value(g, 0, cell, 0.2, r) for r in range(4)]
+    with ProcessPoolExecutor(
+        max_workers=2,
+        mp_context=multiprocessing.get_context("fork"),
+        initializer=bc._init_worker,
+        initargs=(g, 0),
+    ) as pool:
+        parallel = list(pool.map(bc._worker_value, [(cell.name, 0.2, r) for r in range(4)]))
+        median = bc.sizing_median(g, 0, cell, 0.2, 4, pool)
+    assert parallel == serial
+    assert median == bc.statistics.median(serial)
+
+
+def test_the_task_table_reads_the_plan_s_counts_and_stays_below_the_sizing_draws() -> None:
+    plan = {
+        "geometries": [{"name": "a"}],
+        "cells": ["null", "population"],
+        "replicates": {"null": 3, "power": 2},
+        "block": 2,
+    }
+    assert [(t["cell"], t["first"], t["last"]) for t in bc.tasks(plan)] == [
+        ("null", 0, 2),
+        ("null", 2, 3),
+        ("population", 0, 2),
+    ]
+    with pytest.raises(ValueError):
+        bc.tasks(plan | {"replicates": {"null": bc.SIZING_BASE, "power": 2}})
