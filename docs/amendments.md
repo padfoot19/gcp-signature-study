@@ -10631,3 +10631,76 @@ The proposal's Outcome 1 began: "The network-path sig-MMD returns a clean reject
 - `docs/phase3_diagnostics.md` 2026-11-17 — **basis**. The grid under a true effect: the rates the rule prints, and the agreement of depth and kernel.
 - `docs/phase3_diagnostics.md` 2026-11-17 (second entry) — **basis**. The null cell on 800 further sets, which the table's no-effect row cites.
 - `docs/phase3_diagnostics.md` 2026-11-19 — **basis**. The same run counted by window: all four windows, the other windows beside a silent and beside a rejecting headline, and the split at 900 s.
+
+## 2026-11-20 — §4.1's daily files are requested one day at a time, since GCP's year manifests are gone; three statements that the archive is inaccessible now say what the record shows
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. GCP's server was probed on 2026-11-07 and 2026-11-08 by headers and directory listings only, and no daily file's body was requested.
+- **Found by:** that probe, made when the owner asked how long the download would take (`docs/phase1_diagnostics.md` 2026-11-07). Its entry left §4.1's wording and the three statements below to the owner.
+- **Verification:** the one manifest still served, 2018's, names 334 days: the 333 files the server holds for 2018, and one day that answers 404. So the manifests named the files a request by date asks for.
+- **Decided:** by the owner. On 2026-11-19 the owner had the downloader's change land ahead of this entry (commit `a78ae5e`). On 2026-11-20 the owner approved the wording put to them: the route's three phrases and the two clauses word for word, and the proposal's access paragraph in substance (the files served again as of 2026-11-07, 31 days of the span without a file, nothing read before lock-in). That paragraph's full wording is this entry's, written to that substance.
+
+**Sections affected:**
+- `pre_registration.md` §4.1 (the route, in one sentence, and a sentence on the days the server does not hold) and §4.5 (one clause of the fifth criterion's disclosure).
+- **Cascade into `proposal_v2.tex`:** §4, in two places, the route in its first sentence and the paragraph on access status; and §5.1, the first step of Phase 1. The PDF is rebuilt in the same commit.
+- **Cascade into `proposal_study2.tex`:** one clause of the Market appendix (`app:fam-market`). The PDF is rebuilt in the same commit.
+
+**The finding.**
+- **The route §4.1 named fetches nothing.** §4.1 had the daily files found through GCP's per-year wget manifests. On 2026-11-07 the manifest of every year but 2018 answered 404, while the files themselves were served: 6,331 of the 6,362 days of 1998-08-01 to 2015-12-31. A downloader that found its days through the manifests asked for none.
+- **The files are the same.** 2018's manifest names the served 2018 files. A year's directory listing cannot stand in for its manifest: 2024's stops at 11 March, and 290 later days of that year are served. So each day is asked for by its date.
+- **Thirty-one days of the span have no file,** and a request by date meets each as a 404. Under the manifests a missing day was never asked for, so nothing recorded it. §4.1 now says such a day is recorded as absent, apart from a request that failed.
+- **Three statements said the archive could not be had.** `docs/freeze_provenance.md` shows that to 2026-05-22 and no later: the routes answered 404 on 2026-05-06, and GCP's director wrote on 2026-05-22 that the data was not yet available. The daily files were found served on 2026-11-07, and no check of them came between. For anything fixed after 2026-05-22 the record supports "not read", and no longer "could not be read".
+
+**The decision** (the owner, 2026-11-20):
+1. **§4.1's route.** The daily files are requested one for each day of the span, at the address §4.1 already gives. A day for which the server holds no file is recorded as absent, apart from a failed request.
+2. **§4.5.** The fifth criterion's tolerance is disclosed as a judgment because no archive file had been read when it was set. The clause no longer says the archive has been inaccessible for the project's life.
+3. **The proposal's access paragraph** says three things. The daily files are served again, with 31 days of the span missing. The stronger condition, outcome data that could not be had, holds for what was fixed up to 2026-05-22. After that date the condition is the ordinary one, outcome data unread, and no archive file is read before lock-in. Its sentence making the schedule contingent on the archive returning is removed.
+4. **The Study 2 proposal's Market appendix** says its specification was frozen before any GCP archive file was read. It said the archive was inaccessible then; on its date, 2026-09-04, that can no longer be shown.
+5. **Unchanged:** the span, the files, their address, the licence, §4.2's cleaning, and the rule that no archive file is read before lock-in.
+
+**What is given up, stated.**
+- **The stronger blinding claim, for most of the protocol.** "Fixed while the outcome data could not be had" now covers what was fixed up to 2026-05-22. Most of this protocol's amendments are later, and so is all of Study 2's salience design. For them the claim is a pre-registration's ordinary one, that the data was not read. It rests on conduct and on the record in `docs/freeze_provenance.md`: git history has added one archive file, the disclosed fixture, and the searches of 2026-11-08 found no other on the disks they finished.
+- **A complete span.** §4.1 still names 1998-08-01 through 2015-12-31, and the server holds 6,331 of its 6,362 days. This entry says how a missing day is met. It does not say what the analysis does about the events those days touch.
+
+**Not decided here.**
+- **The missing days' consequences.** Events 387 and 388 lose their whole window, and events 473 and 474 lose 1 January 2014 (`docs/phase1_diagnostics.md` 2026-11-07). §4.2's rules meet them as written. §11's band with the events the pipeline cannot compute left out is modelled in `docs/phase1_diagnostics.md` 2026-11-10.
+- **The served file of 46 bytes,** 2014-01-01. It is not absent: the server answers for it, and the downloader's size floor refuses it as a failed request.
+- **Whether the bulk files and the extract form's stream carry the same bytes.** §4.1's second paragraph stands.
+- **A fetch before lock-in.** None is made. Fetching a day is RNG contact, and the downloader's network test asks for headers only.
+
+**The original text.**
+
+`pre_registration.md` §4.1 read:
+
+> … downloaded as GCP's bulk daily files, `https://global-mind.org/data/eggsummary/<year>/basketdata-<date>.csv.gz`, found through the per-year wget manifests GCP documents at `global-mind.org/wget.html` (host corrected 2026-08-01; the legacy `noosphere.princeton.edu` no longer resolves — a hostname correction, not a protocol change).
+
+It now reads:
+
+> … downloaded as GCP's bulk daily files, `https://global-mind.org/data/eggsummary/<year>/basketdata-<date>.csv.gz`, one request for each day of the span. A day for which the server holds no file is recorded as absent, apart from a failed request. (Host corrected 2026-08-01; the legacy `noosphere.princeton.edu` no longer resolves — a hostname correction, not a protocol change.)
+
+§4.5's clause read:
+
+> the archive has been inaccessible for the project's life (`docs/freeze_provenance.md` §2), so the coverage distribution is unmeasured
+
+It now reads:
+
+> no archive file had been read when the tolerance was set; the archive was unobtainable to 2026-05-22 and unread after (`docs/freeze_provenance.md` §1 and §2; amendment 2026-11-20), so the coverage distribution is unmeasured
+
+The proposal's data section had the files read through the wget manifests GCP documents, and its Phase 1 step had them downloaded through GCP's wget interface. They now read "one request for each day of the span" and "one request a day". Its access paragraph read:
+
+> **Access status, and why it is stated here.** The archive is not currently retrievable. GCP hosting suffered a catastrophic hardware failure on 2026-04-03, ending active collection; since 2026-05-06 the data CGI behind the extract form has returned HTTP 404 to both published endpoint families, re-verified periodically and still 404 as of 2026-08-01, while the site front end remains live. This is disclosed rather than deferred because it bears directly on the pre-registration claim: the analytical protocol was fixed while the outcome data was *inaccessible*, not merely unread — a stronger blinding condition than a pre-registration normally provides, and one whose evidence and stated limits are recorded in `docs/freeze_provenance.md`. It also means the schedule below is contingent on the archive returning, or on obtaining a mirror.
+
+It now reads:
+
+> **Access status, and why it is stated here.** The archive's daily files are served again. On 2026-11-07 they answered for 6,331 of the 6,362 days of this study's span, and 31 days have no file. Before that they could not be had: GCP hosting suffered a catastrophic hardware failure on 2026-04-03, ending active collection; on 2026-05-06 both published endpoint families returned HTTP 404; and on 2026-05-22 GCP's director wrote that the data was not yet available. No check of the daily files came between that date and 2026-11-07, so when they returned is not recorded. This is disclosed rather than deferred because it bears directly on the pre-registration claim. What was fixed up to 2026-05-22 was fixed while the outcome data was *inaccessible*, not merely unread — a stronger blinding condition than a pre-registration normally provides. What was fixed after that date was fixed with the outcome data unread, which is the ordinary condition, and no archive file is read before lock-in. The evidence for both, and its stated limits, are recorded in `docs/freeze_provenance.md`.
+
+The Study 2 proposal's Market appendix had its specification frozen "before any market data was pulled and while the GCP archive was inaccessible, so it precedes both of its inputs". It now reads "before any market data was pulled and before any GCP archive file was read, so it precedes both of its inputs".
+
+**In the same commit, adding nothing further to the protocol:**
+- **The registry.** `s1-archive-acquisition-endpoint`'s statement follows the amended §4.1, and its note records the divergence filed on 2026-11-08 as closed.
+- **The downloader's docstring** names this entry where it said the wording waited on the owner. No code changes: the request by date landed on 2026-11-19.
+- **Both proposals' PDFs** are rebuilt and the reading copies refreshed.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-07 — **basis**. The probe: what the server holds, which routes answer, the days missing and the events they touch.
+- `docs/phase1_diagnostics.md` 2026-09-09 (fourth entry) — **unmeasured**. Its mutation campaign ran 198 mutants on the downloader that found its days through the manifests. The request by date replaced that code on 2026-11-19, and the campaign has not been run on it.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. §11's band with the events the pipeline cannot compute left out. It reads the days the server lacks, which the route does not change.

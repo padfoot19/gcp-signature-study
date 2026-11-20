@@ -19,8 +19,9 @@ to 2025-10-31 with 429 of 1998-08-01 to 2026-04-03 missing. The per-year
 **Fetching a day is RNG contact.** No test fetches one: the network test sends a
 HEAD, and the full fetch stays skipped until lock-in.
 
-§4.1 and ``proposal_v2.tex`` still say the files are "found through the per-year
-wget manifests". That text waits on the owner's decision and an amendment.
+§4.1 and ``proposal_v2.tex`` say the same since amendment 2026-11-20: one request
+for each day of the span, and a day with no file recorded as absent, apart from a
+failed request. Until then they named the manifests.
 
 References
 ----------

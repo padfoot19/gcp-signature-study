@@ -3237,10 +3237,12 @@ commitments:
   - id: s1-archive-acquisition-endpoint
     study: 1
     source: >
-      pre_registration.md §4.1 (names `https://global-mind.org/extract.html`)
+      pre_registration.md §4.1 (the bulk daily files, one request for each day of the span;
+      amendments 2026-10-08, sixth entry, and 2026-11-20)
     statement: >
       The raw archive is GCP's bulk daily files
-      (data/eggsummary/<year>/basketdata-<date>.csv.gz via the wget manifests); because the
+      (data/eggsummary/<year>/basketdata-<date>.csv.gz, one request for each day of the span,
+      a day with no file recorded as absent apart from a failed request); because the
       bulk and extract streams need not carry the same bytes, the out-of-bound count over the
       analysed span is reported, and a count of zero is reported as the retention rule and the
       §8 out-of-bound arm having had nothing to act on.
@@ -3252,6 +3254,14 @@ commitments:
       - tests/acquisition/test_download.py
     wired_into: []
     note: >
+      RECONCILED WITH §4.1, 2026-11-20 (amendment of that date). §4.1 and `proposal_v2.tex` now
+      say what `download_archive` does: each day of the span is requested at
+      `DAILY_URL_TEMPLATE`, and a 404 puts the day in `DownloadReport.absent_dates`, apart from
+      `failed_dates`. The statement above follows the amended text. The two notes below are the
+      divergence as it was filed, kept for the history; "the statement above" in them is the
+      statement before this date.
+
+
       DIVERGES FROM §4.1 AGAIN, 2026-11-08, PENDING THE OWNER. The statement above and §4.1 say
       the daily files are found "through the per-year wget manifests". On 2026-11-07 every
       manifest answered 404 except 2018's, so that route fetched nothing, while the files
