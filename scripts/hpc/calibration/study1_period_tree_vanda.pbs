@@ -1,0 +1,71 @@
+#!/bin/bash
+#PBS -N s1ptree
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=480gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#
+# Stage 2 of the registered-period rule on Vanda: the confirmatory tree with Test A read by the
+# central rule and the period rule together (`scripts/study1_period_tree.py`). The owner's
+# decisions of 2026-11-21: adopt the candidate rule, size and build stage 2, the readings in the
+# driver's docstring, null 2,000 sets and four effect cells of 400; pilot first, then the run.
+#
+# One pack = the plan's sets k, k + PACKS, k + 2·PACKS, …, run PAR at a time, each set one
+# single-threaded process. The heavy sets (0-399, all five cells, each perhaps 13-14 core-hours)
+# come first in the plan, so striding spreads them evenly over the packs. Submit from OUT, one job
+# a pack (the site's qdel takes no array id):
+#   for k in 0 1 2 3 4 5; do qsub -v PACK=$k <this file>; done
+# Stage 2a (the floors) is the same job on its own plan and OUT:
+#   qsub -v PACK=0,PACKS=1,OUT=$HOME/period_tree_floors <this file>
+# A set already recorded is skipped, so a pack cut short is submitted again as it was.
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and scripts equal it.
+# OUT holds plan.json, written on the workstation from the 465-event calendar and copied here,
+# and takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="16f2178"
+REPO="${REPO:-$HOME/gcpsig-tree}"
+OUT="${OUT:-$HOME/period_tree}"
+PACK="${PACK:?set PACK}"
+PACKS="${PACKS:-6}"
+PAR="${PAR:-72}"
+DRIVER=scripts/study1_period_tree.py
+# The driver imports stage 1's driver and the tree measurement's, so both are pinned too.
+DEPS=(scripts/study1_period_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+# The code that runs must be the pinned commit's: src/ and the three scripts unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_SETS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+echo "pack $PACK of $PACKS: sets $PACK, $((PACK + PACKS)), … of $N_SETS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$PACK" "$PACKS" "$((N_SETS - 1))" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/set_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
