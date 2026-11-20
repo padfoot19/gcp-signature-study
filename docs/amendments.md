@@ -10776,3 +10776,57 @@ The proposal's battery paragraph read "all-null indicates a signal that survives
 
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-20 — **basis**. The build that found both readings and put them to the owner. Its scratch runs measured the stratified tests' rates and read no attribution rule, so this entry does not disturb them.
+
+## 2026-11-20 (third entry) — the egg-host file holds one row per egg per device-and-site period, §6.9.2's unit is an egg at a site, and §6.9.1 says what leaves a family's baselines
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. GCP's egg-host table was fetched on 2026-11-20, on the owner's word: its page, script and data file, with no trial value (`docs/auxiliary/egghosts_provenance.md`).
+- **Found by:** reading that table before writing its parser, and the §6.9.1 build of the same day (`docs/alternatives_diagnostics.md` 2026-11-20).
+- **Verification:** the table's 145 rows were read one by one. A parser and a draft mapping built from them give 165 periods over 142 egg IDs with no two periods of one ID overlapping (`gcpsig.alternatives.egghosts`, `configs/device_family_mapping.yaml`).
+- **Decided:** by the owner, 2026-11-20: the file's shape on the options put to them, and the two §6.9.1 readings on the build's.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.1 (the auxiliary data, and the four-egg rule's baselines), §6.9.2 (the auxiliary data, the per-egg statistic, the unit of the regression and of its minimum of 20), §6.9.7 and §6.9.8 (one clause each: the egg's period at the event), and §11's build status (two lines).
+- **No cascade into `proposal_v2.tex`:** the proposal names the three families and describes no egg-host field, unit or exclusion.
+
+**The finding.**
+- **The table records devices changing within the main set, and the file had room for one.** §6.9.1's file held one `device_family` per egg. The table's comments record, among others, egg 1 on a PEAR to 2001-08-10 and then a Mindsong, egg 1245 on a PEAR, a Mindsong from 2002-08-22 and an Orion from 2009-07-17, egg 230 a Mindsong to 2003-06-20, and egg 4251 an Orion to 2015-02-15. GCP's error list adds egg 2000's 14.5 hours on a Mindsong in January 2001. One family per egg misfiles every one of them.
+- **Some eggs moved.** The table carries earlier coordinates for eggs 142, 2002, 2165 and 2040, with the dates they moved, and three cities for egg 2222. §6.9.2 regressed one Δ per egg on one site's population.
+- **§6.9.1 named events only.** It excluded an event with fewer than four eggs of a family from that family's statistic. It said nothing of a baseline window with fewer, or of a window whose family eggs leave no complete sub-path, which has no §5.1 feature.
+
+**The decision** (the owner, 2026-11-20):
+1. **The locked file holds one row per egg ID per device-and-site period**, with the fields egg_id, device_family, valid_from, valid_to, latitude, longitude, row and basis. An egg's family in a window is its period's at the window's start, and an egg or a time no period covers is `other`. An undated device change sends the uncertain span to `other`. The mapping writes each period with the table text it rests on.
+2. **§6.9.2's unit is an egg at a site.** An egg that moved is one unit at each site. A span whose site is uncertain leaves §6.9.2, and its egg-windows are counted. The minimums of 30 contributing events and 20 contributors count units.
+3. **§6.9.1's two silences, as built:** a baseline window with fewer than four active eggs of a family is left out of that family's baselines, and a window whose family eggs leave no complete sub-path is left out. Both counts are reported.
+4. **Unchanged:** the families, the four-egg rule for events, §6.9.2's radius, raster, regressor and slope, and the 30- and 20-minimums' values.
+
+**What is given up, stated.**
+- **Some egg-windows.** A span whose device or site cannot be dated leaves §6.9.1's families or §6.9.2. In the draft mapping, four eggs' sites are uncertain over part or all of their span (103, 108, 1027 and 2222), and egg 3066's whole span is `other`.
+- **One egg, one unit.** A moved egg's two units are not independent: one device, one host's handling. The regression treats them as two.
+
+**Not decided here.**
+- **The mapping's judgements.** `configs/device_family_mapping.yaml` is a draft for the owner's review: 23 rows read otherwise than by default, each with its basis.
+- **Coordinates that disagree with their own location text.** Some rows' coordinates do not match the place they name. They are listed in `docs/auxiliary/egghosts_provenance.md`, unchanged in the draft except where the table itself states the correction (egg 1026's "add 100 lng").
+- **Archive eggs with no row.** Egg 28 reports in the 1998-08-21 fixture and has none. The count in the main set waits on the archive.
+
+**The original text.**
+
+§6.9.1's auxiliary data read:
+
+> **Auxiliary data.** Per-egg device family ∈ {`PEAR_portable`, `Mindsong`, `Orion`, `other`}, parsed at lock-in from the GCP egghosts table into `data/auxiliary/egghosts_locked.csv` (fields: egg_id, device_family, installation_date, latitude, longitude). Free-text-to-enumeration mapping is fixed in `configs/device_family_mapping.yaml`.
+
+Its four-egg rule read "Events with fewer than **4 active eggs of family f** are excluded from MMD²_f; the per-family excluded-event count is reported." and gains the sentence on baseline windows and windows with no sub-path.
+
+§6.9.2 read "Egg coordinates from `egghosts_locked.csv` (§6.9.1).", "For each egg, the event-vs-baseline difference", "aggregated over all windows in which the egg was active", "across all eggs with ≥ **30 contributing events**", "with ≥ 20 eggs contributing" and "fewer than 20 eggs contribute". They now read the egg at a site, the unit, and units.
+
+§6.9.7 and §6.9.8 read the egg's longitude and coordinates from `egghosts_locked.csv`, and now read them from the egg's period at the event.
+
+§11's build status read that the locked file was "parsed from the GCP egghosts table at lock-in; archive-gated", and that the mapping was "not yet present". It now reads that the file is built from the snapshot of 2026-11-20 once the owner has reviewed the mapping, reading no archive file, and that the mapping is a draft.
+
+**In the same commit, adding nothing further to the protocol:**
+- **`gcpsig.alternatives.egghosts`**, the parser and the period builder, with its tests; **`configs/device_family_mapping.yaml`**, the draft mapping.
+- **`gcpsig.alternatives.population_density.egg_site_effects`**, Δ by egg at a site, with its test.
+- **`docs/auxiliary/egghosts_provenance.md`** gains what the draft mapping gives and the coordinates that disagree with their location text.
+- **The registry's** §6.9.1 and §6.9.2 notes follow.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **unaffected**. Its scratch runs drew strata of events and eggs from a Gaussian model and read no egg's device or site.

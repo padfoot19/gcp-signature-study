@@ -1,0 +1,190 @@
+# §6.9.1's device mapping: GCP's egg-host table (free text) to one period per egg ID per
+# device-and-site span (amendment 2026-11-20, third entry).
+#
+# STATUS: DRAFT, written 2026-11-20 against the snapshot below, for the owner's review. Every
+# entry under `rows` is a judgement read from the table's text, quoted in its `basis`. It is fixed
+# before lock-in, and the locked file `data/auxiliary/egghosts_locked.csv` is built from it by
+# `gcpsig.alternatives.egghosts`.
+#
+# How it is read (`gcpsig.alternatives.egghosts.build_periods`):
+# - A row not named below gives one period: the family of the keyword found earliest in its
+#   device string, from the first ISO date in its start field to the first in its end field
+#   (open where there is none), at its coordinates.
+# - A row named below gives the periods written for it instead. `egg` defaults to the row's own
+#   number (an alias names another archive number for the same egg); `lat`/`lon` default to the
+#   row's; `site: uncertain` means the egg's site over that span is not known, and the span leaves
+#   §6.9.2. Times are UTC; `to` is exclusive.
+# - Succession: where two rows give one egg ID and the earlier's period is still open when the
+#   later's begins, the earlier ends there.
+# - An undated device change sends the uncertain span to `other` (the owner, 2026-11-20).
+#
+# Not resolved here, and listed for the owner in docs/auxiliary/egghosts_provenance.md: rows
+# whose coordinates disagree with their own location text, and archive eggs with no row.
+
+snapshot_sha256: 55518bd2ef21f73f729c51816c8e32ddaacedd07063bc87e7ceb2e684c835235
+
+keywords:
+  - {keyword: PEAR, family: PEAR_portable}
+  - {keyword: MINDSONG, family: Mindsong}
+  - {keyword: ORION, family: Orion}
+  - {keyword: ARANEUS, family: other}
+  - {keyword: TRUERNG, family: other}
+
+rows:
+  - row: 1
+    site_id: 1-ETH
+    basis: "device 'MINDSONG>TrueRNG 20200125'; comments 'was PEAR to 010810, Mindsong to 200125'"
+    periods:
+      - {family: PEAR_portable, from: 1998-08-02, to: 2001-08-10}
+      - {family: Mindsong, from: 2001-08-10, to: 2020-01-25}
+      - {family: other, from: 2020-01-25}
+
+  - row: 3
+    site_id: 1245-ETH
+    basis: "device 'ORION 245'; comments 'was PEAR to 020822, MINDSONG to 090717'"
+    periods:
+      - {family: PEAR_portable, from: 1998-08-04, to: 2002-08-22}
+      - {family: Mindsong, from: 2002-08-22, to: 2009-07-17}
+      - {family: Orion, from: 2009-07-17}
+
+  - row: 4
+    site_id: 112-ETH
+    basis: "comments 'was 1003': the same egg under its earlier number, which the 1998-08-21 archive file carries; when it was renumbered is not recorded"
+    periods:
+      - {family: Mindsong, from: 1998-08-10}
+      - {egg: 1003, family: Mindsong, from: 1998-08-10}
+
+  - row: 14
+    site_id: 103-DD
+    basis: "location 'Austin, TX, USA (was San Antonio)': a move with no date, so the site is uncertain throughout"
+    periods:
+      - {family: Mindsong, from: 1999-03-19, site: uncertain}
+
+  - row: 24
+    site_id: 1027-ETH
+    basis: "device 'ORION-ORION'; location 'Cincinnati, Ohio, USA, was State College, PA'; comments 'was 40.791, -77.858'; end 'replaced with 1070': an undated move, so the site is uncertain; egg 1070 is read as its successor at the site, with no start recorded"
+    periods:
+      - {family: Orion, from: 1999-09-28, site: uncertain}
+      - {egg: 1070, family: Orion}
+
+  - row: 27
+    site_id: 108-ETH
+    basis: "location 'Sao Paulo, Brazil - was Sao Jose' dos Campos' (no date) and comments 'Egg 108 transfered June 2013, 500 meters': the site is uncertain until the 2013 move, and the table's coordinates hold from July 2013"
+    periods:
+      - {family: Mindsong, from: 1999-12-15, to: 2013-07-01, site: uncertain}
+      - {family: Mindsong, from: 2013-07-01}
+
+  - row: 31
+    site_id: 1026-DD
+    basis: "comments 'OFF 2007? ISP blk add 100 lng': the longitude 177.3 carries 100 added, so 77.3 (Bangalore)"
+    periods:
+      - {family: Orion, from: 1999-12-30, lat: 13.8, lon: 77.3}
+
+  - row: 34
+    site_id: 142-ETH
+    basis: "start '2005-02-28, was 2000-09-25'; location 'Soeborg to Valby, Denmark'; comments 'was 55.733, 12.666'"
+    periods:
+      - {family: Mindsong, from: 2000-09-25, to: 2005-02-28, lat: 55.733, lon: 12.666}
+      - {family: Mindsong, from: 2005-02-28}
+
+  - row: 35
+    site_id: 2000-ETH
+    basis: "GCP's error list (errors.html): data from 2001-01-16 13:53:59 to 2001-01-17 04:24:08 UTC 'was collected using Mindsong REG #139, rather than the normal Orion REG'"
+    periods:
+      - {family: Orion, from: 2000-10-25, to: "2001-01-16T13:53:59"}
+      - {family: Mindsong, from: "2001-01-16T13:53:59", to: "2001-01-17T04:24:09"}
+      - {family: Orion, from: "2001-01-17T04:24:09"}
+
+  - row: 37
+    site_id: 2002-ETH
+    basis: "start '2005-10-15, was 2000-12-02'; location 'Strongsville, OH, USA; was San Antonio, TX, USA'; comments 'was 29.493, -98.617'"
+    periods:
+      - {family: Orion, from: 2000-12-02, to: 2005-10-15, lat: 29.493, lon: -98.617}
+      - {family: Orion, from: 2005-10-15}
+
+  - row: 40
+    site_id: 2165-ETH
+    basis: "start '2002-05-13; was 2001-02-06'; location 'Auckland, was Wellington, New Zealand'; comments 'was -41.25, 174.75'"
+    periods:
+      - {family: Mindsong, from: 2001-02-06, to: 2002-05-13, lat: -41.25, lon: 174.75}
+      - {family: Mindsong, from: 2002-05-13}
+
+  - row: 42
+    site_id: 1223-ETH
+    basis: "device 'ORION, Debian on Mac'; comments 'was 223, 1st tried MINDSONG': read as the same site's first attempt, a Mindsong under number 223, with no dates recorded"
+    periods:
+      - {family: Orion, from: 2001-05-20}
+      - {egg: 223, family: Mindsong}
+
+  - row: 44
+    site_id: 2222-DD
+    basis: "comments '1) Ann Arbor, 2) 201103 Southgate, MI; 3) 201408 Chicago, IL': the table gives Chicago's coordinates only, so the site is uncertain until Chicago, read from September 2014"
+    periods:
+      - {family: Mindsong, from: 2001-05-31, to: 2014-09-01, site: uncertain}
+      - {family: Mindsong, from: 2014-09-01}
+
+  - row: 47
+    site_id: 2221-ETH
+    basis: "device 'MINDSONG-Orion WinME'; start '2004-08-05, was 2001-09-29'; comments 'replace device #o050, 040805': a Mindsong replaced by an Orion on 2004-08-05"
+    periods:
+      - {family: Mindsong, from: 2001-09-29, to: 2004-08-05}
+      - {family: Orion, from: 2004-08-05}
+
+  - row: 51
+    site_id: 227-ETH
+    basis: "the second row for egg 227, with no start; comments 'OFF; transfer 2003-05-24, unsuccessful'"
+    periods:
+      - {family: Mindsong, from: 2003-05-24}
+
+  - row: 56
+    site_id: 230-ETH
+    basis: "device 'ORION was MINDSONG to 030620 Win ME'; comments 'becomes 2230, Different physical REGs'"
+    periods:
+      - {family: Mindsong, from: 2001-12-21, to: 2003-06-20}
+      - {egg: 2230, family: Orion, from: 2003-06-20}
+
+  - row: 72
+    site_id: 4234-ETH
+    basis: "device 'MINDSONG Windows'; comments 'Jul 2014, 2234 -> 4234, TrueRNG': a Mindsong numbered 2234, then a TrueRNG numbered 4234 from July 2014"
+    periods:
+      - {egg: 2234, family: Mindsong, from: 2003-05-05}
+      - {family: other, from: 2014-07-01}
+
+  - row: 77
+    site_id: 2040-ETH
+    basis: "start '2006-10-25 (orig 2003-09-01)'; comments 'was 55.750, 37.617'"
+    periods:
+      - {family: Orion, from: 2003-09-01, to: 2006-10-25, lat: 55.750, lon: 37.617}
+      - {family: Orion, from: 2006-10-25}
+
+  - row: 99
+    site_id: 1066-ETH
+    basis: "start '2006-03-08 - 2013-06': ends in June 2013, read as its end; row 142 'Was 1066 in Seville'"
+    periods:
+      - {family: Orion, from: 2006-03-08, to: 2013-07-01}
+
+  - row: 101
+    site_id: 224-ETH
+    basis: "comments 'was #30; RNG 224 replace 119 Mar 2012' (row 32, GCP's #30, is egg 119 at Grahamstown, '(move to #97)'): egg 119 at this site from the row's start, and RNG 224 from March 2012. Judgement: the row's start is read as egg 119's move here"
+    periods:
+      - {egg: 119, family: Mindsong, from: 2006-03-24}
+      - {family: Mindsong, from: 2012-03-01}
+
+  - row: 122
+    site_id: 4251-ETH
+    basis: "comments 'Change to TrueRNG Feb 15 2015'"
+    periods:
+      - {family: Orion, from: 2009-07-28, to: 2015-02-15}
+      - {family: other, from: 2015-02-15}
+
+  - row: 138
+    site_id: 1096-ETH
+    basis: "start '2009-05-14, 2012-07-28'; comments 'Egg 1086 moved from Singapore in 2012' (row 119 is egg 1096 at Singapore from 2009-05-14): here from 2012-07-28"
+    periods:
+      - {family: Orion, from: 2012-07-28}
+
+  - row: 142
+    site_id: 3066-ETH
+    basis: "device 'TrueRNG, was Orion, Raspbian': an undated change, so the whole span is other"
+    periods:
+      - {family: other, from: 2013-06-04}

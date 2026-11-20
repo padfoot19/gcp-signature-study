@@ -6,12 +6,16 @@ egg's variance that grows with the population around it.
 
 **The statistic.**
 
-1. *Per egg.* Δ_egg is the mean over the event windows in which the egg was active of ⟨z²⟩, less
-   the same mean over its baseline windows. ⟨z²⟩ is the mean squared standardised trial of the
-   egg over the seconds it reported in a window, z = (x − 100) / √50.
-2. *Between eggs.* Ordinary least squares of Δ_egg on log₁₀ of the population within 100 km of
-   the egg, over the eggs with at least 30 contributing events and a usable regressor. The slope
-   β is the statistic.
+1. *Per egg at a site.* Δ is the mean over the event windows in which the egg was active at the
+   site of ⟨z²⟩, less the same mean over its baseline windows there. ⟨z²⟩ is the mean squared
+   standardised trial of the egg over the seconds it reported in a window,
+   z = (x − 100) / √50. An egg that moved is one unit at each site, and a window whose egg's site
+   is uncertain leaves the test and is counted (amendment 2026-11-20, third entry;
+   :func:`egg_site_effects`). :func:`egg_effects` keys by the egg alone, for a caller with no
+   sites.
+2. *Between units.* Ordinary least squares of Δ on log₁₀ of the population within 100 km of the
+   site, over the units with at least 30 contributing events and a usable regressor. The slope β
+   is the statistic.
 3. *The verdict.* ``consistent`` where β's 95% interval excludes zero; ``not_supported`` where it
    contains zero with at least 20 eggs; ``underpowered`` with fewer than 20 eggs, whatever the
    interval reads.
@@ -25,13 +29,15 @@ interval's coverage under that is §9.4's to measure.
 centres lie within R km of it on the sphere, from the frozen GPW v4.11 UN-WPP-adjusted 2015
 raster at 2.5 arc-minutes. Its bytes are pinned (:data:`GPW_SHA256`).
 
-The real verdict needs the eggs' coordinates from the locked egg-host table, which the repository
-does not hold yet; the statistic runs on any windows and regressor it is given.
+The real verdict reads each egg's site from the locked egg-host file
+(:func:`gcpsig.alternatives.egghosts.site_of`), built once the owner has reviewed the mapping; the
+statistic runs on any windows and regressor it is given.
 
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.2, §7.7 (rule 2 reads this verdict with §6.9.3's), §9.4.
 - ``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`` (the raster's capture and its SHA-256).
+- ``docs/amendments.md`` 2026-11-20, third entry (the unit, an egg at a site).
 - CIESIN (2018), Gridded Population of the World, Version 4.11, UN WPP-Adjusted Population
   Count, DOI 10.7927/H4PN93PB.
 """
@@ -40,10 +46,11 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -52,6 +59,7 @@ from rasterio.windows import Window as RasterWindow
 from scipy.stats import t as student_t
 
 from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN, TRIAL_THEORETICAL_VARIANCE
+from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.paths.window import Window
 
@@ -69,6 +77,10 @@ ALPHA: Final[float] = 0.05
 GPW_SHA256: Final[str] = "c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96"
 #: The mean Earth radius of the IUGG, in km: the sphere distances are measured on.
 EARTH_RADIUS_KM: Final[float] = 6371.0088
+#: A unit of the regression: an egg's number, or an egg at a site.
+Unit = TypeVar("Unit", int, EggSite)
+#: An egg's site at a time, or ``None`` where it is uncertain (:func:`gcpsig.alternatives.egghosts.site_of`).
+SiteOf = Callable[[int, datetime], EggSite | None]
 CONSISTENT: Final[str] = "consistent"
 NOT_SUPPORTED: Final[str] = "not_supported"
 UNDERPOWERED: Final[str] = "underpowered"
@@ -76,12 +88,14 @@ UNDERPOWERED: Final[str] = "underpowered"
 
 @dataclass(frozen=True)
 class EggEffect:
-    """One egg's event-minus-baseline difference in mean squared z, and what it rests on."""
+    """One unit's event-minus-baseline difference in mean squared z, and what it rests on."""
 
     egg_id: int
     delta: float
     event_windows: int
     baseline_windows: int
+    #: The site, where the unit is an egg at a site.
+    site: EggSite | None = None
 
 
 @dataclass(frozen=True)
@@ -108,9 +122,10 @@ class PopulationDensityResult:
     slope: Slope | None
     #: The slope at each robustness radius, by its radius in km.
     robustness: Mapping[str, Slope | None]
-    contributing_eggs: tuple[int, ...]
-    #: Eggs left out, by reason: too few contributing events, no baseline window, no regressor.
-    excluded_eggs: Mapping[str, tuple[int, ...]]
+    #: The units behind the slope: egg numbers, or eggs at sites.
+    contributing_eggs: tuple[Any, ...]
+    #: Units left out, by reason: too few contributing events, no regressor.
+    excluded_eggs: Mapping[str, tuple[Any, ...]]
     min_events: int
     min_eggs: int
     alpha: float
@@ -155,6 +170,40 @@ def egg_effects(events: Iterable[Window], baselines: Iterable[Window]) -> dict[i
         )
         for egg in sorted(set(counts["event"]) & set(counts["baseline"]))
     }
+
+
+def egg_site_effects(
+    events: Iterable[Window], baselines: Iterable[Window], site_of: SiteOf
+) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
+    """Return each egg-at-a-site's Δ, and per egg the windows left out for an uncertain site.
+
+    A window's egg is at the site ``site_of`` gives at the window's start. Means are taken as
+    :func:`egg_effects` takes them, one unit at a time.
+    """
+    sums: dict[str, dict[EggSite, float]] = {"event": {}, "baseline": {}}
+    counts: dict[str, dict[EggSite, int]] = {"event": {}, "baseline": {}}
+    unsited: dict[int, int] = {}
+    for arm, windows in (("event", events), ("baseline", baselines)):
+        for window in windows:
+            for egg, value in window_mean_squares(window).items():
+                unit = site_of(egg, window.t_start)
+                if unit is None:
+                    unsited[egg] = unsited.get(egg, 0) + 1
+                    continue
+                sums[arm][unit] = sums[arm].get(unit, 0.0) + value
+                counts[arm][unit] = counts[arm].get(unit, 0) + 1
+    effects = {
+        unit: EggEffect(
+            egg_id=unit[0],
+            delta=sums["event"][unit] / counts["event"][unit]
+            - sums["baseline"][unit] / counts["baseline"][unit],
+            event_windows=counts["event"][unit],
+            baseline_windows=counts["baseline"][unit],
+            site=unit,
+        )
+        for unit in sorted(set(counts["event"]) & set(counts["baseline"]))
+    }
+    return effects, dict(sorted(unsited.items()))
 
 
 def verify_raster(path: Path) -> None:
@@ -254,7 +303,9 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA) -> Slope:
 
 
 def _regress(
-    effects: Mapping[int, EggEffect], log_population: Mapping[int, float], eggs: tuple[int, ...]
+    effects: Mapping[Unit, EggEffect],
+    log_population: Mapping[Unit, float],
+    eggs: tuple[Unit, ...],
 ) -> Slope | None:
     if len(eggs) < 3:
         return None
@@ -265,8 +316,8 @@ def _regress(
 
 
 def run_population_density_test(
-    effects: Mapping[int, EggEffect],
-    log_population: Mapping[float, Mapping[int, float]],
+    effects: Mapping[Unit, EggEffect],
+    log_population: Mapping[float, Mapping[Unit, float]],
     *,
     radius_km: float = RADIUS_KM,
     min_events: int = MIN_EVENTS,
@@ -277,9 +328,10 @@ def run_population_density_test(
     Parameters
     ----------
     effects
-        Each egg's Δ and the windows behind it (:func:`egg_effects`).
+        Each unit's Δ and the windows behind it: :func:`egg_site_effects`, or :func:`egg_effects`
+        for units that are eggs.
     log_population
-        For each radius in km, each egg's log₁₀ of the population within it. An egg with no
+        For each radius in km, each unit's log₁₀ of the population within it. A unit with no
         entry at a radius, or a non-finite one, has no usable regressor there.
     radius_km
         The radius the verdict reads. The others are reported as robustness.
@@ -295,7 +347,7 @@ def run_population_density_test(
         raise ValueError(f"no regressor at the verdict's radius of {radius_km} km")
     thin = tuple(egg for egg, effect in effects.items() if effect.event_windows < min_events)
 
-    def usable(radius: float) -> tuple[int, ...]:
+    def usable(radius: float) -> tuple[Unit, ...]:
         regressor = log_population[radius]
         return tuple(
             egg

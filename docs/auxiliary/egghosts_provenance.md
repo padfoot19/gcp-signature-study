@@ -37,7 +37,7 @@ table: the script reads each `<marker>`'s `number`, `id`, `device`, `lat`, `lng`
 
 ## What a parser will meet, recorded before any is written
 
-These are facts about the snapshot, for the owner. None has been resolved.
+These are facts about the snapshot, for the owner. The first three are met by the period file the owner chose (amendment 2026-11-20, third entry), and the mapping's reading of each is a draft for their review.
 
 1. **Devices changed within the main set, and only the comments say so.** The `device` field is
    the current device. The comments record, among others: egg 1 PEAR to 2001-08-10, then
@@ -60,6 +60,46 @@ These are facts about the snapshot, for the owner. None has been resolved.
 5. **End dates are mostly absent** (126 of 145), and some dates are free text ("2009-??-??",
    "2014-05-? nominal", "2005-02-28, was 2000-09-25"). The table cannot give the active roster;
    the archive does.
+
+## What the draft mapping gives (2026-11-20)
+
+`configs/device_family_mapping.yaml`, a draft for the owner's review, reads 23 rows otherwise than
+by default, each with the table text it rests on; `gcpsig.alternatives.egghosts` builds the
+periods. On this snapshot it gives **165 periods over 142 egg IDs**, none of one ID overlapping:
+93 Orion, 54 Mindsong, 6 PEAR and 12 `other`. Eight earlier rows are ended by a later row for the
+same ID (succession), and four eggs' sites are uncertain over part or all of their span (103, 108,
+1027, 2222).
+
+**PEAR is thin.** After 2002 the table lists four PEAR egg IDs in all (37, 33, 34 and 1113), and
+two of those rows read "OFF". Since end dates are mostly absent, the periods are an upper bound on
+the network, so a window will rarely hold the four active PEAR eggs §6.9.1's rule asks. If the
+archive agrees, PEAR leaves most main-set events and every pair with PEAR in it is underpowered,
+which §7.7's rule 4 now leaves out (amendment 2026-11-20, second entry). Periods open on 1 July of
+each year, as an upper bound:
+
+| year | Orion | Mindsong | PEAR | other |
+|---|---|---|---|---|
+| 1999 | 7 | 13 | 4 | 3 |
+| 2002 | 19 | 40 | 4 | 3 |
+| 2005 | 49 | 41 | 4 | 3 |
+| 2008 | 61 | 41 | 4 | 3 |
+| 2011 | 78 | 40 | 4 | 6 |
+| 2014 | 83 | 42 | 4 | 9 |
+
+**Coordinates that disagree with the row's own location text,** by a reading of the place names
+(distances approximate). The draft leaves them as the table gives them, except egg 1026's
+longitude, whose comment states the correction. They matter to §6.9.2 only for eggs that
+contribute 30 events.
+
+| row | egg | location text | table coordinates | the place, roughly | note |
+|---|---|---|---|---|---|
+| 31 | 1026 | Bangalore, India | 13.8, 177.3 | 12.97, 77.59 | longitude corrected to 77.3 by the comment "add 100 lng"; latitude ~90 km off |
+| 110 | 2093 | Saint John, NB, Canada | 41.447, −66.076 | 45.27, −66.06 | ~420 km south; comment "No data" |
+| 117 | 1095 | Northcliff, South Africa | −28.072, 26.065 | −26.14, 27.97 | ~280 km |
+| 129 | 3103 | Al Hofuf, Saudi Arabia | 50.8, 49.5 | 25.38, 49.59 | latitude ~25° off; end "Never succeeded" |
+| 132 | 4101 | Kamuela, HI, USA | 20.183, −150.669 | 20.02, −155.67 | ~520 km, at sea |
+| 136 | 1295 | Capetown, South Africa | −34.583, 18.289 | −33.92, 18.42 | ~75 km, at sea |
+| 141 | 3106 | Coronation, Alberta, CA | 52.091, 111.446 | 52.09, −111.45 | longitude's sign |
 
 ## Re-verification
 

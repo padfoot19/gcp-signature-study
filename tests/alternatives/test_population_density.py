@@ -80,6 +80,42 @@ def test_an_egg_s_effect_is_its_event_mean_less_its_baseline_mean() -> None:
     }
 
 
+def test_an_egg_that_moved_is_one_unit_at_each_site_and_an_uncertain_site_is_counted_out() -> None:
+    def at(when: datetime, columns: dict[int, list[float | None]]) -> Window:
+        window = _window(columns)
+        return Window(
+            t_start=when,
+            duration_seconds=window.duration_seconds,
+            egg_ids=window.egg_ids,
+            trial_sums=window.trial_sums,
+            valid_mask=window.valid_mask,
+        )
+
+    early, late = (
+        datetime(2003, 1, 1, tzinfo=timezone.utc),
+        datetime(2008, 1, 1, tzinfo=timezone.utc),
+    )
+    here, there = (1, 10.0, 20.0), (1, 30.0, 40.0)
+
+    def site_of(egg: int, when: datetime) -> tuple[int, float, float] | None:
+        # Egg 1 moved on 2005-01-01; egg 2's site is never known.
+        if egg == 2:
+            return None
+        return here if when < datetime(2005, 1, 1, tzinfo=timezone.utc) else there
+
+    events = [at(early, {1: [110.0], 2: [110.0]}), at(late, {1: [100.0]})]
+    baselines = [at(early, {1: [95.0], 2: [95.0]}), at(late, {1: [110.0]}), at(late, {1: [100.0]})]
+    effects, unsited = pd_.egg_site_effects(events, baselines, site_of)
+    # Here: event 2, baseline 0.5. There: event 0, baselines 2 and 0. Egg 2: two windows out.
+    assert effects == {
+        here: pd_.EggEffect(1, 1.5, 1, 1, site=here),
+        there: pd_.EggEffect(1, -1.0, 1, 2, site=there),
+    }
+    assert unsited == {2: 2}
+    # One egg pooled over both sites, as egg_effects reads it, is neither unit.
+    assert pd_.egg_effects(events, baselines)[1].delta == 1.0 - 2.5 / 3
+
+
 def _raster(
     path: Path,
     values: np.ndarray,

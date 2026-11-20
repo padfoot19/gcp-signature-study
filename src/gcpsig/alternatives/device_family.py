@@ -20,8 +20,10 @@ window with fewer than four active eggs of the family is left out of that family
 an event is. And a window in which the family's eggs leave no complete sub-path has no §5.1
 feature and is left out too. Both counts are reported.
 
-The real verdict needs the locked egg-host table and the device mapping, which the repository
-does not hold yet; the statistic runs on any windows it is given.
+The real verdict reads each egg's family from the locked egg-host file
+(:func:`gcpsig.alternatives.egghosts.family_of`), one row per egg per device-and-site period
+(amendment 2026-11-20, third entry), built once the owner has reviewed the mapping; the statistic
+runs on any windows it is given.
 
 References
 ----------

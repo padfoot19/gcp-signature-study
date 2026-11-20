@@ -5393,11 +5393,21 @@ commitments:
     - gcpsig.alternatives.device_family.write_device_family_verdict
     - gcpsig.alternatives.stratified.run_stratified_test
     - gcpsig.alternatives.stratified.paired_bootstrap
+    - gcpsig.alternatives.egghosts.parse_markers
+    - gcpsig.alternatives.egghosts.build_periods
+    - gcpsig.alternatives.egghosts.family_of
     exercised_by:
     - tests/alternatives/test_device_family.py
     - tests/alternatives/test_stratified.py
+    - tests/alternatives/test_egghosts.py
     wired_into: []
-    note: 'BUILT 2026-11-20, UNWIRED: the statistic runs on any windows and any family mapping given; the family is read through a callable of the egg and the time, so egg 2000''s 14.5 hours on a Mindsong unit can be mapped. Unwired because data/auxiliary/egghosts_locked.csv and configs/device_family_mapping.yaml do not exist and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.1 IS SILENT, both for the owner: a baseline window with fewer than four active eggs of a family is left out of that family''s baselines, and a window whose family eggs leave no complete sub-path is left out and counted. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Owed when the mapping is built (found 2026-11-05, errors.html): for egg 2000, the period from
+    note: 'EGG-HOST TABLE FETCHED AND PARSED 2026-11-20 (docs/auxiliary/egghosts_provenance.md): the
+      locked file holds one row per egg ID per device-and-site period (amendment 2026-11-20, third
+      entry), built by gcpsig.alternatives.egghosts through configs/device_family_mapping.yaml, a
+      DRAFT for the owner''s review (23 rows read otherwise than by default). On the snapshot it
+      gives 165 periods over 142 egg IDs; after 2002 only four PEAR IDs are listed, so PEAR will
+      rarely meet the four-egg rule. The two silences below were confirmed by the owner and
+      written into §6.9.1 by the same amendment. BUILT 2026-11-20, UNWIRED: the statistic runs on any windows and any family mapping given; the family is read through a callable of the egg and the time, so egg 2000''s 14.5 hours on a Mindsong unit can be mapped. Unwired because data/auxiliary/egghosts_locked.csv and configs/device_family_mapping.yaml do not exist and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.1 IS SILENT, both for the owner: a baseline window with fewer than four active eggs of a family is left out of that family''s baselines, and a window whose family eggs leave no complete sub-path is left out and counted. The paired bootstrap is built in four readings (baselines following their events or held fixed; with or without the tie correction of amendment 2026-09-07), the text as written being the default; on a scratch model they differ little, and the stratified test read a floor-sized effect in one stratum alone in 0.37 to 0.45 of sets at 450 events a stratum and 0.02 to 0.03 at 150, against the 0.80 §9.4 asks (docs/alternatives_diagnostics.md 2026-11-20). The reading and §9.4 are the owner''s. EARLIER NOTE: Owed when the mapping is built (found 2026-11-05, errors.html): for egg 2000, the period from
       2001-01-16 13:53:59 to 2001-01-17 04:24:08 UTC "was collected using Mindsong REG #139, rather than
       the normal Orion REG", so a family keyed by egg ID alone misfiles about 14.5 hours. Not built. Blocked on two lock-in auxiliaries, and the deferral is recorded in docs/phase5_diagnostics.md''s
       "§6.9 archive-dependency partition" and docs/alternatives_diagnostics.md (2026-06-15, "Out of
@@ -5422,6 +5432,8 @@ commitments:
     symbols:
     - gcpsig.alternatives.population_density.run_population_density_test
     - gcpsig.alternatives.population_density.egg_effects
+    - gcpsig.alternatives.population_density.egg_site_effects
+    - gcpsig.alternatives.egghosts.site_of
     - gcpsig.alternatives.population_density.population_within
     - gcpsig.alternatives.population_density.ols_slope
     - gcpsig.alternatives.population_density.verify_raster
@@ -5429,7 +5441,11 @@ commitments:
     exercised_by:
     - tests/alternatives/test_population_density.py
     wired_into: []
-    note: 'BUILT 2026-11-20, UNWIRED: the statistic, the population sum from the frozen raster (its SHA-256 pinned in the module) and the verdict run on any windows and regressor given. Unwired because the egg coordinates are not in the repository (data/auxiliary/egghosts_locked.csv, shared with §6.9.1) and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.2 IS SILENT, both for the owner: the 95% interval on beta is the classical OLS one, with one residual variance, though eggs differ in how many windows they rest on; and an egg with no usable regressor (no coordinates, or nobody within the radius) is left out and named. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
+    note: 'UNIT AMENDED 2026-11-20 (third entry): an egg at a site, so an egg that moved is one unit
+      at each site and a span whose site is uncertain leaves the test, counted
+      (population_density.egg_site_effects, egghosts.site_of). The 95% interval''s coverage is
+      to be measured, classical against HC3, before the owner decides (their word, 2026-11-20).
+      BUILT 2026-11-20, UNWIRED: the statistic, the population sum from the frozen raster (its SHA-256 pinned in the module) and the verdict run on any windows and regressor given. Unwired because the egg coordinates are not in the repository (data/auxiliary/egghosts_locked.csv, shared with §6.9.1) and the Phase-3 archive driver does not call it. TWO READINGS BUILT WHERE §6.9.2 IS SILENT, both for the owner: the 95% interval on beta is the classical OLS one, with one residual variance, though eggs differ in how many windows they rest on; and an egg with no usable regressor (no coordinates, or nobody within the radius) is left out and named. EARLIER NOTE: Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
       blocker is DISCHARGED — the GPW v4.11 UN-WPP-adjusted 2015 raster was captured on 2026-06-15 and
       is SHA-256-frozen in docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, so the partition table''s
       "GPW v4 raster - external; capture now" is done. What remains is the archive and the egg coordinates

@@ -492,13 +492,13 @@ The mask-source-independence assumption (channel b) is the most physically under
 
 **XOR channels probed.** Channels (b) mask-source-dependence and (c) within-egg temporal structure (per §6.9 preamble). This test is additionally *diagnostic for the XOR-survival question itself*: because PEAR/Orion and Mindsong have different mask profiles, a confound operating through channels (b) or (c) predicts a specific family-disparity direction (PEAR/Orion residual > Mindsong residual for short-lag autocorrelation effects).
 
-**Auxiliary data.** Per-egg device family ∈ {`PEAR_portable`, `Mindsong`, `Orion`, `other`}, parsed at lock-in from the GCP egghosts table into `data/auxiliary/egghosts_locked.csv` (fields: egg_id, device_family, installation_date, latitude, longitude). Free-text-to-enumeration mapping is fixed in `configs/device_family_mapping.yaml`. The `other` bucket (unassignable hardware) is excluded from §6.9.1 but retained in §6.1–§6.7. Provenance and integrity per §11.
+**Auxiliary data.** Device family ∈ {`PEAR_portable`, `Mindsong`, `Orion`, `other`}, parsed from the GCP egghosts table (the snapshot of 2026-11-20, `docs/auxiliary/egghosts_provenance.md`) into `data/auxiliary/egghosts_locked.csv`, one row per egg ID per device-and-site period (fields: egg_id, device_family, valid_from, valid_to, latitude, longitude, row, basis), since the table records eggs that changed device or moved. An egg's family in a window is its period's at the window's start, and an egg or a time no period covers is `other`. The free-text-to-period mapping is fixed in `configs/device_family_mapping.yaml`; an undated device change sends the uncertain span to `other`. *(Amendment 2026-11-20, third entry: this read "Per-egg device family … parsed at lock-in … (fields: egg_id, device_family, installation_date, latitude, longitude). Free-text-to-enumeration mapping", one family and one site per egg.)* The `other` bucket (unassignable hardware) is excluded from §6.9.1 but retained in §6.1–§6.7. Provenance and integrity per §11.
 
 **Test statistic.** For each family f ∈ {PEAR_portable, Mindsong, Orion}, the Test A statistic (§6.1) computed restricted to eggs of family f over the same events and matched baselines as the headline analysis, with all §6.1 locked parameters unchanged (L=5, T=900 s, linear kernel, φ-scaling at locked c, B=10,000 permutations):
 
 MMD²_f := MMD²(P_event,f , P_baseline,f).
 
-Events with fewer than **4 active eggs of family f** are excluded from MMD²_f; the per-family excluded-event count is reported.
+Events with fewer than **4 active eggs of family f** are excluded from MMD²_f; the per-family excluded-event count is reported. Baseline windows with fewer than 4 active eggs of family f are excluded from its baselines likewise, and a window whose family-f eggs leave no complete sub-path has no §5.1 feature and is excluded; both counts are reported *(amendment 2026-11-20, third entry: both were unsaid)*.
 
 **Effect-size difference and confidence interval.** For each family pair (f_i, f_j), i < j:
 
@@ -525,22 +525,22 @@ The *direction* of any disparity (which family carries larger MMD²) is reported
 
 **XOR channels probed.** Channels (b) mask-source-dependence and (c) within-egg temporal structure — EMI coupling into analog circuitry can break mask independence and inject within-egg structure detectable as trial-sum variance shift.
 
-**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1). Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, frozen as `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` (SHA-256 pinned in `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`) *(amendment 2026-10-08: this read "captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`", a name no file carries; the raster is frozen under SEDAC's own name)*. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
+**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1), period by period: an egg that moved is one unit at each site, and a span whose site is uncertain is excluded from §6.9.2, its egg-windows counted *(amendment 2026-11-20, third entry: this read "Egg coordinates from `egghosts_locked.csv` (§6.9.1)", one site per egg)*. Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, frozen as `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` (SHA-256 pinned in `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`) *(amendment 2026-10-08: this read "captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`", a name no file carries; the raster is frozen under SEDAC's own name)*. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
 
-**Per-egg effect statistic.** For each egg, the event-vs-baseline difference in mean squared z-score (the egg's contribution to network variance, the quantity central to the Bancel–Nelson framing and sensitive to XOR-surviving channel (c)):
+**Per-egg effect statistic.** For each egg at a site (the unit; amendment 2026-11-20, third entry), the event-vs-baseline difference in mean squared z-score (the egg's contribution to network variance, the quantity central to the Bancel–Nelson framing and sensitive to XOR-surviving channel (c)):
 
 Δ_egg := mean_{event windows}(⟨z²⟩) − mean_{baseline windows}(⟨z²⟩),
 
-aggregated over all windows in which the egg was active, where ⟨z²⟩ is the mean of squared standardised trial values over the window. The event-minus-baseline contrast is computed within each egg, so per-egg baseline variance bias cancels.
+aggregated over all windows in which the egg was active at that site, where ⟨z²⟩ is the mean of squared standardised trial values over the window. The event-minus-baseline contrast is computed within each egg, so per-egg baseline variance bias cancels.
 
-**Test statistic.** Between-egg ordinary least squares regression of Δ_egg on the log-population regressor, across all eggs with ≥ **30 contributing events** and valid coordinates. Slope β is the test statistic. (Computed within-egg first then regressed between-egg, avoiding the collinearity that an egg-level random intercept would create with a per-egg fixed covariate.)
+**Test statistic.** Between-egg ordinary least squares regression of Δ_egg on the log-population regressor, across all units with ≥ **30 contributing events** and valid coordinates. Slope β is the test statistic. (Computed within-egg first then regressed between-egg, avoiding the collinearity that an egg-level random intercept would create with a per-egg fixed covariate.)
 
 **Sharp null.** H₀: β = 0 (per-egg event-related effect-size change is uncorrelated with population proximity); assessed by the 95% CI on β.
 
 **Decision rule.** Two-sided, per-test α = 0.05 (family-wise treatment via §7.7).
 - **Consistent with population-correlated EMI** — β 95% CI excludes zero.
-- **Not supported** — β 95% CI contains zero, with ≥ 20 eggs contributing to the regression.
-- **Underpowered** — fewer than 20 eggs contribute; reported descriptively only.
+- **Not supported** — β 95% CI contains zero, with ≥ 20 units contributing to the regression.
+- **Underpowered** — fewer than 20 units contribute; reported descriptively only.
 
 The *sign* of β (positive = more effect near population, the EMI prediction; negative = consistent with coordinated-cessation reducing local activity) is reported but is not part of the sharp-null decision; both directions inform §7.7.
 
@@ -687,7 +687,7 @@ here.)* *(Amended 2026-09-02: "restricted to each stratum" did not say which arm
 
 **XOR channels probed.** Channels (b)/(c) via local EMI, as §6.9.2.
 
-**Auxiliary data.** Local solar time at each egg, computed deterministically from egg longitude (`egghosts_locked.csv`) and the event UTC timestamp. No external data. Local solar time varies within each egg across events (events occur at differing UTC times), so the diurnal effect is estimable from within-egg variation.
+**Auxiliary data.** Local solar time at each egg, computed deterministically from egg longitude (`egghosts_locked.csv`, the egg's period at the event) and the event UTC timestamp. No external data. Local solar time varies within each egg across events (events occur at differing UTC times), so the diurnal effect is estimable from within-egg variation.
 
 **Analysis.** Per-(egg, event) effect statistic — the egg's ⟨z²⟩ event-vs-baseline difference (as §6.9.2) — modelled against local solar time-of-day at the egg (binned day / evening / night, or a circular covariate), with egg and event random intercepts to absorb per-egg and per-event baselines. Reported descriptively with CIs; binning/covariate specification flexible and reported.
 
@@ -703,7 +703,7 @@ here.)* *(Amended 2026-09-02: "restricted to each stratum" did not say which arm
 
 **XOR channels probed.** Channels (b)/(c) via local EMI, as §6.9.2.
 
-**Auxiliary data.** Event geographic origin (lat/lon) for point-origin events, coded descriptively from the registry (not locked); egg coordinates from `egghosts_locked.csv`. Great-circle egg-to-origin distance computed deterministically from the coded origin.
+**Auxiliary data.** Event geographic origin (lat/lon) for point-origin events, coded descriptively from the registry (not locked); egg coordinates from `egghosts_locked.csv`, the egg's period at the event. Great-circle egg-to-origin distance computed deterministically from the coded origin.
 
 **Analysis.** For point-origin events, the per-(egg, event) ⟨z²⟩ event-vs-baseline difference modelled against egg-to-origin great-circle distance (log or linear, reported), with egg and event random intercepts. Descriptive, with CIs; specification flexible.
 
@@ -1091,8 +1091,8 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 
 **Current build status (pre-lock, 2026-07-07).** The rows above are lock-in artifacts; in DRAFT several are not yet materialised, which is expected and not a gap:
 
-- `data/auxiliary/egghosts_locked.csv` — **not yet present** (parsed from the GCP egghosts table at lock-in; archive-gated).
-- `configs/device_family_mapping.yaml` — **not yet present**; its free-text→enumeration mapping is partly gated on the frozen egghosts roster (§6.9.1).
+- `data/auxiliary/egghosts_locked.csv` — **not yet present**: built by `gcpsig.alternatives.egghosts` from the egghosts snapshot of 2026-11-20 and the mapping below, once the owner has reviewed the mapping. It reads no archive file *(updated 2026-11-20, amendment third entry: "parsed from the GCP egghosts table at lock-in; archive-gated")*.
+- `configs/device_family_mapping.yaml` — **a draft** (2026-11-20) for the owner's review, each judgement quoting the table text it rests on *(updated 2026-11-20: "not yet present")*.
 - `configs/event_category_rubric.md` — **in preparation** (a DRAFT is being written for review — see the design notes and the §6.9.3/§9.4 coding protocol; not yet wired into any run).
 - `data/auxiliary/event_category_locked.csv` — **not yet present** (produced by the §6.9.3 double-coding before main-set unblinding).
 - `configs/registered.yaml` — **correctly absent**: it is the calibration artifact written by §9 and committed as the calibration commit K, after registration, with K's hash filed on OSF (Lock-in clause; amendment 2026-11-13, third entry, where this said "committed at OSF lock").
