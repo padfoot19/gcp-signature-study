@@ -5518,7 +5518,7 @@ commitments:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
     wired_into: []
-    note: 'AMENDED 2026-09-07, the out-of-bound rare-event diagnostic. (1) Its Poisson CI
+    note: 'AT MAIN-SET SCALE (found 2026-11-20 building the §9.4 harness): run_timing_archive_test runs its joint linear, joint RBF and three per-metric tests through mmd.permutation_test, which rebuilds an n² Gram on every permutation; on 5,148 windows 200 permutations did not finish in 20 minutes, so the real run at B = 10,000 needs a sufficient-sum (linear) and pooled-Gram (RBF) path, priced and checked for byte-identity per docs/optimization_ledger.md. The harness computes the deciding joint-linear p from group sums (equal within one count, tested); production is unchanged. AMENDED 2026-09-07, the out-of-bound rare-event diagnostic. (1) Its Poisson CI
       assumes independent counts; measured coverage of a true rate ratio of 1 was 95.0% under
       independent flags and 25.0% under overdispersed ones, and out-of-bound is a ~6.4σ event
       so essentially every flag is a hardware fault that persists across seconds. A
