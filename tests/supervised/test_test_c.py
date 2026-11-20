@@ -1016,3 +1016,49 @@ class TestThePermutationShiftInterval:
 
         with pytest.raises(ValueError):
             permutation_shift_interval(observed, np.asarray(perms, dtype=float), level=level)
+
+
+def test_grouped_folds_keep_every_group_whole() -> None:
+    from gcpsig.supervised import test_c as tc
+
+    rng = np.random.default_rng(3)
+    groups = np.repeat(np.arange(40), 6)
+    y = np.tile(np.asarray([1, 0, 0, 0, 0, 0]), 40)
+    x = rng.standard_normal((y.size, 4))
+    for train, test in tc._splitter(5, 11, grouped=True).split(x, y, groups):
+        assert not set(groups[train]) & set(groups[test])
+    # Ungrouped, the splitter is the registered StratifiedKFold.
+    assert type(tc._splitter(5, 11, grouped=False)).__name__ == "StratifiedKFold"
+
+
+def test_grouped_test_c_hands_its_groups_to_the_inner_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gcpsig.supervised import test_c as tc
+
+    seen: list[object] = []
+    fit = tc.GridSearchCV.fit
+
+    def spy(self: object, X: object, y: object = None, **params: object) -> object:
+        seen.append(params.get("groups"))
+        return fit(self, X, y, **params)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(tc.GridSearchCV, "fit", spy)
+    rng = np.random.default_rng(4)
+    ev, bl = rng.standard_normal((40, 340)), rng.standard_normal((200, 340))
+    groups = (np.arange(40), np.tile(np.arange(40), 5))
+    result = tc.run_test_c_on_features(ev, bl, depth=4, seed=5, groups=groups)
+    assert 0.0 <= result.full_signature_auc <= 1.0
+    assert seen and all(g is not None for g in seen)
+    seen.clear()
+    tc.run_test_c_on_features(ev, bl, depth=4, seed=5)
+    assert seen and all(g is None for g in seen)
+
+
+def test_groups_of_the_wrong_length_are_refused() -> None:
+    from gcpsig.supervised import test_c as tc
+
+    rng = np.random.default_rng(6)
+    ev, bl = rng.standard_normal((40, 340)), rng.standard_normal((200, 340))
+    with pytest.raises(ValueError):
+        tc.run_test_c_on_features(ev, bl, depth=4, seed=5, groups=(np.arange(39), np.arange(200)))

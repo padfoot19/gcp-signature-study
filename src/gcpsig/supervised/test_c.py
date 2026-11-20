@@ -67,7 +67,7 @@ import numpy.typing as npt
 from scipy import stats
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -211,8 +211,14 @@ def nested_cv_out_of_fold(
     n_outer_folds: int = N_OUTER_FOLDS,
     n_inner_folds: int = N_INNER_FOLDS,
     seed: int,
+    groups: npt.NDArray[np.int_] | None = None,
 ) -> list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]]:
     """Run Test C's nested CV and return each outer fold's held-out labels and scores.
+
+    With ``groups``, one label a row, both loops are ``StratifiedGroupKFold``, so no group's rows
+    are split between a training and a test fold. The registered-period reading groups the rows of
+    one event's schedules so (the owner's decision of 2026-11-21, stage 2 of the second window
+    rule). Without it the loops are as below, unchanged.
 
     The per-fold AUCs Test C reports are ``roc_auc_score`` of these pairs, so an interval built on
     the fold AUCs, or on the pooled out-of-fold scores, reads the same fits Test C does. It exists
@@ -230,24 +236,19 @@ def nested_cv_out_of_fold(
     outer training fold and applied to the corresponding test fold —
     this is the standard guard against scale leakage in CV.
     """
-    outer_cv = StratifiedKFold(
-        n_splits=n_outer_folds,
-        shuffle=True,
-        random_state=seed,
-    )
+    labels = None if groups is None else np.asarray(groups)
+    if labels is not None and labels.shape != (y.size,):
+        raise ValueError(f"groups must hold one label a row; got {labels.shape} for {y.size} rows")
+    outer_cv = _splitter(n_outer_folds, seed, grouped=labels is not None)
     folds: list[tuple[npt.NDArray[np.int_], npt.NDArray[np.float64]]] = []
-    for fold_index, (train_idx, test_idx) in enumerate(outer_cv.split(X, y)):
+    for fold_index, (train_idx, test_idx) in enumerate(outer_cv.split(X, y, labels)):
         X_tr, X_te = X[train_idx], X[test_idx]
         y_tr, y_te = y[train_idx], y[test_idx]
 
         # Inner stratified CV: derive a deterministic child seed per
         # outer fold so the inner partition order does not depend on
         # outer-fold iteration order.
-        inner_cv = StratifiedKFold(
-            n_splits=n_inner_folds,
-            shuffle=True,
-            random_state=seed + 1 + fold_index,
-        )
+        inner_cv = _splitter(n_inner_folds, seed + 1 + fold_index, grouped=labels is not None)
         pipeline = Pipeline(
             [
                 ("scaler", StandardScaler()),
@@ -273,10 +274,20 @@ def nested_cv_out_of_fold(
             n_jobs=1,
             refit=True,
         )
-        grid.fit(X_tr, y_tr)
+        if labels is None:
+            grid.fit(X_tr, y_tr)
+        else:
+            grid.fit(X_tr, y_tr, groups=labels[train_idx])
         folds.append((y_te, grid.predict_proba(X_te)[:, 1]))
 
     return folds
+
+
+def _splitter(n_splits: int, seed: int, *, grouped: bool) -> StratifiedKFold | StratifiedGroupKFold:
+    """Return the stratified K-fold splitter Test C's loops use: by group, or by row."""
+    if grouped:
+        return StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    return StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
 
 
 def _per_fold_auc_via_nested_cv(
@@ -286,10 +297,11 @@ def _per_fold_auc_via_nested_cv(
     n_outer_folds: int,
     n_inner_folds: int,
     seed: int,
+    groups: npt.NDArray[np.int_] | None = None,
 ) -> npt.NDArray[np.float64]:
     """Run nested 5×5 CV and return the per-outer-fold AUC array (:func:`nested_cv_out_of_fold`)."""
     folds = nested_cv_out_of_fold(
-        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed, groups=groups
     )
     return np.asarray(
         [float(roc_auc_score(y_te, y_score)) for y_te, y_score in folds], dtype=np.float64
@@ -408,8 +420,12 @@ def run_test_c_on_features(
     n_channels: int = 4,
     n_outer_folds: int = N_OUTER_FOLDS,
     n_inner_folds: int = N_INNER_FOLDS,
+    groups: tuple[npt.ArrayLike, npt.ArrayLike] | None = None,
 ) -> TestCResult:
     """Run Test C on precomputed **raw** (c = 1) §5.1 feature matrices.
+
+    ``groups`` is ``(event_groups, baseline_groups)``, one label a row of each, for folds that
+    keep a group whole (:func:`nested_cv_out_of_fold`); ``None`` is the registered Test C.
 
     The features entry point for the §5.1 sub-path expected-signature
     construction (amendment 2026-07-11), whose per-window feature is a
@@ -430,9 +446,14 @@ def run_test_c_on_features(
         event_features, baseline_features, depth=depth, n_channels=n_channels, n_folds=n_outer_folds
     )
     n_event, n_baseline = int(y.sum()), int(y.size - y.sum())
+    labels = (
+        None
+        if groups is None
+        else np.concatenate([np.asarray(groups[0]), np.asarray(groups[1])]).astype(np.int_)
+    )
 
     fold_aucs = _per_fold_auc_via_nested_cv(
-        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed, groups=labels
     )
     full_auc, full_ci = _summary_ci(fold_aucs)
 
@@ -447,6 +468,7 @@ def run_test_c_on_features(
             n_outer_folds=n_outer_folds,
             n_inner_folds=n_inner_folds,
             seed=seed + 1_000 * n_level,
+            groups=labels,
         )
         per_level_auc[n_level], per_level_ci[n_level] = _summary_ci(level_aucs)
 
