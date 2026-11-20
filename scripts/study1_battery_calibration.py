@@ -91,6 +91,8 @@ import gcpsig.alternatives.timing_archive as ta
 from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
+from gcpsig.mmd import linear_mmd_squared
+from gcpsig.mmd.permutation import _resolve_rng
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.paths.window import Window
@@ -512,6 +514,49 @@ def artefact_free(data: ReplicateData) -> bool:
     )
 
 
+def timing_joint_linear_p(
+    events: Sequence[ta.ArtefactWindow],
+    baselines: Sequence[ta.ArtefactWindow],
+    *,
+    seed: int,
+    B: int = B_TIMING,  # noqa: N803 — pre-reg symbol
+) -> float:
+    """Return §6.9.4's verdict-deciding p: its joint linear MMD on the pooled-standardised metrics.
+
+    ``timing_archive.run_timing_archive_test`` decides on this p alone (``rejected`` is its
+    ``joint_linear_p < alpha``); its RBF and per-metric tests are reported beside it. Those run
+    :func:`gcpsig.mmd.permutation_test`, which rebuilds an n² Gram on every permutation, and at the
+    main set's 5,148 windows did not finish 200 permutations in 20 minutes. This computes the same
+    statistic from group sums, on the same features, seeds and permutation stream as that run (the
+    first of its five child seeds, the stream ``permutation_test`` draws), so its p equals the
+    production one up to exact ties, which the tests check against it.
+    """
+    event = np.array([ta.data_handling_feature(w) for w in events], dtype=np.float64)
+    baseline = np.array([ta.data_handling_feature(w) for w in baselines], dtype=np.float64)
+    x, y = ta._standardise_pooled(event, baseline)
+    n, m = x.shape[0], y.shape[0]
+    pooled = np.vstack([x, y])
+    observed = float(linear_mmd_squared(x, y))
+    rng = _resolve_rng(ta._child_seeds(seed, 5)[0], n, m)
+    total, squares = pooled.sum(axis=0), (pooled**2).sum(axis=1)
+    squares_total = float(squares.sum())
+    indices = np.arange(n + m)
+    at_least = 0
+    for _ in range(B):
+        rng.shuffle(indices)
+        chosen = indices[:n]
+        sx = pooled[chosen].sum(axis=0)
+        qx = float(squares[chosen].sum())
+        sy, qy = total - sx, squares_total - qx
+        stat = (
+            (float(sx @ sx) - qx) / (n * (n - 1))
+            + (float(sy @ sy) - qy) / (m * (m - 1))
+            - 2.0 * float(sx @ sy) / (n * m)
+        )
+        at_least += stat >= observed
+    return (1 + at_least) / (B + 1)
+
+
 def _coordinate(verdict: str) -> Coordinate:
     return {
         "consistent": Coordinate.CONSISTENT,
@@ -559,14 +604,13 @@ def evaluate(data: ReplicateData, geometry: Geometry, seed_parts: Sequence[int])
         # metrics are zero, every permutation ties, and p = 1 (model choice 4).
         record["timing_archive"], record["timing_p"] = "not_supported", 1.0
     else:
-        timing = ta.run_timing_archive_test(
+        p = timing_joint_linear_p(
             data.artefact_events,
             data.artefact_baselines,
-            B=B_TIMING,
             seed=int(_seed(*seed_parts, 2).generate_state(1)[0]),
         )
-        record["timing_archive"] = "consistent" if timing.rejected else "not_supported"
-        record["timing_p"] = timing.joint_linear_p
+        record["timing_archive"] = "consistent" if p < ta.DEFAULT_ALPHA else "not_supported"
+        record["timing_p"] = p
     verdicts = BatteryVerdicts(
         _coordinate(record["device_family"]["matched"]),
         _coordinate(record["population_density"]),

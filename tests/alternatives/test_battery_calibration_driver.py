@@ -261,3 +261,23 @@ def test_composition_counts_its_records_by_hand() -> None:
     assert got["consistent"]["population_density"] == 2 / 3
     assert got["underpowered"]["event_category"] == 2 / 3
     assert got["mechanism_asserted"] == 1 / 3
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("extra", [0.0, 0.03])
+def test_the_fast_section_6_9_4_p_is_production_s(seed: int, extra: float) -> None:
+    rng = np.random.default_rng(seed)
+
+    def window(rate: float) -> Any:
+        valid = rng.random((40, 8)) >= rate
+        return bc.ta.ArtefactWindow(
+            valid_mask=valid, out_of_bound=np.zeros_like(valid), roster_width=8
+        )
+
+    events = [window(0.02 + extra) for _ in range(15)]
+    baselines = [window(0.02) for _ in range(45)]
+    production = bc.ta.run_timing_archive_test(events, baselines, seed=seed)
+    fast = bc.timing_joint_linear_p(events, baselines, seed=seed)
+    assert abs(fast - production.joint_linear_p) <= 1.0 / (bc.B_TIMING + 1)
+    if extra:
+        assert production.rejected and fast < 0.05
