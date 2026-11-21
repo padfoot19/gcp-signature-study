@@ -53,12 +53,43 @@ the test is underpowered there by construction, and that is recorded.
 Seeds: :data:`SEED`, spread by ``SeedSequence([SEED, geometry, cell, replicate, event, window])``
 so a replicate does not depend on the task that holds it, nor on the magnitude.
 
+**The follow-up** (the owner's decisions of 2026-11-21, after the run above; fixed here before
+any replicate). On :data:`FOLLOWUP_GEOMETRY`, the geometry §9.4's gates read since amendment
+2026-11-21 (second entry), the base plan's geometries kept whole so every seed is the same:
+
+- *The curve* (decision 2): §6.9.1's three family cells and §6.9.3's category cell at each of
+  :data:`FOLLOWUP_MULTIPLES` times the sized magnitude, :data:`CURVE_REPLICATES` replicates a
+  point, on the base cell's draws. Each replicate also records every pair's Δ and bootstrap
+  interval and the injected stratum's own Test A (:func:`target_test_a`, B =
+  :data:`TARGET_B`), so the shortfall can be read as the stratum's (its own Test A misses the
+  effect too) or the contrast's (it finds it, and the pairs' intervals do not).
+- *The missing-data nulls* (decision 3): §6.9.4's two arms, each at :data:`NULL_MISSING_RATES`,
+  applied alike to events and baselines with nothing injected, :data:`NULL_MISSING_REPLICATES`
+  replicates a rate. A baseline the arm leaves no complete sub-path is left out, as matching
+  would; an event, as admission would.
+
+The lines, fixed before replicates:
+
+1. *Common draws.* Every ×1 replicate equals the base run's on every key both carry but the
+   processor time (:func:`crn_check`). A failure stops the reading until it is explained.
+2. *§6.9.4's level.* On each missing-data null, its rejections pass a one-sided exact binomial
+   test against Binomial(n, 0.05) at :data:`LEVEL_TAIL`.
+3. *The joint rate with §6.9.4 live.* Each null's rate of a mechanism named, against §9.4's
+   target of :data:`JOINT_FP_TARGET`.
+4. *The curve.* Reported, with no line: the multiple where power reaches 0.80 by §6.8.7's rule
+   for ρ* (:func:`crossing`), or none on the grid; the same for the stratum's own Test A; and
+   whether the curve is monotone by §6.8's rule. It is the input to the owner's choice between
+   demoting the test and re-sizing its injection.
+
 Usage::
 
     plan     --registry R --snapshot S --raster G --network-size Y --out plan.json
     size     --plan plan.json --geometry g --cell c --out sized/      (one sizing search)
     task     --plan plan.json --sized sized/ --task k --out records/   (one block of replicates)
     compose  --plan plan.json --sized sized/ --records records/ --out battery.json
+    followup --plan plan.json --out plan_followup.json               (the follow-up's plan)
+    compose  --plan plan_followup.json --sized sized/ --records records/ --base-records base/
+             --out followup.json
 
 References
 ----------
@@ -67,11 +98,15 @@ References
   §6.9.2's unit, HC3).
 - ``docs/alternatives_diagnostics.md`` 2026-11-21 (the record of the run) and
   ``docs/simulation_assumptions_register.md`` R28.
+- ``docs/amendments.md`` 2026-11-21, second and third entries (the gating geometry; a slope with
+  no interval).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import itertools
 import json
 import math
 import multiprocessing
@@ -95,15 +130,20 @@ import gcpsig.alternatives.timing_archive as ta
 from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
+from gcpsig.controls.runners.event_set_calibration import (
+    fast_linear_level_permutation_test,
+    wilson_ci,
+)
 from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.permutation import _resolve_rng
 from gcpsig.paths.features import (
+    N_CHANNELS,
     SUBPATH_TAU_HEADLINE,
     NoCompleteSubpathError,
     stack_window_features,
     window_feature,
 )
-from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.window import Window
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -128,6 +168,8 @@ SIZING_TOLERANCE: Final[float] = 0.03
 SIZING_STEPS: Final[int] = 14
 N_BOOT: Final[int] = 5_000
 B_TIMING: Final[int] = 10_000
+#: The permutations of a curve cell's diagnostic: its injected stratum's own Test A.
+TARGET_B: Final[int] = 10_000
 #: §6.9.3's categories, in proportions: thirds (model choice 3).
 CATEGORY_SPLIT: Final[Mapping[str, float]] = dict.fromkeys(ec.CATEGORIES, 1.0 / 3.0)
 #: The bootstrap's four readings; the first is the text's, the verdict's.
@@ -189,21 +231,41 @@ class Geometry:
 
 @dataclass(frozen=True)
 class Cell:
-    """One injection: its kind and the stratum it targets, if any."""
+    """One injection: its kind, the stratum it targets, and a follow-up's scale, if any.
+
+    ``multiple`` scales a sized injection's magnitude (the follow-up's curve, ``~x2``); ``rate``
+    is a missing-data null's fixed rate (``~r0.05``). A cell with either draws its base cell's
+    numbers, so a curve's points share every draw (common random numbers).
+    """
 
     kind: str
     stratum: str | None = None
+    multiple: float | None = None
+    rate: float | None = None
+
+    @property
+    def base(self) -> Cell:
+        """The cell without its scale: the one whose seeds and sized magnitude it reads."""
+        return Cell(self.kind, self.stratum)
 
     @property
     def name(self) -> str:
-        """The cell's name, as ``kind`` or ``kind:stratum``."""
-        return self.kind if self.stratum is None else f"{self.kind}:{self.stratum}"
+        """The cell's name, as ``kind``, ``kind:stratum``, and ``~x<k>`` or ``~r<rate>``."""
+        out = self.kind if self.stratum is None else f"{self.kind}:{self.stratum}"
+        if self.multiple is not None:
+            out += f"~x{self.multiple:g}"
+        if self.rate is not None:
+            out += f"~r{self.rate:g}"
+        return out
 
     @staticmethod
     def parse(name: str) -> Cell:
         """Read a cell's name back."""
-        kind, _, stratum = name.partition(":")
-        return Cell(kind, stratum or None)
+        head, _, scale = name.partition("~")
+        kind, _, stratum = head.partition(":")
+        multiple = float(scale[1:]) if scale.startswith("x") else None
+        rate = float(scale[1:]) if scale.startswith("r") else None
+        return Cell(kind, stratum or None, multiple, rate)
 
 
 CELL_KINDS: Final[tuple[str, ...]] = (
@@ -214,6 +276,17 @@ CELL_KINDS: Final[tuple[str, ...]] = (
     "missing_cell",
     "missing_outage",
 )
+#: The follow-up's missing-data nulls: §6.9.4's two arms at one rate in events and baselines
+#: alike, nothing injected (the owner's decision of 2026-11-21). Their seed slots follow the
+#: original cells', which keep theirs.
+NULL_MISSING_KINDS: Final[tuple[str, ...]] = ("missing_null_cell", "missing_null_outage")
+#: Which of §6.9.4's arms each missing-data kind applies.
+ARM: Final[Mapping[str, str]] = {
+    "missing_cell": "cell",
+    "missing_outage": "outage",
+    "missing_null_cell": "cell",
+    "missing_null_outage": "outage",
+}
 
 
 def cells() -> tuple[Cell, ...]:
@@ -233,8 +306,11 @@ def cells() -> tuple[Cell, ...]:
 
 
 def cell_slot(cell: Cell) -> int:
-    """Return the cell's place in :func:`cells`, the seed's cell coordinate."""
-    return [c.name for c in cells()].index(cell.name)
+    """Return the seed's cell coordinate: its base cell's place in :func:`cells`.
+
+    A follow-up's missing-data null takes a place after them, so no original cell's moves.
+    """
+    return [*(c.name for c in cells()), *NULL_MISSING_KINDS].index(cell.base.name)
 
 
 def assign_categories(event_ids: Sequence[int], seed: int) -> dict[int, str]:
@@ -358,8 +434,9 @@ def mask_window(window: Window, cell: Cell, rate: float, seq: np.random.SeedSequ
     rng = np.random.default_rng(seq)
     n = window.trial_sums.shape[1]
     # A tuple size selects numpy's ndarray overload; the scalar form is typed float.
-    silent = rng.random((n,)) < (rate if cell.kind == "missing_outage" else 0.0)
-    knock = rng.random(window.trial_sums.shape) < (rate if cell.kind == "missing_cell" else 0.0)
+    arm = ARM[cell.kind]
+    silent = rng.random((n,)) < (rate if arm == "outage" else 0.0)
+    knock = rng.random(window.trial_sums.shape) < (rate if arm == "cell" else 0.0)
     keep = ~silent
     valid = ~knock[:, keep]
     sums = np.where(valid, window.trial_sums[:, keep], np.nan).astype(np.float32)
@@ -388,6 +465,8 @@ class ReplicateData:
     artefact_baselines: list[ta.ArtefactWindow]
     #: Events left out because an arm left their window no complete sub-path, as admission would.
     dropped: list[int]
+    #: Baselines a missing-data null left no complete sub-path, left out as matching would.
+    baselines_dropped: int = 0
 
 
 def simulate(
@@ -424,16 +503,25 @@ def simulate(
             if w == 0:
                 sums = event_trials(spec, cell, magnitude, x100, draw, t_seconds)
                 window = make_window(spec, sums, t_seconds)
-                if cell.kind.startswith("missing"):
+                if cell.kind in ARM:
                     window = mask_window(window, cell, magnitude, mask)
             else:
                 sums = event_trials(spec, Cell("null"), 0.0, x100, draw, t_seconds)
                 window = make_window(spec, sums, t_seconds)
+                if cell.kind in NULL_MISSING_KINDS:
+                    # The same arm at the same rate as the event's: nothing event-correlated.
+                    window = mask_window(window, cell, magnitude, mask)
             windows.append(window)
         event, baselines = windows[0], windows[1:]
-        if cell.kind.startswith("missing") and not has_subpath(event):
+        if cell.kind in NULL_MISSING_KINDS:
+            kept = [b for b in baselines if has_subpath(b)]
+            data.baselines_dropped += len(baselines) - len(kept)
+            baselines = kept
+            windows = [event, *baselines]
+        if cell.kind in ARM and (not has_subpath(event) or not baselines):
             # Admission leaves out an event whose window has no complete sub-path, before any
-            # test reads it (gcpsig.eventset.admission); an arm can make one so.
+            # test reads it (gcpsig.eventset.admission); an arm can make one so. An event left
+            # no baseline has nothing to be contrasted with.
             data.dropped.append(spec.event_id)
             continue
         data.event_ids.append(spec.event_id)
@@ -593,17 +681,52 @@ def _coordinate(verdict: str) -> Coordinate:
     }[verdict]
 
 
-def evaluate(data: ReplicateData, geometry: Geometry, seed_parts: Sequence[int]) -> dict[str, Any]:
-    """Run the whole primary battery and §7.7's rules on a replicate, and return its record."""
+def target_test_a(stratum: StratumContrast, seed: int, B: int) -> dict[str, float | None]:  # noqa: N803
+    """Return a stratum's own Test A: its unbiased linear MMD² at c = 0.5 and permutation p.
+
+    The engine's level permutation test, which reproduces ``gcpsig.mmd.permutation_test`` on the
+    c-scaled features permutation by permutation (``event_set_calibration``). ``None`` where the
+    stratum has under two events or baselines.
+    """
+    if stratum.events.shape[0] < 2 or stratum.baselines.shape[0] < 2:
+        return {"p": None, "mmd2": None}
+    lev = fast_linear_level_permutation_test(
+        stratum.events,
+        stratum.baselines,
+        offsets=_level_offsets(N_CHANNELS, DEPTH),
+        B=B,
+        seed=seed,
+    )
+    return {"p": float(lev.p_value_at_c(C_PHI)), "mmd2": float(lev.statistic_at_c(C_PHI))}
+
+
+def evaluate(
+    data: ReplicateData,
+    geometry: Geometry,
+    seed_parts: Sequence[int],
+    *,
+    target: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Run the whole primary battery and §7.7's rules on a replicate, and return its record.
+
+    ``target`` (a test and a stratum) adds that stratum's own Test A to the record, the
+    follow-up's diagnostic of whether a stratified test's shortfall is the stratum's or the
+    contrast's.
+    """
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     record: dict[str, Any] = {
         "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=C_PHI),
         "events_dropped": len(data.dropped),
+        "baselines_dropped": data.baselines_dropped,
     }
     for name, strata in (
         ("device_family", family_strata(data)),
         ("event_category", category_strata(data, geometry)),
     ):
+        if target is not None and target[0] == name:
+            own = next(s for s in strata if s.name == target[1])
+            seed = int(_seed(*seed_parts, 3).generate_state(1)[0])
+            record["target"] = {"stratum": target[1], **target_test_a(own, seed, TARGET_B)}
         readings = {}
         for baselines, corrected in READINGS:
             result = run_stratified_test(
@@ -621,6 +744,16 @@ def evaluate(data: ReplicateData, geometry: Geometry, seed_parts: Sequence[int])
             if (baselines, corrected) == READINGS[0]:
                 record[f"{name}_mmd2"] = dict(result.mmd2)
                 record[f"{name}_events"] = dict(result.contributing_events)
+                record[f"{name}_pairs"] = [
+                    [
+                        q.first,
+                        q.second,
+                        q.delta,
+                        None if q.interval is None else list(q.interval),
+                        q.status,
+                    ]
+                    for q in result.pairs
+                ]
         record[name] = readings
     effects, unsited = pd_.site_effects_from_squares(data.squares, geometry.site_of())
     population = pd_.run_population_density_test(effects, geometry.log_population)
@@ -926,12 +1059,22 @@ def tasks(
     """
     replicates = plan["replicates"] if replicates is None else replicates
     block = int(plan["block"]) if block is None else block
-    if max(replicates.values()) >= SIZING_BASE:
+    # A follow-up plan names its own counts and geometries; a plan without them runs every cell
+    # of every geometry at the null's and the power cells' counts.
+    by_cell: Mapping[str, int] = plan.get("replicates_by_cell", {})
+    only = plan.get("task_geometries")
+
+    def count(c: str) -> int:
+        return int(by_cell.get(c, replicates["null"] if c == "null" else replicates["power"]))
+
+    if max(count(c) for c in plan["cells"]) >= SIZING_BASE:
         raise ValueError(f"a cell's replicates reach {SIZING_BASE}, the sizing draws' numbers")
     out = []
     for g in plan["geometries"]:
+        if only is not None and g["name"] not in only:
+            continue
         for c in plan["cells"]:
-            n = replicates["null"] if c == "null" else replicates["power"]
+            n = count(c)
             for first in range(0, n, block):
                 out.append(
                     {
@@ -944,6 +1087,21 @@ def tasks(
     return out
 
 
+def cell_magnitude(
+    magnitudes: Mapping[str, Any], geometry: str, cell: Cell
+) -> tuple[float, str | None]:
+    """Return a cell's magnitude and its sizing status.
+
+    A missing-data null's is its rate (status ``"fixed"``); a curve point's is its multiple of
+    its base cell's sized magnitude, with the base's status; any other cell's is its own sizing.
+    """
+    if cell.rate is not None:
+        return cell.rate, "fixed"
+    sized = magnitudes.get(f"{geometry}|{cell.base.name}", {"magnitude": 0.0, "status": "null"})
+    scale = 1.0 if cell.multiple is None else cell.multiple
+    return float(sized.get("magnitude") or 0.0) * scale, sized.get("status")
+
+
 def run_block(
     plan: Mapping[str, Any], magnitudes: Mapping[str, Any], task: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
@@ -952,19 +1110,17 @@ def run_block(
     slot = names.index(task["geometry"])
     geometry = geometry_from_json(plan["geometries"][slot])
     cell = Cell.parse(task["cell"])
-    sized = magnitudes.get(
-        f"{task['geometry']}|{task['cell']}", {"magnitude": 0.0, "status": "null"}
-    )
-    if cell.kind != "null" and sized.get("status") not in ("sized", "closest", "unreachable"):
-        return [
-            {"replicate": r, "skipped": sized.get("status")}
-            for r in range(task["first"], task["last"])
-        ]
+    magnitude, status = cell_magnitude(magnitudes, task["geometry"], cell)
+    if cell.kind != "null" and status not in ("sized", "closest", "unreachable", "fixed"):
+        return [{"replicate": r, "skipped": status} for r in range(task["first"], task["last"])]
+    target = None
+    if cell.multiple is not None and cell.stratum is not None:
+        target = ("device_family" if cell.kind == "family" else "event_category", cell.stratum)
     out = []
     for r in range(task["first"], task["last"]):
         start = time.process_time()
-        data = simulate(geometry, slot, cell, float(sized["magnitude"] or 0.0), r)
-        record = evaluate(data, geometry, (slot, cell_slot(cell), r))
+        data = simulate(geometry, slot, cell, magnitude, r)
+        record = evaluate(data, geometry, (slot, cell_slot(cell), r), target=target)
         record |= {"replicate": r, "cpu_seconds": time.process_time() - start}
         out.append(record)
     return out
@@ -1032,6 +1188,220 @@ def compose(
     return out
 
 
+# ---------------------------------------------------------------------------
+# The follow-up (the owner's decisions of 2026-11-21)
+# ---------------------------------------------------------------------------
+
+#: The geometry §9.4's gates read since amendment 2026-11-21 (second entry).
+FOLLOWUP_GEOMETRY: Final[str] = "main_thinned"
+#: The curve's multiples of each base cell's sized magnitude.
+FOLLOWUP_MULTIPLES: Final[tuple[float, ...]] = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0)
+#: The cells short of 80% at the sizing: §6.9.1's families and §6.9.3's category.
+CURVE_BASES: Final[tuple[Cell, ...]] = (
+    *(Cell("family", f) for f in df.FAMILIES),
+    Cell("category", "diffuse_onset"),
+)
+CURVE_REPLICATES: Final[int] = 300
+#: The missing-data nulls' rates, the same in events and baselines.
+NULL_MISSING_RATES: Final[tuple[float, ...]] = (0.01, 0.05, 0.20)
+NULL_MISSING_REPLICATES: Final[int] = 1_000
+#: The power the curve's crossing is read at, and a step down it tolerates (§6.8 item 3).
+CURVE_TARGET: Final[float] = 0.80
+MONOTONE_SLACK: Final[float] = 0.05
+#: The level line: §6.9.4's rejections against Binomial(n, α) by an upper tail at this level.
+LEVEL_TAIL: Final[float] = 0.01
+JOINT_FP_TARGET: Final[float] = 0.10
+#: §6.1's α, at which a stratum's own Test A is read.
+OWN_TEST_A_ALPHA: Final[float] = 0.05
+
+
+def followup_cells() -> tuple[Cell, ...]:
+    """Return the follow-up's cells: each curve base at every multiple, then the nulls."""
+    return (
+        *(Cell(b.kind, b.stratum, multiple=k) for b in CURVE_BASES for k in FOLLOWUP_MULTIPLES),
+        *(Cell(kind, rate=r) for kind in NULL_MISSING_KINDS for r in NULL_MISSING_RATES),
+    )
+
+
+def build_followup_plan(base: Mapping[str, Any], base_sha256: str) -> dict[str, Any]:
+    """Return the follow-up's plan: the base plan's geometries, unchanged, and its own cells.
+
+    The geometries are kept whole and in order, since a geometry's place is a seed coordinate;
+    ``task_geometries`` limits the tasks to the gating one.
+    """
+    chosen = followup_cells()
+    return {
+        **base,
+        "cells": [c.name for c in chosen],
+        "replicates_by_cell": {
+            c.name: CURVE_REPLICATES if c.multiple is not None else NULL_MISSING_REPLICATES
+            for c in chosen
+        },
+        "task_geometries": [FOLLOWUP_GEOMETRY],
+        "followup": {
+            "base_plan_sha256": base_sha256,
+            "multiples": list(FOLLOWUP_MULTIPLES),
+            "rates": list(NULL_MISSING_RATES),
+            "target_b": TARGET_B,
+        },
+    }
+
+
+def crossing(points: Sequence[tuple[float, float]], target: float = CURVE_TARGET) -> float | None:
+    """Return where a curve reaches ``target``, by §6.8.7's rule for ρ*.
+
+    The first interval whose upper point reaches it, interpolated linearly in log₁₀ of the
+    scale; the grid's floor if the first point already does; ``None`` if no point does.
+    """
+    pts = sorted(points)
+    if not pts:
+        return None
+    if pts[0][1] >= target:
+        return pts[0][0]
+    for (x0, y0), (x1, y1) in itertools.pairwise(pts):
+        if y1 >= target:
+            lx0, lx1 = math.log10(x0), math.log10(x1)
+            return float(10.0 ** (lx0 + (target - y0) / (y1 - y0) * (lx1 - lx0)))
+    return None
+
+
+def _rate(count: int, n: int) -> dict[str, Any]:
+    if n == 0:
+        return {"count": 0, "n": 0, "rate": None, "wilson": None}
+    return {"count": count, "n": n, "rate": count / n, "wilson": list(wilson_ci(count, n))}
+
+
+def compose_followup(records: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Return the follow-up's curves and the missing-data nulls' level and joint rate."""
+    from scipy.stats import binom
+
+    g = FOLLOWUP_GEOMETRY
+    curves: dict[str, Any] = {}
+    for base in CURVE_BASES:
+        test = "device_family" if base.kind == "family" else "event_category"
+        points: list[dict[str, Any]] = []
+        for k in FOLLOWUP_MULTIPLES:
+            name = Cell(base.kind, base.stratum, multiple=k).name
+            rows = [r for r in records.get(f"{g}|{name}", []) if "skipped" not in r]
+            if not rows:
+                continue
+            n = len(rows)
+            stats = [r[f"{test}_mmd2"][base.stratum] for r in rows]
+            own = [r["target"]["p"] for r in rows if r["target"]["p"] is not None]
+            pairs = [
+                (abs(q[2]), (q[3][1] - q[3][0]) / 2.0)
+                for r in rows
+                for q in r[f"{test}_pairs"]
+                if base.stratum in (q[0], q[1]) and q[3] is not None
+            ]
+            points.append(
+                {
+                    "multiple": k,
+                    "n": n,
+                    "power": _rate(sum(r[test]["matched"] == "consistent" for r in rows), n),
+                    "readings": {
+                        reading: sum(r[test][reading] == "consistent" for r in rows) / n
+                        for reading in rows[0][test]
+                    },
+                    "median_statistic_over_threshold": float(
+                        statistics.median(s for s in stats if s is not None) / THRESHOLD
+                    ),
+                    "own_test_a_power": _rate(sum(p < OWN_TEST_A_ALPHA for p in own), len(own)),
+                    "median_abs_delta_over_threshold": float(
+                        statistics.median(d for d, _ in pairs) / THRESHOLD
+                    ),
+                    "median_half_width_over_threshold": float(
+                        statistics.median(h for _, h in pairs) / THRESHOLD
+                    ),
+                }
+            )
+        power = [(p["multiple"], p["power"]["rate"]) for p in points]
+        own_power = [
+            (p["multiple"], p["own_test_a_power"]["rate"])
+            for p in points
+            if p["own_test_a_power"]["rate"] is not None
+        ]
+        curves[base.name] = {
+            "points": points,
+            "k80": crossing(power),
+            "own_test_a_k80": crossing(own_power),
+            "monotone": all(b[1] >= a[1] - MONOTONE_SLACK for a, b in itertools.pairwise(power)),
+        }
+    nulls: dict[str, Any] = {}
+    for kind in NULL_MISSING_KINDS:
+        for rate in NULL_MISSING_RATES:
+            name = Cell(kind, rate=rate).name
+            rows = [r for r in records.get(f"{g}|{name}", []) if "skipped" not in r]
+            if not rows:
+                continue
+            n = len(rows)
+            k = sum(r["timing_archive"] == "consistent" for r in rows)
+            upper = float(binom.sf(k - 1, n, ta.DEFAULT_ALPHA))
+            named = sum(r["attribution"]["mechanism"] is not None for r in rows)
+            nulls[name] = {
+                "n": n,
+                "timing_archive": _rate(k, n),
+                "upper_tail": upper,
+                "level_held": upper >= LEVEL_TAIL,
+                "joint_false_positive": _rate(named, n),
+                "joint_fp_held": named / n <= JOINT_FP_TARGET,
+                "mechanisms": {
+                    str(m): sum(r["attribution"]["mechanism"] == m for r in rows)
+                    for m in sorted({str(r["attribution"]["mechanism"]) for r in rows})
+                    if m != "None"
+                },
+                "consistent": {
+                    "device_family": sum(
+                        r["device_family"]["matched"] == "consistent" for r in rows
+                    )
+                    / n,
+                    "event_category": sum(
+                        r["event_category"]["matched"] == "consistent" for r in rows
+                    )
+                    / n,
+                    "population_density": sum(r["population_density"] == "consistent" for r in rows)
+                    / n,
+                },
+                "events_dropped": sum(r["events_dropped"] for r in rows),
+                "baselines_dropped": sum(r["baselines_dropped"] for r in rows),
+            }
+    return {"curves": curves, "null_missing": nulls}
+
+
+def crn_check(
+    records: Mapping[str, list[dict[str, Any]]], base: Mapping[str, list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """Compare each curve's ×1 replicates with the base run's, on every key both carry but time.
+
+    The follow-up draws its base cells' numbers, so its ×1 point must reproduce the base run's
+    records exactly; the follow-up's added keys (the pairs, the stratum's own Test A, the
+    baselines dropped) are not in the base records and are not compared.
+    """
+    g = FOLLOWUP_GEOMETRY
+    out: dict[str, Any] = {}
+    for b in CURVE_BASES:
+        new = {
+            r["replicate"]: r for r in records.get(f"{g}|{Cell(b.kind, b.stratum, 1.0).name}", [])
+        }
+        old = {r["replicate"]: r for r in base.get(f"{g}|{b.name}", [])}
+        shared = sorted(set(new) & set(old))
+        differ = [
+            rep
+            for rep in shared
+            if any(
+                new[rep][key] != old[rep][key]
+                for key in set(new[rep]) & set(old[rep])
+                if key != "cpu_seconds"
+            )
+        ]
+        out[b.name] = {
+            "compared": len(shared),
+            "differ": differ,
+            "held": bool(shared) and not differ,
+        }
+    return out
+
+
 def _cpu_seconds() -> float:
     """Return the processor time of this process and of its finished workers."""
     own = resource.getrusage(resource.RUSAGE_SELF)
@@ -1071,11 +1441,20 @@ def main() -> None:
     c.add_argument("--sized", type=Path, required=True)
     c.add_argument("--records", type=Path, required=True)
     c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--base-records", type=Path, help="the base run's records, for the x1 check")
+    f = sub.add_parser("followup")
+    f.add_argument("--plan", type=Path, required=True)
+    f.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "plan":
         args.out.write_text(json.dumps(build_plan(args)) + "\n", encoding="utf-8")
         return
-    plan = json.loads(args.plan.read_text(encoding="utf-8"))
+    raw = args.plan.read_bytes()
+    plan = json.loads(raw.decode("utf-8"))
+    if args.command == "followup":
+        out = build_followup_plan(plan, hashlib.sha256(raw).hexdigest())
+        args.out.write_text(json.dumps(out) + "\n", encoding="utf-8")
+        return
     if args.command == "count":
         print(len(tasks(plan)))
         return
@@ -1114,15 +1493,24 @@ def main() -> None:
         partial.write_text(json.dumps(rows) + "\n", encoding="utf-8")
         partial.rename(target)
         return
+    records = read_records(args.records)
+    composed: dict[str, Any] = compose(plan, magnitudes, records)
+    if "followup" in plan:
+        composed["followup"] = compose_followup(records)
+        if args.base_records is not None:
+            composed["followup"]["crn"] = crn_check(records, read_records(args.base_records))
+    args.out.write_text(json.dumps(composed, indent=1) + "\n", encoding="utf-8")
+
+
+def read_records(directory: Path) -> dict[str, list[dict[str, Any]]]:
+    """Return a records directory's rows by ``geometry|cell``, as the task files name them."""
     records: dict[str, list[dict[str, Any]]] = {}
-    for f in sorted(args.records.glob("*.json")):
+    for f in sorted(directory.glob("*.json")):
         g, c, _ = f.stem.split("__")
         records.setdefault(f"{g}|{c.replace('-', ':', 1)}", []).extend(
             json.loads(f.read_text(encoding="utf-8"))
         )
-    args.out.write_text(
-        json.dumps(compose(plan, magnitudes, records), indent=1) + "\n", encoding="utf-8"
-    )
+    return records
 
 
 if __name__ == "__main__":

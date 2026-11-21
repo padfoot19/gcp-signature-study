@@ -327,3 +327,297 @@ def test_an_event_an_arm_leaves_no_sub_path_is_left_out_as_admission_would() -> 
     assert len(data.network_events) == len(data.event_ids)
     assert len(data.network_baselines) == bc.BASELINES_PER_EVENT * len(data.event_ids)
     assert bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=30).dropped == []
+
+
+# ---------------------------------------------------------------------------
+# The follow-up (the owner's decisions of 2026-11-21)
+# ---------------------------------------------------------------------------
+
+#: The base run's cells in its plan's order (results/study1_battery_calibration_2026-11-20/
+#: plan.json): each one's place is its seed coordinate, which the follow-up must not move.
+BASE_CELLS = (
+    "null",
+    "family:PEAR_portable",
+    "family:Mindsong",
+    "family:Orion",
+    "population",
+    "category:diffuse_onset",
+    "missing_cell",
+    "missing_outage",
+)
+
+
+def test_a_scaled_cell_s_name_reads_back_and_names_its_base() -> None:
+    curve = bc.Cell("family", "Orion", multiple=1.25)
+    null = bc.Cell("missing_null_outage", rate=0.05)
+    assert curve.name == "family:Orion~x1.25" and null.name == "missing_null_outage~r0.05"
+    assert bc.Cell.parse(curve.name) == curve and bc.Cell.parse(null.name) == null
+    assert curve.base == bc.Cell("family", "Orion") and null.base == bc.Cell("missing_null_outage")
+    assert bc.Cell.parse("category:diffuse_onset") == bc.Cell("category", "diffuse_onset")
+
+
+def test_no_base_cell_s_seed_slot_moved_and_a_curve_point_takes_its_base_s() -> None:
+    assert [bc.cell_slot(bc.Cell.parse(c)) for c in BASE_CELLS] == list(range(8))
+    assert bc.cell_slot(bc.Cell("family", "Orion", multiple=3.0)) == 3
+    assert bc.cell_slot(bc.Cell("category", "diffuse_onset", multiple=6.0)) == 5
+    assert bc.cell_slot(bc.Cell("missing_null_cell", rate=0.2)) == 8
+    assert bc.cell_slot(bc.Cell("missing_null_outage", rate=0.01)) == 9
+
+
+def test_a_magnitude_is_the_base_s_sizing_times_its_multiple_or_a_null_s_rate() -> None:
+    sized = {"g|family:Orion": {"magnitude": 0.012, "status": "sized"}}
+    assert bc.cell_magnitude(sized, "g", bc.Cell("family", "Orion", multiple=2.5)) == (
+        pytest.approx(0.03),
+        "sized",
+    )
+    assert bc.cell_magnitude(sized, "g", bc.Cell("family", "Orion")) == (0.012, "sized")
+    assert bc.cell_magnitude(sized, "g", bc.Cell("missing_null_cell", rate=0.05)) == (0.05, "fixed")
+    assert bc.cell_magnitude(sized, "g", bc.Cell("family", "Mindsong", multiple=2.0))[1] == "null"
+
+
+@pytest.mark.parametrize("kind", ["missing_null_cell", "missing_null_outage"])
+def test_a_missing_data_null_masks_events_and_baselines_alike(kind: str) -> None:
+    g = _geometry(6)
+    views = frozenset({"artefacts"})
+    data = bc.simulate(g, 0, bc.Cell(kind, rate=0.2), 0.2, 0, views=views, t_seconds=60)
+    if kind == "missing_null_cell":
+        for windows in (data.artefact_events, data.artefact_baselines):
+            missing = 1.0 - float(np.mean([w.valid_mask.mean() for w in windows]))
+            assert missing == pytest.approx(0.2, abs=0.03)
+    else:
+        for windows in (data.artefact_events, data.artefact_baselines):
+            kept = np.mean([w.valid_mask.shape[1] / w.roster_width for w in windows])
+            assert kept == pytest.approx(0.8, abs=0.06)
+    # §6.9.4's own arm, at the same rate, leaves the baselines whole.
+    arm = "missing_cell" if kind == "missing_null_cell" else "missing_outage"
+    own = bc.simulate(g, 0, bc.Cell(arm), 0.2, 0, views=views, t_seconds=60)
+    assert all(
+        bool(w.valid_mask.all()) and w.valid_mask.shape[1] == w.roster_width
+        for w in own.artefact_baselines
+    )
+
+
+def test_a_window_a_missing_data_null_leaves_no_sub_path_is_left_out_and_counted() -> None:
+    g = _geometry(3)
+    views = frozenset({"artefacts"})
+    gone = bc.simulate(
+        g, 0, bc.Cell("missing_null_outage", rate=1.0), 1.0, 0, views=views, t_seconds=30
+    )
+    # Every egg silent everywhere: ten baselines an event go, and then the events.
+    assert gone.baselines_dropped == 3 * bc.BASELINES_PER_EVENT and len(gone.dropped) == 3
+    kept = bc.simulate(
+        g, 0, bc.Cell("missing_null_outage", rate=0.0), 0.0, 0, views=views, t_seconds=30
+    )
+    assert kept.baselines_dropped == 0 and kept.dropped == []
+    assert len(kept.artefact_baselines) == 3 * bc.BASELINES_PER_EVENT
+
+
+def test_a_stratum_s_own_test_a_is_the_reference_permutation_test() -> None:
+    from gcpsig.mmd import linear_mmd_squared, permutation_test
+    from gcpsig.paths.features import phi_weight
+
+    g = _geometry(8)
+    data = bc.simulate(
+        g, 0, bc.Cell("family", "Orion"), 0.5, 0, views=frozenset({"families"}), t_seconds=60
+    )
+    stratum = next(s for s in bc.family_strata(data) if s.name == "Orion")
+    got = bc.target_test_a(stratum, seed=17, B=99)
+    ref = permutation_test(
+        phi_weight(stratum.events, c=bc.C_PHI, depth=bc.DEPTH),
+        phi_weight(stratum.baselines, c=bc.C_PHI, depth=bc.DEPTH),
+        linear_mmd_squared,
+        B=99,
+        seed=17,
+    )
+    assert got["p"] == pytest.approx(ref.p_value, abs=1e-12)
+    assert got["mmd2"] == pytest.approx(
+        bc.stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=bc.C_PHI), rel=1e-9
+    )
+
+
+def _toy_plan(n_events: int) -> dict[str, Any]:
+    return {"geometries": [bc.geometry_to_json(_geometry(n_events))], "cells": []}
+
+
+def test_a_curve_point_through_run_block_is_its_base_cell_at_the_multiple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bc, "N_BOOT", 100)
+    monkeypatch.setattr(bc, "TARGET_B", 49)
+    plan = _toy_plan(4)
+    sized = {"toy|family:Orion": {"magnitude": 0.3, "status": "sized"}}
+
+    def task(cell: str) -> dict[str, Any]:
+        return {"geometry": "toy", "cell": cell, "first": 0, "last": 1}
+
+    doubled = bc.run_block(plan, sized, task("family:Orion~x2"))[0]
+    base = bc.run_block(plan, sized, task("family:Orion"))[0]
+    once = bc.run_block(plan, sized, task("family:Orion~x1"))[0]
+    # The oracle: the base cell drawn directly at twice its sized magnitude, 0.3 · 2.
+    g = bc.geometry_from_json(plan["geometries"][0])
+    direct = bc.evaluate(bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.6, 0), g, (0, 3, 0))
+    assert doubled["network_mmd2"] == direct["network_mmd2"]
+    assert doubled["device_family_mmd2"] == direct["device_family_mmd2"]
+    # ×1 is the base cell's record on every key the base carries, but the time; and only a
+    # curve point carries its stratum's own Test A, of the stratum it injects.
+    assert all(once[k] == base[k] for k in base if k != "cpu_seconds")
+    assert "target" not in base and once["target"]["stratum"] == "Orion"
+    orion = next(
+        s
+        for s in bc.family_strata(bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0))
+        if s.name == "Orion"
+    )
+    assert once["target"]["mmd2"] == pytest.approx(
+        bc.stratum_mmd2(orion, depth=bc.DEPTH, c_phi=bc.C_PHI), rel=1e-9
+    )
+    assert [q[:2] for q in once["device_family_pairs"]] == [
+        ["PEAR_portable", "Mindsong"],
+        ["PEAR_portable", "Orion"],
+        ["Mindsong", "Orion"],
+    ]
+
+
+def test_the_tasks_read_a_follow_up_plan_s_counts_and_geometries() -> None:
+    plan = {
+        "geometries": [{"name": "a"}, {"name": "b"}, {"name": "c"}],
+        "cells": ["family:Orion~x2", "missing_null_cell~r0.05"],
+        "replicates": {"null": 2000, "power": 500},
+        "replicates_by_cell": {"family:Orion~x2": 25, "missing_null_cell~r0.05": 10},
+        "task_geometries": ["b"],
+        "block": 10,
+    }
+    got = bc.tasks(plan)
+    assert {t["geometry"] for t in got} == {"b"}
+    assert [(t["first"], t["last"]) for t in got if t["cell"] == "family:Orion~x2"] == [
+        (0, 10),
+        (10, 20),
+        (20, 25),
+    ]
+    assert [(t["first"], t["last"]) for t in got if t["cell"] == "missing_null_cell~r0.05"] == [
+        (0, 10)
+    ]
+
+
+def test_the_follow_up_plan_keeps_the_base_geometries_whole() -> None:
+    base = {
+        "geometries": [{"name": "tuning"}, {"name": "main_upper"}, {"name": "main_thinned"}],
+        "cells": list(BASE_CELLS),
+        "replicates": {"null": 2000, "power": 500},
+        "block": 10,
+    }
+    plan = bc.build_followup_plan(base, "abc")
+    assert plan["geometries"] == base["geometries"] and plan["task_geometries"] == ["main_thinned"]
+    # Four curve bases at eight multiples, and two arms at three rates.
+    assert len(plan["cells"]) == 4 * 8 + 2 * 3
+    assert plan["replicates_by_cell"]["category:diffuse_onset~x6"] == 300
+    assert plan["replicates_by_cell"]["missing_null_outage~r0.2"] == 1000
+    assert plan["followup"]["base_plan_sha256"] == "abc"
+
+
+def test_the_crossing_follows_the_rho_star_rule() -> None:
+    # (2, 0.6) to (4, 0.9): 0.8 lies two thirds of the way in log₁₀, at 2 · 2^(2/3).
+    assert bc.crossing([(1.0, 0.2), (2.0, 0.6), (4.0, 0.9)]) == pytest.approx(2.0 * 2.0 ** (2 / 3))
+    assert bc.crossing([(1.0, 0.85), (2.0, 0.95)]) == 1.0
+    assert bc.crossing([(1.0, 0.1), (2.0, 0.5)]) is None
+
+
+def _row(test: str, verdict: str, stratum: str, mmd2: float, p: float | None) -> dict[str, Any]:
+    other = "Mindsong" if test == "device_family" else "scheduled_low_broadcast"
+    return {
+        test: {"matched": verdict, "fixed": verdict},
+        f"{test}_mmd2": {stratum: mmd2},
+        f"{test}_pairs": [[stratum, other, mmd2, [mmd2 - 1e-4, mmd2 + 1e-4], "ok"]],
+        "target": {"stratum": stratum, "p": p, "mmd2": mmd2},
+    }
+
+
+def test_the_follow_up_composition_counts_its_records_by_hand() -> None:
+    t = bc.THRESHOLD
+    hit = [_row("device_family", "consistent", "Orion", 2 * t, 0.01) for _ in range(3)]
+    # p = 0.07 is a miss at §6.1's α of 0.05 and would be a hit at 0.10.
+    miss = [_row("device_family", "not_supported", "Orion", 4 * t, 0.07)]
+    records = {
+        "main_thinned|family:Orion~x1": miss * 3 + hit,  # power 3/6, own Test A 3/6
+        "main_thinned|family:Orion~x2": hit * 3,  # power 1
+    }
+    null_rows = [
+        {
+            "timing_archive": "consistent" if i < 3 else "not_supported",
+            "attribution": {"mechanism": "archive handling" if i < 2 else None},
+            "device_family": {"matched": "not_supported"},
+            "event_category": {"matched": "underpowered"},
+            "population_density": "consistent" if i == 0 else "not_supported",
+            "events_dropped": 1,
+            "baselines_dropped": 2,
+        }
+        for i in range(20)
+    ]
+    records["main_thinned|missing_null_cell~r0.05"] = null_rows
+    got = bc.compose_followup(records)
+    orion = got["curves"]["family:Orion"]
+    assert [p["power"]["rate"] for p in orion["points"]] == [0.5, 1.0]
+    assert orion["points"][0]["own_test_a_power"]["rate"] == 0.5
+    # Medians by hand: statistics 4t, 4t, 4t, 2t, 2t, 2t → 3t; half-widths all 1e-4.
+    assert orion["points"][0]["median_statistic_over_threshold"] == pytest.approx(3.0)
+    assert orion["points"][0]["median_half_width_over_threshold"] == pytest.approx(1e-4 / t)
+    # 0.5 at ×1 to 1.0 at ×2: 0.8 at 10^(0.6 · log₁₀ 2) = 2^0.6.
+    assert orion["k80"] == pytest.approx(2.0**0.6) and orion["monotone"]
+    assert (
+        "category:diffuse_onset" in got["curves"]
+        and got["curves"]["category:diffuse_onset"]["points"] == []
+    )
+    null = got["null_missing"]["missing_null_cell~r0.05"]
+    # P(X ≥ 3) for X ~ Binomial(20, 0.05), by hand.
+    tail = 1.0 - sum(math.comb(20, j) * 0.05**j * 0.95 ** (20 - j) for j in range(3))
+    assert null["timing_archive"]["count"] == 3 and null["upper_tail"] == pytest.approx(tail)
+    assert null["level_held"] == (tail >= 0.01)
+    assert null["joint_false_positive"]["rate"] == 0.1 and null["joint_fp_held"]
+    assert null["mechanisms"] == {"archive handling": 2}
+    assert null["consistent"]["population_density"] == 0.05
+    assert (null["events_dropped"], null["baselines_dropped"]) == (20, 40)
+
+
+def test_the_common_draws_check_flags_a_replicate_that_differs_but_not_its_time() -> None:
+    base = {
+        "main_thinned|family:Orion": [
+            {"replicate": r, "x": r, "cpu_seconds": 1.0} for r in range(3)
+        ]
+    }
+    same = [{"replicate": r, "x": r, "cpu_seconds": 9.0, "target": {}} for r in range(3)]
+    got = bc.crn_check({"main_thinned|family:Orion~x1": same}, base)
+    assert got["family:Orion"] == {"compared": 3, "differ": [], "held": True}
+    same[1]["x"] = 7
+    got = bc.crn_check({"main_thinned|family:Orion~x1": same}, base)
+    assert got["family:Orion"]["differ"] == [1] and not got["family:Orion"]["held"]
+    # A base with nothing to compare does not hold.
+    assert not got["family:Mindsong"]["held"]
+
+
+def test_an_event_a_missing_data_null_leaves_no_baseline_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Silence every baseline wholly and leave each event whole: the event keeps its sub-paths,
+    # so only the want of a baseline can leave it out.
+    real = bc.mask_window
+    calls = iter(range(10**6))
+
+    def baselines_only(window: Any, cell: Any, rate: float, seq: Any) -> Any:
+        return (
+            window
+            if next(calls) % (1 + bc.BASELINES_PER_EVENT) == 0
+            else real(window, cell, 1.0, seq)
+        )
+
+    monkeypatch.setattr(bc, "mask_window", baselines_only)
+    g = _geometry(2)
+    data = bc.simulate(
+        g,
+        0,
+        bc.Cell("missing_null_outage", rate=0.5),
+        0.5,
+        0,
+        views=frozenset({"artefacts"}),
+        t_seconds=30,
+    )
+    assert data.baselines_dropped == 2 * bc.BASELINES_PER_EVENT
+    assert data.dropped == [0, 1] and data.event_ids == []
