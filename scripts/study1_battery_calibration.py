@@ -65,7 +65,8 @@ References
 - ``docs/pre_registration.md`` §9.4, §6.9.1-§6.9.4, §7.7, §9.2 (the threshold), §10.
 - ``docs/amendments.md`` 2026-11-20, second to fourth entries (rule 4, the egg-host file and
   §6.9.2's unit, HC3).
-- ``docs/alternatives_diagnostics.md`` (the record of the run, when it is made).
+- ``docs/alternatives_diagnostics.md`` 2026-11-21 (the record of the run) and
+  ``docs/simulation_assumptions_register.md`` R28.
 """
 
 from __future__ import annotations
