@@ -305,6 +305,14 @@ def population_within(
     return float(values[usable & (distance <= radius_km)].sum())
 
 
+class SlopeUndefinedError(ValueError):
+    """A slope with no interval: the regressor does not vary, or for HC3 a point has leverage one.
+
+    A :class:`ValueError`, as both were before it had a type of its own (2026-11-21), so a caller
+    that catches the wider class is unchanged; :func:`_regress` catches only this one.
+    """
+
+
 def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval = "hc3") -> Slope:
     """Return the least-squares slope of ``y`` on ``x`` with its 1 − α interval.
 
@@ -316,8 +324,10 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
     Raises
     ------
     ValueError
-        If there are fewer than three points, ``x`` does not vary, or for HC3 a point has
-        leverage one, where its variance is undefined.
+        If there are fewer than three points, or ``x`` and ``y`` differ in length.
+    SlopeUndefinedError
+        If ``x`` does not vary, or for HC3 a point has leverage one, where its variance is
+        undefined.
     """
     n = x.size
     if n < 3 or y.size != n:
@@ -325,7 +335,7 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
     centred = x - x.mean()
     spread = float(centred @ centred)
     if spread == 0.0:
-        raise ValueError("the regressor does not vary")
+        raise SlopeUndefinedError("the regressor does not vary")
     beta = float(centred @ (y - y.mean())) / spread
     intercept = float(y.mean() - beta * x.mean())
     residual = y - intercept - beta * x
@@ -334,7 +344,7 @@ def ols_slope(x: F64, y: F64, *, alpha: float = ALPHA, interval: SlopeInterval =
     else:
         leverage = 1.0 / n + centred**2 / spread
         if np.any(leverage >= 1.0 - 1e-12):
-            raise ValueError("a point has leverage one: HC3's variance is undefined")
+            raise SlopeUndefinedError("a point has leverage one: HC3's variance is undefined")
         error = math.sqrt(float(np.sum((centred * residual / (1.0 - leverage)) ** 2))) / spread
     half = float(student_t.ppf(1.0 - alpha / 2.0, n - 2)) * error
     return Slope(beta=beta, intercept=intercept, interval=(beta - half, beta + half), n_eggs=n)
@@ -345,12 +355,25 @@ def _regress(
     log_population: Mapping[Unit, float],
     eggs: tuple[Unit, ...],
 ) -> Slope | None:
+    """Return the slope over ``eggs``, or ``None`` where it has no interval.
+
+    That is under three units, or where :func:`ols_slope` finds the slope undefined: a regressor
+    that does not vary, or a unit of leverage one, where HC3's variance is undefined. Until
+    2026-11-21 the second raised and ended the test; the §9.4 run found it (three replicates of
+    the outage arm at 95% silencing left so few units that one stood alone at its regressor).
+    Either way the slope cannot be read and the verdict is ``underpowered``. A leverage-one
+    point needs every other unit at one regressor value, so in practice it arises only far below
+    the 20-unit minimum, where the verdict is ``underpowered`` anyway.
+    """
     if len(eggs) < 3:
         return None
-    return ols_slope(
-        np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
-        np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
-    )
+    try:
+        return ols_slope(
+            np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
+            np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
+        )
+    except SlopeUndefinedError:
+        return None
 
 
 def run_population_density_test(
@@ -427,7 +450,8 @@ def run_population_density_test(
             "interval": "HC3, beta +/- t(n - 2) * SE, the sandwich variance with each residual "
             "divided by one less its leverage",
             "consistent": "the interval excludes zero, with at least the minimum of eggs",
-            "underpowered": "fewer than the minimum of contributing eggs",
+            "underpowered": "fewer than the minimum of contributing eggs, or a slope with no "
+            "interval (a regressor that does not vary, or a unit of leverage one)",
             "not_supported": "otherwise",
         },
     )

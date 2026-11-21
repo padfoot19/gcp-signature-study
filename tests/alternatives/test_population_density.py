@@ -390,3 +390,28 @@ def test_squares_taken_ahead_give_the_same_effects_and_a_stranger_arm_is_refused
     )
     with pytest.raises(ValueError):
         pd_.site_effects_from_squares([("evnt", T0, {1: 1.0})], site_of)
+
+
+def test_a_slope_whose_interval_is_undefined_is_no_slope_and_reads_underpowered() -> None:
+    # Three units, two at one regressor: the third has leverage one, so HC3 is undefined.
+    effects = {e: pd_.EggEffect(e, d, 40, 400) for e, d in ((1, 0.1), (2, 0.3), (3, 0.9))}
+    population = {1: 5.0, 2: 5.0, 3: 6.0}
+    result = pd_.run_population_density_test(effects, {100.0: population}, min_eggs=3)
+    assert result.slope is None and result.verdict == "underpowered"
+    # A regressor that does not vary is no slope either, as ols_slope refuses it.
+    flat = pd_.run_population_density_test(
+        effects, {100.0: dict.fromkeys(population, 5.0)}, min_eggs=3
+    )
+    assert flat.slope is None and flat.verdict == "underpowered"
+    # Three units at three values have a slope.
+    ok = pd_.run_population_density_test(effects, {100.0: {1: 4.0, 2: 5.0, 3: 6.0}}, min_eggs=3)
+    assert ok.slope is not None
+    # The cause is typed, and a subclass of the ValueError both raised before.
+    for x in ((5.0, 5.0, 6.0), (5.0, 5.0, 5.0)):
+        with pytest.raises(pd_.SlopeUndefinedError):
+            pd_.ols_slope(np.asarray(x), np.asarray([0.1, 0.3, 0.9]))
+    assert issubclass(pd_.SlopeUndefinedError, ValueError)
+    # Too few points is not that error, and _regress never reaches it there.
+    with pytest.raises(ValueError) as short:
+        pd_.ols_slope(np.asarray([1.0, 2.0]), np.asarray([0.1, 0.3]))
+    assert short.type is ValueError
