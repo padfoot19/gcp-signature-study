@@ -14,23 +14,36 @@ Oracles, by part:
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parents[3] / "scripts"))
-
-import study1_period_rule as period
-import study1_period_tree as pt
-import study1_tree_power as tree
-
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.paths.signature import _level_offsets
+
+_PATH = Path(__file__).parents[3] / "scripts" / "study1_period_tree.py"
+
+
+def _load() -> ModuleType:
+    # By path, as the other driver tests load theirs: `mypy src tests` does not see scripts/.
+    spec = importlib.util.spec_from_file_location("study1_period_tree", _PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["study1_period_tree"] = module  # dataclass annotations are read through it
+    spec.loader.exec_module(module)
+    return module
+
+
+pt = _load()
+period = pt.period
+tree = pt.tree
 
 CALENDAR = (
     Path("/home/prayas/projects/gcp-signature-reanalysis")
@@ -43,7 +56,7 @@ needs_calendar = pytest.mark.skipif(
 )
 
 
-def _small(n: int = 8, *, shortest: bool = True) -> pt.Plan:
+def _small(n: int = 8, *, shortest: bool = True) -> Any:
     raw = pt.plan_json("floors", CALENDAR, floors={}, n_null=1, n_effect=0)
     full = pt.read_plan(raw)
     order = sorted(range(len(full.schedules)), key=lambda i: full.schedules[i].n_tiles)
@@ -114,7 +127,7 @@ def test_a_block_drawn_twice_is_the_same_and_a_shadow_is_every_cell_s() -> None:
 
 
 @needs_calendar
-def _varied(n: int = 6) -> pt.Plan:
+def _varied(n: int = 6) -> Any:
     """A plan of events with two to five tiles, so the weighting differs from tile to tile."""
     raw = pt.plan_json("floors", CALENDAR, floors={}, n_null=1, n_effect=0)
     full = pt.read_plan(raw)
@@ -169,7 +182,7 @@ def test_the_central_test_a_is_the_engine_s_and_test_b_its_smallest_adjusted_p()
 def test_the_period_phase5_statistic_is_the_block_statistic_on_standardised_triples() -> None:
     plan = replace(_small(8), geometry=replace(_small(8).geometry, B=199))
 
-    def stats(kind: str, j: int = 0) -> pt.ScheduleStats:
+    def stats(kind: str, j: int = 0) -> Any:
         return pt.schedule_stats(
             plan, lambda e, k: pt.block_stream(plan, 1, 0, kind, 0, e, k, j), with_triples=True
         )
@@ -206,7 +219,7 @@ def test_the_period_phase5_statistic_is_the_block_statistic_on_standardised_trip
 
 
 def test_schedule_rows_group_each_shadow_with_its_event() -> None:
-    def stats(rows: np.ndarray) -> pt.ScheduleStats:
+    def stats(rows: np.ndarray) -> Any:
         return pt.ScheduleStats(rows, rows, rows, [])
 
     events = stats(np.arange(6.0).reshape(3, 2))
