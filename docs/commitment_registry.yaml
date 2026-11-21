@@ -5446,8 +5446,9 @@ commitments:
       (population_density.egg_site_effects, egghosts.site_of). The 95% interval''s coverage was
       measured under the null on the egg-host periods: classical 0.937, HC3 0.950
       (docs/alternatives_diagnostics.md 2026-11-20, second entry). The owner chose HC3
-      (amendment 2026-11-20, fourth entry): ols_slope defaults to it. A READING MADE 2026-11-21,
-      for the owner: a slope whose HC3 variance is undefined (a unit of leverage one) or whose
+      (amendment 2026-11-20, fourth entry): ols_slope defaults to it. DECIDED by the owner
+      2026-11-21 (amendment 2026-11-21, third entry), first recorded as a reading: a slope whose
+      HC3 variance is undefined (a unit of leverage one) or whose
       regressor does not vary is read as no slope, and the verdict is underpowered; until then
       both raised. ols_slope raises SlopeUndefinedError (a ValueError) for both; _regress
       catches only it. Found by the §9.4 run (three replicates of the outage arm at 95%). A

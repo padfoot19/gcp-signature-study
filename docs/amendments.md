@@ -10900,3 +10900,78 @@ Its four-egg rule read "Events with fewer than **4 active eggs of family f** are
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The battery calibration whose reading raised the question. Its numbers are not touched.
 - No other measurement is disturbed. No construction, value or gate changes, so every recorded calibration result was produced by the protocol as it stands.
+
+## 2026-11-21 (second entry) — §9.4's battery is calibrated on synthetic data at the main set's geometry, its gates read rosters thinned to 65 eggs a year
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. The battery calibration was measured on synthetic data at the tuning set's geometry and at two main-set geometries on 2026-11-20 and 21.
+- **Found by:** that measurement (`docs/alternatives_diagnostics.md` 2026-11-21).
+- **Verification:** the same measurement. At each geometry it ran 2,000 null replicates and 500 for each mechanism's injection, through production's battery and §7.7's rules.
+- **Decided:** by the owner, 2026-11-21, on the recommendation put to them: "amend it to the main set's geometry, gated on the 65-eggs-a-year cell as the conservative one".
+
+**Sections affected:**
+- `pre_registration.md` §3.3 (the calibration item), §4.3 (the tuning row and its note), §6.9.1 and §6.9.2 (their calibration paragraphs), §9 (the heading and the opening sentence), §9.4 (its opening sentence, a new Geometry paragraph, the injections, the joint false-positive rate and the provisional-constant verification), and Appendix A (a new row and the note on provisional constants).
+- **Cascade into `proposal_v2.tex`:** §4, the tuning row of the sample-split table; §5.3, the title, the first sentence, the battery item and the closing paragraph; §7.5, the battery item. The PDF is rebuilt in the same commit.
+
+**The finding.** At the tuning set's 42 events, 14 a category, the battery cannot be calibrated.
+- §6.9.2 and §6.9.3 cannot reach their minimum counts in any replicate.
+- §6.9.1 runs, and finds its injection in about 1% of replicates.
+- Only §6.9.4 reaches 80%.
+
+So §10 would demote §6.9.1, §6.9.2 and §6.9.3 to exploratory on the tuning set's size alone, whatever the tests could do on the main set, and the provisional minimums could not be checked, their strata never filling.
+
+**The decision** (the owner, 2026-11-21). §9.4 runs on synthetic data at the main set's geometry, and its gates read the thinned rosters.
+- *Events.* Every parsed main-set event (468 on the pinned registry) at its §5.3 headline window, with ten baselines on its roster.
+- *Rosters.* Every egg with a period open at the event's start in the egg-host locked file, thinned at random, year by year, to at most 65 eggs.
+- *Reported, not gated.* The unthinned rosters, an upper bound since the file's end dates are mostly absent, run on the same replicates.
+- *Categories.* The §6.9.3 coding once it exists; until then, a random split in thirds.
+- *Trials.* Drawn from the binomial null, and no archive file is read.
+
+The per-test power target, the joint false-positive target and the fallback are unchanged. κ is still computed on the tuning set's events.
+
+**What the unamended protocol would have produced.** The measured rates at the tuning geometry. §6.9.1 at 0.008 to 0.012, §6.9.2 and §6.9.3 underpowered in every replicate, §6.9.4 at 1.000. Three of the four primary tests demoted, and with them every §7.7 rule but rule 1.
+
+**What is given up, stated.**
+- *Real data as the background.* §9.4 applied its injections to "tuning-set null data" and read its joint false-positive rate on "synthetic null (tuning-set data with *no* injected mechanism)". Read literally, that background was the tuning set's own archive data, with its real missingness and roster changes. The amended background is drawn.
+- *Rosters as a model.* The thinned rosters hold up to 65 eggs, the late-era network size, where §6.8.7 takes 30 as era-typical. So the gate can read more power than the archive's own rosters would give.
+- *One open shortfall.* At the current sizing, §6.9.1 and §6.9.3 still fall short at this geometry (0.13 to 0.36, and 0.05). That is measured next, and is not decided here.
+
+**Not decided here.**
+- Whether §6.9.1 and §6.9.3 are demoted, or their injections re-sized. The owner chose to measure their power across injection sizes first.
+- Whether §6.9.4's level, measured next on a null carrying the same missingness in events and baselines, enters the joint false-positive rate.
+
+**The original text.**
+- §9.4: "Run on the tuning set before any main-set analysis", "The injections, applied to tuning-set null data", "Under synthetic null (tuning-set data with *no* injected mechanism)", "verified adequate for the 80%-power targets on the tuning set", and "The tuning-set network composition is used".
+- §6.9.1 and §6.9.2: "Per §9.4: on the tuning set".
+- §9: "§9.4 is applied to tuning-set null data, as it states", under the heading "Calibration Steps (run before unblinding, on synthetic data and the tuning set)".
+- §3.3: "Calibration analyses (§9), on synthetic data and on the **tuning set** (§4.3)".
+- §4.3's tuning row: "Null controls and battery calibration", "and the battery calibration (§9.4)".
+- Appendix A: "subject to §9.4 tuning-set verification".
+- In the proposal: the split table's "and the battery's calibration (\S5.3)"; the title "Calibration Steps (run before unblinding, on synthetic data and the tuning set)"; "and the battery on the tuning set (1998-08-01 -- 1999-12-31)"; "The tuning set serves the battery's calibration here"; and "fails its power calibration on the tuning set".
+
+**In the same commit, adding nothing further to the protocol:** `CLAUDE.md`'s history note on the φ grid line, and three docstrings the first entry missed, which still placed the selection of c on the tuning set (`gcpsig.paths.signature`, `gcpsig.supervised.test_a`, `gcpsig.anomaly.variance_norm`).
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The measurement at all three geometries. Its main-set cells are the amended geometry's first reading; its tuning cells are what the unamended protocol would have read.
+
+## 2026-11-21 (third entry) — §6.9.2 reads a slope with no HC3 interval as underpowered
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read.
+- **Found by:** §9.4's battery calibration on Vanda. Three tasks of the outage arm at 95% silencing ended in an error. Silencing had left so few units that one stood alone at its regressor, so it had leverage one and HC3's variance was undefined. `ols_slope` refused it, and the refusal ended the replicate.
+- **Verification:** the three tasks were re-run on the code that reads such a slope as underpowered. All 30 replicates read underpowered, at 1 to 8 units, and a control task of the same cell reproduced its earlier record exactly (`docs/alternatives_diagnostics.md` 2026-11-21).
+- **Decided:** by the owner, 2026-11-21, confirming the reading the build had recorded for them.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.2, the decision rule's "Underpowered" line.
+- **No cascade into `proposal_v2.tex`:** the proposal does not state the population-density test's decision rule.
+
+**The finding.** §6.9.2's decision rule named three verdicts. Underpowered was fewer than 20 units, and the other two both read the slope's HC3 interval. A slope can have no interval at 20 units or more: when the regressor does not vary, or when one unit has leverage one, every other unit sharing one regressor value. The rule gave no verdict for that case. In practice it needs a geometry far below the minimum, which is where the battery met it.
+
+**The decision** (the owner, 2026-11-21): a slope with no HC3 interval reads underpowered, reported descriptively, as under 20 units. The regression, its units, its minimums and its interval are unchanged.
+
+**The original text.** "**Underpowered** — fewer than 20 units contribute; reported descriptively only."
+
+**In the same commit, adding nothing further to the protocol:** the registry's §6.9.2 note, which recorded the reading for the owner, now records the decision. The code has read it so since `00b4395`.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The three tasks the case ended, and their re-run.
+- `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **unaffected**. Its 152 units never put a unit at leverage one.

@@ -361,7 +361,8 @@ def _regress(
     that does not vary, or a unit of leverage one, where HC3's variance is undefined. Until
     2026-11-21 the second raised and ended the test; the §9.4 run found it (three replicates of
     the outage arm at 95% silencing left so few units that one stood alone at its regressor).
-    Either way the slope cannot be read and the verdict is ``underpowered``. A leverage-one
+    Either way the slope cannot be read and the verdict is ``underpowered``, as §6.9.2's decision
+    rule says since amendment 2026-11-21 (third entry). A leverage-one
     point needs every other unit at one regressor value, so in practice it arises only far below
     the 20-unit minimum, where the verdict is ``underpowered`` anyway.
     """

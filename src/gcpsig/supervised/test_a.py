@@ -193,7 +193,7 @@ def run_test_a(
         ``LOCKED_WINDOW_SIZES_SECONDS = {60, 300, 900, 3600}``
         per pre-registration §5.3.
     c_phi
-        φ-scaling parameter selected on the tuning set per §9.1
+        φ-scaling parameter selected at calibration per §9.1, on synthetic data
         (no run-time constraint to the grid; tests probe a wider
         range).
     kernel

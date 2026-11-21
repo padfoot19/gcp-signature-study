@@ -27,7 +27,7 @@ Phase 4 consumes the raw truncated signature ``S^{≤5}`` from
 ``c^n`` weighting. Two reasons, in priority order:
 
 1. **Keeps the unblinding boundary clean.** The φ-scaling parameter
-   ``c`` is selected on the tuning set per §9.1 for Test A's MMD
+   ``c`` is selected at calibration per §9.1, on synthetic data, for Test A's MMD
    power; routing it through the variance norm would couple Phase 4's
    structural-blinding boundary to a Phase 3 tuning hyperparameter
    with no methodological motivation in the SVD-Mahalanobis setting.

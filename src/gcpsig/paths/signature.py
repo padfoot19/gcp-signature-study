@@ -284,7 +284,7 @@ def phi_scaled_signature(
     depth
         Truncation depth in ``LOCKED_DEPTHS``.
     c
-        Scaling parameter. Selected on the tuning set per §9.1
+        Scaling parameter. Selected at calibration per §9.1, on synthetic data,
         from :data:`LOCKED_PHI_C_GRID`; the API does not enforce
         membership because unit tests and synthetic-injection power
         curves probe a wider range — use :func:`require_prereg_c`
