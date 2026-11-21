@@ -18,6 +18,10 @@
 #                records, so they are submitted after the size jobs, `-W depend=afterok:…`:
 #                for k in 0 1 2 3 4 5; do qsub -v STAGE=power,PACK=$k <this file>; done
 # A search or a task already recorded is skipped, so a job cut short is submitted again as it was.
+# The follow-up of 2026-11-21 (power over injection size; the missing-data nulls) is STAGE=power
+# on its own OUT, holding the follow-up plan as plan.json and a copy of the base run's sized/:
+#                for k in 0 1 2 3 4 5; do qsub -v STAGE=power,PACK=$k,OUT=$HOME/battery_followup <this file>; done
+# and one task a job, for a pilot, with PACKS equal to the task count: PACK=<task>,PACKS=1560.
 #
 # Sizes, from a main-set replicate timed on the workstation (2026-11-20): 408 processor seconds to
 # draw and featurise 468 events and 4,680 baselines in every view, 22 to run the battery, a peak of
@@ -31,7 +35,7 @@
 # logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="00b4395"
+PRECOMMIT_SHA="b2e1ef8"
 REPO="${REPO:-$HOME/gcpsig-battery}"
 OUT="${OUT:-$HOME/battery}"
 STAGE="${STAGE:?set STAGE=size or STAGE=power}"
