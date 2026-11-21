@@ -893,7 +893,7 @@ def write_power_sweep_verdict(
 class Outcome8ControlResult:
     """Output of :func:`run_outcome8_control` — the generator-(v) control.
 
-    Validates the Outcome-8 conjunction on tuning-set null data and the
+    Validates the Outcome-8 conjunction on synthetic null data and the
     {1, 6, 8} structural-discrimination triad. Per ``docs/amendments.md``
     2026-06-24, a detectability shortfall (empty window) is a **reported
     finding**, not a calibration failure — :attr:`passed` records the
@@ -1066,7 +1066,8 @@ def run_outcome8_control(
     """Run the generator-(v) Outcome-8 positive-detection control (§6.8 (v)).
 
     Implements the §6.8 amendment (2026-06-24): validates the Outcome-8
-    *conjunction* on tuning-set null data and the {1, 6, 8} discrimination.
+    *conjunction* on synthetic null data ("tuning-set null data" until amendment
+    2026-11-21) and the {1, 6, 8} discrimination.
 
     1. **Detection pole.** Phase 5's 3-vector MMD power curve on generator (v)
        over ``rho_grid``; the threshold ρ where it reaches ``target_power`` is

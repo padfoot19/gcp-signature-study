@@ -10594,7 +10594,7 @@ commitments:
     source: >
       docs/pre_registration.md Lock-in clause ("The first analytical run on the **main set** ... begins only
       after this document is OSF-registered, the git commit hash is recorded here, and Phase 6
-      calibration (§9) has passed on the tuning set"); docs/controls_runners_review_2026-09-24.md,
+      calibration (§9) has passed"); docs/controls_runners_review_2026-09-24.md,
       chunk 4, carried items ("The lock-in-wide tie (each verdict's commit exists and equals the lock
       commit, with `git_dirty`) goes to the owner at lock-in.")
     statement: >

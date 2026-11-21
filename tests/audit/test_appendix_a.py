@@ -15,9 +15,10 @@ went on saying α/4 — §9.4 contradicting §7.7 inside the section that adopts
 section, and every cited section exists. That is mechanical and exactly the check
 `tests/audit/test_amendment_cascade.py` performs for amendment entries, which Appendix A never
 had. Whether a row's *value* matches the prose of its section is not mechanisable — the values
-are prose ("linear on φ-weighted signature", "_selected on tuning set, see §9.1_") — so that
-remains a reading, recorded in `docs/audit_review_2026-09-08.md`. What this file prevents is the
-cheaper failure: a row citing a section that was renumbered or removed.
+are prose ("linear on φ-weighted signature", "_selected at calibration on the synthetic
+main-set replication, see §9.1_") — so that remains a reading, recorded in
+`docs/audit_review_2026-09-08.md`. What this file prevents is the cheaper failure: a row citing a
+section that was renumbered or removed.
 """
 
 from __future__ import annotations

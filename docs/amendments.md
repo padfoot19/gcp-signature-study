@@ -10857,3 +10857,46 @@ Its four-egg rule read "Events with fewer than **4 active eggs of family f** are
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **basis**. The coverage of both intervals under the null.
 - `docs/alternatives_diagnostics.md` 2026-11-20 — **unaffected**. Its scratch runs did not model §6.9.2.
+
+## 2026-11-21 — §9.1 and §9.2 are calibrated on synthetic data at the main set's size, and thirteen statements that calibration runs on the tuning set now say what each step reads
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. §9.4's battery calibration was measured on synthetic data at three geometries on 2026-11-20 and 21, and nothing is decided on it.
+- **Found by:** that measurement, and the owner's question on it. §9.4 could not be calibrated at the tuning set's 42 events (`docs/alternatives_diagnostics.md` 2026-11-21), and the owner asked whether the other phases share that exposure. They do not, and the reason was not what the protocol's own summaries said.
+- **Verification:** by reading. §6.8.7 defines the power of §6.8.3, §9.1 and §9.2 on a synthetic main-set replication, and §9.1's first sentence names it. The engine every recorded §9.1 and §9.2 value comes from, `gcpsig.controls.runners.event_set_calibration`, draws its data and reads no archive file.
+- **Decided:** by the owner, 2026-11-21 ("fix the wording gap").
+
+**Sections affected:**
+- `pre_registration.md` Lock-in clause (two sentences), §3.3 (the fourth item), §4.3 (the tuning row), §6.8 item 3 (two phrases), §7.6 (one phrase), §9 (the heading and the opening sentence), §9.1 (its first words), and Appendix A (two rows and the note on provisional constants).
+- **Cascade into `proposal_v2.tex`:** §4, the tuning row of the sample-split table; §5.1, the injection-sweep item's sentence on fixing c; §5.3, the title, the first sentence and the closing paragraph; §7.5, the opening sentence and the last item. The PDF is rebuilt in the same commit.
+
+**The finding.**
+- **§9.1 and §9.2 have not read the tuning set since the anchor amendment.** That amendment moved the φ-selection and the effect-size threshold to the event-set level. Both are read on §6.8.7's synthetic main-set replication: M events at the main set's count, N_cal eggs a window, every trial drawn.
+- **The statements around them were not carried through.** The Lock-in clause, §3.3, §4.3's table, §9's heading and opening sentence, §9.1's first words and two rows of Appendix A still said those values are calibrated or selected on the tuning set. §6.8 item 3 called the injection sweep's data "tuning data" and the generator-(v) control's "tuning-set null data", and §7.6 said its cuts were set on the tuning set. The proposal said every calibrated quantity is calibrated on the tuning set.
+- **What a reader would have taken from them.** That c = 0.5 and the threshold of 2.59×10⁻⁴ were fitted to the 1998–1999 archive. They are fitted to no archive data. And the tuning set's real work, the two null controls that read its files, was missing from every summary of what the set is for.
+
+**The decision** (the owner, 2026-11-21): each statement says what the calibration it names reads.
+- §9.1 and §9.2: synthetic data at the main set's size, §6.8.7's synthetic main-set replication. No archive file.
+- The generator-(v) control of §6.8 and §7.6's cuts: synthetic data.
+- §6.8.1 and §6.8.2: the tuning set's archive files, as before.
+- §9.4: tuning-set null data, as it states. Its text is not touched.
+
+**What does not change.** No step, value, gate, seed or data source. Every recorded calibration result stands as it was recorded. The unamended protocol would have produced the same analysis; what was wrong was its account of where c and the threshold come from.
+
+**Not decided here.** Which geometry §9.4 calibrates on. The battery measurement found that 42 events cannot carry §6.9.1 to §6.9.3, and that decision is open with the owner.
+
+**The original text.**
+- Lock-in clause: "and Phase 6 calibration (§9) has passed on the tuning set", and "§9 then runs on the tuning set, since the pseudorandom clone is built from its files".
+- §3.3: "Calibration analyses on the **tuning set** (§4.3)."
+- §4.3, the tuning row: purpose "Hyperparameter calibration", use "φ-scaling selection (§9.1), effect-size threshold calibration (§9.2)".
+- §6.8 item 3: "on this tuning data", and "validated on tuning-set null data".
+- §7.6: "were set on the tuning set against the generator-(ii) and generator-(i) injections".
+- §9: the heading "Calibration Steps (run on tuning set before unblinding)", and "These calibration analyses are run on the **tuning set only** before any main-set analysis."
+- §9.1: "On the tuning set, evaluate **set-level** Test A power".
+- Appendix A: "_selected on tuning set, see §9.1_", "_selected on tuning set, see §9.2_", and "tuning-selected values".
+- In the proposal: the split table's "Hyperparameter calibration only"; the sweep's "on this tuning data"; the subsection title "Calibration Steps (run on the tuning set before unblinding)"; "every one of them is calibrated on the tuning set (1998-08-01 -- 1999-12-31) before any main-set analysis runs"; "The tuning set exists for exactly these four jobs and is used for nothing else"; "well-calibrated test statistics on the tuning set"; and "during the tuning-set phase".
+
+**In the same commit, adding nothing further to the protocol:** `CLAUDE.md`'s two sentences that placed the selection of c and the writing of `registered.yaml` on the tuning set; the registry's quotation of the Lock-in clause; two docstrings of `gcpsig.controls.runners.power_sweep` that repeated "tuning-set null data"; and the example in the docstring of `tests/audit/test_appendix_a.py`.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The battery calibration whose reading raised the question. Its numbers are not touched.
+- No other measurement is disturbed. No construction, value or gate changes, so every recorded calibration result was produced by the protocol as it stands.
