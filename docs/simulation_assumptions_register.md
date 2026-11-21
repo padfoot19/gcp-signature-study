@@ -195,6 +195,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* Stage 2 (Test D, the gate, Phase 5 on the rule) unmeasured; the archive; the central rule's own excess on the structured background (§7.8-D2).
 - *Status.* All four lines held: level, spread 0.925, window 0.970, weighting event. The decision is the owner's.
 
+**R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
+- *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
+- *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
+- *Steers.* Which geometry §9.4 calibrates on, and whether §6.9.1–§6.9.3 are demoted, re-sized or kept (the owner's decisions of 2026-11-20; nothing amended).
+- *World.* T at the tuning set's 42 events; S at the main set's 468 planned windows, rosters from the egg-host periods (upper bound, and thinned to 65 eggs a year). Binomial null trials; generator (iii) on one family or scaled by log-population, (ii) in one category, and §6.9.4's two missingness arms.
+- *Production code.* §6.9.1–§6.9.4's tests and §7.7's rules. *Its own:* the geometries, the random category thirds, the sizing search, and the fast joint-linear p for §6.9.4.
+- *Varied.* Geometry (event count, roster size), the mechanism injected, the bootstrap reading.
+- *Not varied.* Real categories, sites and rosters; missingness outside §6.9.4's arms (so §6.9.4's level is unmeasured); a base outcome other than 1; injections of two mechanisms together; the sizing rule.
+- *Limits the record states.* §6.9.4's level; the conditioning on a Test A rejection; §6.9.9.
+- *Status.* Joint false-positive rate 0 / 0.003 / 0.021, under the 0.10 target. Power: §6.9.2 and §6.9.4 clear 0.80 on the main set; §6.9.1 (0.13–0.42) and §6.9.3 (~0.05) do not; on the tuning set only §6.9.4 runs with power. The decision is the owner's.
+
 ## 5. Entries: registered values and rules, and scope disclosures
 
 **R07. Test B's family-wise p.**

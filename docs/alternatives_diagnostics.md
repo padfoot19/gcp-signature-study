@@ -629,3 +629,138 @@ ran). Their coordinates are among those `docs/auxiliary/egghosts_provenance.md` 
 disagreeing with their own location text, and egg 4101 leaves §6.9.2 unless they are corrected.
 
 **What follows.** Nothing is changed. The interval is the owner's to choose.
+
+## 2026-11-21 — §9.4's battery calibration at both geometries: on the main set §6.9.2 and §6.9.4 clear 80% and §6.9.1 and §6.9.3 do not; on the tuning set only §6.9.4 can run with power; the joint false-positive rate is at most 0.021
+
+**Why.** §9.4 calibrates the primary battery on the tuning set before any main-set analysis:
+each of §6.9.1–§6.9.4 must reach 80% power at α = 0.05 on its own injection, sized to the §9.2
+threshold, and the joint false-positive rate of §7.7's rules must be ≤ 0.10 over at least 2,000
+null resamples. The owner decided on 2026-11-20 to measure it at the tuning set's geometry, as
+§9.4 is written, and at the main set's, before deciding anything; the main set's as two cells,
+the egg-host periods as an upper bound and thinned to 65 eggs a year; pilot, then submit.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_battery_calibration.py`,
+pinned `c818bd8`; job file `dc1e7f8`; the three re-run tasks at `00b4395`, job file `cb0dbc7`):
+
+- *Geometries.* `tuning`: 42 events, 10 to 37 eggs an event (median 20), 14 events a category.
+  `main_upper`: the main set's 468 planned windows, every egg with an egg-host period open at the
+  event's start, 37 to 138 an event (median 109). `main_thinned`: the same, each year's roster
+  thinned at random to 65 eggs (median 64). Ten baselines an event, on its roster.
+- *The battery.* Production's functions throughout: §6.9.1's and §6.9.3's stratified tests in
+  all four bootstrap readings on the same draws (matched or fixed baselines, with or without
+  the tie correction; matched and uncorrected, the text's, is the verdict), §6.9.2 on units an
+  egg at a site with HC3, §6.9.4's joint linear p at B = 10,000, and §7.7's rules on a base
+  Outcome 1.
+- *Cells and sizing.* As the driver's docstring states the owner's readings: `null`; `family:F`
+  (generator (iii) on one family); `population` ((iii) scaled by the unit's log₁₀ population);
+  `category:diffuse_onset` ((ii) in one category); `missing_cell` and `missing_outage`
+  (§6.9.4's two arms in the event windows). Each injection's magnitude is searched, on 100
+  common-random-number replicates, until the median of its target statistic equals the §9.2
+  threshold, 2.59e-4: the family's own Test A MMD² for `family`, the category's for `category`,
+  the network's for the rest. A stratum that cannot reach its minimum of contributing events in
+  the geometry is not sized, and its test is recorded as underpowered by construction.
+- *Replicates.* 2,000 null and 500 a cell for power, seed 2026112030.
+- *Model choices,* stated in the driver: a baseline carries its event's roster and start;
+  rosters are upper bounds, end dates being mostly absent; categories are assigned at random in
+  equal thirds (the raters' coding does not exist yet); and windows outside §6.9.4's arms carry no
+  missingness, so §6.9.4 is not run there and reads not supported by construction.
+
+**The run.** Vanda, 2026-11-20 to 21: sizing `1598715`–`1598717`, power `1598718`–`1598723`, about
+1,120 core-hours against about 1,800 planned. Pack 3 (`1598721`) ended with exit 123: three tasks
+of `main_upper|missing_outage` (1055, 1056, 1086) raised in `ols_slope` where silencing left one
+unit alone at its regressor, HC3's variance undefined. The fix (`00b4395`, a reading recorded for
+the owner in the registry) reads that slope as none and the verdict as underpowered. The three
+tasks were re-run (`1600837`) with a fourth beside them as a control.
+
+**Checks.**
+- The control, task 1054 (the same cell), is identical at `00b4395` and at `c818bd8` in every
+  field of its ten replicates but the processor time; between the two commits `src/` differs
+  only in that fix and an option of Test C the battery does not use.
+- In the three re-run tasks, 7 of 30 replicates had no defined slope, all at 1 to 8 units; all 30
+  read underpowered, as §6.9.2's 20-unit minimum alone would have made them.
+- The composition on Vanda and the one on the workstation are byte-identical (SHA-256
+  `63a13e96…`); every cell holds its 500 or 2,000 replicates.
+- Records, sizing and the composition: `results/study1_battery_calibration_2026-11-20/vanda/full/`.
+
+**Sizing.** Every family, population and category cell was sized at every geometry. Both missing
+arms are unreachable at every geometry: the network's median MMD² is below zero at every magnitude
+searched, up to 95% of trial cells knocked out or of eggs silenced. Their power cells ran at 95%.
+
+| geometry | family (PEAR / Mindsong / Orion) | population | category ρ |
+|---|---|---|---|
+| tuning | 0.0148 / 0.0141 / 0.0148 | 0.00262 | 8.72e-4 |
+| main_upper | 0.0127 / 0.0127 / 0.0124 | 0.00196 | 1.28e-4 |
+| main_thinned | 0.0161 / 0.0122 / 0.0130 | 0.00192 | 2.15e-4 |
+
+**Result: power, the share of replicates whose verdict reads consistent** (the text's reading;
+Wilson 95% in brackets; "under" = underpowered in every replicate).
+
+| test, cell | tuning | main_upper | main_thinned |
+|---|---|---|---|
+| §6.9.1, PEAR_portable | 0.008 | 0.424 (0.381–0.468) | 0.128 (0.102–0.160) |
+| §6.9.1, Mindsong | 0.012 | 0.418 (0.376–0.462) | 0.268 (0.231–0.308) |
+| §6.9.1, Orion | 0.008 | 0.368 (0.327–0.411) | 0.364 (0.323–0.407) |
+| §6.9.2, population | under | 0.986 (0.971–0.993) | 0.886 (0.855–0.911) |
+| §6.9.3, diffuse_onset | under | 0.056 (0.039–0.080) | 0.046 (0.031–0.068) |
+| §6.9.4, per-cell arm | 1.000 | 1.000 | 1.000 |
+| §6.9.4, outage arm | 1.000 | 1.000 | 1.000 |
+
+The other three bootstrap readings, at `main_upper`: §6.9.1 fixed baselines read 0.42 to 0.48,
+up to 0.06 above the text's, and the tie correction moves no family by more than 0.032. At
+`main_thinned` the correction cuts PEAR_portable from 0.128 to 0.018 and the null's rate from
+0.0215 to 0.004. On the main set §6.9.3 lies between 0.044 and 0.086 under all four.
+
+**Result: under no effect.**
+
+| | tuning | main_upper | main_thinned |
+|---|---|---|---|
+| §6.9.1 consistent | 0.0025 | 0.003 | 0.0215 |
+| §6.9.2 consistent | under | 0.041 | 0.052 |
+| §6.9.3 consistent | under | 0.001 | 0.003 |
+| a mechanism named (joint false-positive rate) | 0 of 2,000 | 6 (0.003) | 41 (0.021) |
+
+Every mechanism named under no effect is rule 3's, instrumental.
+
+**The lines.**
+- *Joint false-positive rate ≤ 0.10:* held at every geometry, so the Bonferroni fallback is not
+  triggered and power at 0.0125 is not owed.
+- *80% power:* on the main set, §6.9.2 and both of §6.9.4's arms hold at both geometries; §6.9.1
+  (0.13 to 0.42) and §6.9.3 (about 0.05) fail at both. On the tuning set, as §9.4 is written, only
+  §6.9.4 holds; §6.9.1 runs and has no power (about 0.01), and §6.9.2 and §6.9.3 cannot reach their
+  minimums (≥ 30 events a unit; ≥ 30 events a category, against 14).
+
+**What it says.**
+- **The tuning set cannot calibrate the battery.** At 42 events, two of the four primary tests
+  cannot run and a third runs without power. Calibrated there, as §9.4 is written, §6.9.1 to
+  §6.9.3 would be demoted by §10 on geometry alone, and the provisional minimums could not be
+  checked, because their strata never fill.
+- **§6.9.1 and §6.9.3 fall short on the main set too, by the sizing rule's construction.**
+  An injection sized so a stratum's own statistic matches a threshold set for the whole set
+  leaves the stratum, with fewer events, noisier at that magnitude. The category stratum has a
+  third of the events, and §6.9.3 rejects about as often as it would by chance. Which part of the
+  shortfall belongs to the sizing rule and which to the tests was not separated.
+- **§6.9.4's arms cannot produce the effect they are sized to.** In this model missingness alone
+  never moves the network statistic above zero, so the archive layer cannot by itself produce a
+  headline effect. §6.9.4 still detects either arm in every replicate at 95%.
+- **The outage arm never names its own mechanism.** Rule 1 names archive handling only when the
+  other three tests are not supported. Silencing leaves §6.9.1 and §6.9.2 underpowered instead,
+  so all 1,500 outage replicates fall to rule 5, which names nothing; the per-cell arm is named in
+  90% at the main geometries. This is §7.7 as written: an alternative that could not be tested is
+  not excluded.
+- **A single-test cell rarely names a mechanism that needs two tests.** The population cell
+  names the sociological-electromagnetic mechanism (rule 2, §6.9.2 and §6.9.3 together) in 8 and
+  12 of 500, since §6.9.3 has no power; by design no cell injected both.
+- **The thinned network raises §6.9.1's rate under no effect** (0.0215 against 0.003), and with it
+  the joint false-positive rate; the tie correction removes most of it.
+
+**What this does not establish.**
+- **§6.9.4's level.** Windows without missingness are not run, so neither its false-positive rate
+  nor its share of the joint rate is measured.
+- **Real categories, rosters and sites.** Categories are random thirds; rosters and sites are the
+  draft mapping's upper bounds, and the archive's own counts may be smaller.
+- **The conditioning.** The joint rate is unconditional, as §9.4 discloses, and every replicate is
+  read as a base Outcome 1, whether or not Test A rejects in it.
+- **§6.9.9,** whose validation is self-contained and not part of this run.
+
+**What follows.** Nothing is changed. Which geometry §9.4 calibrates on, and what follows for
+§6.9.1 and §6.9.3, are the owner's.
