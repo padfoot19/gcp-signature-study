@@ -2006,3 +2006,68 @@ node that could not resolve the user, then a system hold). All exit 0, 1,200 rec
 
 **What follows.** Nothing is amended. The lines, the weighting and stage 2's sizing go to the
 owner (`docs/simulation_assumptions_register.md` R27).
+
+## 2026-11-21 — the registered-period rule's stage 2a: each period reading's own floor, measured at its own 80%-power point, sits at 6.84e-6 for Test A, 38 times below the central window's
+
+**Why.** Stage 2 runs the confirmatory tree with Test A read by the central rule and the period
+rule together (the owner's decisions of 2026-11-21: "adopt the candidate rule and size stage 2",
+"go with the period Test C and build stage 2"). §9.2 sets an effect-size floor as the median of a
+reading's statistic at its test's 80%-power point. The central floor, 2.587e-4, was set that way
+for the central window; stage 1 found the period rule's statistic never reaches it under an
+effect spread at the claimed total (median 1.06e-5, 2026-11-20 entry). The owner decided each
+period reading gets its own floor by the same rule, measured before the tree is run, so the tree
+reads floors fixed by a stage of their own.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_period_tree.py`,
+`16f2178`, fixed `c9f7aea`; job file `cd0420f`):
+
+- *Where the floors are read.* The period rule's own 80%-power point. Stage 1 put the event-
+  weighted period rule at 0.730 at 0.75× the claimed total and 0.962 at 1×; interpolated, 0.80
+  at 0.825×, so 200 sets of an effect spread over the registered periods at 0.825×
+  (`FLOOR_MULTIPLE`, `FLOOR_REPLICATES`), on the 465-event calendar, seed 2026112101.
+- *The floors.* For each period reading, the median over the 200 sets of its statistic: Test A's
+  unbiased linear MMD² over the tiles (event weighting, near shadows), Test C's AUC on one row a
+  schedule with folds grouped by event, and Phase 5's linear block statistic on pooled-
+  standardised tile triples.
+- *A check on the point.* The period rule's rejection rate at α = 0.05 on the same sets, which
+  should sit near 0.80 if the interpolation put the sets at its 80%-power point.
+
+**The run.** Two pilots on Vanda first. The first (`1599670`, two sets; `1599671`, one tree set)
+failed in Phase 5's period reading: `schedule_stats` kept Phase 5's triples one array a
+registered window, so an event of several windows gave the block statistic more rows than
+events. The smoke run and the tests had used single-window events only. Fixed in `c9f7aea` with
+a test on three multi-window events that fails on the old code. The second floors pilot
+(`1599750`) ran clean, about 37 CPU-minutes a set. The full stage (`1599822`, one whole node):
+exit 0, 200 records, 133 core-hours, two hours' wall time, peak 111 GB over 72 processes.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are byte-
+  identical (SHA-256 `942ca036…`).
+- Records and the composition: `results/study1_period_tree_2026-11-21/vanda/floors/`; the
+  pilot's two sets and their composition in `…/vanda/floors_pilot/`.
+
+**Result.**
+
+| reading | period floor (stage 2a) | central floor (§9.2) |
+|---|---|---|
+| Test A, MMD² | 6.843e-6 | 2.587e-4 |
+| Test C, AUC | 0.5358 | 0.540 |
+| Phase 5, block statistic | 1.9375e-3 | 2.239e-3 |
+
+At 0.825× the claimed total the period rule rejects 166 of 200 sets (0.83, Wilson 0.77–0.88),
+consistent with the 0.80 the point was chosen for. The central rule rejects 18 (0.09, Wilson
+0.06–0.14), and its statistic's median is −6.5e-6.
+
+**What it says.**
+- **The period Test A floor is 38 times below the central one.** An effect spread over the
+  registered periods dilutes the per-tile statistic by the tiles' number, so a floor set for the
+  central window would refuse every period-carried rejection, as stage 1 found.
+- **Test C's and Phase 5's period floors sit close to the central ones.** Both statistics are
+  normalised (an AUC; a block statistic on standardised triples), so the dilution does not carry
+  into them.
+- **The floors went into stage 2b's plan unchanged** (`results/study1_period_tree_2026-11-21/
+  plan_tree.json`, md5 `ca1467fe…`, 2,000 sets, the first 400 holding all five cells). Stage 2b
+  is recorded in its own entry when it has run.
+- **The pilots earned their cost.** Both first pilots failed on the one defect, in their first
+  40 minutes, before any full run; the second tree pilot (`1599751`) exercises stage 2b's whole
+  path on the fixed code before its 2,000 sets are submitted.
