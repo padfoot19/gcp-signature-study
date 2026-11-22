@@ -764,3 +764,110 @@ Every mechanism named under no effect is rule 3's, instrumental.
 
 **What follows.** Nothing is changed. Which geometry §9.4 calibrates on, and what follows for
 §6.9.1 and §6.9.3, are the owner's.
+
+## 2026-11-22 — §9.4's follow-up: §6.9.1 and §6.9.3 reach 80% at 1.4 to 2.2 times their sizing, §6.9.4 holds its level on a missing-data null, and the binding text sizes the family and category injections two ways that decide the verdict
+
+**Why.** The owner's decisions of 2026-11-21 on the 2026-11-21 entry. Before choosing between
+demoting §6.9.1 and §6.9.3 and re-sizing their injections, measure their power across injection
+sizes. And measure §6.9.4's level on a null carrying the same missingness in events and
+baselines, which the first run did not draw.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_battery_calibration.py`,
+`b2e1ef8`; job file `51cc6ce`; the plan's geometries the base plan's, so every seed carries over):
+
+- *Geometry.* `main_thinned`, the one §9.4's gates read since amendment 2026-11-21 (second entry).
+- *The curve.* Each family cell and the category cell at 1, 1.25, 1.5, 2, 2.5, 3, 4 and 6 times
+  its sized magnitude, 300 replicates a point, on its base cell's draws. Each replicate also
+  records every pair's Δ and bootstrap interval and the injected stratum's own Test A (B =
+  10,000).
+- *The missing-data nulls.* §6.9.4's two arms at 0.01, 0.05 and 0.20, on events and baselines
+  alike, nothing injected, 1,000 replicates a rate.
+- *Lines.* The ×1 points equal the base run's records on every shared key but time; §6.9.4's
+  rejections pass an upper-tail test at 0.01 against Binomial(n, 0.05); the joint rate against
+  §9.4's 0.10. The curve's 80% crossing, by §6.8.7's rule for ρ\*, is reported with no line.
+
+**The run.** Three pilot tasks (`1601558`–`1601560`), then six whole-node packs, `1601685`–
+`1601690`, 2026-11-21: all exit 0, 1,560 tasks, about 1,050 core-hours.
+
+**Checks.**
+- *Common draws: held.* All 300 ×1 replicates of each of the four bases are identical to the
+  base run's on every shared key but time.
+- The composition on Vanda and the one on the workstation are byte-identical (SHA-256
+  `df0f100e…`).
+- Records and the composition: `results/study1_battery_followup_2026-11-21/vanda/full/`.
+
+**Result: the curve** (power is the text's reading; "own A" is the injected stratum's own Test A
+at α = 0.05; statistic is the stratum's median MMD² over the §9.2 threshold).
+
+| cell | ×1 | ×1.25 | ×1.5 | ×2 | ×2.5 | ×3 | 80% at | own A at ×1 | own A 80% at |
+|---|---|---|---|---|---|---|---|---|---|
+| PEAR_portable | 0.113 | 0.230 | 0.377 | 0.757 | 0.960 | 0.997 | ×2.10 | 0.197 | ×2.03 |
+| Mindsong | 0.287 | 0.590 | 0.847 | 0.993 | 1.000 | 1.000 | ×1.45 | 0.910 | ×1 |
+| Orion | 0.340 | 0.677 | 0.880 | 0.993 | 1.000 | 1.000 | ×1.40 | 0.897 | ×1 |
+| diffuse_onset | 0.043 | 0.117 | 0.287 | 0.717 | 0.953 | 0.993 | ×2.16 | 0.380 | ×1.53 |
+
+Every curve is monotone and reaches 1.000 by ×4. The statistic grows as the square of the
+multiple: at each cell's 80% point it is about 2.1 to 2.3 times the threshold for Mindsong and
+Orion, about 5 for the category, and about 7 for PEAR_portable. The tie correction costs PEAR_portable most
+of its power (0.283 against 0.757 at ×2) and the other cells at most 0.017.
+
+**What limits each test.**
+- **Mindsong and Orion: the contrast.** At ×1 the stratum's own Test A finds the effect in about
+  90% of replicates; the pairwise Δ's intervals, about three times the threshold wide on each
+  side, do not exclude zero until the effect is about twice the threshold.
+- **PEAR_portable: the stratum.** Its own Test A finds the ×1 effect in 20%. The family is the
+  smallest, 1,034 egg-windows of the thinned geometry's 28,792, and its intervals are about seven
+  times the threshold wide on each side.
+- **The category: both.** A third of the events; its own Test A finds the ×1 effect in 38%.
+
+**Result: the missing-data nulls.**
+
+| arm, rate | §6.9.4 rejects | upper tail | a mechanism named | of which archive handling |
+|---|---|---|---|---|
+| per-cell, 0.01 | 0.054 | 0.300 | 0.058 | 46 |
+| per-cell, 0.05 | 0.060 | 0.087 | 0.078 | 57 |
+| per-cell, 0.20 | 0.050 | 0.520 | 0.063 | 48 |
+| outage, 0.01 | 0.063 | 0.038 | 0.086 | 60 |
+| outage, 0.05 | 0.057 | 0.172 | 0.068 | 53 |
+| outage, 0.20 | 0.052 | 0.406 | 0.005 | 4 |
+
+(1,000 replicates each; the rest of the mechanisms named are rule 3's, instrumental.)
+
+**The lines.** All held. §6.9.4's level holds on every null, the closest at 0.063 (outage, 0.01,
+upper tail 0.038). The joint rate stays under 0.10 on every null, the highest at 0.086 (Wilson
+0.070–0.105).
+
+**What it says.**
+- **With §6.9.4 live, the joint rate is mostly §6.9.4's own.** Missing data in every window lets
+  §6.9.4 fire at its level, and a §6.9.4 rejection with the other tests quiet is rule 1's archive
+  handling. The joint rate rises from 0.021 (2026-11-21, no missing data) to 0.058–0.086, about
+  the two tests' levels together. At 20% outage it falls to 0.005, because silencing leaves
+  §6.9.1 and §6.9.2 underpowered and rule 1 cannot fire (the 2026-11-21 entry's finding).
+- **80% is reachable for every cell, at 1.4 to 2.2 times the sizing.**
+
+**A finding for the owner: the binding text sizes these injections two ways.** §9.4's bullet
+sizes §6.9.1's "so the single-family Test A statistic matches the §9.2 threshold", which the
+harness did. §6.9.1's own calibration paragraph says "at the effect-size magnitude that would
+reproduce the §9.2-calibrated Phase 3 threshold from one family alone". §6.9.4's says "sized to
+reproduce the §9.2-threshold headline effect via the archive layer alone", and the harness sized
+§6.9.2 and §6.9.4 on the network's statistic. Read the second way, an injection is sized so the
+headline statistic, the network's, reaches the threshold. The same records give that point:
+
+| cell | network median reaches the threshold at | power there |
+|---|---|---|
+| PEAR_portable | not on the grid (−0.04 to 0.04 of it up to ×6) | — |
+| Mindsong | ×2.44 | about 1.00 |
+| Orion | ×1.92 | about 0.98 |
+| diffuse_onset | ×2.76 | about 0.98 |
+
+So the reading decides the verdict. Sized on the stratum, §6.9.1 and §6.9.3 fail §9.4 and are
+demoted by §10. Sized on the headline, Mindsong, Orion and the category pass, and a confound in
+PEAR_portable alone cannot produce the headline at any magnitude tried. The 2026-11-20 harness
+took the first reading, and its docstring states it. This record does not choose. It notes that
+the question is being answered after the power curve was seen.
+
+**What this does not establish.** Real rosters and categories (as the 2026-11-21 entry); missing
+data at the archive's own rates; a base outcome other than 1; §6.9.9.
+
+**What follows.** Nothing is changed. Which sizing §9.4 means, and so whether §6.9.1 and §6.9.3
+are demoted, and whether the missing-data null enters §9.4's joint rate, are the owner's.

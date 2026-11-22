@@ -217,6 +217,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* §6.9.4's level; the conditioning on a Test A rejection; §6.9.9.
 - *Status.* Joint false-positive rate 0 / 0.003 / 0.021, under the 0.10 target. Power: §6.9.2 and §6.9.4 clear 0.80 on the main set; §6.9.1 (0.13–0.42) and §6.9.3 (~0.05) do not; on the tuning set only §6.9.4 runs with power. The decision is the owner's.
 
+**R30. §9.4's follow-up: power over injection size, and §6.9.4's level on a missing-data null.**
+- *Record.* `docs/alternatives_diagnostics.md` 2026-11-22; pilots `1601558`–`1601560`.
+- *Driver.* `scripts/study1_battery_calibration.py` (`b2e1ef8`; job file `51cc6ce`). Vanda, the gating geometry: 32 curve cells of 300 replicates and 6 nulls of 1,000.
+- *Steers.* Whether §6.9.1 and §6.9.3 are demoted or their injections re-sized, and whether the missing-data null enters §9.4's joint rate (the owner's decisions of 2026-11-21; nothing amended).
+- *World.* S at the main set's geometry, rosters thinned to 65 eggs a year, as R28.
+- *Production code.* As R28, and the engine's level permutation test for a stratum's own Test A. *Its own:* the multiples, the missing-data nulls on events and baselines.
+- *Varied.* Injection size (×1 to ×6); missing-data arm and rate.
+- *Not varied.* As R28; the sizing rule itself, which the record finds the binding text states two ways.
+- *Limits the record states.* As R28; missing data at the archive's own rates.
+- *Status.* Every line held. 80% at ×1.40 (Orion), ×1.45 (Mindsong), ×2.10 (PEAR_portable), ×2.16 (category). §6.9.4's level 0.050–0.063; joint rate with it live 0.005–0.086. Sized on the headline statistic instead, Mindsong, Orion and the category pass and PEAR_portable cannot reproduce the headline. The decision is the owner's.
+
 ## 5. Entries: registered values and rules, and scope disclosures
 
 **R07. Test B's family-wise p.**
