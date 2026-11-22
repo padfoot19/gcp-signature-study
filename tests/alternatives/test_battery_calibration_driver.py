@@ -621,3 +621,95 @@ def test_an_event_a_missing_data_null_leaves_no_baseline_is_left_out(
     )
     assert data.baselines_dropped == 2 * bc.BASELINES_PER_EVENT
     assert data.dropped == [0, 1] and data.event_ids == []
+
+
+# ---------------------------------------------------------------------------
+# The headline sizing (amendment 2026-11-22, first entry)
+# ---------------------------------------------------------------------------
+
+
+def test_a_plan_s_sizing_rule_is_the_stratum_s_unless_it_names_one() -> None:
+    # The 2026-11-20 plan names none, and must size as it ran.
+    assert bc.sizing_rule({}) == "stratum"
+    assert bc.sizing_rule({"sizing": "headline"}) == "headline"
+    with pytest.raises(ValueError):
+        bc.sizing_rule({"sizing": "network"})
+
+
+def test_the_headline_rule_sizes_a_family_on_the_network_s_statistic() -> None:
+    g = _geometry(6)
+    cell = bc.Cell("family", "Orion")
+    # The oracle: the network stratum's statistic on the sizing replicate drawn directly.
+    drawn = bc.simulate(g, 0, cell, 0.4, bc.SIZING_BASE + 1, views=frozenset({"network"}))
+    network = bc.stratum_mmd2(bc.network_stratum(drawn), depth=bc.DEPTH, c_phi=bc.C_PHI)
+    assert bc.sizing_value(g, 0, cell, 0.4, 1, "headline") == network
+    # The stratum rule is the family's own, and differs.
+    fam = bc.simulate(g, 0, cell, 0.4, bc.SIZING_BASE + 1, views=frozenset({"families"}))
+    own = bc.stratum_mmd2(
+        next(s for s in bc.family_strata(fam) if s.name == "Orion"), depth=bc.DEPTH, c_phi=bc.C_PHI
+    )
+    assert bc.sizing_value(g, 0, cell, 0.4, 1) == own != network
+
+
+def test_the_headline_rule_reaches_the_workers_of_a_parallel_search() -> None:
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    g = _geometry(6)
+    cell = bc.Cell("family", "Orion")
+    serial = [bc.sizing_value(g, 0, cell, 0.4, r, "headline") for r in range(3)]
+    with ProcessPoolExecutor(
+        max_workers=2,
+        mp_context=multiprocessing.get_context("fork"),
+        initializer=bc._init_worker,
+        initargs=(g, 0, "headline"),
+    ) as pool:
+        median = bc.sizing_median(g, 0, cell, 0.4, 3, pool, "headline")
+    assert median == bc.statistics.median(serial)
+    # Through the search's own entry point, a pool's search is the serial one.
+    rule = "headline"
+    assert (
+        bc.size_cell(g, 0, cell, 3, 2, rule)["path"][0]
+        == bc.size_cell(g, 0, cell, 3, 1, rule)["path"][0]
+    )
+
+
+def test_the_resize_plan_runs_the_four_cells_on_both_main_geometries_by_the_headline() -> None:
+    base = {
+        "geometries": [{"name": "tuning"}, {"name": "main_upper"}, {"name": "main_thinned"}],
+        "cells": list(BASE_CELLS),
+        "replicates": {"null": 2000, "power": 500},
+        "block": 10,
+    }
+    plan = bc.build_resize_plan(base, "abc")
+    assert plan["geometries"] == base["geometries"] and plan["sizing"] == "headline"
+    assert plan["cells"] == [
+        "family:PEAR_portable",
+        "family:Mindsong",
+        "family:Orion",
+        "category:diffuse_onset",
+    ]
+    got = bc.tasks(plan)
+    assert {t["geometry"] for t in got} == {"main_thinned", "main_upper"}
+    assert len(got) == 2 * 4 * 50  # 500 replicates a cell in blocks of 10
+
+
+def test_the_nulls_plan_extends_only_the_nulls_on_the_same_seeds() -> None:
+    base = {
+        "geometries": [{"name": "tuning"}, {"name": "main_upper"}, {"name": "main_thinned"}],
+        "cells": list(BASE_CELLS),
+        "replicates": {"null": 2000, "power": 500},
+        "block": 10,
+    }
+    plan = bc.build_followup_plan(base, "abc", part="nulls", null_replicates=2000)
+    assert all(bc.Cell.parse(c).rate is not None for c in plan["cells"]) and len(plan["cells"]) == 6
+    got = bc.tasks(plan)
+    assert len(got) == 6 * 200 and {t["geometry"] for t in got} == {"main_thinned"}
+    # The follow-up's own 1,000 are the first half, under the same names, so its task files skip.
+    first = bc.tasks(bc.build_followup_plan(base, "abc"))
+    names = {(t["cell"], t["first"]) for t in first if bc.Cell.parse(t["cell"]).rate is not None}
+    assert names < {(t["cell"], t["first"]) for t in got}
+    curve = bc.build_followup_plan(base, "abc", part="curve")
+    assert all(bc.Cell.parse(c).multiple is not None for c in curve["cells"])
+    with pytest.raises(ValueError):
+        bc.build_followup_plan(base, "abc", part="some")

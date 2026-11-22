@@ -30,11 +30,19 @@ readings on the same draws, the text's being the verdict (the owner, 2026-11-20)
 
 **Sizing** (§9.4: each injection at the magnitude that reproduces the §9.2 threshold). The
 magnitude m is searched so the median over :data:`SIZING_REPLICATES` replicates of the cell's
-target statistic equals :data:`THRESHOLD`: the family's own Test A MMD² for ``family``, the
-category's for ``category``, the network's for the rest, all at c = :data:`C_PHI`. The replicates
-are the same at every m (common random numbers), so the median moves smoothly with m. A cell
-whose stratum cannot reach the minimum of contributing events in the geometry is not sized:
-the test is underpowered there by construction, and that is recorded.
+target statistic equals :data:`THRESHOLD`, at c = :data:`C_PHI`, by the plan's ``sizing`` rule
+(:func:`sizing_rule`):
+
+- ``"headline"``, §9.4's since amendment 2026-11-22 (first entry), and what :func:`build_plan`
+  writes: the network's statistic for every cell, so each mechanism alone brings the headline
+  to the threshold.
+- ``"stratum"``, the 2026-11-20 run's, and what a plan without the key reads, so that run
+  reproduces as it ran: the family's own Test A MMD² for ``family``, the category's for
+  ``category``, the network's for the rest.
+
+The replicates are the same at every m (common random numbers), so the median moves smoothly
+with m. A cell whose stratum cannot reach the minimum of contributing events in the geometry is
+not sized: the test is underpowered there by construction, and that is recorded.
 
 **Model choices, stated** (none is the protocol's; each is reported with the result):
 
@@ -88,6 +96,8 @@ Usage::
     task     --plan plan.json --sized sized/ --task k --out records/   (one block of replicates)
     compose  --plan plan.json --sized sized/ --records records/ --out battery.json
     followup --plan plan.json --out plan_followup.json               (the follow-up's plan)
+    followup --plan plan.json --part nulls --null-replicates 2000 --out plan_nulls.json
+    resize   --plan plan.json --out plan_resize.json    (the cells re-sized on the headline)
     compose  --plan plan_followup.json --sized sized/ --records records/ --base-records base/
              --out followup.json
 
@@ -607,9 +617,34 @@ def category_strata(data: ReplicateData, geometry: Geometry) -> list[StratumCont
     return contrasts
 
 
-def target_statistic(data: ReplicateData, geometry: Geometry, cell: Cell) -> float | None:
-    """Return the statistic a cell is sized on: its stratum's Test A MMD² at c = 0.5."""
-    if cell.kind == "family":
+SIZING_RULES: Final[tuple[str, ...]] = ("stratum", "headline")
+
+
+def sizing_rule(plan: Mapping[str, Any]) -> str:
+    """Return a plan's sizing rule: ``"stratum"`` where it names none, as the 2026-11-20 run's.
+
+    Raises
+    ------
+    ValueError
+        If the plan names a rule that is not one of :data:`SIZING_RULES`.
+    """
+    rule = str(plan.get("sizing", "stratum"))
+    if rule not in SIZING_RULES:
+        raise ValueError(f"sizing is one of {SIZING_RULES}; got {rule!r}")
+    return rule
+
+
+def target_statistic(
+    data: ReplicateData, geometry: Geometry, cell: Cell, rule: str = "stratum"
+) -> float | None:
+    """Return the statistic a cell is sized on, at c = 0.5, by ``rule`` (:func:`sizing_rule`).
+
+    ``"headline"``: the network's Test A MMD² for every cell. ``"stratum"``: the family's or the
+    category's own for those cells, the network's for the rest.
+    """
+    if rule == "headline":
+        stratum = network_stratum(data)
+    elif cell.kind == "family":
         stratum = next(s for s in family_strata(data) if s.name == cell.stratum)
     elif cell.kind == "category":
         stratum = next(s for s in category_strata(data, geometry) if s.name == cell.stratum)
@@ -864,7 +899,7 @@ def size(
 
 
 def sizing_value(
-    geometry: Geometry, slot: int, cell: Cell, magnitude: float, r: int
+    geometry: Geometry, slot: int, cell: Cell, magnitude: float, r: int, rule: str = "stratum"
 ) -> float | None:
     """Return sizing replicate ``r``'s target statistic.
 
@@ -872,21 +907,23 @@ def sizing_value(
     reaches, so the two never share a draw. (They were numbered -1, -2, … until a test found that
     ``SeedSequence`` refuses a negative entropy.)
     """
-    views = frozenset({"families"} if cell.kind == "family" else {"network"})
+    views = frozenset({"families"} if cell.kind == "family" and rule == "stratum" else {"network"})
     data = simulate(geometry, slot, cell, magnitude, SIZING_BASE + r, views=views)
-    return target_statistic(data, geometry, cell)
+    return target_statistic(data, geometry, cell, rule)
 
 
 _WORKER: dict[str, Any] = {}
 
 
-def _init_worker(geometry: Geometry, slot: int) -> None:
-    _WORKER["geometry"], _WORKER["slot"] = geometry, slot
+def _init_worker(geometry: Geometry, slot: int, rule: str = "stratum") -> None:
+    _WORKER["geometry"], _WORKER["slot"], _WORKER["rule"] = geometry, slot, rule
 
 
 def _worker_value(job: tuple[str, float, int]) -> float | None:
     name, magnitude, r = job
-    return sizing_value(_WORKER["geometry"], _WORKER["slot"], Cell.parse(name), magnitude, r)
+    return sizing_value(
+        _WORKER["geometry"], _WORKER["slot"], Cell.parse(name), magnitude, r, _WORKER["rule"]
+    )
 
 
 def sizing_median(
@@ -896,14 +933,15 @@ def sizing_median(
     magnitude: float,
     n: int,
     executor: Executor | None = None,
+    rule: str = "stratum",
 ) -> float | None:
     """Return the median target statistic over the first ``n`` sizing replicates.
 
-    With ``executor``, a pool whose workers :func:`_init_worker` gave this geometry, the
+    With ``executor``, a pool whose workers :func:`_init_worker` gave this geometry and rule, the
     replicates are drawn in parallel; each is its seed's, so the median is the same either way.
     """
     if executor is None:
-        values = [sizing_value(geometry, slot, cell, magnitude, r) for r in range(n)]
+        values = [sizing_value(geometry, slot, cell, magnitude, r, rule) for r in range(n)]
     else:
         values = list(executor.map(_worker_value, [(cell.name, magnitude, r) for r in range(n)]))
     if any(v is None for v in values):
@@ -911,19 +949,24 @@ def sizing_median(
     return float(statistics.median(v for v in values if v is not None))
 
 
-def size_cell(geometry: Geometry, slot: int, cell: Cell, n: int, workers: int) -> dict[str, Any]:
-    """Run one cell's sizing search, its replicates over ``workers`` processes.
+def size_cell(
+    geometry: Geometry, slot: int, cell: Cell, n: int, workers: int, rule: str = "stratum"
+) -> dict[str, Any]:
+    """Run one cell's sizing search by ``rule``, its replicates over ``workers`` processes.
 
     The pool is made once and its workers never recycled (``max_tasks_per_child`` hangs on
     Python 3.11 after workers × N tasks).
     """
     if workers <= 1:
-        return size(lambda m: sizing_median(geometry, slot, cell, m, n), cell.kind)
+        return size(lambda m: sizing_median(geometry, slot, cell, m, n, rule=rule), cell.kind)
     context = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(
-        max_workers=workers, mp_context=context, initializer=_init_worker, initargs=(geometry, slot)
+        max_workers=workers,
+        mp_context=context,
+        initializer=_init_worker,
+        initargs=(geometry, slot, rule),
     ) as pool:
-        return size(lambda m: sizing_median(geometry, slot, cell, m, n, pool), cell.kind)
+        return size(lambda m: sizing_median(geometry, slot, cell, m, n, pool, rule), cell.kind)
 
 
 # ---------------------------------------------------------------------------
@@ -1039,6 +1082,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         "snapshot_sha256": mapping.snapshot_sha256,
         "geometries": [geometry_to_json(Geometry(n, ev, log_population)) for n, ev in geometries],
         "cells": [c.name for c in cells()],
+        "sizing": "headline",
     }
     return out
 
@@ -1223,19 +1267,37 @@ def followup_cells() -> tuple[Cell, ...]:
     )
 
 
-def build_followup_plan(base: Mapping[str, Any], base_sha256: str) -> dict[str, Any]:
+def build_followup_plan(
+    base: Mapping[str, Any],
+    base_sha256: str,
+    *,
+    part: str = "all",
+    null_replicates: int = NULL_MISSING_REPLICATES,
+) -> dict[str, Any]:
     """Return the follow-up's plan: the base plan's geometries, unchanged, and its own cells.
 
     The geometries are kept whole and in order, since a geometry's place is a seed coordinate;
-    ``task_geometries`` limits the tasks to the gating one.
+    ``task_geometries`` limits the tasks to the gating one. ``part`` is ``"all"``, ``"curve"`` or
+    ``"nulls"``; the nulls' extension to §9.4's 2,000 (amendment 2026-11-22, second entry) is
+    ``part="nulls", null_replicates=2000``, whose first 1,000 are the follow-up's own draws.
+
+    Raises
+    ------
+    ValueError
+        If ``part`` is none of the three.
     """
-    chosen = followup_cells()
+    if part not in ("all", "curve", "nulls"):
+        raise ValueError(f"part is 'all', 'curve' or 'nulls'; got {part!r}")
+    chosen = tuple(
+        c
+        for c in followup_cells()
+        if part == "all" or (part == "curve") == (c.multiple is not None)
+    )
     return {
         **base,
         "cells": [c.name for c in chosen],
         "replicates_by_cell": {
-            c.name: CURVE_REPLICATES if c.multiple is not None else NULL_MISSING_REPLICATES
-            for c in chosen
+            c.name: CURVE_REPLICATES if c.multiple is not None else null_replicates for c in chosen
         },
         "task_geometries": [FOLLOWUP_GEOMETRY],
         "followup": {
@@ -1244,6 +1306,26 @@ def build_followup_plan(base: Mapping[str, Any], base_sha256: str) -> dict[str, 
             "rates": list(NULL_MISSING_RATES),
             "target_b": TARGET_B,
         },
+    }
+
+
+#: The geometries the re-sized cells run on: the gating one, and the unthinned one reported.
+RESIZE_GEOMETRIES: Final[tuple[str, ...]] = ("main_thinned", "main_upper")
+
+
+def build_resize_plan(base: Mapping[str, Any], base_sha256: str) -> dict[str, Any]:
+    """Return the re-run of the cells amendment 2026-11-22 (first entry) re-sized.
+
+    §6.9.1's three family cells and §6.9.3's category cell, sized on the headline statistic and
+    run at the base plan's power count, on :data:`RESIZE_GEOMETRIES`. The base plan's geometries
+    are kept whole, so each cell draws its 2026-11-20 replicates' numbers at its new magnitude.
+    """
+    return {
+        **base,
+        "cells": [c.name for c in CURVE_BASES],
+        "sizing": "headline",
+        "task_geometries": list(RESIZE_GEOMETRIES),
+        "resize": {"base_plan_sha256": base_sha256, "amendment": "2026-11-22, first entry"},
     }
 
 
@@ -1445,6 +1527,11 @@ def main() -> None:
     f = sub.add_parser("followup")
     f.add_argument("--plan", type=Path, required=True)
     f.add_argument("--out", type=Path, required=True)
+    f.add_argument("--part", choices=("all", "curve", "nulls"), default="all")
+    f.add_argument("--null-replicates", type=int, default=NULL_MISSING_REPLICATES)
+    rz = sub.add_parser("resize")
+    rz.add_argument("--plan", type=Path, required=True)
+    rz.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "plan":
         args.out.write_text(json.dumps(build_plan(args)) + "\n", encoding="utf-8")
@@ -1452,7 +1539,16 @@ def main() -> None:
     raw = args.plan.read_bytes()
     plan = json.loads(raw.decode("utf-8"))
     if args.command == "followup":
-        out = build_followup_plan(plan, hashlib.sha256(raw).hexdigest())
+        out = build_followup_plan(
+            plan,
+            hashlib.sha256(raw).hexdigest(),
+            part=args.part,
+            null_replicates=args.null_replicates,
+        )
+        args.out.write_text(json.dumps(out) + "\n", encoding="utf-8")
+        return
+    if args.command == "resize":
+        out = build_resize_plan(plan, hashlib.sha256(raw).hexdigest())
         args.out.write_text(json.dumps(out) + "\n", encoding="utf-8")
         return
     if args.command == "count":
@@ -1464,8 +1560,9 @@ def main() -> None:
         geometry = geometry_from_json(plan["geometries"][slot])
         cell = Cell.parse(args.cell)
         start = _cpu_seconds()
-        result = size_cell(geometry, slot, cell, args.replicates, args.workers)
+        result = size_cell(geometry, slot, cell, args.replicates, args.workers, sizing_rule(plan))
         result |= {
+            "sizing": sizing_rule(plan),
             "geometry": args.geometry,
             "cell": args.cell,
             "replicates": args.replicates,
