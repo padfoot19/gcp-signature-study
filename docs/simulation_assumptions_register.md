@@ -237,7 +237,14 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* Geometry; the missing-data arm and rate.
 - *Not varied.* As R30.
 - *Limits the record states.* As R28; whether §6.9.4's excess on the outage-0.01 null is real.
-- *Status.* Power ≥ 0.994 for every re-sized cell on both geometries; joint rate at most 0.0775 of seven nulls. The carried-over level line for §6.9.4 failed on one null (0.0645, tail 0.002), not explained: not ties, and the design argues for an exact or conservative test. Open with the owner.
+- *Status.* Power ≥ 0.994 for every re-sized cell on both geometries; joint rate at most 0.0775 of seven nulls. The carried-over level line for §6.9.4 failed on one null (0.0645, tail 0.002), not explained: not ties, and the design argues for an exact or conservative test. It did not replicate on fresh seeds (R32).
+
+**R32. The replication of §6.9.4's outage excess.**
+- *Record.* `docs/alternatives_diagnostics.md` 2026-11-22 (third entry).
+- *Driver.* `scripts/study1_battery_calibration.py` (`ffb9d6b`; job file `42dd8e5`). Vanda: the three outage nulls, replicates 2,000 to 3,999.
+- *Steers.* Whether R31's excess on the outage null at 0.01 is a §6.9.4 calibration finding (the owner's decision of 2026-11-22; reading fixed beforehand).
+- *World.* As R31.
+- *Status.* Not replicated: 0.0445 on the fresh 2,000 (tail 0.882), 0.0545 on all 4,000. Nothing changed.
 
 ## 5. Entries: registered values and rules, and scope disclosures
 

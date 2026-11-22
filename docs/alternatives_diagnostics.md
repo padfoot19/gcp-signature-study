@@ -966,3 +966,44 @@ excess is real.
 
 **What follows.** Nothing is changed. The gate's two lines hold under the amended protocol.
 Whether the §6.9.4 excess is chased, and how, is the owner's.
+
+## 2026-11-22 (third entry) — §6.9.4's excess on the outage null at 0.01 does not replicate: 0.0445 on 2,000 fresh replicates, 0.0545 on all 4,000
+
+**Why.** The second entry of the day found §6.9.4 rejecting 0.0645 of the outage null at 0.01 at
+2,000 resamples, upper tail 0.002 against the level line, with no mechanism found. The owner chose
+to run the outage nulls on fresh seeds before anything moved (2026-11-22).
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_battery_calibration.py`
+`ffb9d6b`, its docstring's "The replication"; job file `42dd8e5`). The three outage nulls on the
+gating geometry, 2,000 more each, at replicate numbers 2,000 to 3,999: new seeds under the same
+scheme, independent of the first 2,000, which stand as recorded. *The reading:* if the fresh
+2,000 at 0.01 pass the level line (upper tail ≥ 0.01 against Binomial(n, 0.05)), the excess is
+read as not replicated; if they fail it, as replicated, and it goes to the owner as a
+calibration finding.
+
+**The run.** Vanda, `1606168`–`1606170`, 2026-11-22: all exit 0, 1,200 records, about 460 core-
+hours. The compositions on Vanda and the workstation are byte-identical (SHA-256 `79f0fa7d…`).
+Records: `results/study1_battery_outage_2026-11-22/vanda/`.
+
+**Result** (§6.9.4's rejection rate, Wilson 95%, upper tail; the joint rate).
+
+| outage null | first 2,000 (recorded) | fresh 2,000 | all 4,000 | joint rate, all 4,000 |
+|---|---|---|---|---|
+| 0.01 | 0.0645, tail 0.002 | **0.0445** (0.036–0.054), tail 0.882 | 0.0545 (0.048–0.062), tail 0.103 | 0.0695 (0.062–0.078) |
+| 0.05 | 0.0525, tail 0.318 | 0.0490, tail 0.596 | 0.0508, tail 0.424 | 0.0640 |
+| 0.20 | 0.0530, tail 0.283 | 0.0480, tail 0.673 | 0.0505, tail 0.452 | 0.0040 |
+
+The fresh half's p-values at 0.01 are close to uniform (0.0100 under 0.01, Kolmogorov–Smirnov p
+0.863).
+
+**The reading: not replicated.** The fresh 2,000 at 0.01 pass the line with room. Over 4,000
+the rate is 0.0545, within its interval of 0.05. The first 2,000's failure stands in the second
+entry as recorded, and is read as a fluctuation: at an upper tail of 0.002, on one of six nulls
+looked at, that is uncommon but not implausible. This agrees with the design argument, which
+predicted an exact or conservative test, and with ties having been ruled out.
+
+**What it says.** §6.9.4 holds its level on every missing-data null measured. §9.4's joint rate
+is unchanged in kind: at most 0.0775 on any null's first 2,000, and 0.0695 on the outage null at
+0.01 over all 4,000, both under 0.10.
+
+**What follows.** Nothing is changed.
