@@ -35,7 +35,7 @@
 # logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="b2e1ef8"
+PRECOMMIT_SHA="b2cb1ae"
 REPO="${REPO:-$HOME/gcpsig-battery}"
 OUT="${OUT:-$HOME/battery}"
 STAGE="${STAGE:?set STAGE=size or STAGE=power}"
