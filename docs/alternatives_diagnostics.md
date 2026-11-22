@@ -871,3 +871,98 @@ data at the archive's own rates; a base outcome other than 1; §6.9.9.
 
 **What follows.** Nothing is changed. Which sizing §9.4 means, and so whether §6.9.1 and §6.9.3
 are demoted, and whether the missing-data null enters §9.4's joint rate, are the owner's.
+
+## 2026-11-22 (second entry) — §9.4's gate under its two amendments of the day: every re-sized cell clears 80% on both main geometries, the joint false-positive rate is at most 0.078, and §6.9.4 runs high on one missing-data null, not explained
+
+**Why.** Amendment 2026-11-22 (first entry) sizes every injection on the headline statistic, and
+the second reads the joint false-positive rate as the largest over seven nulls of at least 2,000
+resamples. The first entry superseded the 2026-11-21 family and category cells, and the second
+asked for 1,000 more resamples of each missing-data null than the follow-up ran. This is both.
+
+**The design, fixed before any replicate** (`scripts/study1_battery_calibration.py` `b2cb1ae`;
+job file `99262e1`; plans from the base plan's geometries, so every seed carries over):
+
+- *Re-sized cells.* §6.9.1's three family cells and §6.9.3's category cell, sized by the plan's
+  `headline` rule, then 500 replicates each, on `main_thinned` (the gate) and `main_upper`.
+- *The nulls.* The follow-up's six missing-data nulls taken from 1,000 to 2,000 resamples on
+  their own seeds, the first 1,000 the follow-up's own records.
+- *Lines.* §9.4's: each re-sized cell's power ≥ 0.80 on the gating geometry; the largest of the
+  seven nulls' joint rates ≤ 0.10. The follow-up's, carried over: §6.9.4's rejections on each
+  null pass an upper-tail test at 0.01 against Binomial(n, 0.05).
+
+**The run.** Vanda, 2026-11-22: sizing `1605593`, `1605594`; power `1605595`, `1605596`; nulls
+`1605597`–`1605599`. All exit 0, 400 and 1,200 records, about 890 core-hours.
+
+**Checks.** Both compositions on Vanda equal the workstation's (SHA-256 `fbebccb8…` and
+`03bb8611…`). Records and sizing: `results/study1_battery_resize_2026-11-22/vanda/`.
+
+**Result: the sizing.** Every cell sized, within 3% of the threshold.
+
+| cell | main_thinned | ×stratum sizing | main_upper | ×stratum sizing |
+|---|---|---|---|---|
+| PEAR_portable | 0.3415 | 21.2 | 0.2934 | 23.1 |
+| Mindsong | 0.0289 | 2.38 | 0.0315 | 2.48 |
+| Orion | 0.0254 | 1.96 | 0.0248 | 2.00 |
+| diffuse_onset (ρ) | 6.2e-4 | 2.89 | 3.5e-4 | 2.74 |
+
+On the gating geometry the multiples agree with the follow-up's reading of its own curve (×2.44,
+×1.92, ×2.76). PEAR_portable reaches the headline at a variance scale of 1.34 on its eggs.
+
+**Result: power** (Wilson 95%; the text's reading; the other three bootstrap readings within
+0.002 of it).
+
+| cell | main_thinned | main_upper | mechanism named, thinned |
+|---|---|---|---|
+| PEAR_portable | 1.000 (0.992–1.000) | 1.000 | 0.974 |
+| Mindsong | 1.000 (0.992–1.000) | 1.000 | 0.960 |
+| Orion | 0.994 (0.983–0.998) | 1.000 | 0.970 |
+| diffuse_onset | 0.994 (0.983–0.998) | 0.994 | 0.030 |
+
+In the family cells the mechanism named is rule 3's, instrumental. In the category cell rule 2's
+needs §6.9.2 too, and none was injected.
+
+**Result: the seven nulls** (§6.9.4's own rate, and the joint rate).
+
+| null | §6.9.4 | upper tail | joint rate (Wilson) |
+|---|---|---|---|
+| no missing data (2026-11-21) | — | — | 0.0205 |
+| per-cell, 0.01 | 0.0570 | 0.085 | 0.0635 (0.054–0.075) |
+| per-cell, 0.05 | 0.0530 | 0.283 | 0.0690 (0.059–0.081) |
+| per-cell, 0.20 | 0.0445 | 0.882 | 0.0590 (0.050–0.070) |
+| outage, 0.01 | 0.0645 | **0.002** | 0.0775 (0.067–0.090) |
+| outage, 0.05 | 0.0525 | 0.318 | 0.0625 (0.053–0.074) |
+| outage, 0.20 | 0.0530 | 0.283 | 0.0045 (0.002–0.009) |
+
+**The lines.**
+- *Power: held.* All four cells, on both geometries.
+- *The joint rate: held.* The largest of the seven is 0.0775, so §7.7's fallback is not adopted.
+- *§6.9.4's level: failed on one null.* Outage at 0.01: 129 of 2,000, upper tail 0.002. It read
+  0.063 at 1,000 (tail 0.038), and its second 1,000 read 0.066.
+
+**The diagnosis, made after the line was read.**
+- **Not ties.** About 53% of that null's windows carry no missing data, so the hypothesis was
+  tied permutation statistics split by rounding, the observed statistic being computed by
+  `linear_mmd_squared` and the permuted ones from group sums. Two replicates drawn again
+  reproduce their recorded p exactly, and in 10,000 permutations each, none ties the observed
+  statistic: a tie needs the same non-zero windows in the event group.
+- **The design argues against an excess.** Events and baselines are drawn alike and masked
+  alike. An event's ten baselines share its roster, so the two groups have the same roster
+  composition, which makes a free permutation test exact or conservative, not liberal.
+- **The shape.** The excess runs across the low end of the p distribution (0.0155 under 0.01,
+  0.115 under 0.10; Kolmogorov–Smirnov p 0.052). All six nulls together read 0.0541 under 0.05
+  (649 of 12,000, upper tail 0.022). The three outage nulls share their draws across rates, as
+  do the three per-cell ones, so the six are not independent.
+
+**What it says.**
+- **§6.9.1 and §6.9.3 pass §9.4 at the headline sizing**, and the battery names the instrumental
+  mechanism in about 97% of replicates where a family confound alone reproduces the headline.
+- **With missing data in every window the joint rate is about 0.06 to 0.08**, almost all of it
+  §6.9.4's false positives reaching rule 1, and under 0.10 on every null.
+- **§6.9.4 may be slightly liberal on a lightly-outaged null, or this is a fluctuation**: the
+  record cannot tell, and no mechanism was found.
+
+**What this does not establish.** As the 2026-11-21 and 2026-11-22 entries. Whether the outage
+excess is real.
+
+**What follows.** Nothing is changed. The gate's two lines hold under the amended protocol.
+Whether the §6.9.4 excess is chased, and how, is the owner's.

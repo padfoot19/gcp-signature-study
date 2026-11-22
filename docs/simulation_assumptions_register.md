@@ -228,6 +228,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* As R28; missing data at the archive's own rates.
 - *Status.* Every line held. 80% at ×1.40 (Orion), ×1.45 (Mindsong), ×2.10 (PEAR_portable), ×2.16 (category). §6.9.4's level 0.050–0.063; joint rate with it live 0.005–0.086. Sized on the headline statistic instead, Mindsong, Orion and the category pass and PEAR_portable cannot reproduce the headline. The decision is the owner's.
 
+**R31. §9.4's gate under the two amendments of 2026-11-22.**
+- *Record.* `docs/alternatives_diagnostics.md` 2026-11-22 (second entry).
+- *Driver.* `scripts/study1_battery_calibration.py` (`b2cb1ae`; job file `99262e1`). Vanda: the four re-sized cells on both main geometries, 500 replicates each; the six missing-data nulls taken to 2,000.
+- *Steers.* §9.4's verdicts for §6.9.1 and §6.9.3 and its joint false-positive rate, as amended 2026-11-22.
+- *World.* As R28 and R30.
+- *Production code.* As R28. *Its own:* the headline sizing search, the missing-data nulls.
+- *Varied.* Geometry; the missing-data arm and rate.
+- *Not varied.* As R30.
+- *Limits the record states.* As R28; whether §6.9.4's excess on the outage-0.01 null is real.
+- *Status.* Power ≥ 0.994 for every re-sized cell on both geometries; joint rate at most 0.0775 of seven nulls. The carried-over level line for §6.9.4 failed on one null (0.0645, tail 0.002), not explained: not ties, and the design argues for an exact or conservative test. Open with the owner.
+
 ## 5. Entries: registered values and rules, and scope disclosures
 
 **R07. Test B's family-wise p.**
