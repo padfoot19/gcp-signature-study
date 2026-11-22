@@ -2071,3 +2071,95 @@ consistent with the 0.80 the point was chosen for. The central rule rejects 18 (
 - **The pilots earned their cost.** Both first pilots failed on the one defect, in their first
   40 minutes, before any full run; the second tree pilot (`1599751`) exercises stage 2b's whole
   path on the fixed code before its 2,000 sets are submitted.
+
+## 2026-11-22 — the registered-period rule's stage 2b: through the whole tree the combination holds its level, gives a positive verdict on 71% of effects spread over the registered periods against the central rule's 1%, and fails both of its other lines
+
+**Why.** Stage 2 reads the confirmatory tree with Test A decided by the central rule and the
+period rule together, every set read twice on the same draws: by the central rule alone, and by
+the combination (the owner's decisions of 2026-11-21). Stage 2a fixed each period reading's floor
+(2026-11-21 entry); this is stage 2b, the tree itself.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_period_tree.py`,
+`16f2178`, fixed `c9f7aea`; job file `cd0420f`; floors from stage 2a, plan md5 `ca1467fe…`):
+
+- *Readings.* As stage 2a's entry states them. Test D moves the central window and every event and
+  shadow tile by §6.4's four smallest perturbations and reads the combined p at each; the gate and
+  §7.6's locus read the rule that carried the rejection; Phase 5 and Test C are each read by both
+  rules and combined by min-p ×2. A set's verdict is positive when it is a strong rejection or a
+  suggestive confirmation.
+- *Sets.* 2,000 under no effect; 400 each of `spread_1` and `spread_2` (an effect spread over the
+  registered periods at the claimed total and twice it), `window_1` (in the central window) and
+  `hour_1` (over an hour), the effect cells sharing the first 400 sets' baselines and shadows. Seed
+  2026112101.
+- *Lines.* (1) Level: the combination's positive-verdict rate under no effect passes an exact
+  binomial upper-tail test at 0.01 against 0.05. (2) Spread: the combination is positive on
+  ≥ 0.80 of `spread_1`. (3) Window: of `window_1`'s sets, at most 0.05 are positive under the
+  central rule alone and not under the combination.
+
+**The run.** A pilot set holding all five cells (`1599751`, 9.3 core-hours, 3.7 GB). Then six
+whole-node packs, `1601491`–`1601496`, 2026-11-21 to 22: all exit 0, 2,000 records, about 4,870
+core-hours, 14.7 to 15.3 hours' wall time each.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are byte-
+  identical (SHA-256 `e68997f7…`).
+- Records and the composition: `results/study1_period_tree_2026-11-21/vanda/tree/`.
+
+**Result: positive verdicts** (Wilson 95%).
+
+| cell | sets | central rule alone | combination |
+|---|---|---|---|
+| null | 2,000 | 0.0010 (0.000–0.004) | 0.0015 (0.001–0.004) |
+| spread_1 | 400 | 0.010 (0.004–0.025) | 0.7125 (0.666–0.755) |
+| spread_2 | 400 | 0.070 (0.049–0.099) | 1.000 (0.990–1.000) |
+| window_1 | 400 | 0.870 (0.833–0.899) | 0.810 (0.769–0.845) |
+| hour_1 | 400 | 0.110 (0.083–0.144) | 0.1175 (0.090–0.153) |
+
+Paired, set by set: on `window_1` the combination loses 24 of the central rule's positive
+verdicts and gains none; on `spread_1` it gains 282 and loses 1; under no effect it gains 2 and
+loses 1.
+
+**The lines.**
+1. *Level: held.* 3 of 2,000, upper tail 1.0.
+2. *Spread: failed.* 285 of 400, 0.7125, against 0.80.
+3. *Window: failed.* 24 of 400 lost, 0.060, against 0.05.
+
+**The diagnosis, made after the lines were read and before anything moves.**
+- **The window loss is the doubling, reached through Test D.** 21 of the 24 lost sets hold Test D
+  under the central rule and fail it under the combination, 14 of them strong rejections under the
+  central rule at p 0.0001 to 0.0035. At each perturbation the combination doubles the better of
+  the two p's, so a perturbation the central rule passes with p between 0.025 and 0.05 fails once
+  doubled. The duration ×0.75 and ×1.25 perturbations are the failing ones in 15 of the 21. In all,
+  29 `window_1` sets fail Test D only through the doubling.
+- **The spread shortfall is mostly the period rule's own.** Of the 115 sets not positive: 69
+  fragile under Test D, 22 not rejecting at Test A, 24 left in marginal zones. Of the 69, 28 fail
+  only through the doubling, and the other 41 because the period rule itself loses p < 0.05 at a
+  perturbation, most often when every tile is shortened (duration ×0.75 is the worst perturbation
+  in 47 of the 69). The marginal zones are about the share the floor rule implies: the floor is
+  the median statistic at 0.825× the claimed total, and at the claimed total the period statistic's
+  median is 1.40× the floor, so some sets fall under it by construction (65 of the 378 that
+  reject).
+- **For scale: the central rule on its own home ground loses about as much.** On `window_1`,
+  where the effect sits in its window, the central rule alone is positive in 0.870, not 1.
+
+**A pointer, post hoc, on these same records.** Read with Test D taking the carrying rule's own p
+at each perturbation, no doubling, the combination would be positive on 0.7475 of `spread_1`
+(0.703–0.788), on 0.8575 of `window_1` (5 lost), and on 0.0025 under no effect. So that reading
+would bring the window loss under its line and leave the spread line failed. It was chosen after
+seeing the answer, so it is a pointer to a decision and not a measurement of it: a reading taken
+up would be measured on fresh sets before anything rests on it.
+
+**What it says.**
+- **The combination is still most of what it was built for.** An effect spread over the
+  registered periods at the claimed total gets a positive verdict in 71% of sets against the
+  central window's 1%, and at twice that total in all of them against 7%.
+- **The lines fixed before the run are not met**, and by the margins above. Neither failure is a
+  defect found in the code: each conjunct reads as the owner's decisions say.
+
+**What this does not establish.** The archive; a structured background (stage 1 measured the
+rule's level there, not the tree's); egg counts other than the calendar's model; any reading of
+Test D or of the floors other than the one fixed.
+
+**What follows.** Nothing is changed. Whether to adopt the rule as it stands with both failures
+disclosed, to change how Test D reads the combination and measure that on fresh sets, or to leave
+§5.3's central window alone, is the owner's.

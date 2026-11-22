@@ -195,6 +195,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* Stage 2 (Test D, the gate, Phase 5 on the rule) unmeasured; the archive; the central rule's own excess on the structured background (§7.8-D2).
 - *Status.* All four lines held: level, spread 0.925, window 0.970, weighting event. The decision is the owner's.
 
+**R29. The registered-period rule's stage 2: floors (2a) and the confirmatory tree (2b).**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-21 (2a) and 2026-11-22 (2b); pilots `1599750`, `1599751`.
+- *Driver.* `scripts/study1_period_tree.py` (`16f2178`, fixed `c9f7aea`; job file `cd0420f`). Vanda: 200 floor sets, then 2,000 tree sets in five cells.
+- *Steers.* Whether Phase 3 adopts the period rule beside §5.3's central window, and with it Outcome 13's reading (the owner's decisions of 2026-11-21; nothing amended).
+- *World.* S, on the main set's 465-event calendar tiled at 900 s, as R27; plain background only.
+- *Production code.* Test D's perturbations, the genuineness gate, §7.6's locus, §7.2's zones and verdicts, the outcome assembly, Phase 5's reading and Test C with folds grouped by event. *Its own:* the tiles, the shadow schedules, the block null, the period readings of Phase 5 (a linear block statistic) and Test C (one row a schedule), and the floors.
+- *Varied.* Where the effect sits in time, and its size at two points for the spread.
+- *Not varied.* The structured background; egg counts; Test D's reading of the combination; the floor rule.
+- *Limits the record states.* The archive; the tree on a structured background.
+- *Status.* Level held (0.0015). Spread failed: 0.7125 against 0.80 (central alone 0.010). Window failed: 24 of 400 lost against 20 allowed. Diagnosed: the doubling at Test D's perturbations and the period rule's own fragility when tiles are shortened. The decision is the owner's.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
