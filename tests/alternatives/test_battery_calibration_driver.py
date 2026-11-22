@@ -713,3 +713,26 @@ def test_the_nulls_plan_extends_only_the_nulls_on_the_same_seeds() -> None:
     assert all(bc.Cell.parse(c).multiple is not None for c in curve["cells"])
     with pytest.raises(ValueError):
         bc.build_followup_plan(base, "abc", part="some")
+
+
+def test_the_replication_plan_holds_the_outage_nulls_only_at_4000() -> None:
+    base = {
+        "geometries": [{"name": "tuning"}, {"name": "main_upper"}, {"name": "main_thinned"}],
+        "cells": list(BASE_CELLS),
+        "replicates": {"null": 2000, "power": 500},
+        "block": 10,
+    }
+    plan = bc.build_followup_plan(
+        base, "abc", part="nulls", null_replicates=4000, null_kinds=("missing_null_outage",)
+    )
+    assert plan["cells"] == [
+        "missing_null_outage~r0.01",
+        "missing_null_outage~r0.05",
+        "missing_null_outage~r0.2",
+    ]
+    got = bc.tasks(plan)
+    assert len(got) == 3 * 400 and max(t["last"] for t in got) == 4000
+    # The fresh half starts where the 2,000 recorded stop, under the same task names.
+    assert sum(t["first"] >= 2000 for t in got) == 3 * 200
+    with pytest.raises(ValueError):
+        bc.build_followup_plan(base, "abc", part="nulls", null_kinds=("missing_cell",))

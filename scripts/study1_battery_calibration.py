@@ -89,6 +89,16 @@ The lines, fixed before replicates:
    whether the curve is monotone by §6.8's rule. It is the input to the owner's choice between
    demoting the test and re-sizing its injection.
 
+**The replication** (the owner's decision of 2026-11-22, fixed here before any replicate). At
+2,000 resamples §6.9.4 rejected 0.0645 of the outage null at 0.01 against line 2's 0.05, upper
+tail 0.002, with no mechanism found (``docs/alternatives_diagnostics.md`` 2026-11-22, second
+entry). The three outage nulls run 2,000 more each, at replicate numbers 2,000 to 3,999: new
+seeds under the same scheme, independent of the first 2,000, which stand as recorded. The
+reading: if the fresh 2,000 of the outage null at 0.01 pass line 2, the excess is read as not
+replicated; if they fail it, as replicated, and §6.9.4's level under light outage goes to the
+owner as a calibration finding. The other two rates' fresh 2,000 and all three's 4,000 are
+reported beside it.
+
 Usage::
 
     plan     --registry R --snapshot S --raster G --network-size Y --out plan.json
@@ -97,6 +107,8 @@ Usage::
     compose  --plan plan.json --sized sized/ --records records/ --out battery.json
     followup --plan plan.json --out plan_followup.json               (the follow-up's plan)
     followup --plan plan.json --part nulls --null-replicates 2000 --out plan_nulls.json
+    followup --plan plan.json --part nulls --null-replicates 4000 --null-kinds missing_null_outage
+             --out plan_outage.json                                   (the replication)
     resize   --plan plan.json --out plan_resize.json    (the cells re-sized on the headline)
     compose  --plan plan_followup.json --sized sized/ --records records/ --base-records base/
              --out followup.json
@@ -1273,6 +1285,7 @@ def build_followup_plan(
     *,
     part: str = "all",
     null_replicates: int = NULL_MISSING_REPLICATES,
+    null_kinds: Sequence[str] = NULL_MISSING_KINDS,
 ) -> dict[str, Any]:
     """Return the follow-up's plan: the base plan's geometries, unchanged, and its own cells.
 
@@ -1280,18 +1293,23 @@ def build_followup_plan(
     ``task_geometries`` limits the tasks to the gating one. ``part`` is ``"all"``, ``"curve"`` or
     ``"nulls"``; the nulls' extension to §9.4's 2,000 (amendment 2026-11-22, second entry) is
     ``part="nulls", null_replicates=2000``, whose first 1,000 are the follow-up's own draws.
+    ``null_kinds`` keeps the nulls of those arms only: the replication of 2026-11-22 is
+    ``part="nulls", null_replicates=4000, null_kinds=("missing_null_outage",)``.
 
     Raises
     ------
     ValueError
-        If ``part`` is none of the three.
+        If ``part`` is none of the three, or ``null_kinds`` names a kind that is not a null's.
     """
     if part not in ("all", "curve", "nulls"):
         raise ValueError(f"part is 'all', 'curve' or 'nulls'; got {part!r}")
+    if not set(null_kinds) <= set(NULL_MISSING_KINDS):
+        raise ValueError(f"null kinds are among {NULL_MISSING_KINDS}; got {tuple(null_kinds)}")
     chosen = tuple(
         c
         for c in followup_cells()
-        if part == "all" or (part == "curve") == (c.multiple is not None)
+        if (part == "all" or (part == "curve") == (c.multiple is not None))
+        and (c.multiple is not None or c.kind in null_kinds)
     )
     return {
         **base,
@@ -1529,6 +1547,7 @@ def main() -> None:
     f.add_argument("--out", type=Path, required=True)
     f.add_argument("--part", choices=("all", "curve", "nulls"), default="all")
     f.add_argument("--null-replicates", type=int, default=NULL_MISSING_REPLICATES)
+    f.add_argument("--null-kinds", nargs="+", default=list(NULL_MISSING_KINDS))
     rz = sub.add_parser("resize")
     rz.add_argument("--plan", type=Path, required=True)
     rz.add_argument("--out", type=Path, required=True)
@@ -1544,6 +1563,7 @@ def main() -> None:
             hashlib.sha256(raw).hexdigest(),
             part=args.part,
             null_replicates=args.null_replicates,
+            null_kinds=args.null_kinds,
         )
         args.out.write_text(json.dumps(out) + "\n", encoding="utf-8")
         return
