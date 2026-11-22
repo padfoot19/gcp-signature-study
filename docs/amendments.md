@@ -10975,3 +10975,64 @@ The per-test power target, the joint false-positive target and the fallback are 
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-21 — **basis**. The three tasks the case ended, and their re-run.
 - `docs/alternatives_diagnostics.md` 2026-11-20 (second entry) — **unaffected**. Its 152 units never put a unit at leverage one.
+
+## 2026-11-22 — every §9.4 injection is sized so its mechanism alone brings the headline statistic to the §9.2 threshold
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read. The battery calibration and its follow-up were measured on synthetic data on 2026-11-20 to 22.
+- **Found by:** the follow-up (`docs/alternatives_diagnostics.md` 2026-11-22). Reading why §6.9.1 and §6.9.3 fell short turned up two sizings in the binding text.
+- **Verification:** the follow-up's records hold the network statistic at every multiple of the sizing, so each cell's headline sizing could be read off them.
+- **Decided:** by the owner, 2026-11-22, on the recommendation put to them: the headline reading. They decided after the power curve had been seen, and both readings' results are reported.
+
+**Sections affected:**
+- `pre_registration.md` §9.4 (the sizing rule before the injections, and the §6.9.1, §6.9.2 and §6.9.3 injections), §6.9.3 (its calibration paragraph), and Appendix A (a new row for the sizing and its search ranges).
+- **Cascade into `proposal_v2.tex`:** §5.3, the battery item's sentence on the injection. The PDF is rebuilt in the same commit.
+
+**The finding.** The binding text sized the family injection two ways.
+- §9.4's bullet: "sized so the single-family Test A statistic matches the §9.2 threshold". The harness of 2026-11-20 did this, and sized the category injection on its stratum's statistic likewise.
+- §6.9.1's own paragraph: "at the effect-size magnitude that would reproduce the §9.2-calibrated Phase 3 threshold from one family alone". §6.9.4 sizes its injection "to reproduce the §9.2-threshold headline effect via the archive layer alone".
+
+The two disagree by a factor that decides the verdict. An effect confined to one family, sized to bring that family's own statistic to the threshold, moves the network's statistic to at most a fifth of it: 0.21 for Orion, 0.11 for Mindsong, 0.05 for the category and none for PEAR_portable. So it could not produce the headline the battery is asked to explain. Measured on the gating geometry, sized on the stratum §6.9.1 reaches 0.11 to 0.34 and §6.9.3 0.04, and §10 would demote both. Sized on the headline, Mindsong reaches about 1.00 (at 2.44 times the stratum sizing), Orion about 0.98 (1.92 times) and the category about 0.98 (2.76 times). PEAR_portable's injection does not move the headline statistic at any multiple up to 6.
+
+**The decision** (the owner, 2026-11-22). One rule for every injection: its magnitude is searched until the median, over the sizing replicates, of the headline Test A statistic reaches the §9.2 threshold through that mechanism alone. The headline statistic is the network path's set-level MMD²_{≤5} at the selected c. A mechanism that cannot bring it there within its registered search range is recorded as unreachable. Its power is measured at the range's upper bound, and the record states that it could not produce the headline effect on its own. The search's replicates, tolerance and ranges are the 2026-11-20 harness's, now registered in Appendix A. §6.9.2's and §6.9.4's injections were already sized this way, and their sizes are unchanged.
+
+**What the unamended protocol would have produced.** §6.9.1 and §6.9.3 demoted to exploratory, with every §7.7 rule that needs them.
+
+**What is given up, stated.**
+- *The answer was in view.* The reading was chosen after the power curve was seen and after it was known that the headline reading passes. A sceptical reader should weigh that. The case for it does not rest on the result. An alternative mechanism's test asks whether the alternative could produce the observed headline, and an injection too small to move the headline tests an alternative that could not explain it. §6.9.1's own paragraph and §6.9.4 said so before any measurement.
+- *The tests answer a narrower question.* A family or category effect large enough to matter for the headline is detected. One that is present but too small to carry the headline is not promised detection.
+
+**Not decided here.** Whether the missing-data nulls enter the joint false-positive rate (the next entry).
+
+**The original text.**
+- §9.4: "sized so the single-family Test A statistic matches the §9.2 threshold", "sized so the population-weighted mean reaches the §9.2 threshold", and "at the §9.2 magnitude".
+- §6.9.3: "at the §9.2-calibrated magnitude".
+- In the proposal: "against a mechanism-specific synthetic injection sized to the effect-size threshold above".
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **basis**. The curve and the headline sizing read off it.
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **superseded**. Its family and category power cells were sized on the stratum. They are re-run at the headline sizing on the gating geometry and the unthinned one. Its population and missing-data cells, and its joint false-positive rates, are unaffected by this entry.
+
+## 2026-11-22 (second entry) — §9.4's joint false-positive rate is the largest over seven nulls, six of them carrying missing data alike in events and baselines
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read.
+- **Found by:** the battery calibration of 2026-11-21, whose null windows carry no missing data, so §6.9.4 could not fire and its false positives were absent from the joint rate.
+- **Verification:** the follow-up's six missing-data nulls (`docs/alternatives_diagnostics.md` 2026-11-22), 1,000 resamples each.
+- **Decided:** by the owner, 2026-11-22, on the recommendation put to them.
+
+**Sections affected:**
+- `pre_registration.md` §9.4 (the joint false-positive rate) and Appendix A (the joint false-positive target).
+- **Cascade into `proposal_v2.tex`:** §5.3, the battery item's sentence on the joint false-positive rate. The PDF is rebuilt in the same commit.
+
+**The finding.** The archive carries missing data in every window, and §6.9.4 compares its rates between event windows and baselines. A null with none lets §6.9.4 read not supported by construction. So the joint rate measured on it, 0.021 at the gating geometry, left out every false positive §6.9.4 would make on the archive. With missing data alike in events and baselines, §6.9.4 holds its level (0.050 to 0.063). Its false positives then reach rule 1's archive-handling mechanism whenever the other tests are quiet, and the joint rate rises to 0.058 to 0.086.
+
+**The decision** (the owner, 2026-11-22). The joint false-positive rate is read on seven nulls: one without missing data, and six with §6.9.4's two arms, per-cell missingness and whole-egg outage, at each of the rates 0.01, 0.05 and 0.20. The arms are applied alike to events and baselines, so nothing is event-correlated. Each runs at least 2,000 resamples, and the rate is the largest of the seven, against the same target of 0.10. §6.9.4's own rejection rate on the six is reported. The fallback and its trigger are unchanged.
+
+**What the unamended protocol would have produced.** A joint rate of 0.021 on the gating geometry, missing §6.9.4's share.
+
+**What is given up, stated.** The archive's own missing-data rates are read only after lock-in, so three rates stand for them. A rate outside the three is not measured.
+
+**The original text.** §9.4: "the fraction of resamples in which *any* mechanism is spuriously asserted is the joint false-positive rate, **target ≤ 0.10**". Appendix A: "≤ 0.10, the measured rate over ≥ 2,000 synthetic-null resamples". In the proposal: "under a synthetic null with \emph{no} injected mechanism, over at least 2{,}000 resamples".
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **basis**. The six missing-data nulls at 1,000 resamples each, short of the 2,000 this entry asks. Each is extended to 2,000 on the same seeds.
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unaffected**. Its null without missing data is the first of the seven, measured at 2,000.
