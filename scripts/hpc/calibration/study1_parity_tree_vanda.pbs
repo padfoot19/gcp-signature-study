@@ -1,0 +1,84 @@
+#!/bin/bash
+#PBS -N s1ptree2
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=480gb
+#PBS -l walltime=36:00:00
+#PBS -j oe
+#
+# The confirmatory tree with the period rule read by its two sign halves, on a plain and a
+# structured background (`scripts/study1_parity_tree.py`). The owner's decision of 2026-11-23:
+# the parity reading on the period rule alone, the central rule as §5.3 registers it, Test D on
+# the carrying rule's own p, and a structured background in the run. Two stages, each piloted:
+# the floors (200 sets), then the tree (2,000 sets) on the floors it composes.
+#
+# One pack = the plan's tasks k, k + PACKS, k + 2·PACKS, …, run PAR at a time, each one set on
+# one thread. The tree's table alternates the two families up to set 799, so an even number of
+# packs would keep them apart (the parity run's packs did: `study1_parity_rule_vanda.pbs`). Seven
+# spreads the heavy sets of both, the first 400 of each family, evenly. Submit from OUT, one job a
+# pack (the site's qdel takes no array id):
+#   for k in 0 1 2 3 4 5 6; do qsub -v PACK=$k <this file>; done
+# The floors stage, 200 sets, on three packs:
+#   for k in 0 1 2; do qsub -v PACK=$k,PACKS=3,OUT=$HOME/parity_tree_floors <this file>; done
+# A pilot (one set a family) on two cores:
+#   qsub -v PACK=0,PACKS=1,PAR=2,OUT=$HOME/parity_tree_pilot -l select=1:ncpus=2:mem=24gb \
+#        -l walltime=24:00:00 <this file>
+# A set already recorded is skipped, so a pack cut short is submitted again as it was.
+#
+# Sizes, before the pilots: stage 2b's sets holding all five cells took 13 to 14 core-hours, and
+# its 2,000 sets 4,870. This tree's are the same five cells in its plain family and two in the
+# structured one, so about 6,400 core-hours, 15 hours a pack on seven whole nodes; the floors
+# stage about 250. Whole nodes because a shared one ran at half speed
+# (`study1_tree_stress_vanda.pbs`).
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
+# PY is an interpreter with the project's environment; the job points it at REPO's src/ and
+# checks that it resolved there. OUT holds plan.json, written on the workstation from the
+# 465-event calendar and copied here, and takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="6ec047a"
+REPO="${REPO:-$HOME/gcpsig-ptree}"
+OUT="${OUT:-$HOME/parity_tree}"
+PACK="${PACK:?set PACK}"
+PACKS="${PACKS:-7}"
+PAR="${PAR:-72}"
+DRIVER=scripts/study1_parity_tree.py
+# The driver runs the parity driver's halves, stage 2's tree, stage 1's tiles and background and
+# the tree measurement's generator, features and gate, so all four are pinned too.
+DEPS=(scripts/study1_parity_rule.py scripts/study1_period_tree.py scripts/study1_period_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="${PY:-$HOME/gcpsig-tree/.venv/bin/python}"
+# The code that runs must be the pinned commit's: src/ and the five scripts unchanged since it,
+# nothing uncommitted, and no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+echo "pack $PACK of $PACKS: tasks $PACK, $((PACK + PACKS)), … of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$PACK" "$PACKS" "$((N_TASKS - 1))" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
