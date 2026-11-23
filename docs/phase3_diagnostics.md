@@ -2163,3 +2163,127 @@ Test D or of the floors other than the one fixed.
 **What follows.** Nothing is changed. Whether to adopt the rule as it stands with both failures
 disclosed, to change how Test D reads the combination and measure that on fresh sets, or to leave
 §5.3's central window alone, is the owner's.
+
+## 2026-11-23 — stage 2b's records read again: no reading of the tree's conjuncts clears the spread line, and three quarters of Test A's null variance sits on coordinates a direction-free effect cannot reach
+
+**Why.** After stage 2b missed its spread line (2026-11-22 entry) the owner asked, on 2026-11-23,
+what else could raise the registered-period rule's power. Everything below was computed that day
+to answer, after the lines had been read. Each reading was chosen knowing the result, so each is
+a pointer to a decision and none is a measurement of one. They steered one thing: the owner's
+instruction the same day to measure the parity reading of Test A on fresh sets before deciding
+anything (`scripts/study1_parity_rule.py`, fixed before any replicate at `e580089`).
+
+**The code.** `scripts/study1_period_tree_pointers.py`, four steps. `readings` and `levels` read
+stage 2b's 2,000 records and draw nothing. `halves` and `push` draw windows of their own, 4,000 a
+kind, 900 s and thirty eggs, by stage 2's generators (seeds 2026112301 and 2026112302, fixed in
+the script before the windows were drawn). Workstation, 2026-11-23.
+
+**1. The tree under other readings of its conjuncts** (`readings`; positive verdicts on stage
+2b's own draws).
+
+| reading | null, of 2,000 | `spread_1`, of 400 | `window_1`, of 400 | window sets lost |
+|---|---|---|---|---|
+| as run | 3 | 285 (0.7125) | 324 | 24 |
+| Test D reads the carrying rule's own p, no doubling | 5 | 299 (0.7475) | 343 | 5 |
+| the same, the period rule skipping duration ×0.75 | 7 | 316 (0.790) | 343 | 5 |
+| the same, the period rule reading the two shifts only | 8 | 322 (0.805) | 343 | 5 |
+| no Test D at all | 9 | 322 (0.805) | 368 | 5 |
+| no floor on the period reading | 5 | 300 (0.750) | 324 | 24 |
+| Test C's two readings not doubled | 4 | 290 (0.725) | 326 | 22 |
+| no Test D, no period floor, Test C not doubled | 15 | 361 (0.9025) | 375 | 1 |
+| the level shared 0.2 central, 0.8 period | 3 | 294, and 1 unknown | 263 | 86 |
+| the same, Test D on the carrying rule's own p | 4 | 300, and 1 unknown | 333 | 15 |
+
+A window set is lost when it is positive under the central rule alone and not under the reading.
+An unknown set rejects under the reading and has no Test D value in the records. The second row
+is the 2026-11-22 entry's pointer, recounted.
+
+Where `spread_1`'s 400 sets sit, as run: 378 reject at the combination, 375 of them carried by
+the period rule. Of the 375, 311 have the statistic above its floor. All four perturbations stay
+under 0.05 in 306 on the combined p and in 332 on the period rule's own; duration ×0.75 alone in
+320 and 337.
+
+**2. The statistic level by level** (`levels`; the records hold each rule's level statistics at
+c = 0.5). The *deflection* of a statistic is its mean under the effect, less its mean under no
+effect, over its SD under no effect, each taken over sets.
+
+| | level 1 | level 2 | level 3 | level 4 | level 5 | the sum |
+|---|---|---|---|---|---|---|
+| period rule on `spread_1`: deflection | 0.02 | 11.59 | 1.72 | 10.87 | 1.92 | 6.62 |
+| its share of the sum's null variance | 0.255 | 0.177 | 0.352 | 0.142 | 0.074 | |
+| central rule on `window_1`: deflection | 0.02 | 16.00 | 2.08 | 14.27 | 2.36 | 8.49 |
+| its share of the sum's null variance | 0.241 | 0.151 | 0.390 | 0.135 | 0.083 | |
+
+Over the grid of c the sum's deflection is 2.36, 6.62, 4.86, 3.39, 2.78 and 2.31 for the period
+rule (c = 0.25 to 3) and 3.09, 8.49, 6.04, 4.18, 3.41 and 2.84 for the central rule. Read against
+the null cell's own quantiles over its 2,000 sets, at 0.005 the period rule's sum rejects 0.718
+of `spread_1` and its level 2 alone 0.955; the central rule's 0.873 and 0.993 of `window_1`. The
+recorded permutation p's give 0.745 and 0.865 for the sums, so the null cell's quantiles read
+close to each set's own permutation null.
+
+**3. The two sign halves** (`halves`). The records do not hold the statistic by coordinate. For
+the linear MMD² at c, the set-level deflection is proportional to μᵀWμ / √tr((ΣW)²), with μ a
+window's mean shift, Σ its covariance under no effect and W the level weights; a mask on the
+coordinates changes both, and its ratio to the unmasked value depends on neither the set's size
+nor its weighting. μ and Σ were estimated from 4,000 null windows and 4,000 at four times ρ_w.
+
+| coordinates | count | share of the signal | share of the null variance | deflection, over the whole's |
+|---|---|---|---|---|
+| level 1 | 4 | 0.001 | 0.099 | 0.00 |
+| level 2 | 16 | 0.447 | 0.063 | 1.78 |
+| level 3 | 64 | 0.094 | 0.142 | 0.25 |
+| level 4 | 256 | 0.407 | 0.057 | 1.71 |
+| level 5 | 1,024 | 0.051 | 0.028 | 0.31 |
+| sign-flipping (odd) | 682 | −0.001 | 0.742 | 0.00 |
+| sign-keeping (even) | 682 | 1.001 | 0.258 | 1.97 |
+
+Over the grid of c the whole reads 0.35, 1.00, 0.77, 0.54, 0.44 and 0.37 of its value at 0.5, and
+the even half 1.92, 1.97, 1.86, 1.86, 1.88 and 1.90.
+
+*The check.* Step 2 holds ten of these ratios at the set level, from records this calculation
+never read: each level alone over the sum is 0.00, 1.75, 0.26, 1.64 and 0.29, against 0.00, 1.78,
+0.25, 1.71 and 0.31 here; each c over c = 0.5 is 0.36, 0.73, 0.51, 0.42 and 0.35, against 0.35,
+0.77, 0.54, 0.44 and 0.37. The largest gap is 7%.
+
+**4. A consistent push** (`push`; 4,000 windows of each of the null, four times ρ_w, and every
+egg's mean raised so that the window's mean network z is four times Z₀). At one multiple the
+push's deflection of the whole is 2.77 times the correlation's. All of it is on the odd half
+(share 1.000), which alone has 1.19 times the whole's deflection. Its level shares are 0.435,
+0.115, 0.341, 0.047 and 0.062; the 2026-09-18 verification's push at Z₀ recorded 0.431, 0.113,
+0.342, 0.045 and 0.061 (`docs/phase6_diagnostics.md`). With step 2's set-level deflections for
+the correlation, the whole's predicted deflection for a push is 23.5 times the multiple squared
+for the central rule in its window and 18.3 for the period rule over the registered seconds.
+
+**What it says.**
+- **No reading of the tree's conjuncts clears the line with room.** With Test D removed
+  altogether the rate is 0.805. Three conjuncts bind together: 22 sets miss Test A's doubled p,
+  64 of the 375 period-carried rejections sit under the floor, and 43 lose a perturbation on the
+  period rule's own p.
+- **Duration ×0.75 is a quarter of the data removed.** §5.1's feature is a mean over 3-second
+  sub-paths, so a shorter tile changes how many it averages and nothing else. For an effect near
+  the rule's 80%-power point that perturbation is a second test at lower power.
+- **The sum's noise is mostly on levels that carry little of this signal.** Levels 1 and 3 hold
+  61% of the period statistic's null variance and about a tenth of the signal (step 3); level 2
+  alone has 1.75 times the sum's deflection.
+- **§7.6's identity places it exactly.** The coordinates that flip sign with the network z-series
+  carry none of a direction-free effect's signal and 74% of the null variance. The other half
+  alone has 1.97 times the whole's deflection, which is what an effect 1.40 times larger would
+  give, and it is nearly indifferent to c.
+- **c is not a lever.** 0.5 is the best of the grid for the whole statistic under both rules.
+- **A push is all on the odd half**, so reading the two halves separately and doubling the
+  smaller p costs a push the doubling against a gain of 1.19 in deflection.
+
+**What this does not establish.**
+- **Anything, as a measurement.** Every reading was chosen after the result. The counts in step 1
+  are exact recounts of stage 2b's records; they are not what fresh sets would give.
+- **The set level, for the halves.** Step 3 is a window-level calculation. It reproduces ten
+  set-level ratios within 7%, and no set has been read by half.
+- **The level under any of these readings**, beyond the null cell's counts in step 1.
+- **Power against anything but generator (ii)**, whose correlation has no direction by
+  construction, and the one push of step 4.
+
+**What follows.** Nothing is amended and no cut moves. The parity reading is measured on fresh
+sets: Test A alone first (`scripts/study1_parity_rule.py`, seed 2026112303, its four lines fixed
+in the driver), its push cells at 0.4 and 0.45 of Z₀, where step 4 puts the whole's deflection at
+3.8 and 3.7 and a deflection of 3.4 read 0.8 in step 2. The tree under the reading is a second
+stage. Registered as R33 (`docs/simulation_assumptions_register.md`).

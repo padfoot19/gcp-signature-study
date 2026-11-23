@@ -206,6 +206,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Limits the record states.* The archive; the tree on a structured background.
 - *Status.* Level held (0.0015). Spread failed: 0.7125 against 0.80 (central alone 0.010). Window failed: 24 of 400 lost against 20 allowed. Diagnosed: the doubling at Test D's perturbations and the period rule's own fragility when tiles are shortened. The decision is the owner's.
 
+**R33. Stage 2b's records read again, and a window-level calculation by sign half.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-23.
+- *Driver.* `scripts/study1_period_tree_pointers.py`. Workstation: R29's 2,000 tree records, and 4,000 windows a kind drawn for the two window-level steps.
+- *Steers.* The owner's instruction of 2026-11-23 to measure the parity reading of Test A on fresh sets before deciding on the period rule (`scripts/study1_parity_rule.py`, `e580089`); and that run's push multiples. Nothing amended.
+- *World.* S, as R29, for the recounts. For the window-level steps: single windows of 900 s and thirty eggs, the binomial null, generator (ii) at four times ρ_w, and a consistent push at four times Z₀.
+- *Production code.* §5.1's feature, `sign_flip_odd_mask`, and stage 2's classification, which the recounts vary. *Its own:* the alternative readings of the conjuncts; the deflection ratio μᵀWμ / √tr((ΣW)²).
+- *Varied.* How Test D, the floor, Test C and the combination's weights are read; the coordinates kept; c.
+- *Not varied.* Everything R29 did not; the effect is direction-free but for the one push.
+- *Limits the record states.* Every reading was chosen after stage 2b's result, so none is a measurement; the halves are a window-level calculation, checked against ten set-level ratios (largest gap 7%); no level is measured.
+- *Status.* Pointers only. No reading of the conjuncts clears 0.80 with room (0.805 with Test D removed). The sign-flipping half holds 74% of Test A's null variance and none of a direction-free effect's signal; the other half alone has 1.97 times the whole's deflection. The parity reading's own measurement is in progress.
+
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
 - *Driver.* `scripts/study1_battery_calibration.py` (`c818bd8`; three tasks re-run at `00b4395`). Vanda, 24 cells at three geometries, 2,000 null and 500 power replicates each.
