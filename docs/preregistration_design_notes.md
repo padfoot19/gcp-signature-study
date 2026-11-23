@@ -1835,6 +1835,11 @@ The owner decides, as an amendment.
     - The clone's index had not been written since 2026-11-19, so no write raced.
     - The likelier cause is the check's 30-second git timeout on a loaded node over network storage. The same command took 0.8 s on the login node.
     - The refused indices are rerun in one more pack.
+- **A helper pack (2026-11-23, the owner's decision).** A fourth 24-core pack, `scripts/hpc/calibration/study1_phase4_partial_windows_stage2_helper.sh` run by the same packer, takes the first `parallel` slot that frees once the L2 finalize has started (`-W depend=after:` on it).
+  - **What it runs:** every task a pack has tried and failed, and pack 1's tasks from the top of its list down.
+  - **The margin:** it starts a pack-1 task only while at least 36 of pack 1's tasks below it are unstarted, one and a half of pack 1's rounds. So pack 1 cannot reach a task the helper is still computing.
+  - **What does not change:** each task it runs is the unchanged stage-2 job file, with the same guards, driver and record.
+  - **The test:** `tests/controls/runners/test_phase4_partial_windows_stage2_helper.py`, on the real 1,000-task table, through `pack_parallel.pbs`. Four mutants are killed.
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
