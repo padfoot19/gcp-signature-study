@@ -1828,6 +1828,13 @@ The owner decides, as an amendment.
   - Three, not four: Atlas runs four `parallel` jobs a user, and the fourth slot is the Study 2 L2 run's.
   - Throughput: 72 cores, about 14 rounds of 24 tasks of about 6 hours, so 3–4 days once the packs start.
   - A task refused by its end-of-task git check (a git read racing in the shared clone) leaves no record, and one more pack of the missing indices finishes it.
+- **As it ran (read 2026-11-23).** The packs started on 2026-11-20 at 11:17 and 12:36, and on 2026-11-21 at 00:13. By 2026-11-23 13:38 they had recorded 385 tasks.
+  - **Task time:** a task took a median 10.8, 15.0 and 9.7 h in packs 0, 1 and 2. That is 1.6–2.5× Vanda's 6.1 h, so the run costs about 12,000 core-hours, not 6,100.
+  - **Pack 1** has 14 rounds of about 15 h, about 210 h against its 240 h walltime.
+  - **The git check:** 11 tasks were refused, all in pack 0 on one node. Ten were refused at the end of the task and one at its start, all with git status unreadable (`dirty=None`).
+    - The clone's index had not been written since 2026-11-19, so no write raced.
+    - The likelier cause is the check's 30-second git timeout on a loaded node over network storage. The same command took 0.8 s on the login node.
+    - The refused indices are rerun in one more pack.
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
