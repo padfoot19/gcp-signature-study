@@ -12,18 +12,19 @@
 #
 # One pack = the plan's tasks k, k + PACKS, k + 2·PACKS, …, run PAR at a time, each one replicate
 # set on one thread. The full plan is 1,000 tasks ordered by replicate, 600 sets of the `plain`
-# family and 400 of `structured`, so striding gives every pack its share of each. Submit from
-# OUT, one job a pack (the site's qdel takes no array id):
+# family and 400 of `structured`. The table alternates the two families up to replicate 399, so
+# an even stride keeps them apart: packs 0, 2 and 4 hold those plain sets and run longest (4.2
+# hours in the run of 2026-11-23, against 2.5 for the others; this said the stride gave every
+# pack its share of each). Submit from OUT, one job a pack (the site's qdel takes no array id):
 #   for k in 0 1 2 3 4 5; do qsub -v PACK=$k <this file>; done
 # The pilot plan, one set a family, is 2 tasks:
 #   qsub -v PACK=0,PACKS=1,PAR=2,OUT=$HOME/parity_rule_pilot -l select=1:ncpus=2:mem=16gb \
 #        -l walltime=04:00:00 <this file>
 # A set already recorded is skipped, so a pack cut short is submitted again as it was.
 #
-# Sizes, before the pilot: stage 1's pilot (1597310) ran about 12.5 ms a window. A `plain` set
-# here is 12 cells and five shadows, about 400,000 windows and 1.5 core-hours; a `structured`
-# set two cells, about 0.65. The plan is then about 1,150 core-hours, under three hours a pack on
-# a whole node. A whole node because a shared one ran at half speed (`study1_tree_stress_vanda.pbs`).
+# Sizes, from the pilot (1611580, 2026-11-23): a `plain` set, 12 cells and five shadows, took
+# 4,677 s and a `structured` set, two cells, 2,023 s, each at about 1 GB. The run took 1,065
+# core-hours. A whole node because a shared one ran at half speed (`study1_tree_stress_vanda.pbs`).
 #
 # REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and drivers equal it.
 # PY is an interpreter with the project's environment; the job points it at REPO's src/ and

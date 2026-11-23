@@ -2287,3 +2287,152 @@ sets: Test A alone first (`scripts/study1_parity_rule.py`, seed 2026112303, its 
 in the driver), its push cells at 0.4 and 0.45 of Z₀, where step 4 puts the whole's deflection at
 3.8 and 3.7 and a deflection of 3.4 read 0.8 in step 2. The tree under the reading is a second
 stage. Registered as R33 (`docs/simulation_assumptions_register.md`).
+
+## 2026-11-23 (second entry) — Test A read by sign parity, on 1,000 fresh sets: the level holds and a direction-free effect on a plain background is found far more often, the gain is gone on the structured background, and the direction line fails
+
+**Why.** The first entry of this date pointed at the sign-flipping half of §5.1's feature as where
+Test A's noise sits, and the owner asked for the measurements before any decision. This is the
+first: Test A alone, on both window rules, on fresh sets.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_parity_rule.py`,
+`e580089`; job file `bc6cfab`; seed 2026112303):
+
+- *The reading.* Each rule's statistic is split into its sign-keeping (even) and sign-flipping
+  (odd) halves, each read on the whole's own permutations. A rule's p is twice the smaller half's
+  (the *pair*); the two rules are combined as stage 1 combined them. Recorded beside it on every
+  set: the whole (Test A as registered), each half alone, and the two halves by Test B's
+  standardised max-statistic.
+- *Sets.* 600 plain, 30 eggs, on the 465-event calendar: no effect; an effect spread over the
+  registered periods at 0.5, 0.625, 0.75 and 1 times the claimed total; one in §5.3's window at
+  the same four multiples of ρ_w; the hour; and two cells of a consistent push, in the window at
+  0.4 of Z₀ and spread at 0.45, sized by the first entry's step 4. 400 structured (stage 1's year
+  terms and bursts at 1×): no effect, and the spread effect at 1.
+- *Lines.* (1) Level: under the pair, each rule and the combination on `null`, and the period
+  rule on `null_structured`, pass an exact binomial upper-tail test at 0.01 against 0.05. (2)
+  Spread: the combination under the pair rejects ≥ 0.80 of `spread_1`. (3) Window: ≥ 0.95 of
+  `window_1`. (4) Direction: on each push cell the pair is no more than 0.05 below the whole, for
+  the rule the cell is built for and for the combination.
+
+**The run.** A pre-flight on the workstation, one set a family on 32 of the calendar's schedules
+(every event of more than one window, the two longest, four under 900 s). A pilot on Vanda
+(`1611580`, one set a family: exit 0, a plain set 4,677 s, a structured one 2,023 s, 1.0 GB).
+Then six whole-node packs, `1611819`–`1611824`, 2026-11-23: all exit 0, 1,000 records, 1,065
+core-hours (825 plain, 240 structured), 2.5 to 4.2 hours' wall time. Packs 0, 2 and 4 held every
+plain set of replicates 0 to 399 and ran longest: a stride of six over a table that alternates
+two families keeps them apart, where the job file's comment said it mixed them.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are
+  byte-identical (SHA-256 `3afb9f39…`).
+- The pilot's two sets equal the run's replicate 0 in every cell.
+- The whole reading agrees with stage 1's on its own sets: the combination rejects 0.920 of
+  `spread_1` here and 0.925 there, 0.972 and 0.970 of `window_1`.
+- Records and the composition: `results/study1_parity_rule_2026-11-23/vanda/full/`.
+
+**Result: the combination's rejection rate**, at 0.05 and at 0.005.
+
+| cell | sets | whole, as registered | pair |
+|---|---|---|---|
+| null | 600 | 0.053 / 0.003 | 0.063 / 0.007 |
+| spread_0.5 | 600 | 0.227 / 0.042 | 0.342 / 0.105 |
+| spread_0.625 | 600 | 0.388 / 0.095 | 0.537 / 0.228 |
+| spread_0.75 | 600 | 0.655 / 0.250 | 0.803 / 0.497 |
+| spread_1 | 600 | 0.920 / 0.658 | 0.980 / 0.847 |
+| window_0.5 | 600 | 0.307 / 0.065 | 0.425 / 0.153 |
+| window_0.625 | 600 | 0.527 / 0.162 | 0.687 / 0.367 |
+| window_0.75 | 600 | 0.757 / 0.387 | 0.868 / 0.605 |
+| window_1 | 600 | 0.972 / 0.803 | 0.990 / 0.945 |
+| hour_1 | 600 | 0.452 / 0.117 | 0.603 / 0.268 |
+| push_window | 600 | 0.560 / 0.278 | 0.497 / 0.237 |
+| push_spread | 600 | 0.667 / 0.347 | 0.607 / 0.298 |
+| null_structured | 400 | 0.105 / 0.020 | 0.138 / 0.035 |
+| spread_1_structured | 400 | 0.790 / 0.482 | 0.777 / 0.475 |
+
+**Each rule on the cells built for it**, at 0.05.
+
+| rule, cell | whole | even half | odd half | pair |
+|---|---|---|---|---|
+| period, null | 0.050 | 0.050 | 0.045 | 0.060 |
+| period, null_structured | 0.043 | 0.048 | 0.050 | 0.040 |
+| period, spread_0.75 | 0.757 | 0.922 | 0.043 | 0.868 |
+| period, spread_1 | 0.960 | 0.997 | 0.065 | 0.990 |
+| period, spread_1_structured | 0.840 | 0.873 | 0.062 | 0.805 |
+| period, push_spread | 0.728 | 0.068 | 0.773 | 0.692 |
+| central, null | 0.053 | 0.055 | 0.045 | 0.060 |
+| central, null_structured | 0.155 | 0.195 | 0.048 | 0.172 |
+| central, window_0.75 | 0.847 | 0.950 | 0.065 | 0.915 |
+| central, window_1 | 0.990 | 0.997 | 0.057 | 0.995 |
+| central, push_window | 0.678 | 0.048 | 0.710 | 0.620 |
+
+The multiple at which a reading reaches 0.80, by §6.8.7's interpolation: the period rule on the
+spread cells at 0.797 as registered, 0.708 under the pair and 0.657 on the even half alone; the
+central rule on the window cells at 0.717, 0.661 and 0.587; the combination at 0.878 and 0.748 on
+the spread cells and 0.795 and 0.700 on the window cells. The two halves read by the
+max-statistic are within 0.012 of the pair in every cell, at every level read.
+
+**The lines.**
+1. *Level: held.* Under the pair the central rule rejects 36 of 600 on `null` (upper tail 0.152),
+   the period rule 36 (0.152), the combination 38 (0.084); the period rule 16 of 400 on
+   `null_structured` (0.850).
+2. *Spread: held.* 588 of 600, 0.980 (Wilson 0.965–0.989).
+3. *Window: held.* 594 of 600, 0.990 (0.978–0.995).
+4. *Direction: failed.* The pair is below the whole by 0.058 for the central rule on
+   `push_window` and by 0.063 for the combination there; by 0.037 for the period rule on
+   `push_spread`, which is inside the line, and by 0.060 for the combination. 0.05 was allowed.
+
+**Read after the lines**, from the same records and chosen knowing the result.
+- **The halves at the set level.** On the plain null the even half holds 0.30 of the period
+  statistic's variance and the odd half 0.75 (0.32 and 0.66 for the central rule). On `spread_1`
+  the period rule's whole has a deflection of 6.78 and its even half 12.29, a ratio of 1.81; the
+  central rule's on `window_1` are 7.78 and 13.77, 1.77. The first entry's window-level
+  calculation gave 1.97.
+- **Why the gain is smaller than that ratio.** Under the effect the statistic's spread is the
+  signal's own and the reading does not touch it: on `spread_1` the period statistic's SD is
+  5.0e-6 for the whole and 4.7e-6 for the even half, against null SDs of 1.59e-6 and 0.87e-6. So
+  halving the null SD moves the 80%-power point by a factor of 1.21 for the even half alone
+  (0.797 to 0.657), and by 1.13 for the pair, where the deflection alone suggested 1.40.
+- **Why the gain is gone on the structured background.** Year terms and bursts are variance
+  structure, which has no direction, so all of it lands on the even half. The period statistic's
+  even half has a null SD of 1.71e-6 there against 0.87e-6 on the plain background, and its odd
+  half 1.30e-6 against 1.38e-6. The even half then holds 0.71 of the null variance, its
+  deflection on the spread effect is 6.43 against the whole's 5.50, and the pair's doubling costs
+  more than that buys: the period rule reads 0.805 under the pair against 0.840 as registered.
+- **The central rule's excess on the structured null is the even half's.** It rejects 62 of 400
+  as registered (§7.8-D2's exposure, known since stage 1), 78 on the even half, 19 on the odd
+  half and 69 under the pair. The combination goes from 42 to 55: 18 sets gained and 5 lost
+  (exact sign test, two-sided 0.011).
+- **The plain null.** Each half's p is uniform for both rules (Kolmogorov–Smirnov p 0.47 to
+  0.98) and the two halves are independent (Spearman +0.03 and +0.01). Of the rates looked at,
+  one is out: the central rule's even half under 0.025 in 25 of 600 (upper tail 0.010).
+
+**A pointer, post hoc, on these same records.** With the period rule read by the pair and the
+central rule left as registered, the combination rejects 0.057 of `null` (upper tail 0.251) and
+0.110 of `null_structured` (0.105 as registered), 0.980 of `spread_1` (0.847 at 0.005), 0.972 of
+`window_1`, 0.562 of `push_window`, 0.603 of `push_spread` (0.667 as registered) and 0.772 of
+`spread_1_structured` (0.790). It was chosen after seeing the answer: a pointer to a decision,
+not a measurement of it.
+
+**What it says.**
+- **On a plain background the reading finds a direction-free effect far more often.** At the
+  claimed total the combination's rate at §7.1's clean cut goes from 0.658 to 0.847 for a spread
+  effect and from 0.803 to 0.945 for one in the window, and its 80%-power point moves from 0.878
+  to 0.748 of the claimed spread total.
+- **That gain needs a background with no variance structure of its own.** With the year terms and
+  bursts at 1× there is none, and the pair is a point or two below the registered reading.
+- **It sharpens the central rule's known exposure.** The pair concentrates the central rule's
+  excess on the structured null, and the combination's false-rejection rate there rises from
+  0.105 to 0.138.
+- **A consistent push pays about six points** where the registered reading sits near 0.6 to 0.7,
+  one point more than the line allowed. The odd half alone reads above the whole, as the first
+  entry's 1.19 said; the doubling costs more than that.
+- **The first entry overstated the size, twice over**: the deflection ratio is 1.8 at the set
+  level, not 1.97, and a deflection ratio is not a power ratio when the statistic's spread under
+  the effect is the signal's own.
+
+**What this does not establish.** The tree under any reading. The archive: how much variance
+structure it has decides which of these two backgrounds it is nearer, and nothing here measures
+that. Structure at sizes other than 1×, or a variance that drifts between an event and its
+shadows. A push whose sign differs by event.
+
+**What follows.** Nothing is amended and no cut moves. Whether to go on to the tree, and under
+which reading, is the owner's. Registered as R34.

@@ -215,7 +215,18 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* How Test D, the floor, Test C and the combination's weights are read; the coordinates kept; c.
 - *Not varied.* Everything R29 did not; the effect is direction-free but for the one push.
 - *Limits the record states.* Every reading was chosen after stage 2b's result, so none is a measurement; the halves are a window-level calculation, checked against ten set-level ratios (largest gap 7%); no level is measured.
-- *Status.* Pointers only. No reading of the conjuncts clears 0.80 with room (0.805 with Test D removed). The sign-flipping half holds 74% of Test A's null variance and none of a direction-free effect's signal; the other half alone has 1.97 times the whole's deflection. The parity reading's own measurement is in progress.
+- *Status.* Pointers only. No reading of the conjuncts clears 0.80 with room (0.805 with Test D removed). The sign-flipping half holds 74% of Test A's null variance and none of a direction-free effect's signal; the other half alone has 1.97 times the whole's deflection by this calculation. Measured on fresh sets it is 1.8, and worth less than that in power (R34).
+
+**R34. Test A read by sign parity, on both window rules.**
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-23 (second entry); pilot `1611580`.
+- *Driver.* `scripts/study1_parity_rule.py` (`e580089`; job file `bc6cfab`). Vanda, 1,000 sets read in fourteen cells.
+- *Steers.* Whether Test A is read by its two sign halves, on the period rule or on both, and with it whether the period rule can meet stage 2b's spread line (the owner's instruction of 2026-11-23; nothing amended).
+- *World.* S, on the main set's 465-event calendar tiled at 900 s, as R27. Plain sets: null; a spread effect and a window effect at four multiples each; the hour; a consistent push in the window and one spread, at 0.4 and 0.45 of Z₀. Structured sets (year terms and bursts at 1×): null, and the spread effect.
+- *Production code.* §5.1's feature, `sign_flip_odd_mask`, the engine's level permutation test for the central rule, and Test B's standardised max-statistic. *Its own:* stage 1's tiles, shadows and block null; the split into halves; the push draw.
+- *Varied.* The reading (whole, each half, the pair, the max-statistic); where the effect sits and its size; whether it has a direction; the background.
+- *Not varied.* S1, S2, S5–S10, S13–S15; thirty eggs; the structure's size; a push of one sign only; no drift between an event and its shadows.
+- *Limits the record states.* The tree is unmeasured under any of these readings; which background the archive is nearer is unknown; the mixed reading (the pair on the period rule alone) is post hoc.
+- *Status.* Level, spread (0.980) and window (0.990) held; direction failed (the pair 0.058 to 0.063 below the whole on three of four readings, 0.05 allowed). On the plain background the combination's rate at the clean cut rises from 0.658 to 0.847 on the spread effect; on the structured background the pair gains nothing (0.777 against 0.790) and raises the combination's false-rejection rate from 0.105 to 0.138. The decision is the owner's.
 
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
