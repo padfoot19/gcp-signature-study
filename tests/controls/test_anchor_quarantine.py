@@ -147,6 +147,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_level_locus_verification.py",
         "study1_level_share_directional.py",
         "study1_parity_rule.py",  # Z0, and stage 1's cells: its pushes are multiples of Z0
+        "study1_parity_tree.py",  # Z0, and stage 2's cells: its pushes are multiples of Z0
         "study1_period_rule.py",  # rho_window_equivalent and xi_0: its injections are multiples of them
         "study1_period_tree.py",  # rho_window_equivalent: stage 2 injects its multiples, as stage 1 does
         "study1_period_tree_pointers.py",  # Z0 and rho_window_equivalent: its windows are drawn at them
