@@ -1152,7 +1152,10 @@ class TestShortBodiesAreNotCountedAsDownloads:
             # floor guard entirely left all 364 tests green. Two guards, one exception type
             # — `testing_instructions.md` §2.6. The truncated-gzip case this class's own
             # docstring names as measured was the one absent from the list.
-            gzip.compress(b"13,0,,100\n"),
+            # ``mtime=0``: the stream is this case's test id, and the header's default time
+            # stamp made two xdist workers that collected a second apart disagree on it
+            # ("Different tests were collected", 2026-11-23).
+            gzip.compress(b"13,0,,100\n", mtime=0),
         ],
     )
     def test_a_body_below_the_floor_is_a_failure_not_a_download(
