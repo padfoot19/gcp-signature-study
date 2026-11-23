@@ -2436,3 +2436,63 @@ shadows. A push whose sign differs by event.
 
 **What follows.** Nothing is amended and no cut moves. Whether to go on to the tree, and under
 which reading, is the owner's. Registered as R34.
+
+## 2026-11-23 (third entry) — the parity tree's floors: each half's own floor at its own 80%-power point, 4.53e-6 for the sign-keeping half and 7.40e-6 for the sign-flipping one, where the period rule's pair rejects 0.775 and 0.750 of sets
+
+**Why.** On 2026-11-23 the owner chose to run the tree with the period rule read by its pair,
+the central rule as §5.3 registers it, Test D on the carrying rule's own p, and a structured
+background in the run (option 2, after the second entry of this date). A period-carried rejection
+is judged on the half that carried it, against that half's floor, and §9.2 sets a floor as the
+median of a reading's statistic at its test's 80%-power point. Stage 2a measured the whole
+statistic's floor (2026-11-21); each half needs its own. This is the run's first stage; the tree
+is its second, and is recorded in its own entry when it has run.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_parity_tree.py`,
+`6ec047a`; job file `ec41dbd`; seed 2026112304):
+
+- *Where the floors are read.* The sign-keeping half on an effect spread over the registered
+  periods at 0.708 of the claimed total, where the period rule's pair crossed 0.80 on the parity
+  run's spread cells (second entry). The sign-flipping half on a consistent push spread over the
+  registered seconds at 0.493 of Z₀: the parity run's push cell read 0.692 at 0.45 of Z₀, which
+  its spread cells reach at 0.646, so 0.45 · 0.708 / 0.646.
+- *The floors.* Over 200 sets, each holding both cells: the median of the even half's statistic
+  on the spread cell and of the odd half's on the push cell, and of the period Test C's AUC and
+  Phase 5's block statistic on the spread cell.
+- *A check on the points.* Stated before the composition was read, though not in the driver: at
+  each point the pair's rejection rate at 0.05 should have a 95% Wilson interval containing 0.80.
+
+**The run.** A pre-flight on the workstation on 20 of the calendar's schedules (every event of
+more than one window, the shortest and the longest), effects at six times their size and B = 199,
+ran a floors set and a tree set of each family through Test D and both gates; with B = 199 it
+checks the paths, not the verdicts. A pilot on Vanda (`1615783`: one set, 3,039 s on two cores,
+2.8 GB). Then three whole-node packs, `1615941`–`1615943`, 2026-11-23: all exit 0, 200 records,
+184 core-hours, 57 minutes' wall time, peak 2.79 GB.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are byte-
+  identical (SHA-256 `e5589581…`).
+- The pilot's set equals the run's set 0 in every cell.
+- Records and the composition: `results/study1_parity_tree_2026-11-23/vanda/floors/`.
+
+**Result.**
+
+| reading | floor | stage 2a's, the whole statistic at 0.825× | the central rule's (§9.2) |
+|---|---|---|---|
+| Test A, sign-keeping half, spread at 0.708× | 4.528e-6 | 6.843e-6 | 2.587e-4 |
+| Test A, sign-flipping half, push at 0.493 Z₀ | 7.403e-6 | | |
+| Test C, AUC, spread | 0.5241 | 0.5358 | 0.540 |
+| Phase 5, block statistic, spread | 1.437e-3 | 1.9375e-3 | 2.239e-3 |
+
+At its point the pair rejects 155 of 200 spread sets (0.775, Wilson 0.712–0.827) and 150 of 200
+push sets (0.750, 0.686–0.805). The carrying half is the sign-keeping one in 194 of the 200
+spread sets and the sign-flipping one in 194 of the 200 push sets.
+
+**What it says.**
+- **Both points pass the check.** The push point reads 0.750, 1.8 standard errors under 0.80, so
+  its floor is the median a little below its 80% point and, if anything, low.
+- **Each half carries the effect it was built for,** in 97% of sets.
+
+**What follows.** The tree's plan is written from this composition
+(`results/study1_parity_tree_2026-11-23/plan_tree.json`, md5 `ed1bb0ad…`, 2,000 sets). Its pilot
+`1616151`, one set of each family, is running; the seven packs, `1616152`–`1616158`, wait on the
+pilot and start only if it exits cleanly. Registered as R35.
