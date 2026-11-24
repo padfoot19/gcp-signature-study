@@ -183,6 +183,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_xor_edge.py",
         "study1_xor_verdict.py",
         "study2_egg_quality_measurement.py",  # through the chance-claims script; imports no anchor
+        "study2_power_audit.py",  # Z0 and xi_0: its planted effects are multiples of them
         "study2_structure_roster_measurement.py",  # through the chance-claims script; imports no anchor
         "study2_sweep_chance_claims.py",  # through event_set_calibration; reads no anchor value
         # Job files, by their inline Python (lens 3, I1):
