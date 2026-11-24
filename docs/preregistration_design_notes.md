@@ -1840,6 +1840,10 @@ The owner decides, as an amendment.
   - **The margin:** it starts a pack-1 task only while at least 36 of pack 1's tasks below it are unstarted, one and a half of pack 1's rounds. So pack 1 cannot reach a task the helper is still computing.
   - **What does not change:** each task it runs is the unchanged stage-2 job file, with the same guards, driver and record.
   - **The test:** `tests/controls/runners/test_phase4_partial_windows_stage2_helper.py`, on the real 1,000-task table, through `pack_parallel.pbs`. Four mutants are killed.
+- **Pack 0 requeued (read 2026-11-25).** At 22:22 on 2026-11-24, `1045670[0]` was killed by a node fault: its node's PBS daemon reported it could not clean up the job's control groups. PBS requeued the job, with exit status −4.
+  - **What was lost:** pack 0 had recorded 222 tasks, and its 24 running tasks were lost.
+  - **The restart:** on restart, the packer reruns every index without a record, its 14 refused ones included. It also empties its `exits.txt`.
+  - **The helper's list:** pack 0's indices were dropped from the helper's list before the helper started, so the two cannot run one task at once. The list is now pack 2's indices, then pack 1's in descending order. The old list is kept beside it.
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
