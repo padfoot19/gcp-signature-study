@@ -141,6 +141,7 @@ def _varied(n: int = 6) -> Any:
     )
 
 
+@needs_calendar
 def test_the_period_test_a_is_stage_1_s_on_the_same_stack_and_seed() -> None:
     plan = _varied()
 
