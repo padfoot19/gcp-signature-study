@@ -1,0 +1,484 @@
+"""§5.3's second window rule: tiles, shadows, the kept positions, the statistic and its readings.
+
+Oracles, by part:
+
+- **Tiles**: §5.3's centring worked by hand on inclusive registry ends, for windows longer than,
+  equal to and shorter than a tile.
+- **Shadows**: tiles placed by hand against the main set's ends, a registered window and a missing
+  day, each on both sides of its boundary; events built so their admissible weeks are known.
+- **Kept positions**: cells built to pass or fail §4.2's bar and §5.1's sub-path by construction.
+- **The statistic**: with every event's tiles equal, production's own unbiased linear MMD²
+  (:func:`gcpsig.mmd.linear_mmd_squared`) over the stacked tiles; with them unequal, the weighted
+  estimator written out pair by pair; a permuted row against the observed statistic of the same
+  block with its schedules relabelled by hand.
+- **The readings**: effects planted on one half's coordinates, so the half that must carry is known;
+  the pair and the combination worked by hand, ties included.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from gcpsig.eventset.index import WindowCells
+from gcpsig.eventset.matching import Occupancy
+from gcpsig.mmd import linear_mmd_squared
+from gcpsig.mmd.permutation import ProtocolViolationError
+from gcpsig.paths.features import N_CHANNELS, sign_flip_odd_mask
+from gcpsig.paths.signature import _level_offsets
+from gcpsig.supervised import period_rule as pr
+
+DEPTH = 3
+DIM = sum(N_CHANNELS**n for n in range(1, DEPTH + 1))
+GROUPS = pr.feature_groups(DEPTH)
+WEEK = timedelta(weeks=1)
+REASON = "unit test of the period rule"
+
+
+def _t(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+def _s(t: datetime) -> int:
+    return int(t.timestamp())
+
+
+# ---------------------------------------------------------------------------------------------
+# Tiles
+# ---------------------------------------------------------------------------------------------
+
+
+def test_an_hour_inclusive_of_its_end_holds_four_tiles_from_its_start() -> None:
+    start = _t("2006-03-01T10:00:00")
+    got = pr.schedule_tile_starts([(start, _t("2006-03-01T10:59:59"))])
+    assert got == tuple(start + timedelta(seconds=900 * i) for i in range(4))
+
+
+def test_a_longer_window_centres_its_whole_tiles() -> None:
+    """3,900 s (10:00:00 to 11:04:59): four tiles from ⌊3,900/2⌋ − ⌊3,600/2⌋ = 150 s in."""
+    got = pr.schedule_tile_starts([(_t("2006-03-01T10:00:00"), _t("2006-03-01T11:04:59"))])
+    assert got[0] == _t("2006-03-01T10:02:30") and len(got) == 4
+
+
+def test_a_short_window_holds_one_tile_reaching_past_it() -> None:
+    """600 s: one tile from 300 − 450 = −150 s."""
+    got = pr.schedule_tile_starts([(_t("2006-03-01T10:00:00"), _t("2006-03-01T10:09:59"))])
+    assert got == (_t("2006-03-01T09:57:30"),)
+
+
+def test_a_schedule_takes_its_windows_in_start_order() -> None:
+    late = (_t("2006-03-02T10:00:00"), _t("2006-03-02T10:14:59"))
+    early = (_t("2006-03-01T10:00:00"), _t("2006-03-01T10:14:59"))
+    assert pr.schedule_tile_starts([late, early]) == (early[0], late[0])
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        [],
+        [(_t("2006-03-01T10:00:00"), _t("2006-03-01T09:00:00"))],
+        [(datetime(2006, 3, 1, 10), datetime(2006, 3, 1, 11))],
+    ],
+)
+def test_a_schedule_without_a_proper_window_is_refused(
+    windows: list[tuple[datetime, datetime]],
+) -> None:
+    with pytest.raises(ValueError):
+        pr.schedule_tile_starts(windows)
+
+
+# ---------------------------------------------------------------------------------------------
+# Shadows
+# ---------------------------------------------------------------------------------------------
+
+
+class _AllDays:
+    def __contains__(self, item: object) -> bool:
+        return True
+
+
+ALL = _AllDays()
+
+
+def test_candidate_weeks_run_nearest_first_the_earlier_first() -> None:
+    assert pr.candidate_weeks(2) == (-1, 1, -2, 2)
+    assert len(pr.candidate_weeks()) == 12
+
+
+def test_a_tile_must_read_only_main_set_days() -> None:
+    free = Occupancy()
+    assert pr.tile_admissible(_t("2000-01-01T00:00:00"), occupancy=free, held_days=ALL)
+    assert not pr.tile_admissible(_t("1999-12-31T23:59:59"), occupancy=free, held_days=ALL)
+    assert pr.tile_admissible(_t("2015-12-31T23:45:00"), occupancy=free, held_days=ALL)
+    assert not pr.tile_admissible(_t("2015-12-31T23:45:01"), occupancy=free, held_days=ALL)
+
+
+def test_a_tile_must_share_no_second_with_registered_time() -> None:
+    t = _t("2006-03-01T10:00:00")
+    occupied = Occupancy([(_s(t), _s(t) + 3_600)])
+    assert not pr.tile_admissible(t + timedelta(seconds=3_599), occupancy=occupied, held_days=ALL)
+    assert pr.tile_admissible(t + timedelta(seconds=3_600), occupancy=occupied, held_days=ALL)
+    assert pr.tile_admissible(t - timedelta(seconds=900), occupancy=occupied, held_days=ALL)
+    assert not pr.tile_admissible(t - timedelta(seconds=899), occupancy=occupied, held_days=ALL)
+
+
+def test_a_tile_must_read_only_days_the_archive_holds() -> None:
+    held = {date(2008, 7, 18), date(2008, 7, 20)}
+    free = Occupancy()
+    assert pr.tile_admissible(_t("2008-07-18T23:45:00"), occupancy=free, held_days=held)
+    assert not pr.tile_admissible(_t("2008-07-18T23:45:01"), occupancy=free, held_days=held)
+    assert pr.tile_admissible(_t("2008-07-20T00:00:00"), occupancy=free, held_days=held)
+
+
+def test_an_event_at_the_main_sets_start_takes_its_five_later_weeks() -> None:
+    start = _t("2000-01-03T12:00:00")
+    tiles = pr.schedule_tile_starts([(start, start + timedelta(seconds=3_599))])
+    free = Occupancy([(_s(start), _s(start) + 3_600)])
+    assert pr.shadow_weeks(tiles, occupancy=free, held_days=ALL) == (1, 2, 3, 4, 5)
+
+
+def test_another_event_a_week_later_moves_the_choice_on() -> None:
+    start = _t("2006-03-01T10:00:00")
+    tiles = pr.schedule_tile_starts([(start, start + timedelta(seconds=899))])
+    other = start + WEEK + timedelta(seconds=600)
+    occupied = Occupancy([(_s(start), _s(start) + 900), (_s(other), _s(other) + 60)])
+    assert pr.shadow_weeks(tiles, occupancy=occupied, held_days=ALL) == (-1, -2, 2, -3, 3)
+
+
+def test_an_event_with_four_admissible_weeks_leaves_the_rule() -> None:
+    start = _t("2006-03-01T10:00:00")
+    tiles = pr.schedule_tile_starts([(start, start + timedelta(seconds=899))])
+    blocked = [start + k * WEEK for k in (-6, -5, -4, -3, 3, 4, 5, 6)]
+    occupied = Occupancy([(_s(b), _s(b) + 900) for b in (start, *blocked)])
+    assert pr.admissible_weeks(tiles, occupancy=occupied, held_days=ALL) == (-1, 1, -2, 2)
+    assert pr.shadow_weeks(tiles, occupancy=occupied, held_days=ALL) is None
+
+
+def test_a_weekly_event_admits_no_week_within_six() -> None:
+    """Event #223's shape: the same hour on seven Saturdays."""
+    start = _t("2006-07-29T12:30:00")
+    windows = [(start + k * WEEK, start + k * WEEK + timedelta(seconds=3_599)) for k in range(7)]
+    occupied = Occupancy([(_s(a), _s(b) + 1) for a, b in windows])
+    tiles = pr.schedule_tile_starts(windows)
+    assert pr.admissible_weeks(tiles, occupancy=occupied, held_days=ALL) == ()
+    assert pr.shadow_weeks(tiles, occupancy=occupied, held_days=ALL) is None
+
+
+# ---------------------------------------------------------------------------------------------
+# Kept positions
+# ---------------------------------------------------------------------------------------------
+
+
+def _cells(*, valid_share: float = 1.0, reported: bool = True) -> WindowCells:
+    eggs = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+    return WindowCells(
+        duration_seconds=900,
+        active_egg_ids=eggs,
+        valid_cells=round(900 * len(eggs) * valid_share),
+        reported=np.full(900, reported, dtype=bool),
+    )
+
+
+def test_a_position_one_shadow_fails_leaves_the_whole_block() -> None:
+    good, over_bar, no_subpath = _cells(), _cells(valid_share=0.6), _cells(reported=False)
+    block = [[good, good, good] for _ in range(6)]
+    block[3][1] = over_bar
+    block[5][2] = no_subpath
+    assert pr.kept_positions(block, tau=3).tolist() == [True, False, False]
+
+
+def test_a_tile_at_the_null_bar_passes_and_one_past_it_does_not() -> None:
+    """§4.2: more than 30% null fails, so exactly 70% valid passes."""
+    assert pr.tile_passes(_cells(valid_share=0.7), tau=3)
+    assert not pr.tile_passes(_cells(valid_share=0.69), tau=3)
+
+
+def test_a_block_that_is_not_six_schedules_of_one_length_is_refused() -> None:
+    with pytest.raises(ValueError):
+        pr.kept_positions([[_cells()]] * 5, tau=3)
+    with pytest.raises(ValueError):
+        pr.kept_positions([[_cells()]] * 5 + [[_cells(), _cells()]], tau=3)
+
+
+# ---------------------------------------------------------------------------------------------
+# The groups and the statistic
+# ---------------------------------------------------------------------------------------------
+
+
+def test_the_groups_are_each_levels_two_halves_and_cover_every_coordinate_once() -> None:
+    odd = sign_flip_odd_mask(depth=DEPTH, n_channels=N_CHANNELS)
+    flat = np.concatenate(GROUPS)
+    assert sorted(flat.tolist()) == list(range(DIM))
+    for n, (first, end) in enumerate(_level_offsets(N_CHANNELS, DEPTH)):
+        keep, flip = GROUPS[2 * n], GROUPS[2 * n + 1]
+        assert set(keep.tolist()) | set(flip.tolist()) == set(range(first, end))
+        assert not odd[keep].any() and odd[flip].all()
+
+
+def _blocks(tiles: list[int], rng: np.random.Generator) -> list[npt.NDArray[np.float64]]:
+    return [rng.standard_normal((6, n, DIM)) for n in tiles]
+
+
+def _whole(block: pr.BlockSums, choices: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
+    return np.asarray(pr.group_statistics(block, GROUPS, choices).sum(axis=1), dtype=np.float64)
+
+
+def test_with_equal_tiles_the_statistic_is_the_unbiased_linear_mmd_over_the_stacked_tiles() -> None:
+    rng = np.random.default_rng(1)
+    feats = _blocks([3, 3, 3, 3], rng)
+    x = np.concatenate([f[0] for f in feats])
+    y = np.concatenate([f[j] for f in feats for j in range(1, 6)])
+    got = _whole(pr.block_sums(feats, GROUPS), np.zeros((1, 4), dtype=np.int64))[0]
+    assert got == pytest.approx(linear_mmd_squared(x, y), rel=1e-10)
+
+
+def _weighted_by_pairs(x: list[npt.NDArray[np.float64]], y: list[npt.NDArray[np.float64]]) -> float:
+    """The weighted estimator pair by pair: a tile of an event with n tiles weighs n ** −½."""
+
+    def sample(
+        blocks: list[npt.NDArray[np.float64]],
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        rows = np.concatenate(blocks)
+        w = np.concatenate([np.full(len(b), len(b) ** -0.5) for b in blocks])
+        return rows, w / w.sum()
+
+    xs, a = sample(x)
+    ys, b = sample(y)
+
+    def within(rows: npt.NDArray[np.float64], wts: npt.NDArray[np.float64]) -> float:
+        total = 0.0
+        for i in range(len(rows)):
+            for j in range(len(rows)):
+                if i != j:
+                    total += float(wts[i] * wts[j]) * float(rows[i] @ rows[j])
+        return total / (1.0 - float(wts @ wts))
+
+    cross = sum(
+        float(a[i] * b[j]) * float(xs[i] @ ys[j]) for i in range(len(xs)) for j in range(len(ys))
+    )
+    return within(xs, a) + within(ys, b) - 2.0 * cross
+
+
+def test_with_unequal_tiles_the_statistic_is_the_weighted_estimator_pair_by_pair() -> None:
+    rng = np.random.default_rng(2)
+    feats = _blocks([1, 2, 4], rng)
+    x = [f[0] for f in feats]
+    y = [f[j] for f in feats for j in range(1, 6)]
+    got = _whole(pr.block_sums(feats, GROUPS), np.zeros((1, 3), dtype=np.int64))[0]
+    assert got == pytest.approx(_weighted_by_pairs(x, y), rel=1e-10)
+
+
+def test_a_permuted_row_is_the_statistic_of_the_relabelled_blocks() -> None:
+    rng = np.random.default_rng(3)
+    feats = _blocks([1, 2, 4, 3], rng)
+    choice = np.asarray([[2, 0, 5, 1]], dtype=np.int64)
+    relabelled = []
+    for f, j in zip(feats, choice[0], strict=True):
+        order = [int(j), *(i for i in range(6) if i != j)]
+        relabelled.append(f[order])
+    permuted = pr.group_statistics(pr.block_sums(feats, GROUPS), GROUPS, choice)[0]
+    direct = pr.group_statistics(
+        pr.block_sums(relabelled, GROUPS), GROUPS, np.zeros((1, 4), dtype=np.int64)
+    )[0]
+    np.testing.assert_allclose(permuted, direct, rtol=1e-10, atol=1e-14)
+
+
+def test_the_halves_add_to_the_statistic_on_every_coordinate() -> None:
+    rng = np.random.default_rng(4)
+    feats = _blocks([2, 3, 1], rng)
+    whole_group = (np.arange(DIM, dtype=np.intp),)
+    by_groups = _whole(pr.block_sums(feats, GROUPS), np.zeros((1, 3), dtype=np.int64))[0]
+    one = pr.group_statistics(
+        pr.block_sums(feats, whole_group), whole_group, np.zeros((1, 3), dtype=np.int64)
+    )[0, 0]
+    assert by_groups == pytest.approx(one, rel=1e-10)
+
+
+def test_block_sums_refuses_blocks_that_are_not_six_schedules_of_one_width() -> None:
+    rng = np.random.default_rng(5)
+    with pytest.raises(ValueError):
+        pr.block_sums([rng.standard_normal((5, 2, DIM))], GROUPS)
+    with pytest.raises(ValueError):
+        pr.block_sums(
+            [rng.standard_normal((6, 2, DIM)), rng.standard_normal((6, 2, DIM - 1))], GROUPS
+        )
+    with pytest.raises(ValueError):
+        pr.block_sums([], GROUPS)
+
+
+def test_a_choice_naming_no_schedule_is_refused() -> None:
+    block = pr.block_sums(_blocks([1, 1], np.random.default_rng(6)), GROUPS)
+    with pytest.raises(ValueError):
+        pr.group_statistics(block, GROUPS, np.asarray([[0, 6]], dtype=np.int64))
+
+
+# ---------------------------------------------------------------------------------------------
+# The readings
+# ---------------------------------------------------------------------------------------------
+
+
+def _planted(half: str, size: float, seed: int, n_blocks: int = 40) -> pr.BlockSums:
+    """Events whose features are shifted on one half's coordinates only."""
+    rng = np.random.default_rng(seed)
+    odd = sign_flip_odd_mask(depth=DEPTH, n_channels=N_CHANNELS)
+    shift = np.where(odd, 1.0, 0.0) if half == "flip" else np.where(odd, 0.0, 1.0)
+    feats = _blocks([int(n) for n in rng.integers(1, 5, size=n_blocks)], rng)
+    for f in feats:
+        f[0] += size * shift
+    return pr.block_sums(feats, GROUPS)
+
+
+@pytest.mark.parametrize("half", ["keep", "flip"])
+def test_an_effect_on_one_halfs_coordinates_is_carried_by_that_half(half: str) -> None:
+    result = pr.run_period_test(
+        _planted(half, 0.8, seed=7),
+        depth=DEPTH,
+        n_permutations=199,
+        seed=11,
+        exploratory_reason=REASON,
+    )
+    assert result.carrying_half == half
+    carried, other = (
+        (result.p_keep, result.p_flip) if half == "keep" else (result.p_flip, result.p_keep)
+    )
+    assert carried == pytest.approx(1 / 200) and other > 0.05
+    assert result.p_pair == pytest.approx(2 / 200)
+    assert result.carrying_statistic == (
+        result.statistic_keep if half == "keep" else result.statistic_flip
+    )
+    assert result.interval[0] > 0.0
+
+
+def test_the_result_reads_its_halves_whole_and_levels_off_one_set_of_permutations() -> None:
+    block = _planted("keep", 0.0, seed=8)
+    result = pr.run_period_test(
+        block, depth=DEPTH, n_permutations=199, seed=12, exploratory_reason=REASON
+    )
+    rng = np.random.default_rng(12)
+    observed = pr.group_statistics(block, GROUPS, np.zeros((1, 40), dtype=np.int64))[0]
+    permuted = pr.group_statistics(block, GROUPS, pr.draw_choices(40, 199, rng))
+    keep = permuted[:, 0::2].sum(axis=1)
+    assert result.statistic_keep == pytest.approx(observed[0::2].sum())
+    assert result.p_keep == (1 + int(np.sum(keep >= observed[0::2].sum()))) / 200
+    whole = permuted.sum(axis=1)
+    assert result.p_whole == (1 + int(np.sum(whole >= observed.sum()))) / 200
+    assert result.statistic_whole == pytest.approx(result.statistic_keep + result.statistic_flip)
+    assert sum(result.level_statistics) == pytest.approx(result.statistic_whole)
+    assert len(result.level_statistics) == DEPTH
+    carried = keep if result.carrying_half == "keep" else permuted[:, 1::2].sum(axis=1)
+    s = result.carrying_statistic
+    lo, hi = np.percentile(carried, [2.5, 97.5])
+    assert result.interval == pytest.approx((s - hi, s - lo))
+    assert 0.0 < result.test_b_p <= 1.0
+
+
+def test_without_a_seed_the_permutations_are_keyed_on_the_fixed_seed() -> None:
+    block = _planted("keep", 0.0, seed=9)
+    one = pr.run_period_test(block, depth=DEPTH, n_permutations=99, exploratory_reason=REASON)
+    two = pr.run_period_test(block, depth=DEPTH, n_permutations=99, exploratory_reason=REASON)
+    assert one == two
+
+
+def test_fewer_than_the_registered_permutations_are_refused_without_a_reason() -> None:
+    with pytest.raises(ProtocolViolationError):
+        pr.run_period_test(_planted("keep", 0.0, seed=10), depth=DEPTH, n_permutations=199)
+
+
+def test_features_of_another_depth_or_a_single_block_are_refused() -> None:
+    with pytest.raises(ValueError):
+        pr.run_period_test(
+            _planted("keep", 0.0, seed=10),
+            depth=DEPTH + 1,
+            n_permutations=99,
+            exploratory_reason=REASON,
+        )
+    with pytest.raises(ValueError):
+        pr.run_period_test(
+            _planted("keep", 0.0, seed=10, n_blocks=1),
+            depth=DEPTH,
+            n_permutations=99,
+            exploratory_reason=REASON,
+        )
+
+
+def test_the_pair_is_twice_the_smaller_half_and_keep_carries_a_tie() -> None:
+    assert pr.pair_p(0.01, 0.2) == (0.02, "keep")
+    assert pr.pair_p(0.2, 0.01) == (0.02, "flip")
+    assert pr.pair_p(0.03, 0.03) == (0.06, "keep")
+    assert pr.pair_p(0.7, 0.9) == (1.0, "keep")
+
+
+def test_the_combination_is_twice_the_smaller_rule_and_central_carries_a_tie() -> None:
+    assert pr.combined_p(0.002, 0.3) == (0.004, "central")
+    assert pr.combined_p(0.3, 0.002) == (0.004, "period")
+    assert pr.combined_p(0.004, 0.004) == (0.008, "central")
+    assert pr.combined_p(0.6, 0.8) == (1.0, "central")
+
+
+@pytest.mark.parametrize("bad", [0.0, -0.1, 1.01, float("nan")])
+def test_a_p_outside_zero_one_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError):
+        pr.pair_p(bad, 0.5)
+    with pytest.raises(ValueError):
+        pr.combined_p(0.5, bad)
+
+
+def test_an_event_with_exactly_five_admissible_weeks_takes_them() -> None:
+    start = _t("2006-03-01T10:00:00")
+    tiles = pr.schedule_tile_starts([(start, start + timedelta(seconds=899))])
+    blocked = [start + k * WEEK for k in (-6, -5, -4, 3, 4, 5, 6)]
+    occupied = Occupancy([(_s(b), _s(b) + 900) for b in (start, *blocked)])
+    assert pr.shadow_weeks(tiles, occupancy=occupied, held_days=ALL) == (-1, 1, -2, 2, -3)
+
+
+def test_a_permutation_tying_the_observed_statistic_counts_against_it() -> None:
+    """Every schedule of a block alike, one tile a block and integer features, so every weight is 1
+    and every permutation computes the observed statistic from the same exact sums."""
+    rng = np.random.default_rng(13)
+    feats = []
+    for _ in range(4):
+        one = rng.integers(0, 3, size=(1, 1, DIM)).astype(np.float64)
+        feats.append(np.repeat(one, 6, axis=0))
+    result = pr.run_period_test(
+        pr.block_sums(feats, GROUPS),
+        depth=DEPTH,
+        n_permutations=99,
+        seed=1,
+        exploratory_reason=REASON,
+    )
+    assert result.p_keep == 1.0 and result.p_flip == 1.0 and result.p_whole == 1.0
+
+
+def test_test_b_reads_the_smallest_adjusted_level_p() -> None:
+    from gcpsig.supervised.test_b import level_permutation_p_values
+
+    block = _planted("keep", 0.3, seed=14)
+    result = pr.run_period_test(
+        block, depth=DEPTH, n_permutations=199, seed=15, exploratory_reason=REASON
+    )
+    observed = pr.group_statistics(block, GROUPS, np.zeros((1, 40), dtype=np.int64))[0]
+    permuted = pr.group_statistics(
+        block, GROUPS, pr.draw_choices(40, 199, np.random.default_rng(15))
+    )
+    _, adjusted = level_permutation_p_values(
+        observed[0::2] + observed[1::2], permuted[:, 0::2] + permuted[:, 1::2]
+    )
+    assert result.test_b_p == min(adjusted.values())
+    assert len(set(adjusted.values())) > 1
+
+
+def test_a_non_finite_statistic_is_refused_rather_than_read_as_the_smallest_p() -> None:
+    """As :func:`gcpsig.mmd.permutation_test` refuses one: NaN >= NaN is False for every draw."""
+    feats = _blocks([1, 2, 1], np.random.default_rng(16))
+    feats[1][0, 0, 0] = np.nan
+    with pytest.raises(ValueError):
+        pr.run_period_test(
+            pr.block_sums(feats, GROUPS),
+            depth=DEPTH,
+            n_permutations=99,
+            seed=1,
+            exploratory_reason=REASON,
+        )

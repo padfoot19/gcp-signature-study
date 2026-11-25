@@ -1,0 +1,473 @@
+"""Test A's second window rule: the registered periods, read by their sign halves (§5.3).
+
+Implements ``docs/pre_registration.md`` §5.3's second window rule (amendment 2026-11-25 and its
+second and third entries), and the reading §6.1 makes of it beside the central window:
+
+1. **Tiles.** Each registered window of L seconds holds n = max(1, ⌊L/900⌋) tiles of 900 s, the
+   block of n tiles centred in it by §5.3's whole-second rule: it starts ⌊L/2⌋ − ⌊900n/2⌋ seconds
+   after the window does (:func:`schedule_tile_starts`). An event's tiles are its *schedule*.
+2. **Shadow schedules.** A week within six either side is admissible if every tile of the moved
+   schedule lies in the main set, outside every parsed event's registered window, and on days the
+   archive holds (:func:`admissible_weeks`). The shadows are the five admissible weeks nearest
+   the event, the earlier first at equal distance; an event with fewer leaves the rule
+   (:func:`shadow_weeks`). A tile of the event or of any shadow that fails §4.2's null bar or has
+   no complete sub-path takes its position out of the whole block (:func:`kept_positions`).
+3. **The statistic.** The unbiased linear MMD² of the φ-weighted §5.1 feature between the event
+   tiles and the shadow tiles, each tile weighted by 1/√(its event's tiles)
+   (:func:`group_statistics`), split exactly into a sign-keeping and a sign-flipping half by
+   §7.6's identity (:func:`gcpsig.paths.features.sign_flip_odd_mask`).
+4. **The null.** An event and its five shadows are a block; a permutation picks, in every block
+   at once, which of its six schedules is the event. B = 10,000, p as §6.1 counts it. Each half's
+   p is counted on the same permutations (:func:`run_period_test`).
+5. **The pair and the combination.** The rule's p is twice the smaller half's p, at most 1, the
+   smaller half carrying it (:func:`pair_p`); Test A's p is twice the smaller of the central
+   rule's p and the pair, at most 1, the smaller rule carrying it (:func:`combined_p`).
+
+**What this module does not do.** It reads no archive file and computes no feature: the Phase-3
+run reads each tile's cells and features and hands them here (``s1-registered-period-rule``).
+Test D's moved tiles, Test C's and Phase 5's period readings, the §6.8.6 gate and §7.6's locus
+read the carrying reading this returns; they are wired elsewhere.
+
+**The weighted statistic.** With a_i a tile's weight over its sample's total, a group's statistic is
+
+    (‖Σ a_i x_i‖² − Σ a_i² ‖x_i‖²) / (1 − Σ a_i²)  +  the same for Y  −  2 ⟨Σ a_i x_i, Σ a_j y_j⟩,
+
+which is §6.1's unbiased linear estimator where the weights are equal. It was measured in this form
+by ``scripts/study1_period_rule.py``'s ``block_statistics`` (``docs/phase3_diagnostics.md``
+2026-11-20), which this reproduces on φ-weighted features.
+
+References
+----------
+- ``docs/pre_registration.md`` §5.3 (the rule), §6.1 (the decision p), §4.2, §4.3, §4.5, §5.1,
+  §7.6 (the sign-flip identity).
+- ``docs/amendments.md`` 2026-11-25 and its second and third entries.
+- ``docs/phase3_diagnostics.md`` 2026-11-20 (stage 1: tiles, shadows, block null, weighting),
+  2026-11-23 (second entry: the halves), 2026-11-25 (the tree under this reading) and its second
+  entry (the shadow weeks on the calendar).
+- Westfall, P. H. and Young, S. S. (1993). *Resampling-Based Multiple Testing*. Wiley (Test B's
+  single-step max-statistic, read here over the rule's levels).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Container, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Final, Literal
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.config import RNG_SEED
+from gcpsig.eventset.admission import exceeds_null_bar, has_complete_subpath
+from gcpsig.eventset.index import WindowCells
+from gcpsig.eventset.matching import Occupancy
+from gcpsig.eventset.sets import sets_read
+from gcpsig.mmd.permutation import require_prereg_permutations
+from gcpsig.paths.features import N_CHANNELS, sign_flip_odd_mask
+from gcpsig.paths.signature import _level_offsets
+from gcpsig.supervised.test_b import level_permutation_p_values
+
+#: A tile's length, seconds (§5.3).
+TILE_SECONDS: Final[int] = 900
+#: One week, seconds: a shadow is the schedule moved by a whole number of them.
+WEEK_SECONDS: Final[int] = 7 * 86_400
+#: The weeks either side a shadow may sit at (§5.3).
+SHADOW_REACH_WEEKS: Final[int] = 6
+#: The shadows an event takes (§5.3).
+N_SHADOWS: Final[int] = 5
+#: The schedules of a block: the event's and its shadows'.
+SCHEDULES_PER_BLOCK: Final[int] = N_SHADOWS + 1
+#: A tile weighs its event's tile count to this power, so every event weighs the same (§5.3).
+TILE_WEIGHT_POWER: Final[float] = -0.5
+#: The permutations computed at once: a chunk's one-hot selection is ``chunk × 6·blocks`` floats.
+_PERMUTATION_CHUNK: Final[int] = 500
+
+Half = Literal["keep", "flip"]
+Rule = Literal["central", "period"]
+
+
+def _seconds(t: datetime) -> int:
+    if t.tzinfo is None:
+        raise ValueError(f"a time must be timezone-aware; got {t.isoformat()}")
+    return int(t.timestamp())
+
+
+def schedule_tile_starts(registered: Sequence[tuple[datetime, datetime]]) -> tuple[datetime, ...]:
+    """Return the start of every tile of an event's schedule, its windows in start order.
+
+    ``registered`` holds the event's windows as the registry gives them, ``(start, end)`` with the
+    end **inclusive** (``EventRecord.windows``), so a window holds ``end − start + 1`` seconds.
+
+    Raises
+    ------
+    ValueError
+        If there is no window, a time is naive, or a window ends before it starts.
+    """
+    if not registered:
+        raise ValueError("an event's schedule needs at least one registered window")
+    out: list[datetime] = []
+    for start, end in sorted(registered):
+        length = _seconds(end) - _seconds(start) + 1
+        if length < 1:
+            raise ValueError(f"a window ends before it starts: {start.isoformat()} to {end}")
+        n = max(1, length // TILE_SECONDS)
+        first = start + timedelta(seconds=length // 2 - (TILE_SECONDS * n) // 2)
+        out.extend(first + timedelta(seconds=TILE_SECONDS * i) for i in range(n))
+    return tuple(out)
+
+
+def candidate_weeks(reach: int = SHADOW_REACH_WEEKS) -> tuple[int, ...]:
+    """Return the week offsets within ``reach`` either side, nearest first, the earlier first."""
+    return tuple(k for d in range(1, reach + 1) for k in (-d, d))
+
+
+def tile_admissible(start: datetime, *, occupancy: Occupancy, held_days: Container[date]) -> bool:
+    """Return whether a shadow tile starting at ``start`` is admitted (§5.3, item 2).
+
+    It must read only main-set days (§4.3), share no second with a registered window
+    (``occupancy``, as :func:`gcpsig.eventset.matching.registered_occupancy` builds it), and read
+    only days the archive holds (``held_days``, an archive index's ``days``).
+    """
+    if sets_read(start, TILE_SECONDS) != frozenset({"main"}):
+        return False
+    first = _seconds(start)
+    if occupancy.overlaps(first, first + TILE_SECONDS):
+        return False
+    day = start.astimezone(UTC).date()
+    last = (start + timedelta(seconds=TILE_SECONDS - 1)).astimezone(UTC).date()
+    while day <= last:
+        if day not in held_days:
+            return False
+        day += timedelta(days=1)
+    return True
+
+
+def moved(starts: Sequence[datetime], week: int) -> tuple[datetime, ...]:
+    """Return a schedule's tile starts moved by ``week`` whole weeks."""
+    return tuple(s + timedelta(seconds=week * WEEK_SECONDS) for s in starts)
+
+
+def admissible_weeks(
+    tile_starts: Sequence[datetime],
+    *,
+    occupancy: Occupancy,
+    held_days: Container[date],
+    reach: int = SHADOW_REACH_WEEKS,
+) -> tuple[int, ...]:
+    """Return the weeks, nearest first, at which every tile of the moved schedule is admitted."""
+    return tuple(
+        k
+        for k in candidate_weeks(reach)
+        if all(
+            tile_admissible(s, occupancy=occupancy, held_days=held_days)
+            for s in moved(tile_starts, k)
+        )
+    )
+
+
+def shadow_weeks(
+    tile_starts: Sequence[datetime], *, occupancy: Occupancy, held_days: Container[date]
+) -> tuple[int, ...] | None:
+    """Return an event's five nearest admissible weeks, or ``None``: it then leaves the rule."""
+    weeks = admissible_weeks(tile_starts, occupancy=occupancy, held_days=held_days)
+    return weeks[:N_SHADOWS] if len(weeks) >= N_SHADOWS else None
+
+
+def tile_passes(cells: WindowCells, *, tau: int) -> bool:
+    """Return whether a tile meets §4.2's null bar and has a complete τ-second sub-path (§5.1)."""
+    return not exceeds_null_bar(cells) and has_complete_subpath(cells, tau)
+
+
+def kept_positions(
+    block_cells: Sequence[Sequence[WindowCells]], *, tau: int
+) -> npt.NDArray[np.bool_]:
+    """Return, for each tile position of a block, whether every schedule's tile there passes.
+
+    ``block_cells[j][i]`` is schedule j's tile i, the event's at j = 0. A position one schedule's
+    tile fails is taken out of the whole block, so every schedule holds the same positions.
+
+    Raises
+    ------
+    ValueError
+        If the block does not hold six schedules of one length.
+    """
+    if len(block_cells) != SCHEDULES_PER_BLOCK:
+        raise ValueError(f"a block holds {SCHEDULES_PER_BLOCK} schedules; got {len(block_cells)}")
+    n = len(block_cells[0])
+    if any(len(s) != n for s in block_cells):
+        raise ValueError("every schedule of a block must hold the event's tiles")
+    return np.asarray(
+        [all(tile_passes(s[i], tau=tau) for s in block_cells) for i in range(n)], dtype=bool
+    )
+
+
+def feature_groups(depth: int) -> tuple[npt.NDArray[np.intp], ...]:
+    """Return each level's sign-keeping and sign-flipping coordinates, in that order, level by level.
+
+    Group ``2(n − 1)`` is level n's sign-keeping half and group ``2(n − 1) + 1`` its sign-flipping
+    one, where :func:`gcpsig.paths.features.sign_flip_odd_mask` marks the coordinates that flip.
+    """
+    odd = sign_flip_odd_mask(depth=depth, n_channels=N_CHANNELS)
+    groups: list[npt.NDArray[np.intp]] = []
+    for first, end in _level_offsets(N_CHANNELS, depth):
+        index = np.arange(first, end, dtype=np.intp)
+        groups.append(index[~odd[first:end]])
+        groups.append(index[odd[first:end]])
+    return tuple(groups)
+
+
+@dataclass(frozen=True, eq=False)
+class BlockSums:
+    """Each schedule's φ-weighted feature summed over its kept tiles, and its squared norms.
+
+    ``sums[b, j]`` is schedule j of block b's sum (the event's at j = 0), ``squares[b, j, g]`` the
+    sum over its tiles of the squared norm of group g's coordinates, and ``n_tiles[b]`` the kept
+    positions of block b, which every schedule of it holds.
+    """
+
+    sums: npt.NDArray[np.float64]
+    squares: npt.NDArray[np.float64]
+    n_tiles: npt.NDArray[np.int64]
+
+
+def block_sums(
+    block_features: Sequence[npt.NDArray[np.float64]], groups: Sequence[npt.NDArray[np.intp]]
+) -> BlockSums:
+    """Return the sums the statistic reads, from each block's ``(6, kept tiles, D)`` features.
+
+    The features are φ-weighted already (:func:`gcpsig.paths.features.phi_weight` at the locked c),
+    so the linear kernel weighs level n by c²ⁿ as §6.1's does.
+
+    Raises
+    ------
+    ValueError
+        If a block is not ``(6, n, D)`` with n ≥ 1, or the blocks' widths differ.
+    """
+    if not block_features:
+        raise ValueError("there is no block")
+    width = None
+    sums, squares, tiles = [], [], []
+    for features in block_features:
+        f = np.asarray(features, dtype=np.float64)
+        if f.ndim != 3 or f.shape[0] != SCHEDULES_PER_BLOCK or f.shape[1] < 1:
+            raise ValueError(f"a block's features are (6, n >= 1, D); got {f.shape}")
+        if width is not None and f.shape[2] != width:
+            raise ValueError("every block's features must have one width")
+        width = f.shape[2]
+        sums.append(f.sum(axis=1))
+        squares.append(
+            np.stack([np.einsum("jtd,jtd->j", f[:, :, g], f[:, :, g]) for g in groups], axis=1)
+        )
+        tiles.append(f.shape[1])
+    return BlockSums(
+        sums=np.stack(sums), squares=np.stack(squares), n_tiles=np.asarray(tiles, dtype=np.int64)
+    )
+
+
+def group_statistics(
+    block: BlockSums,
+    groups: Sequence[npt.NDArray[np.intp]],
+    choices: npt.NDArray[np.int64],
+) -> npt.NDArray[np.float64]:
+    """Return each group's weighted unbiased linear MMD² under each row of ``choices``.
+
+    Under a row, the schedule it names in each block is the event sample X and the block's other
+    five schedules the baseline sample Y; a tile of block b weighs ``n_tiles[b] ** −½``. The
+    formula is the module docstring's. Row ``(0, …, 0)`` is the observed statistic.
+
+    Raises
+    ------
+    ValueError
+        If the arrays disagree in shape or a choice names no schedule.
+    """
+    n_blocks, n_schedules, dim = block.sums.shape
+    k = n_schedules - 1
+    if n_schedules != SCHEDULES_PER_BLOCK or block.squares.shape != (
+        n_blocks,
+        n_schedules,
+        len(groups),
+    ):
+        raise ValueError(f"sums {block.sums.shape} and squares {block.squares.shape} disagree")
+    c = np.asarray(choices, dtype=np.int64)
+    if (
+        c.ndim != 2
+        or c.shape[1] != n_blocks
+        or c.min(initial=0) < 0
+        or c.max(initial=0) >= n_schedules
+    ):
+        raise ValueError(f"choices must be (P, {n_blocks}) in [0, {n_schedules}); got {c.shape}")
+    weights = block.n_tiles.astype(np.float64) ** TILE_WEIGHT_POWER
+    total = float(weights @ block.n_tiles)
+    order = np.concatenate(groups)
+    bounds = np.cumsum([0, *(g.size for g in groups)])
+    flat_sums = (block.sums * weights[:, None, None]).reshape(n_blocks * n_schedules, dim)[:, order]
+    flat_squares = (block.squares * (weights**2)[:, None, None]).reshape(n_blocks * n_schedules, -1)
+    all_sums = flat_sums.sum(axis=0)
+    all_squares = flat_squares.sum(axis=0)
+    own_x = float((weights**2) @ block.n_tiles) / total**2
+    own_y = own_x / k
+    base = np.arange(n_blocks, dtype=np.int64) * n_schedules
+    out = np.empty((c.shape[0], len(groups)), dtype=np.float64)
+    for first in range(0, c.shape[0], _PERMUTATION_CHUNK):
+        chunk = c[first : first + _PERMUTATION_CHUNK]
+        pick = np.zeros((chunk.shape[0], n_blocks * n_schedules), dtype=np.float64)
+        np.put_along_axis(pick, base[None, :] + chunk, 1.0, axis=1)
+        x_sum = pick @ flat_sums
+        x_squares = pick @ flat_squares
+        mean_x = x_sum / total
+        mean_y = (all_sums[None, :] - x_sum) / (k * total)
+        squares_x = x_squares / total**2
+        squares_y = (all_squares[None, :] - x_squares) / (k * total) ** 2
+        for g in range(len(groups)):
+            a, b = int(bounds[g]), int(bounds[g + 1])
+            xx = np.einsum("ij,ij->i", mean_x[:, a:b], mean_x[:, a:b])
+            yy = np.einsum("ij,ij->i", mean_y[:, a:b], mean_y[:, a:b])
+            xy = np.einsum("ij,ij->i", mean_x[:, a:b], mean_y[:, a:b])
+            out[first : first + chunk.shape[0], g] = (
+                (xx - squares_x[:, g]) / (1.0 - own_x)
+                + (yy - squares_y[:, g]) / (1.0 - own_y)
+                - 2.0 * xy
+            )
+    return out
+
+
+def draw_choices(
+    n_blocks: int, n_permutations: int, rng: np.random.Generator
+) -> npt.NDArray[np.int64]:
+    """Return, for each permutation and block, which of the block's six schedules is the event."""
+    return np.asarray(
+        rng.integers(0, SCHEDULES_PER_BLOCK, size=(n_permutations, n_blocks)), dtype=np.int64
+    )
+
+
+def _p(observed: float, permuted: npt.NDArray[np.float64]) -> float:
+    return float((1 + int(np.sum(permuted >= observed))) / (permuted.size + 1))
+
+
+def pair_p(p_keep: float, p_flip: float) -> tuple[float, Half]:
+    """Return the rule's p, twice the smaller half's at most 1, and the half that carries it.
+
+    The sign-keeping half carries a tie (§5.3, item 5).
+    """
+    for p in (p_keep, p_flip):
+        if not 0.0 < p <= 1.0:
+            raise ValueError(f"a p-value lies in (0, 1]; got {p}")
+    return min(1.0, 2.0 * min(p_keep, p_flip)), "keep" if p_keep <= p_flip else "flip"
+
+
+def combined_p(p_central: float, p_period: float) -> tuple[float, Rule]:
+    """Return Test A's decision p, twice the smaller rule's at most 1, and the rule carrying it.
+
+    The central rule carries a tie (§5.3, item 6).
+    """
+    for p in (p_central, p_period):
+        if not 0.0 < p <= 1.0:
+            raise ValueError(f"a p-value lies in (0, 1]; got {p}")
+    return min(1.0, 2.0 * min(p_central, p_period)), (
+        "central" if p_central <= p_period else "period"
+    )
+
+
+@dataclass(frozen=True)
+class PeriodResult:
+    """The period rule on one event set: its two halves, its pair, its whole, and Test B's levels."""
+
+    statistic_keep: float
+    statistic_flip: float
+    p_keep: float
+    p_flip: float
+    #: The rule's p (§5.3, item 5) and the half that carries it.
+    p_pair: float
+    carrying_half: Half
+    #: The whole statistic, the two halves' sum, and its p on the same permutations (reported).
+    statistic_whole: float
+    p_whole: float
+    #: Each level's statistic, its two halves added (Test B's input, §6.2).
+    level_statistics: tuple[float, ...]
+    #: Test B's single-step max-statistic p over the levels: the smallest adjusted p (§6.2).
+    test_b_p: float
+    #: The permutation shift on the carrying half's permutations, [S − q97.5, S − q2.5] (§7.1).
+    interval: tuple[float, float]
+    n_blocks: int
+    n_permutations: int
+
+    @property
+    def carrying_statistic(self) -> float:
+        """The carrying half's statistic: the one §7.1's effect conjunct and the gate read."""
+        return self.statistic_keep if self.carrying_half == "keep" else self.statistic_flip
+
+
+def run_period_test(
+    block: BlockSums,
+    *,
+    depth: int,
+    n_permutations: int,
+    seed: int | None = None,
+    exploratory_reason: str | None = None,
+) -> PeriodResult:
+    """Return the period rule's reading of one event set (§5.3, items 3–5).
+
+    ``block`` holds each event's and its shadows' sums over their kept tiles (:func:`block_sums`).
+    The permutations are drawn from ``seed``, or, when it is ``None``, from a stream keyed on
+    :data:`gcpsig.config.RNG_SEED` and the number of blocks. Below B = 10,000 the call is refused
+    unless ``exploratory_reason`` says why (:func:`gcpsig.mmd.permutation.require_prereg_permutations`).
+
+    A permutation counts against the observed statistic where it reaches it, ``>=``, compared in
+    floating point as :func:`gcpsig.mmd.permutation_test` compares, so a tie that exact arithmetic
+    would make can fall either side by rounding (that function's notes; left to an ``mmd/`` round).
+
+    Raises
+    ------
+    ValueError
+        If ``block`` disagrees with ``depth``'s groups, fewer than two blocks are given, or a
+        statistic is not finite.
+    ProtocolViolationError
+        If ``n_permutations`` is below the pre-registered B without a reason.
+    """
+    require_prereg_permutations(
+        n_permutations, context="§5.3 period rule", exploratory_reason=exploratory_reason
+    )
+    groups = feature_groups(depth)
+    n_blocks = block.sums.shape[0]
+    if n_blocks < 2:
+        raise ValueError(f"the period rule needs at least two blocks; got {n_blocks}")
+    if block.sums.shape[2] != sum(g.size for g in groups):
+        raise ValueError(f"features of width {block.sums.shape[2]} are not depth {depth}'s")
+    rng = (
+        np.random.default_rng(
+            np.random.SeedSequence(entropy=[RNG_SEED, n_blocks, SCHEDULES_PER_BLOCK])
+        )
+        if seed is None
+        else np.random.default_rng(seed)
+    )
+    observed = group_statistics(block, groups, np.zeros((1, n_blocks), dtype=np.int64))[0]
+    permuted = group_statistics(block, groups, draw_choices(n_blocks, n_permutations, rng))
+    if not (np.isfinite(observed).all() and np.isfinite(permuted).all()):
+        # As gcpsig.mmd.permutation_test refuses one: NaN >= NaN is False for every permutation,
+        # so a non-finite statistic would read as the smallest attainable p.
+        raise ValueError("non-finite period statistic: check the tile features for NaN or inf")
+    keep_obs, flip_obs = float(observed[0::2].sum()), float(observed[1::2].sum())
+    keep_perm, flip_perm = permuted[:, 0::2].sum(axis=1), permuted[:, 1::2].sum(axis=1)
+    p_keep, p_flip = _p(keep_obs, keep_perm), _p(flip_obs, flip_perm)
+    p_pair, half = pair_p(p_keep, p_flip)
+    levels_obs = observed[0::2] + observed[1::2]
+    levels_perm = permuted[:, 0::2] + permuted[:, 1::2]
+    _, adjusted = level_permutation_p_values(levels_obs, levels_perm)
+    carried_obs, carried_perm = (keep_obs, keep_perm) if half == "keep" else (flip_obs, flip_perm)
+    q_lo, q_hi = np.percentile(carried_perm, [2.5, 97.5])
+    return PeriodResult(
+        statistic_keep=keep_obs,
+        statistic_flip=flip_obs,
+        p_keep=p_keep,
+        p_flip=p_flip,
+        p_pair=p_pair,
+        carrying_half=half,
+        statistic_whole=keep_obs + flip_obs,
+        p_whole=_p(keep_obs + flip_obs, keep_perm + flip_perm),
+        level_statistics=tuple(float(v) for v in levels_obs),
+        test_b_p=float(min(adjusted.values())),
+        interval=(float(carried_obs - q_hi), float(carried_obs - q_lo)),
+        n_blocks=n_blocks,
+        n_permutations=n_permutations,
+    )

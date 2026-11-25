@@ -135,6 +135,12 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "null is joint across levels, so the same permutation must be applied at every level "
         "and the engine's per-call RNG cannot express that."
     ),
+    "supervised/period_rule.py": (
+        "§5.3's second window rule (amendment 2026-11-25). Its own block permutation: each draw "
+        "picks which of a block's six schedules is the event, in every block at once, and the "
+        "two sign halves, the whole and Test B's levels are read off the same draws, which the "
+        "engine's pooled relabelling cannot express."
+    ),
     "study2/gdelt/sweep/phi.py": (
         "The φ-axis readout calls `run_sweep`, whose permutations happen inside the sweep "
         "engine; the B-floor is asserted at the readout, which is where the verdict is formed."

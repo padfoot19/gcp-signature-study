@@ -516,7 +516,8 @@ coverage:
                  #   §5.3 centred; several windows: median second          s1-t-window-midpoint-placement
                  #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
                  #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
-                 #   §5.3 a second rule over the registered periods       s1-registered-period-rule (absent)
+                 #   §5.3 a second rule over the registered periods       s1-registered-period-rule (unwired),
+                 #     each test's reading of it                           s1-period-rule-readings (absent)
                  #     (amendments.md 2026-11-25); its floors, §9.2        s1-period-rule-floors (absent)
                  "5.2", "5.3",
                  # §3.2, §3.3 and §3.4, reconciled together 2026-10-08. One E1, decided by the owner
@@ -4560,39 +4561,76 @@ commitments:
   - id: s1-registered-period-rule
     study: 1
     source: >
-      docs/pre_registration.md §5.3 (a second window rule: the registered periods), with §6.1,
-      §6.2, §6.3, §6.4, §6.7, §6.8.6, §7.1, §7.2 and §7.6 reading it, as added by
-      docs/amendments.md 2026-11-25 and its second entry (the shadow weeks)
+      docs/pre_registration.md §5.3 (a second window rule: the registered periods, items 1-6) and
+      §6.1 (Test A's decision p), as added by docs/amendments.md 2026-11-25 and its second entry
+      (the shadow weeks), and §7.1 (the period reading's interval) by its third
     statement: >
-      Test A is also read on every registered second: each registered window of L s holds
-      max(1, floor(L/900)) centred 900-s tiles; an event's schedule of tiles is read against five
-      shadow schedules, the schedule moved by whole weeks within six weeks either side; the
-      shadows are the five nearest admissible weeks (every moved tile in the main set, off every
-      registered window, on days the archive holds; fewer than five: the central rule alone; a tile
-      failing §4.2 or §5.1 takes its position out of the whole block, amendments.md 2026-11-25
-      second entry); the statistic is the unbiased linear MMD^2 of the §5.1 feature at L = 5 and
-      the locked c, a tile weighted 1/sqrt(its event's tiles); the null permutes which schedule of each block is the
-      event, B = 10,000. The statistic is read by its sign-keeping and sign-flipping halves on the
-      same permutations, the rule's p the pair min(1, 2 min(p_keep, p_flip)). Test A's decision p
-      is min(1, 2 min(p_central, p_pair)); the smaller p carries (central on a tie; the
-      sign-keeping half on a tie within the period rule), and §7.1's effect conjunct, Test B,
-      Test D (the carrying rule's own p under the four smallest perturbations, every tile moved),
-      the §6.8.6 gate (the carrying half; subsets are sets of events) and §7.6's locus (one row a
-      schedule) read the carrying reading. Test C (one row a schedule, folds grouped by event) and
-      Phase 5 (linear, block null) get period readings combined with their central ones by
-      min(1, 2 min). Read at the headline's depth, kernel, tau_s and c only.
+      Each registered window of L s (end inclusive) holds max(1, floor(L/900)) centred 900-s tiles,
+      an event's tiles in start order its schedule. A week within six either side is admissible if
+      every moved tile reads only main-set days, shares no second with a registered window and
+      reads only days the archive holds; an event's shadows are its five nearest admissible weeks,
+      the earlier first, and an event with fewer leaves the rule. A tile of the event or a shadow
+      failing §4.2's null bar or lacking a complete sub-path takes its position out of the whole
+      block. The statistic is the unbiased linear MMD^2 of the phi-weighted §5.1 feature between
+      event and shadow tiles, a tile weighted 1/sqrt(its event's tiles), split exactly into its
+      sign-keeping and sign-flipping halves; the null permutes which of each block's six schedules
+      is the event, B = 10,000, each half's p on the same permutations. The rule's p is the pair
+      min(1, 2 min(p_keep, p_flip)), the keeping half carrying a tie; Test A's decision p is
+      min(1, 2 min(p_central, p_pair)), the central rule carrying a tie. Also returned: the whole
+      and its p, the levels and Test B's single-step max-statistic p over them, and the permutation
+      shift [S - q97.5, S - q2.5] on the carrying half's permutations as its §7.1 interval.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.period_rule.schedule_tile_starts
+      - gcpsig.supervised.period_rule.tile_admissible
+      - gcpsig.supervised.period_rule.admissible_weeks
+      - gcpsig.supervised.period_rule.shadow_weeks
+      - gcpsig.supervised.period_rule.kept_positions
+      - gcpsig.supervised.period_rule.feature_groups
+      - gcpsig.supervised.period_rule.block_sums
+      - gcpsig.supervised.period_rule.group_statistics
+      - gcpsig.supervised.period_rule.run_period_test
+      - gcpsig.supervised.period_rule.pair_p
+      - gcpsig.supervised.period_rule.combined_p
+    exercised_by:
+      - tests/supervised/test_period_rule.py
+      - tests/controls/runners/test_period_rule_production.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-25 (step 1 of the production build): the rule's core, which reads no archive
+      file and computes no feature. Its statistic agrees with the measurement drivers'
+      (scripts/study1_period_rule.py's block_statistics at c^2n, study1_parity_rule.py's halves)
+      to 1e-9, observed and permuted; 32 planted faults caught. Unwired: the Phase-3 run does not
+      yet read tiles' cells and features or call it (step 2). The readings that follow a
+      rejection are s1-period-rule-readings. Owed before a main-set file is read, besides: the
+      rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in reminder 35).
+
+  - id: s1-period-rule-readings
+    study: 1
+    source: >
+      docs/pre_registration.md §6.2, §6.3, §6.4, §6.7, §6.8.6, §7.1, §7.2 and §7.6 (each test's
+      reading of the second window rule), as added by docs/amendments.md 2026-11-25 and, for
+      §6.4's moved tiles, its third entry
+    statement: >
+      Every reading of Test A on the event set reads the carrying reading (the central rule, or the
+      period rule's carrying half): §7.1's effect conjunct against that reading's own floor; Test B
+      on the carrying rule; Test D moving the central window and every event and shadow tile by
+      each perturbation, a moved position read where every moved tile is in the main set, on held
+      days, passes §4.2 and §5.1 and no moved shadow tile overlaps registered time, robust iff the
+      carrying rule's own p (the central p, or the period pair) is under 0.05 under the four
+      smallest; the §6.8.6 gate on the carrying half's statistic, its subsets sets of events and
+      an egg removed from every schedule; §7.6's locus on one row a schedule. Test C (one row a
+      schedule, folds grouped by event, labels permuted within blocks) and Phase 5 (linear, block
+      null, coordinate-standardised tile triples) get period readings combined with their central
+      ones by min(1, 2 min), each zone read on the smaller-p reading against its own floor.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
-      FILED 2026-11-25 with the amendment. Not built in src/: the rule exists only in the
-      measurement drivers (scripts/study1_period_rule.py, study1_period_tree.py,
-      study1_parity_rule.py, study1_parity_tree.py), which simulate shadows as null draws. The
-      amendment leaves open, before a main-set file is read: the rule in §6.8's controls, §9.4's
-      sizing and §6.9's battery (lock-in reminder 35). Decided the same day (third entry): a moved
-      tile under Test D is admitted by the unperturbed rules, and a period-carried p >= 0.20 reads
-      the permutation shift as its §7.1 interval.
+      FILED 2026-11-25 when the rule's core was built (s1-registered-period-rule). Measured in the
+      drivers (scripts/study1_period_tree.py, study1_parity_tree.py) on synthetic sets; nothing
+      under src/ computes these readings for the period rule yet (steps 2 and 3).
 
   - id: s1-period-rule-floors
     study: 1
