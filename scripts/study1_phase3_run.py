@@ -7,6 +7,10 @@ its cost section). It runs after K, from a clone pinned at the registration comm
 ``configs/registered.yaml``'s Phase-3 values (passed here as a JSON of
 :class:`gcpsig.supervised.phase3.run.Phase3Config`'s fields until K's schema exists). Test C's
 label permutations, about 850–1,300 core-hours a contrast, run as blocks between two passes.
+§5.3's second window rule (amendment 2026-11-25) adds its tiles' features: about 23,000 positions
+an event set, six schedules each, built in each pass and again under each of Test D's twelve
+perturbations, so about 140,000 tile features a pass and 1.7 million in ``record``. Not yet timed on
+the archive; a tile took about 0.05 s on a synthetic one.
 
 The span is the main set's, :data:`gcpsig.config.MAIN_SET` (2000–2015 since amendment 2026-11-15);
 ``--first`` and ``--last`` override it for a test.

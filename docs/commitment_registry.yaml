@@ -516,8 +516,8 @@ coverage:
                  #   §5.3 centred; several windows: median second          s1-t-window-midpoint-placement
                  #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
                  #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
-                 #   §5.3 a second rule over the registered periods       s1-registered-period-rule (unwired),
-                 #     each test's reading of it                           s1-period-rule-readings (absent)
+                 #   §5.3 a second rule over the registered periods       s1-registered-period-rule,
+                 #     Test C's, Phase 5's and the gate's reading of it     s1-period-rule-readings (absent)
                  #     (amendments.md 2026-11-25); its floors, §9.2        s1-period-rule-floors (absent)
                  "5.2", "5.3",
                  # §3.2, §3.3 and §3.4, reconciled together 2026-10-08. One E1, decided by the owner
@@ -4561,9 +4561,11 @@ commitments:
   - id: s1-registered-period-rule
     study: 1
     source: >
-      docs/pre_registration.md §5.3 (a second window rule: the registered periods, items 1-6) and
-      §6.1 (Test A's decision p), as added by docs/amendments.md 2026-11-25 and its second entry
-      (the shadow weeks), and §7.1 (the period reading's interval) by its third
+      docs/pre_registration.md §5.3 (a second window rule: the registered periods, items 1-6),
+      §6.1 (Test A's decision p), §6.2 (Test B on the carrying rule), §6.4 (Test D under two
+      rules), §7.1 (the zones on the carrying reading), §7.6 (the locus on one row a schedule), as
+      added by docs/amendments.md 2026-11-25, its second entry (the shadow weeks) and its third
+      (a moved tile's admission; the period reading's interval)
     statement: >
       Each registered window of L s (end inclusive) holds max(1, floor(L/900)) centred 900-s tiles,
       an event's tiles in start order its schedule. A week within six either side is admissible if
@@ -4578,8 +4580,16 @@ commitments:
       min(1, 2 min(p_keep, p_flip)), the keeping half carrying a tie; Test A's decision p is
       min(1, 2 min(p_central, p_pair)), the central rule carrying a tie. Also returned: the whole
       and its p, the levels and Test B's single-step max-statistic p over them, and the permutation
-      shift [S - q97.5, S - q2.5] on the carrying half's permutations as its §7.1 interval.
-    status: implemented_unwired
+      shift [S - q97.5, S - q2.5] on the carrying half's permutations as its §7.1 interval. Tests A
+      and B are zoned on the carrying reading (the central statistic against §9.2's threshold and
+      its event bootstrap, or the carrying half's against its own floor and the permutation shift;
+      Test B on the carrying rule's family-wise p under the registered control); Test D moves the
+      central window and every tile by each perturbation, a moved position read where every moved
+      tile reads only main-set days the archive holds, no moved shadow tile overlaps registered
+      time and every moved tile passes §4.2 and §5.1, robust iff the carrying rule's own p is
+      under 0.05 under the four smallest; §7.6 reads the carrying rule's Test B at c = 0.5, the
+      period rule's on one row a schedule.
+    status: implemented
     symbols:
       - gcpsig.supervised.period_rule.schedule_tile_starts
       - gcpsig.supervised.period_rule.tile_admissible
@@ -4592,18 +4602,36 @@ commitments:
       - gcpsig.supervised.period_rule.run_period_test
       - gcpsig.supervised.period_rule.pair_p
       - gcpsig.supervised.period_rule.combined_p
+      - gcpsig.supervised.phase3.period.prepare_period_blocks
+      - gcpsig.supervised.phase3.period.period_reading
+      - gcpsig.supervised.phase3.period.period_locus_result
+      - gcpsig.supervised.phase3.period.period_test_d
+      - gcpsig.supervised.phase3.run.read_test_a
+      - gcpsig.supervised.phase3.run.zone_test_a_two_rules
+      - gcpsig.supervised.phase3.run.zone_test_b_two_rules
+      - gcpsig.supervised.phase3.run.window_robust_two_rules
+      - gcpsig.supervised.phase3.run.read_two_rules
+      - gcpsig.supervised.phase3.run.locus_input
     exercised_by:
       - tests/supervised/test_period_rule.py
       - tests/controls/runners/test_period_rule_production.py
-    wired_into: []
+      - tests/supervised/phase3/test_period.py
+      - tests/supervised/phase3/test_run.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
-      BUILT 2026-11-25 (step 1 of the production build): the rule's core, which reads no archive
-      file and computes no feature. Its statistic agrees with the measurement drivers'
-      (scripts/study1_period_rule.py's block_statistics at c^2n, study1_parity_rule.py's halves)
-      to 1e-9, observed and permuted; 32 planted faults caught. Unwired: the Phase-3 run does not
-      yet read tiles' cells and features or call it (step 2). The readings that follow a
-      rejection are s1-period-rule-readings. Owed before a main-set file is read, besides: the
-      rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in reminder 35).
+      BUILT 2026-11-25. Step 1: the rule's core (period_rule), which reads no archive file; its
+      statistic agrees with the measurement drivers' (scripts/study1_period_rule.py's
+      block_statistics at c^2n, study1_parity_rule.py's halves) to 1e-9, observed and permuted.
+      Step 2: phase3.period builds the blocks from the archive (the plan's events at the headline
+      T, before the central window's admission; a tile reading outside the index's span fails
+      §4.2's bar), and phase3.driver.run_phase3 zones Tests A and B on the carrying reading, runs
+      Test D on both rules and reads the carrying rule's locus. WIRED: run_phase3, which
+      scripts/study1_phase3_run.py runs after K; nothing has run it on the archive. Owed: Test C's
+      and Phase 5's period readings and the gate (s1-period-rule-readings); §8's arms read the
+      central window only; the rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in
+      reminder 35).
 
   - id: s1-period-rule-readings
     study: 1
@@ -4612,25 +4640,22 @@ commitments:
       reading of the second window rule), as added by docs/amendments.md 2026-11-25 and, for
       §6.4's moved tiles, its third entry
     statement: >
-      Every reading of Test A on the event set reads the carrying reading (the central rule, or the
-      period rule's carrying half): §7.1's effect conjunct against that reading's own floor; Test B
-      on the carrying rule; Test D moving the central window and every event and shadow tile by
-      each perturbation, a moved position read where every moved tile is in the main set, on held
-      days, passes §4.2 and §5.1 and no moved shadow tile overlaps registered time, robust iff the
-      carrying rule's own p (the central p, or the period pair) is under 0.05 under the four
-      smallest; the §6.8.6 gate on the carrying half's statistic, its subsets sets of events and
-      an egg removed from every schedule; §7.6's locus on one row a schedule. Test C (one row a
-      schedule, folds grouped by event, labels permuted within blocks) and Phase 5 (linear, block
-      null, coordinate-standardised tile triples) get period readings combined with their central
-      ones by min(1, 2 min), each zone read on the smaller-p reading against its own floor.
+      The §6.8.6 gate reads the carrying reading: for a period-carried rejection, the carrying
+      half's statistic against its floor, its subsets sets of events (share their share of the
+      events), an egg removed from every tile of every schedule, an event's §6.9.4 metrics read
+      over its tiles. Test C (one row a schedule, folds grouped by event, labels permuted within
+      blocks) and Phase 5 (linear, block null, coordinate-standardised tile triples) get period
+      readings combined with their central ones by min(1, 2 min), each zone read on the smaller-p
+      reading against its own floor.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
-      FILED 2026-11-25 when the rule's core was built (s1-registered-period-rule). Measured in the
+      FILED 2026-11-25 when the rule's core was built (s1-registered-period-rule); narrowed the
+      same day when Tests A, B and D, the zones and §7.6's locus were wired there. Measured in the
       drivers (scripts/study1_period_tree.py, study1_parity_tree.py) on synthetic sets; nothing
-      under src/ computes these readings for the period rule yet (steps 2 and 3).
+      under src/ computes Test C's or Phase 5's period reading or the gate's yet (step 3).
 
   - id: s1-period-rule-floors
     study: 1

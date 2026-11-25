@@ -28,17 +28,32 @@ from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
 
-#: About 17 minutes: Test C's nested CV and Test D's twelve contrasts on a synthetic archive.
+#: About 17 minutes before the second window rule: Test C's nested CV and Test D's twelve
+#: contrasts on a synthetic archive. The rule adds its tiles' features, 2 hours of tiles for each of
+#: six schedules an event, under the registered windows and each of Test D's twelve perturbations.
 pytestmark = pytest.mark.slow
 
 UTC = timezone.utc
-FIRST, LAST = date(2007, 3, 1), date(2007, 3, 28)
+#: Fourteen weeks about the events, so each has six weeks either side for its shadow schedules
+#: (§5.3, amendment 2026-11-25, second entry); the central contrasts match within the same span.
+FIRST, LAST = date(2007, 1, 22), date(2007, 4, 29)
 CONFIG = Phase3Config(
-    c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=20, exploratory_reason="unit test"
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    B=20,
+    exploratory_reason="unit test",
 )
 #: Seven weekdays and one repeat (Mondays 5 and 19 March), so each event has free days of its own
 #: weekday to match on, and the two Mondays compete for theirs.
 EVENT_DAYS = tuple(date(2007, 3, d) for d in (5, 6, 7, 8, 9, 10, 11, 19))
+#: A ninth event, 21 March 18:00 to 20:00, whose central 900 s (18:52:30 to 19:07:30) has half its
+#: cells null: over §4.2's bar, so it leaves the central contrast for the null stratum, while each
+#: tile, a quarter of it in that span, stays under the bar and stays in the second window rule.
+SPARSE_EVENT = (date(2007, 3, 21), 18 * 3600)
+SPARSE_SECONDS = (18 * 3600 + 3150, 18 * 3600 + 3150 + 900)
 
 
 def _registry() -> EventRegistry:
@@ -60,6 +75,23 @@ def _registry() -> EventRegistry:
                 is_excluded=False,
             )
         )
+    day, second = SPARSE_EVENT
+    start = datetime(day.year, day.month, day.day, tzinfo=UTC) + timedelta(seconds=second)
+    events.append(
+        EventRecord(
+            id=len(events) + 1,
+            asterisk=False,
+            description="sparse centre",
+            windows=((start, start + timedelta(hours=2) - timedelta(seconds=1)),),
+            resolution="1-sec",
+            recipe="Stouffer Z Meanshift",
+            statistic="Chisquare 600 df weight",
+            include_status="accepted",
+            include_note=None,
+            include_hedged=False,
+            is_excluded=False,
+        )
+    )
     return EventRegistry(events=tuple(events))
 
 
@@ -71,6 +103,9 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     day = FIRST
     while day <= LAST:
         valid = rng.random((86_400, 3)) < 0.98
+        if day == SPARSE_EVENT[0]:
+            a, b = SPARSE_SECONDS
+            valid[a:b] = rng.random((b - a, 3)) < 0.5
         t, e = np.nonzero(valid)
         seconds = pd.date_range(pd.Timestamp(day, tz="UTC"), periods=86_400, freq="s")
         writer.write_table(
@@ -168,15 +203,54 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     assert "files" in doc["provenance"]["import_manifest"]
     with pytest.raises(FileExistsError):
         rec.write_phase3_record(body, path, config=CONFIG)
-    # The verdict is §7.2's reading of the record's own zones and Test D's robustness.
+    # The verdict is §7.2's reading of the record's own zones and Test D's robustness, with the
+    # carrying rule's locus.
+    from gcpsig.supervised.phase3.period import period_locus_result
     from gcpsig.supervised.phase3.run import LOCUS_C, headline_test_b
 
-    again = phase3_verdict(
-        *zones,
-        window_robust=body["window_robust"],
-        locus_result=headline_test_b(headline, CONFIG, c_phi=LOCUS_C),
+    locus = (
+        headline_test_b(headline, CONFIG, c_phi=LOCUS_C)
+        if body["test_b_locus_rule"] == "central"
+        else period_locus_result(
+            prepared.period,
+            c_phi=LOCUS_C,
+            n_permutations=CONFIG.B,
+            tau=3,
+            exploratory_reason=CONFIG.exploratory_reason,
+        )
     )
+    again = phase3_verdict(*zones, window_robust=body["window_robust"], locus_result=locus)
     assert again.verdict.value == body["verdict"]
+    # Test A under the two window rules: twice the smaller p, the carrying reading's zone, and the
+    # carrying rule's own p under Test D's four smallest perturbations.
+    decision = body["test_a_decision"]
+    assert decision["p"] == min(1.0, 2.0 * min(decision["central_p"], decision["period_pair_p"]))
+    carrier = "central" if decision["central_p"] <= decision["period_pair_p"] else "period"
+    assert body["test_b_locus_rule"] == carrier
+    assert decision["period_pair_p"] == body["period_rule"]["p_pair"]
+    assert Zone(body["zones"]["A"]) == zone_of(
+        decision["p"],
+        effect_exceeds_threshold=decision["statistic"] > decision["floor"],
+        effect_ci_excludes_null=decision["interval"][0] > 0,
+    )
+    four = ("start-60s", "start+60s", "duration*0.75", "duration*1.25")
+    period_d = body["period_rule"]["test_d"]
+    assert len(period_d) == 12
+    assert body["window_robust"] == (
+        body["test_d"]["is_robust"]
+        if carrier == "central"
+        else all(period_d[label]["p_pair"] < 0.05 for label in four)
+    )
+    # Every event has six free weeks either side but Monday 5 March, whose +2 is Monday 19's event.
+    # The ninth is in the rule though its central window left the central contrast: the rule reads
+    # the plan's events, each by its own positions.
+    rule = body["period_rule"]
+    assert 9 not in headline.event_ids
+    assert rule["events"] == 9 and rule["left"] == {}
+    assert rule["tiles"] == 9 * 8
+    weeks = dict(zip(prepared.period.event_ids, prepared.period.weeks, strict=True))
+    assert weeks[1] == (-1, 1, -2, -3, 3)
+    assert weeks[2] == (-1, 1, -2, 2, -3)
 
 
 def test_blocks_from_another_contrast_or_with_a_gap_are_refused(setting: dict[str, Any]) -> None:

@@ -37,7 +37,13 @@ from gcpsig.supervised.test_d import PERTURBATION_LABELS
 UTC = timezone.utc
 FIRST, LAST = date(2007, 3, 1), date(2007, 3, 28)
 CONFIG = Phase3Config(
-    c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=200, exploratory_reason="unit test"
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    B=200,
+    exploratory_reason="unit test",
 )
 EVENT_DAYS = (date(2007, 3, 10), date(2007, 3, 14), date(2007, 3, 15), date(2007, 3, 20))
 

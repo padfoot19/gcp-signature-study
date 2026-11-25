@@ -482,3 +482,56 @@ def test_a_non_finite_statistic_is_refused_rather_than_read_as_the_smallest_p() 
             seed=1,
             exploratory_reason=REASON,
         )
+
+
+def test_reweighting_the_sums_is_summing_the_phi_weighted_features() -> None:
+    """Oracle: production's ``phi_weight`` on each tile, then the sums."""
+    from gcpsig.paths.features import phi_weight
+
+    rng = np.random.default_rng(17)
+    raw = _blocks([1, 3, 2], rng)
+    weighted = [phi_weight(f.reshape(-1, DIM), c=0.5, depth=DEPTH).reshape(f.shape) for f in raw]
+    direct = pr.block_sums(weighted, GROUPS)
+    reweighted = pr.block_sums(raw, GROUPS).at_c(0.5, depth=DEPTH)
+    np.testing.assert_allclose(reweighted.sums, direct.sums, rtol=1e-12)
+    np.testing.assert_allclose(reweighted.squares, direct.squares, rtol=1e-12)
+    assert reweighted.n_tiles.tolist() == [1, 3, 2]
+
+
+def test_reweighting_refuses_a_bad_c_or_another_depth() -> None:
+    block = pr.block_sums(_blocks([1, 2], np.random.default_rng(18)), GROUPS)
+    with pytest.raises(ValueError):
+        block.at_c(0.0, depth=DEPTH)
+    with pytest.raises(ValueError):
+        block.at_c(float("nan"), depth=DEPTH)
+    with pytest.raises(ValueError):
+        block.at_c(0.5, depth=DEPTH + 1)
+
+
+def test_a_schedules_mean_is_its_tiles_mean() -> None:
+    rng = np.random.default_rng(19)
+    raw = _blocks([1, 3], rng)
+    means = pr.block_sums(raw, GROUPS).schedule_means()
+    for b, f in enumerate(raw):
+        np.testing.assert_allclose(means[b], f.mean(axis=1), rtol=1e-12)
+
+
+def test_the_family_wise_p_follows_the_registered_control() -> None:
+    from gcpsig.supervised.test_b import bonferroni_level_p_values, level_permutation_p_values
+
+    block = _planted("keep", 0.3, seed=20)
+    result = pr.run_period_test(
+        block, depth=DEPTH, n_permutations=199, seed=21, exploratory_reason=REASON
+    )
+    observed = pr.group_statistics(block, GROUPS, np.zeros((1, 40), dtype=np.int64))[0]
+    permuted = pr.group_statistics(
+        block, GROUPS, pr.draw_choices(40, 199, np.random.default_rng(21))
+    )
+    unadjusted, _ = level_permutation_p_values(
+        observed[0::2] + observed[1::2], permuted[:, 0::2] + permuted[:, 1::2]
+    )
+    assert result.level_p_unadjusted == tuple(unadjusted[n] for n in range(1, DEPTH + 1))
+    assert result.family_wise_p("max_statistic") == result.test_b_p
+    assert result.family_wise_p("bonferroni") == min(bonferroni_level_p_values(unadjusted).values())
+    with pytest.raises(ValueError):
+        result.family_wise_p("holm")  # type: ignore[arg-type]

@@ -148,6 +148,21 @@ _PERTURBATIONS: Final[dict[str, tuple[Literal["start_offset", "duration_scale"],
 #: at the private dict.
 PERTURBATION_LABELS: Final[tuple[str, ...]] = tuple(_PERTURBATIONS.keys())
 
+
+def perturbation_spec(label: str) -> tuple[Literal["start_offset", "duration_scale"], float]:
+    """Return one perturbation's kind and size: a start shift in seconds, or a duration scale.
+
+    The second window rule moves its tiles by the same twelve (§6.4 under two window rules,
+    amendment 2026-11-25), so its caller reads them here rather than from the private table.
+
+    Raises
+    ------
+    KeyError
+        If ``label`` is not one of :data:`PERTURBATION_LABELS`.
+    """
+    return _PERTURBATIONS[label]
+
+
 #: The four perturbations §6.4's criterion reads (amendment 2026-11-18): the smallest start shift
 #: either way, and the smallest duration change either way. The other eight are run and reported.
 ROBUSTNESS_LABELS: Final[tuple[str, ...]] = (

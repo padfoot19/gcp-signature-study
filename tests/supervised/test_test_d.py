@@ -1477,3 +1477,15 @@ class TestOneFactoryPerContrast:
             run_test_d(
                 events, factory, baseline_factory_for=lambda _: factory, headline=headline, **kw
             )
+
+
+def test_perturbation_spec_reads_each_label_as_its_kind_and_size() -> None:
+    """The accessor the second window rule moves its tiles by (amendment 2026-11-25)."""
+    from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
+
+    assert perturbation_spec("start-60s") == ("start_offset", -60.0)
+    assert perturbation_spec("start+1800s") == ("start_offset", 1800.0)
+    assert perturbation_spec("duration*0.75") == ("duration_scale", 0.75)
+    assert len({perturbation_spec(label) for label in PERTURBATION_LABELS}) == 12
+    with pytest.raises(KeyError):
+        perturbation_spec("start+120s")

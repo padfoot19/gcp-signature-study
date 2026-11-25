@@ -21,7 +21,13 @@ from gcpsig.supervised.phase3.run import Phase3Config
 
 DIM6 = sum(4**n for n in range(1, 7))
 CONFIG = Phase3Config(
-    c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=30, exploratory_reason="unit test"
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    B=30,
+    exploratory_reason="unit test",
 )
 
 
@@ -156,7 +162,13 @@ class TestTheWriter:
         from gcpsig.controls.runners import _verdict
 
         monkeypatch.setattr(_verdict, "import_manifest", lambda: {"clean": False, "files": {}})
-        registered = Phase3Config(c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54)
+        registered = Phase3Config(
+            c_phi=0.5,
+            effect_threshold=1e-3,
+            auc_floor=0.54,
+            period_floor_keep=4.528e-6,
+            period_floor_flip=7.403e-6,
+        )
         with pytest.raises(RuntimeError):
             rec.write_phase3_record({}, tmp_path / "r.json", config=registered)
         assert not (tmp_path / "r.json").exists()

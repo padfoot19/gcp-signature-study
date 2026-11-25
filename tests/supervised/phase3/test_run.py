@@ -19,6 +19,7 @@ from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.paths.features import phi_weight
 from gcpsig.supervised.combination import Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import classify_level_locus
+from gcpsig.supervised.period_rule import PeriodResult
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import (
     LOCUS_C,
@@ -27,17 +28,30 @@ from gcpsig.supervised.phase3.run import (
     effect_interval,
     headline_test_b,
     headline_test_c,
+    locus_input,
     phase3_verdict,
+    read_test_a,
+    read_two_rules,
     run_test_a_grid,
+    window_robust_two_rules,
     zone_test_a,
+    zone_test_a_two_rules,
     zone_test_b,
+    zone_test_b_two_rules,
     zone_test_c,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
+from gcpsig.supervised.test_b import TestBResult
 
 DIM6 = sum(4**n for n in range(1, 7))
 CONFIG = Phase3Config(
-    c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=200, exploratory_reason="unit test"
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    B=200,
+    exploratory_reason="unit test",
 )
 
 
@@ -75,11 +89,21 @@ def contrasts() -> dict[int, ContrastFeatures]:
         {"auc_floor": 1.5},
         {"B": 0},
         {"test_b_family_wise": "minP"},
+        {"period_floor_keep": 0.0},
+        {"period_floor_flip": -1e-6},
+        {"period_floor_keep": float("nan")},
     ],
 )
 def test_a_config_no_registry_could_hold_is_refused(bad: dict[str, float]) -> None:
     with pytest.raises(ValueError):
-        Phase3Config(**{"c_phi": 0.5, "effect_threshold": 1e-3, "auc_floor": 0.54, **bad})  # type: ignore[arg-type]
+        valid = {
+            "c_phi": 0.5,
+            "effect_threshold": 1e-3,
+            "auc_floor": 0.54,
+            "period_floor_keep": 4.528e-6,
+            "period_floor_flip": 7.403e-6,
+        }
+        Phase3Config(**{**valid, **bad})  # type: ignore[arg-type]
 
 
 class TestTestAGrid:
@@ -260,5 +284,204 @@ def test_a_reduced_b_needs_its_reason() -> None:
     """B below 10,000 is refused without a stated reason when the driver's configuration is built,
     before any test runs (the verdict layer's own floor guard)."""
     with pytest.raises(ProtocolViolationError):
-        Phase3Config(c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=200)
-    assert Phase3Config(c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54).B == 10_000
+        Phase3Config(
+            c_phi=0.5,
+            effect_threshold=1e-3,
+            auc_floor=0.54,
+            period_floor_keep=4.528e-6,
+            period_floor_flip=7.403e-6,
+            B=200,
+        )
+    assert (
+        Phase3Config(
+            c_phi=0.5,
+            effect_threshold=1e-3,
+            auc_floor=0.54,
+            period_floor_keep=4.528e-6,
+            period_floor_flip=7.403e-6,
+        ).B
+        == 10_000
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# Test A under §5.3's two window rules (amendment 2026-11-25)
+# ---------------------------------------------------------------------------------------------
+
+
+def _period(
+    *,
+    pair: float,
+    half: str = "keep",
+    keep: float = 5e-6,
+    flip: float = 8e-6,
+    b_p: float = 0.01,
+    interval: tuple[float, float] = (1e-7, 9e-6),
+) -> PeriodResult:
+    p_keep, p_flip = (pair / 2, 0.9) if half == "keep" else (0.9, pair / 2)
+    return PeriodResult(
+        statistic_keep=keep,
+        statistic_flip=flip,
+        p_keep=p_keep,
+        p_flip=p_flip,
+        p_pair=pair,
+        carrying_half=half,  # type: ignore[arg-type]
+        statistic_whole=keep + flip,
+        p_whole=0.5,
+        level_statistics=(0.0, keep, 0.0, flip, 0.0),
+        test_b_p=b_p,
+        level_p_unadjusted=(0.9, 0.004, 0.9, 0.3, 0.9),
+        interval=interval,
+        n_blocks=400,
+        n_permutations=200,
+    )
+
+
+class TestTwoWindowRules:
+    @pytest.fixture(scope="class")
+    def central(self, contrasts: dict[int, ContrastFeatures]) -> TestAResult:
+        events, baselines = contrasts[900].at_depth(5)
+        result = run_test_a_on_features(
+            events,
+            baselines,
+            depth=5,
+            T_seconds=900,
+            c_phi=0.5,
+            kernel="linear",
+            B=200,
+            seed=None,
+            exploratory_reason="unit test",
+        )
+        return replace(result, p_value=0.3, mmd_squared=5e-4)
+
+    def test_the_central_rule_carries_its_smaller_p_with_its_own_floor_and_interval(
+        self, central: TestAResult
+    ) -> None:
+        reading = read_test_a(
+            replace(central, p_value=0.002), (1e-5, 1e-3), _period(pair=0.3), CONFIG
+        )
+        assert (reading.p, reading.carrier) == (0.004, "central")
+        assert (reading.statistic, reading.floor) == (5e-4, CONFIG.effect_threshold)
+        assert reading.interval == (1e-5, 1e-3)
+
+    @pytest.mark.parametrize(
+        ("half", "statistic", "floor"), [("keep", 5e-6, 4.528e-6), ("flip", 8e-6, 7.403e-6)]
+    )
+    def test_the_period_rule_carries_on_its_carrying_halfs_statistic_and_floor(
+        self, central: TestAResult, half: str, statistic: float, floor: float
+    ) -> None:
+        reading = read_test_a(central, (1e-5, 1e-3), _period(pair=0.002, half=half), CONFIG)
+        assert (reading.p, reading.carrier) == (0.004, "period")
+        assert (reading.statistic, reading.floor) == (statistic, floor)
+        assert reading.interval == (1e-7, 9e-6)
+
+    def test_a_tie_goes_to_the_central_rule(self, central: TestAResult) -> None:
+        reading = read_test_a(
+            replace(central, p_value=0.01), (1e-5, 1e-3), _period(pair=0.01), CONFIG
+        )
+        assert reading.carrier == "central" and reading.p == 0.02
+
+    @pytest.mark.parametrize(
+        ("pair", "keep", "zone"),
+        [
+            (0.002, 5e-6, Zone.CLEAN_REJECTION),
+            (0.002, 4e-6, Zone.MARGINAL),  # under the keeping half's floor, 4.528e-6
+            (0.002, 4.528e-6, Zone.MARGINAL),  # at it: "exceeds" is strict
+            (0.02, 5e-6, Zone.MARGINAL),
+            (0.06, 5e-6, Zone.INDETERMINATE),  # doubled: 0.12
+        ],
+    )
+    def test_the_zone_reads_the_decision_p_and_the_carrying_reading(
+        self, central: TestAResult, pair: float, keep: float, zone: Zone
+    ) -> None:
+        reading = read_test_a(
+            replace(central, p_value=0.9), (-1e-5, 1e-3), _period(pair=pair, keep=keep), CONFIG
+        )
+        assert reading.carrier == "period"
+        assert zone_test_a_two_rules(reading) is zone
+
+    def test_a_null_the_period_rule_carries_reads_its_own_interval(
+        self, central: TestAResult
+    ) -> None:
+        """The central interval lies above zero and the period one does not: a clean null."""
+        period = _period(pair=0.5, interval=(-2e-6, 3e-6))
+        reading = read_test_a(replace(central, p_value=0.9), (1e-5, 1e-3), period, CONFIG)
+        assert reading.carrier == "period" and reading.p == 1.0
+        assert zone_test_a_two_rules(reading) is Zone.CLEAN_NULL
+
+    def test_test_b_reads_the_carrying_rules_family_wise_p(
+        self, central: TestAResult, contrasts: dict[int, ContrastFeatures]
+    ) -> None:
+        test_b = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
+        period = _period(pair=0.002, b_p=0.001)
+        on_period = read_test_a(central, (-1e-5, 1e-3), period, CONFIG)
+        assert zone_test_b_two_rules(on_period, test_b, period, CONFIG) is zone_of(
+            0.001, effect_exceeds_threshold=True, effect_ci_excludes_null=True
+        )
+        bonferroni = replace(CONFIG, test_b_family_wise="bonferroni")
+        assert zone_test_b_two_rules(on_period, test_b, period, bonferroni) is zone_of(
+            0.02, effect_exceeds_threshold=True, effect_ci_excludes_null=True
+        )
+        # The central rule carrying: its own Test B, not the period rule's 0.5.
+        assert test_b.max_statistic_p_value < 0.05  # the premise: the two zones differ
+        quiet = _period(pair=0.3, b_p=0.5)
+        on_central = read_test_a(replace(central, p_value=0.0001), (-1e-5, 1e-3), quiet, CONFIG)
+        assert zone_test_b_two_rules(on_central, test_b, quiet, CONFIG) is zone_of(
+            test_b.max_statistic_p_value,
+            effect_exceeds_threshold=False,
+            effect_ci_excludes_null=False,
+        )
+
+    def test_robustness_reads_the_carrying_rules_own_p(self) -> None:
+        from types import SimpleNamespace
+
+        central_d = SimpleNamespace(is_robust=False)
+        four = {"start-60s": 0.01, "start+60s": 0.02, "duration*0.75": 0.03, "duration*1.25": 0.04}
+        assert window_robust_two_rules("period", central_d, four) is True  # type: ignore[arg-type]
+        assert window_robust_two_rules("central", central_d, four) is False  # type: ignore[arg-type]
+        late = {**four, "duration*1.25": 0.05}
+        assert window_robust_two_rules("period", central_d, late) is False  # type: ignore[arg-type]
+        assert window_robust_two_rules("central", SimpleNamespace(is_robust=True), late) is True  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("carrier", ["central", "period"])
+    def test_the_composition_reads_tests_a_b_and_d_on_the_carrying_rule(
+        self, central: TestAResult, contrasts: dict[int, ContrastFeatures], carrier: str
+    ) -> None:
+        from types import SimpleNamespace
+
+        test_b = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
+        period = _period(pair=0.002, b_p=0.001)
+        central_a = replace(central, p_value=0.0005 if carrier == "central" else 0.4)
+        four_robust = {
+            "start-60s": 0.01,
+            "start+60s": 0.01,
+            "duration*0.75": 0.01,
+            "duration*1.25": 0.01,
+        }
+        central_d = SimpleNamespace(is_robust=False)
+        two = read_two_rules(
+            central_a,
+            (-1e-5, 1e-3),
+            test_b,
+            central_d,  # type: ignore[arg-type]
+            period,
+            four_robust,
+            CONFIG,
+        )
+        reading = read_test_a(central_a, (-1e-5, 1e-3), period, CONFIG)
+        assert two.reading == reading and reading.carrier == carrier
+        assert two.test_a is zone_test_a_two_rules(reading)
+        assert two.test_b is zone_test_b_two_rules(reading, test_b, period, CONFIG)
+        assert two.window_robust is (carrier == "period")
+
+    def test_the_locus_reads_the_carrying_rules_test_b(
+        self, contrasts: dict[int, ContrastFeatures]
+    ) -> None:
+        central_b = headline_test_b(contrasts[900], CONFIG, c_phi=0.5)
+        period_b = headline_test_b(contrasts[300], CONFIG, c_phi=0.5)
+
+        def never() -> TestBResult:
+            raise AssertionError("the period locus is read only when the period rule carries")
+
+        assert locus_input("central", central_b, never) is central_b
+        assert locus_input("period", central_b, lambda: period_b) is period_b

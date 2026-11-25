@@ -57,6 +57,7 @@ from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import locus_for
+from gcpsig.supervised.period_rule import Half, PeriodResult, Rule, combined_p
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.test_a import KernelName, TestAResult, run_test_a_on_features
 from gcpsig.supervised.test_b import (
@@ -70,7 +71,7 @@ from gcpsig.supervised.test_c import (
     auc_interval_above_chance,
     run_test_c_on_features,
 )
-from gcpsig.supervised.test_d import PERTURBATION_LABELS, TestDResult, run_test_d
+from gcpsig.supervised.test_d import PERTURBATION_LABELS, TestDResult, run_test_d, window_robust
 
 HEADLINE_T: Final[int] = 900
 HEADLINE_DEPTH: Final[int] = 5
@@ -101,6 +102,10 @@ class Phase3Config:
     effect_threshold: float
     #: §6.3's AUC floor (Test C).
     auc_floor: float
+    #: §9.2's floors for the second window rule's two halves (amendment 2026-11-25): the
+    #: sign-keeping half's and the sign-flipping half's statistic at their own 80%-power points.
+    period_floor_keep: float
+    period_floor_flip: float
     B: int = B_PREREG
     bootstrap_resamples: int = BOOTSTRAP_RESAMPLES
     #: Test C's cross-validation seed.
@@ -118,7 +123,13 @@ class Phase3Config:
 
     def __post_init__(self) -> None:
         """Refuse a value no registered configuration could hold."""
-        for name in ("c_phi", "effect_threshold", "auc_floor"):
+        for name in (
+            "c_phi",
+            "effect_threshold",
+            "auc_floor",
+            "period_floor_keep",
+            "period_floor_flip",
+        ):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value):
                 raise ValueError(f"{name} must be a finite number; got {value!r}")
@@ -133,11 +144,22 @@ class Phase3Config:
                 f"test_b_family_wise must be one of {FAMILY_WISE_CONTROLS}; got "
                 f"{self.test_b_family_wise!r}"
             )
+        for name in ("period_floor_keep", "period_floor_flip"):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be positive; got {getattr(self, name)}")
         # The driver is the verdict layer: B is held to §6.1's floor here, before any test runs,
         # as well as inside each test (``tests/audit/test_permutation_floor_wiring.py``).
         require_prereg_permutations(
             self.B, context="Phase 3 on the archive", exploratory_reason=self.exploratory_reason
         )
+
+    def period_floor(self, half: Half) -> float:
+        """Return the floor of one half of the second window rule's statistic (§9.2)."""
+        if half == "keep":
+            return self.period_floor_keep
+        if half == "flip":
+            return self.period_floor_flip
+        raise ValueError(f"unknown half {half!r}")
 
 
 def _headline(contrasts: Mapping[int, ContrastFeatures]) -> ContrastFeatures:
@@ -287,6 +309,129 @@ def zone_test_c(
         effect_exceeds_threshold=bool(result.full_signature_auc > config.auc_floor),
         effect_ci_excludes_null=auc_interval_above_chance(auc_interval),
     )
+
+
+@dataclass(frozen=True)
+class TestAReading:
+    """Test A read under §5.3's two window rules: the decision p and the reading that carries it.
+
+    Marked ``__test__ = False`` so pytest does not collect it.
+    """
+
+    __test__ = False
+
+    #: Twice the smaller of the central p and the period pair, at most 1 (§5.3, item 6).
+    p: float
+    carrier: Rule
+    #: The carrying reading's statistic and the floor it is read against (§7.1).
+    statistic: float
+    floor: float
+    #: The carrying reading's §7.1 interval: the central event bootstrap, or the period rule's
+    #: permutation shift (amendment 2026-11-25, third entry).
+    interval: tuple[float, float]
+
+
+def read_test_a(
+    central: TestAResult,
+    central_interval: tuple[float, float],
+    period: PeriodResult,
+    config: Phase3Config,
+) -> TestAReading:
+    """Return Test A's decision p and its carrying reading (§5.3, item 6; §7.1)."""
+    p, carrier = combined_p(central.p_value, period.p_pair)
+    if carrier == "central":
+        return TestAReading(
+            p, carrier, central.mmd_squared, config.effect_threshold, central_interval
+        )
+    return TestAReading(
+        p,
+        carrier,
+        period.carrying_statistic,
+        config.period_floor(period.carrying_half),
+        period.interval,
+    )
+
+
+def zone_test_a_two_rules(reading: TestAReading) -> Zone:
+    """§7.1's zone for Test A under the two window rules: the decision p, the carrying reading."""
+    return zone_of(
+        reading.p,
+        effect_exceeds_threshold=bool(reading.statistic > reading.floor),
+        effect_ci_excludes_null=interval_above_zero(reading.interval),
+    )
+
+
+def zone_test_b_two_rules(
+    reading: TestAReading, central: TestBResult, period: PeriodResult, config: Phase3Config
+) -> Zone:
+    """§7.1's zone for Test B: the carrying rule's family-wise p, Test A's effect conjunct (§6.2).
+
+    The family-wise control is the registered one for either rule (``config.test_b_family_wise``).
+    """
+    p = (
+        central.family_wise_p_value(config.test_b_family_wise)
+        if reading.carrier == "central"
+        else period.family_wise_p(config.test_b_family_wise)
+    )
+    return zone_of(
+        p,
+        effect_exceeds_threshold=bool(reading.statistic > reading.floor),
+        effect_ci_excludes_null=interval_above_zero(reading.interval),
+    )
+
+
+def window_robust_two_rules(
+    carrier: Rule, central: TestDResult, period_p: Mapping[str, float]
+) -> bool:
+    """§6.4 under the two window rules: the carrying rule's own p under the four smallest.
+
+    The central rule's is its Test D result's; the period rule's is its pair at each perturbation.
+    The combined p is not doubled again (amendment 2026-11-25).
+    """
+    return central.is_robust if carrier == "central" else window_robust(period_p)
+
+
+@dataclass(frozen=True)
+class TwoRuleRead:
+    """Tests A, B and D and the locus's rule, read under §5.3's two window rules."""
+
+    reading: TestAReading
+    test_a: Zone
+    test_b: Zone
+    window_robust: bool
+
+
+def read_two_rules(
+    central_a: TestAResult,
+    central_interval: tuple[float, float],
+    central_b: TestBResult,
+    central_d: TestDResult,
+    period: PeriodResult,
+    period_d: Mapping[str, float],
+    config: Phase3Config,
+) -> TwoRuleRead:
+    """Return Tests A and B's zones and Test D's robustness on the carrying rule (§5.3, §6.2, §6.4).
+
+    ``period_d`` is the period rule's pair p under each of §6.4's perturbations.
+    """
+    reading = read_test_a(central_a, central_interval, period, config)
+    return TwoRuleRead(
+        reading,
+        zone_test_a_two_rules(reading),
+        zone_test_b_two_rules(reading, central_b, period, config),
+        window_robust_two_rules(reading.carrier, central_d, period_d),
+    )
+
+
+def locus_input(
+    carrier: Rule, central_b: TestBResult, period_locus: Callable[[], TestBResult]
+) -> TestBResult:
+    """Return the Test B §7.6 reads: the carrying rule's, at c = 0.5.
+
+    The period rule's is computed only when it carries (``period_locus``: Test B on one row a
+    schedule, :func:`gcpsig.supervised.phase3.period.period_locus_result`).
+    """
+    return central_b if carrier == "central" else period_locus()
 
 
 @dataclass(frozen=True)

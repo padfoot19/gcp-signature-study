@@ -1,0 +1,363 @@
+r"""Phase 3's second window rule on an archive: its blocks, its reading, its locus and Test D.
+
+§5.3's rule (amendment 2026-11-25 and its second and third entries) needs the archive in three
+places, which this module holds; the statistic itself is :mod:`gcpsig.supervised.period_rule`'s.
+
+- :func:`prepare_period_blocks` builds each event's block: its tiles, its five shadow weeks, the
+  positions every schedule's tile admits (§4.2's bar and §5.1's complete sub-path, read on the
+  archive index), and each schedule's sums over its kept tiles' unweighted §5.1 features at
+  τ_s\* = 3 and L = 5. An event with fewer than five admissible weeks, or with no position left,
+  leaves the rule, and the reason is kept.
+- :func:`period_reading` runs the rule at the selected c, and :func:`period_locus_result` reads
+  §7.6's locus on one row a schedule at c = 0.5, through Test B's own entry point.
+- :func:`period_test_d` moves every tile of every block by each of §6.4's twelve perturbations,
+  admits a moved position where every moved tile reads only main-set days the archive holds, no
+  moved shadow tile shares a second with registered time, and every moved tile passes §4.2's bar
+  and has a complete sub-path; it returns the pair's p at each.
+
+**Choices made here, stated.** The events are the plan's events of the set at the headline T,
+before the central window's admission and matching, so an event whose central window fails its own
+rules still enters this one with its own positions. A tile that would read outside the archive
+index's span reads as having no cell, so its position fails §4.2's bar: the span is the set's, and
+§5.3 reads only the set's days. Each tile's feature is built from the archive one window at a time,
+as :func:`gcpsig.supervised.phase3.features.contrast_features` builds the central contrasts'.
+
+References
+----------
+- ``docs/pre_registration.md`` §5.3, §6.4, §7.6.
+- ``docs/amendments.md`` 2026-11-25 and its second and third entries.
+- ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Final, Literal
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.eventset.index import ArchiveIndex, WindowCells
+from gcpsig.eventset.matching import Occupancy, registered_occupancy
+from gcpsig.eventset.sets import sets_read
+from gcpsig.paths.features import NoCompleteSubpathError, window_feature
+from gcpsig.paths.window import build_window
+from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
+from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
+
+#: The depth the rule reads (§5.3: the headline's).
+PERIOD_DEPTH: Final[int] = 5
+
+LeftReason = Literal["fewer_than_five_weeks", "no_kept_position"]
+Span = tuple[datetime, int]
+
+
+@dataclass(frozen=True, eq=False)
+class PeriodBlocks:
+    """The rule's blocks on one set: who is in, with which weeks and positions, and their sums."""
+
+    #: The events in the rule, in block order.
+    event_ids: tuple[int, ...]
+    #: Each event's five shadow weeks, nearest first.
+    weeks: tuple[tuple[int, ...], ...]
+    #: Each event's schedule: every tile's start, before the data rules.
+    tile_starts: tuple[tuple[datetime, ...], ...]
+    #: Each block's kept positions, unperturbed.
+    kept: tuple[npt.NDArray[np.bool_], ...]
+    #: Each schedule's sums over its kept tiles' unweighted features (:meth:`BlockSums.at_c`).
+    sums: pr.BlockSums
+    #: The events that left the rule, with the reason.
+    left: dict[int, LeftReason] = field(default_factory=dict)
+
+
+def _cells(
+    index: ArchiveIndex, start: datetime, duration: int, first_day: date, last_day: date
+) -> WindowCells | None:
+    last = (start + timedelta(seconds=duration - 1)).astimezone(UTC).date()
+    if start.astimezone(UTC).date() < first_day or last > last_day:
+        return None
+    return index.window(start, duration)
+
+
+def _passes(cells: WindowCells | None, tau: int) -> bool:
+    return cells is not None and pr.tile_passes(cells, tau=tau)
+
+
+def _schedule_sums(
+    processed_dir: Path, spans: Sequence[Span], tau: int, groups: Sequence[npt.NDArray[np.intp]]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return one schedule's feature sum and per-group squared-norm sums over its tiles."""
+    total: npt.NDArray[np.float64] | None = None
+    squares = np.zeros(len(groups), dtype=np.float64)
+    for start, duration in spans:
+        try:
+            f = window_feature(
+                build_window(processed_dir, start, duration), tau=tau, depth=PERIOD_DEPTH
+            )
+        except NoCompleteSubpathError as exc:
+            raise ValueError(
+                f"the tile at {start.isoformat()} has no complete {tau}-second sub-path, which the "
+                "index read it to have: the archive differs from the index"
+            ) from exc
+        total = f.copy() if total is None else total + f
+        squares += np.asarray([float(f[g] @ f[g]) for g in groups])
+    if total is None:
+        raise ValueError("a schedule with no kept tile has no sum")
+    return total, squares
+
+
+def _block(
+    processed_dir: Path, schedules: Sequence[Sequence[Span]], keep: npt.NDArray[np.bool_], tau: int
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    groups = pr.feature_groups(PERIOD_DEPTH)
+    rows = [
+        _schedule_sums(
+            processed_dir, [s for s, k in zip(spans, keep, strict=True) if k], tau, groups
+        )
+        for spans in schedules
+    ]
+    return np.stack([r[0] for r in rows]), np.stack([r[1] for r in rows])
+
+
+def prepare_period_blocks(
+    processed_dir: Path | str,
+    registry: EventRegistry,
+    event_ids: Sequence[int],
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    tau: int,
+) -> PeriodBlocks:
+    """Build the rule's blocks for ``event_ids`` from the archive (§5.3, items 1 and 2).
+
+    Raises
+    ------
+    KeyError
+        If an event is not in ``registry``.
+    ValueError
+        If no event keeps a position, or a tile the index admits has no feature on the archive.
+    """
+    directory = Path(processed_dir)
+    by_id = {e.id: e for e in registry.events}
+    occupancy = registered_occupancy(registry)
+    ids: list[int] = []
+    weeks_of: list[tuple[int, ...]] = []
+    starts_of: list[tuple[datetime, ...]] = []
+    kept_of: list[npt.NDArray[np.bool_]] = []
+    sums: list[npt.NDArray[np.float64]] = []
+    squares: list[npt.NDArray[np.float64]] = []
+    tiles: list[int] = []
+    left: dict[int, LeftReason] = {}
+    for event_id in event_ids:
+        starts = pr.schedule_tile_starts(by_id[event_id].windows)
+        weeks = pr.shadow_weeks(starts, occupancy=occupancy, held_days=index.days)
+        if weeks is None:
+            left[event_id] = "fewer_than_five_weeks"
+            continue
+        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        keep = np.asarray(
+            [
+                all(
+                    _passes(_cells(index, s[i], pr.TILE_SECONDS, first_day, last_day), tau)
+                    for s in schedules
+                )
+                for i in range(len(starts))
+            ],
+            dtype=bool,
+        )
+        if not keep.any():
+            left[event_id] = "no_kept_position"
+            continue
+        spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
+        block_sum, block_squares = _block(directory, spans, keep, tau)
+        ids.append(event_id)
+        weeks_of.append(weeks)
+        starts_of.append(starts)
+        kept_of.append(keep)
+        sums.append(block_sum)
+        squares.append(block_squares)
+        tiles.append(int(keep.sum()))
+    if not ids:
+        raise ValueError("no event keeps a position in the period rule")
+    return PeriodBlocks(
+        event_ids=tuple(ids),
+        weeks=tuple(weeks_of),
+        tile_starts=tuple(starts_of),
+        kept=tuple(kept_of),
+        sums=pr.BlockSums(
+            sums=np.stack(sums),
+            squares=np.stack(squares),
+            n_tiles=np.asarray(tiles, dtype=np.int64),
+        ),
+        left=left,
+    )
+
+
+def period_reading(
+    blocks: PeriodBlocks, *, c_phi: float, n_permutations: int, exploratory_reason: str | None
+) -> pr.PeriodResult:
+    """Run the rule at the selected c (§5.3, items 3–5), on the harness's seed rule."""
+    return pr.run_period_test(
+        blocks.sums.at_c(c_phi, depth=PERIOD_DEPTH),
+        depth=PERIOD_DEPTH,
+        n_permutations=n_permutations,
+        seed=None,
+        exploratory_reason=exploratory_reason,
+    )
+
+
+def period_locus_result(
+    blocks: PeriodBlocks,
+    *,
+    c_phi: float,
+    n_permutations: int,
+    tau: int,
+    exploratory_reason: str | None,
+) -> TestBResult:
+    """Return Test B on one row a schedule, each schedule's mean tile feature: §7.6's input.
+
+    Events against their shadows, at ``c_phi`` (§7.6 reads c = 0.5) and τ_s = ``tau``, through
+    Test B's own entry point, so the shares, the persistence share and the odd share are its.
+    """
+    means = blocks.sums.schedule_means()
+    return run_test_b_on_features(
+        means[:, 0, :],
+        means[:, 1:, :].reshape(-1, means.shape[2]),
+        depth=PERIOD_DEPTH,
+        T_seconds=pr.TILE_SECONDS,
+        c_phi=c_phi,
+        B=n_permutations,
+        seed=None,
+        exploratory_reason=exploratory_reason,
+        tau=tau,
+    )
+
+
+@dataclass(frozen=True)
+class PeriodMove:
+    """The rule under one of Test D's perturbations: its pair p and what the move kept."""
+
+    p_pair: float
+    #: The blocks with a position left, and the positions they kept.
+    n_blocks: int
+    n_positions: int
+
+
+def moved_span(start: datetime, label: str) -> Span:
+    """Return a tile's span under one of §6.4's perturbations, by ``Window``'s arithmetic.
+
+    A start shift moves it; a duration change of scale f makes it round(900 f) seconds long,
+    starting ⌊900/2⌋ − ⌊new/2⌋ seconds after it did (``Window.duration_scale_span``, centre).
+    """
+    kind, magnitude = perturbation_spec(label)
+    if kind == "start_offset":
+        return start + timedelta(seconds=int(magnitude)), pr.TILE_SECONDS
+    new = round(pr.TILE_SECONDS * magnitude)
+    return start + timedelta(seconds=pr.TILE_SECONDS // 2 - new // 2), new
+
+
+def _moved_admitted(
+    span: Span,
+    *,
+    shadow: bool,
+    occupancy: Occupancy,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    tau: int,
+) -> bool:
+    start, duration = span
+    if sets_read(start, duration) != frozenset({"main"}):
+        return False
+    first = int(start.timestamp())
+    if shadow and occupancy.overlaps(first, first + duration):
+        return False
+    day = start.astimezone(UTC).date()
+    last = (start + timedelta(seconds=duration - 1)).astimezone(UTC).date()
+    while day <= last:
+        if day not in index.days:
+            return False
+        day += timedelta(days=1)
+    return _passes(_cells(index, start, duration, first_day, last_day), tau)
+
+
+def period_test_d(
+    processed_dir: Path | str,
+    blocks: PeriodBlocks,
+    registry: EventRegistry,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    tau: int,
+    c_phi: float,
+    n_permutations: int,
+    exploratory_reason: str | None,
+) -> dict[str, PeriodMove]:
+    """Return the rule's pair p under each of §6.4's twelve perturbations (amendment 2026-11-25).
+
+    Every tile of every block, the event's and its shadows', moves the same way. A moved position
+    is read where every moved tile of it is admitted (third entry); a block left with none leaves
+    that perturbation only.
+
+    Raises
+    ------
+    ValueError
+        If a perturbation leaves fewer than two blocks: it has no contrast, and the run stops, as
+        §6.4 stops on a perturbation that admits no event.
+    """
+    directory = Path(processed_dir)
+    occupancy = registered_occupancy(registry)
+    out: dict[str, PeriodMove] = {}
+    for label in PERTURBATION_LABELS:
+        sums: list[npt.NDArray[np.float64]] = []
+        squares: list[npt.NDArray[np.float64]] = []
+        tiles: list[int] = []
+        for starts, weeks in zip(blocks.tile_starts, blocks.weeks, strict=True):
+            schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+            spans = [[moved_span(t, label) for t in s] for s in schedules]
+            keep = np.asarray(
+                [
+                    all(
+                        _moved_admitted(
+                            spans[j][i],
+                            shadow=j > 0,
+                            occupancy=occupancy,
+                            index=index,
+                            first_day=first_day,
+                            last_day=last_day,
+                            tau=tau,
+                        )
+                        for j in range(len(spans))
+                    )
+                    for i in range(len(starts))
+                ],
+                dtype=bool,
+            )
+            if not keep.any():
+                continue
+            block_sum, block_squares = _block(directory, spans, keep, tau)
+            sums.append(block_sum)
+            squares.append(block_squares)
+            tiles.append(int(keep.sum()))
+        if len(tiles) < 2:
+            raise ValueError(f"perturbation {label} leaves {len(tiles)} block(s): no contrast")
+        result = pr.run_period_test(
+            pr.BlockSums(
+                sums=np.stack(sums),
+                squares=np.stack(squares),
+                n_tiles=np.asarray(tiles, dtype=np.int64),
+            ).at_c(c_phi, depth=PERIOD_DEPTH),
+            depth=PERIOD_DEPTH,
+            n_permutations=n_permutations,
+            seed=None,
+            exploratory_reason=exploratory_reason,
+        )
+        out[label] = PeriodMove(result.p_pair, len(tiles), int(sum(tiles)))
+    return out

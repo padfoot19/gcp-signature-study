@@ -11,7 +11,11 @@ between them:
    call on the same inputs returns the same contrasts, which Test C's blocks are checked against
    by fingerprint.
 2. :func:`run_phase3` runs Tests A to D on them, zones A, B and C, reads §7.2's verdict and §7.6's
-   locus, and assembles the reports. It returns the record's body;
+   locus, and assembles the reports. Test A is read under §5.3's two window rules (amendment
+   2026-11-25): the central window's headline cell and the second rule's blocks, which
+   :func:`prepare_phase3` builds too (:mod:`gcpsig.supervised.phase3.period`). Tests A, B and D and
+   the locus read the carrying rule; Test C, Phase 5's period reading, the gate and §8's arms do not
+   read the second rule yet (``s1-period-rule-readings``). It returns the record's body;
    :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
 
 Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
@@ -38,6 +42,13 @@ from gcpsig.supervised.phase3.features import (
     ContrastFeatures,
     contrast_features,
 )
+from gcpsig.supervised.phase3.period import (
+    PeriodBlocks,
+    period_locus_result,
+    period_reading,
+    period_test_d,
+    prepare_period_blocks,
+)
 from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.reports import (
     ArmsTable,
@@ -60,12 +71,12 @@ from gcpsig.supervised.phase3.run import (
     effect_interval,
     headline_test_b,
     headline_test_c,
+    locus_input,
     matching_rng,
     phase3_verdict,
+    read_two_rules,
     run_headline_test_d,
     run_test_a_grid,
-    zone_test_a,
-    zone_test_b,
     zone_test_c,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
@@ -92,6 +103,8 @@ class PreparedPhase3:
     null_stratum: ContrastFeatures | None
     exclusions: dict[int, dict[str, object]]
     active_eggs: dict[int, int]
+    #: §5.3's second window rule: its blocks, built for the set's planned events at the headline T.
+    period: PeriodBlocks
 
 
 def _matched(
@@ -213,6 +226,15 @@ def prepare_phase3(
         w.event_id: len(index.window(w.t_start, HEADLINE_T).active_egg_ids)
         for w, _ in headline_matched
     }
+    period = prepare_period_blocks(
+        processed_dir,
+        registry,
+        [w.event_id for w in plan.of(sample_set, HEADLINE_T)],  # type: ignore[arg-type]
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=SUBPATH_TAU_HEADLINE,
+    )
     return PreparedPhase3(
         contrasts=contrasts,
         tau_rung=tau_rung,
@@ -222,6 +244,7 @@ def prepare_phase3(
         null_stratum=null_stratum,
         exclusions=exclusions,
         active_eggs=active,
+        period=period,
     )
 
 
@@ -290,8 +313,12 @@ def run_phase3(
     interval = effect_interval(headline, config)
     read_c = test_c_reads["primary"]
     p_c = read_c.p
-    zone_a = zone_test_a(head_a, interval, config)
-    zone_b = zone_test_b(test_b, interval, config)
+    period = period_reading(
+        prepared.period,
+        c_phi=config.c_phi,
+        n_permutations=config.B,
+        exploratory_reason=config.exploratory_reason,
+    )
     zone_c = zone_test_c(
         test_c, label_permutation_p=p_c, auc_interval=read_c.interval, config=config
     )
@@ -305,8 +332,42 @@ def run_phase3(
         last_day=last_day,
         config=config,
     )
+    period_d = period_test_d(
+        processed_dir,
+        prepared.period,
+        registry,
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=SUBPATH_TAU_HEADLINE,
+        c_phi=config.c_phi,
+        n_permutations=config.B,
+        exploratory_reason=config.exploratory_reason,
+    )
+    two = read_two_rules(
+        head_a,
+        interval,
+        test_b,
+        test_d,
+        period,
+        {label: move.p_pair for label, move in period_d.items()},
+        config,
+    )
+    reading, zone_a, zone_b, robust = two.reading, two.test_a, two.test_b, two.window_robust
+    # §7.6 reads the carrying rule's Test B at c = 0.5; the period rule's on one row a schedule.
+    locus_result = locus_input(
+        reading.carrier,
+        locus_b,
+        lambda: period_locus_result(
+            prepared.period,
+            c_phi=LOCUS_C,
+            n_permutations=config.B,
+            tau=SUBPATH_TAU_HEADLINE,
+            exploratory_reason=config.exploratory_reason,
+        ),
+    )
     verdict = phase3_verdict(
-        zone_a, zone_b, zone_c, window_robust=test_d.is_robust, locus_result=locus_b
+        zone_a, zone_b, zone_c, window_robust=robust, locus_result=locus_result
     )
     rung_events, rung_baselines = prepared.tau_rung.at_depth(HEADLINE_DEPTH)
     rung_a = run_test_a_on_features(
@@ -346,6 +407,7 @@ def run_phase3(
             )
         )
     family_p = test_b.family_wise_p_value(config.test_b_family_wise)
+    # §8's arms re-run the central window only, so they are set beside its own p's.
     headline_p = {"A": head_a.p_value, "B": family_p, "C": p_c}
     rows = []
     for arm, contrast in prepared.arms.items():
@@ -363,7 +425,35 @@ def run_phase3(
         "config": asdict(config),
         "zones": {"A": zone_a.value, "B": zone_b.value, "C": zone_c.value},
         "verdict": verdict.verdict.value,
-        "window_robust": test_d.is_robust,
+        "window_robust": robust,
+        "test_a_decision": {
+            "p": reading.p,
+            "carrier": reading.carrier,
+            "central_p": head_a.p_value,
+            "period_pair_p": period.p_pair,
+            "statistic": reading.statistic,
+            "floor": reading.floor,
+            "interval": list(reading.interval),
+        },
+        "period_rule": {
+            "events": len(prepared.period.event_ids),
+            "tiles": int(prepared.period.sums.n_tiles.sum()),
+            "left": {str(e): why for e, why in sorted(prepared.period.left.items())},
+            "statistic_keep": period.statistic_keep,
+            "statistic_flip": period.statistic_flip,
+            "p_keep": period.p_keep,
+            "p_flip": period.p_flip,
+            "p_pair": period.p_pair,
+            "carrying_half": period.carrying_half,
+            "statistic_whole": period.statistic_whole,
+            "p_whole": period.p_whole,
+            "level_statistics": list(period.level_statistics),
+            "level_p_unadjusted": list(period.level_p_unadjusted),
+            "test_b_p": period.test_b_p,
+            "interval": list(period.interval),
+            "interval_rule": "permutation_shift (amendment 2026-11-25, third entry)",
+            "test_d": {label: asdict(move) for label, move in period_d.items()},
+        },
         "locus": verdict.locus.value if verdict.locus is not None else None,
         "test_a_grid": [_test_a(r) for _, r in sorted(grid.items())],
         "test_a_interval": list(interval),
@@ -384,6 +474,7 @@ def run_phase3(
             "test_b": {**_test_b(rung_b), "tau": TAU_RUNG, "lag_excess": "read at tau_s = 3 only"},
         },
         "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
+        "test_b_locus_rule": reading.carrier,
         "signed_shift": shift,
         "echo": echo_report(headline, config),
         "null_stratum": null_stratum_report(prepared.null_stratum, config)

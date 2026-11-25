@@ -66,7 +66,12 @@ from gcpsig.eventset.sets import sets_read
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import N_CHANNELS, sign_flip_odd_mask
 from gcpsig.paths.signature import _level_offsets
-from gcpsig.supervised.test_b import level_permutation_p_values
+from gcpsig.supervised.test_b import (
+    FAMILY_WISE_CONTROLS,
+    FamilyWiseControl,
+    bonferroni_level_p_values,
+    level_permutation_p_values,
+)
 
 #: A tile's length, seconds (§5.3).
 TILE_SECONDS: Final[int] = 900
@@ -230,6 +235,38 @@ class BlockSums:
     squares: npt.NDArray[np.float64]
     n_tiles: npt.NDArray[np.int64]
 
+    def at_c(self, c: float, *, depth: int) -> BlockSums:
+        """Return these sums φ-weighted at ``c``: level n's coordinates × cⁿ, its squares × c²ⁿ.
+
+        For sums of unweighted features (:func:`block_sums` on raw ones), this is :func:`block_sums`
+        on the same features φ-weighted at ``c``, by linearity; the Phase-3 run keeps one set of
+        sums and reads the selected c and §7.6's c = 0.5 off it.
+
+        Raises
+        ------
+        ValueError
+            If ``c`` is not positive and finite, or the sums are not ``depth``'s, two groups a
+            level.
+        """
+        if not (np.isfinite(c) and c > 0.0):
+            raise ValueError(f"c must be positive and finite; got {c}")
+        offsets = _level_offsets(N_CHANNELS, depth)
+        if self.sums.shape[2] != offsets[-1][1] or self.squares.shape[2] != 2 * depth:
+            raise ValueError(f"sums of width {self.sums.shape[2]} are not depth {depth}'s")
+        coordinate = np.concatenate(
+            [np.full(b - a, c ** (n + 1)) for n, (a, b) in enumerate(offsets)]
+        )
+        group = np.repeat([c ** (2 * (n + 1)) for n in range(depth)], 2)
+        return BlockSums(
+            sums=self.sums * coordinate[None, None, :],
+            squares=self.squares * group[None, None, :],
+            n_tiles=self.n_tiles,
+        )
+
+    def schedule_means(self) -> npt.NDArray[np.float64]:
+        """Return each schedule's mean tile feature, ``(blocks, 6, D)``: §7.6's one row a schedule."""
+        return np.asarray(self.sums / self.n_tiles[:, None, None], dtype=np.float64)
+
 
 def block_sums(
     block_features: Sequence[npt.NDArray[np.float64]], groups: Sequence[npt.NDArray[np.intp]]
@@ -387,6 +424,8 @@ class PeriodResult:
     level_statistics: tuple[float, ...]
     #: Test B's single-step max-statistic p over the levels: the smallest adjusted p (§6.2).
     test_b_p: float
+    #: Each level's unadjusted p on the same permutations, which §10's Bonferroni fallback reads.
+    level_p_unadjusted: tuple[float, ...]
     #: The permutation shift on the carrying half's permutations, [S − q97.5, S − q2.5] (§7.1).
     interval: tuple[float, float]
     n_blocks: int
@@ -396,6 +435,26 @@ class PeriodResult:
     def carrying_statistic(self) -> float:
         """The carrying half's statistic: the one §7.1's effect conjunct and the gate read."""
         return self.statistic_keep if self.carrying_half == "keep" else self.statistic_flip
+
+    def family_wise_p(self, control: FamilyWiseControl) -> float:
+        """Return Test B's zone p under the registered control, as Test B's own result does.
+
+        ``"max_statistic"`` is :attr:`test_b_p` (§6.2); ``"bonferroni"`` the smallest of §10's
+        ``min(1, L·p_n)`` over the levels.
+
+        Raises
+        ------
+        ValueError
+            If ``control`` is not one of :data:`gcpsig.supervised.test_b.FAMILY_WISE_CONTROLS`.
+        """
+        if control == "max_statistic":
+            return self.test_b_p
+        if control == "bonferroni":
+            levels = {n + 1: p for n, p in enumerate(self.level_p_unadjusted)}
+            return float(min(bonferroni_level_p_values(levels).values()))
+        raise ValueError(
+            f"unknown family-wise control {control!r}; expected {FAMILY_WISE_CONTROLS}"
+        )
 
 
 def run_period_test(
@@ -453,7 +512,7 @@ def run_period_test(
     p_pair, half = pair_p(p_keep, p_flip)
     levels_obs = observed[0::2] + observed[1::2]
     levels_perm = permuted[:, 0::2] + permuted[:, 1::2]
-    _, adjusted = level_permutation_p_values(levels_obs, levels_perm)
+    unadjusted, adjusted = level_permutation_p_values(levels_obs, levels_perm)
     carried_obs, carried_perm = (keep_obs, keep_perm) if half == "keep" else (flip_obs, flip_perm)
     q_lo, q_hi = np.percentile(carried_perm, [2.5, 97.5])
     return PeriodResult(
@@ -467,6 +526,7 @@ def run_period_test(
         p_whole=_p(keep_obs + flip_obs, keep_perm + flip_perm),
         level_statistics=tuple(float(v) for v in levels_obs),
         test_b_p=float(min(adjusted.values())),
+        level_p_unadjusted=tuple(float(unadjusted[n + 1]) for n in range(len(levels_obs))),
         interval=(float(carried_obs - q_hi), float(carried_obs - q_lo)),
         n_blocks=n_blocks,
         n_permutations=n_permutations,

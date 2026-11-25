@@ -27,7 +27,13 @@ from gcpsig.supervised.test_a import run_test_a_on_features
 DIM6 = sum(4**n for n in range(1, 7))
 DIM5 = sum(4**n for n in range(1, 6))
 CONFIG = Phase3Config(
-    c_phi=0.5, effect_threshold=1e-3, auc_floor=0.54, B=200, exploratory_reason="unit test"
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.528e-6,
+    period_floor_flip=7.403e-6,
+    B=200,
+    exploratory_reason="unit test",
 )
 
 
