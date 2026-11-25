@@ -229,7 +229,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Status.* Level, spread (0.980) and window (0.990) held; direction failed (the pair 0.058 to 0.063 below the whole on three of four readings, 0.05 allowed). On the plain background the combination's rate at the clean cut rises from 0.658 to 0.847 on the spread effect; on the structured background the pair gains nothing (0.777 against 0.790) and raises the combination's false-rejection rate from 0.105 to 0.138. The decision is the owner's.
 
 **R35. The tree with the period rule read by its sign halves, on two backgrounds (option 2).**
-- *Record.* `docs/phase3_diagnostics.md` 2026-11-23 (third entry, the floors); the tree's entry when it has run. Pilots `1615783` (floors) and `1616151` (tree).
+- *Record.* `docs/phase3_diagnostics.md` 2026-11-23 (third entry, the floors) and 2026-11-25 (the tree). Pilots `1615783` (floors) and `1616151` (tree); packs `1615941`–`1615943` and `1616152`–`1616158`.
 - *Driver.* `scripts/study1_parity_tree.py` (`6ec047a`; job file `ec41dbd`). Vanda: 200 floor sets, then 2,000 tree sets in seven cells.
 - *Steers.* Whether Phase 3 adopts the registered-period rule read by its sign halves beside §5.3's central window, with Test D on the carrying rule's own p (the owner's decision of 2026-11-23; nothing amended).
 - *World.* S, on the main set's 465-event calendar tiled at 900 s, as R27. Plain sets: null; a spread effect, an in-window effect and an hour-long one at the claimed size; a consistent push spread at 0.45 of Z₀. Structured sets (year terms and bursts at 1×; an event and its shadows share its year's term, a central baseline has its own): null, and the spread effect.
@@ -237,7 +237,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Varied.* Where the effect sits, its direction, and the background; four readings of every set on the same draws.
 - *Not varied.* Effect size (one point a shape); egg counts; the structure's size; a variance that drifts between an event and its shadows; a push whose sign differs by event.
 - *Limits the record states.* The reading was chosen after the parity run (R34) and is measured here on fresh sets; the push point's floor sits at 0.750 power, not 0.80; the archive's variance structure is unknown.
-- *Status.* Floors measured; both points pass their check (0.775 and 0.750, each interval containing 0.80). The tree is running. The decision is the owner's.
+- *Status.* Floors measured; both points pass their check (0.775 and 0.750, each interval containing 0.80). Tree measured: all four lines hold on the candidate (level 2/1,200 and 15/800; spread 0.870; window 3/400 lost; direction 0.0375 below `whole_d`). On the structured background every reading sits near half (candidate 0.465, `whole_d` 0.4825). Nothing amended; the decision is the owner's.
 
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.

@@ -2496,3 +2496,111 @@ spread sets and the sign-flipping one in 194 of the 200 push sets.
 (`results/study1_parity_tree_2026-11-23/plan_tree.json`, md5 `ed1bb0ad…`, 2,000 sets). Its pilot
 `1616151`, one set of each family, is running; the seven packs, `1616152`–`1616158`, wait on the
 pilot and start only if it exits cleanly. Registered as R35.
+
+## 2026-11-25 — the tree with the period rule read by its sign halves, on 2,000 fresh sets: all four lines hold, an effect spread over the registered periods gets a positive verdict in 87% of sets where stage 2b's reading gives 69%, and on the structured background no reading reaches half
+
+**Why.** On 2026-11-23 the owner chose option 2 (after that date's second entry): the tree with
+the period rule read by its pair, the central rule as §5.3 registers it, Test D on the carrying
+rule's own p, and a structured background in the run. The third entry of that date measured each
+half's floor. This is the tree.
+
+**The design, fixed in the driver before any replicate** (`scripts/study1_parity_tree.py`,
+`6ec047a`; job file `ec41dbd`; seed 2026112304; plan from the floors' composition, md5
+`ed1bb0ad…`). The candidate reading, the four readings of every set (`central`, `stage2b`,
+`whole_d`, `candidate`), the cells and the lines are as the driver's docstring states them:
+
+- *Sets.* `plain`: 1,200 under no effect; the first 400 also hold `spread_1`, `window_1`, `hour_1`
+  (stage 2's cells, at the claimed size) and `push_spread` (a consistent push spread over the
+  registered seconds at 0.45 of Z₀). `structured`: 800 under no effect; the first 400 also hold
+  `spread_1_structured`. The structured background is year terms and bursts at 1× (R34).
+- *Lines, read on the candidate.* (1) Level: its positive-verdict rate on `null` and on
+  `null_structured` each pass an exact binomial upper-tail test at 0.01 against 0.05. (2) Spread:
+  positive on at least 0.80 of `spread_1`. (3) Window: of `window_1`'s sets, at most 0.05 are
+  positive under the central rule alone and not under the candidate. (4) Direction: on
+  `push_spread`, no more than 0.05 of the sets below `whole_d`.
+
+**The run.** A pilot of one set a family (`1616151`, two cores, 8 h 52 min, 3.6 GB a set). Then
+seven whole-node packs, `1616152`–`1616158`, 2026-11-24 to 25, chained on the pilot's clean exit:
+all exit 0, 2,000 records, 16.2 to 16.9 hours' wall time a pack (the seventh waited for
+`batch_cpu`'s limit of six running jobs a user and started when the first of the six finished).
+6,131 core-hours of process time (plain 4,005, structured 2,126) against the 6,400 estimated;
+8,365 charged, since a whole node is billed until its slowest set ends. A set holding all five
+plain cells took 8.9 hours on one core at the median and 13.9 at most; a structured one 5.2 and
+8.4; a set under no effect alone 0.6. Peak 3.65 GB a set.
+
+**Checks.**
+- The composition on Vanda and the one on the workstation from the copied records are byte-
+  identical (SHA-256 `0ca9b40a…`).
+- The pilot's two sets equal the run's set 0 of each family in every cell (timings aside).
+- Records and the composition: `results/study1_parity_tree_2026-11-23/vanda/tree/`.
+
+**Result: positive verdicts** (Wilson 95%).
+
+| cell | sets | central rule alone | `stage2b` | `whole_d` | candidate |
+|---|---|---|---|---|---|
+| null | 1,200 | 0.0008 (0.000–0.005) | 0.0017 (0.000–0.006) | 0.0025 (0.001–0.007) | 0.0017 (0.000–0.006) |
+| spread_1 | 400 | 0.0075 (0.003–0.022) | 0.690 (0.643–0.733) | 0.7625 (0.718–0.802) | 0.870 (0.833–0.899) |
+| window_1 | 400 | 0.8825 (0.847–0.910) | 0.7925 (0.750–0.829) | 0.875 (0.839–0.904) | 0.875 (0.839–0.904) |
+| hour_1 | 400 | 0.095 (0.070–0.128) | 0.090 (0.066–0.122) | 0.125 (0.096–0.161) | 0.130 (0.101–0.167) |
+| push_spread | 400 | 0.0025 (0.000–0.014) | 0.325 (0.281–0.372) | 0.3775 (0.331–0.426) | 0.340 (0.295–0.388) |
+| null_structured | 800 | 0.0163 (0.010–0.028) | 0.0125 (0.007–0.023) | 0.0213 (0.013–0.034) | 0.0188 (0.011–0.031) |
+| spread_1_structured | 400 | 0.0525 (0.035–0.079) | 0.4475 (0.400–0.496) | 0.4825 (0.434–0.531) | 0.465 (0.417–0.514) |
+
+Paired, set by set, the candidate against `whole_d`: on `spread_1` it gains 44 positive verdicts
+and loses 1; on `window_1` the two agree on every set; on `push_spread` it loses 17 and gains 2;
+on `spread_1_structured` it loses 8 and gains 1; under no effect it loses 1 (plain) and 2
+(structured) and gains none. Against `stage2b` on `spread_1`: 74 gained, 2 lost.
+
+**The lines.**
+1. *Level: held.* 2 of 1,200 on `null` (upper tail 1.0); 15 of 800 on `null_structured`, 0.019
+   (upper tail 1.0).
+2. *Spread: held.* 348 of 400, 0.870 (0.833–0.899), against 0.80.
+3. *Window: held.* 3 of 400 lost against the central rule alone, none gained: 0.0075, against
+   0.05.
+4. *Direction: held.* 0.340 against `whole_d`'s 0.3775, 0.0375 below, against 0.05.
+
+**Read after the lines**, from the same records and chosen knowing the result.
+- **Where the spread gain comes from.** `stage2b` → `whole_d` is Test D read on the carrying
+  rule's own p (0.690 → 0.7625; stage 2b's post hoc pointer said 0.7475 on its own sets);
+  `whole_d` → candidate is the pair (0.7625 → 0.870). `stage2b` on these fresh sets, 0.690,
+  repeats stage 2b's 0.7125 within its interval.
+- **What the candidate still misses on `spread_1`** (52 sets): 7 where Test A's combined p is not
+  under 0.05; 33 where it sits between 0.005 and 0.05 (§7.1's marginal zone), 9 of them failing
+  Test D too; 12 rejected cleanly and lost at a Test D perturbation. No rejection fell under its
+  half's floor. Under `stage2b` the same count was 124: 28, 64 and 32.
+- **Which half carries.** On `spread_1` the period rule carries 396 of 400 sets, the sign-keeping
+  half 395 of them; on `push_spread` it carries 355, the sign-flipping half 343. Under no effect
+  the period rule carries 506 of 1,200 sets, the halves 240 and 266.
+- **The structured background caps every reading near half.** On `spread_1_structured` 99 of 400
+  sets do not reach 0.05 at Test A under any reading, and 103 to 111 more sit in the marginal zone.
+  The tree's other conjuncts are not what fails there. The candidate is a little below `whole_d`
+  (8 lost, 1 gained; exact sign test, two-sided, 0.039), as the parity run's second entry
+  predicted: the variance structure lands on the sign-keeping half and the pair's doubling costs
+  more than the half buys.
+- **The structured null at Test A.** At 0.05, Test A rejects 0.146 of `null_structured` under the
+  central rule alone and 0.117 under the candidate (§7.8-D2's exposure, known since stage 1);
+  the positive-verdict rates stay between 0.0125 and 0.0213, held by the clean cut, Test D and the
+  gate.
+- **The direction cost** is 15 sets net in 400 on the push, where the line allowed 20 (exact sign
+  test on 17 against 2, two-sided, 0.0007: real, and inside the line).
+
+**What it says.**
+- **The candidate passes every line fixed before the run.** On a plain background an effect
+  spread over the registered periods at the claimed total gets a positive verdict in 87% of sets,
+  against 69% under stage 2b's reading on the same draws and under 1% for the central window
+  alone. It gives up 3 in 400 of the central rule's in-window verdicts, and holds its level on
+  both backgrounds.
+- **The gain is a plain-background gain.** With year terms and bursts at 1× no reading of the
+  tree reaches 0.5 on the spread effect, and the candidate sits 0.0175 below the whole there.
+  Which background the archive is nearer is not measured here.
+- **Reading by halves costs a consistent push about four points**, inside the line.
+
+**What this does not establish.** The archive, and how much variance structure it has. Effect
+sizes other than the claimed one (one point a shape). Structure at sizes other than 1×, or a
+variance that drifts between an event and its shadows. A push whose sign differs by event. Egg
+counts other than the calendar's model. Anything about §9's choice of c or §6.8.7, which this run
+leaves as they are.
+
+**What follows.** Nothing is amended and no cut moves. Whether Phase 3 adopts the registered-
+period rule under this reading, by a dated amendment to the sections the driver reads, is the
+owner's; so is how the structured-background result is reported if it is. Registered as R35.
