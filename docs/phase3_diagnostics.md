@@ -2631,3 +2631,31 @@ Under the first rule 180 events admit all twelve weeks, 170 eleven, 73 ten, 20 n
 **What this does not establish.** Which tiles fail §4.2's null bar or lack a complete sub-path on the archive: that needs the data. Power or level under the rule: the measurements drew every shadow whole, as the calendar now gives every event but one.
 
 **What follows.** The owner chose, on this count: the five nearest admissible weeks; a failing tile's position taken out of its whole block; #223 read by the central rule alone. Amended the same day (`docs/amendments.md` 2026-11-25, second entry).
+
+## 2026-11-25 (third entry) — the period rule under Test D's perturbations on the registered calendar: moved shadow tiles reach registered time at no more than 27 of 23,235 positions at the four perturbations that decide, and refusing every moved event tile that touches another event's time would cost about 3,100
+
+**Why.** Amendment 2026-11-25 left open what admits a moved tile under Test D (its item (b)). Under each of §6.4's perturbations every tile of a block, the event's and its five shadows', moves the same way. This counts, from the calendar and the archive's list of files, how many block positions three candidate rules would drop.
+
+**What was read.** As the second entry: the pinned calendar and the main set's missing days, with each event's shadows by the adopted rule, so 464 events and 23,235 positions. No trial value.
+
+**The rules counted.** A position is kept at a perturbation if every moved tile of its block lies in the main set and on days the archive holds (A); if also no moved shadow tile overlaps registered time (B); and if also the moved event tile overlaps no other event's registered time (C). A start shift moves a tile; a duration change rescales it about its centre by §6.4's whole-second rule, which a test checks against `Window`'s. `scripts/study1_shadow_weeks.py --perturbations`; 22 tests, and 22 faults planted in a scratch copy, all caught. Counts in `results/study1_shadow_weeks_2026-11-25/counts_test_d.json`.
+
+**Result: positions dropped, of 23,235.**
+
+| perturbation | A | B | C |
+|---|---|---|---|
+| start −60 s | 216 | 230 | 3,152 |
+| start +60 s | 220 | 233 | 3,143 |
+| duration ×0.75 | 216 | 216 | 3,118 |
+| duration ×1.25 | 220 | 247 | 3,178 |
+| the other eight | 212 to 224 | 216 to 252 | 3,118 to 3,178 |
+
+**What it says.**
+- **Rule A's 216 are not the perturbations'.** They are the event tiles that already lie on days the archive lacks, those of events 387, 388, 473 and 474 (216 tiles unperturbed), which §4.2's null bar drops at every reading. A perturbation adds at most 8.
+- **Rule B costs at most 27 positions beyond A at the four that decide**: 14, 13, 0 and 27.
+- **Rule C is not about the perturbations.** Unperturbed, 2,994 event tiles of 45 events already overlap another event's registered time, since registered events overlap one another (473 and 474, a mean and a variance registration of one New Year, share their window). C would drop them at every perturbation.
+- Under A and B two events keep no position at the four that decide, 387 and 388, whose windows hold no trial.
+
+**What this does not establish.** Which moved tiles fail §4.2's null bar or lack a complete sub-path: that needs the data. Test D's rates under the rule: the tree moved every tile, and the rule keeps at most 27 fewer positions at the four that decide.
+
+**What follows.** The owner chose rule B with the data rules, and, for item (c), the permutation shift as the period reading's interval. Amended the same day (`docs/amendments.md` 2026-11-25, third entry).

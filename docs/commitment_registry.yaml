@@ -4589,9 +4589,10 @@ commitments:
       FILED 2026-11-25 with the amendment. Not built in src/: the rule exists only in the
       measurement drivers (scripts/study1_period_rule.py, study1_period_tree.py,
       study1_parity_rule.py, study1_parity_tree.py), which simulate shadows as null draws. The
-      amendment leaves open, before a main-set file is read: what admits a perturbed tile; the period
-      reading's interval for §7.1's split at p >= 0.20; the rule in §6.8's controls, §9.4's sizing
-      and §6.9's battery (lock-in reminder 35).
+      amendment leaves open, before a main-set file is read: the rule in §6.8's controls, §9.4's
+      sizing and §6.9's battery (lock-in reminder 35). Decided the same day (third entry): a moved
+      tile under Test D is admitted by the unperturbed rules, and a period-carried p >= 0.20 reads
+      the permutation shift as its §7.1 interval.
 
   - id: s1-period-rule-floors
     study: 1

@@ -167,3 +167,78 @@ def test_an_event_with_exactly_five_admissible_weeks_takes_all_five() -> None:
     blocked = [(t + k * WEEK, t + k * WEEK + 900) for k in (-6, -5, -4, 4, 5, 6, 3)]
     cal = sw.Calendar([*event, *blocked], missing=frozenset())
     assert sw.shadow_weeks(sw.tiles(event), cal) == (-1, 1, -2, 2, -3)
+
+
+def test_a_start_shift_moves_both_ends() -> None:
+    assert sw.moved((1_000, 1_900), "start_offset", -60.0) == (940, 1_840)
+
+
+def test_a_duration_change_rescales_about_the_centre_by_the_whole_second_rule() -> None:
+    """×1.25: 1,125 s from 450 − 562 = −112 s; ×0.75: 675 s from 450 − 337 = +113 s."""
+    assert sw.moved((1_000, 1_900), "duration_scale", 1.25) == (888, 2_013)
+    assert sw.moved((1_000, 1_900), "duration_scale", 0.75) == (1_113, 1_788)
+
+
+def test_the_moves_are_productions_window_arithmetic() -> None:
+    """Cross-check on ``Window``'s centred duration change, which Test D reads."""
+    from gcpsig.supervised import test_d
+
+    for label, (kind, magnitude) in test_d._PERTURBATIONS.items():
+        if kind != "duration_scale":
+            continue
+        new = round(900 * magnitude)
+        start, end = sw.moved((0, 900), kind, magnitude)
+        assert (start, end - start) == (900 // 2 - new // 2, new), label
+
+
+def test_registered_except_ignores_the_events_own_windows_only() -> None:
+    t = _t("2006-03-01T10:00:00")
+    own, other = (t, t + 3_600), (t + 3_000, t + 4_000)
+    cal = sw.Calendar([own, other], missing=frozenset())
+    assert not cal.registered_except((t, t + 900), [own])
+    assert cal.registered_except((t + 2_700, t + 3_600), [own])
+    assert cal.registered_except((t, t + 900), [])
+
+
+def test_a_moved_shadow_tile_on_registered_time_drops_its_position_under_rule_b() -> None:
+    """Another event 100 s after the +1 shadow's tile: +60 s falls short of it, ×1.25 reaches 113 s."""
+    t = _t("2006-03-01T10:00:00")
+    event = [(t, t + 900)]
+    near = (t + WEEK + 1_000, t + WEEK + 1_060)
+    cal = sw.Calendar([*event, near], missing=frozenset())
+    out = sw.perturbation_losses({1: sw.tiles(event)}, {1: (1,)}, cal, {1: event})
+    assert out["start+60s"]["positions_lost_B"] == 0
+    assert out["duration*1.25"]["positions_lost_B"] == 1
+    assert out["duration*1.25"]["positions_lost_A"] == 0
+    assert out["duration*1.25"]["events_emptied_B"] == 1
+
+
+def test_a_moved_tile_leaving_the_main_set_drops_its_position_under_every_rule() -> None:
+    t = sw.MAIN_START + 30
+    event = [(t, t + 900)]
+    cal = sw.Calendar(event, missing=frozenset())
+    out = sw.perturbation_losses({1: sw.tiles(event)}, {1: (1,)}, cal, {1: event})
+    assert out["start-60s"]["positions_lost_A"] == 1
+    assert out["start+60s"]["positions_lost_A"] == 0
+
+
+def test_rule_c_reads_the_event_tile_against_other_events_only() -> None:
+    t = _t("2006-03-01T10:00:00")
+    event = [(t, t + 900)]
+    concurrent = (t + 800, t + 1_000)
+    cal = sw.Calendar([*event, concurrent], missing=frozenset())
+    out = sw.perturbation_losses({1: sw.tiles(event)}, {1: (2,)}, cal, {1: event})
+    assert out["duration*0.75"]["positions_lost_C"] == 0
+    assert out["start-60s"]["positions_lost_C"] == 1
+    assert out["start-60s"]["positions_lost_B"] == 0
+
+
+def test_a_moved_tile_onto_a_missing_day_drops_its_position() -> None:
+    """The +1 shadow's tile ends 30 s before a missing day: +60 s reaches into it, −60 s does not."""
+    midnight = _t("2008-07-19T00:00:00")
+    t = midnight - WEEK - 930
+    event = [(t, t + 900)]
+    cal = sw.Calendar(event, missing=frozenset({datetime(2008, 7, 19, tzinfo=UTC).date()}))
+    out = sw.perturbation_losses({1: sw.tiles(event)}, {1: (1,)}, cal, {1: event})
+    assert out["start+60s"]["positions_lost_A"] == 1
+    assert out["start-60s"]["positions_lost_A"] == 0

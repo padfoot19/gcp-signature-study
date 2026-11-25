@@ -11080,8 +11080,8 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **Left open by this amendment, owed before a main-set file is read** (lock-in reminder 35):
 - **(a) The shadow schedules on the archive:** which five of the twelve weeks within six either side, what admits a shadow schedule or one of its tiles (the archive's coverage, §4.2's null bar, §4.3's sets, another event's registered windows, §4.5's egg count), and how a block with fewer than five is read. *(Decided the same day, second entry. This sentence went on to quote the stage 1 driver's count, five shadows fitting 89% of events and two 99%, which no rule tried reproduces.)*
-- **(b) What admits a perturbed tile** under Test D.
-- **(c) The period reading's interval** for §7.1's split at p ≥ 0.20.
+- **(b) What admits a perturbed tile** under Test D. *(Decided the same day, third entry.)*
+- **(c) The period reading's interval** for §7.1's split at p ≥ 0.20. *(Decided the same day, third entry.)*
 - **(d) The period readings at the locked c and N**, if §9 locks values other than c = 0.5 and N = 30: the floors are measured again.
 - **(e) The period rule wherever Test A is read in a control or a calibration:** §6.8.1 and §6.8.2's null controls, §6.8.6's gate validation, §6.8.7's synthetic main-set replication and §9.4's battery sizing; and §6.9's battery and §7.7's attribution for a rejection the period rule carries, whose windows they read is not stated.
 - **(f) The production code.** The rule exists only in the measurement drivers under `scripts/`. Nothing under `src/gcpsig/` computes it (registry `s1-registered-period-rule`, absent).
@@ -11149,5 +11149,37 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree read #223 with five shadows drawn whole; under this rule it leaves the period rule. One event of 465, not re-run.
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unmeasured**. The floors, on the same calendar with #223 in it.
 - `docs/phase3_diagnostics.md` 2026-11-20 — **unmeasured**. Stage 1, the same.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.
+
+## 2026-11-25 (third entry) — under Test D a moved tile is admitted by the rules that admitted it unperturbed; the period reading's interval is the permutation shift on its own block permutations
+
+**Status of analysis at time of amendment:** none on the real archive. The calendar and the archive's list of files were read; no trial value.
+- **Found by:** the first entry of the day, which left its items (b) and (c) open.
+- **Verification:** for (b), the count on the registered calendar (`docs/phase3_diagnostics.md` 2026-11-25 (third entry)); for (c), the argument below and the precedent of Test C's interval (amendment 2026-11-19).
+- **Decided:** by the owner, 2026-11-25. Each choice was the recommended one of three put.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (the period rule under the perturbations), §7.1 (the period reading's interval) and Appendix A (the Test D row, and a row for the interval).
+- **No cascade into `proposal_v2.tex`:** its Test D sentence, that every tile moves with the window and the verdict reads the carrying rule's p, stays true, and its tension cell is defined for any test.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-25).
+1. **A moved tile (item (b)).** Under each perturbation a block position is read where every moved tile of it lies in the main set and on days the archive holds, no moved shadow tile overlaps a registered window, and every moved tile passes §4.2's null bar and has a complete sub-path (§5.1). A position that fails leaves that perturbation's contrast only, and the unperturbed contrast keeps it, as §6.4 keeps an event.
+2. **The interval (item (c)).** Where the period rule carries Test A at p ≥ 0.20, §7.1's interval is the permutation shift on the carrying half's own block permutations, [S − q₉₇.₅, S − q₂.₅], read on the side its p tests, as §6.3 reads Test C's.
+
+**What was counted, for (b).** Of 23,235 positions, the rule drops 230, 233, 216 and 247 at the four perturbations that decide. 216 of those are the event tiles of four events that lie on days the archive lacks, which the null bar drops at every reading, so the rule's own cost is at most 27.
+
+**Why the permutation shift, for (c).** It needs nothing beyond the permutations the p already holds. It lies wholly above 0 only when fewer than about 2.5% of the permuted statistics reach S, which puts p near 0.025 or below. A reading at p ≥ 0.20 that the period rule carries is therefore never in the tension cell, and the cell can arise only where the central rule carries, from its event bootstrap.
+
+**Chosen over:**
+- **for (b):** the data rules alone, which would let a moved shadow tile read up to a few minutes of registered time at up to 27 more positions; and refusing too a moved event tile that touches another event's registered time, which drops about 3,100 positions at every perturbation, unperturbed ones included, since registered events overlap one another;
+- **for (c):** an event bootstrap of the period reading, mirroring the central rule's, whose correction for the weighted, multi-tile statistic would have to be derived and its null coverage measured; and the central rule's interval whichever rule carries.
+
+**What is given up, stated.** At the four perturbations that decide, at most 27 positions leave a contrast beyond what the data rules drop. A tension between a weak p and an effect estimate cannot be reported for the period rule.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-25 (third entry) — **basis**. The count.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree moved every tile with no admission, keeping at most 27 positions the rule drops at the four perturbations that decide, and read no interval as excluding zero, as the rule now reads a period-carried one. Not re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.

@@ -13,6 +13,13 @@ an event's shadows are its five admissible weeks nearest it, the earlier first a
 It also reads two variants, so the choice is recorded against them: a fixed five
 (−1, +1, −2, +2, −3), and weeks within three either side only.
 
+**Test D's perturbations** (``--perturbations``, recorded 2026-11-25, third entry). Under each of
+§6.4's twelve perturbations every tile of a block moves the same way: a start shift moves it, a
+duration change rescales it about its centre by §6.4's whole-second rule. For each, it counts the
+block positions that would leave the contrast under three candidate admission rules: a moved tile
+must lie in the main set and on held days (A); and no moved shadow tile may overlap registered
+time (B); and no moved event tile may overlap another event's registered time (C).
+
 **What it reads.** The pinned main-set calendar (``load_main_set_calendar``: 465 accepted events,
 and the three it rejected, whose windows are registered time too) and :data:`MISSING_DAYS`, the
 main set's days the archive does not hold (``docs/phase1_diagnostics.md`` 2026-11-07: 27 days with
@@ -25,8 +32,9 @@ Usage::
 References
 ----------
 - ``docs/pre_registration.md`` §4.3, §4.5, §5.3.
-- ``docs/amendments.md`` 2026-11-25 and its second entry.
-- ``docs/phase3_diagnostics.md`` 2026-11-25 (second entry), the record of this count.
+- ``docs/amendments.md`` 2026-11-25 and its second and third entries.
+- ``docs/phase3_diagnostics.md`` 2026-11-25 (second entry), the record of this count, and its
+  third entry, the record of the perturbation count.
 - ``scripts/study1_period_rule.py`` (the tiles, whose counts this reproduces).
 """
 
@@ -43,6 +51,7 @@ from pathlib import Path
 from typing import Final
 
 from gcpsig.controls.phase4_control_run import load_calendar, load_main_set_calendar
+from gcpsig.supervised import test_d
 
 #: A tile's length, seconds.
 TILE: Final[int] = 900
@@ -126,6 +135,16 @@ class Calendar:
             d += timedelta(days=1)
         return True
 
+    def registered_except(self, tile: Interval, own: Sequence[Interval]) -> bool:
+        """Whether a tile overlaps a registered window that is not one of ``own``."""
+        start, end = tile
+        i = bisect.bisect_left(self._starts, end)
+        lo = bisect.bisect_left(self._starts, start - self._longest)
+        mine = set(own)
+        return any(
+            self._windows[j][1] > start and self._windows[j] not in mine for j in range(lo, i)
+        )
+
     def admits(self, tile: Interval) -> bool:
         """Return whether a tile is admitted: in the main set, off registered time, on held days."""
         start, end = tile
@@ -154,7 +173,59 @@ def shadow_weeks(
     return tuple(weeks[:n]) if len(weeks) >= n else None
 
 
-def count(path: Path) -> dict[str, object]:
+def moved(tile: Interval, kind: str, magnitude: float) -> Interval:
+    """Return a tile under one of §6.4's perturbations, as ``Window`` moves a window.
+
+    A start shift adds its seconds to both ends. A duration change of scale f makes the tile
+    round(900 f) seconds long, starting ⌊900/2⌋ − ⌊new/2⌋ seconds after it did.
+    """
+    start, end = tile
+    if kind == "start_offset":
+        return (start + int(magnitude), end + int(magnitude))
+    length = end - start
+    new = round(length * magnitude)
+    first = start + length // 2 - new // 2
+    return (first, first + new)
+
+
+def perturbation_losses(
+    schedules: dict[int, list[Interval]],
+    shadows: dict[int, tuple[int, ...]],
+    cal: Calendar,
+    own: dict[int, list[Interval]],
+) -> dict[str, dict[str, int]]:
+    """Return, for each of §6.4's perturbations, the positions each candidate rule would drop.
+
+    A position is one tile of an event with shadows and the same tile of each of its shadows.
+    """
+    out: dict[str, dict[str, int]] = {}
+    for label, (kind, magnitude) in test_d._PERTURBATIONS.items():
+        lost = {"A": 0, "B": 0, "C": 0}
+        events_emptied = {"A": 0, "B": 0, "C": 0}
+        for e, weeks in shadows.items():
+            kept = {"A": 0, "B": 0, "C": 0}
+            mine = sorted(own[e])
+            for tile in schedules[e]:
+                ev = moved(tile, kind, magnitude)
+                sh = [
+                    moved((tile[0] + k * WEEK, tile[1] + k * WEEK), kind, magnitude) for k in weeks
+                ]
+                a = all(MAIN_START <= t[0] and t[1] <= MAIN_END and cal.held(*t) for t in (ev, *sh))
+                b = a and not any(cal.registered(*t) for t in sh)
+                c = b and not cal.registered_except(ev, mine)
+                for rule, ok in (("A", a), ("B", b), ("C", c)):
+                    kept[rule] += ok
+                    lost[rule] += not ok
+            for rule in kept:
+                events_emptied[rule] += kept[rule] == 0
+        out[label] = {
+            **{f"positions_lost_{r}": n for r, n in lost.items()},
+            **{f"events_emptied_{r}": n for r, n in events_emptied.items()},
+        }
+    return out
+
+
+def count(path: Path, *, perturbations: bool = False) -> dict[str, object]:
     """Return, for the calendar, how many events each rule leaves with five shadows."""
     accepted = load_main_set_calendar(path)
     _, rejected = load_calendar(path)
@@ -195,6 +266,11 @@ def count(path: Path) -> dict[str, object]:
             "short_tiles": sum(len(schedules[e]) for e in short),
             "admissible_weeks": dict(sorted(Counter(min(k, 12) for k in got.values()).items())),
         }
+    if perturbations:
+        chosen = {e: shadow_weeks(sch, cal) for e, sch in schedules.items()}
+        with_shadows = {e: w for e, w in chosen.items() if w is not None}
+        out["positions"] = sum(len(schedules[e]) for e in with_shadows)
+        out["test_d"] = perturbation_losses(schedules, with_shadows, cal, by_event)
     return out
 
 
@@ -203,8 +279,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--calendar", type=Path, required=True)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--perturbations", action="store_true", help="count Test D's losses too")
     args = parser.parse_args()
-    result = count(args.calendar)
+    result = count(args.calendar, perturbations=args.perturbations)
     text = json.dumps(result, indent=1, sort_keys=False)
     print(text)
     if args.out is not None:
