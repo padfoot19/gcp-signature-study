@@ -11079,7 +11079,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - **The measurement's world**: thirty eggs, c = 0.5, one size for each effect shape, generator (ii)'s correlation and generator (i)'s push, shadows drawn whole as the binomial null, and no archive.
 
 **Left open by this amendment, owed before a main-set file is read** (lock-in reminder 35):
-- **(a) The shadow schedules on the archive:** which five of the twelve weeks within six either side, what admits a shadow schedule or one of its tiles (the archive's coverage, §4.2's null bar, §4.3's sets, another event's registered windows, §4.5's egg count), and how a block with fewer than five is read. Read from the calendar alone, five shadows fit 89% of events and two fit 99% (`scripts/study1_period_rule.py`, its modelling choices).
+- **(a) The shadow schedules on the archive:** which five of the twelve weeks within six either side, what admits a shadow schedule or one of its tiles (the archive's coverage, §4.2's null bar, §4.3's sets, another event's registered windows, §4.5's egg count), and how a block with fewer than five is read. *(Decided the same day, second entry. This sentence went on to quote the stage 1 driver's count, five shadows fitting 89% of events and two 99%, which no rule tried reproduces.)*
 - **(b) What admits a perturbed tile** under Test D.
 - **(c) The period reading's interval** for §7.1's split at p ≥ 0.20.
 - **(d) The period readings at the locked c and N**, if §9 locks values other than c = 0.5 and N = 30: the floors are measured again.
@@ -11113,5 +11113,41 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase6_diagnostics.md` 2026-11-18 — **unaffected**. Test D's criterion on the central rule, which this keeps; the period rule's reading of it was measured in the tree.
 - `docs/phase6_diagnostics.md` 2026-11-19 — **unaffected**. The gate's cut of a third, read on the central statistic; the period reading ran at it in the tree, which measured verdicts and not the cut's range.
 - `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. §9.4's battery was sized on the central rule's headline statistic, and its reach for a rejection the period rule carries is open (item (e)).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.
+
+## 2026-11-25 (second entry) — the period rule's shadows on the archive: an event's five nearest admissible weeks; a tile that fails a data rule takes its position out of the whole block; an event with fewer than five admissible weeks is read by the central rule alone
+
+**Status of analysis at time of amendment:** none on the real archive. The calendar and the archive's list of files were read; no trial value.
+- **Found by:** the first entry of the day, which left item (a) open.
+- **Verification:** the count on the registered calendar (`docs/phase3_diagnostics.md` 2026-11-25 (second entry)).
+- **Decided:** by the owner, 2026-11-25, on that count. Each choice was the recommended one of three put.
+
+**Sections affected:**
+- `pre_registration.md` §5.3 (item 2 of the second window rule) and Appendix A (the rule's row).
+- **No cascade into `proposal_v2.tex`:** its sentence, five shadow schedules moved by whole weeks within six weeks either side, stays true of the rule.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-25).
+1. **Which weeks.** A week within six either side of the event is admissible if every tile of the moved schedule lies in the main set, outside every parsed event's registered window, and on days the archive holds. An event's shadows are its five admissible weeks nearest it, the earlier first at equal distance.
+2. **Fewer than five.** An event with fewer than five admissible weeks leaves the period rule and is read by the central rule alone. On the registered calendar that is one event, #223: 14 one-hour windows on seven consecutive Saturdays, so every shift within six weeks lands on its own registered time.
+3. **A failing tile.** A tile of the event or of any of its shadows that fails §4.2's null bar or has no complete sub-path (§5.1) takes its position out of the whole block. Every schedule of a block then holds the same positions, and §5.3's permutation stays exact. A block left with no position leaves the period rule.
+
+**What was counted.** Under the rule adopted, 464 of the 465 events admit five weeks, and most admit far more: 180 admit all twelve. The one that does not is #223, 56 of the rule's 23,291 tiles.
+
+**Chosen over:**
+- **for the weeks:** a fixed five (−1, +1, −2, +2, −3), which 319 of the 465 events fit; and every admissible week within six, five to twelve an event, blocks of sizes the measurements did not draw;
+- **for a failing tile:** dropping only that schedule's tile, which leaves the schedules of a block holding different positions; and replacing a shadow that has one by the next admissible week, which lets the data choose the shadow;
+- **for #223:** its five nearest admissible weeks beyond six, a season away.
+
+**What is given up, stated.** #223 leaves the period rule. A tile failing in one shadow costs its position in all six schedules of its block. Which tiles fail is known only when the archive is read; the measurements drew every shadow whole.
+
+**A correction to the first entry.** Its item (a) quoted the stage 1 driver: five shadows fitting 89% of events and two 99%. That count was made while the driver was designed and never recorded, and the count here does not reproduce it under any rule tried: the fixed five fit 319 of 465 events, and weeks within three either side 437. The sentence now points here.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-25 (second entry) — **basis**. The count.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree read #223 with five shadows drawn whole; under this rule it leaves the period rule. One event of 465, not re-run.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unmeasured**. The floors, on the same calendar with #223 in it.
+- `docs/phase3_diagnostics.md` 2026-11-20 — **unmeasured**. Stage 1, the same.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.

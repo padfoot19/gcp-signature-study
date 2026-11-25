@@ -2604,3 +2604,30 @@ leaves as they are.
 **What follows.** Nothing is amended and no cut moves. Whether Phase 3 adopts the registered-
 period rule under this reading, by a dated amendment to the sections the driver reads, is the
 owner's; so is how the structured-background result is reported if it is. Registered as R35.
+
+## 2026-11-25 (second entry) — the period rule's shadow weeks on the registered calendar: within six weeks either side, 464 of 465 events admit five whole shadow schedules, and the one that does not recurs weekly
+
+**Why.** Amendment 2026-11-25 left open which five weeks an event's shadows use on the archive and what admits one (its item (a)). It quoted the stage 1 driver's count, five shadows fitting 89% of events and two 99%, made while that driver was designed and never recorded. This counts, from the calendar and the archive's list of files alone, how many weeks each event admits under the rule then put to the owner, and under two others.
+
+**What was read.** The pinned main-set calendar (sha256 `6fac79fc…`: 465 accepted events in 520 windows, and the 3 its calendar step rejected, whose windows are registered time too) and the main set's days the archive does not hold (27 with no file, and 2014-01-01, served at 46 bytes; `docs/phase1_diagnostics.md` 2026-11-07). No archive file was opened and no trial value read.
+
+**The rule counted.** A week k in ±1 to ±6 is admissible if every tile of the event's schedule moved by k weeks lies in the main set, overlaps no registered window of any of the 468 events, and touches no day the archive lacks. An event's shadows are its five admissible weeks nearest it, the earlier first at equal distance. Script `scripts/study1_shadow_weeks.py`, tests `tests/controls/runners/test_shadow_weeks.py` (14; 13 faults planted in a scratch copy, all caught). Its tiles agree, event by event, with the counts in the parity tree's plan (`results/study1_parity_tree_2026-11-23/plan_tree.json`, 23,291 in all), checked once outside the script.
+
+**Result.**
+
+| rule | events with five shadows | tiles of the events without |
+|---|---|---|
+| the five nearest admissible within six weeks | 464 of 465 | 56 of 23,291 |
+| a fixed five: −1, +1, −2, +2, −3 | 319 | 10,636 |
+| weeks within three either side only | 437 | 4,413 |
+
+Under the first rule 180 events admit all twelve weeks, 170 eleven, 73 ten, 20 nine, 8 eight, 7 seven, 2 six and 4 exactly five. The one with none is #223: 14 one-hour windows on seven consecutive Saturdays, 29 July to 9 September 2006, so every shift within six weeks lands on its own registered time.
+
+**What it says.**
+- **The calendar leaves almost no shortfall to decide.** With twelve candidate weeks, nearest first, every event but one has its five.
+- **A fixed set would cost a third of the events**, 146 of them.
+- **The stage 1 driver's figure does not reproduce** under any rule tried: 319, 437 and 464 of 465 against its 89%. Its docstring keeps the figure, since the driver is pinned to its run; this entry is the record.
+
+**What this does not establish.** Which tiles fail §4.2's null bar or lack a complete sub-path on the archive: that needs the data. Power or level under the rule: the measurements drew every shadow whole, as the calendar now gives every event but one.
+
+**What follows.** The owner chose, on this count: the five nearest admissible weeks; a failing tile's position taken out of its whole block; #223 read by the central rule alone. Amended the same day (`docs/amendments.md` 2026-11-25, second entry).

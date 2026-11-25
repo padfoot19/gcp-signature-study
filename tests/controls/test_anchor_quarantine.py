@@ -168,6 +168,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_protocol_null_rate.py",
         "study1_replication_power.py",  # rho_window_equivalent: its injections are multiples of rho_w
         "study1_robustness_grid.py",  # through study1_tree_power, whose cells it draws
+        "study1_shadow_weeks.py",  # through phase4_control_run's calendar loader; reads no anchor value
         "study1_share_tolerance.py",  # through event_set_calibration; a synthetic null, reads no anchor value
         "study1_splice_visibility.py",
         "study1_subpath_origin_defect.py",

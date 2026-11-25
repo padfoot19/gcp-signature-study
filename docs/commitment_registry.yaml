@@ -4562,13 +4562,16 @@ commitments:
     source: >
       docs/pre_registration.md §5.3 (a second window rule: the registered periods), with §6.1,
       §6.2, §6.3, §6.4, §6.7, §6.8.6, §7.1, §7.2 and §7.6 reading it, as added by
-      docs/amendments.md 2026-11-25
+      docs/amendments.md 2026-11-25 and its second entry (the shadow weeks)
     statement: >
       Test A is also read on every registered second: each registered window of L s holds
       max(1, floor(L/900)) centred 900-s tiles; an event's schedule of tiles is read against five
       shadow schedules, the schedule moved by whole weeks within six weeks either side; the
-      statistic is the unbiased linear MMD^2 of the §5.1 feature at L = 5 and the locked c, a tile
-      weighted 1/sqrt(its event's tiles); the null permutes which schedule of each block is the
+      shadows are the five nearest admissible weeks (every moved tile in the main set, off every
+      registered window, on days the archive holds; fewer than five: the central rule alone; a tile
+      failing §4.2 or §5.1 takes its position out of the whole block, amendments.md 2026-11-25
+      second entry); the statistic is the unbiased linear MMD^2 of the §5.1 feature at L = 5 and
+      the locked c, a tile weighted 1/sqrt(its event's tiles); the null permutes which schedule of each block is the
       event, B = 10,000. The statistic is read by its sign-keeping and sign-flipping halves on the
       same permutations, the rule's p the pair min(1, 2 min(p_keep, p_flip)). Test A's decision p
       is min(1, 2 min(p_central, p_pair)); the smaller p carries (central on a tie; the
@@ -4586,8 +4589,7 @@ commitments:
       FILED 2026-11-25 with the amendment. Not built in src/: the rule exists only in the
       measurement drivers (scripts/study1_period_rule.py, study1_period_tree.py,
       study1_parity_rule.py, study1_parity_tree.py), which simulate shadows as null draws. The
-      amendment leaves open, before a main-set file is read: which five shadow weeks and what
-      admits a shadow schedule or tile on the archive; what admits a perturbed tile; the period
+      amendment leaves open, before a main-set file is read: what admits a perturbed tile; the period
       reading's interval for §7.1's split at p >= 0.20; the rule in §6.8's controls, §9.4's sizing
       and §6.9's battery (lock-in reminder 35).
 
