@@ -11036,3 +11036,82 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 **Measurements affected:**
 - `docs/alternatives_diagnostics.md` 2026-11-22 — **basis**. The six missing-data nulls at 1,000 resamples each, short of the 2,000 this entry asks. Each is extended to 2,000 on the same seeds.
 - `docs/alternatives_diagnostics.md` 2026-11-21 — **unaffected**. Its null without missing data is the first of the seven, measured at 2,000.
+
+## 2026-11-25 — Test A reads a second window rule: every registered second in 900-s tiles against five shadow schedules, read by its two sign halves and decided with §5.3's central window by twice the smaller p; Test D reads the carrying rule's own p, and each period reading has its own floor
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and the rule has run on synthetic sets only.
+- **Found by:** the measurement of the outcome tree under a true effect (lock-in reminder 32). §5.3's central window reads 116 of the main set's 5,824 registered hours, and an effect of the claimed per-event total spread evenly over each event's registered seconds reached a positive verdict in none of 400 replicates (`docs/phase6_diagnostics.md` 2026-11-16 (second entry)).
+- **Verification:** six measurements on synthetic sets on the main set's 465-event calendar, each with its lines fixed in its driver before any replicate: stage 1, Test A alone (`docs/phase3_diagnostics.md` 2026-11-20); the period floors (2026-11-21); the tree, stage 2b (2026-11-22); Test A read by sign parity (2026-11-23 (second entry)); the halves' floors (2026-11-23 (third entry)); and the tree under the reading adopted here (2026-11-25). A post hoc reading of stage 2b's records pointed to the halves (2026-11-23).
+- **Decided:** by the owner. A second rule, decided with the central one by min-p, its baselines the event's schedule shifted by weeks (2026-11-20). Five near shadows, the event weighting, and how Test D, the gate, Test C and Phase 5 read the rule (2026-11-21). The period rule read by its sign halves, the central rule as registered, and Test D on the carrying rule's own p (2026-11-23, option 2 of the parity run's report). Adoption, on the tree's result (2026-11-25).
+
+**Sections affected:**
+- `pre_registration.md` §5.3 (the rule); §6.1 (Test A's decision p); §6.2, §6.3, §6.4, §6.7 and §6.8.6 (how Test B, Test C, Test D, Phase 5 and the gate read it); §6.8.7, §7.4's Outcome 2 and §7.8-A4 (what a null bears on); §7.1 and §7.2 (the zones on the carrying reading); §7.6 (the locus); §9.2 (the period floors); and Appendix A (four rows).
+- **Cascade into `proposal_v2.tex`:** §5.1, its event-window paragraph and the Test A and Test D items of its Phase 3 paragraph; §7.2, Outcome 2's bound; §7.3, the combination rules' zone inputs. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** Test A read 900 s at the centre of each event, and the registered periods are hours long (median 4 h). An effect of the claimed per-event total spread evenly over an event's registered seconds puts about a quarter of the event's Z in that window at the median event, √(900 s / 4 h), and far less in a long one. Measured through the tree, it reached no positive verdict in 400 replicates (`docs/phase6_diagnostics.md` 2026-11-16 (second entry)). §6.8.7 and §7.8-A4 disclosed that as scope, and A4 left a design over the registered periods to a successor study.
+
+**The decision** (the owner, 2026-11-20 to 2026-11-25).
+1. **The rule** (§5.3). Every registered window of L s holds max(1, ⌊L/900⌋) tiles of 900 s, centred in it. An event's tiles are its schedule, and its baselines are five shadow schedules, the schedule moved by whole weeks within six weeks either side. The statistic is the unbiased linear MMD² of the §5.1 feature at L = 5 and the locked c, each tile weighted by 1/√(its event's tiles). The null permutes which schedule of each block, an event and its five shadows, is read as the event, B = 10,000.
+2. **Read by its sign halves.** The statistic is the exact sum of its sign-keeping and sign-flipping halves (§7.6's identity), each with its p on the same permutations. The rule's p is the pair, twice the smaller, at most 1, and the smaller carries.
+3. **Decided with the central window.** Test A's p is twice the smaller of the central rule's p and the pair, at most 1. The rule with the smaller p carries, and the carrying reading is the central rule, or the period rule's carrying half.
+4. **Every reading of Test A on the event set reads the carrying reading:** §7.1's effect conjunct, Test B (the carrying rule's max-statistic over levels), the §6.8.6 gate (the carrying half's statistic, its subsets sets of events) and §7.6's locus (one row a schedule). Test C and Phase 5 get period readings of their own, combined with their central readings by twice the smaller p. Phase 5's period reading is linear where its central reading is RBF.
+5. **Test D** moves the central window and every tile by each perturbation, and reads the carrying rule's own p under the four smallest: the central p, or the period pair. The combined p is not doubled again.
+6. **Floors.** Each period reading has its own, by §9.2's rule at its own 80%-power point. Provisional: 4.528×10⁻⁶ for the sign-keeping half, 7.403×10⁻⁶ for the sign-flipping half, 0.5241 for Test C's AUC and 1.437×10⁻³ for Phase 5's linear block statistic (`docs/phase3_diagnostics.md` 2026-11-23 (third entry)).
+7. **Scope.** The period rule is read at the headline's depth, kernel, τ_s and c only. §6.1's table of 24, and §8's depth and kernel arms, read the central rule.
+8. **Unchanged:** the central rule and §6.1's construction of it; §7.2's table; Test D's twelve perturbations and its criterion of the four smallest at 0.05; the gate's axes, its cut of a third and its 10% admissibility; §9.1's selection of c and §9.2's threshold, both the central rule's.
+
+**What was measured.** Each stage on synthetic sets on the main set's 465-event calendar at thirty eggs and c = 0.5.
+- **Stage 1, Test A alone, 1,200 sets** (`docs/phase3_diagnostics.md` 2026-11-20). All four lines held. The combination, the period rule read whole, detected the claimed spread effect in 0.925 of sets and kept 0.970 of an effect confined to the central window. The block null and the near shadows were both needed: a permutation of single tiles rejected 0.138 of the structured null, and all ten shadows put the combination at 0.292 there.
+- **Stage 2b, the tree, the rule read whole, Test D on the doubled combination, 2,000 sets** (`docs/phase3_diagnostics.md` 2026-11-22). The level held; the spread line failed (0.7125 against 0.80) and the window line failed (0.060 lost against 0.05).
+- **Test A read by its sign halves, 1,000 sets** (`docs/phase3_diagnostics.md` 2026-11-23 (second entry)). On a plain background the halves found the spread effect far more often; on the structured background they gained nothing, and its direction line failed for the pair on both rules.
+- **The tree under the reading adopted here, 2,000 sets** (`docs/phase3_diagnostics.md` 2026-11-25). All four lines held. Level: 2 of 1,200 sets with no effect reached a positive verdict, and 15 of 800 on the structured background. Spread: 0.870 (Wilson 0.833–0.899), against 0.690 for stage 2b's reading on the same draws and 0.0075 for the central window alone. Window: 3 of 400 of the central window's positive verdicts lost. Direction: a consistent push 0.340 against 0.3775 for the period rule read whole.
+
+**What the unamended protocol would have produced.** A Test A that sees an effect spread over the registered periods about as often as it sees no effect: on the tree's fresh sets, the central window alone gave the claimed spread effect a positive verdict in 0.0075 of sets.
+
+**What is given up, stated.**
+- **The gain is a plain-background gain.** With year terms on the variance and bursts in the background, every reading of the tree finds the spread effect in about half the sets: 0.465 under this one, 0.4825 with the period rule read whole. A quarter of those sets do not reach 0.05 at Test A under any reading. Which background the archive is nearer is not measured.
+- **Test A's level on the structured null.** At 0.05 Test A rejects 0.117 of it, the central window alone 0.146 (§7.8-D2's exposure of the central baselines, known since stage 1). Positive verdicts stay at 0.019.
+- **A consistent push pays about four points** against the rule read whole, inside the line fixed for it.
+- **Test A's p is doubled**, so an effect the central window would read at a given p is read at twice it. Through the tree that cost 3 of 400 of the central window's positive verdicts.
+- **The reading was chosen after a measurement**, the parity run, and confirmed on fresh sets with its lines fixed first.
+- **The uniform field at ξ₀** is weakly read at thirty eggs: Test A, with the period rule read whole, found it in 0.217 of sets in stage 1, and it has not been read through the tree.
+- **The measurement's world**: thirty eggs, c = 0.5, one size for each effect shape, generator (ii)'s correlation and generator (i)'s push, shadows drawn whole as the binomial null, and no archive.
+
+**Left open by this amendment, owed before a main-set file is read** (lock-in reminder 35):
+- **(a) The shadow schedules on the archive:** which five of the twelve weeks within six either side, what admits a shadow schedule or one of its tiles (the archive's coverage, §4.2's null bar, §4.3's sets, another event's registered windows, §4.5's egg count), and how a block with fewer than five is read. Read from the calendar alone, five shadows fit 89% of events and two fit 99% (`scripts/study1_period_rule.py`, its modelling choices).
+- **(b) What admits a perturbed tile** under Test D.
+- **(c) The period reading's interval** for §7.1's split at p ≥ 0.20.
+- **(d) The period readings at the locked c and N**, if §9 locks values other than c = 0.5 and N = 30: the floors are measured again.
+- **(e) The period rule wherever Test A is read in a control or a calibration:** §6.8.1 and §6.8.2's null controls, §6.8.6's gate validation, §6.8.7's synthetic main-set replication and §9.4's battery sizing; and §6.9's battery and §7.7's attribution for a rejection the period rule carries, whose windows they read is not stated.
+- **(f) The production code.** The rule exists only in the measurement drivers under `scripts/`. Nothing under `src/gcpsig/` computes it (registry `s1-registered-period-rule`, absent).
+
+**Chosen over:**
+- **the rule read whole, Test D on the doubled combination** (stage 2b as run): 0.690 on the tree's fresh sets, and its window line failed in stage 2b;
+- **the rule read whole, Test D on the carrying rule's own p:** 0.7625 (Wilson 0.718–0.802), under its 0.80 line;
+- **both rules read by their sign halves** (option 3 of the parity run's report): a larger gain on effects in the central window at the strict cut, a direction line failed, and the central rule's excess on the structured null sharpened;
+- **§5.3's central window alone**, with its blindness to a spread effect disclosed.
+
+**The original text.** §7.8-A4's last mitigation, replaced:
+
+> a registered-period-length window design is a successor-study item (like A3, it would require its own pre-registration).
+
+**In the same commit, adding nothing further to the protocol:**
+- **The registry.** `s1-registered-period-rule` and `s1-period-rule-floors`, both absent.
+- **The proposal** and its PDF, and the reading copies of both binding documents and the PDF.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-16 (second entry) — **basis**. The tree under a true effect, where the spread effect reached no positive verdict.
+- `docs/phase3_diagnostics.md` 2026-11-20 — **basis**. Stage 1: the tiles, the shadows, the block null and the event weighting.
+- `docs/phase3_diagnostics.md` 2026-11-21 — **superseded**. Stage 2a's floors were the whole statistic's. The adopted reading reads each half's, and its Test C and Phase 5 period floors are the 2026-11-23 third entry's.
+- `docs/phase3_diagnostics.md` 2026-11-22 — **basis**. Stage 2b, whose reading is not adopted; its diagnosis of the window loss led to Test D on the carrying rule's own p.
+- `docs/phase3_diagnostics.md` 2026-11-23 — **basis**. The post hoc reading of stage 2b's records that pointed to the halves.
+- `docs/phase3_diagnostics.md` 2026-11-23 (second entry) — **basis**. Test A read by sign parity, and the option chosen from it.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **basis**. The halves' floors, provisional here.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **basis**. The tree under the adopted reading, all four lines held.
+- `docs/phase6_diagnostics.md` 2026-10-10 — **unmeasured**. The tree's rates under the complete null were read with Test A the central window alone. Under the adopted reading its positive-verdict rate with no effect was read on fresh sets (2026-11-25), not the outcome rates this entry reports.
+- `docs/phase6_diagnostics.md` 2026-11-18 — **unaffected**. Test D's criterion on the central rule, which this keeps; the period rule's reading of it was measured in the tree.
+- `docs/phase6_diagnostics.md` 2026-11-19 — **unaffected**. The gate's cut of a third, read on the central statistic; the period reading ran at it in the tree, which measured verdicts and not the cut's range.
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unmeasured**. §9.4's battery was sized on the central rule's headline statistic, and its reach for a rejection the period rule carries is open (item (e)).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.

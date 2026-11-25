@@ -516,6 +516,8 @@ coverage:
                  #   §5.3 centred; several windows: median second          s1-t-window-midpoint-placement
                  #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
                  #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
+                 #   §5.3 a second rule over the registered periods       s1-registered-period-rule (absent)
+                 #     (amendments.md 2026-11-25); its floors, §9.2        s1-period-rule-floors (absent)
                  "5.2", "5.3",
                  # §3.2, §3.3 and §3.4, reconciled together 2026-10-08. One E1, decided by the owner
                  # (amendments.md 2026-10-08, eighth entry): §3.2's first bullet read as if no
@@ -4554,6 +4556,61 @@ commitments:
       F3): §6.2 now names the adjustment single-step, as the code always computed it, and cites
       Westfall and Young (1993). The scale of the maximum was DECIDED 2026-11-13 (amendment
       2026-11-13): standardised level statistics.
+
+  - id: s1-registered-period-rule
+    study: 1
+    source: >
+      docs/pre_registration.md §5.3 (a second window rule: the registered periods), with §6.1,
+      §6.2, §6.3, §6.4, §6.7, §6.8.6, §7.1, §7.2 and §7.6 reading it, as added by
+      docs/amendments.md 2026-11-25
+    statement: >
+      Test A is also read on every registered second: each registered window of L s holds
+      max(1, floor(L/900)) centred 900-s tiles; an event's schedule of tiles is read against five
+      shadow schedules, the schedule moved by whole weeks within six weeks either side; the
+      statistic is the unbiased linear MMD^2 of the §5.1 feature at L = 5 and the locked c, a tile
+      weighted 1/sqrt(its event's tiles); the null permutes which schedule of each block is the
+      event, B = 10,000. The statistic is read by its sign-keeping and sign-flipping halves on the
+      same permutations, the rule's p the pair min(1, 2 min(p_keep, p_flip)). Test A's decision p
+      is min(1, 2 min(p_central, p_pair)); the smaller p carries (central on a tie; the
+      sign-keeping half on a tie within the period rule), and §7.1's effect conjunct, Test B,
+      Test D (the carrying rule's own p under the four smallest perturbations, every tile moved),
+      the §6.8.6 gate (the carrying half; subsets are sets of events) and §7.6's locus (one row a
+      schedule) read the carrying reading. Test C (one row a schedule, folds grouped by event) and
+      Phase 5 (linear, block null) get period readings combined with their central ones by
+      min(1, 2 min). Read at the headline's depth, kernel, tau_s and c only.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-25 with the amendment. Not built in src/: the rule exists only in the
+      measurement drivers (scripts/study1_period_rule.py, study1_period_tree.py,
+      study1_parity_rule.py, study1_parity_tree.py), which simulate shadows as null draws. The
+      amendment leaves open, before a main-set file is read: which five shadow weeks and what
+      admits a shadow schedule or tile on the archive; what admits a perturbed tile; the period
+      reading's interval for §7.1's split at p >= 0.20; the rule in §6.8's controls, §9.4's sizing
+      and §6.9's battery (lock-in reminder 35).
+
+  - id: s1-period-rule-floors
+    study: 1
+    source: >
+      docs/pre_registration.md §9.2 (the period readings' floors) and Appendix A's row for them,
+      as added by docs/amendments.md 2026-11-25
+    statement: >
+      Each period reading has its own floor by §9.2's rule, the median of its statistic at its own
+      80%-power point on synthetic sets on the main set's calendar: the sign-keeping half on the
+      claimed per-event total spread over the registered seconds, the sign-flipping half on a
+      consistent mean shift spread over them, Test C's and Phase 5's period floors at the first
+      point. Provisional at c = 0.5 and N = 30: 4.528e-6, 7.403e-6, AUC 0.5241 and 1.437e-3;
+      measured again before a main-set file is read if §9 locks another c or N.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-25 with the amendment. The provisional values were composed by
+      scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
+      entry); no production calibration computes them, and nothing locks them yet.
 
   - id: s1-test-b-fwer-fallback
     study: 1
