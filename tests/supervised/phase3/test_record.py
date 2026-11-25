@@ -26,6 +26,7 @@ CONFIG = Phase3Config(
     auc_floor=0.54,
     period_floor_keep=4.528e-6,
     period_floor_flip=7.403e-6,
+    period_auc_floor=0.5241,
     B=30,
     exploratory_reason="unit test",
 )
@@ -168,7 +169,42 @@ class TestTheWriter:
             auc_floor=0.54,
             period_floor_keep=4.528e-6,
             period_floor_flip=7.403e-6,
+            period_auc_floor=0.5241,
         )
         with pytest.raises(RuntimeError):
             rec.write_phase3_record({}, tmp_path / "r.json", config=registered)
         assert not (tmp_path / "r.json").exists()
+
+
+def test_a_period_contrasts_blocks_permute_within_each_event() -> None:
+    """Oracle: Test C's own grouped label permutation on the same rows."""
+    from gcpsig.supervised.test_c import label_permutation_aucs
+
+    rng = np.random.default_rng(31)
+    dim = sum(4**n for n in range(1, 7))
+    events, baselines = rng.standard_normal((12, dim)), rng.standard_normal((60, dim))
+    contrast = ContrastFeatures(
+        duration_seconds=900,
+        tau=3,
+        arm="period",
+        event_ids=tuple(range(12)),
+        baseline_event_ids=tuple(e for e in range(12) for _ in range(5)),
+        events=events,
+        baselines=baselines,
+        echo_event_rows=(),
+        echo_baseline_rows=(),
+        echo_events=np.zeros((0, dim)),
+        echo_baselines=np.zeros((0, dim)),
+    )
+    block = rec.run_permutation_block(contrast, CONFIG, range(0, 3))
+    want = label_permutation_aucs(
+        events[:, :1364],
+        baselines[:, :1364],
+        depth=5,
+        seed=CONFIG.test_c_seed,
+        permutations=range(0, 3),
+        root_seed=CONFIG.root_seed,
+        groups=(contrast.event_ids, contrast.baseline_event_ids),
+    )
+    assert block["aucs"] == [float(a) for a in want]
+    assert block["arm"] == "period"

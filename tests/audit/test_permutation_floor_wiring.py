@@ -135,6 +135,11 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "null is joint across levels, so the same permutation must be applied at every level "
         "and the engine's per-call RNG cannot express that."
     ),
+    "network/period.py": (
+        "§6.7's reading of the second window rule (amendment 2026-11-25): Phase 5's joint test on "
+        "every tile against its shadows, under the period rule's block permutation, which the "
+        "engine's pooled relabelling cannot express."
+    ),
     "supervised/period_rule.py": (
         "§5.3's second window rule (amendment 2026-11-25). Its own block permutation: each draw "
         "picks which of a block's six schedules is the event, in every block at once, and the "

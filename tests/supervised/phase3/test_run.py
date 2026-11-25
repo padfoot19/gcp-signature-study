@@ -9,6 +9,7 @@ interval one-sided); and §7.6 through ``outcome.locus_for``.
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,11 +27,13 @@ from gcpsig.supervised.phase3.run import (
     Phase3Config,
     bootstrap_seed,
     effect_interval,
+    groups_for_test_c,
     headline_test_b,
     headline_test_c,
     locus_input,
     phase3_verdict,
     read_test_a,
+    read_test_c_two_rules,
     read_two_rules,
     run_test_a_grid,
     window_robust_two_rules,
@@ -50,6 +53,7 @@ CONFIG = Phase3Config(
     auc_floor=0.54,
     period_floor_keep=4.528e-6,
     period_floor_flip=7.403e-6,
+    period_auc_floor=0.5241,
     B=200,
     exploratory_reason="unit test",
 )
@@ -102,6 +106,7 @@ def test_a_config_no_registry_could_hold_is_refused(bad: dict[str, float]) -> No
             "auc_floor": 0.54,
             "period_floor_keep": 4.528e-6,
             "period_floor_flip": 7.403e-6,
+            "period_auc_floor": 0.5241,
         }
         Phase3Config(**{**valid, **bad})  # type: ignore[arg-type]
 
@@ -290,6 +295,7 @@ def test_a_reduced_b_needs_its_reason() -> None:
             auc_floor=0.54,
             period_floor_keep=4.528e-6,
             period_floor_flip=7.403e-6,
+            period_auc_floor=0.5241,
             B=200,
         )
     assert (
@@ -299,6 +305,7 @@ def test_a_reduced_b_needs_its_reason() -> None:
             auc_floor=0.54,
             period_floor_keep=4.528e-6,
             period_floor_flip=7.403e-6,
+            period_auc_floor=0.5241,
         ).B
         == 10_000
     )
@@ -485,3 +492,81 @@ class TestTwoWindowRules:
 
         assert locus_input("central", central_b, never) is central_b
         assert locus_input("period", central_b, lambda: period_b) is period_b
+
+
+class TestTestCTwoRules:
+    @staticmethod
+    def _read(p: float, interval: tuple[float, float]) -> Any:
+        from gcpsig.supervised.phase3.record import LabelPermutationRead
+
+        return LabelPermutationRead(p=p, interval=interval)
+
+    def test_only_the_period_contrast_is_grouped(
+        self, contrasts: dict[int, ContrastFeatures]
+    ) -> None:
+        central = contrasts[900]
+        assert groups_for_test_c(central) is None
+        period = replace(central, arm="period")
+        assert groups_for_test_c(period) == (period.event_ids, period.baseline_event_ids)
+
+    @pytest.mark.parametrize(
+        ("p_central", "p_period", "carrier", "zone"),
+        [
+            (0.001, 0.3, "central", Zone.CLEAN_REJECTION),  # 0.002; central AUC 0.60 over 0.54
+            (0.3, 0.001, "period", Zone.MARGINAL),  # 0.002; period AUC 0.52 under 0.5241
+            (0.02, 0.02, "central", Zone.MARGINAL),  # a tie goes to the central reading
+            (0.4, 0.5, "central", Zone.CLEAN_NULL),  # 0.8; its interval holds 0.5
+            (0.3, 0.6, "central", Zone.POWER_ESTIMATION_TENSION),  # 0.6; its interval lies above
+        ],
+    )
+    def test_the_zone_reads_the_smaller_p_reading_against_its_own_floor(
+        self, p_central: float, p_period: float, carrier: str, zone: Zone
+    ) -> None:
+        central_interval = (0.52, 0.70) if p_central == 0.3 else (0.45, 0.75)
+        reading, got = read_test_c_two_rules(
+            0.60,
+            self._read(p_central, central_interval),
+            0.52,
+            self._read(p_period, (0.40, 0.56)),
+            CONFIG,
+        )
+        assert reading.interval == (central_interval if carrier == "central" else (0.40, 0.56))
+        assert reading.p == min(1.0, 2 * min(p_central, p_period))
+        assert reading.carrier == carrier
+        assert (reading.auc, reading.floor) == (
+            (0.60, 0.54) if carrier == "central" else (0.52, 0.5241)
+        )
+        assert got is zone
+
+    def test_an_auc_at_its_floor_does_not_exceed_it(self) -> None:
+        reading, zone = read_test_c_two_rules(
+            0.54, self._read(0.001, (0.5, 0.6)), 0.6, self._read(0.5, (0.4, 0.6)), CONFIG
+        )
+        assert reading.carrier == "central" and zone is Zone.MARGINAL
+
+    def test_the_period_contrasts_observed_auc_is_read_on_grouped_folds(
+        self, contrasts: dict[int, ContrastFeatures]
+    ) -> None:
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        base = contrasts[900]
+        period = replace(base, arm="period")
+        events, baselines = period.at_depth(5)
+        grouped = run_test_c_on_features(
+            events,
+            baselines,
+            depth=5,
+            seed=CONFIG.test_c_seed,
+            groups=(period.event_ids, period.baseline_event_ids),
+        )
+        got = headline_test_c(period, CONFIG)
+        assert got.full_signature_auc == grouped.full_signature_auc
+        assert got.full_signature_auc != headline_test_c(base, CONFIG).full_signature_auc
+
+    def test_the_carrying_readings_interval_decides_the_tension_cell(self) -> None:
+        """At p ≥ 0.20 the period reading's interval, not the central one, is read."""
+        reading, zone = read_test_c_two_rules(
+            0.55, self._read(0.9, (0.52, 0.70)), 0.50, self._read(0.3, (0.40, 0.60)), CONFIG
+        )
+        assert reading.carrier == "period" and reading.interval == (0.40, 0.60)
+        assert zone is Zone.CLEAN_NULL

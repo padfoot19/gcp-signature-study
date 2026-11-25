@@ -517,7 +517,7 @@ coverage:
                  #   §5.3 T > L extends into the archive, reported         s1-t-window-midpoint-placement (count owed)
                  #   §5.3 central T seconds: the scope disclosure          §6.8.7 / §7.8-A4 (reconciled)
                  #   §5.3 a second rule over the registered periods       s1-registered-period-rule,
-                 #     Test C's, Phase 5's and the gate's reading of it     s1-period-rule-readings (absent)
+                 #     Phase 5's and the gate's reading of it               s1-period-rule-readings (unwired)
                  #     (amendments.md 2026-11-25); its floors, §9.2        s1-period-rule-floors (absent)
                  "5.2", "5.3",
                  # §3.2, §3.3 and §3.4, reconciled together 2026-10-08. One E1, decided by the owner
@@ -4588,7 +4588,10 @@ commitments:
       tile reads only main-set days the archive holds, no moved shadow tile overlaps registered
       time and every moved tile passes §4.2 and §5.1, robust iff the carrying rule's own p is
       under 0.05 under the four smallest; §7.6 reads the carrying rule's Test B at c = 0.5, the
-      period rule's on one row a schedule.
+      period rule's on one row a schedule. Test C's period reading is one row a schedule (each
+      schedule's mean tile feature), its folds grouped by event and its label permutations within
+      each event's block; Test C's p is twice the smaller of the two readings' p, the smaller-p
+      reading's AUC read against its own floor and its own permutation-shift interval.
     status: implemented
     symbols:
       - gcpsig.supervised.period_rule.schedule_tile_starts
@@ -4612,25 +4615,32 @@ commitments:
       - gcpsig.supervised.phase3.run.window_robust_two_rules
       - gcpsig.supervised.phase3.run.read_two_rules
       - gcpsig.supervised.phase3.run.locus_input
+      - gcpsig.supervised.phase3.run.groups_for_test_c
+      - gcpsig.supervised.phase3.run.read_test_c_two_rules
+      - gcpsig.supervised.phase3.period.period_test_c_contrast
+      - gcpsig.supervised.test_c.permute_within_groups
     exercised_by:
       - tests/supervised/test_period_rule.py
       - tests/controls/runners/test_period_rule_production.py
       - tests/supervised/phase3/test_period.py
       - tests/supervised/phase3/test_run.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/phase3/test_record.py
+      - tests/supervised/test_test_c.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
     note: >
-      BUILT 2026-11-25. Step 1: the rule's core (period_rule), which reads no archive file; its
+      BUILT 2026-11-25; Test C's period reading wired 2026-11-26 (step 3), its permutations run in
+      the record's blocks under the contrast arm "period". Step 1: the rule's core (period_rule), which reads no archive file; its
       statistic agrees with the measurement drivers' (scripts/study1_period_rule.py's
       block_statistics at c^2n, study1_parity_rule.py's halves) to 1e-9, observed and permuted.
       Step 2: phase3.period builds the blocks from the archive (the plan's events at the headline
       T, before the central window's admission; a tile reading outside the index's span fails
       §4.2's bar), and phase3.driver.run_phase3 zones Tests A and B on the carrying reading, runs
       Test D on both rules and reads the carrying rule's locus. WIRED: run_phase3, which
-      scripts/study1_phase3_run.py runs after K; nothing has run it on the archive. Owed: Test C's
-      and Phase 5's period readings and the gate (s1-period-rule-readings); §8's arms read the
-      central window only; the rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in
+      scripts/study1_phase3_run.py runs after K; nothing has run it on the archive. Owed: Phase 5's
+      period reading and the gate composed on the archive (s1-period-rule-readings); §8's arms
+      read the central window only; the rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in
       reminder 35).
 
   - id: s1-period-rule-readings
@@ -4643,19 +4653,34 @@ commitments:
       The §6.8.6 gate reads the carrying reading: for a period-carried rejection, the carrying
       half's statistic against its floor, its subsets sets of events (share their share of the
       events), an egg removed from every tile of every schedule, an event's §6.9.4 metrics read
-      over its tiles. Test C (one row a schedule, folds grouped by event, labels permuted within
-      blocks) and Phase 5 (linear, block null, coordinate-standardised tile triples) get period
-      readings combined with their central ones by min(1, 2 min), each zone read on the smaller-p
-      reading against its own floor.
-    status: absent
-    symbols: []
-    exercised_by: []
+      over its tiles. Phase 5 (linear, block null, coordinate-standardised tile triples) gets a
+      period reading combined with the central joint test by min(1, 2 min), its zone read on the
+      smaller-p reading against its own floor.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.network.period.tile_triple
+      - gcpsig.network.period.standardised_blocks
+      - gcpsig.network.period.period_phase5_test
+      - gcpsig.network.period.phase5_two_rules
+      - gcpsig.controls.period_gate.half_statistic
+      - gcpsig.controls.period_gate.without_blocks
+      - gcpsig.controls.period_gate.count_tertiles
+      - gcpsig.controls.period_gate.period_gate
+    exercised_by:
+      - tests/network/test_period.py
+      - tests/controls/test_period_gate.py
     wired_into: []
     note: >
       FILED 2026-11-25 when the rule's core was built (s1-registered-period-rule); narrowed the
       same day when Tests A, B and D, the zones and §7.6's locus were wired there. Measured in the
-      drivers (scripts/study1_period_tree.py, study1_parity_tree.py) on synthetic sets; nothing
-      under src/ computes Test C's or Phase 5's period reading or the gate's yet (step 3).
+      drivers (scripts/study1_period_tree.py, study1_parity_tree.py) on synthetic sets. Step 3
+      (2026-11-26): Test C's period reading is wired in s1-registered-period-rule; Phase 5's
+      period reading (network.period) and the gate on the carrying half (controls.period_gate)
+      are BUILT and UNWIRED, as the central rule's Phase-5 run and gate are not composed on the
+      archive either. The gate takes from its caller what needs the archive (each event's year,
+      active-egg count and §6.9.4 metrics over its tiles; the sums without each egg, and each
+      egg's share). §6.7's active-egg-count and coverage rules, written for matched windows, are
+      not restated for tiles against shadows; the measurement held every egg count at thirty.
 
   - id: s1-period-rule-floors
     study: 1

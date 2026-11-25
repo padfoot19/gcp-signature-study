@@ -14,8 +14,10 @@ between them:
    locus, and assembles the reports. Test A is read under §5.3's two window rules (amendment
    2026-11-25): the central window's headline cell and the second rule's blocks, which
    :func:`prepare_phase3` builds too (:mod:`gcpsig.supervised.phase3.period`). Tests A, B and D and
-   the locus read the carrying rule; Test C, Phase 5's period reading, the gate and §8's arms do not
-   read the second rule yet (``s1-period-rule-readings``). It returns the record's body;
+   the locus read the carrying rule, and Test C reads the rule's own Test C contrast, one row a
+   schedule (``"period"`` in ``test_c_reads``), beside the central one. Phase 5's period reading,
+   the gate and §8's arms do not read the second rule here (``s1-period-rule-readings``). It
+   returns the record's body;
    :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
 
 Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
@@ -46,6 +48,7 @@ from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
     period_locus_result,
     period_reading,
+    period_test_c_contrast,
     period_test_d,
     prepare_period_blocks,
 )
@@ -74,10 +77,10 @@ from gcpsig.supervised.phase3.run import (
     locus_input,
     matching_rng,
     phase3_verdict,
+    read_test_c_two_rules,
     read_two_rules,
     run_headline_test_d,
     run_test_a_grid,
-    zone_test_c,
 )
 from gcpsig.supervised.test_a import TestAResult, run_test_a_on_features
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
@@ -105,6 +108,8 @@ class PreparedPhase3:
     active_eggs: dict[int, int]
     #: §5.3's second window rule: its blocks, built for the set's planned events at the headline T.
     period: PeriodBlocks
+    #: The rule's Test C contrast, one row a schedule (§6.3, amendment 2026-11-25).
+    period_test_c: ContrastFeatures
 
 
 def _matched(
@@ -245,6 +250,7 @@ def prepare_phase3(
         exclusions=exclusions,
         active_eggs=active,
         period=period,
+        period_test_c=period_test_c_contrast(period),
     )
 
 
@@ -291,13 +297,15 @@ def run_phase3(
     """Run Tests A to D, the zones, the verdict, the locus and the reports; return the record body.
 
     ``test_c_reads`` holds each Test C contrast's composed label-permutation p and interval, keyed
-    ``"primary"`` and by arm (:func:`gcpsig.supervised.phase3.record.compose_label_permutation`).
-    The primary's interval is the one Test C is zoned on and §6.3's chance criterion reads.
+    ``"primary"``, ``"period"`` and by arm
+    (:func:`gcpsig.supervised.phase3.record.compose_label_permutation`). Test C is zoned on the
+    reading with the smaller p (:func:`gcpsig.supervised.phase3.run.read_test_c_two_rules`);
+    §6.3's chance criterion reads the primary's interval.
 
     Raises
     ------
     KeyError
-        If the primary's Test C read is missing.
+        If the primary's or the period reading's Test C read is missing.
     """
     # The verdict layer holds §6.1's floor itself, before any test runs (the permutation-floor
     # wiring audit), as Phase3Config does when it is built.
@@ -313,14 +321,16 @@ def run_phase3(
     interval = effect_interval(headline, config)
     read_c = test_c_reads["primary"]
     p_c = read_c.p
+    period_c = headline_test_c(prepared.period_test_c, config)
+    read_period_c = test_c_reads["period"]
     period = period_reading(
         prepared.period,
         c_phi=config.c_phi,
         n_permutations=config.B,
         exploratory_reason=config.exploratory_reason,
     )
-    zone_c = zone_test_c(
-        test_c, label_permutation_p=p_c, auc_interval=read_c.interval, config=config
+    reading_c, zone_c = read_test_c_two_rules(
+        test_c.full_signature_auc, read_c, period_c.full_signature_auc, read_period_c, config
     )
     test_d = run_headline_test_d(
         processed_dir,
@@ -467,6 +477,19 @@ def run_phase3(
             "chance_consistent": bool(read_c.interval[0] <= 0.5 <= read_c.interval[1]),
             "label_permutation_p": p_c,
             "per_level_auc": test_c.per_level_auc,
+            "period": {
+                "auc": period_c.full_signature_auc,
+                "interval": list(read_period_c.interval),
+                "label_permutation_p": read_period_c.p,
+                "per_level_auc": period_c.per_level_auc,
+            },
+            "decision": {
+                "p": reading_c.p,
+                "carrier": reading_c.carrier,
+                "auc": reading_c.auc,
+                "floor": reading_c.floor,
+                "interval": list(reading_c.interval),
+            },
         },
         "tau_rung": {
             "tau": TAU_RUNG,

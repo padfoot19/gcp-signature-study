@@ -55,7 +55,11 @@ def _config(path: Path) -> Phase3Config:
 
 
 def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
-    return {"primary": prepared.contrasts[HEADLINE_T], **prepared.arms}
+    return {
+        "primary": prepared.contrasts[HEADLINE_T],
+        "period": prepared.period_test_c,
+        **prepared.arms,
+    }
 
 
 def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:

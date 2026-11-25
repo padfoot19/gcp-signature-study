@@ -32,6 +32,7 @@ from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
     MATCH_STREAM,
     Phase3Config,
+    groups_for_test_c,
 )
 from gcpsig.supervised.test_c import (
     LABEL_PERMUTATION_STREAM,
@@ -74,7 +75,11 @@ def permutation_blocks(B: int = B_PREREG, block_size: int = TEST_C_BLOCK_SIZE) -
 def run_permutation_block(
     contrast: ContrastFeatures, config: Phase3Config, block: range
 ) -> dict[str, Any]:
-    """Return one block's label-permutation AUCs, with the contrast they were drawn on."""
+    """Return one block's label-permutation AUCs, with the contrast they were drawn on.
+
+    The second window rule's contrast permutes within each event's block
+    (:func:`gcpsig.supervised.phase3.run.groups_for_test_c`).
+    """
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
     aucs = label_permutation_aucs(
         events,
@@ -83,6 +88,7 @@ def run_permutation_block(
         seed=config.test_c_seed,
         permutations=block,
         root_seed=config.root_seed,
+        groups=groups_for_test_c(contrast),
     )
     return {
         "fingerprint": contrast_fingerprint(contrast),

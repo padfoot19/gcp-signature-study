@@ -333,3 +333,19 @@ def test_a_moved_tile_reading_another_sets_day_is_refused() -> None:
     midnight = datetime(2000, 1, 1, tzinfo=UTC)
     assert not pp._moved_admitted((midnight - timedelta(seconds=10), 900), shadow=True, **common)
     assert pp._moved_admitted((midnight, 900), shadow=True, **common)
+
+
+def test_the_test_c_contrast_holds_one_row_a_schedule_owned_by_its_event(
+    setting: dict[str, Any],
+) -> None:
+    blocks = setting["blocks"]
+    contrast = pp.period_test_c_contrast(blocks)
+    means = blocks.sums.schedule_means()
+    assert contrast.arm == "period"
+    assert contrast.event_ids == (1, 2, 3)
+    assert contrast.baseline_event_ids == (1,) * 5 + (2,) * 5 + (3,) * 5
+    np.testing.assert_array_equal(contrast.events, means[:, 0, :])
+    for b in range(3):
+        np.testing.assert_array_equal(contrast.baselines[5 * b : 5 * b + 5], means[b, 1:, :])
+    events, baselines = contrast.at_depth(5)
+    assert events.shape == (3, 1364) and baselines.shape == (15, 1364)

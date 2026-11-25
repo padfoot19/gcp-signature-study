@@ -43,6 +43,7 @@ CONFIG = Phase3Config(
     auc_floor=0.54,
     period_floor_keep=4.528e-6,
     period_floor_flip=7.403e-6,
+    period_auc_floor=0.5241,
     B=20,
     exploratory_reason="unit test",
 )
@@ -160,6 +161,17 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         blocks, contrast=headline, observed_auc=observed, config=CONFIG
     )
     p = read.p
+    # The second window rule's Test C contrast, one row a schedule, its blocks permuted within
+    # each event (§6.3, amendment 2026-11-25).
+    period_contrast = prepared.period_test_c
+    period_blocks = [
+        rec.run_permutation_block(period_contrast, CONFIG, b)
+        for b in rec.permutation_blocks(20, 10)
+    ]
+    period_observed = headline_test_c(period_contrast, CONFIG).full_signature_auc
+    period_read = rec.compose_label_permutation(
+        period_blocks, contrast=period_contrast, observed_auc=period_observed, config=CONFIG
+    )
     body = run_phase3(
         prepared,
         CONFIG,
@@ -168,7 +180,7 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         registry=setting["registry"],
         first_day=FIRST,
         last_day=LAST,
-        test_c_reads={"primary": read},
+        test_c_reads={"primary": read, "period": period_read},
     )
     assert body["test_c"]["label_permutation_p"] == p
     # §6.3's interval is the permutation shift on the same blocks (amendment 2026-11-19), and the
@@ -179,11 +191,23 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     from gcpsig.supervised.combination import zone_of
     from gcpsig.supervised.test_c import auc_interval_above_chance
 
-    assert Zone(body["zones"]["C"]) == zone_of(
-        p,
-        effect_exceeds_threshold=observed > CONFIG.auc_floor,
-        effect_ci_excludes_null=auc_interval_above_chance(read.interval),
+    # Test C is zoned on the reading with the smaller p, against that reading's floor and interval.
+    decision_c = body["test_c"]["decision"]
+    assert body["test_c"]["period"]["label_permutation_p"] == period_read.p
+    assert body["test_c"]["period"]["auc"] == period_observed
+    assert decision_c["p"] == min(1.0, 2.0 * min(p, period_read.p))
+    c_carrier = "central" if p <= period_read.p else "period"
+    assert decision_c["carrier"] == c_carrier
+    assert decision_c["auc"] == (observed if c_carrier == "central" else period_observed)
+    assert decision_c["floor"] == (
+        CONFIG.auc_floor if c_carrier == "central" else CONFIG.period_auc_floor
     )
+    assert Zone(body["zones"]["C"]) == zone_of(
+        decision_c["p"],
+        effect_exceeds_threshold=decision_c["auc"] > decision_c["floor"],
+        effect_ci_excludes_null=auc_interval_above_chance(decision_c["interval"]),
+    )
+    assert period_contrast.event_ids == prepared.period.event_ids
     # An event no candidate matches leaves the contrast and is reported (§4.5, the design's step 5).
     unmatched = [
         e for e in body["exclusions"]["900"]["excluded"] if e["rule"] == "no_matched_baseline"

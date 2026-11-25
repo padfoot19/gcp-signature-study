@@ -47,6 +47,8 @@ from gcpsig.eventset.sets import sets_read
 from gcpsig.paths.features import NoCompleteSubpathError, window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.run import PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
 
@@ -247,6 +249,32 @@ class PeriodMove:
     #: The blocks with a position left, and the positions they kept.
     n_blocks: int
     n_positions: int
+
+
+def period_test_c_contrast(blocks: PeriodBlocks) -> ContrastFeatures:
+    """Return the period reading's Test C contrast: one row a schedule, its mean tile feature.
+
+    Events in block order, then each block's five shadows in week order, each row owned by its
+    event, so Test C keeps an event's block whole and permutes within it (§6.3, amendment
+    2026-11-25; :func:`gcpsig.supervised.phase3.run.groups_for_test_c`). The features are depth 5's,
+    unweighted, as Test C reads them; the contrast has no whole-window echo.
+    """
+    means = blocks.sums.schedule_means()
+    n, width = means.shape[0], means.shape[2]
+    empty = np.zeros((0, width), dtype=np.float64)
+    return ContrastFeatures(
+        duration_seconds=pr.TILE_SECONDS,
+        tau=3,
+        arm=PERIOD_ARM,
+        event_ids=tuple(blocks.event_ids),
+        baseline_event_ids=tuple(e for e in blocks.event_ids for _ in range(pr.N_SHADOWS)),
+        events=np.ascontiguousarray(means[:, 0, :]),
+        baselines=np.ascontiguousarray(means[:, 1:, :].reshape(n * pr.N_SHADOWS, width)),
+        echo_event_rows=(),
+        echo_baseline_rows=(),
+        echo_events=empty,
+        echo_baselines=empty,
+    )
 
 
 def moved_span(start: datetime, label: str) -> Span:

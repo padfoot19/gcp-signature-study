@@ -39,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 import numpy as np
 
@@ -106,6 +106,8 @@ class Phase3Config:
     #: sign-keeping half's and the sign-flipping half's statistic at their own 80%-power points.
     period_floor_keep: float
     period_floor_flip: float
+    #: §9.2's floor for the second window rule's Test C reading: its AUC at the spread point.
+    period_auc_floor: float
     B: int = B_PREREG
     bootstrap_resamples: int = BOOTSTRAP_RESAMPLES
     #: Test C's cross-validation seed.
@@ -129,14 +131,16 @@ class Phase3Config:
             "auc_floor",
             "period_floor_keep",
             "period_floor_flip",
+            "period_auc_floor",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value):
                 raise ValueError(f"{name} must be a finite number; got {value!r}")
         if self.c_phi <= 0:
             raise ValueError(f"c_phi must be positive; got {self.c_phi}")
-        if not 0.0 <= self.auc_floor <= 1.0:
-            raise ValueError(f"auc_floor must be an AUC; got {self.auc_floor}")
+        for name in ("auc_floor", "period_auc_floor"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"{name} must be an AUC; got {getattr(self, name)}")
         if self.B < 1 or self.bootstrap_resamples < 1:
             raise ValueError("B and bootstrap_resamples must be positive")
         if self.test_b_family_wise not in FAMILY_WISE_CONTROLS:
@@ -231,10 +235,35 @@ def headline_test_b(
     )
 
 
+#: The contrast arm the second window rule's Test C reading carries (§6.3, amendment 2026-11-25).
+PERIOD_ARM: Final[str] = "period"
+
+
+def groups_for_test_c(contrast: ContrastFeatures) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
+    """Return the groups Test C keeps whole and permutes within, or ``None``.
+
+    The period reading's rows are an event's schedules, so its folds keep an event's block whole
+    and its permutations pick which schedule of a block is the event (§6.3, amendment
+    2026-11-25): the groups are each row's event. Every other contrast is the registered Test C.
+    """
+    if contrast.arm != PERIOD_ARM:
+        return None
+    return contrast.event_ids, contrast.baseline_event_ids
+
+
 def headline_test_c(contrast: ContrastFeatures, config: Phase3Config) -> TestCResult:
-    """Run Test C at L = 5 on the headline contrast's raw features (§6.3: no φ-scaling)."""
+    """Run Test C at L = 5 on a contrast's raw features (§6.3: no φ-scaling).
+
+    The period reading's folds are grouped by event (:func:`groups_for_test_c`).
+    """
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
-    return run_test_c_on_features(events, baselines, depth=HEADLINE_DEPTH, seed=config.test_c_seed)
+    return run_test_c_on_features(
+        events,
+        baselines,
+        depth=HEADLINE_DEPTH,
+        seed=config.test_c_seed,
+        groups=groups_for_test_c(contrast),
+    )
 
 
 def bootstrap_seed(config: Phase3Config) -> int:
@@ -309,6 +338,20 @@ def zone_test_c(
         effect_exceeds_threshold=bool(result.full_signature_auc > config.auc_floor),
         effect_ci_excludes_null=auc_interval_above_chance(auc_interval),
     )
+
+
+class LabelPermutationResult(Protocol):
+    """What Test C reads off a contrast's label permutations (``record.LabelPermutationRead``)."""
+
+    @property
+    def p(self) -> float:
+        """The label-permutation p."""
+        ...
+
+    @property
+    def interval(self) -> tuple[float, float]:
+        """The permutation-shift interval on the same permutations."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -421,6 +464,50 @@ def read_two_rules(
         zone_test_b_two_rules(reading, central_b, period, config),
         window_robust_two_rules(reading.carrier, central_d, period_d),
     )
+
+
+@dataclass(frozen=True)
+class TestCReading:
+    """Test C read under §5.3's two window rules: its decision p and the reading carrying it.
+
+    Marked ``__test__ = False`` so pytest does not collect it.
+    """
+
+    __test__ = False
+
+    p: float
+    carrier: Rule
+    auc: float
+    floor: float
+    interval: tuple[float, float]
+
+
+def read_test_c_two_rules(
+    central_auc: float,
+    central_read: LabelPermutationResult,
+    period_auc: float,
+    period_read: LabelPermutationResult,
+    config: Phase3Config,
+) -> tuple[TestCReading, Zone]:
+    """Return Test C's reading and zone under the two window rules (§6.3, §7.1).
+
+    Its p is twice the smaller of the two readings' label-permutation p, at most 1; the reading
+    with the smaller p carries, the central one on a tie, and its AUC is read against its own
+    floor and its own permutation-shift interval.
+    """
+    p, carrier = combined_p(central_read.p, period_read.p)
+    if carrier == "central":
+        reading = TestCReading(p, carrier, central_auc, config.auc_floor, central_read.interval)
+    else:
+        reading = TestCReading(
+            p, carrier, period_auc, config.period_auc_floor, period_read.interval
+        )
+    zone = zone_of(
+        p,
+        effect_exceeds_threshold=bool(reading.auc > reading.floor),
+        effect_ci_excludes_null=auc_interval_above_chance(reading.interval),
+    )
+    return reading, zone
 
 
 def locus_input(

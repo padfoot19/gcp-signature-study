@@ -1,0 +1,158 @@
+r"""Phase 5's reading of §5.3's second window rule: the joint test on every tile against its shadows.
+
+§6.7 as amended 2026-11-25: Phase 5's joint test is also read on the registered periods. Each tile
+gives the M_b triple Phase 5 reads from a window (off-diagonal mean, spectral radius, participation
+ratio); the triples of every event tile and every shadow tile are coordinate-standardised over the
+set's tiles; and the statistic is the period Test A's event-weighted linear MMD² on them, under its
+block null (:mod:`gcpsig.supervised.period_rule`). It is linear where the central joint test is RBF,
+since an RBF over a set's tiles has no block-sum form. Its p combines with the central joint test's
+by twice the smaller, at most 1 (:func:`phase5_two_rules`).
+
+**Not wired.** No Phase-5 run on the archive exists yet for either reading; this is the period
+reading's statistic and combination, for that run to call (``s1-period-rule-readings``). Which
+tiles a block holds is the period rule's (:mod:`gcpsig.supervised.phase3.period`): the same kept
+positions, the same five shadows. What §6.7 says of active-egg counts, its exact-active-set
+preference and its coverage matching, was written for matched windows and is not restated for
+tiles against shadows; the measurement held every egg count at thirty.
+
+References
+----------
+- ``docs/pre_registration.md`` §5.3, §6.7, §7.1.
+- ``docs/amendments.md`` 2026-11-25.
+- ``docs/phase3_diagnostics.md`` 2026-11-21 (the period Phase 5 floor, stage 2a) and 2026-11-23
+  (third entry: the floor at the spread point, provisional).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.config import RNG_SEED
+from gcpsig.mmd.permutation import require_prereg_permutations
+from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.paths.transforms import z_score
+from gcpsig.paths.window import Window
+from gcpsig.supervised import period_rule as pr
+
+#: The stream tag that keeps the period Phase 5 draws apart from the period Test A's.
+PHASE5_STREAM: Final[int] = 5
+_ALL: Final[tuple[npt.NDArray[np.intp], ...]] = (np.arange(3, dtype=np.intp),)
+
+
+def tile_triple(window: Window) -> npt.NDArray[np.float64]:
+    """Return a tile's M_b triple, as Phase 5 reads one from a window (§6.7)."""
+    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    return np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+
+
+def standardised_blocks(
+    triples: Sequence[npt.NDArray[np.float64]],
+) -> list[npt.NDArray[np.float64]]:
+    """Return each block's ``(6, tiles, 3)`` triples standardised over the set's tiles.
+
+    Each coordinate is centred and scaled by its mean and SD over every tile of every schedule of
+    every block; a coordinate with no spread passes through unscaled, as
+    :func:`gcpsig.network.phase5._standardise_pooled` passes one.
+
+    Raises
+    ------
+    ValueError
+        If a block is not ``(6, n ≥ 1, 3)``.
+    """
+    blocks = [np.asarray(t, dtype=np.float64) for t in triples]
+    for b in blocks:
+        if b.ndim != 3 or b.shape[0] != pr.SCHEDULES_PER_BLOCK or b.shape[1] < 1 or b.shape[2] != 3:
+            raise ValueError(f"a block's triples are (6, n >= 1, 3); got {b.shape}")
+    pooled = np.concatenate([b.reshape(-1, 3) for b in blocks])
+    mean = pooled.mean(axis=0)
+    std = pooled.std(axis=0)
+    std = np.where(std > 0.0, std, 1.0)
+    return [(b - mean) / std for b in blocks]
+
+
+@dataclass(frozen=True)
+class PeriodPhase5Result:
+    """The period reading of Phase 5's joint test on one event set."""
+
+    statistic: float
+    p: float
+    n_blocks: int
+    n_permutations: int
+
+
+def period_phase5_test(
+    triples: Sequence[npt.NDArray[np.float64]],
+    *,
+    n_permutations: int,
+    seed: int | None = None,
+    exploratory_reason: str | None = None,
+) -> PeriodPhase5Result:
+    """Return the period Phase 5 joint test on each block's ``(6, tiles, 3)`` tile triples.
+
+    The event-weighted linear MMD² on the standardised triples (:func:`standardised_blocks`),
+    under the block null at B = 10,000, its p counted as §6.1 counts. Without a ``seed`` the
+    draws are keyed on :data:`gcpsig.config.RNG_SEED`, the block count and :data:`PHASE5_STREAM`.
+
+    Raises
+    ------
+    ValueError
+        If fewer than two blocks are given, or the statistic is not finite.
+    ProtocolViolationError
+        If ``n_permutations`` is below the pre-registered B without a reason.
+    """
+    require_prereg_permutations(
+        n_permutations, context="§6.7 period reading", exploratory_reason=exploratory_reason
+    )
+    if len(triples) < 2:
+        raise ValueError(f"the period reading needs at least two blocks; got {len(triples)}")
+    block = pr.block_sums(standardised_blocks(triples), _ALL)
+    n_blocks = block.sums.shape[0]
+    rng = np.random.default_rng(
+        np.random.SeedSequence(entropy=[RNG_SEED, n_blocks, pr.SCHEDULES_PER_BLOCK, PHASE5_STREAM])
+        if seed is None
+        else seed
+    )
+    observed = float(
+        pr.group_statistics(block, _ALL, np.zeros((1, n_blocks), dtype=np.int64))[0, 0]
+    )
+    permuted = pr.group_statistics(block, _ALL, pr.draw_choices(n_blocks, n_permutations, rng))[
+        :, 0
+    ]
+    if not (np.isfinite(observed) and np.isfinite(permuted).all()):
+        raise ValueError("non-finite period Phase 5 statistic: check the tile triples")
+    p = float((1 + int(np.sum(permuted >= observed))) / (n_permutations + 1))
+    return PeriodPhase5Result(observed, p, n_blocks, n_permutations)
+
+
+@dataclass(frozen=True)
+class Phase5Reading:
+    """Phase 5's joint test read under the two window rules: what §7.1 and §7.4 zone."""
+
+    p: float
+    carrier: pr.Rule
+    statistic: float
+    floor: float
+
+
+def phase5_two_rules(
+    central_p: float,
+    central_statistic: float,
+    central_floor: float,
+    period: PeriodPhase5Result,
+    period_floor: float,
+) -> Phase5Reading:
+    """Return Phase 5's decision p and the reading carrying it (§6.7 as amended 2026-11-25).
+
+    Twice the smaller of the central joint-RBF p and the period p, at most 1; the reading with the
+    smaller p carries, the central one on a tie, and its statistic is read against its own floor:
+    the joint-RBF MMD² against §6.7's floor, or the period statistic against its own (§9.2).
+    """
+    p, carrier = pr.combined_p(central_p, period.p)
+    if carrier == "central":
+        return Phase5Reading(p, carrier, central_statistic, central_floor)
+    return Phase5Reading(p, carrier, period.statistic, period_floor)

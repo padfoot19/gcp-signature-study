@@ -42,6 +42,7 @@ CONFIG = Phase3Config(
     auc_floor=0.54,
     period_floor_keep=4.528e-6,
     period_floor_flip=7.403e-6,
+    period_auc_floor=0.5241,
     B=200,
     exploratory_reason="unit test",
 )

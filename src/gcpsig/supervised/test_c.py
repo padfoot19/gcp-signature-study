@@ -663,6 +663,31 @@ def fold_auc_summary(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[f
     return _summary_ci(np.asarray(fold_aucs, dtype=np.float64))
 
 
+def permute_within_groups(
+    y: npt.NDArray[np.int_], groups: npt.NDArray[np.int_], rng: np.random.Generator
+) -> npt.NDArray[np.int_]:
+    """Return ``y`` with its labels shuffled inside each group, the groups in ascending order.
+
+    The registered-period reading's null (§6.3, amendment 2026-11-25): each group is one event's
+    block, its schedule rows, of which one is labelled the event, so a shuffle picks which of the
+    block's schedules is read as the event, as §5.3's block permutation does.
+
+    Raises
+    ------
+    ValueError
+        If ``y`` and ``groups`` differ in length.
+    """
+    labels = np.asarray(y)
+    owners = np.asarray(groups)
+    if labels.shape != owners.shape:
+        raise ValueError(f"one group a label: {labels.shape} against {owners.shape}")
+    out = labels.copy()
+    for g in np.unique(owners):
+        index = np.flatnonzero(owners == g)
+        out[index] = labels[index][rng.permutation(index.size)]
+    return out
+
+
 def label_permutation_aucs(
     event_features: npt.NDArray[np.floating],
     baseline_features: npt.NDArray[np.floating],
@@ -674,6 +699,7 @@ def label_permutation_aucs(
     n_channels: int = 4,
     n_outer_folds: int = N_OUTER_FOLDS,
     n_inner_folds: int = N_INNER_FOLDS,
+    groups: tuple[npt.ArrayLike, npt.ArrayLike] | None = None,
 ) -> npt.NDArray[np.float64]:
     """Return Test C's AUC under each of a block of label permutations (§6.3).
 
@@ -683,9 +709,13 @@ def label_permutation_aucs(
     observed one is. Permutation ``k`` draws from its own stream, so a block can be computed
     anywhere and in any order, and the blocks of a run compose into one set.
 
+    With ``groups``, ``(event_groups, baseline_groups)`` as :func:`run_test_c_on_features` takes
+    them, the folds keep a group whole and each permutation shuffles the labels inside each group
+    only (:func:`permute_within_groups`): the registered-period reading (amendment 2026-11-25).
+
     Parameters
     ----------
-    event_features, baseline_features, depth, seed
+    event_features, baseline_features, depth, seed, groups
         As :func:`run_test_c_on_features` takes them.
     permutations
         The permutation indices of this block, e.g. ``range(0, 100)``.
@@ -706,14 +736,27 @@ def label_permutation_aucs(
     )
     if len(permutations) and min(permutations) < 0:
         raise ValueError(f"permutation indices are non-negative; got {permutations}")
+    labels = (
+        None
+        if groups is None
+        else np.concatenate([np.asarray(groups[0]), np.asarray(groups[1])]).astype(np.int_)
+    )
+    if labels is not None and labels.shape != y.shape:
+        raise ValueError(f"groups must hold one label a row; got {labels.shape} for {y.size} rows")
     aucs = np.empty(len(permutations), dtype=np.float64)
     for i, k in enumerate(permutations):
         stream = np.random.SeedSequence(root_seed, spawn_key=(LABEL_PERMUTATION_STREAM, k))
-        permuted = np.random.default_rng(stream).permutation(y)
+        rng = np.random.default_rng(stream)
+        permuted = rng.permutation(y) if labels is None else permute_within_groups(y, labels, rng)
         aucs[i] = float(
             np.mean(
                 _per_fold_auc_via_nested_cv(
-                    X, permuted, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+                    X,
+                    permuted,
+                    n_outer_folds=n_outer_folds,
+                    n_inner_folds=n_inner_folds,
+                    seed=seed,
+                    groups=labels,
                 )
             )
         )

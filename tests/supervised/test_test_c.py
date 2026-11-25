@@ -1062,3 +1062,62 @@ def test_groups_of_the_wrong_length_are_refused() -> None:
     ev, bl = rng.standard_normal((40, 340)), rng.standard_normal((200, 340))
     with pytest.raises(ValueError):
         tc.run_test_c_on_features(ev, bl, depth=4, seed=5, groups=(np.arange(39), np.arange(200)))
+
+
+# ---------------------------------------------------------------------------------------------
+# The registered-period reading's permutation, within each event's block (amendment 2026-11-25)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_a_within_group_shuffle_moves_labels_only_inside_each_group() -> None:
+    from gcpsig.supervised.test_c import permute_within_groups
+
+    groups = np.repeat(np.arange(30), 6)
+    y = np.zeros(180, dtype=np.int_)
+    y[::6] = 1
+    rng = np.random.default_rng(0)
+    seen: dict[int, set[int]] = {g: set() for g in range(30)}
+    for _ in range(200):
+        out = permute_within_groups(y, groups, rng)
+        assert all(out[groups == g].sum() == 1 for g in range(30))
+        for g in range(30):
+            seen[g].add(int(np.flatnonzero(out[groups == g])[0]))
+    # Every schedule of every block is drawn as its event.
+    assert all(drawn == set(range(6)) for drawn in seen.values())
+    with pytest.raises(ValueError):
+        permute_within_groups(y, groups[:-1], rng)
+
+
+def test_grouped_label_permutation_reads_the_within_group_shuffle_and_grouped_folds() -> None:
+    """Oracle: permutation k's AUC rebuilt from its stream, the within-group shuffle and the
+    grouped nested CV, which run_test_c_on_features's grouped reading uses."""
+    from gcpsig.config import RNG_SEED
+    from gcpsig.supervised.test_c import (
+        LABEL_PERMUTATION_STREAM,
+        _per_fold_auc_via_nested_cv,
+        label_permutation_aucs,
+        permute_within_groups,
+    )
+
+    rng = np.random.default_rng(3)
+    dim = sum(4**n for n in range(1, 5))
+    events = rng.standard_normal((10, dim))
+    baselines = rng.standard_normal((50, dim))
+    owners = (tuple(range(10)), tuple(e for e in range(10) for _ in range(5)))
+    got = label_permutation_aucs(
+        events, baselines, depth=4, seed=7, permutations=range(2, 4), groups=owners
+    )
+    X = np.vstack([events, baselines])
+    y = np.asarray([1] * 10 + [0] * 50, dtype=np.int_)
+    labels = np.asarray(owners[0] + owners[1], dtype=np.int_)
+    for i, k in enumerate(range(2, 4)):
+        stream = np.random.SeedSequence(RNG_SEED, spawn_key=(LABEL_PERMUTATION_STREAM, k))
+        permuted = permute_within_groups(y, labels, np.random.default_rng(stream))
+        want = np.mean(
+            _per_fold_auc_via_nested_cv(
+                X, permuted, n_outer_folds=5, n_inner_folds=5, seed=7, groups=labels
+            )
+        )
+        assert got[i] == pytest.approx(want, abs=1e-12)
+    ungrouped = label_permutation_aucs(events, baselines, depth=4, seed=7, permutations=range(2, 4))
+    assert not np.array_equal(got, ungrouped)
