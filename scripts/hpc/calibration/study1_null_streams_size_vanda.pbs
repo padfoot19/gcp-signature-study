@@ -1,0 +1,64 @@
+#!/bin/bash
+#PBS -N s1nullsz
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=200gb
+#PBS -l walltime=8:00:00
+#PBS -j oe
+#
+# The split levels' false-block rate on Vanda (`scripts/study1_null_streams_size.py`): amendment
+# 2026-11-26 (fourth entry) has §6.8.1's and §6.8.2's arms read Test A's three underlying p-values
+# at alpha/3 and Phase 5's two at alpha/2, and owed a measurement of how often a calibrated pipeline
+# fails them. The owner's instruction of 2026-11-27 ("go on with 1, then 2"), charged to
+# CFP05-SF-180. 100 tasks of 20 replicates, about 7.5 core-minutes a replicate (the workstation's
+# 373 s); submit from OUT:
+#   qsub -v PACK=0 <this file>
+# A task already recorded is skipped, so a pack cut short is submitted again as it was.
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and scripts equal it.
+# PY may name another clone's interpreter whose lock matches; gcpsig must still resolve to REPO.
+# OUT holds plan.json, written on the workstation and copied here, and takes records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="77bb093"
+REPO="${REPO:-$HOME/gcpsig-nullsize}"
+OUT="${OUT:-$HOME/s1_null_streams_size}"
+PACK="${PACK:?set PACK}"
+PACKS="${PACKS:-1}"
+PAR="${PAR:-72}"
+DRIVER=scripts/study1_null_streams_size.py
+# The driver imports the period rule's driver for its schedules, so it is pinned too.
+DEPS=(scripts/study1_period_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="${PY:-$REPO/.venv/bin/python}"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+mkdir -p "$OUT/records" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json")
+echo "pack $PACK of $PACKS: tasks $PACK, $((PACK + PACKS)), … of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$PACK" "$PACKS" "$((N_TASKS - 1))" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --index "$2" --out "$0/records" > "$0/logs/task_$2.log" 2>&1' \
+    "$OUT" "$DRIVER" {}
+echo "pack $PACK done at $(date -u +%FT%TZ)"
