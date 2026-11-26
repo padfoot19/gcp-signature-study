@@ -4723,6 +4723,45 @@ commitments:
       scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
       entry); no production calibration computes them, and nothing locks them yet.
 
+  - id: s1-period-rule-arms
+    study: 1
+    source: >
+      docs/pre_registration.md §8 (what "the primary analysis" re-runs), as amended by
+      docs/amendments.md 2026-11-26 (second entry)
+    statement: >
+      The out-of-bound and error-list arms re-run each test that places an outcome as the
+      headline reads it: Test A as the central window and the period rule decided by twice the
+      smaller p with the arm's own carrying reading, Test B on it, Test C and Phase 5 by their two
+      readings; tiles, kept positions and shadow weeks admitted on the primary analysis's cells,
+      the arm's trials or eggs removed from tiles and shadows alike, and a tile left with no
+      complete sub-path refusing the arm's run.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-26 with the amendment. The arms' production path re-runs the central window
+      only.
+
+  - id: s1-period-rule-battery
+    study: 1
+    source: >
+      docs/pre_registration.md §6.9 (which reading the battery stratifies), as amended by
+      docs/amendments.md 2026-11-26 (second entry)
+    statement: >
+      §6.9.1-§6.9.4 stratify Test A's carrying reading. Where the period rule carries, each is
+      computed on its windows: kept event tiles against their shadow schedules' tiles, each tile
+      weighted by 1/sqrt(its event's tiles), under the block null; a tile a test excludes takes
+      its position out of its block. §9.4's power calibration and the joint false-positive rate
+      are measured for each reading.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-26 with the amendment. The battery reads the central window; its period
+      reading and its §9.4 calibration are owed before a main-set file is read.
+
   - id: s1-test-b-fwer-fallback
     study: 1
     source: >

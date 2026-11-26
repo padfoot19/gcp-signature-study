@@ -11214,3 +11214,37 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase3_diagnostics.md` 2026-11-25 — **unaffected**. The tree's period gate drew thirty eggs reporting every second of every tile, so every egg's share was the same under either definition and every event's count was thirty.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
+
+## 2026-11-26 (second entry) — §8's out-of-bound and error-list arms re-run the headline's tests as the headline reads them, both window rules included; the §6.9 battery stratifies Test A's carrying reading
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** lock-in reminder 35(e), what amendment 2026-11-25 left open. The adoption put §8's depth and kernel arms on the central rule and said nothing of the out-of-bound and error-list arms, which re-run the tests that place an outcome; the code re-ran them on the central window. It said nothing of which statistic §6.9.1–§6.9.4 stratify when the period rule carries; the battery was built and sized on the central window.
+- **Verification:** none of a definition. The battery's reading on the period rule's windows is not measured; §9.4's calibration of it is owed before a main-set file is read.
+- **Decided:** by the owner, 2026-11-26, each the recommended one of three options put.
+
+**Sections affected:**
+- `pre_registration.md` §8 (what "the primary analysis" re-runs); §6.9 (a paragraph before §6.9.1 on which reading the battery stratifies).
+- **No cascade into `proposal_v2.tex`:** its Alternative-Mechanism Battery (§5.1) says the first four primary tests "stratify the aggregate (Test A) statistic", which this entry reads as its carrying reading, and its Phase 1 item (§5.1) names the out-of-bound exclusion variant without saying which window it re-runs.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-26).
+1. **§8's out-of-bound and error-list arms re-run each test as the headline reads it.** Test A is the central window and the period rule decided by twice the smaller p, with the arm's own carrying reading, and Test B reads it; Test C and Phase 5 combine their two readings. The period rule's tiles, kept positions and shadow weeks are admitted on the primary analysis's cells, as §8 already reads the arm's events and matches, and the arm removes its trials or eggs from the tiles and shadows alike.
+2. **§6.9.1–§6.9.4 stratify Test A's carrying reading.** Where the period rule carries, each is computed on its windows: the event's kept tiles against its shadow schedules' tiles, each tile weighted by 1/√(its event's tiles), under the block null.
+
+**Stated with them, as the text now reads:** a tile the arm's removal leaves with no complete sub-path refuses the arm's run, as a window does; and an exclusion a battery test states for a window applies to a tile, whose position then leaves its block, as a failing tile's does.
+
+**Chosen over:**
+- **for the arms:** the central window only, which reads a window a period-carried effect may not be in, so the arm's failure to reject, reported beside the outcome, would say little; and the carrying rule alone, undoubled, which makes the arm's Test A a different test from the headline's.
+- **for the battery:** the central window whichever rule carries, under which an effect in the registered periods outside it meets coordinates that cannot see it, and §7.7's rule 4 retains it as surviving the battery; and both readings with attribution on the carrier, about twice the battery's compute for a reading that decides nothing.
+
+**What is given up, stated.**
+- **The arms cost the period rule's tiles twice more**: each arm builds its tiles and shadows again with its trials or eggs removed.
+- **The battery's period reading is unbuilt and unmeasured.** Until §9.4 calibrates it, a rejection the period rule carries has no sized battery; the central reading's measurements stand for the central reading only.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-21 — **unaffected**. §9.4's battery calibration measured the central window's reading, which this entry leaves as it was; the period reading is a reading of its own, not measured.
+- `docs/alternatives_diagnostics.md` 2026-11-22 — **unaffected**. The same.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**. The same: its gate and joint false-positive rate are the central reading's.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unaffected**. §6.9.4 on the central window.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
