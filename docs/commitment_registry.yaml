@@ -4770,13 +4770,27 @@ commitments:
       weighted by 1/sqrt(its event's tiles), under the block null; a tile a test excludes takes
       its position out of its block. §9.4's power calibration and the joint false-positive rate
       are measured for each reading.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.alternatives.period_battery.resampled_group_statistics
+      - gcpsig.alternatives.period_battery.run_period_stratified_test
+      - gcpsig.alternatives.period_battery.family_period_strata
+      - gcpsig.alternatives.period_battery.category_period_strata
+      - gcpsig.alternatives.period_battery.period_site_effects
+      - gcpsig.alternatives.period_battery.period_timing_vectors
+      - gcpsig.alternatives.period_battery.run_period_timing_test
+      - gcpsig.alternatives.stratified.compose_stratified
+    exercised_by:
+      - tests/alternatives/test_period_battery.py
     wired_into: []
     note: >
-      FILED 2026-11-26 with the amendment. The battery reads the central window; its period
-      reading and its §9.4 calibration are owed before a main-set file is read.
+      FILED 2026-11-26 with the amendment; the four coordinates' period readings BUILT the same
+      day as library functions, as the central readings are: §6.9.1/§6.9.3 by a paired bootstrap
+      over blocks computed from count-weighted block aggregates (a stratum of every block reads
+      the rule's carrying statistic), §6.9.2's Δ as tile-weighted means into §6.9.2's own
+      regression, §6.9.4's 3-vectors under the block null. UNWIRED: the battery has no archive
+      driver for either rule. Not built: §6.9.4's RBF companion and its out-of-bound rate ratio on
+      tiles. Owed before a main-set file is read: §9.4's calibration of the period readings.
 
   - id: s1-test-b-fwer-fallback
     study: 1

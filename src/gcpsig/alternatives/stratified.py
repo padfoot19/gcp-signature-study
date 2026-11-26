@@ -356,8 +356,48 @@ def run_stratified_test(
         baselines=baselines,
         tie_corrected=tie_corrected,
     )
-    contributing = {s.name: len(s.event_ids) for s in strata}
-    observed = {s.name: stratum_mmd2(s, depth=depth, c_phi=c_phi) for s in strata}
+    return compose_stratified(
+        [s.name for s in strata],
+        {s.name: len(s.event_ids) for s in strata},
+        {s.name: stratum_mmd2(s, depth=depth, c_phi=c_phi) for s in strata},
+        replicates,
+        control_id=control_id,
+        min_events=min_events,
+        n_boot=n_boot,
+        depth=depth,
+        c_phi=c_phi,
+        baselines=baselines,
+        tie_corrected=tie_corrected,
+        resampled="events",
+    )
+
+
+def compose_stratified(
+    names: Sequence[str],
+    contributing: Mapping[str, int],
+    observed: Mapping[str, float | None],
+    replicates: Mapping[str, F64],
+    *,
+    control_id: str,
+    min_events: int,
+    n_boot: int,
+    depth: int,
+    c_phi: float,
+    baselines: str,
+    tie_corrected: bool,
+    resampled: str,
+) -> StratifiedResult:
+    """Return the stratified result from each stratum's statistic and its bootstrap replicates.
+
+    Shared by the central reading (:func:`run_stratified_test`) and the period rule's
+    (:mod:`gcpsig.alternatives.period_battery`), whose replicates resample blocks. ``resampled``
+    names what the bootstrap draws, for the criterion.
+
+    Raises
+    ------
+    ValueError
+        If a replicate of a stratum at the minimum has an arm with fewer than two rows.
+    """
     own: dict[str, tuple[float, float] | None] = {}
     for name, draws in replicates.items():
         if contributing[name] < min_events or not np.isfinite(draws).all():
@@ -368,7 +408,7 @@ def run_stratified_test(
                 float(np.percentile(draws, CI_PERCENTILES[1])),
             )
     pairs = []
-    for a, b in combinations([s.name for s in strata], 2):
+    for a, b in combinations(list(names), 2):
         first, second = observed[a], observed[b]
         delta = None if first is None or second is None else first - second
         if min(contributing[a], contributing[b]) < min_events:
@@ -389,9 +429,9 @@ def run_stratified_test(
         control_id=control_id,
         verdict=verdict,
         rejected=verdict == CONSISTENT,
-        strata=tuple(s.name for s in strata),
-        contributing_events=contributing,
-        mmd2=observed,
+        strata=tuple(names),
+        contributing_events=dict(contributing),
+        mmd2=dict(observed),
         mmd2_interval=own,
         pairs=tuple(pairs),
         min_events=min_events,
@@ -401,7 +441,7 @@ def run_stratified_test(
         baselines=baselines,
         tie_corrected=tie_corrected,
         criterion={
-            "interval": "percentile, 2.5 to 97.5, of the paired bootstrap over events",
+            "interval": f"percentile, 2.5 to 97.5, of the paired bootstrap over {resampled}",
             "consistent": "some pair's interval excludes zero with both strata at the minimum",
             "underpowered": "otherwise, some stratum under the minimum of contributing events",
             "not_supported": "otherwise",
