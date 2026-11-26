@@ -11211,6 +11211,6 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-10-30 — **unaffected**. Every egg in every window: each egg's share was 1/N, which the definition gives there.
 - `docs/phase6_diagnostics.md` 2026-11-19 — **unaffected**. The same.
-- `docs/phase3_diagnostics.md` 2026-11-25 — **unaffected**. The tree's period gate drew thirty eggs in every tile; its shares were 1/30 and its events' counts all thirty.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unaffected**. The tree's period gate drew thirty eggs reporting every second of every tile, so every egg's share was the same under either definition and every event's count was thirty.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.

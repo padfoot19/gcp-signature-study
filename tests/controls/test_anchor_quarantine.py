@@ -165,6 +165,7 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_phase4_weekday_visibility.py",
         "study1_phase4_weekly_alignment.py",
         "study1_phase5_instrument_comparison.py",
+        "study1_phase5_coverage.py",  # rho_window_equivalent: its effect cells are multiples of rho_w
         "study1_protocol_null_rate.py",
         "study1_replication_power.py",  # rho_window_equivalent: its injections are multiples of rho_w
         "study1_robustness_grid.py",  # through study1_tree_power, whose cells it draws
