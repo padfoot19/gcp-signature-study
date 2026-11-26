@@ -1027,3 +1027,79 @@ tests, and by `bool-flip` on dataclass field declarations. Consistent with the p
 prior campaigns, which produced **29 findings and zero that changed a number** — the harness
 perturbs code that exists and cannot see a missing guard, which is why it runs *after* the
 reading lenses rather than instead of them.
+
+## 2026-11-26 — the coverage dependence is the effective sample of each egg pair's correlation, so reading reported seconds only does not remove it; standardising each window against its own null does (per-window check)
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic null windows only.
+**This entry measures; it moves no registered value.** The owner decided on 2026-11-26 that
+candidate constructions for Phase 5's exposure to coverage and to egg counts are measured on
+synthetic data before one is chosen, by amendment. This is the first part of that measurement:
+one window at a time. The second part runs the candidates through Phase 5's two tests on the main
+set's calendar, on Vanda.
+
+**What was run.** `scripts/study1_phase5_coverage.py per-window` at `12390e0`, seed `2026112601`
+(fixed in the driver before the run, amendment 2026-10-08), 8 workers. 900-s windows of Gaussian
+z-trials, 400 windows a cell, under three gap models: *shared*, whole seconds missing at random
+for every egg at once; *per-cell*, each egg-second missing independently; *mixed*, a 45-s outage
+plus 10% per-egg loss. Each window's triple of M_b summaries is read three ways:
+
+1. *registered*: §6.7's triple, null trials imputed at 0 (`network.period.tile_triple`);
+2. *reported only*: each egg pair's correlation over the seconds both eggs report;
+3. *standardised*: the registered triple less its null mean, over its null SD, coordinate by
+   coordinate, from 100 draws of null trials on the window's own valid cells.
+
+**Disclosed:** a scratch version of this check (not committed; 300 and 400 windows, other seeds,
+no per-cell 0.9 cell) ran first, found the same, and is why the second part measures the
+standardised construction in place of the reported-only one the owner was shown. The numbers below
+are the committed run's.
+
+### Shift of each cell's mean from the first cell's, in the first cell's per-window SD
+
+| gap model | eggs | coverage | registered: radius / PR | reported only: radius / PR | standardised: radius / PR |
+|---|---|---|---|---|---|
+| shared | 30 | 1.00 | 0 / 0 (reference) | 0 / 0 | 0 / 0 |
+| shared | 28 | 1.00 | −0.57 / **−30.96** | −0.57 / −30.96 | +0.01 / −0.03 |
+| shared | 32 | 1.00 | +0.56 / **+30.80** | +0.56 / +30.80 | +0.02 / −0.02 |
+| shared | 30 | 0.90 | +0.85 / **−1.68** | +0.85 / −1.69 | +0.08 / −0.03 |
+| shared | 30 | 0.50 | +5.97 / −14.65 | +5.99 / −14.70 | +0.03 / −0.13 |
+| per-cell | 30 | 0.90 | +0.04 / −0.06 | **+1.51 / −3.56** | +0.05 / −0.07 |
+| per-cell | 30 | 0.50 | +0.05 / −0.03 | **+13.35 / −41.45** | +0.05 / −0.03 |
+| mixed | 30 | — | +0.29 / −0.70 | +1.78 / −4.35 | −0.07 / +0.06 |
+
+The off-diagonal mean moves by at most 0.11 SD under every construction, as the 2026-09-08 entry
+derived. The standardised triple's mean lies within 0.111 of 0 in every cell (standard error
+0.05) and its SD within 0.95–1.10; its 5% and 95% quantiles sit at about −1.6 and +1.7 in every
+cell, the radius's right skew included.
+
+### The mechanism
+
+A null pair's correlation has variance about 1/n, n the seconds its estimate effectively reads.
+Under whole-second gaps n = c·T for every pair, with or without imputation: an imputed second adds
+nothing to the cross-product or to either sum of squares. So reading reported seconds only leaves
+the registered triple where it was (the shared rows are equal to two decimals). Under per-egg gaps
+the imputed estimator's variance stays 1/T, because the cross-product over the c²T seconds both
+eggs report is divided by the cT seconds each one does, while the reported-only estimator divides
+by c²T, so its variance is 1/(c²T). The reported-only construction therefore *creates* the
+dependence on the gaps the archive's real day mostly has (2026-09-08, second entry). The
+dependence is the effective sample, not the imputation, and a construction that removes it has to
+condition on each window's own pattern of valid cells, which the standardised one does.
+
+### What this does not establish
+
+- It reads one window at a time. Whether the standardised construction's residual differences of
+  shape (third moments and beyond) are visible to the joint RBF test at 465 against 4,650 windows,
+  and what it does to power, is the second part's question.
+- Gaussian z-trials, whole-second or independent per-egg gaps, and a roster fixed within a window.
+- It does not touch D⁽²⁾, read on valid cells since amendment 2026-09-08.
+
+### What follows
+
+The second part (`plan`, 800 tasks: 400 central sets and 400 period sets on the main set's
+465-event calendar, design sha256 `24e0b0aa…`): Phase 5's joint RBF test and the period reading's
+block test under event-side whole-second gaps of 9, 45 and 90 s, event-side egg shortfalls of 1
+and 2, varying rosters, and an effect grid, for the registered, standardised and (period rule)
+equal-count constructions, one level line a construction and null cell, fixed in the driver before
+any replicate. Its null table (49 keys, 4,000 draws each) reproduces the closed form
+PR ≈ N / (1 + (N − 1)/(c·T)): 29.062 against 29.063 at 30 eggs and 900 s, 28.961 against 28.963 at
+810 s, 60.681 against 60.684 at 65 eggs. On Vanda, run clone `~/gcpsig-p5cov` at `12390e0`
+(from a bundle; nothing pushed), smoke job `1629627` (one set of each rule).
