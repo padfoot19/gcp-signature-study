@@ -10219,7 +10219,9 @@ commitments:
       conditional Bonferroni divisor)
     statement: >
       §9.4 measures the joint false-positive rate of the primary battery and the §7.7 attribution
-      rules over at least 2,000 synthetic-null resamples. If the measured rate exceeds 0.10, the
+      rules on seven synthetic nulls, each over 250 resamples where its exact one-sided 99% upper
+      bound lies below 0.10 there and at least 2,000 otherwise (amendment 2026-11-26, third
+      entry). If the measured rate exceeds 0.10, the
       §7.7 Bonferroni fallback is adopted at §7.7's conditional divisor (alpha/4 = 0.0125 per
       primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which
       needs none), per-test power is re-checked at 0.0125, and a test below 80% there demoted,

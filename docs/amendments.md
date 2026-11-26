@@ -11248,3 +11248,33 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unaffected**. §6.9.4 on the central window.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
+
+## 2026-11-26 (third entry) — §9.4's joint false-positive rate is read in two stages: 250 resamples a null, and 2,000 for a null whose rate is not shown below the target at 250
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read.
+- **Found by:** building §9.4's calibration of the battery's period reading (amendment 2026-11-26, second entry). On the period rule's windows a resample of a missing-data null masks the shadows as well as the event's tiles, so it re-reads every one of the set's tiles, about 1.8 core-hours; the seven nulls at 2,000 resamples each would cost about 27,000 core-hours, more than the allocation holds.
+- **Verification:** of the rule, by the exact binomial: at 250 resamples the one-sided 99% Clopper–Pearson upper bound lies below 0.10 for 14 or fewer, and a null whose true rate is 0.10 has 14 or fewer with probability 0.0093. Nothing was measured.
+- **Decided:** by the owner, 2026-11-26: the two stages, the recommended one of three options put, and with them the exception to §6.8's replicate-count rule, the recommended one of two.
+
+**Sections affected:**
+- `pre_registration.md` §9.4 (the joint false-positive paragraph, both of its counts); §6.8 (the replicate-count rule, its one exception); Appendix A (the joint false-positive target's row).
+- **Cascade into `proposal_v2.tex`:** §5.3, the battery item, which read "over at least 2{,}000 resamples". The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-26).
+1. **Two stages.** Each of the seven nulls runs 250 resamples. A null whose exact one-sided 99% upper bound on its false-positive rate lies below 0.10, 14 or fewer of 250, is read as within target at 250. Any other runs at least 2,000, the first 250 among them, and is read as before.
+2. **The joint false-positive rate** is the largest of the seven nulls' rates, each at the count it stopped at, reported with that count and its bound; the target is unchanged, ≤ 0.10.
+3. **§6.8's replicate-count rule** would ask 900 resamples of a rate read against 0.10. §9.4's joint false-positive rate is its one exception: at the first stage the decision is resolved by the bound, which is stricter for a pass, not by the standard error.
+
+**Chosen over:** for the count, every null at exactly 500, whose standard error near 0.10 (0.013) cannot tell 0.08 from 0.12; and 2,000 a null kept, with the nulls run later, about 25,000 core-hours before a main-set file is read. For the replicate-count rule, a first stage of 900, about 12,000 core-hours.
+
+**What is given up, stated.**
+- **A null that stops at 250 is read less precisely**: its rate's standard error is up to about 0.015 rather than 0.0067, and the joint rate is the largest of rates read at different counts.
+- **The saving depends on where the nulls sit.** A null at 0.05 stops at 250 with probability 0.73, one at the central reading's largest rate, 0.078, with probability 0.12, and one at 0.09 with 0.03. Nulls near the target run to 2,000 as before.
+- **The stage-one pass is a stopping rule**, decided before any period-reading resample and not measured.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**. The central reading's seven nulls ran at least 2,000 resamples each, which the second stage reads as before.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unaffected**. The outage null's replication ran 4,000.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
