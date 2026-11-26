@@ -3479,6 +3479,29 @@ commitments:
       emit, and lock-in stays blocked until this entry is built. What a replicate is on the
       one real tuning span is open: s1-null-control-real-substrate-replicates.
 
+  - id: s1-null-control-period-streams
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.1 (which p-values the arms read) and §6.8.2, and Appendix A's
+      two null-control rows, as amended by docs/amendments.md 2026-11-26 (fourth entry)
+    statement: >
+      §6.8.1's and §6.8.2's Test-A arm reads Test A's three underlying p-values (the central
+      window's, the period rule's sign-keeping and sign-flipping halves') each by K-S and the
+      Type-I rate conjunct at alpha/3 (18 or more of 200 fails), failing if any fails, with the
+      combined decision p's rejection rate reported; the Phase-5 arm reads its two readings' p
+      at alpha/2 (17 or more of 200). The period rule reads the tuning set as §5.3 reads the main
+      set; under §6.8.2 its tiles move with their event's permuted dates.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-26 with the amendment. The controls' runners on the real substrate are
+      unbuilt for either rule (s1-pseudorandom-archive-substrate, s1-shuffled-event-control);
+      the gate reads one Test-A stream and one Phase-5 stream at alpha. The false-block rate of
+      a calibrated pipeline under the split levels is owed a measurement when the control is
+      built.
+
   - id: s1-null-control-ks-criterion
     study: 1
     source: >

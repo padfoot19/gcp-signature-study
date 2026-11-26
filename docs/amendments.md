@@ -11278,3 +11278,35 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/alternatives_diagnostics.md` 2026-11-22 (third entry) — **unaffected**. The outage null's replication ran 4,000.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
+
+## 2026-11-26 (fourth entry) — §6.8.1's and §6.8.2's arms read Test A's three underlying p-values at a third of the level, and Phase 5's two at half, since their combinations are not uniform under the null
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read, and neither control has run on its real substrate.
+- **Found by:** lock-in reminder 35(e), the period rule in §6.8.1 and §6.8.2. Since amendment 2026-11-25 Test A's p is twice the smaller of the central window's p and the period rule's pair, and the pair is twice the smaller of its two halves' p. Each combination is conservative, not uniform: for two independent uniform p-values, twice the smaller has distribution x − x²/4, a quarter of its mass at 1. So the arms' K–S test, at 200 replicates, would fail a perfectly calibrated Test A. Phase 5's combination of its two readings is the same.
+- **Verification:** the counts, by the exact binomial at 200 replicates: a one-sided test against Binomial(200, 0.05) fails at 18 or more at α/3 and at 17 or more at α/2, against 16 or more at α. The split levels' false-block rate is not measured.
+- **Decided:** by the owner, 2026-11-26, the recommended one of three options put.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row).
+- **Cascade into `proposal_v2.tex`:** §7.5, the contingency on Phase 3's calibration, which read "if Test A's permutation $p$-values are non-uniform under the null on the tuning set". The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-26).
+1. **The Test-A arm** reads Test A's three underlying p-values, the central window's and the period rule's sign-keeping and sign-flipping halves', each by the K–S test and the Type-I rate conjunct at α/3, and fails if any of the three fails. The combined decision p's rejection rate at 0.05 is reported.
+2. **The Phase-5 arm** reads its two readings' p-values, the central M_b joint headline's and the period reading's, each at α/2.
+3. Both arms in §6.8.1 and §6.8.2 alike.
+
+**Stated with it, as the text now reads:** the period rule reads the tuning set as §5.3 reads the main set, its shadows weeks of the tuning set; under §6.8.2 the tiles move with their event's permuted dates.
+
+**Chosen over:** each underlying p at the full level, which fails a calibrated pipeline up to about 0.25 an arm against about 0.09; and measuring both readings before choosing.
+
+**What is given up, stated.**
+- **Power against one miscalibrated rule** is lower at α/3 than the single stream's at α: the conjunct fails at 18 of 200 rather than 16.
+- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built.
+- **The combined decision p is reported, not tested** for uniformity, which it cannot have.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **unmeasured**. It measured the K–S test and the conjunct on one stream at α = 0.05 against a Test A at twice nominal Type-I; the split levels' power has not been measured.
+- `docs/phase6_diagnostics.md` 2026-09-27 — **unmeasured**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size has not been measured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
