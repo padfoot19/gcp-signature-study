@@ -262,8 +262,8 @@ def test_the_effect_grid_is_three_multiples_a_rule_with_and_without_a_roster() -
     assert names == {
         *(f"c_effect_{m}" for m in (0.2, 0.35, 0.5)),
         *(f"c_effect_roster_{m}" for m in (0.2, 0.35, 0.5)),
-        *(f"p_effect_{m}" for m in (1.0, 2.0, 3.0)),
-        *(f"p_effect_roster_{m}" for m in (1.0, 2.0, 3.0)),
+        *(f"p_effect_{m}" for m in (0.25, 0.5, 1.0)),
+        *(f"p_effect_roster_{m}" for m in (0.25, 0.5, 1.0)),
     }
     roster = next(c for c in driver.CELLS if c.name == "c_effect_roster_0.2")
     assert roster.roster and roster.multiple == 0.2
@@ -272,7 +272,7 @@ def test_the_effect_grid_is_three_multiples_a_rule_with_and_without_a_roster() -
 def test_only_one_key_effect_cells_read_the_other_constructions_from_the_registered() -> None:
     same = {c.name for c in driver.CELLS if driver._same_as_registered(c)}
     assert same == {f"c_effect_{m}" for m in (0.2, 0.35, 0.5)} | {
-        f"p_effect_{m}" for m in (1.0, 2.0, 3.0)
+        f"p_effect_{m}" for m in (0.25, 0.5, 1.0)
     }
 
 
@@ -318,3 +318,66 @@ def test_a_central_one_key_effect_cell_tests_once_and_a_gap_cell_twice(
     assert len(calls) == 2 + 1
     assert row["cells"]["c_effect_0.2"]["standardised"]["same_as"] == "registered"
     assert "same_as" not in row["cells"]["c_gap_9"]["standardised"]
+
+
+def test_the_chunks_combine_to_the_draws_mean_and_sd() -> None:
+    """Chan's update over uneven chunks against numpy on the rows together."""
+    rows = np.random.default_rng(8).standard_normal((1_003, 3)) * [0.002, 0.03, 0.06] + [
+        0,
+        1.35,
+        29,
+    ]
+    parts = []
+    for lo, hi in ((0, 500), (500, 1_000), (1_000, 1_003)):
+        chunk = rows[lo:hi]
+        parts.append((hi - lo, chunk.mean(axis=0), ((chunk - chunk.mean(axis=0)) ** 2).sum(axis=0)))
+    got = driver.combine(parts)
+    np.testing.assert_allclose(got[0], rows.mean(axis=0), rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(got[1], rows.std(axis=0, ddof=1), rtol=1e-10)
+
+
+def test_a_chunk_is_its_own_draws_moments() -> None:
+    size, mean, m2 = driver._chunk(((6, 850), 2, 25))
+    rng = np.random.default_rng(np.random.SeedSequence([driver.SEED, 7, 6, 850, 2]))
+    valid = np.ones((driver.T, 6), bool)
+    valid[850:] = False
+    rows = np.asarray([driver.triple(rng.standard_normal((driver.T, 6)), valid) for _ in range(25)])
+    assert size == 25
+    np.testing.assert_array_equal(mean, rows.mean(axis=0))
+    np.testing.assert_allclose(m2, ((rows - rows.mean(axis=0)) ** 2).sum(axis=0), rtol=1e-12)
+
+
+def test_every_key_one_arm_reads_more_than_the_other_is_drawn_a_million_times() -> None:
+    for key in [(30, 900), (30, 891), (30, 855), (30, 810), (29, 900), (28, 900)]:
+        assert driver.table_draws(key) == 1_000_000
+    shared = driver.shared_keys()
+    assert shared == {(n, 900) for n in range(20, 66)} - {(28, 900), (29, 900), (30, 900)}
+    jobs = driver.table_jobs()
+    assert sum(size for key, _, size in jobs if key == (30, 891)) == 1_000_000
+    assert sum(size for key, _, size in jobs if key == (45, 900)) == 4_000
+
+
+def test_a_shared_key_is_read_only_where_an_event_shares_its_baselines_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a central roster cell every event reads its baselines' key, so a key's error is common."""
+    seen: list[tuple[int, int]] = []
+
+    def recording(raw: F64, key: tuple[int, int], table: Any) -> F64:
+        seen.append(key)
+        return raw
+
+    monkeypatch.setattr(driver, "standardise", recording)
+    cell = next(c for c in driver.CELLS if c.name == "c_effect_roster_0.2")
+    driver.central_windows(cell, 0, 20, _trivial_table())
+    per_event = [seen[i : i + 1 + driver.CENTRAL_BASELINES] for i in range(0, len(seen), 11)]
+    assert len(per_event) == 20 and all(len(set(keys)) == 1 for keys in per_event)
+    for cell in driver.CELLS:
+        if cell.rule == "central" and cell.roster:
+            continue
+        seen.clear()
+        if cell.rule == "central":
+            driver.central_windows(cell, 0, 3, _trivial_table())
+        else:
+            driver.period_blocks(cell, 0, [1, 1], _trivial_table())
+        assert not set(seen) & driver.shared_keys(), cell.name

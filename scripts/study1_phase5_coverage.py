@@ -25,8 +25,13 @@ summaries are near-invariant to both and to the egg count. Recorded in
 2. *standardised*: each window's triple less its null mean, over its null SD, coordinate by
    coordinate. The null is independent N(0, 1) trials on the window's valid cells, imputed as §5.1
    imputes, at its egg count. Under whole-second gaps the null depends only on the egg count and
-   the reported seconds, so the moments are read from a table by (eggs, seconds), K = 4,000 draws
-   a key, computed once with the plan.
+   the reported seconds, so the moments are read from a table by (eggs, seconds), computed once
+   with the plan. Every window with a key shares its estimate's error, so a key one arm reads
+   more than the other is drawn 1,000,000 times: at 4,000 its error, about σ/63, was a bias the
+   period reading's 23,291 event tiles resolve (the smoke, ``docs/phase5_diagnostics.md``
+   2026-11-26 (second entry)). The other keys, at 20–27 and 31–65 eggs, are read only by the
+   central roster cells, where an event and its own baselines share a key, so a key's error moves
+   both arms alike; they are drawn 4,000 times.
 3. *equal_count* (the period rule only): a block is kept only where its six schedules have the
    same egg count; otherwise registered. On the archive a count is per tile; here it is per
    schedule, so the rule keeps or drops whole blocks.
@@ -45,7 +50,7 @@ summaries are near-invariant to both and to the egg count. Recorded in
   reading's linear block statistic at B = 999:
   ``p_null``; ``p_gap_9`` and ``p_gap_45``, every event tile missing that many whole seconds;
   ``p_short_1``, every event tile at 29 eggs against shadows at 30; ``p_roster``, each schedule
-  missing Binomial(2, 0.1) of thirty eggs, independently; ``p_effect_{1, 2, 3}``, generator (ii)
+  missing Binomial(2, 0.1) of thirty eggs, independently; ``p_effect_{0.25, 0.5, 1}``, generator (ii)
   at every event tile, that multiple of the claimed per-event total spread over the event's
   tiles; and ``p_effect_roster_*``, the same on ``p_roster``'s counts.
 
@@ -68,7 +73,9 @@ nothing and moves no registered value; the choice is the owner's.
   each window's own draws rather than the table.
 - *A roster is per window or per schedule*, not per second.
 - *Gaussian z-trials*, the null and generator (ii) alike; the binomial marginal is not read.
-- *The effect sizes* are a grid fixed with no pilot, since no line reads them. In the
+- *The effect sizes* are a grid fixed with no pilot, since no line reads them. The period grid
+  was 1, 2 and 3 until the smoke, whose one set read p = 0.001 at all three for the registered
+  and standardised constructions; it is a quarter, a half and one. In the
   ``c_effect_*`` and ``p_effect_*`` cells every window has thirty eggs and full coverage, so the
   standardised construction is the registered one under one affine map a coordinate and reads
   the same p, and ``equal_count`` keeps every block: both are recorded as the registered reading
@@ -146,7 +153,12 @@ CENTRAL_BASELINES: Final[int] = 10
 SCHEDULES: Final[int] = 6
 B_CENTRAL: Final[int] = 99
 B_PERIOD: Final[int] = 999
-K_TABLE: Final[int] = 4_000
+#: Draws a null-table key: a key one arm reads more than the other, and a key read only where an
+#: event and its own baselines share it.
+K_TABLE: Final[int] = 1_000_000
+K_TABLE_SHARED: Final[int] = 4_000
+#: Draws a worker computes at once while the table is built.
+TABLE_CHUNK: Final[int] = 50_000
 REPLICATES: Final[int] = 400
 ROSTER_CENTRAL: Final[tuple[int, int]] = (20, 65)
 #: Eggs a schedule loses in a roster cell: Binomial(n, p).
@@ -166,7 +178,7 @@ RULES: Final[tuple[str, ...]] = ("central", "period")
 #: The effect grid, fixed here with no pilot: generator (ii) at these multiples of ρ_w in the
 #: central rule's event windows, and of the claimed per-event total spread over an event's tiles.
 CENTRAL_MULTIPLES: Final[tuple[float, ...]] = (0.2, 0.35, 0.5)
-PERIOD_MULTIPLES: Final[tuple[float, ...]] = (1.0, 2.0, 3.0)
+PERIOD_MULTIPLES: Final[tuple[float, ...]] = (0.25, 0.5, 1.0)
 
 
 @dataclass(frozen=True)
@@ -306,21 +318,72 @@ def table_keys() -> list[Key]:
     return sorted(keys)
 
 
-def _table_entry(key: Key) -> list[list[float]]:
-    n_eggs, seconds = key
-    rng = np.random.default_rng(np.random.SeedSequence([SEED, 7, n_eggs, seconds]))
-    return null_moments(n_eggs, seconds, K_TABLE, rng).tolist()  # type: ignore[no-any-return]
+def shared_keys() -> set[Key]:
+    """Return the keys only a central roster cell reads, where an event shares its baselines' key."""
+    precise: set[Key] = set()
+    for cell in CELLS:
+        if cell.rule == "central" and cell.roster:
+            continue
+        loss = ROSTER_LOSS[0] if cell.roster else 0
+        for n in range(N_EGGS - loss, N_EGGS + 1):
+            precise.add((n, T))
+            precise.add((n - cell.short, T - cell.gap))
+    return set(table_keys()) - precise
+
+
+def table_draws(key: Key) -> int:
+    """Return the draws a key's moments are estimated from."""
+    return K_TABLE_SHARED if key in shared_keys() else K_TABLE
+
+
+Moments = tuple[int, F64, F64]
+
+
+def _chunk(job: tuple[Key, int, int]) -> Moments:
+    """Return a chunk's draw count, mean triple and sum of squared deviations from it."""
+    (n_eggs, seconds), index, size = job
+    rng = np.random.default_rng(np.random.SeedSequence([SEED, 7, n_eggs, seconds, index]))
+    valid = np.ones((T, n_eggs), dtype=bool)
+    valid[seconds:] = False
+    rows = np.asarray([triple(rng.standard_normal((T, n_eggs)), valid) for _ in range(size)])
+    mean = rows.mean(axis=0)
+    return size, mean, np.asarray(((rows - mean) ** 2).sum(axis=0), dtype=np.float64)
+
+
+def combine(parts: Sequence[Moments]) -> F64:
+    """Return the ``(2, 3)`` mean and SD (ddof 1) of the chunks' draws together (Chan et al.)."""
+    count, mean, m2 = parts[0]
+    for n_b, mean_b, m2_b in parts[1:]:
+        total = count + n_b
+        delta = mean_b - mean
+        mean = mean + delta * (n_b / total)
+        m2 = m2 + m2_b + delta**2 * (count * n_b / total)
+        count = total
+    return np.stack([mean, np.sqrt(m2 / (count - 1))])
+
+
+def table_jobs() -> list[tuple[Key, int, int]]:
+    """Return every chunk of every key, as (key, chunk index, draws)."""
+    jobs = []
+    for key in table_keys():
+        draws = table_draws(key)
+        for index, start in enumerate(range(0, draws, TABLE_CHUNK)):
+            jobs.append((key, index, min(TABLE_CHUNK, draws - start)))
+    return jobs
 
 
 def build_table(workers: int = 1) -> dict[str, list[list[float]]]:
     """Return the null-moment table, keyed ``"eggs:seconds"``."""
-    keys = table_keys()
+    jobs = table_jobs()
     if workers == 1:
-        entries = [_table_entry(k) for k in keys]
+        parts = [_chunk(j) for j in jobs]
     else:
         with ProcessPoolExecutor(workers) as pool:
-            entries = list(pool.map(_table_entry, keys))
-    return {f"{n}:{s}": e for (n, s), e in zip(keys, entries, strict=True)}
+            parts = list(pool.map(_chunk, jobs))
+    by_key: dict[Key, list[Moments]] = {}
+    for (key, _, _), part in zip(jobs, parts, strict=True):
+        by_key.setdefault(key, []).append(part)
+    return {f"{n}:{s}": combine(by_key[(n, s)]).tolist() for n, s in table_keys()}
 
 
 def standardise(raw: F64, key: Key, table: Mapping[str, Any]) -> F64:
@@ -497,6 +560,8 @@ def design_record(
         "B_central": B_CENTRAL,
         "B_period": B_PERIOD,
         "K_table": K_TABLE,
+        "K_table_shared": K_TABLE_SHARED,
+        "table_draws": {f"{n}:{s}": table_draws((n, s)) for n, s in table_keys()},
         "roster_central": list(ROSTER_CENTRAL),
         "roster_loss": list(ROSTER_LOSS),
         "cells": [asdict(cell) for cell in CELLS],
