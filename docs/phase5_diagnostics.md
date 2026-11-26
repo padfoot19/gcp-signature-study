@@ -1103,3 +1103,51 @@ any replicate. Its null table (49 keys, 4,000 draws each) reproduces the closed 
 PR ≈ N / (1 + (N − 1)/(c·T)): 29.062 against 29.063 at 30 eggs and 900 s, 28.961 against 28.963 at
 810 s, 60.681 against 60.684 at 65 eggs. On Vanda, run clone `~/gcpsig-p5cov` at `12390e0`
 (from a bundle; nothing pushed), smoke job `1629627` (one set of each rule).
+
+## 2026-11-26 (second entry) — the smoke: a shared null table is a bias the period reading resolves, so a key one arm reads more than the other is drawn a million times
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic sets only. The
+smoke steered two design changes before any replicate of the run; neither touches a line.
+
+**What was run.** Vanda job `1629627` at `12390e0` (plan design `24e0b0aa…`): task 0, the first
+central set, 4,132 s, and task 400, the first period set, 1,308 s, on GN-A40-075, peak RSS 0.81 and
+0.23 GB. Both records are well formed: every cell holds its p for each construction, the
+one-key effect cells their copies.
+
+**What it showed.**
+
+- *Central, one set.* The registered joint test reads the floor, p = 0.01 at B = 99, in
+  `c_gap_45`, `c_gap_90`, `c_short_1` and `c_short_2`, as the 2026-09-08 entry predicts; the
+  standardised construction reads 0.67, 0.75, 0.75 and 0.36. `c_null` reads 0.63 under both.
+- *Period, one set.* The standardised construction read the floor, p = 0.001 at B = 999, in
+  `p_gap_9` and `p_short_1`, as the registered did.
+
+**The cause, and why it is the table and not the construction.** Every tile with a key reads the
+same estimate of that key's null mean, so the estimate's error is common to them: a bias between
+two keys, not noise. At 4,000 draws a key that error is about σ/63 a key, and the difference of two
+keys' errors about σ/45. The period reading weights each of the 23,291 event tiles by its event's
+1/√(tiles); its event-weighted mean difference has a standard error of about 0.01σ, so a bias
+of 0.022σ is resolved. The central contrast (465 against 4,650 windows) resolves about 0.15σ and
+does not see it. Rebuilt at a million draws, the participation ratio's offset between the 29-egg
+and 30-egg keys moved by 0.0019, about 0.03 of a tile's SD: −0.93659 at 4,000 draws, −0.93846 at
+a million. A construction drawing each window's own null independently has no shared error, and a
+table used in production would need the same precision.
+
+**What changed** (`bf3c896`, before any replicate of the run):
+
+1. A key one arm reads more than the other (every key at 28–30 eggs) is drawn 1,000,000 times, in
+   chunks of 50,000 combined by Chan et al.'s update. The keys at 20–27 and 31–65 eggs are read
+   only by the central roster cells, where an event and its own baselines share a key, so a key's
+   error moves both arms alike; they stay at 4,000.
+2. The period effect grid was 1, 2 and 3 × the spread total; the smoke's one set read p = 0.001 at
+   all three for the registered and standardised constructions. It is 0.25, 0.5 and 1.
+
+**A check of the fix, not part of the result.** The two failing cells on the rebuilt table (plan
+design `01a74477…`), standardised construction only, set 0 and twenty sets at replicates
+5000–5019, outside the run's: `p_gap_9` rejected at 0.05 in 3 of 21 (set 0: 0.027), `p_short_1` in
+0 of 21 (set 0: 0.393). Three of 21 has probability 0.085 at a true level of 0.05, so this check
+does not resolve a residual excess in the gap cells; the run's level line, at 400 sets, does.
+
+**The run.** Vanda job `1630147` at `47b5995` (job file pinned to `bf3c896`), 72 cores for 11 h
+on `personal-e1353371`, 800 tasks, about 604 core-hours at the smoke's timings. Run clone
+`~/gcpsig-p5cov` from a bundle; nothing pushed. Records in `~/s1_p5cov_main/records`.
