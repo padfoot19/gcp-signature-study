@@ -483,6 +483,11 @@ def _reading(
     )
 
 
+def _net(reading: pb.TileReading) -> F64:
+    assert reading.network is not None
+    return reading.network
+
+
 class TestTheAccumulator:
     def test_its_network_sums_are_the_rules_block_sums_of_the_kept_positions(self) -> None:
         rng = np.random.default_rng(1)
@@ -493,7 +498,7 @@ class TestTheAccumulator:
         for i, positions in enumerate(blocks):
             acc.add_block(100 + i, positions)
         kept = [blocks[0], blocks[1], [blocks[2][0], blocks[2][2]]]
-        features = [np.stack([np.stack([r.network for r in p]) for p in b], axis=1) for b in kept]
+        features = [np.stack([np.stack([_net(r) for r in p]) for p in b], axis=1) for b in kept]
         want = pr.block_sums(features, pr.feature_groups(5)).at_c(0.5, depth=5)
         got = acc.network(0.5)
         np.testing.assert_allclose(got.sums, want.sums, rtol=1e-12, atol=1e-15)
