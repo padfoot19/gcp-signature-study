@@ -47,7 +47,12 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3, prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.features import ContrastFeatures
-from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config, headline_test_c
+from gcpsig.supervised.phase3.run import (
+    HEADLINE_T,
+    Phase3Config,
+    headline_test_c,
+    period_arm_name,
+)
 
 
 def _config(path: Path) -> Phase3Config:
@@ -55,10 +60,12 @@ def _config(path: Path) -> Phase3Config:
 
 
 def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
+    """Every Test C contrast: the headline's two readings and each of §8's arms' two."""
     return {
         "primary": prepared.contrasts[HEADLINE_T],
         "period": prepared.period_test_c,
         **prepared.arms,
+        **{period_arm_name(arm): c for arm, c in prepared.period_arm_test_c.items()},
     }
 
 

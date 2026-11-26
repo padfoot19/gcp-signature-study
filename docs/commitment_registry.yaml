@@ -4669,9 +4669,9 @@ commitments:
       §4.2's bar), and phase3.driver.run_phase3 zones Tests A and B on the carrying reading, runs
       Test D on both rules and reads the carrying rule's locus. WIRED: run_phase3, which
       scripts/study1_phase3_run.py runs after K; nothing has run it on the archive. Owed: Phase 5's
-      period reading and the gate composed on the archive (s1-period-rule-readings); §8's arms
-      read the central window only; the rule in §6.8's controls, §9.4's sizing and §6.9's battery (lock-in
-      reminder 35).
+      period reading and the gate composed on the archive (s1-period-rule-readings); the rule in
+      §6.8's controls, §9.4's sizing and §6.9's battery (lock-in reminder 35). §8's two arms read
+      both rules since 2026-11-26 (s1-period-rule-arms).
 
   - id: s1-period-rule-readings
     study: 1
@@ -4735,13 +4735,29 @@ commitments:
       readings; tiles, kept positions and shadow weeks admitted on the primary analysis's cells,
       the arm's trials or eggs removed from tiles and shadows alike, and a tile left with no
       complete sub-path refusing the arm's run.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.phase3.period.period_arm_blocks
+      - gcpsig.supervised.phase3.period.PERIOD_ARMS
+      - gcpsig.supervised.phase3.reports.arm_rows_two_rules
+      - gcpsig.supervised.phase3.run.period_arm_name
+      - gcpsig.supervised.phase3.run.is_period_contrast
+    exercised_by:
+      - tests/supervised/phase3/test_period.py
+      - tests/supervised/phase3/test_reports.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
-      FILED 2026-11-26 with the amendment. The arms' production path re-runs the central window
-      only.
+      FILED 2026-11-26 with the amendment and BUILT the same day. prepare_phase3 builds each arm's
+      period blocks from the primary's (events, weeks, kept positions, so admission reads the
+      primary's cells) with the arm's trials, and its period Test C contrast
+      ("period_<arm>", grouped by event as the headline's); run_phase3 reads each arm's Tests A, B
+      and C under both rules beside the headline's decision p's, every row with its carrier.
+      scripts/study1_phase3_run.py prepares and composes the arms' period Test C blocks.
+      The central-only reports.arm_rows is retired. Phase 5's arms wait on Phase 5's run on the
+      archive (s1-phase5-coverage-matching); §8's active-egg strata read the central window, as
+      the amendment leaves them.
 
   - id: s1-period-rule-battery
     study: 1
@@ -6224,7 +6240,7 @@ commitments:
       they are, in one table that states its count, beside the §12.1 ledger and not in it.
     status: implemented
     symbols:
-      - gcpsig.supervised.phase3.reports.arm_rows
+      - gcpsig.supervised.phase3.reports.arm_rows_two_rules
       - gcpsig.supervised.phase3.reports.strata_rows
       - gcpsig.supervised.phase3.reports.ArmsTable
       - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA

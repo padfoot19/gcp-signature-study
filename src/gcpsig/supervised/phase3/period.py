@@ -10,6 +10,9 @@ places, which this module holds; the statistic itself is :mod:`gcpsig.supervised
   leaves the rule, and the reason is kept.
 - :func:`period_reading` runs the rule at the selected c, and :func:`period_locus_result` reads
   §7.6's locus on one row a schedule at c = 0.5, through Test B's own entry point.
+- :func:`period_arm_blocks` reads the blocks on one of §8's out-of-bound and error-list arms:
+  the primary analysis's events, weeks and kept positions, the arm's trials (amendment
+  2026-11-26, second entry).
 - :func:`period_test_d` moves every tile of every block by each of §6.4's twelve perturbations,
   admits a moved position where every moved tile reads only main-set days the archive holds, no
   moved shadow tile shares a second with registered time, and every moved tile passes §4.2's bar
@@ -25,14 +28,14 @@ as :func:`gcpsig.supervised.phase3.features.contrast_features` builds the centra
 References
 ----------
 - ``docs/pre_registration.md`` §5.3, §6.4, §7.6.
-- ``docs/amendments.md`` 2026-11-25 and its second and third entries.
+- ``docs/amendments.md`` 2026-11-25 and its second and third entries; 2026-11-26, second entry.
 - ``docs/phase3_diagnostics.md`` 2026-11-25 and its second and third entries.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
@@ -48,7 +51,7 @@ from gcpsig.eventset.sets import sets_read
 from gcpsig.paths.features import NoCompleteSubpathError, window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.features import ArmRunRefusedError, ContrastFeatures
 from gcpsig.supervised.phase3.run import PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
@@ -91,28 +94,57 @@ def _passes(cells: WindowCells | None, tau: int) -> bool:
     return cells is not None and pr.tile_passes(cells, tau=tau)
 
 
+#: §8's arms the period rule is re-run on (amendment 2026-11-26, second entry).
+PERIOD_ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
+
+
+def _tile_feature(
+    processed_dir: Path,
+    start: datetime,
+    duration: int,
+    tau: int,
+    excluded_eggs: frozenset[int],
+    arm: str,
+) -> npt.NDArray[np.float64]:
+    """Return one tile's feature, its out-of-bound trials removed on that arm.
+
+    Raises
+    ------
+    ValueError
+        On the primary analysis, if the tile has no complete sub-path, which the index read it to
+        have.
+    ArmRunRefusedError
+        On an arm, if its removal leaves the tile with no complete sub-path (§8).
+    """
+    window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
+    if arm == "out_of_bound_excluded":
+        window = window.without_out_of_bound()
+    try:
+        return window_feature(window, tau=tau, depth=PERIOD_DEPTH)
+    except NoCompleteSubpathError as exc:
+        if arm == "primary":
+            raise ValueError(
+                f"the tile at {start.isoformat()} has no complete {tau}-second sub-path, which the "
+                "index read it to have: the archive differs from the index"
+            ) from exc
+        raise ArmRunRefusedError(
+            f"the {arm} arm leaves the tile at {start.isoformat()} with no complete sub-path"
+        ) from exc
+
+
 def _schedule_sums(
     processed_dir: Path,
     spans: Sequence[Span],
     tau: int,
     groups: Sequence[npt.NDArray[np.intp]],
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    arm: str = "primary",
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return one schedule's feature sum and per-group squared-norm sums over its tiles."""
     total: npt.NDArray[np.float64] | None = None
     squares = np.zeros(len(groups), dtype=np.float64)
     for start, duration in spans:
-        try:
-            f = window_feature(
-                build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs),
-                tau=tau,
-                depth=PERIOD_DEPTH,
-            )
-        except NoCompleteSubpathError as exc:
-            raise ValueError(
-                f"the tile at {start.isoformat()} has no complete {tau}-second sub-path, which the "
-                "index read it to have: the archive differs from the index"
-            ) from exc
+        f = _tile_feature(processed_dir, start, duration, tau, excluded_eggs, arm)
         total = f.copy() if total is None else total + f
         squares += np.asarray([float(f[g] @ f[g]) for g in groups])
     if total is None:
@@ -126,6 +158,7 @@ def _block(
     keep: npt.NDArray[np.bool_],
     tau: int,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    arm: str = "primary",
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     groups = pr.feature_groups(PERIOD_DEPTH)
     rows = [
@@ -135,6 +168,7 @@ def _block(
             tau,
             groups,
             excluded_eggs,
+            arm,
         )
         for spans in schedules
     ]
@@ -221,6 +255,51 @@ def prepare_period_blocks(
     )
 
 
+def period_arm_blocks(
+    primary: PeriodBlocks,
+    processed_dir: Path | str,
+    *,
+    arm: str,
+    tau: int,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+) -> PeriodBlocks:
+    """Return the period rule's blocks on one of §8's arms (amendment 2026-11-26, second entry).
+
+    The events, their shadow weeks and their kept positions are the primary analysis's, so the
+    rule's admission reads the primary's cells, as §8 reads the arm's events and matches. Each kept
+    tile's feature is read from ``processed_dir``: the primary archive with the tile's
+    out-of-bound trials removed on ``"out_of_bound_excluded"``, the error-list arm's own archive
+    on ``"error_list"``; shadows alike.
+
+    Raises
+    ------
+    ValueError
+        If ``arm`` is not one of :data:`PERIOD_ARMS`.
+    ArmRunRefusedError
+        If the arm's removal leaves a kept tile with no complete sub-path: the arm's run is
+        refused, as a window's is (§8).
+    """
+    if arm not in PERIOD_ARMS:
+        raise ValueError(f"§8 re-runs the period rule on {PERIOD_ARMS}; got {arm!r}")
+    directory = Path(processed_dir)
+    sums: list[npt.NDArray[np.float64]] = []
+    squares: list[npt.NDArray[np.float64]] = []
+    for starts, weeks, keep in zip(primary.tile_starts, primary.weeks, primary.kept, strict=True):
+        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
+        block_sum, block_squares = _block(directory, spans, keep, tau, excluded_eggs, arm)
+        sums.append(block_sum)
+        squares.append(block_squares)
+    return replace(
+        primary,
+        sums=pr.BlockSums(
+            sums=np.stack(sums),
+            squares=np.stack(squares),
+            n_tiles=primary.sums.n_tiles.copy(),
+        ),
+    )
+
+
 def period_reading(
     blocks: PeriodBlocks, *, c_phi: float, n_permutations: int, exploratory_reason: str | None
 ) -> pr.PeriodResult:
@@ -271,7 +350,7 @@ class PeriodMove:
     n_positions: int
 
 
-def period_test_c_contrast(blocks: PeriodBlocks) -> ContrastFeatures:
+def period_test_c_contrast(blocks: PeriodBlocks, *, arm: str = PERIOD_ARM) -> ContrastFeatures:
     """Return the period reading's Test C contrast: one row a schedule, its mean tile feature.
 
     Events in block order, then each block's five shadows in week order, each row owned by its
@@ -285,7 +364,7 @@ def period_test_c_contrast(blocks: PeriodBlocks) -> ContrastFeatures:
     return ContrastFeatures(
         duration_seconds=pr.TILE_SECONDS,
         tau=3,
-        arm=PERIOD_ARM,
+        arm=arm,
         event_ids=tuple(blocks.event_ids),
         baseline_event_ids=tuple(e for e in blocks.event_ids for _ in range(pr.N_SHADOWS)),
         events=np.ascontiguousarray(means[:, 0, :]),

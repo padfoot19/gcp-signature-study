@@ -463,3 +463,110 @@ def test_an_events_count_is_its_mean_active_eggs_over_its_tiles(setting: dict[st
     spans = [(_t(2007, 3, 5, 12), 900), (_t(2007, 3, 7, 9), 900)]
     assert gm.mean_active_eggs(setting["index"], spans) == 3.0
     assert gm.mean_active_eggs(setting["index"].without_egg(2), spans) == 2.0
+
+
+# --- §8's arms on the period rule (amendment 2026-11-26, second entry) -------------------------
+
+
+def _flag(source: Any, target: Any, rule: Any) -> None:
+    """Copy the archive one day at a time, ``out_of_bound`` set where ``rule`` holds."""
+    reader = pq.ParquetFile(source / "2007.parquet")
+    writer = pq.ParquetWriter(target / "2007.parquet", PARQUET_SCHEMA)
+    for i in range(reader.num_row_groups):
+        table = reader.read_row_group(i)
+        flags = rule(table.column("timestamp").to_pandas(), table.column("trial_sum").to_numpy())
+        writer.write_table(
+            table.set_column(
+                table.schema.get_field_index("out_of_bound"),
+                "out_of_bound",
+                pa.array(np.asarray(flags, dtype=bool)),
+            )
+        )
+    writer.close()
+
+
+@pytest.fixture(scope="module")
+def flagged(setting: dict[str, Any], tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The archive with every trial of 110 or more flagged, and one with event 1's tile all flagged."""
+    some = tmp_path_factory.mktemp("flagged_some")
+    _flag(setting["dir"], some, lambda ts, x: x >= 110)
+    tile = tmp_path_factory.mktemp("flagged_tile")
+    lo, hi = pd.Timestamp(_t(2007, 3, 5, 12)), pd.Timestamp(_t(2007, 3, 5, 12, 15))
+    _flag(setting["dir"], tile, lambda ts, x: ((ts >= lo) & (ts < hi)).to_numpy())
+    return {"some": some, "tile": tile}
+
+
+def _arm_oracle(blocks: Any, directory: Any, *, remove: bool) -> list[np.ndarray]:
+    out = []
+    for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
+        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        rows = []
+        for s in schedules:
+            total: Any = 0.0
+            for t, k in zip(s, keep, strict=True):
+                if k:
+                    w = build_window(directory, t, 900)
+                    total = total + window_feature(
+                        w.without_out_of_bound() if remove else w, tau=TAU, depth=5
+                    )
+            rows.append(total)
+        out.append(np.stack(rows))
+    return out
+
+
+def test_an_arms_blocks_are_the_primarys_positions_with_the_arms_trials(
+    setting: dict[str, Any], flagged: dict[str, Any]
+) -> None:
+    blocks = setting["blocks"]
+    arm = pp.period_arm_blocks(blocks, flagged["some"], arm="out_of_bound_excluded", tau=TAU)
+    assert arm.event_ids == blocks.event_ids and arm.weeks == blocks.weeks
+    assert all(np.array_equal(a, b) for a, b in zip(arm.kept, blocks.kept, strict=True))
+    assert np.array_equal(arm.sums.n_tiles, blocks.sums.n_tiles)
+    oracle = _arm_oracle(blocks, flagged["some"], remove=True)
+    for got, want in zip(arm.sums.sums, oracle, strict=True):
+        np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-15)
+    # The removal mattered: the arm's sums are not the primary's.
+    assert not np.allclose(arm.sums.sums, blocks.sums.sums)
+
+
+def test_the_error_list_arm_reads_its_own_archive_with_out_of_bound_trials_kept(
+    setting: dict[str, Any], flagged: dict[str, Any]
+) -> None:
+    """The flagged copy holds the primary's trials: kept, they give the primary's sums."""
+    blocks = setting["blocks"]
+    arm = pp.period_arm_blocks(blocks, flagged["some"], arm="error_list", tau=TAU)
+    np.testing.assert_allclose(arm.sums.sums, blocks.sums.sums, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(arm.sums.squares, blocks.sums.squares, rtol=1e-12, atol=1e-15)
+
+
+def test_a_tile_the_arms_removal_empties_refuses_the_arms_run(
+    setting: dict[str, Any], flagged: dict[str, Any]
+) -> None:
+    from gcpsig.supervised.phase3.features import ArmRunRefusedError
+
+    with pytest.raises(ArmRunRefusedError):
+        pp.period_arm_blocks(
+            setting["blocks"], flagged["tile"], arm="out_of_bound_excluded", tau=TAU
+        )
+    with pytest.raises(ValueError):
+        pp.period_arm_blocks(setting["blocks"], flagged["tile"], arm="primary", tau=TAU)
+
+
+def test_an_arms_test_c_contrast_is_grouped_by_event_as_the_headlines_is(
+    setting: dict[str, Any],
+) -> None:
+    from gcpsig.supervised.phase3.run import (
+        groups_for_test_c,
+        is_period_contrast,
+        period_arm_name,
+    )
+
+    name = period_arm_name("error_list")
+    contrast = pp.period_test_c_contrast(setting["blocks"], arm=name)
+    assert contrast.arm == name == "period_error_list"
+    assert groups_for_test_c(contrast) == (
+        contrast.event_ids,
+        contrast.baseline_event_ids,
+    )
+    assert is_period_contrast("period") and is_period_contrast(name)
+    assert not is_period_contrast("error_list") and not is_period_contrast("primary")

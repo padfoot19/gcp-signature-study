@@ -239,14 +239,25 @@ def headline_test_b(
 PERIOD_ARM: Final[str] = "period"
 
 
+def period_arm_name(arm: str) -> str:
+    """Return the name of the period reading's Test C contrast on one of §8's arms."""
+    return f"{PERIOD_ARM}_{arm}"
+
+
+def is_period_contrast(arm: str) -> bool:
+    """Whether a contrast is the period reading's: the headline's, or one of §8's arms'."""
+    return arm == PERIOD_ARM or arm.startswith(f"{PERIOD_ARM}_")
+
+
 def groups_for_test_c(contrast: ContrastFeatures) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
     """Return the groups Test C keeps whole and permutes within, or ``None``.
 
     The period reading's rows are an event's schedules, so its folds keep an event's block whole
     and its permutations pick which schedule of a block is the event (§6.3, amendment
-    2026-11-25): the groups are each row's event. Every other contrast is the registered Test C.
+    2026-11-25): the groups are each row's event, on the headline and on §8's arms (amendment
+    2026-11-26, second entry). Every other contrast is the registered Test C.
     """
-    if contrast.arm != PERIOD_ARM:
+    if not is_period_contrast(contrast.arm):
         return None
     return contrast.event_ids, contrast.baseline_event_ids
 

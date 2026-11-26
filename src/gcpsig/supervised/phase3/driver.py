@@ -27,7 +27,7 @@ Test C's interval is the permutation shift, read off the same label-permutation 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Final
@@ -47,6 +47,7 @@ from gcpsig.supervised.phase3.features import (
 from gcpsig.supervised.phase3.gate import central_gate, period_gate_on_archive
 from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
+    period_arm_blocks,
     period_locus_result,
     period_reading,
     period_test_c_contrast,
@@ -56,7 +57,7 @@ from gcpsig.supervised.phase3.period import (
 from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.reports import (
     ArmsTable,
-    arm_rows,
+    arm_rows_two_rules,
     echo_report,
     exclusion_report,
     null_stratum_report,
@@ -77,6 +78,7 @@ from gcpsig.supervised.phase3.run import (
     headline_test_c,
     locus_input,
     matching_rng,
+    period_arm_name,
     phase3_verdict,
     read_test_c_two_rules,
     read_two_rules,
@@ -111,6 +113,10 @@ class PreparedPhase3:
     period: PeriodBlocks
     #: The rule's Test C contrast, one row a schedule (§6.3, amendment 2026-11-25).
     period_test_c: ContrastFeatures
+    #: §8's arms on the period rule: each arm's blocks and its Test C contrast, beside
+    #: :attr:`arms` (amendment 2026-11-26, second entry).
+    period_arms: dict[str, PeriodBlocks] = field(default_factory=dict)
+    period_arm_test_c: dict[str, ContrastFeatures] = field(default_factory=dict)
 
 
 def _matched(
@@ -214,24 +220,6 @@ def prepare_phase3(
         plan_exclusions = [e for e in plan.excluded if e.duration_seconds in (None, T)]
         exclusions[T] = exclusion_report(plan_exclusions, admissions, matched, unmatched)
     assert tau_rung is not None
-    arms: dict[str, ContrastFeatures] = {}
-    refused: dict[str, str] = {}
-    sources = {"out_of_bound_excluded": processed_dir, "error_list": error_list_dir}
-    for arm in ARMS:
-        source = sources[arm]
-        if source is None:
-            refused[arm] = "not run: no archive with GCP's error list applied was given"
-            continue
-        try:
-            arms[arm] = contrast_features(
-                source, headline_matched, tau=SUBPATH_TAU_HEADLINE, arm=arm
-            )
-        except ArmRunRefusedError as refusal:
-            refused[arm] = str(refusal)
-    active = {
-        w.event_id: len(index.window(w.t_start, HEADLINE_T).active_egg_ids)
-        for w, _ in headline_matched
-    }
     period = prepare_period_blocks(
         processed_dir,
         registry,
@@ -241,6 +229,34 @@ def prepare_phase3(
         last_day=last_day,
         tau=SUBPATH_TAU_HEADLINE,
     )
+    # §8's arms re-run both window rules as the headline reads them (amendment 2026-11-26,
+    # second entry): the central contrast and the period blocks, each admitted on the primary's
+    # cells. A window or a tile the arm's removal leaves with no complete sub-path refuses it.
+    arms: dict[str, ContrastFeatures] = {}
+    period_arms: dict[str, PeriodBlocks] = {}
+    period_arm_test_c: dict[str, ContrastFeatures] = {}
+    refused: dict[str, str] = {}
+    sources = {"out_of_bound_excluded": processed_dir, "error_list": error_list_dir}
+    for arm in ARMS:
+        source = sources[arm]
+        if source is None:
+            refused[arm] = "not run: no archive with GCP's error list applied was given"
+            continue
+        try:
+            central_arm = contrast_features(
+                source, headline_matched, tau=SUBPATH_TAU_HEADLINE, arm=arm
+            )
+            period_arm = period_arm_blocks(period, source, arm=arm, tau=SUBPATH_TAU_HEADLINE)
+        except ArmRunRefusedError as refusal:
+            refused[arm] = str(refusal)
+            continue
+        arms[arm] = central_arm
+        period_arms[arm] = period_arm
+        period_arm_test_c[arm] = period_test_c_contrast(period_arm, arm=period_arm_name(arm))
+    active = {
+        w.event_id: len(index.window(w.t_start, HEADLINE_T).active_egg_ids)
+        for w, _ in headline_matched
+    }
     return PreparedPhase3(
         contrasts=contrasts,
         tau_rung=tau_rung,
@@ -252,6 +268,8 @@ def prepare_phase3(
         active_eggs=active,
         period=period,
         period_test_c=period_test_c_contrast(period),
+        period_arms=period_arms,
+        period_arm_test_c=period_arm_test_c,
     )
 
 
@@ -443,16 +461,37 @@ def run_phase3(
             )
         )
     family_p = test_b.family_wise_p_value(config.test_b_family_wise)
-    # §8's arms re-run the central window only, so they are set beside its own p's.
-    headline_p = {"A": head_a.p_value, "B": family_p, "C": p_c}
+    # §8's arms re-run both window rules as the headline reads them, so they are set beside the
+    # headline's decision p's: Test A's combination, the carrying rule's Test B, and Test C's
+    # combination (amendment 2026-11-26, second entry).
+    headline_b = (
+        family_p
+        if reading.carrier == "central"
+        else period.family_wise_p(config.test_b_family_wise)
+    )
+    headline_p = {"A": reading.p, "B": headline_b, "C": reading_c.p}
     rows = []
     for arm, contrast in prepared.arms.items():
+        arm_period = period_reading(
+            prepared.period_arms[arm],
+            c_phi=config.c_phi,
+            n_permutations=config.B,
+            exploratory_reason=config.exploratory_reason,
+        )
+        name = period_arm_name(arm)
         arm_c = (
-            (headline_test_c(contrast, config).full_signature_auc, test_c_reads[arm].p)
-            if arm in test_c_reads
+            (
+                headline_test_c(contrast, config).full_signature_auc,
+                test_c_reads[arm].p,
+                headline_test_c(prepared.period_arm_test_c[arm], config).full_signature_auc,
+                test_c_reads[name].p,
+            )
+            if arm in test_c_reads and name in test_c_reads
             else None
         )
-        rows.extend(arm_rows(contrast, config, headline_p=headline_p, test_c=arm_c))
+        rows.extend(
+            arm_rows_two_rules(contrast, arm_period, config, headline_p=headline_p, test_c=arm_c)
+        )
     rows.extend(
         strata_rows(headline, config, active_eggs=prepared.active_eggs, headline_p=head_a.p_value)
     )

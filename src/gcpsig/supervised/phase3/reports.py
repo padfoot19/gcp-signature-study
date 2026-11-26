@@ -38,6 +38,7 @@ from gcpsig.eventset.plan import PlanExclusion, PlannedWindow
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import truncated_signature_dim
+from gcpsig.supervised.period_rule import N_SHADOWS, PeriodResult, combined_p
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
@@ -177,6 +178,9 @@ class ArmRow:
     #: The headline's p on the same test, and the reading §8 gives the pair.
     headline_p: float
     reading: str
+    #: The window rule carrying the arm's p: an arm reads both rules as the headline does
+    #: (amendment 2026-11-26, second entry); a stratum reads the central window.
+    carrier: str = "central"
 
 
 def _reading(arm_p: float, headline_p: float) -> str:
@@ -188,18 +192,23 @@ def _reading(arm_p: float, headline_p: float) -> str:
     return "agrees with the headline"
 
 
-def arm_rows(
+def arm_rows_two_rules(
     contrast: ContrastFeatures,
+    period: PeriodResult,
     config: Phase3Config,
     *,
     headline_p: Mapping[str, float],
-    test_c: tuple[float, float] | None = None,
+    test_c: tuple[float, float, float, float] | None = None,
 ) -> list[ArmRow]:
-    """Return §8's rows for one arm: Tests A, B and C at the headline configuration.
+    """Return §8's rows for one arm under both window rules, as the headline reads them.
 
-    ``headline_p`` holds the headline's p per test (``"A"``, ``"B"``, ``"C"``). ``test_c`` is the
-    arm's ``(AUC, label-permutation p)``, from its permutation blocks; ``None`` leaves C's row out
-    until they are composed.
+    Test A's p is twice the smaller of the arm's central p and its period pair, at most 1, and its
+    statistic the carrying reading's; Test B is the carrying rule's family-wise p; Test C is twice
+    the smaller of its two readings' label-permutation p (amendment 2026-11-26, second entry).
+    ``period`` is the period rule on the arm's blocks
+    (:func:`gcpsig.supervised.phase3.period.period_arm_blocks`). ``test_c`` is the arm's central
+    ``(AUC, p)`` then its period ``(AUC, p)``; ``None`` leaves C's row out until both are
+    composed. ``headline_p`` holds the headline's decision p per test.
 
     Raises
     ------
@@ -211,41 +220,59 @@ def arm_rows(
     if contrast.duration_seconds != HEADLINE_T:
         raise ValueError(f"§8's arms re-run the headline T = {HEADLINE_T}")
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
-    test_a = _headline_test_a(events, baselines, config)
-    test_b = headline_test_b(contrast, config, c_phi=config.c_phi)
-    p_b = test_b.family_wise_p_value(config.test_b_family_wise)
-    counts = (len(contrast.event_ids), len(contrast.baseline_event_ids))
+    central_a = _headline_test_a(events, baselines, config)
+    central_b = headline_test_b(contrast, config, c_phi=config.c_phi)
+    control = config.test_b_family_wise
+    central_counts = (len(contrast.event_ids), len(contrast.baseline_event_ids))
+    period_counts = (period.n_blocks, period.n_blocks * N_SHADOWS)
+    p_a, carrier = combined_p(central_a.p_value, period.p_pair)
+    if carrier == "central":
+        statistic, p_b, counts = (
+            central_a.mmd_squared,
+            central_b.family_wise_p_value(control),
+            central_counts,
+        )
+    else:
+        statistic, p_b, counts = (
+            period.carrying_statistic,
+            period.family_wise_p(control),
+            period_counts,
+        )
     rows = [
         ArmRow(
             contrast.arm,
             "A",
-            test_a.mmd_squared,
-            test_a.p_value,
+            statistic,
+            p_a,
             *counts,
             headline_p["A"],
-            _reading(test_a.p_value, headline_p["A"]),
+            _reading(p_a, headline_p["A"]),
+            carrier,
         ),
         ArmRow(
             contrast.arm,
             "B",
-            test_b.total_mmd_squared,
+            central_b.total_mmd_squared if carrier == "central" else period.carrying_statistic,
             p_b,
             *counts,
             headline_p["B"],
             _reading(p_b, headline_p["B"]),
+            carrier,
         ),
     ]
     if test_c is not None:
-        auc, p_c = test_c
+        central_auc, central_p, period_auc, period_p = test_c
+        p_c, carrier_c = combined_p(central_p, period_p)
         rows.append(
             ArmRow(
                 contrast.arm,
                 "C",
-                auc,
+                central_auc if carrier_c == "central" else period_auc,
                 p_c,
-                *counts,
+                *(central_counts if carrier_c == "central" else period_counts),
                 headline_p["C"],
                 _reading(p_c, headline_p["C"]),
+                carrier_c,
             )
         )
     return rows

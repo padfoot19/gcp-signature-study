@@ -19,6 +19,7 @@ from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.transforms import lift_to_path
+from gcpsig.supervised.period_rule import PeriodResult
 from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import Phase3Config
@@ -128,11 +129,37 @@ class TestTheSignedShift:
         assert rp.SIGNED_SHIFT_STREAM not in (6_301, 7_101, 7_201)
 
 
+def _period(p_pair: float, *, half: str = "flip", test_b_p: float = 0.04) -> PeriodResult:
+    """A period reading on an arm: only the fields the arm's rows read are other than filler."""
+    return PeriodResult(
+        statistic_keep=1e-6,
+        statistic_flip=3e-6,
+        p_keep=0.5,
+        p_flip=p_pair / 2,
+        p_pair=p_pair,
+        carrying_half=half,  # type: ignore[arg-type]
+        statistic_whole=4e-6,
+        p_whole=0.3,
+        level_statistics=(0.0,) * 5,
+        test_b_p=test_b_p,
+        level_p_unadjusted=(0.5, 0.01, 0.5, 0.5, 0.5),
+        interval=(0.0, 1.0),
+        n_blocks=7,
+        n_permutations=200,
+    )
+
+
 class TestTheArms:
-    def test_an_arm_row_is_the_tests_own_run(self) -> None:
+    """§8's arms under both window rules (amendment 2026-11-26, second entry)."""
+
+    def test_an_arm_row_is_the_tests_own_run_where_the_central_window_carries(self) -> None:
         arm = _contrast("out_of_bound_excluded", seed=4)
-        rows = rp.arm_rows(
-            arm, CONFIG, headline_p={"A": 0.001, "B": 0.001, "C": 0.001}, test_c=(0.6, 0.3)
+        rows = rp.arm_rows_two_rules(
+            arm,
+            _period(1.0),
+            CONFIG,
+            headline_p={"A": 0.001, "B": 0.001, "C": 0.001},
+            test_c=(0.6, 0.3, 0.55, 0.9),
         )
         direct = run_test_a_on_features(
             arm.events[:, :DIM5],
@@ -146,9 +173,41 @@ class TestTheArms:
             exploratory_reason="unit test",
         )
         assert [r.test for r in rows] == ["A", "B", "C"]
-        assert (rows[0].statistic, rows[0].p_value) == (direct.mmd_squared, direct.p_value)
+        assert [r.carrier for r in rows] == ["central"] * 3
+        assert rows[0].statistic == direct.mmd_squared
+        assert rows[0].p_value == min(1.0, 2.0 * direct.p_value)
         assert (rows[0].n_events, rows[0].n_baselines) == (12, 48)
+        assert (rows[2].statistic, rows[2].p_value) == (0.6, 0.6)
         assert rows[2].reading.startswith("does not reject where the headline does")
+
+    def test_where_the_period_pair_is_smaller_the_period_rule_carries_each_row(self) -> None:
+        arm = _contrast("error_list", seed=4)
+        period = _period(0.004, test_b_p=0.03)
+        rows = rp.arm_rows_two_rules(
+            arm,
+            period,
+            CONFIG,
+            headline_p={"A": 0.5, "B": 0.5, "C": 0.5},
+            test_c=(0.6, 0.3, 0.7, 0.002),
+        )
+        assert [r.carrier for r in rows] == ["period"] * 3
+        assert (rows[0].statistic, rows[0].p_value) == (3e-6, 0.008)
+        assert (rows[0].n_events, rows[0].n_baselines) == (7, 35)
+        assert (rows[1].statistic, rows[1].p_value) == (3e-6, 0.03)
+        assert (rows[2].statistic, rows[2].p_value) == (0.7, 0.004)
+        assert rows[0].reading.startswith("rejects where the headline does not")
+
+    def test_test_b_reads_the_registered_family_wise_control_on_the_period_rule(self) -> None:
+        from dataclasses import replace
+
+        rows = rp.arm_rows_two_rules(
+            _contrast("error_list", seed=4),
+            _period(0.004, test_b_p=0.03),
+            replace(CONFIG, test_b_family_wise="bonferroni"),
+            headline_p={"A": 0.5, "B": 0.5, "C": 0.5},
+        )
+        assert rows[1].p_value == pytest.approx(0.05)
+        assert [r.test for r in rows] == ["A", "B"]
 
     @pytest.mark.parametrize(
         ("arm_p", "headline_p", "start"),
@@ -164,7 +223,9 @@ class TestTheArms:
 
     def test_the_primary_or_another_t_is_not_an_arm(self) -> None:
         with pytest.raises(ValueError):
-            rp.arm_rows(_contrast(), CONFIG, headline_p={"A": 0.1, "B": 0.1, "C": 0.1})
+            rp.arm_rows_two_rules(
+                _contrast(), _period(1.0), CONFIG, headline_p={"A": 0.1, "B": 0.1, "C": 0.1}
+            )
 
     def test_the_strata_re_read_the_headline_within_each(self) -> None:
         contrast = _contrast(seed=5)

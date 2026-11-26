@@ -109,13 +109,17 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             valid[a:b] = rng.random((b - a, 3)) < 0.5
         t, e = np.nonzero(valid)
         seconds = pd.date_range(pd.Timestamp(day, tz="UTC"), periods=86_400, freq="s")
+        trials = rng.binomial(200, 0.5, size=t.size).astype(np.float32)
         writer.write_table(
             pa.table(
                 {
                     "timestamp": pa.array(seconds[t]),
                     "egg_id": np.asarray((1, 2, 3), dtype=np.int32)[e],
-                    "trial_sum": rng.binomial(200, 0.5, size=t.size).astype(np.float32),
-                    "out_of_bound": np.zeros(t.size, dtype=bool),
+                    "trial_sum": trials,
+                    # About 2% of trials flagged, so §8's out-of-bound arm reads other data than
+                    # the primary analysis, which keeps them (the flag is synthetic: §4.2's is
+                    # 145 or more and 55 or less).
+                    "out_of_bound": trials >= 115,
                     "rotten": np.zeros(t.size, dtype=bool),
                 },
                 schema=PARQUET_SCHEMA,
@@ -172,6 +176,27 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     period_read = rec.compose_label_permutation(
         period_blocks, contrast=period_contrast, observed_auc=period_observed, config=CONFIG
     )
+    # §8's out-of-bound arm, on both rules (amendment 2026-11-26, second entry): its central and
+    # its period Test C contrasts, each read from its own blocks.
+    from gcpsig.supervised.phase3.run import period_arm_name
+
+    arm_reads = {}
+    for name, contrast in (
+        ("out_of_bound_excluded", prepared.arms["out_of_bound_excluded"]),
+        (
+            period_arm_name("out_of_bound_excluded"),
+            prepared.period_arm_test_c["out_of_bound_excluded"],
+        ),
+    ):
+        arm_blocks = [
+            rec.run_permutation_block(contrast, CONFIG, b) for b in rec.permutation_blocks(20, 10)
+        ]
+        arm_reads[name] = rec.compose_label_permutation(
+            arm_blocks,
+            contrast=contrast,
+            observed_auc=headline_test_c(contrast, CONFIG).full_signature_auc,
+            config=CONFIG,
+        )
     body = run_phase3(
         prepared,
         CONFIG,
@@ -180,7 +205,7 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         registry=setting["registry"],
         first_day=FIRST,
         last_day=LAST,
-        test_c_reads={"primary": read, "period": period_read},
+        test_c_reads={"primary": read, "period": period_read, **arm_reads},
     )
     assert body["test_c"]["label_permutation_p"] == p
     # §6.3's interval is the permutation shift on the same blocks (amendment 2026-11-19), and the
@@ -219,6 +244,49 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     assert body["arms"]["count"] == len(body["arms"]["rows"])
     assert "error_list" in body["arms"]["not_run"]
     assert {r["arm"] for r in body["arms"]["rows"]} >= {"out_of_bound_excluded"}
+    # The arm re-runs both rules as the headline reads them, beside the headline's decision p's:
+    # its period blocks are the primary's positions with the flagged trials removed.
+    from gcpsig.supervised.phase3 import reports as rp
+    from gcpsig.supervised.phase3.period import period_arm_blocks, period_reading
+
+    assert set(prepared.period_arms) == {"out_of_bound_excluded"}
+    arm_blocks_ = prepared.period_arms["out_of_bound_excluded"]
+    assert arm_blocks_.event_ids == prepared.period.event_ids
+    rebuilt_arm = period_arm_blocks(
+        prepared.period, setting["dir"], arm="out_of_bound_excluded", tau=3
+    )
+    np.testing.assert_array_equal(arm_blocks_.sums.sums, rebuilt_arm.sums.sums)
+    assert not np.allclose(arm_blocks_.sums.sums, prepared.period.sums.sums)
+    np.testing.assert_array_equal(
+        prepared.period_arm_test_c["out_of_bound_excluded"].events,
+        rebuilt_arm.sums.schedule_means()[:, 0, :],
+    )
+    arm_period = period_reading(
+        rebuilt_arm,
+        c_phi=CONFIG.c_phi,
+        n_permutations=CONFIG.B,
+        exploratory_reason=CONFIG.exploratory_reason,
+    )
+
+    arm_rows_ = {r["test"]: r for r in body["arms"]["rows"] if r["arm"] == "out_of_bound_excluded"}
+    assert set(arm_rows_) == {"A", "B", "C"}
+    arm_events, arm_baselines = prepared.arms["out_of_bound_excluded"].at_depth(5)
+    arm_central = rp._headline_test_a(arm_events, arm_baselines, CONFIG)
+    pair = arm_period.p_pair
+    assert (
+        pair != body["period_rule"]["p_pair"]
+        or arm_period.statistic_keep != body["period_rule"]["statistic_keep"]
+    )
+    assert arm_rows_["A"]["p_value"] == min(1.0, 2.0 * min(arm_central.p_value, pair))
+    assert arm_rows_["A"]["carrier"] == ("central" if arm_central.p_value <= pair else "period")
+    assert arm_rows_["A"]["headline_p"] == body["test_a_decision"]["p"]
+    assert arm_rows_["C"]["headline_p"] == body["test_c"]["decision"]["p"]
+    arm_c = arm_reads["out_of_bound_excluded"].p
+    arm_period_c = arm_reads[period_arm_name("out_of_bound_excluded")].p
+    assert arm_rows_["C"]["p_value"] == min(1.0, 2.0 * min(arm_c, arm_period_c))
+    assert all(
+        r["carrier"] == "central" for r in body["arms"]["rows"] if r["arm"].startswith("active")
+    )
     assert body["tau_rung"]["test_a"]["T_seconds"] == 900
     path = tmp_path / "phase3.json"
     doc = rec.write_phase3_record(body, path, config=CONFIG)
