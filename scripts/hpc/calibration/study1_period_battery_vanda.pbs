@@ -1,0 +1,77 @@
+#!/bin/bash
+#PBS -N s1pbat
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=72:mem=440gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#
+# §9.4's battery calibration on the period rule's windows on Vanda
+# (`scripts/study1_period_battery_calibration.py`). The owner's decisions of 2026-11-26: each
+# injection sized to the sign-keeping half's floor, 250 replicates a cell, the joint
+# false-positive rate in amendment 2026-11-26 (third entry)'s two stages, charged to CFP05-SF-180.
+#
+# PART is "size" (100 sizing replicates, each every power cell at every grid point; about 8 core-hours
+# and 3 GB each, estimated) or "main" (250 shared replicates of the power cells and the plain null,
+# about 4 core-hours each, then 6 x 250 missing-data nulls, about 2 each; SIZED names the sizing's
+# composition). One pack = tasks k, k + PACKS, …, PAR at a time. Submit from OUT:
+#   qsub -v PART=size,PACK=0,PACKS=2 <this file>; qsub -v PART=size,PACK=1,PACKS=2 <this file>
+# A task already recorded is skipped, so a pack cut short is submitted again as it was.
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and scripts equal it.
+# PY may name another clone's interpreter whose lock matches; gcpsig must still resolve to REPO.
+# OUT holds plan.json, written on the workstation and copied here, and takes the records and logs.
+set -euo pipefail
+
+PRECOMMIT_SHA="1be0eeb"
+REPO="${REPO:-$HOME/gcpsig-pbat}"
+OUT="${OUT:-$HOME/s1_period_battery}"
+PART="${PART:?set PART}"
+PACK="${PACK:?set PACK}"
+PACKS="${PACKS:-1}"
+PAR="${PAR:-72}"
+SIZED="${SIZED:-}"
+DRIVER=scripts/study1_period_battery_calibration.py
+# The driver imports the central calibration's driver, the period rule's and the tree's.
+DEPS=(scripts/study1_battery_calibration.py scripts/study1_period_rule.py scripts/study1_tree_power.py)
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="${PY:-$REPO/.venv/bin/python}"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" "${DEPS[@]}" || ! git diff --quiet HEAD -- src "$DRIVER" "${DEPS[@]}" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER" "${DEPS[@]}")" ]; then
+  echo "FATAL: src/, $DRIVER or a script it imports differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+if [ "$PART" = "main" ]; then
+  test -n "$SIZED" && test -f "$SIZED" || { echo "FATAL: a main pack names its SIZED file"; exit 3; }
+  SIZED_ARG="--sized $SIZED"
+  RECORDS="$OUT/records"
+else
+  SIZED_ARG=""
+  RECORDS="$OUT/sizing"
+fi
+mkdir -p "$RECORDS" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json" --part "$PART")
+echo "$PART pack $PACK of $PACKS: tasks $PACK, $((PACK + PACKS)), … of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY SIZED_ARG
+seq "$PACK" "$PACKS" "$((N_TASKS - 1))" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --part "$2" $SIZED_ARG --index "$4" --out "$3" > "$0/logs/$2_$4.log" 2>&1' \
+    "$OUT" "$DRIVER" "$PART" "$RECORDS" {}
+echo "$PART pack $PACK done at $(date -u +%FT%TZ)"
