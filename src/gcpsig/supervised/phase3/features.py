@@ -36,6 +36,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.paths.features import (
@@ -90,9 +91,13 @@ class ContrastFeatures:
 
 
 def _window(
-    processed_dir: Path, start: datetime, duration: int, out_of_bound_excluded: bool
+    processed_dir: Path,
+    start: datetime,
+    duration: int,
+    out_of_bound_excluded: bool,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> Window:
-    window = build_window(processed_dir, start, duration)
+    window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
     return window.without_out_of_bound() if out_of_bound_excluded else window
 
 
@@ -102,6 +107,7 @@ def contrast_features(
     *,
     tau: int,
     arm: str = "primary",
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> ContrastFeatures:
     """Build one contrast's features: each event window and its baselines, at ``tau``.
 
@@ -121,6 +127,9 @@ def contrast_features(
     arm
         ``"primary"``, ``"out_of_bound_excluded"`` (out-of-bound trials removed from every window)
         or ``"error_list"`` (the arm's archive, out-of-bound trials kept).
+    excluded_eggs
+        The eggs read as absent: §4.2's seven by default, and one more for §6.8.6's leave-one-egg
+        re-run (:mod:`gcpsig.supervised.phase3.gate`).
 
     Raises
     ------
@@ -162,7 +171,7 @@ def contrast_features(
     event_ids: list[int] = []
     owners: list[int] = []
     for planned, match in matched:
-        window = _window(directory, planned.t_start, planned.duration_seconds, oob)
+        window = _window(directory, planned.t_start, planned.duration_seconds, oob, excluded_eggs)
         rows["e"].append(feature(window, f"event {planned.event_id}'s window"))
         whole = echo(window)
         if whole is not None:
@@ -170,7 +179,7 @@ def contrast_features(
             rows["ee"].append(whole)
         event_ids.append(planned.event_id)
         for start in match.baselines:
-            baseline = _window(directory, start, match.duration_seconds, oob)
+            baseline = _window(directory, start, match.duration_seconds, oob, excluded_eggs)
             rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}"))
             whole = echo(baseline)
             if whole is not None:

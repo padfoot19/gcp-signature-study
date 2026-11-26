@@ -70,7 +70,7 @@ def without_blocks(block: pr.BlockSums, drop: npt.NDArray[np.int64]) -> pr.Block
     )
 
 
-def count_tertiles(active_eggs: Sequence[int]) -> tuple[npt.NDArray[np.int64], ...]:
+def count_tertiles(active_eggs: Sequence[float]) -> tuple[npt.NDArray[np.int64], ...]:
     """Return the events split into three by active-egg count, fewest first, ties in event order."""
     order = np.argsort(np.asarray(active_eggs), kind="stable").astype(np.int64)
     return tuple(np.array_split(order, N_TERTILES))
@@ -83,7 +83,7 @@ def period_gate(
     depth: int,
     floor: float,
     years: Sequence[int],
-    active_eggs: Sequence[int],
+    active_eggs: Sequence[float],
     integrity: npt.NDArray[np.float64],
     without_egg: Mapping[str, tuple[pr.BlockSums, float]],
 ) -> GenuinenessReport:
@@ -119,7 +119,11 @@ def period_gate(
     rows: list[SubsetResult] = []
 
     def leave_out(family: SubsetFamily, name: str, ids: npt.NDArray[np.int64]) -> None:
-        rows.append(SubsetResult(family, name, float(ids.size / n), es(without_blocks(block, ids))))
+        # A leave-out leaving fewer than two events has no statistic: nothing is left of the
+        # effect. Its share is over a half, so it cannot trigger; it is reported.
+        left = n - np.unique(ids).size
+        value = es(without_blocks(block, ids)) if left >= 2 else 0.0
+        rows.append(SubsetResult(family, name, float(ids.size / n), value))
 
     for egg, (sums, share) in sorted(without_egg.items()):
         rows.append(SubsetResult(SubsetFamily.SINGLE_EGG, egg, float(share), es(sums)))

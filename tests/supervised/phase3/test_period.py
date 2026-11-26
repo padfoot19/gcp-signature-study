@@ -38,6 +38,9 @@ FIRST, LAST = date(2007, 1, 22), date(2007, 5, 6)
 MISSING = date(2007, 4, 4)
 #: A quarter hour over §4.2's bar: event 2's first tile's shadow a week before, 28 February 09:00.
 SPARSE = (date(2007, 2, 28), 9 * 3600, 9 * 3600 + 900)
+#: Event 3's tile, 13 March 18:00, where eggs 2 and 3 report 60% of seconds: with egg 1 the tile
+#: is under §4.2's bar (about 27% null), without it over (40%).
+LEANING = (date(2007, 3, 13), 18 * 3600, 18 * 3600 + 900)
 TAU = 3
 REASON = "unit test of the period rule on an archive"
 
@@ -87,6 +90,8 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             valid = rng.random((86_400, 3)) < 0.98
             if day == SPARSE[0]:
                 valid[SPARSE[1] : SPARSE[2]] = rng.random((900, 3)) < 0.5
+            if day == LEANING[0]:
+                valid[LEANING[1] : LEANING[2], 1:] = rng.random((900, 2)) < 0.6
             t, e = np.nonzero(valid)
             seconds = pd.date_range(pd.Timestamp(day, tz="UTC"), periods=86_400, freq="s")
             writer.write_table(
@@ -349,3 +354,112 @@ def test_the_test_c_contrast_holds_one_row_a_schedule_owned_by_its_event(
         np.testing.assert_array_equal(contrast.baselines[5 * b : 5 * b + 5], means[b, 1:, :])
     events, baselines = contrast.at_depth(5)
     assert events.shape == (3, 1364) and baselines.shape == (15, 1364)
+
+
+# ---------------------------------------------------------------------------------------------
+# §6.8.6's gate on the archive (amendments 2026-11-25 and 2026-11-26)
+# ---------------------------------------------------------------------------------------------
+
+from gcpsig.alternatives.timing_archive import data_handling_feature, from_window  # noqa: E402
+from gcpsig.controls import period_gate as pgate  # noqa: E402
+from gcpsig.supervised.phase3 import gate as gm  # noqa: E402
+from gcpsig.supervised.phase3.run import Phase3Config  # noqa: E402
+
+GATE_CONFIG = Phase3Config(
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=1e-9,
+    period_floor_flip=1e-9,
+    period_auc_floor=0.5241,
+    B=99,
+    exploratory_reason=REASON,
+)
+
+
+def test_an_eggs_share_is_its_share_of_the_valid_cells(setting: dict[str, Any]) -> None:
+    """Oracle: each window built from the archive, its valid cells counted egg by egg."""
+    spans = [(_t(2007, 3, 5, 12), 900), (_t(2007, 3, 7, 9, 15), 900)]
+    windows = [build_window(setting["dir"], s, d) for s, d in spans]
+    total = sum(int(w.valid_mask.sum()) for w in windows)
+    for egg in (1, 2, 3):
+        mine = sum(int(w.valid_mask[:, w.egg_ids.index(egg)].sum()) for w in windows)
+        assert gm.cell_share(setting["index"], egg, spans) == pytest.approx(mine / total)
+
+
+def test_integrity_metrics_are_the_mean_of_each_windows_three(setting: dict[str, Any]) -> None:
+    spans = [(_t(2007, 3, 5, 12), 900), (_t(2007, 2, 28, 9), 900)]
+    rows = [
+        data_handling_feature(from_window(build_window(setting["dir"], s, d))) for s, d in spans
+    ]
+    np.testing.assert_allclose(gm.integrity_metrics(setting["dir"], spans), np.mean(rows, axis=0))
+
+
+def test_each_leave_out_draws_its_own_matching_stream() -> None:
+    one = gm.gate_rng(GATE_CONFIG, 1).integers(0, 2**31, size=4)
+    assert np.array_equal(one, gm.gate_rng(GATE_CONFIG, 1).integers(0, 2**31, size=4))
+    assert not np.array_equal(one, gm.gate_rng(GATE_CONFIG, 2).integers(0, 2**31, size=4))
+
+
+def test_the_period_gate_reads_each_eggs_blocks_rebuilt_without_it(setting: dict[str, Any]) -> None:
+    """Oracle: the blocks prepared from the index and the windows without the egg."""
+    blocks = setting["blocks"]
+    report = gm.period_gate_on_archive(
+        setting["dir"],
+        setting["registry"],
+        blocks,
+        "keep",
+        GATE_CONFIG,
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+    )
+    assert report.es_full == pytest.approx(
+        pgate.half_statistic(blocks.sums.at_c(0.5, depth=5), "keep", depth=5)
+    )
+    by_name = {s.name: s for s in report.subsets}
+    for egg in (1, 2, 3):
+        reduced = setting["index"].without_egg(egg)
+        rebuilt = pp.prepare_period_blocks(
+            setting["dir"],
+            setting["registry"],
+            blocks.event_ids,
+            index=reduced,
+            first_day=FIRST,
+            last_day=LAST,
+            tau=TAU,
+            excluded_eggs=reduced.excluded_eggs,
+        )
+        want = pgate.half_statistic(rebuilt.sums.at_c(0.5, depth=5), "keep", depth=5)
+        assert by_name[f"egg-{egg}"].es_without == pytest.approx(want)
+        kept = [
+            (t, 900)
+            for b in range(3)
+            for t, k in zip(blocks.tile_starts[b], blocks.kept[b], strict=True)
+            if k
+        ]
+        assert by_name[f"egg-{egg}"].event_window_share == pytest.approx(
+            gm.cell_share(setting["index"], egg, kept)
+        )
+    # Without egg 1, event 3's only tile is over §4.2's bar, so its block leaves the egg's re-run.
+    without_one = pp.prepare_period_blocks(
+        setting["dir"],
+        setting["registry"],
+        blocks.event_ids,
+        index=setting["index"].without_egg(1),
+        first_day=FIRST,
+        last_day=LAST,
+        tau=TAU,
+        excluded_eggs=setting["index"].without_egg(1).excluded_eggs,
+    )
+    assert without_one.event_ids == (1, 2) and without_one.left == {3: "no_kept_position"}
+    # Every event is in 2007, so leaving the year out leaves none: nothing is left of the effect.
+    assert by_name["year-2007"].es_without == 0.0
+    assert by_name["year-2007"].event_window_share == 1.0
+
+
+def test_an_events_count_is_its_mean_active_eggs_over_its_tiles(setting: dict[str, Any]) -> None:
+    """Three eggs report in every tile; on an index without one, two do."""
+    spans = [(_t(2007, 3, 5, 12), 900), (_t(2007, 3, 7, 9), 900)]
+    assert gm.mean_active_eggs(setting["index"], spans) == 3.0
+    assert gm.mean_active_eggs(setting["index"].without_egg(2), spans) == 2.0

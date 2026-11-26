@@ -272,6 +272,80 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     assert 9 not in headline.event_ids
     assert rule["events"] == 9 and rule["left"] == {}
     assert rule["tiles"] == 9 * 8
+    # §6.8.6's gate ran on the carrying reading, with every pre-named subset re-run.
+    from gcpsig.controls.genuineness import GateVerdict
+
+    gate = body["gate"]
+    headline_windows = [w for w, _ in prepared.headline_matched]
+    assert gate["rule"] == carrier
+    assert GateVerdict(gate["verdict"]) in set(GateVerdict)
+    names = {row["name"] for row in gate["subsets"]}
+    assert names == {
+        "egg-1",
+        "egg-2",
+        "egg-3",
+        "year-2007",
+        "leverage-decile",
+        "count-tertile-1",
+        "count-tertile-2",
+        "count-tertile-3",
+        "integrity-tertile-1",
+        "integrity-tertile-2",
+        "integrity-tertile-3",
+        "integrity-sliver",
+    }
+    by_name = {row["name"]: row for row in gate["subsets"]}
+    assert by_name["year-2007"]["es_without"] == 0.0  # every event is in 2007
+    # The central rule's gate, run here whichever rule carried the record's: its full statistic
+    # is the headline's, and egg 1's leave-out, the first re-run, is the pipeline's own steps on
+    # an index without the egg, on the gate's first stream, its windows read without the egg.
+    from gcpsig.eventset.admission import admit_windows
+    from gcpsig.eventset.matching import match_contrast
+    from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
+    from gcpsig.supervised.phase3 import gate as gm
+    from gcpsig.supervised.phase3.features import contrast_features
+
+    central = gm.central_gate(
+        setting["dir"],
+        setting["registry"],
+        prepared.headline_matched,
+        headline,
+        prepared.active_eggs,
+        CONFIG,
+        index=setting["index"],
+        first_day=FIRST,
+        last_day=LAST,
+    )
+    headline_row = next(
+        r
+        for r in body["test_a_grid"]
+        if (r["T_seconds"], r["depth"], r["kernel"]) == (900, 5, "linear")
+    )
+    assert central.es_full == pytest.approx(headline_row["mmd_squared"])
+    assert central.es_floor == CONFIG.effect_threshold
+    central_rows = {row.name: row for row in central.subsets}
+    assert set(central_rows) == names
+    reduced = setting["index"].without_egg(1)
+    planned = plan_event_windows(setting["registry"], durations=LOCKED_DURATIONS).of("main", 900)
+    admitted = admit_windows(planned, reduced, tau=3)
+    matches = match_contrast(
+        [(w.t_start, 900) for w in admitted.formal],
+        tau=3,
+        index=reduced,
+        first_day=FIRST,
+        last_day=LAST,
+        registry=setting["registry"],
+        rng=gm.gate_rng(CONFIG, 1),
+    )
+    kept = [(w, m) for w, m in zip(admitted.formal, matches, strict=True) if m.baselines]
+    rebuilt = contrast_features(setting["dir"], kept, tau=3, excluded_eggs=reduced.excluded_eggs)
+    assert central_rows["egg-1"].es_without == pytest.approx(gm.effect_size(rebuilt, 0.5))
+    spans = [(w.t_start, 900) for w in headline_windows]
+    assert central_rows["egg-1"].event_window_share == pytest.approx(
+        gm.cell_share(setting["index"], 1, spans)
+    )
+    assert 0.0 < central_rows["egg-1"].event_window_share < 1.0
+    assert central_rows["year-2007"].es_without == 0.0
     weeks = dict(zip(prepared.period.event_ids, prepared.period.weeks, strict=True))
     assert weeks[1] == (-1, 1, -2, -3, 3)
     assert weeks[2] == (-1, 1, -2, 2, -3)

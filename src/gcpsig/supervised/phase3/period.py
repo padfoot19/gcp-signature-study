@@ -40,6 +40,7 @@ from typing import Final, Literal
 import numpy as np
 import numpy.typing as npt
 
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.eventset.index import ArchiveIndex, WindowCells
 from gcpsig.eventset.matching import Occupancy, registered_occupancy
@@ -91,7 +92,11 @@ def _passes(cells: WindowCells | None, tau: int) -> bool:
 
 
 def _schedule_sums(
-    processed_dir: Path, spans: Sequence[Span], tau: int, groups: Sequence[npt.NDArray[np.intp]]
+    processed_dir: Path,
+    spans: Sequence[Span],
+    tau: int,
+    groups: Sequence[npt.NDArray[np.intp]],
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return one schedule's feature sum and per-group squared-norm sums over its tiles."""
     total: npt.NDArray[np.float64] | None = None
@@ -99,7 +104,9 @@ def _schedule_sums(
     for start, duration in spans:
         try:
             f = window_feature(
-                build_window(processed_dir, start, duration), tau=tau, depth=PERIOD_DEPTH
+                build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs),
+                tau=tau,
+                depth=PERIOD_DEPTH,
             )
         except NoCompleteSubpathError as exc:
             raise ValueError(
@@ -114,12 +121,20 @@ def _schedule_sums(
 
 
 def _block(
-    processed_dir: Path, schedules: Sequence[Sequence[Span]], keep: npt.NDArray[np.bool_], tau: int
+    processed_dir: Path,
+    schedules: Sequence[Sequence[Span]],
+    keep: npt.NDArray[np.bool_],
+    tau: int,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     groups = pr.feature_groups(PERIOD_DEPTH)
     rows = [
         _schedule_sums(
-            processed_dir, [s for s, k in zip(spans, keep, strict=True) if k], tau, groups
+            processed_dir,
+            [s for s, k in zip(spans, keep, strict=True) if k],
+            tau,
+            groups,
+            excluded_eggs,
         )
         for spans in schedules
     ]
@@ -135,8 +150,13 @@ def prepare_period_blocks(
     first_day: date,
     last_day: date,
     tau: int,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> PeriodBlocks:
     """Build the rule's blocks for ``event_ids`` from the archive (§5.3, items 1 and 2).
+
+    ``excluded_eggs`` are read as absent from every tile: §4.2's seven by default, one more for
+    §6.8.6's leave-one-egg re-run, with an ``index`` derived without them too
+    (:meth:`gcpsig.eventset.index.ArchiveIndex.without_egg`).
 
     Raises
     ------
@@ -177,7 +197,7 @@ def prepare_period_blocks(
             left[event_id] = "no_kept_position"
             continue
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
-        block_sum, block_squares = _block(directory, spans, keep, tau)
+        block_sum, block_squares = _block(directory, spans, keep, tau, excluded_eggs)
         ids.append(event_id)
         weeks_of.append(weeks)
         starts_of.append(starts)

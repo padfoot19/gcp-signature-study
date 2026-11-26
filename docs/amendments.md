@@ -11183,3 +11183,34 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase3_diagnostics.md` 2026-11-25 — **unmeasured**. The tree moved every tile with no admission, keeping at most 27 positions the rule drops at the four perturbations that decide, and read no interval as excluding zero, as the rule now reads a period-carried one. Not re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-25.
+
+## 2026-11-26 — §6.8.6 on real rosters: an egg's measured share is its share of the event windows' valid cells, and the period rule's count tertiles read each event's mean active eggs over its kept tiles
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read.
+- **Found by:** composing §6.8.6's gate on the archive for both window rules (amendment 2026-11-25). Every validation of the gate drew every egg in every window, and the text did not say how an egg's share is measured where the roster changes from window to window, nor what an event's egg count is when the period rule reads it over hours of tiles.
+- **Verification:** none needed of a definition; each reduces to what the validations read where every egg reports everywhere.
+- **Decided:** by the owner, 2026-11-26, each the recommended one of the options put.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6 (the admissibility clause; the paragraph on a rejection the period rule carries).
+- **No cascade into `proposal_v2.tex`:** its Outcome 7 names a single egg among the ≤10% subsets and does not say how a share is measured.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-26).
+1. **An egg's measured share** is its valid (second, egg) cells in the event windows over all the valid cells there; for a rejection the period rule carries, in its kept event tiles. It is 1/N where every egg reports in every window, as every validation drew.
+2. **The period rule's active-egg-count tertiles** order its events by their mean active eggs over their kept tiles.
+
+**Stated with them, as the code reads it:** a leave-out that leaves fewer than two events has no statistic, and reads as none of the effect left. Such a subset holds over half of the events, so it cannot trigger; it is reported. No real event set reaches it; a small synthetic one with every event in one year does.
+
+**Chosen over:**
+- **for the share:** one over the number of eggs ever active, which counts an egg that reported in a few windows as much as one that reported in all; and the share of the windows an egg reports in, under which almost no egg could be admissible;
+- **for the count:** the central window's count, which would sort both rules' events alike.
+
+**What is given up, stated.** An egg that reported in few windows is weighed by the little it contributed, so it is admissible however concentrated in those windows its data are.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unaffected**. Every egg in every window: each egg's share was 1/N, which the definition gives there.
+- `docs/phase6_diagnostics.md` 2026-11-19 — **unaffected**. The same.
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unaffected**. The tree's period gate drew thirty eggs in every tile; its shares were 1/30 and its events' counts all thirty.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.

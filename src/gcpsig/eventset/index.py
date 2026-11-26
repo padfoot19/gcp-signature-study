@@ -94,6 +94,33 @@ class ArchiveIndex:
     days: Mapping[date, DayCells] = field(default_factory=dict)
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS
 
+    def without_egg(self, egg_id: int) -> ArchiveIndex:
+        """Return this index with one more egg excluded, its cells dropped from every day.
+
+        It is the index :func:`build_archive_index` builds with ``egg_id`` added to
+        ``excluded_eggs``, derived without reading the archive again: §6.8.6's leave-one-egg-out
+        re-runs read it (amendment 2026-11-26). A day left with no egg holds no valid cell and
+        leaves, as a day with none is absent from an index that is built.
+        """
+        days: dict[date, DayCells] = {}
+        for day, cells in self.days.items():
+            if egg_id not in cells.egg_ids:
+                days[day] = cells
+                continue
+            keep = [i for i, egg in enumerate(cells.egg_ids) if egg != egg_id]
+            if keep:
+                days[day] = DayCells(
+                    day=day,
+                    egg_ids=tuple(cells.egg_ids[i] for i in keep),
+                    packed=np.ascontiguousarray(cells.packed[keep]),
+                )
+        return ArchiveIndex(
+            first_day=self.first_day,
+            last_day=self.last_day,
+            days=days,
+            excluded_eggs=self.excluded_eggs | {egg_id},
+        )
+
     def window(self, t_start: datetime, duration_seconds: int) -> WindowCells:
         """Read a window's cells: the seconds ``t_start`` to ``t_start + duration_seconds - 1``.
 

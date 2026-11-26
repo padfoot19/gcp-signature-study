@@ -15,9 +15,9 @@ between them:
    2026-11-25): the central window's headline cell and the second rule's blocks, which
    :func:`prepare_phase3` builds too (:mod:`gcpsig.supervised.phase3.period`). Tests A, B and D and
    the locus read the carrying rule, and Test C reads the rule's own Test C contrast, one row a
-   schedule (``"period"`` in ``test_c_reads``), beside the central one. Phase 5's period reading,
-   the gate and §8's arms do not read the second rule here (``s1-period-rule-readings``). It
-   returns the record's body;
+   schedule (``"period"`` in ``test_c_reads``), beside the central one. §6.8.6's gate runs on the
+   carrying reading (:mod:`gcpsig.supervised.phase3.gate`). Phase 5 is not run here, and §8's
+   arms read the central window. It returns the record's body;
    :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
 
 Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
@@ -44,6 +44,7 @@ from gcpsig.supervised.phase3.features import (
     ContrastFeatures,
     contrast_features,
 )
+from gcpsig.supervised.phase3.gate import central_gate, period_gate_on_archive
 from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
     period_locus_result,
@@ -379,6 +380,31 @@ def run_phase3(
     verdict = phase3_verdict(
         zone_a, zone_b, zone_c, window_robust=robust, locus_result=locus_result
     )
+    # §6.8.6 runs whatever Test A says, on the carrying reading (amendment 2026-11-25).
+    gate = (
+        central_gate(
+            processed_dir,
+            registry,
+            prepared.headline_matched,
+            headline,
+            prepared.active_eggs,
+            config,
+            index=index,
+            first_day=first_day,
+            last_day=last_day,
+        )
+        if reading.carrier == "central"
+        else period_gate_on_archive(
+            processed_dir,
+            registry,
+            prepared.period,
+            period.carrying_half,
+            config,
+            index=index,
+            first_day=first_day,
+            last_day=last_day,
+        )
+    )
     rung_events, rung_baselines = prepared.tau_rung.at_depth(HEADLINE_DEPTH)
     rung_a = run_test_a_on_features(
         rung_events,
@@ -498,6 +524,24 @@ def run_phase3(
         },
         "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
         "test_b_locus_rule": reading.carrier,
+        "gate": {
+            "rule": reading.carrier,
+            "verdict": gate.verdict.value,
+            "es_full": gate.es_full,
+            "es_floor": gate.es_floor,
+            "triggering_subset": (
+                gate.triggering_subset.name if gate.triggering_subset is not None else None
+            ),
+            "subsets": [
+                {
+                    "family": subset.family.value,
+                    "name": subset.name,
+                    "share": subset.event_window_share,
+                    "es_without": subset.es_without,
+                }
+                for subset in gate.subsets
+            ],
+        },
         "signed_shift": shift,
         "echo": echo_report(headline, config),
         "null_stratum": null_stratum_report(prepared.null_stratum, config)

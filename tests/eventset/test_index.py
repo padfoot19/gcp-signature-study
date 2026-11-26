@@ -161,3 +161,25 @@ def test_a_day_with_no_file_has_no_cells(archive: Path) -> None:
     index = build_archive_index(archive, date(2009, 12, 30), date(2011, 1, 1))
     assert index.window(datetime(2010, 6, 1, tzinfo=UTC), 60).active_egg_ids == ()
     assert index.window(datetime(2010, 6, 1, tzinfo=UTC), 60).coverage == 0.0
+
+
+def test_an_index_without_an_egg_is_the_index_built_without_it(
+    archive: Path, index: ArchiveIndex
+) -> None:
+    """Oracle: the index built from the archive with the egg excluded, window by window."""
+    egg = EGGS[1]
+    built = build_archive_index(
+        archive,
+        date(2009, 12, 30),
+        date(2010, 1, 2),
+        excluded_eggs=index.excluded_eggs | {egg},
+    )
+    derived = index.without_egg(egg)
+    assert derived.excluded_eggs == built.excluded_eggs
+    assert set(derived.days) == set(built.days)
+    for start, seconds in _windows():
+        a, b = derived.window(start, seconds), built.window(start, seconds)
+        assert (a.active_egg_ids, a.valid_cells) == (b.active_egg_ids, b.valid_cells)
+        np.testing.assert_array_equal(a.reported, b.reported)
+    assert all(egg not in cells.egg_ids for cells in derived.days.values())
+    assert any(egg in cells.egg_ids for cells in index.days.values())

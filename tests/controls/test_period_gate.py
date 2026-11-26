@@ -139,3 +139,24 @@ def test_the_gate_reads_the_carrying_halfs_full_statistic_against_the_floor() ->
     assert under.es_full == full
     assert under.verdict is GateVerdict.SURVIVED
     assert _gate(block, floor=1.1 * full).verdict is GateVerdict.NOT_APPLICABLE
+
+
+def test_a_leave_out_leaving_one_event_reads_as_none_of_the_effect_left() -> None:
+    """Three events, two in 2000: leaving 2000 out leaves one, which has no statistic."""
+    rng = np.random.default_rng(3)
+    block = pr.block_sums([rng.standard_normal((6, 1, DIM)) for _ in range(3)], GROUPS)
+    report = pg.period_gate(
+        block,
+        "keep",
+        depth=DEPTH,
+        floor=1e-9,
+        years=[2000, 2000, 2001],
+        active_eggs=[30, 30, 30],
+        integrity=np.zeros((3, 3)),
+        without_egg={"egg-1": (block, 0.05)},
+    )
+    by_name = {s.name: s for s in report.subsets}
+    assert by_name["year-2000"].es_without == 0.0
+    assert by_name["year-2001"].es_without == pytest.approx(
+        pg.half_statistic(pg.without_blocks(block, np.asarray([2])), "keep", depth=DEPTH)
+    )
