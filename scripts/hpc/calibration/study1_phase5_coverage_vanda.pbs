@@ -2,7 +2,7 @@
 #PBS -N s1p5cov
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=72:mem=120gb
-#PBS -l walltime=10:00:00
+#PBS -l walltime=11:00:00
 #PBS -j oe
 #
 # Phase 5 under unequal coverage and rosters on Vanda: the registered summaries against the
@@ -11,8 +11,8 @@
 # place of a pilot, charged to personal-e1353371.
 #
 # One pack = the plan's tasks k, k + PACKS, k + 2·PACKS, …, run PAR at a time, each task one
-# single-threaded process. The central sets (about 49 core-minutes each, measured on the
-# workstation) come first in the plan, then the period sets (about 22). Submit from OUT:
+# single-threaded process. The central sets (69 core-minutes each in the smoke, Vanda 1629627)
+# come first in the plan, then the period sets (22). Submit from OUT:
 #   qsub -v PACK=0 <this file>
 # A smoke of two tasks first:
 #   qsub -v PACK=0,PACKS=400,PAR=2 -l select=1:ncpus=2:mem=8gb -l walltime=02:00:00 <this file>
@@ -25,7 +25,7 @@
 # and takes records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="d5d203c"
+PRECOMMIT_SHA="bf3c896"
 REPO="${REPO:-$HOME/gcpsig-p5cov}"
 OUT="${OUT:-$HOME/s1_phase5_coverage}"
 PACK="${PACK:?set PACK}"
