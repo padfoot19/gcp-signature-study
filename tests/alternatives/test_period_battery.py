@@ -462,3 +462,100 @@ class TestTheTilesFromTheArchive:
             vectors, n_permutations=19, seed=1, exploratory_reason=REASON
         )
         assert result.n_blocks == len(blocks.event_ids)
+
+
+# --- the accumulator ---------------------------------------------------------------------------
+
+
+def _reading(
+    rng: np.random.Generator, *, network: bool = True, fail: dict[str, str] | None = None
+) -> pb.TileReading:
+    width = 4 + 16 + 64 + 256 + 1024
+    failed = fail or {}
+    return pb.TileReading(
+        start=datetime(2006, 3, 1, tzinfo=UTC),
+        network=rng.standard_normal(width) if network else None,
+        network_read=True,
+        family={f: rng.standard_normal(width) for f in ("Mindsong", "Orion") if f not in failed},
+        failed=failed,
+        squares={1: float(rng.random()), 2: float(rng.random())},
+        metrics=rng.random(3),
+    )
+
+
+class TestTheAccumulator:
+    def test_its_network_sums_are_the_rules_block_sums_of_the_kept_positions(self) -> None:
+        rng = np.random.default_rng(1)
+        acc = pb.PeriodAccumulator(families=("Mindsong", "Orion"))
+        blocks = [[[_reading(rng) for _ in range(6)] for _ in range(n)] for n in (2, 1, 3)]
+        # A position whose event tile has no complete sub-path leaves the block.
+        blocks[2][1][0] = _reading(rng, network=False)
+        for i, positions in enumerate(blocks):
+            acc.add_block(100 + i, positions)
+        kept = [blocks[0], blocks[1], [blocks[2][0], blocks[2][2]]]
+        features = [np.stack([np.stack([r.network for r in p]) for p in b], axis=1) for b in kept]
+        want = pr.block_sums(features, pr.feature_groups(5)).at_c(0.5, depth=5)
+        got = acc.network(0.5)
+        np.testing.assert_allclose(got.sums, want.sums, rtol=1e-12, atol=1e-15)
+        np.testing.assert_allclose(got.squares, want.squares, rtol=1e-12, atol=1e-15)
+        assert got.n_tiles.tolist() == [2, 1, 2] and acc.event_ids == [100, 101, 102]
+
+    def test_a_block_with_no_kept_position_leaves_the_set(self) -> None:
+        rng = np.random.default_rng(2)
+        acc = pb.PeriodAccumulator(families=("Mindsong",))
+        bad = [_reading(rng) for _ in range(6)]
+        bad[3] = _reading(rng, network=False)
+        acc.add_block(7, [bad])
+        acc.add_block(8, [[_reading(rng) for _ in range(6)]])
+        assert acc.event_ids == [8] and acc.left == [7]
+        assert acc.network(0.5).sums.shape[0] == 1
+
+    def test_a_familys_failure_takes_the_position_out_of_its_block_alone(self) -> None:
+        rng = np.random.default_rng(3)
+        acc = pb.PeriodAccumulator(families=("Mindsong", "Orion"))
+        first = [_reading(rng) for _ in range(6)]
+        first[2] = _reading(rng, fail={"Orion": "minimum"})
+        first[4] = _reading(rng, fail={"Orion": "subpath"})
+        second = [_reading(rng) for _ in range(6)]
+        acc.add_block(1, [first, second])
+        strata, left = acc.family_strata(0.5)
+        by_name = {s.name: s for s in strata}
+        assert by_name["Mindsong"].blocks.n_tiles.tolist() == [2]
+        assert by_name["Orion"].blocks.n_tiles.tolist() == [1]
+        assert left["Orion"].positions_under_minimum == 1
+        assert left["Orion"].positions_without_subpath == 0
+        orion = np.stack([r.family["Orion"] for r in second])
+        np.testing.assert_allclose(
+            by_name["Orion"].blocks.sums[0],
+            pr.BlockSums(sums=orion[None], squares=np.zeros((1, 6, 10)), n_tiles=np.asarray([1]))
+            .at_c(0.5, depth=5)
+            .sums[0],
+            rtol=1e-12,
+        )
+
+    def test_a_reading_is_the_tiles_own_features(self) -> None:
+        from gcpsig.controls.synthetic import BinomialNullGenerator
+        from gcpsig.paths.window import Window
+
+        trials = BinomialNullGenerator().generate(900, 6, seed=4)
+        window = Window(
+            t_start=datetime(2006, 3, 1, tzinfo=UTC),
+            duration_seconds=900,
+            egg_ids=tuple(range(1, 7)),
+            trial_sums=trials,
+            valid_mask=np.ones((900, 6), dtype=bool),
+            out_of_bound=np.zeros((900, 6), dtype=bool),
+            roster_egg_ids=tuple(range(1, 7)),
+        )
+        reading = pb.read_tile(window, _split, tau=TAU, min_eggs=3)
+        assert reading.network is not None
+        np.testing.assert_array_equal(reading.network, window_feature(window, tau=TAU, depth=5))
+        restricted = restrict_to_family(window, "Orion", _split, min_eggs=3)
+        assert restricted is not None
+        np.testing.assert_array_equal(
+            reading.family["Orion"], window_feature(restricted, tau=TAU, depth=5)
+        )
+        assert reading.failed == {"Mindsong": "minimum", "PEAR_portable": "minimum"}
+        assert reading.squares == window_mean_squares(window)
+        assert reading.metrics is not None
+        np.testing.assert_array_equal(reading.metrics, data_handling_feature(from_window(window)))

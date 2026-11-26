@@ -44,8 +44,10 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
+from itertools import groupby
 from pathlib import Path
 from typing import Final
 
@@ -56,6 +58,8 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.alternatives.device_family import (
     FAMILIES,
     MIN_FAMILY_EGGS,
+    N_CHANNELS,
+    OTHER,
     FamilyOf,
     restrict_to_family,
 )
@@ -73,6 +77,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.network.period import standardised_blocks
 from gcpsig.paths.features import NoCompleteSubpathError, window_feature
+from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.period import PeriodBlocks
@@ -331,6 +336,251 @@ class PeriodFamilyExclusions:
     events_left: tuple[int, ...]
 
 
+@dataclass(frozen=True, eq=False)
+class TileReading:
+    """What the battery reads from one tile of one schedule.
+
+    ``network`` is the tile's raw §5.1 feature on every egg, ``None`` where it has no complete
+    sub-path; ``network_read`` is ``False`` where it was not read. ``family`` holds each family's
+    raw feature on its eggs, and ``failed`` each family that has none, ``"minimum"`` or
+    ``"subpath"``. ``squares`` is §6.9.2's ⟨z²⟩ by egg and ``metrics`` §6.9.4's 3-vector, ``None``
+    where not read. ``eq=False`` because it carries arrays.
+    """
+
+    start: datetime
+    network: F64 | None
+    network_read: bool
+    family: Mapping[str, F64]
+    failed: Mapping[str, str]
+    squares: Mapping[int, float]
+    metrics: F64 | None
+
+
+def read_tile(
+    window: Window,
+    family_of: FamilyOf,
+    *,
+    tau: int,
+    depth: int = PERIOD_DEPTH,
+    families: Sequence[str] = FAMILIES,
+    min_eggs: int = MIN_FAMILY_EGGS,
+    network: bool = True,
+    battery: bool = True,
+) -> TileReading:
+    """Read one tile for the battery: what :class:`PeriodAccumulator` aggregates.
+
+    Each family's eggs are those ``family_of`` puts in it at the tile's start
+    (:func:`gcpsig.alternatives.device_family.restrict_to_family`). ``network`` reads the all-egg
+    feature, which decides whether the position is kept; ``battery`` reads ⟨z²⟩ and the metrics.
+    """
+    net: F64 | None = None
+    if network:
+        try:
+            net = window_feature(window, tau=tau, depth=depth)
+        except NoCompleteSubpathError:
+            net = None
+    features: dict[str, F64] = {}
+    failed: dict[str, str] = {}
+    for family in families:
+        restricted = restrict_to_family(window, family, family_of, min_eggs=min_eggs)
+        if restricted is None:
+            failed[family] = "minimum"
+            continue
+        try:
+            features[family] = window_feature(restricted, tau=tau, depth=depth)
+        except NoCompleteSubpathError:
+            failed[family] = "subpath"
+    return TileReading(
+        start=window.t_start,
+        network=net,
+        network_read=network,
+        family=features,
+        failed=failed,
+        squares=window_mean_squares(window) if battery else {},
+        metrics=data_handling_feature(from_window(window)) if battery else None,
+    )
+
+
+class PeriodAccumulator:
+    """Aggregate the battery's tile readings one block at a time: the period readings' inputs.
+
+    :meth:`add_block` takes one event's positions, each its six schedules' readings, the event's
+    first. A position is kept where every reading that read the network feature has one: a tile
+    with no complete sub-path takes its position out of the block, as §5.3's rule does, and a
+    block with no position left leaves the set. Within a kept position, a family whose eggs fail
+    in some schedule takes that position out of the family's block, the first failing schedule's
+    reason counted (§6.9.1 on the period rule's windows). Memory holds a block's sums, not its
+    tiles.
+    """
+
+    def __init__(
+        self,
+        *,
+        depth: int = PERIOD_DEPTH,
+        families: Sequence[str] = FAMILIES,
+        site_of: SiteOf | None = None,
+    ) -> None:
+        """Start an empty set."""
+        self.depth = depth
+        self.families = tuple(families)
+        self.site_of = site_of
+        self.groups = pr.feature_groups(depth)
+        self.width = truncated_signature_dim(N_CHANNELS, depth)
+        self.event_ids: list[int] = []
+        self.left: list[int] = []
+        self._n_tiles: list[int] = []
+        self._network: list[tuple[F64, F64]] = []
+        self._family: dict[str, list[tuple[int, F64, F64, int]]] = {f: [] for f in self.families}
+        self._under = dict.fromkeys(self.families, 0)
+        self._no_subpath = dict.fromkeys(self.families, 0)
+        self._site: dict[str, dict[EggSite, list[float]]] = {"event": {}, "shadow": {}}
+        self._site_events: dict[str, dict[EggSite, set[int]]] = {"event": {}, "shadow": {}}
+        self._unsited: dict[int, int] = {}
+        self._vectors: list[F64] = []
+
+    def _sums(self, rows: Sequence[F64]) -> tuple[F64, F64]:
+        f = np.stack(rows, axis=1)
+        squares = np.stack(
+            [np.einsum("jtd,jtd->j", f[:, :, g], f[:, :, g]) for g in self.groups], axis=1
+        )
+        return f.sum(axis=1), squares
+
+    def add_block(self, event_id: int, positions: Sequence[Sequence[TileReading]]) -> None:
+        """Add one event's positions, each its six schedules' readings, the event's first.
+
+        Raises
+        ------
+        ValueError
+            If a position does not hold six readings.
+        """
+        if any(len(p) != pr.SCHEDULES_PER_BLOCK for p in positions):
+            raise ValueError("a position holds its six schedules' readings")
+        kept = [p for p in positions if all(not r.network_read or r.network is not None for r in p)]
+        if not kept:
+            self.left.append(event_id)
+            return
+        b = len(self.event_ids)
+        self.event_ids.append(event_id)
+        self._n_tiles.append(len(kept))
+        if all(r.network is not None for p in kept for r in p):
+            self._network.append(
+                self._sums([np.stack([r.network for r in p]) for p in kept])  # type: ignore[misc]
+            )
+        for family in self.families:
+            rows = []
+            for p in kept:
+                reason = next((r.failed[family] for r in p if family in r.failed), None)
+                if reason is not None:
+                    if reason == "minimum":
+                        self._under[family] += 1
+                    else:
+                        self._no_subpath[family] += 1
+                    continue
+                rows.append(np.stack([r.family[family] for r in p]))
+            if rows:
+                sums, squares = self._sums(rows)
+                self._family[family].append((b, sums, squares, len(rows)))
+        weight = len(kept) ** pr.TILE_WEIGHT_POWER
+        if self.site_of is not None:
+            for p in kept:
+                for j, reading in enumerate(p):
+                    arm = "event" if j == 0 else "shadow"
+                    for egg, value in reading.squares.items():
+                        unit = self.site_of(egg, reading.start)
+                        if unit is None:
+                            self._unsited[egg] = self._unsited.get(egg, 0) + 1
+                            continue
+                        held = self._site[arm].setdefault(unit, [0.0, 0.0])
+                        held[0] += weight * value
+                        held[1] += weight
+                        self._site_events[arm].setdefault(unit, set()).add(b)
+        if all(r.metrics is not None for p in kept for r in p):
+            self._vectors.append(
+                np.stack([np.stack([r.metrics for r in p]) for p in kept], axis=1)  # type: ignore[misc]
+            )
+
+    def network(self, c_phi: float) -> pr.BlockSums:
+        """Return the set's all-egg block sums, φ-weighted at ``c_phi``.
+
+        Raises
+        ------
+        ValueError
+            If a kept block's network feature was not read.
+        """
+        if len(self._network) != len(self.event_ids):
+            raise ValueError("the network feature was not read for every kept block")
+        raw = pr.BlockSums(
+            sums=np.asarray([s for s, _ in self._network]).reshape(-1, 6, self.width),
+            squares=np.asarray([q for _, q in self._network]).reshape(-1, 6, len(self.groups)),
+            n_tiles=np.asarray(self._n_tiles, dtype=np.int64),
+        )
+        return raw.at_c(c_phi, depth=self.depth)
+
+    def family_strata(
+        self, c_phi: float
+    ) -> tuple[list[PeriodStratum], dict[str, PeriodFamilyExclusions]]:
+        """Return each family's stratum, φ-weighted at ``c_phi``, and what left it."""
+        strata = []
+        exclusions = {}
+        for family in self.families:
+            held = self._family[family]
+            positions = tuple(b for b, _, _, _ in held)
+            raw = pr.BlockSums(
+                sums=np.asarray([s for _, s, _, _ in held]).reshape(-1, 6, self.width),
+                squares=np.asarray([q for _, _, q, _ in held]).reshape(-1, 6, len(self.groups)),
+                n_tiles=np.asarray([n for _, _, _, n in held], dtype=np.int64),
+            )
+            strata.append(PeriodStratum(family, positions, raw.at_c(c_phi, depth=self.depth)))
+            exclusions[family] = PeriodFamilyExclusions(
+                positions_under_minimum=self._under[family],
+                positions_without_subpath=self._no_subpath[family],
+                events_left=tuple(
+                    e for b, e in enumerate(self.event_ids) if b not in set(positions)
+                ),
+            )
+        return strata, exclusions
+
+    def site_effects(self) -> tuple[dict[EggSite, EggEffect], dict[int, int]]:
+        """Return each egg-at-a-site's Δ and, per egg, the tiles unsited (§6.9.2's inputs)."""
+        event, shadow = self._site["event"], self._site["shadow"]
+        effects = {
+            unit: EggEffect(
+                egg_id=unit[0],
+                delta=event[unit][0] / event[unit][1] - shadow[unit][0] / shadow[unit][1],
+                event_windows=len(self._site_events["event"][unit]),
+                baseline_windows=len(self._site_events["shadow"][unit]),
+                site=unit,
+            )
+            for unit in sorted(set(event) & set(shadow))
+        }
+        return effects, dict(sorted(self._unsited.items()))
+
+    def timing_vectors(self) -> list[F64]:
+        """Return each kept block's ``(6, kept positions, 3)`` data-handling 3-vectors.
+
+        Raises
+        ------
+        ValueError
+            If a kept block's metrics were not read.
+        """
+        if len(self._vectors) != len(self.event_ids):
+            raise ValueError("the metrics were not read for every kept block")
+        return list(self._vectors)
+
+
+def _blocks_read(
+    blocks: PeriodBlocks,
+    processed_dir: Path | str,
+    read: Callable[[Window], TileReading],
+    excluded_eggs: frozenset[int],
+) -> Iterator[tuple[int, list[list[TileReading]]]]:
+    """Yield each block's event and its kept positions' readings, from the archive."""
+    for b, group in groupby(
+        kept_tiles(blocks, processed_dir, excluded_eggs=excluded_eggs), key=lambda t: t[0]
+    ):
+        yield blocks.event_ids[b], [[read(w) for w in windows] for _, windows in group]
+
+
 def family_period_strata(
     blocks: PeriodBlocks,
     processed_dir: Path | str,
@@ -351,49 +601,23 @@ def family_period_strata(
     position out of the family's block, as a failing tile does (§5.3); a block with no position
     left leaves the family's stratum. The sums are φ-weighted at ``c_phi``.
     """
-    groups = pr.feature_groups(depth)
-    sums: dict[str, dict[int, npt.NDArray[np.float64]]] = {f: {} for f in families}
-    squares: dict[str, dict[int, npt.NDArray[np.float64]]] = {f: {} for f in families}
-    tiles: dict[str, dict[int, int]] = {f: {} for f in families}
-    under = dict.fromkeys(families, 0)
-    no_subpath = dict.fromkeys(families, 0)
-    for b, windows in kept_tiles(blocks, processed_dir, excluded_eggs=excluded_eggs):
-        for family in families:
-            features = []
-            for window in windows:
-                restricted = restrict_to_family(window, family, family_of, min_eggs=min_eggs)
-                if restricted is None:
-                    under[family] += 1
-                    break
-                try:
-                    features.append(window_feature(restricted, tau=tau, depth=depth))
-                except NoCompleteSubpathError:
-                    no_subpath[family] += 1
-                    break
-            if len(features) != pr.SCHEDULES_PER_BLOCK:
-                continue
-            f = np.stack(features)
-            sq = np.asarray([[float(row[g] @ row[g]) for g in groups] for row in f])
-            sums[family][b] = sums[family].get(b, 0.0) + f
-            squares[family][b] = squares[family].get(b, 0.0) + sq
-            tiles[family][b] = tiles[family].get(b, 0) + 1
-    strata = []
-    exclusions = {}
-    for family in families:
-        positions = tuple(sorted(tiles[family]))
-        width = blocks.sums.sums.shape[2]
-        raw = pr.BlockSums(
-            sums=np.asarray([sums[family][b] for b in positions]).reshape(-1, 6, width),
-            squares=np.asarray([squares[family][b] for b in positions]).reshape(-1, 6, len(groups)),
-            n_tiles=np.asarray([tiles[family][b] for b in positions], dtype=np.int64),
+    acc = PeriodAccumulator(depth=depth, families=families)
+
+    def read(w: Window) -> TileReading:
+        return read_tile(
+            w,
+            family_of,
+            tau=tau,
+            depth=depth,
+            families=families,
+            min_eggs=min_eggs,
+            network=False,
+            battery=False,
         )
-        strata.append(PeriodStratum(family, positions, raw.at_c(c_phi, depth=depth)))
-        exclusions[family] = PeriodFamilyExclusions(
-            positions_under_minimum=under[family],
-            positions_without_subpath=no_subpath[family],
-            events_left=tuple(e for b, e in enumerate(blocks.event_ids) if b not in tiles[family]),
-        )
-    return strata, exclusions
+
+    for event_id, positions in _blocks_read(blocks, processed_dir, read, excluded_eggs):
+        acc.add_block(event_id, positions)
+    return acc.family_strata(c_phi)
 
 
 def period_site_effects(
@@ -412,35 +636,14 @@ def period_site_effects(
     ``baseline_windows`` the events whose shadows it reported in. A unit with no event or no
     shadow tile has no Δ.
     """
-    weights = blocks.sums.n_tiles.astype(np.float64) ** pr.TILE_WEIGHT_POWER
-    total: dict[str, dict[EggSite, float]] = {"event": {}, "shadow": {}}
-    weight: dict[str, dict[EggSite, float]] = {"event": {}, "shadow": {}}
-    events: dict[str, dict[EggSite, set[int]]] = {"event": {}, "shadow": {}}
-    unsited: dict[int, int] = {}
-    for b, windows in kept_tiles(blocks, processed_dir, excluded_eggs=excluded_eggs):
-        w = float(weights[b])
-        for j, window in enumerate(windows):
-            arm = "event" if j == 0 else "shadow"
-            for egg, value in window_mean_squares(window).items():
-                unit = site_of(egg, window.t_start)
-                if unit is None:
-                    unsited[egg] = unsited.get(egg, 0) + 1
-                    continue
-                total[arm][unit] = total[arm].get(unit, 0.0) + w * value
-                weight[arm][unit] = weight[arm].get(unit, 0.0) + w
-                events[arm].setdefault(unit, set()).add(b)
-    effects = {
-        unit: EggEffect(
-            egg_id=unit[0],
-            delta=total["event"][unit] / weight["event"][unit]
-            - total["shadow"][unit] / weight["shadow"][unit],
-            event_windows=len(events["event"][unit]),
-            baseline_windows=len(events["shadow"][unit]),
-            site=unit,
-        )
-        for unit in sorted(set(weight["event"]) & set(weight["shadow"]))
-    }
-    return effects, dict(sorted(unsited.items()))
+    acc = PeriodAccumulator(families=(), site_of=site_of)
+
+    def read(w: Window) -> TileReading:
+        return read_tile(w, _no_family, tau=1, families=(), network=False)
+
+    for event_id, positions in _blocks_read(blocks, processed_dir, read, excluded_eggs):
+        acc.add_block(event_id, positions)
+    return acc.site_effects()
 
 
 def period_timing_vectors(
@@ -450,12 +653,18 @@ def period_timing_vectors(
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
 ) -> list[F64]:
     """Return each block's ``(6, kept positions, 3)`` data-handling 3-vectors (§6.9.4's metrics)."""
-    rows: dict[int, list[F64]] = {}
-    for b, windows in kept_tiles(blocks, processed_dir, excluded_eggs=excluded_eggs):
-        rows.setdefault(b, []).append(
-            np.stack([data_handling_feature(from_window(w)) for w in windows])
-        )
-    return [np.stack(rows[b], axis=1) for b in range(len(blocks.event_ids))]
+    acc = PeriodAccumulator(families=())
+
+    def read(w: Window) -> TileReading:
+        return read_tile(w, _no_family, tau=1, families=(), network=False)
+
+    for event_id, positions in _blocks_read(blocks, processed_dir, read, excluded_eggs):
+        acc.add_block(event_id, positions)
+    return acc.timing_vectors()
+
+
+def _no_family(egg: int, when: datetime) -> str:
+    return OTHER
 
 
 @dataclass(frozen=True)
