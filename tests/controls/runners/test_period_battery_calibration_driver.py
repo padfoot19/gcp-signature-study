@@ -180,7 +180,10 @@ class TestOneReplicate:
 
 
 def _design(tmp_path: Path) -> dict[str, Any]:
-    return driver.design_record(_geometry(), central_sha256="x" * 64, calendar_sha256=None)
+    design: dict[str, Any] = driver.design_record(
+        _geometry(), central_sha256="x" * 64, calendar_sha256=None
+    )
+    return design
 
 
 def _fake_main(design: dict[str, Any], out: Path, *, asserted: int, power_hits: int) -> None:

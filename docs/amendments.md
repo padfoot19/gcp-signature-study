@@ -11288,6 +11288,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **Sections affected:**
 - `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row).
+- `pre_registration.md` §7.8-D2 is not affected (below).
 - **Cascade into `proposal_v2.tex`:** §7.5, the contingency on Phase 3's calibration, which read "if Test A's permutation $p$-values are non-uniform under the null on the tuning set". The PDF is rebuilt in the same commit.
 - `proposal_study2.tex` is not affected; this is Study 1.
 
@@ -11297,6 +11298,8 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 3. Both arms in §6.8.1 and §6.8.2 alike.
 
 **Stated with it, as the text now reads:** the period rule reads the tuning set as §5.3 reads the main set, its shadows weeks of the tuning set; under §6.8.2 the tiles move with their event's permuted dates.
+
+**§7.8-D2 is not affected**, though its era check applies "the §6.8.1/§6.8.2 rule" by reference: it reads Test A's pooled-permutation p-values at α = 0.05, as it states, and only the central window's null is a pooled permutation; the period rule's is the block null over shadows within six weeks of their event. Whether the period rule should have an era check of its own is not decided here. *(Added the same day, while building the controls: the shared rule's docstring requires an amendment that changes it to name §7.8-D2.)*
 
 **Chosen over:** each underlying p at the full level, which fails a calibrated pipeline up to about 0.25 an arm against about 0.09; and measuring both readings before choosing.
 

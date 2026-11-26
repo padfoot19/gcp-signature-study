@@ -777,7 +777,9 @@ class NullStreamVerdict:
     passed: bool
 
 
-def null_stream_rule(p_values: npt.ArrayLike, *, alpha: float) -> NullStreamVerdict:
+def null_stream_rule(
+    p_values: npt.ArrayLike, *, alpha: float, rate_alpha: float = TYPE_I_RATE_ALPHA
+) -> NullStreamVerdict:
     """§6.8.1/§6.8.2's rule: the K–S against U(0, 1) at ``alpha`` and the Type-I rate conjunct.
 
     The one place the rule is composed. §6.8.1/§6.8.2's Test-A and Phase-5 M_b arms read it, and so
@@ -793,7 +795,7 @@ def null_stream_rule(p_values: npt.ArrayLike, *, alpha: float) -> NullStreamVerd
     """
     arr = np.asarray(p_values, dtype=np.float64)
     ks = ks_uniformity_test(arr, alpha=alpha)
-    rate = type_i_rate_check(arr)
+    rate = type_i_rate_check(arr, alpha=rate_alpha)
     return NullStreamVerdict(ks=ks, rate=rate, passed=bool(ks.passed and rate.passed))
 
 

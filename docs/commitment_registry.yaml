@@ -3491,16 +3491,26 @@ commitments:
       combined decision p's rejection rate reported; the Phase-5 arm reads its two readings' p
       at alpha/2 (17 or more of 200). The period rule reads the tuning set as §5.3 reads the main
       set; under §6.8.2 its tiles move with their event's permuted dates.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
+      - gcpsig.controls.runners.pseudorandom_substrate.split_level_arm
+      - gcpsig.controls.runners.pseudorandom_substrate.read_test_a_arm
+      - gcpsig.supervised.period_rule.tile_admissible
+      - gcpsig.supervised.phase3.period.prepare_period_blocks
+    exercised_by:
+      - tests/controls/runners/test_pseudorandom_substrate.py
+      - tests/supervised/test_period_rule.py
     wired_into: []
     note: >
-      FILED 2026-11-26 with the amendment. The controls' runners on the real substrate are
-      unbuilt for either rule (s1-pseudorandom-archive-substrate, s1-shuffled-event-control);
-      the gate reads one Test-A stream and one Phase-5 stream at alpha. The false-block rate of
-      a calibrated pipeline under the split levels is owed a measurement when the control is
-      built.
+      FILED 2026-11-26 with the amendment; the §6.8.1 replicate on its real substrate and the
+      split-level arm BUILT the same day. A replicate clones the tuning span, cleans and indexes
+      it, and runs Test A on the tuning set under both rules, the period rule's shadows tuning
+      weeks (period_rule's sample_set). UNWIRED: no driver runs 200 replicates, and the lock-in
+      gate still reads one Test-A stream and one Phase-5 stream at alpha. Not built: the
+      Phase-5 arm on the real substrate (Phase 5 has no archive run), and §6.8.2's runner
+      (s1-shuffled-event-control). The false-block rate under the split levels is owed a
+      measurement.
 
   - id: s1-null-control-ks-criterion
     study: 1

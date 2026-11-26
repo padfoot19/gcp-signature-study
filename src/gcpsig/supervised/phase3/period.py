@@ -185,12 +185,15 @@ def prepare_period_blocks(
     last_day: date,
     tau: int,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    sample_set: str = "main",
 ) -> PeriodBlocks:
     """Build the rule's blocks for ``event_ids`` from the archive (§5.3, items 1 and 2).
 
     ``excluded_eggs`` are read as absent from every tile: §4.2's seven by default, one more for
     §6.8.6's leave-one-egg re-run, with an ``index`` derived without them too
-    (:meth:`gcpsig.eventset.index.ArchiveIndex.without_egg`).
+    (:meth:`gcpsig.eventset.index.ArchiveIndex.without_egg`). ``sample_set`` is the set the
+    shadows are weeks of: the main set, or the tuning set for §6.8.1's and §6.8.2's controls
+    (amendment 2026-11-26, fourth entry).
 
     Raises
     ------
@@ -212,7 +215,9 @@ def prepare_period_blocks(
     left: dict[int, LeftReason] = {}
     for event_id in event_ids:
         starts = pr.schedule_tile_starts(by_id[event_id].windows)
-        weeks = pr.shadow_weeks(starts, occupancy=occupancy, held_days=index.days)
+        weeks = pr.shadow_weeks(
+            starts, occupancy=occupancy, held_days=index.days, sample_set=sample_set
+        )
         if weeks is None:
             left[event_id] = "fewer_than_five_weeks"
             continue

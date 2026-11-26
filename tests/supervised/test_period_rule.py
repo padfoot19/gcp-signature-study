@@ -535,3 +535,21 @@ def test_the_family_wise_p_follows_the_registered_control() -> None:
     assert result.family_wise_p("bonferroni") == min(bonferroni_level_p_values(unadjusted).values())
     with pytest.raises(ValueError):
         result.family_wise_p("holm")  # type: ignore[arg-type]
+
+
+def test_the_tuning_sets_controls_admit_its_own_tiles_and_no_main_set_tile() -> None:
+    """§6.8.1/§6.8.2 read the tuning set as §5.3 reads the main set (amendment 2026-11-26, 4th)."""
+    free = Occupancy()
+    tuning = _t("1999-12-31T23:45:00")
+    assert pr.tile_admissible(tuning, occupancy=free, held_days=ALL, sample_set="tuning")
+    assert not pr.tile_admissible(tuning, occupancy=free, held_days=ALL)
+    assert not pr.tile_admissible(
+        _t("1999-12-31T23:45:01"), occupancy=free, held_days=ALL, sample_set="tuning"
+    )
+    assert not pr.tile_admissible(
+        _t("2000-01-01T00:00:00"), occupancy=free, held_days=ALL, sample_set="tuning"
+    )
+    starts = [_t("1999-06-02T12:00:00")]
+    weeks = pr.shadow_weeks(starts, occupancy=free, held_days=ALL, sample_set="tuning")
+    assert weeks == (-1, 1, -2, 2, -3)
+    assert pr.shadow_weeks(starts, occupancy=free, held_days=ALL) is None

@@ -127,14 +127,22 @@ def candidate_weeks(reach: int = SHADOW_REACH_WEEKS) -> tuple[int, ...]:
     return tuple(k for d in range(1, reach + 1) for k in (-d, d))
 
 
-def tile_admissible(start: datetime, *, occupancy: Occupancy, held_days: Container[date]) -> bool:
+def tile_admissible(
+    start: datetime,
+    *,
+    occupancy: Occupancy,
+    held_days: Container[date],
+    sample_set: str = "main",
+) -> bool:
     """Return whether a shadow tile starting at ``start`` is admitted (§5.3, item 2).
 
-    It must read only main-set days (§4.3), share no second with a registered window
-    (``occupancy``, as :func:`gcpsig.eventset.matching.registered_occupancy` builds it), and read
-    only days the archive holds (``held_days``, an archive index's ``days``).
+    It must read only days of ``sample_set`` (§4.3: the main set; the tuning set for §6.8.1's and
+    §6.8.2's controls, which read the tuning set as §5.3 reads the main set, amendment 2026-11-26,
+    fourth entry), share no second with a registered window (``occupancy``, as
+    :func:`gcpsig.eventset.matching.registered_occupancy` builds it), and read only days the
+    archive holds (``held_days``, an archive index's ``days``).
     """
-    if sets_read(start, TILE_SECONDS) != frozenset({"main"}):
+    if sets_read(start, TILE_SECONDS) != frozenset({sample_set}):
         return False
     first = _seconds(start)
     if occupancy.overlaps(first, first + TILE_SECONDS):
@@ -159,23 +167,30 @@ def admissible_weeks(
     occupancy: Occupancy,
     held_days: Container[date],
     reach: int = SHADOW_REACH_WEEKS,
+    sample_set: str = "main",
 ) -> tuple[int, ...]:
     """Return the weeks, nearest first, at which every tile of the moved schedule is admitted."""
     return tuple(
         k
         for k in candidate_weeks(reach)
         if all(
-            tile_admissible(s, occupancy=occupancy, held_days=held_days)
+            tile_admissible(s, occupancy=occupancy, held_days=held_days, sample_set=sample_set)
             for s in moved(tile_starts, k)
         )
     )
 
 
 def shadow_weeks(
-    tile_starts: Sequence[datetime], *, occupancy: Occupancy, held_days: Container[date]
+    tile_starts: Sequence[datetime],
+    *,
+    occupancy: Occupancy,
+    held_days: Container[date],
+    sample_set: str = "main",
 ) -> tuple[int, ...] | None:
     """Return an event's five nearest admissible weeks, or ``None``: it then leaves the rule."""
-    weeks = admissible_weeks(tile_starts, occupancy=occupancy, held_days=held_days)
+    weeks = admissible_weeks(
+        tile_starts, occupancy=occupancy, held_days=held_days, sample_set=sample_set
+    )
     return weeks[:N_SHADOWS] if len(weeks) >= N_SHADOWS else None
 
 
