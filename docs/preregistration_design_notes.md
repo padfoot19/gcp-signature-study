@@ -1977,3 +1977,36 @@ Each piece gets tests against synthetic archives first, and the round reviews th
 - Test C's interval, which waits on tier 2 (`1040558[]`).
 - The selected c and the §9 floors, which the lock-in suite at R writes into `configs/registered.yaml`.
 - How the Phase-4, Phase-5 and battery drivers read this layer, beyond the matcher being a function of the window.
+
+---
+
+## 2026-11-28 — §6.8.2 on its real substrate: two of the open rules decided, the replicate scheme to be studied
+
+*Follows the 2026-09-26 entry above ("what a replicate is, left open and to be studied first"),
+whose §6.8.2 half was still open.* The archive is served again (2026-11-07), so §6.8.2 now sits on
+the lock-in path. The owner was asked on 2026-11-28 and decided:
+
+- **Dates: new dates, time of day kept.** Each tuning event keeps its registered windows' times of
+  day and durations, and its whole schedule moves by a whole number of days, drawn uniformly
+  among the shifts that keep it inside the tuning span. This is `proposal_v2.tex`'s reading
+  ("keeping time-of-day fixed"), which §6.8 item 2 does not carry. It was preferred over swapping
+  the events' own dates because placements then spread over all 518 days rather than re-reading
+  the same 41.
+- **Collisions and unmatched windows: redraw the date.** A shifted event whose window gets no
+  §4.5 baseline, or overlaps a real registered window, is drawn again, so every replicate keeps
+  all of the tuning set's events. §7.8-D2's era check fixes each pseudo-event set at its epoch's
+  registered count and refuses a short one, so this is the rule it needs. A redraw reads metadata
+  only, never a trial value, so the null is untouched. Redraws are counted and reported. Dropping
+  the event, as the headline drops one with no match, was the alternative.
+- **The replicate scheme: studied first, as decided on 2026-09-26.** The owner chose to have the
+  study designed, its cells and cost brought back before anything runs.
+
+Nothing in §6.8 changes yet. When the study lands and the owner fixes the scheme, the whole of
+§6.8.2's specification, these two rules with it, is one amendment.
+
+**Two facts the 2026-09-26 entry asked for, now known.** The tuning set holds 41 planned events at
+the headline T on the 2026-09-26 registry snapshot (808 period tiles). One replicate reads about
+0.4 million seconds for the central reading (41 events and up to 410 baselines of 900 s) and about
+4.4 million for the period reading (808 tiles in six schedules): 0.9% and 9.7% of the span's 44.8
+million. So at most about ten replicates of the full pipeline fit the span disjointly. Option (a),
+disjoint replicates, cannot reach 200; the study is of option (b), overlapping replicates.

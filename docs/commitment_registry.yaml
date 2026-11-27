@@ -3623,6 +3623,10 @@ commitments:
       tuning range, and the tuning events at permuted dates" until then.
 
 
+      2026-11-28: the owner decided two of §6.8.2's rules, new dates with time of day kept, and a
+      redraw on a collision or an unmatched window; the replicate scheme is to be studied, its
+      design brought before anything runs (docs/preregistration_design_notes.md 2026-11-28). At
+      most about ten replicates fit the span disjointly, so the study is of overlapping ones.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K5, an E1). OPEN BY THE
       OWNER'S DECISION: registered as open and to be studied before it is specified. The 200
       comes from independent replicates (docs/phase6_diagnostics.md 2026-09-25 §3); on the
