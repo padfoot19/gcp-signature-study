@@ -1844,7 +1844,7 @@ The owner decides, as an amendment.
   - **What was lost:** pack 0 had recorded 222 tasks, and its 24 running tasks were lost.
   - **The restart:** on restart, the packer reruns every index without a record, its 14 refused ones included. It also empties its `exits.txt`.
   - **The helper's list:** pack 0's indices were dropped from the helper's list before the helper started, so the two cannot run one task at once. The list is now pack 2's indices, then pack 1's in descending order. The old list is kept beside it.
-- **Read (2026-11-27).** All 1,000 records came in at `3179eeb`, and the 14 refused tasks and the 24 lost to the node fault were rerun. Composed, the rule recommends **floor 1**: only it holds under B, C0.5 and C2 (`docs/phase4_diagnostics.md` 2026-11-27). The decision is the owner's, as an amendment.
+- **Read (2026-11-27).** All 1,000 records came in at `3179eeb`, and the 14 refused tasks and the 24 lost to the node fault were rerun. Composed, the rule recommends **floor 1**: only it holds under B, C0.5 and C2 (`docs/phase4_diagnostics.md` 2026-11-27). The owner adopted it the same day: amendment 2026-11-27 (second entry).
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 

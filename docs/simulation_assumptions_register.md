@@ -242,7 +242,7 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 **R36. §6.6's scan on windows with few complete sub-paths, under outage models and floors.**
 - *Record.* `docs/phase4_diagnostics.md` 2026-11-13 (stage 1, the mechanism) and 2026-11-27 (stage 2). Design: `docs/preregistration_design_notes.md` 2026-11-13, both stages, fixed before any replicate.
 - *Driver.* `scripts/study1_phase4_partial_windows.py` (stage 1 at `f80a25d`; stage 2 at `3179eeb`). Stage 1 ran 3 archives on the workstation. Stage 2 ran 1,000 on Atlas (`1045670[0-2]`, helper `1047201`).
-- *Steers.* Whether §6.6 scores a window below a share of complete sub-paths, and at which floor (lock-in reminder 27). The rule recommends floor 1. Nothing is amended; the decision is the owner's.
+- *Steers.* Whether §6.6 scores a window below a share of complete sub-paths, and at which floor (lock-in reminder 27). The rule recommended floor 1, and the owner adopted it: amendment 2026-11-27 (second entry).
 - *World.* P at the main set's geometry with a null per-second network z (stage 2: 5,844 days and the registered 465-event calendar). Outage episodes have no egg reporting, with durations log-uniform on [3 s, 4 h]. Stage 2's four models: independent (A), by event era (B), and coincident with 0.5% or 2% of headline windows (C0.5, C2).
 - *Production code.* The exact 44-dimensional span with §5.1's mean over complete sub-paths, the kNN-Mean (k = 50) on the holdout's variance norm, `build_aggregate_score_field`, the enrichment test's `full` and `central` rules under whole-week shifts, and Outcome 5's Q. *Its own:* the outage models, and the floors applied by refitting the corpus and norm.
 - *Varied.* The outage model and the floor (none, 1/3, 1/2, 2/3, 0.9, 1).

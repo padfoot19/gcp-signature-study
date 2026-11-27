@@ -4897,7 +4897,7 @@ slow, but its contents are unchanged.
 - **Power under an effect.** The windows each floor drops stand in for it.
 - **Outage shapes beyond these episodes,** such as scattered single seconds, which leave shares near 1.
 
-**Decision.** None yet. The rule's recommendation, floor 1, goes to the owner, who decides as an amendment.
+**Decision.** The owner adopted the rule's recommendation, floor 1, on 2026-11-27: amendment 2026-11-27 (second entry), with the scan's code in the same commit. §6.6 now scores only windows whose every sub-path is complete.
 
 **Still current against the protocol at `4d55ecb` (checked 2026-11-27).** The run's commit, `3179eeb` (2026-11-15), predates twenty-one amendment entries, 2026-11-18 to 2026-11-27.
 - **Unchanged text.** `pre_registration.md` §5.1, §6.6 and §4.2 are byte-identical to `3179eeb`'s. §4.5 changed only in a disclosure clause about Phase 3's matching. No entry names §6.6, §5.1's feature or Outcome 5's Q among its sections affected.
