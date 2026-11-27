@@ -4842,3 +4842,61 @@ slow, but its contents are unchanged.
 - **What it does to §6.6's enrichment test or to Outcome 5's Q.** The enrichment test's whole-week shift null is exact for a score field placed independently of the event calendar. So outages that are independent of events cost only noise. Outages that coincide with events, or are denser in event-dense eras, would read as enrichment. That is stage 2's question, with candidate floors.
 - **The real archive's outages,** which nobody has measured.
 - **The episode design.** Log-uniform durations from 3 s to 4 h are a design for reading the mechanism, not a model of the archive.
+
+## 2026-11-27 — §6.6's scan on windows with few complete sub-paths, stage 2: outages that coincide with events read as enrichment, and only the floor of 1 holds under every model
+
+**Why.** Lock-in reminder 27. Stage 1 (2026-11-13 above) found that a partial window's normal score rises steadily as its share of complete sub-paths falls. Stage 2 measures what that does to §6.6's enrichment test and to Outcome 5's Q under four outage models, with six candidate floors. The design and the rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-13, stage 2). They were re-pointed at the folded main set on 2026-11-15 and moved to Atlas on 2026-11-19.
+
+**Run.**
+- **Driver.** `scripts/study1_phase4_partial_windows.py` at `3179eeb`, `stage2-task`. Every record names that commit, and `stage2-compose` checks that they do.
+- **Scale.** 1,000 null archives at the main set's geometry (2000-01-01 on 5,844 days), on the re-registered calendar (sha256 `6fac79fc…`). There are 250 archives for each outage model: A (independent), B (era), C0.5 and C2 (coincident). The seed is 2026111302, with `spawn_key=(m, r)`.
+- **Where.** Atlas `parallel`, charged to `gcp_gdelt_probe`.
+  - Three 24-core packs (`1045670[0-2]`) ran the job file unchanged, one index in three each. A helper pack (`1047201`, `study1_phase4_partial_windows_stage2_helper.sh`) took pack 1's top 77 tasks.
+  - An archive took a median 10.8 h (4.6–18.1 h by node): 11,422 core-hours in recorded tasks, and about 12,000 charged.
+  - 14 tasks were refused by the driver's git check on one node, as `dirty=None`, most likely its 30-second timeout. Pack 0 was killed once by a node fault and requeued, losing 24 tasks in flight. Every one of those tasks was rerun, and no record was written twice.
+- **Output.** `stage2.json`, md5 `af441d0bd2673757dc801539d68f656d`, composed on 2026-11-27. It is kept with the 1,000 records outside the repository (`results/study1_partial_windows_stage2_2026-11-27/atlas/`).
+
+**Result.** For each model and floor (a window below the floor's share is unscored and leaves the corpus), the table gives:
+- the means over 250 archives of `full`'s and `central`'s standardised T, with standard errors of 0.058–0.067;
+- the rate of a headline p < 0.01;
+- the share of headline windows the floor drops.
+
+| model | floor | mean T `full` | mean T `central` | p < 0.01 | headline dropped | holds |
+|---|---|---|---|---|---|---|
+| A | none | +0.053 | +0.010 | 0.004 | 0 | yes |
+| A | 1 | +0.016 | +0.028 | 0.004 | 0.0077 | yes |
+| B | none | +0.121 | +0.112 | 0.012 | 0 | yes |
+| B | 0.9 | +0.028 | +0.097 | 0.008 | 0.0052 | yes |
+| B | 1 | +0.024 | +0.098 | 0.008 | 0.0083 | yes |
+| C0.5 | none | +0.531 | −0.004 | 0.028 | 0 | no |
+| C0.5 | 2/3 | +0.345 | −0.034 | 0.016 | 0.0040 | no |
+| C0.5 | 0.9 | +0.094 | −0.074 | 0.012 | 0.0100 | yes |
+| C0.5 | 1 | −0.002 | −0.091 | 0.012 | 0.0235 | yes |
+| C2 | none | +2.071 | +0.360 | 0.340 | 0 | no |
+| C2 | 2/3 | +1.448 | +0.252 | 0.152 | 0.0069 | no |
+| C2 | 0.9 | +0.467 | +0.099 | 0.008 | 0.0252 | no |
+| C2 | 1 | +0.088 | +0.018 | 0.004 | 0.0697 | yes |
+
+- **The rule's reading** (`stage2_rule`).
+  - Every floor holds under A, as it should.
+  - Every floor holds under B, none included, though B's `full` sits at +0.121 with no floor.
+  - Under C0.5 only 0.9 and 1 hold, and under C2 only 1.
+  - **The least strict floor holding under B, C0.5 and C2 is 1**: score only windows with every sub-path complete.
+  - The floors 1/3 and 1/2, not in the table, fail under both C models like 2/3. Under A and B they hold.
+- **What floor 1 costs.**
+  - About 0.8% of scored windows under A and B (0.83% under C0.5, 1.0% under C2).
+  - Of headline windows, 0.77% under A and 0.83% under B. Under the coincident models it drops 2.35% (C0.5) and 6.97% (C2), which is the share of headline windows those models' outages touched (0.0233 and 0.0692).
+- **Reported beside the cells, deciding nothing:**
+  - Where a cell holds, the rate of p < 0.01 is 0.004–0.012, with Wilson upper limits of 0.022–0.035. Under C2 with no floor it is 0.340 (0.284–0.401): a coincident outage on 2% of headline windows makes one archive in three reject at 0.01.
+  - Q above 18.42 runs 0.004–0.028 in every cell, with no pattern by model or floor.
+  - Negative shifts appear in `central` under C0.5, −0.07 at floor 0.9 and −0.09 at floor 1, about 1.1–1.4 standard errors. If real, they would cost a little power.
+- **One observation, deciding nothing.** Under B, `central`'s mean stays near +0.10 at every floor, including floor 1, which scores no partial window. `full`'s falls from +0.121 to +0.024. So B's `central` shift is not carried by partial windows. At 1.7 standard errors it reads as noise.
+
+**What this does not establish.**
+- **The real archive's outages,** whose alignment with events is unknown until it is read. The models bracket independence, an era alignment and two strengths of exact coincidence.
+- **Power under an effect.** The windows each floor drops stand in for it.
+- **Outage shapes beyond these episodes,** such as scattered single seconds, which leave shares near 1.
+
+**Decision.** None yet. The rule's recommendation, floor 1, goes to the owner, who decides as an amendment.
+
+**A slip in the design note.** The design note's 2026-11-15 paragraph lists "the seed (2026111301)" among what did not change. Stage 2's seed is 2026111302, as its measurement section and the driver's `SEED2` fix it; 2026111301 is stage 1's. The records were drawn from 2026111302. The note carries a dated correction.

@@ -65,7 +65,7 @@ The world of §6.6's design measurements and of §6.8.5's control.
 | P3 | A synthetic archive draws the per-second network z from the network-level law. Binomial discreteness at archive scale is not modelled. | Integer counts per egg. | — |
 | P4 | Events sit where the registered calendar puts them. | The same calendar. It was re-registered on 2026-11-15 with 465 events on 5,844 days, and the control is owed a re-run on it. | — |
 | P5 | The recall plant is generator (ii) in integer form. Its central placement plants in the window the `central` rule reads. | Unknown. That placement "flatters `central` and the min-p" (`docs/phase4_diagnostics.md` 2026-10-16). | R16 (twelve placement cells) |
-| P6 | Windows left unscored for missing data are not modelled as the archive will have them. One record measured the mechanism alone. | "The real archive's outages, which nobody has measured" (`docs/phase4_diagnostics.md` 2026-11-13). | — |
+| P6 | Windows left unscored for missing data are not modelled as the archive will have them. Two records: the mechanism alone, then its effect on §6.6 under four outage models. | "The real archive's outages, which nobody has measured" (`docs/phase4_diagnostics.md` 2026-11-13); "whose alignment with events is unknown until it is read" (2026-11-27). | R36 |
 
 ### 3.3 World T: small-geometry mechanism checks
 
@@ -238,6 +238,17 @@ Some findings were made at a small size, to see a mechanism quickly: 40 event wi
 - *Not varied.* Effect size (one point a shape); egg counts; the structure's size; a variance that drifts between an event and its shadows; a push whose sign differs by event.
 - *Limits the record states.* The reading was chosen after the parity run (R34) and is measured here on fresh sets; the push point's floor sits at 0.750 power, not 0.80; the archive's variance structure is unknown.
 - *Status.* Floors measured; both points pass their check (0.775 and 0.750, each interval containing 0.80). Tree measured: all four lines hold on the candidate (level 2/1,200 and 15/800; spread 0.870; window 3/400 lost; direction 0.0375 below `whole_d`). On the structured background every reading sits near half (candidate 0.465, `whole_d` 0.4825). Nothing amended; the decision is the owner's.
+
+**R36. §6.6's scan on windows with few complete sub-paths, under outage models and floors.**
+- *Record.* `docs/phase4_diagnostics.md` 2026-11-13 (stage 1, the mechanism) and 2026-11-27 (stage 2). Design: `docs/preregistration_design_notes.md` 2026-11-13, both stages, fixed before any replicate.
+- *Driver.* `scripts/study1_phase4_partial_windows.py` (stage 1 at `f80a25d`; stage 2 at `3179eeb`). Stage 1 ran 3 archives on the workstation. Stage 2 ran 1,000 on Atlas (`1045670[0-2]`, helper `1047201`).
+- *Steers.* Whether §6.6 scores a window below a share of complete sub-paths, and at which floor (lock-in reminder 27). The rule recommends floor 1. Nothing is amended; the decision is the owner's.
+- *World.* P at the main set's geometry with a null per-second network z (stage 2: 5,844 days and the registered 465-event calendar). Outage episodes have no egg reporting, with durations log-uniform on [3 s, 4 h]. Stage 2's four models: independent (A), by event era (B), and coincident with 0.5% or 2% of headline windows (C0.5, C2).
+- *Production code.* The exact 44-dimensional span with §5.1's mean over complete sub-paths, the kNN-Mean (k = 50) on the holdout's variance norm, `build_aggregate_score_field`, the enrichment test's `full` and `central` rules under whole-week shifts, and Outcome 5's Q. *Its own:* the outage models, and the floors applied by refitting the corpus and norm.
+- *Varied.* The outage model and the floor (none, 1/3, 1/2, 2/3, 0.9, 1).
+- *Not varied.* Any effect; scattered single missing seconds; partial-egg coverage, which changes no feature; another k, stride or window.
+- *Limits the record states.* The real archive's outages; power under an effect; outage shapes beyond these episodes.
+- *Status.* Stage 1: the score rises steadily as the share falls. Stage 2: every floor holds under A and B. Coincident outages read as enrichment (C2 with no floor: mean T `full` +2.07, p < 0.01 in 0.34). Only floor 1 holds under every model, at about 0.8% of scored windows under A and B.
 
 **R28. §9.4's battery calibration at the tuning set's geometry and the main set's.**
 - *Record.* `docs/alternatives_diagnostics.md` 2026-11-21; pilots 2026-11-20.
@@ -463,7 +474,7 @@ Each was found by a later measurement, and each is on the record cited.
 ## 8. Not in this register
 
 - **Study 2.** Its simulations rest on a different protocol (`docs/proposal_study2.tex`) and other generators. They have a register of their own, `docs/study2_simulation_assumptions_register.md` (compiled 2026-11-18). None is entered here.
-- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the scan on windows with few complete sub-paths (`docs/phase4_diagnostics.md` 2026-11-13: P6); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8). The tolerance of §4.5's sixth criterion at production size has an entry since 2026-11-18 (R24).
+- **Study 1 records that bear on an assumption and have no entry yet.** Phase 5's summaries against the egg count and the coverage (`docs/phase5_diagnostics.md` 2026-09-08, first, second and fourth entries: S7, S8); the generators (iii) and (iv) of the Phase-5 battery (`docs/phase6_diagnostics.md` 2026-09-27 (third entry), 2026-09-28 (second entry): S2); §4.5's coverage measurements (`docs/phase2_diagnostics.md`: S8). The tolerance of §4.5's sixth criterion at production size has an entry since 2026-11-18 (R24).
 - **Build notes, cost and sizing pilots, mutation campaigns and numerical-stability records.** They steer no protocol decision.
 
 ## 9. Keeping it current

@@ -1812,7 +1812,7 @@ The owner decides, as an amendment.
   - Its calendar is the re-registered file (sha256 `6fac79fc…`), which `load_main_set_calendar` already pins.
   - The records go to a fresh directory.
 - **Pack 0 is set aside.** Its 72 records (job 1554598, model A, archives 0–71, at `685fae7`) were run on the old calendar and span. Their design record carries the old geometry, so compose refuses them, and they are kept, not composed.
-- **What does not change:** the models, the episode counts, the floors, the seed (2026111301), the rule and the reported quantities. Each model keeps its 3,000 episodes a span, as this note fixed them. On a span 6.7% longer that is about 6% fewer a day, stated here rather than rescaled. Stage 1's span stays at 5,479 days (`STAGE1_GEOMETRY`), the span its records hold.
+- **What does not change:** the models, the episode counts, the floors, the seed (2026111301), the rule and the reported quantities. *(Correction 2026-11-27: stage 2's seed is 2026111302, as the measurement above and the driver's `SEED2` fix it; 2026111301 is stage 1's. The records were drawn from 2026111302.)* Each model keeps its 3,000 episodes a span, as this note fixed them. On a span 6.7% longer that is about 6% fewer a day, stated here rather than rescaled. Stage 1's span stays at 5,479 days (`STAGE1_GEOMETRY`), the span its records hold.
 - **The cost, measured:**
   - Pack 0 took 5.60–5.70 hours an archive, against the 3 this note estimated, with a peak of 1.5 GB.
   - Scaled by the span, an archive now takes about 6.1 hours, and the 1,000 archives about 6,100 core-hours, against the 4,000 budgeted.
@@ -1844,6 +1844,7 @@ The owner decides, as an amendment.
   - **What was lost:** pack 0 had recorded 222 tasks, and its 24 running tasks were lost.
   - **The restart:** on restart, the packer reruns every index without a record, its 14 refused ones included. It also empties its `exits.txt`.
   - **The helper's list:** pack 0's indices were dropped from the helper's list before the helper started, so the two cannot run one task at once. The list is now pack 2's indices, then pack 1's in descending order. The old list is kept beside it.
+- **Read (2026-11-27).** All 1,000 records came in at `3179eeb`, and the 14 refused tasks and the 24 lost to the node fault were rerun. Composed, the rule recommends **floor 1**: only it holds under B, C0.5 and C2 (`docs/phase4_diagnostics.md` 2026-11-27). The decision is the owner's, as an amendment.
 
 ## 2026-11-14 — The real-archive driver: Phase 3, and the event-set layer it shares with Phases 4 and 5; the design, for the owner, before any build
 
