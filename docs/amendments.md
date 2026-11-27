@@ -11339,7 +11339,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **What is given up, stated.**
 - **A null law per window replaces the pooled one.** The tests read each window relative to noise on its own cells: an effect is read in units of the window's null spread, which differs with its egg count, so windows of different counts weigh differently than before.
-- **The cost and the precision on the archive are not measured**; the run read a table by (eggs, seconds), exact for whole-second gaps.
+- **The cost and the precision on the archive are not measured**; the run read a table by (eggs, seconds), exact for whole-second gaps. *(Cost measured 2026-11-27, `docs/phase5_diagnostics.md` 2026-11-27 (second entry): 1.25 s a 900-second window at 65 eggs on one core, 47 to 95 core-hours a run on the main set, about 590 to 790 Vanda core-hours over the headline, §8's two arms and both null controls. The estimates above hold. The precision is stated there, not measured.)*
 - **Phase 5's floors** were measured at one egg count with every second valid, where the construction changes nothing; on the archive's rosters the statistic they are read against is the standardised one.
 
 **Measurements affected:**
@@ -11349,6 +11349,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
 - `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. Its Phase-5 arm read the registered construction, and failed in every arm; the arm under the standardised construction has not been measured.
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
+- `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. The construction's cost, which this entry estimated: 47 to 95 core-hours a run on the main set; the estimates hold.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.
 

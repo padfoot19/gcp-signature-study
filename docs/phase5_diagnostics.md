@@ -1229,3 +1229,69 @@ measurement of §6.8.1's split levels (`docs/phase6_diagnostics.md` 2026-11-27) 
 Phase 5 stream conservative under the tuning set's varying rosters, so the null control's Phase-5
 arm fails under the registered construction whatever its levels: the same mechanism, read on a
 null control.
+
+## 2026-11-27 (second entry) — the standardised construction's cost: 1.25 s a 900-second window at 65 eggs on one core, close to linear in the egg count; 47 to 95 core-hours a run on the main set, about 590 to 790 Vanda core-hours over every run that reads Phase 5
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic windows and the
+calibrations' planned geometries only; no archive file read. **This entry measures; it moves no
+registered value.** Amendment 2026-11-27 estimated the construction's cost on the archive, about 2
+core-hours for the central reading and about 60 for the period reading's tiles, and said it was not
+measured.
+
+**What was run.** `gcpsig.network.phase5.standardised_triple` at `e3c2d4c` (1,000 null draws a
+window), on binomial 900-second windows with every second valid, at 13 egg counts from 10 to 138,
+five windows each, the median taken; one thread (OMP, OpenBLAS and MKL at 1), on the workstation.
+Seed 2026112703, fixed before any draw. The per-window cost was then summed by egg count,
+interpolated linearly, over each geometry's events. The main set comes from the period battery
+calibration's plan (465 events, 23,291 tiles, the `main_thinned` rosters of at most 65 eggs a
+year) and from the central calibration's `main_upper` rosters (37 to 138, every egg with a host
+period open), as a bracket. The tuning set comes from the split levels' plan (41 events, 808
+tiles, rosters of 10 to 37 eggs). A central window is read with ten baselines at its event's
+count, and a tile in six schedules. Every tile counts, an upper bound on the kept positions.
+Script, timings and sums: `results/study1_phase5_cost_2026-11-27/`.
+
+### Per window (seconds, one core)
+
+| eggs | 10 | 20 | 30 | 37 | 45 | 55 | 65 | 80 | 100 | 120 | 138 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| standardised | 0.18 | 0.33 | 0.50 | 0.66 | 0.83 | 1.03 | 1.25 | 1.58 | 2.15 | 2.73 | 3.37 |
+
+The registered triple costs a 460th of the standardised one at 10 eggs and a 1,220th at 138:
+the batched draws run faster per draw than one window's triple alone.
+
+### Per run (workstation core-hours)
+
+| run | central | period | total |
+|---|---|---|---|
+| main set, `main_thinned` | 1.7 | 44.9 | 46.6 |
+| main set, `main_upper` | 3.4 | 91.2 | 94.6 |
+| headline and §8's two arms (amendment 2026-11-26, second entry), `main_thinned` / `main_upper` | | | 140 / 284 |
+| one §6.8.1 or §6.8.2 replicate, tuning set | 0.05 | 0.66 | 0.71 |
+| each null control at 200 replicates | | | 141 |
+
+**In all: 420 to 570 workstation core-hours, about 590 to 790 on Vanda** at the 1.4 times the
+battery smoke measured there. §6.8.6's leave-outs re-run Phase 3 only, and Test D's perturbations
+do not touch Phase 5, so neither adds to it. The calibrations that read the registered triple, the
+construction's limit at one egg count (amendment 2026-11-27), add nothing either.
+
+### Checks
+
+- **The amendment's estimates hold.** About 2 and about 60 core-hours a run sit inside the
+  measured bracket, 1.7 to 3.4 and 45 to 91.
+- **The timing predicts a run in flight.** Phase 5 under the construction on one tuning-set
+  replicate is 2,539 s here. With Test A's 373 s and the factor 1.4, a task of five replicates is
+  about 5.7 hours on Vanda. The split levels' re-measurement (Vanda `1636446`, `1636447`) recorded
+  its first 144 tasks at about 6.
+
+### Precision, stated, not measured
+
+With K draws, a window's null mean carries error variance σ²/K, and its SD a relative error of
+about 1/√(2(K − 1)). So a standardised coordinate z carries added variance of about (1 + z²/2)/K,
+independent window to window: 0.0015 at |z| = 1 and 0.003 at |z| = 2, for K = 1,000. This is the
+"about a thousandth" amendment 2026-11-27 states. It was not measured on the archive's geometry.
+
+### What follows
+
+Nothing changes. The construction is most of a null-control replicate's cost, 2,539 of about 2,900
+s on the workstation. Over the protocol it is about a fifth of the period battery's stage one,
+about 3,700 Vanda core-hours.
