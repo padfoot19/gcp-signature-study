@@ -19,7 +19,7 @@
 # OUT holds plan.json, written on the workstation and copied here, and takes records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="77bb093"
+PRECOMMIT_SHA="02421c6"
 REPO="${REPO:-$HOME/gcpsig-nullsize}"
 OUT="${OUT:-$HOME/s1_null_streams_size}"
 PACK="${PACK:?set PACK}"
