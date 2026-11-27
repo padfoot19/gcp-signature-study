@@ -29,10 +29,19 @@ order. Fewer than ten are all used and flagged, and none leaves the window unmat
 The pool's size without criterion 5 is returned too, since §4.5 reports the events short of ten
 because of that criterion specifically.
 
+**Phase 5's preference** (§6.7; ``docs/preregistration_design_notes.md`` 2026-06-14, def-4).
+Phase 5's baselines prefer an exact active-egg-set match: with ``prefer_exact_active_set``, a
+window whose pool holds any candidate whose active eggs are the window's own draws from those
+candidates only, short of ten if they are fewer, under §4.5's shortfall rule unchanged; a window
+whose pool holds none falls back to the pool, and the fallback is recorded on the window
+(:attr:`MatchedWindow.exact_active_set`), so the share of events on each is auditable. Without
+it the draw is §4.5's, the same random stream consumed the same way.
+
 References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.1, Appendix A (N_baseline = 10).
-- ``docs/amendments.md`` 2026-11-14; registry entry ``s1-baseline-matching``.
+- ``docs/amendments.md`` 2026-11-14; registry entries ``s1-baseline-matching`` and
+  ``s1-phase5-exact-active-set-baseline``.
 """
 
 from __future__ import annotations
@@ -180,6 +189,12 @@ class MatchedWindow:
     pool_size: int
     #: The same without criterion 5, for §4.5's report of events short of ten because of it.
     pool_size_without_coverage: int
+    #: Phase 5's exact active-egg-set preference (§6.7): ``None`` where it was not applied,
+    #: ``True`` where the baselines were drawn from the candidates whose active eggs are the
+    #: window's, ``False`` where the pool held none and the draw fell back to it.
+    exact_active_set: bool | None = None
+    #: The pool's candidates whose active eggs are the window's; ``None`` where not applied.
+    exact_pool_size: int | None = None
 
     @property
     def short(self) -> bool:
@@ -202,6 +217,7 @@ def match_window(
     last_day: date,
     occupancy: Occupancy,
     rng: np.random.Generator,
+    prefer_exact_active_set: bool = False,
 ) -> MatchedWindow:
     """Draw one analysed window's baselines, and add them to ``occupancy``.
 
@@ -220,6 +236,9 @@ def match_window(
         Registered windows and the contrast's baselines drawn so far; updated with this draw.
     rng
         The contrast's seeded stream.
+    prefer_exact_active_set
+        Phase 5's preference (§6.7): draw from the pool's candidates whose active eggs are the
+        window's, where any is, and fall back to the pool where none is.
 
     Raises
     ------
@@ -232,6 +251,7 @@ def match_window(
     n_target = len(target.active_egg_ids)
     without_coverage: list[int] = []
     pool: list[int] = []
+    exact: list[int] = []
     for start in candidate_starts(window_start, duration_seconds, first_day, last_day):
         if occupancy.overlaps(start, start + duration_seconds):
             continue
@@ -243,11 +263,15 @@ def match_window(
         without_coverage.append(start)
         if abs(cells.coverage - target.coverage) <= COVERAGE_TOLERANCE:
             pool.append(start)
+            if cells.active_egg_ids == target.active_egg_ids:
+                exact.append(start)
+    on_exact = prefer_exact_active_set and bool(exact)
+    drawn_from = exact if on_exact else pool
     chosen: list[int] = []
-    for i in rng.permutation(len(pool)).tolist():
+    for i in rng.permutation(len(drawn_from)).tolist():
         if len(chosen) == N_BASELINE:
             break
-        start = pool[i]
+        start = drawn_from[i]
         if any(start < c + duration_seconds and c < start + duration_seconds for c in chosen):
             continue
         chosen.append(start)
@@ -260,6 +284,8 @@ def match_window(
         baselines=tuple(_at(s) for s in sorted(chosen)),
         pool_size=len(pool),
         pool_size_without_coverage=len(without_coverage),
+        exact_active_set=on_exact if prefer_exact_active_set else None,
+        exact_pool_size=len(exact) if prefer_exact_active_set else None,
     )
 
 
@@ -272,11 +298,13 @@ def match_contrast(
     last_day: date,
     registry: EventRegistry,
     rng: np.random.Generator,
+    prefer_exact_active_set: bool = False,
 ) -> tuple[MatchedWindow, ...]:
     """Match one contrast's windows in the order given: the plan's registry order.
 
     Each window draws from what the baselines drawn before it leave, so no two baselines of the
-    contrast share a second (amendment 2026-11-14).
+    contrast share a second (amendment 2026-11-14). ``prefer_exact_active_set`` is Phase 5's
+    preference (:func:`match_window`).
     """
     occupancy = registered_occupancy(registry)
     return tuple(
@@ -289,6 +317,7 @@ def match_contrast(
             last_day=last_day,
             occupancy=occupancy,
             rng=rng,
+            prefer_exact_active_set=prefer_exact_active_set,
         )
         for start, duration in windows
     )

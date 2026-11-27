@@ -187,6 +187,9 @@ class Phase5Result:
     #: The null draws each window's triple was read against (§6.7, amendment 2026-11-27);
     #: ``None`` where the registered triple was read.
     null_draws: int | None = NULL_DRAWS
+    #: The baselines whose active eggs are not their own event's, where the caller said which
+    #: event each baseline was matched to (``baseline_events``); ``None`` where it did not.
+    baselines_off_event_set: int | None = None
 
     __test__ = False
 
@@ -422,6 +425,33 @@ def _summarise_window(window: Window, null_draws: int | None = NULL_DRAWS) -> _W
     )
 
 
+def _baselines_off_event_set(
+    event_windows: Sequence[Window],
+    baseline_windows: Sequence[Window],
+    baseline_events: Sequence[int],
+) -> int:
+    """Return how many baselines' active eggs are not their own event's (§6.7's exact set).
+
+    Raises
+    ------
+    ValueError
+        If ``baseline_events`` does not name one event, in range, for each baseline, or leaves an
+        event with no baseline.
+    """
+    owners = [int(k) for k in baseline_events]
+    if len(owners) != len(baseline_windows):
+        raise ValueError(
+            f"baseline_events names {len(owners)} events for {len(baseline_windows)} baselines"
+        )
+    if any(not 0 <= k < len(event_windows) for k in owners):
+        raise ValueError("baseline_events names an event outside event_windows")
+    if set(owners) != set(range(len(event_windows))):
+        raise ValueError("an event has no baseline: §4.5 excludes it from the contrast")
+    return sum(
+        b.egg_ids != event_windows[k].egg_ids for b, k in zip(baseline_windows, owners, strict=True)
+    )
+
+
 def _active_egg_counts(
     event_windows: Sequence[Window],
     baseline_windows: Sequence[Window],
@@ -499,6 +529,7 @@ def run_phase5(
     exploratory_reason: str | None = None,
     active_set_shortfall_reason: str | None = None,
     null_draws: int | None = NULL_DRAWS,
+    baseline_events: Sequence[int] | None = None,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -576,6 +607,16 @@ def run_phase5(
         :data:`NULL_DRAWS` by default. ``None`` reads the registered triple, the standardised
         one's limit where every window has one egg count and every second valid; it, and fewer
         draws, need ``exploratory_reason`` (:func:`require_null_draws`).
+    baseline_events
+        For each baseline window, the index in ``event_windows`` of the event it was matched to.
+        Given, the shortfall flag is read as §6.7 states it, event by event: a baseline whose
+        active eggs are not its own event's needs ``active_set_shortfall_reason``, and events
+        may carry different counts from each other without one, since each is contrasted with
+        its own exact-set baselines (``docs/preregistration_design_notes.md`` 2026-06-14,
+        def-4). Not given, any two windows of different counts need it, the reading of the
+        calibrations, whose windows have one count. An archive's events never have one count,
+        so a run on one gives it; the count is recorded as
+        :attr:`Phase5Result.baselines_off_event_set`.
 
     Returns
     -------
@@ -612,10 +653,15 @@ def run_phase5(
         is deliberately not checked: the same contrast with disjoint egg ids at
         equal ``N`` returns a bit-identical p-value, because this function reads
         the ids only to count them.
+        With ``baseline_events``, if a baseline's active eggs are not its own event's and no
+        ``active_set_shortfall_reason`` was given.
     TypeError
         If ``active_set_shortfall_reason`` is neither ``None`` nor a string — the
         opt-out is a *reason*, and a stray ``True`` would reinstate the boolean flag
         the design avoids.
+    ValueError
+        Also if ``baseline_events`` does not name one event, in range, for each baseline, or
+        leaves an event with no baseline: §4.5 excludes an event with none from the contrast.
     """
     if isinstance(exploratory_reason, str) and not exploratory_reason.strip():
         # `require_prereg_permutations` checks `isinstance(..., str)` and returns, so `""`
@@ -659,7 +705,23 @@ def run_phase5(
                 f"{active_set_shortfall_reason!r}. Pass a reason, never a placeholder."
             )
     active_egg_counts = _active_egg_counts(event_windows, baseline_windows)
-    if len(active_egg_counts) > 1 and active_set_shortfall_reason is None:
+    off_event_set = (
+        None
+        if baseline_events is None
+        else _baselines_off_event_set(event_windows, baseline_windows, baseline_events)
+    )
+    if off_event_set and active_set_shortfall_reason is None:
+        raise ProtocolViolationError(
+            f"Phase 5 (§6.7): {off_event_set} baseline windows' active eggs are not their own "
+            "event's. §6.7 prefers an exact active-egg-set match and requires its shortfall "
+            "flag where an event falls back to the §4.5 ±2 count criterion — pass "
+            "active_set_shortfall_reason to declare that fallback."
+        )
+    if (
+        baseline_events is None
+        and len(active_egg_counts) > 1
+        and active_set_shortfall_reason is None
+    ):
         raise ProtocolViolationError(
             "Phase 5 (§6.7) was handed windows carrying "
             f"{len(active_egg_counts)} different active-egg counts {active_egg_counts}. "
@@ -747,4 +809,5 @@ def run_phase5(
         baseline_coverage=float(np.mean([w.coverage for w in baseline_windows])),
         active_set_shortfall=active_set_shortfall_reason,
         null_draws=null_draws,
+        baselines_off_event_set=off_event_set,
     )

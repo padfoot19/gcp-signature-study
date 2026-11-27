@@ -17,6 +17,7 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatu
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import (
     N_BASELINE,
+    MatchedWindow,
     Occupancy,
     candidate_starts,
     match_contrast,
@@ -316,3 +317,152 @@ def test_a_contrast_shares_no_second_between_its_windows_baselines(index: Archiv
     starts = sorted(int(b.timestamp()) for m in matched for b in m.baselines)
     assert len(starts) == 3 * N_BASELINE
     assert all(b - a >= 900 for a, b in pairwise(starts))
+
+
+# --- Phase 5's exact active-egg-set preference (§6.7; design note 2026-06-14, def-4) ----------
+
+SETS = ((1, 2, 3, 4, 5), (1, 2, 3, 4, 6), (1, 2, 3, 4))
+
+
+def _set_of(day: date) -> tuple[int, ...]:
+    """Wednesdays rotate three rosters week by week, each within ±2 of the others; other days
+    hold eggs 1 to 5."""
+    return SETS[(day - FIRST).days // 7 % 3] if day.weekday() == 2 else SETS[0]
+
+
+@pytest.fixture(scope="module")
+def rotating() -> ArchiveIndex:
+    rng = np.random.default_rng(20261127)
+    days: dict[date, DayCells] = {}
+    day = FIRST
+    while day <= LAST:
+        eggs = _set_of(day)
+        valid = rng.random((len(eggs), DAY_SECONDS)) < 0.95
+        days[day] = DayCells(day=day, egg_ids=eggs, packed=np.packbits(valid, axis=1))
+        day += timedelta(days=1)
+    return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+
+def _wednesday(eggs: tuple[int, ...]) -> datetime:
+    day = next(
+        FIRST + timedelta(days=d)
+        for d in range(30, 60)
+        if (FIRST + timedelta(days=d)).weekday() == 2 and _set_of(FIRST + timedelta(days=d)) == eggs
+    )
+    return datetime(day.year, day.month, day.day, 6, 0, 13, tzinfo=UTC)
+
+
+class TestPhase5ExactActiveSet:
+    def test_a_window_draws_only_from_candidates_with_its_own_active_eggs(
+        self, rotating: ArchiveIndex
+    ) -> None:
+        start = _wednesday(SETS[0])
+        pool, _ = _pool_by_hand(rotating, start, 300, 3, Occupancy())
+        target = rotating.window(start, 300).active_egg_ids
+        exact = {
+            s
+            for s in pool
+            if rotating.window(datetime.fromtimestamp(s, UTC), 300).active_egg_ids == target
+        }
+        assert target == SETS[0] and 0 < len(exact) < len(pool)
+        m = match_window(
+            start,
+            300,
+            tau=3,
+            index=rotating,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(11),
+            prefer_exact_active_set=True,
+        )
+        assert m.exact_active_set is True and m.exact_pool_size == len(exact)
+        assert m.pool_size == len(pool) and len(m.baselines) == N_BASELINE
+        assert {int(b.timestamp()) for b in m.baselines} <= exact
+        # Without the preference the same stream draws off the window's set.
+        plain = match_window(
+            start,
+            300,
+            tau=3,
+            index=rotating,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(11),
+        )
+        assert plain.exact_active_set is None and plain.exact_pool_size is None
+        assert {int(b.timestamp()) for b in plain.baselines} - exact
+
+    def test_a_window_whose_pool_holds_no_exact_set_falls_back_to_section_4_5s_draw(
+        self, rotating: ArchiveIndex
+    ) -> None:
+        """Every day holding the window's roster on a Wednesday is occupied whole, its own and every
+        third Wednesday after, so the pool holds only the other two rosters."""
+        start = datetime(2010, 1, 6, 6, 0, 13, tzinfo=UTC)
+        assert rotating.window(start, 300).active_egg_ids == SETS[0]
+        same_roster = [
+            int(datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp())
+            for d in (FIRST + timedelta(days=k) for k in range(90))
+            if d.weekday() == 2 and _set_of(d) == SETS[0]
+        ]
+
+        def draw(prefer: bool) -> MatchedWindow:
+            return match_window(
+                start,
+                300,
+                tau=3,
+                index=rotating,
+                first_day=FIRST,
+                last_day=LAST,
+                occupancy=Occupancy([(s, s + DAY_SECONDS) for s in same_roster]),
+                rng=np.random.default_rng(12),
+                prefer_exact_active_set=prefer,
+            )
+
+        m, plain = draw(True), draw(False)
+        assert m.exact_active_set is False and m.exact_pool_size == 0 and m.pool_size > 0
+        assert m.baselines == plain.baselines
+
+    def test_where_every_candidate_holds_the_windows_set_the_draw_is_section_4_5s(
+        self, index: ArchiveIndex
+    ) -> None:
+        """The module's index holds eggs 1 to 5 every day its ±2 criterion admits, so the exact
+        pool is the pool and the preference consumes the stream as §4.5's draw does."""
+        start = TestMatchWindow.START
+
+        def draw(prefer: bool) -> MatchedWindow:
+            return match_window(
+                start,
+                300,
+                tau=3,
+                index=index,
+                first_day=FIRST,
+                last_day=LAST,
+                occupancy=Occupancy(),
+                rng=np.random.default_rng(13),
+                prefer_exact_active_set=prefer,
+            )
+
+        m, plain = draw(True), draw(False)
+        assert m.exact_active_set is True and m.exact_pool_size == m.pool_size
+        assert m.baselines == plain.baselines
+
+    def test_a_contrast_carries_the_preference_to_every_window(
+        self, rotating: ArchiveIndex
+    ) -> None:
+        start = _wednesday(SETS[0])
+        windows = [(start, 300), (start + timedelta(minutes=20), 300)]
+        matched = match_contrast(
+            windows,
+            tau=3,
+            index=rotating,
+            first_day=FIRST,
+            last_day=LAST,
+            registry=EventRegistry(events=()),
+            rng=np.random.default_rng(14),
+            prefer_exact_active_set=True,
+        )
+        assert all(m.exact_active_set is True for m in matched)
+        for m in matched:
+            for b in m.baselines:
+                assert rotating.window(b, 300).active_egg_ids == SETS[0]

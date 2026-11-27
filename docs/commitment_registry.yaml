@@ -3496,21 +3496,32 @@ commitments:
       - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
       - gcpsig.controls.runners.pseudorandom_substrate.split_level_arm
       - gcpsig.controls.runners.pseudorandom_substrate.read_test_a_arm
+      - gcpsig.controls.runners.pseudorandom_substrate.read_phase5_arm
+      - gcpsig.network.inputs.central_windows
+      - gcpsig.network.inputs.period_triples
       - gcpsig.supervised.period_rule.tile_admissible
       - gcpsig.supervised.phase3.period.prepare_period_blocks
     exercised_by:
       - tests/controls/runners/test_pseudorandom_substrate.py
+      - tests/network/test_inputs.py
       - tests/supervised/test_period_rule.py
     wired_into: []
     note: >
       FILED 2026-11-26 with the amendment; the §6.8.1 replicate on its real substrate and the
       split-level arm BUILT the same day. A replicate clones the tuning span, cleans and indexes
       it, and runs Test A on the tuning set under both rules, the period rule's shadows tuning
-      weeks (period_rule's sample_set). UNWIRED: no driver runs 200 replicates, and the lock-in
-      gate still reads one Test-A stream and one Phase-5 stream at alpha. Not built: the
-      Phase-5 arm on the real substrate (Phase 5 has no archive run), and §6.8.2's runner
-      (s1-shuffled-event-control). The false-block rate under the split levels is owed a
-      measurement.
+      weeks (period_rule's sample_set). The Phase-5 arm on the real substrate BUILT 2026-11-27:
+      the replicate runs Phase 5 under both rules, the central joint headline on its own
+      exact-set baselines (s1-phase5-exact-active-set-baseline) read event by event, the period
+      reading on the period rule's tiles, each triple against its own null (amendment
+      2026-11-27); read_phase5_arm reads the two at alpha/2, kept apart from the Test-A arm since a
+      failure demotes rather than blocks. The Test-A arm's false-block rate under the split levels
+      was measured on synthetic nulls (0.097 over 4,000, against 0.082 +- 0.016 for independent
+      streams) and stands, disclosed (docs/phase6_diagnostics.md 2026-11-27, both entries); the
+      Phase-5 arm's under the standardised construction is being measured. UNWIRED: no driver runs
+      200 replicates, and the lock-in gate still reads one Test-A stream and one Phase-5 stream at
+      alpha; its reading of the two arms waits on that driver's verdict document. Not built:
+      §6.8.2's runner (s1-shuffled-event-control).
 
   - id: s1-null-control-ks-criterion
     study: 1
@@ -6148,12 +6159,30 @@ commitments:
       flag — only when no exact-set match exists; the preference is what cancels the
       N-dependence of the spectral-radius and participation-ratio summaries in the
       event-vs-baseline contrast.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.matching.match_window
+      - gcpsig.eventset.matching.match_contrast
+      - gcpsig.network.phase5.run_phase5
+      - gcpsig.network.inputs.central_windows
+    exercised_by:
+      - tests/eventset/test_matching.py
+      - tests/network/test_phase5.py
+      - tests/network/test_inputs.py
+      - tests/controls/runners/test_pseudorandom_substrate.py
     wired_into: []
     note: >
-      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
+      BUILT 2026-11-27 for §6.8.1's Phase-5 arm on its real substrate. match_window's
+      prefer_exact_active_set draws from the pool's candidates whose active eggs are the
+      window's where any is, short of ten if fewer, and falls back to the pool where none is,
+      recording which on MatchedWindow.exact_active_set (def-4's per-event record); without it
+      the draw is §4.5's, the stream consumed the same way. run_phase5's baseline_events reads
+      §6.7's shortfall flag event by event: a baseline off its own event's set needs the
+      reason, and events of different counts do not. Read flat, as before, any two counts
+      needed it, so a run on the archive, whose events never share one count, would have
+      declared a fallback that did not happen. UNWIRED: Phase 5 has no archive run; the
+      substrate replicate is its one caller. Not built: def-4's logged N and Jaccard
+      distributions. FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form, and NOT covered by s1-baseline-matching, whose statement enumerates only §4.5's
       five criteria and whose owed facts are the coverage read and the criterion-5 shortfall
       count. The baseline CONSTRUCTION remains absent — nothing in src/ builds matched
