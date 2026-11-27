@@ -2010,3 +2010,72 @@ the headline T on the 2026-09-26 registry snapshot (808 period tiles). One repli
 4.4 million for the period reading (808 tiles in six schedules): 0.9% and 9.7% of the span's 44.8
 million. So at most about ten replicates of the full pipeline fit the span disjointly. Option (a),
 disjoint replicates, cannot reach 200; the study is of option (b), overlapping replicates.
+
+## 2026-11-28 (second entry) — §6.8.2's replicate scheme: the study, its cells and its line; fixed before any replicate
+
+*The owner approved this design on 2026-11-28, with the four choices below.*
+
+**The question.** Do 200 shuffled placements sharing the one tuning archive fail §6.8.2's arms
+more often than 200 independent replicates? Placements are drawn independently given the archive,
+and each placement's permutation p is valid within it if its windows' labels are exchangeable, so
+overlap may cost little. But every placement shares the archive's own departures from the null law,
+the effect the split levels' measurement found in its pools (`docs/phase6_diagnostics.md`
+2026-11-27, second entry). The study measures which dominates.
+
+**The substrate** (synthetic, no archive file read): the tuning span's 518 days, each day's roster
+the egg-host table's open periods as the battery calibration reads them, 1998-08-01 to 04 absent as
+in GCP's listing, Binomial(200, ½) trials, every second valid. §4.2's seven eggs are excluded as in
+production.
+
+**A placement** (the runner's rules, decided 2026-11-28):
+- Each of the 41 tuning events at the headline T (registry snapshot 2026-09-26), in registry order,
+  moves its whole schedule by a whole number of days, uniform among the shifts that keep it inside
+  the span.
+- It is drawn again if any of its windows overlaps a real registered window or another event of
+  the placement, or if its T-window is not admitted or gets no §4.5 baseline.
+- An event with fewer than five admissible shadow weeks is read on the central rule only, as the
+  headline reads one. It is counted.
+- Test A's baselines are §4.5's draw. Phase 5's are its own, preferring the exact active-egg set.
+- Every permutation, central and period, is drawn from the placement's own seed (the owner's
+  choice; production keys the period reading's on the block count alone, which on one archive
+  would give every placement the same permutations).
+
+**What a placement reads.** The runner's whole pipeline: Test A's central p and both period
+halves'; Phase 5's central joint headline (exact-set baselines, read event by event) and its
+period reading, each triple standardised; the split levels (Test A at α/3, Phase 5 at α/2).
+- **B = 1,000** for every permutation test, declared. Both cells read the same B, so B does not
+  enter the comparison.
+- **Phase 5's standardisation** reads one table of 1,000,000 draws per egg count. Every window here
+  is all-valid, so this is the construction's limit, declared.
+
+**Cells.**
+- **Overlap:** 100 synthetic archives, each with 200 placements. Each archive gives one verdict per
+  arm.
+- **Independent:** 100 arms of 200 placements, each on a fresh archive of its own. Everything else
+  is the overlap cell's.
+- **Stage 2,** only where stage 1 is ambiguous for an arm: 400 per cell, the first 100 the stage-1
+  records.
+
+**The line** (owner, 2026-11-28; each arm read on its own). d is the false-block rate under
+overlap minus the independent cell's, with its 99% interval (Newcombe's hybrid score method).
+- **Overlap stands** for an arm if the interval's upper end is below 0.05.
+- **It fails** if the lower end is above 0.05. A remedy is then the owner's decision.
+- Otherwise stage 2 runs, and at 400 the same reading decides. Its third outcome is reported as
+  ambiguous for the owner.
+
+**Reported, with no line:**
+- Each stream's K–S and rate-conjunct rejection rates at its split level, in each cell.
+- Each stream's between-archive spread of its share below 0.05, in the overlap cell, against the
+  binomial's 0.05·0.95/200: the mechanism.
+- The pooled p-values' K–S, per cell and stream.
+- Redraws per placement, by cause, and events read on the central rule only.
+
+**Seed** 2026112801, fixed here before any replicate (amendment 2026-10-08).
+
+**Cost.** About 1,300 Vanda core-hours for stage 1 on CFP05. The overlap cell is about 480, with
+each archive's tile features computed once and cached, which leaves the output unchanged. The
+independent cell is about 820. A stage 2 adds about 3,900.
+
+**Built so the runner is measured, not a copy.** The placement rules go into production as the
+§6.8.2 runner's placement step, and the study's driver calls them. The real runner then reads the
+same code on the archive's tuning files.
