@@ -1271,14 +1271,14 @@ class TestUnsynchronisedEggs:
 
     def test_phase_4s_feature_excludes_them(self, archive: Path) -> None:
         """Through the scan's own reader, against the kept eggs' series computed from the columns."""
-        from gcpsig.anomaly.scan import _signature_for_window
+        from gcpsig.anomaly.scan import Unscored, _signature_for_window
         from gcpsig.paths.features import subpath_expected_signature
 
         full = build_window(archive, self.START, 900, excluded_eggs=frozenset())
         z = (full.trial_sums[:, :2].astype(np.float64) - 100.0) / math.sqrt(50.0)
         expected = subpath_expected_signature(z.sum(axis=1) / math.sqrt(2.0), tau=3, depth=5)
         got = _signature_for_window(archive, self.START, 900)
-        assert got is not None
+        assert not isinstance(got, Unscored)
         np.testing.assert_allclose(got, expected)
 
     def test_phase_1s_reader_keeps_them(self, archive: Path) -> None:

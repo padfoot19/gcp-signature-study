@@ -340,6 +340,7 @@ def _scan_and_save(job: tuple[ScanChunk, Path, Path, dict[str, str]]) -> tuple[i
     doc = {
         "chunk": chunk.index,
         "n_skipped_windows": result.n_skipped_windows,
+        "n_partial_windows": result.n_partial_windows,
         "provenance": provenance,
     }
     try:

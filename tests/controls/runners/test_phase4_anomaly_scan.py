@@ -231,7 +231,7 @@ def substitute_scan(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
 
     def fake_scan(*args: Any, holdout_window_starts: Any, **kwargs: Any) -> ScanResult:
         state["holdout_seen"] = holdout_window_starts
-        return ScanResult(scores=state["scores"], n_skipped_windows=0)
+        return ScanResult(scores=state["scores"], n_skipped_windows=0, n_partial_windows=0)
 
     monkeypatch.setattr(scan_module, "fit_holdout_scorer", fake_fit)
     monkeypatch.setattr(scan_module, "run_scan", fake_scan)
@@ -303,7 +303,7 @@ class TestEndToEndSynthetic:
         assert headline.n_grid_windows == _N_DAYS * _WINDOWS_PER_DAY
         assert headline.n_windows_scored == echo["n_scored"]
         assert (
-            echo["n_scored"] + echo["holdout_size"] + echo["n_skipped"] + 2
+            echo["n_scored"] + echo["holdout_size"] + echo["n_skipped"] + echo["n_partial"] + 2
             == headline.n_grid_windows
         )
 

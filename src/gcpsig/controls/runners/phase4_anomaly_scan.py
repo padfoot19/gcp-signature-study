@@ -374,6 +374,7 @@ def run_phase4_anomaly_scan(
         holdout_size=len(fit.holdout_window_starts),
         n_scored=len(scan.scores),
         n_skipped=scan.n_skipped_windows,
+        n_partial=scan.n_partial_windows,
         calendar_sha256=events_digest(events),
         rejected_sha256=events_digest(rejected_events),
     )
@@ -459,6 +460,7 @@ def _build_config_echo(
     holdout_size: int,
     n_scored: int,
     n_skipped: int,
+    n_partial: int,
     calendar_sha256: str,
     rejected_sha256: str,
 ) -> dict[str, Any]:
@@ -488,6 +490,7 @@ def _build_config_echo(
         "holdout_size": int(holdout_size),
         "n_scored": int(n_scored),
         "n_skipped": int(n_skipped),
+        "n_partial": int(n_partial),
         # The calendar the run read (S1).
         "calendar_sha256": calendar_sha256,
         "rejected_sha256": rejected_sha256,

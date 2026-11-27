@@ -125,7 +125,7 @@ def _counting(scanned: list[int], chunked: dict[int, pd.DataFrame]) -> Any:
 
     def scan(chunk: ScanChunk) -> ScanResult:
         scanned.append(chunk.index)
-        return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+        return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0)
 
     return scan
 
@@ -227,7 +227,10 @@ class TestChunkedScan:
         for chunk in chunks:
             path = chunk_path(tmp_path, 3, chunk)
             path.parent.mkdir(parents=True, exist_ok=True)
-            save_chunk(ScanResult(scores=chunked[chunk.index], n_skipped_windows=0), path)
+            save_chunk(
+                ScanResult(scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0),
+                path,
+            )
         (chunk_path(tmp_path, 3, chunks[0]).parent / "chunk_000.json").write_text("{}")
         field_ = load_replicate_field(tmp_path, 3, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
         whole = scanned[2]
@@ -337,7 +340,9 @@ class TestChunkedScan:
         rep = replicate_dir(scan_dir, 0)
         rep.mkdir(parents=True)
         for chunk in chunks:
-            result = ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+            result = ScanResult(
+                scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0
+            )
             save_chunk(result, chunk_path(scan_dir, 0, chunk))
         block = rep / block_record_name(0, "20261002T013358")
         doc = {"chunks_scanned": [c.index for c in chunks], "provenance": {"git_head": "aaaaaaa"}}
@@ -446,7 +451,7 @@ class TestChunkedScan:
         def beaten_by_job_1(chunk: ScanChunk) -> ScanResult:
             doc = {"chunk": chunk.index, "provenance": {"git_head": "aaaaaaa", "archive": "/abs/a"}}
             record.write_text(json.dumps(doc))
-            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0)
 
         run = {"grid": SCAN_GRID, "chunks": chunks, "scan_dir": scan_dir, "replicate": 0}
         monkeypatch.setattr(scan_run, "_scan_one", beaten_by_job_1)
@@ -582,7 +587,7 @@ class TestChunkedScan:
             if chunk.index == 1:
                 raise KeyboardInterrupt
             scanned.append(chunk.index)
-            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0)
+            return ScanResult(scores=chunked[chunk.index], n_skipped_windows=0, n_partial_windows=0)
 
         archive = tmp_path / "root" / "rep00" / "archive"
         monkeypatch.setattr(scan_run, "_scan_one", killed_in_chunk_1)
@@ -677,7 +682,8 @@ class TestChunkedScan:
         monkeypatch.setattr(scan_run, "_scan_one", _counting(scanned, chunked))
         replicate_dir(tmp_path, 0).mkdir(parents=True)
         save_chunk(
-            ScanResult(scores=chunked[0], n_skipped_windows=0), chunk_path(tmp_path, 0, chunks[0])
+            ScanResult(scores=chunked[0], n_skipped_windows=0, n_partial_windows=0),
+            chunk_path(tmp_path, 0, chunks[0]),
         )
         scan_and_save_chunks(tmp_path / "a", None, SCAN_GRID, chunks, tmp_path, 0, workers=1)  # type: ignore[arg-type]
         assert scanned == [0, 1]
@@ -708,9 +714,14 @@ class TestChunkedScan:
     def test_a_chunk_is_never_overwritten(
         self, chunked: dict[int, pd.DataFrame], tmp_path: Path
     ) -> None:
-        save_chunk(ScanResult(scores=chunked[0], n_skipped_windows=0), tmp_path / "c.parquet")
+        save_chunk(
+            ScanResult(scores=chunked[0], n_skipped_windows=0, n_partial_windows=0),
+            tmp_path / "c.parquet",
+        )
         written = (tmp_path / "c.parquet").read_bytes()
-        other = ScanResult(scores=chunked[1], n_skipped_windows=0)  # other bytes (lens 7, V8)
+        other = ScanResult(
+            scores=chunked[1], n_skipped_windows=0, n_partial_windows=0
+        )  # other bytes (lens 7, V8)
         with pytest.raises(FileExistsError):
             save_chunk(other, tmp_path / "c.parquet")
         assert (tmp_path / "c.parquet").read_bytes() == written
@@ -912,7 +923,7 @@ class TestFidelityRead:
                 path = chunk_path(tmp_path, r, chunk)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 part = frame[in_chunk].reset_index(drop=True)
-                save_chunk(ScanResult(scores=part, n_skipped_windows=0), path)
+                save_chunk(ScanResult(scores=part, n_skipped_windows=0, n_partial_windows=0), path)
         events = [
             EventWindow(
                 i,
@@ -1483,7 +1494,7 @@ class TestTheCampaignCells:
                 path = chunk_path(tmp_path, r, chunk)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 part = frame[in_chunk].reset_index(drop=True)
-                save_chunk(ScanResult(scores=part, n_skipped_windows=0), path)
+                save_chunk(ScanResult(scores=part, n_skipped_windows=0, n_partial_windows=0), path)
         events = [
             EventWindow(
                 i,

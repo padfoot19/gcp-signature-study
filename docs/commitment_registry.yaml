@@ -3947,6 +3947,42 @@ commitments:
       protocol says is set by the §9.2 calibration run. Must land before OSF lock-in and
       before any Phase 3-5 run on the real archive.
 
+  - id: s1-scan-complete-windows-only
+    study: 1
+    source: >
+      docs/pre_registration.md §6.6 item 1 and Appendix A ("Phase-4 scored window"), AS AMENDED
+      by docs/amendments.md 2026-11-27 (second entry)
+    statement: >
+      §6.6 scores a window only if every tau_s* = 3 s sub-path is complete, an egg reporting in
+      each of its seconds. A window with some complete sub-paths but not all is not scored, does
+      not enter the holdout corpus, and is counted apart from the windows with no complete
+      sub-path.
+    status: implemented
+    symbols:
+      - gcpsig.anomaly.scan.Unscored
+      - gcpsig.anomaly.scan.ScanResult
+      - gcpsig.anomaly.scan.run_scan
+      - gcpsig.anomaly.scan.fit_holdout_scorer
+    exercised_by:
+      - tests/anomaly/test_scan.py
+      - tests/controls/runners/test_phase4_anomaly_scan.py
+    wired_into:
+      - src/gcpsig/anomaly/scan.py
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+      - src/gcpsig/controls/phase4_scan_run.py
+    note: >
+      FILED AND BUILT 2026-11-27 with the amendment. The rule's basis is the two-stage
+      partial-window measurement (docs/phase4_diagnostics.md 2026-11-13 and 2026-11-27; register
+      R36). Every floor held when outages were independent of events or followed their era, and
+      only this one held when they coincided with events. One check in _signature_for_window
+      serves both the holdout fit and the scan, so the corpus and the scored set agree. The
+      runner's config echo carries n_partial beside n_skipped, and the §6.8.5 chunk records carry
+      n_partial_windows. Power check: removing the check, or applying it to the holdout only or
+      the scan only, each fails a test in tests/anomaly/test_scan.py. On an archive with no
+      partial window every score is byte-identical to the old rule's; otherwise the corpus loses
+      its partial windows and the norm is refitted. §8's out-of-bound and error-list arms inherit
+      the rule, since they re-run Phase 4 as the headline reads it.
+
   - id: s1-feature-complete-subpaths
     study: 1
     source: >
@@ -3958,7 +3994,8 @@ commitments:
       reports is left out, not read as a zero increment. A window with none has no feature at
       that scale: an event's window leaves that scale's analysis and is reported, a §6.4
       perturbed window leaves its perturbation, a §4.5 candidate is passed over, a §6.6 scan
-      window is not scored and is counted. On §8's arm the check reads the primary analysis's
+      window is not scored and is counted. §6.6 also leaves unscored a window with some complete
+      sub-paths but not all (amendment 2026-11-27, second entry; s1-scan-complete-windows-only). On §8's arm the check reads the primary analysis's
       cells, and an arm window left with none is refused. The whole-window echo reads only windows
       with every second reported, and the number it leaves out is reported beside it (amendment
       2026-11-13, fourth entry; until then it kept the zero increments).
@@ -4005,7 +4042,9 @@ commitments:
       of complete sub-paths: with 8% of one arm's seconds unreported one at a time the RBF
       report rejected a null in 0.855 to 0.980 of replicates at tau_s = 15, and the linear
       statistic at tau_s = 15 in 0.080 to 0.083. Whether §4.5 should match that share is the
-      owner's. §6.6's scan on windows with few complete sub-paths is unmeasured.
+      owner's. §6.6's scan on windows with few complete sub-paths was unmeasured until
+      2026-11-13 and 2026-11-27 (docs/phase4_diagnostics.md); the owner then amended §6.6
+      (s1-scan-complete-windows-only).
       The owner decided on 2026-11-12 to add the sixth criterion, its tolerance measured first.
       MEASURED 2026-11-18 (docs/phase3_diagnostics.md 2026-11-18; Atlas 1040557[], 200 replicates
       at the production size): the linear tests hold at every imbalance tried, up to 6/60. RBF at

@@ -11349,3 +11349,71 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.
+
+## 2026-11-27 (second entry) — §6.6 scores a window only when every sub-path is complete: a window with a second no egg reports is not scored, as one with no complete sub-path is not
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Phase 4 has never run on real data.
+- **Found by:** lock-in reminder 27. A two-stage measurement was fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-13, both stages). Its results are in `docs/phase4_diagnostics.md` 2026-11-13 (stage 1, the mechanism) and 2026-11-27 (stage 2, the test).
+- **Decided:** by the owner on 2026-11-27, on the recommendation of the rule fixed with stage 2.
+
+**Sections affected:**
+- `pre_registration.md` §6.6: item 1's sentence on windows with no feature.
+- `pre_registration.md` Appendix A: a new row, "Phase-4 scored window".
+- **Cascade into `proposal_v2.tex`:** §5.1, its Phase 4 paragraph, which says a window with no complete sub-path is not scored. The PDF is rebuilt in the same commit.
+- **No text change, but read under it:** §8's out-of-bound and error-list arms re-run Phase 4's test as the headline reads it (amendment 2026-11-26, second entry). The floor therefore holds in both arms.
+- **Not affected:** `pre_registration.md` §5.1, §4.5, §6.4 and §6.7. Phase 3, the baseline matcher, Test D and Phase 5 keep §5.1's mean over complete sub-paths (amendment 2026-11-11, fourth entry).
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The measurement.** The windows were 1,000 null archives at the main set's geometry, on the registered calendar, with 250 for each of four outage models:
+- **A:** episodes independent of events;
+- **B:** episodes placed by event era;
+- **C0.5 and C2:** episodes coinciding with 0.5% and 2% of headline windows.
+
+The archives were read at six floors on the share of complete sub-paths. A floor held when the mean over 250 archives of both rules' standardised T stayed at most +0.15.
+- **Under A and B,** every floor held, including no floor. Under B with no floor, `full`'s T was +0.121.
+- **Under C0.5,** only 0.9 and 1 held. With no floor, `full`'s T was +0.531.
+- **Under C2,** only 1 held. With no floor, `full`'s T was +2.071, and p < 0.01 in 0.340 of archives.
+- **The rule's recommendation** is the least strict floor holding under B, C0.5 and C2. That is 1: every sub-path complete.
+- **Stage 1** showed why. A partial window's feature is a mean over fewer sub-paths, so it is noisier. Its normal score rises steadily as the share falls: +0.08 at 0.9 or more, up to +3.5 below 0.1.
+
+**The decision** (the owner, 2026-11-27):
+1. **What is scored.** §6.6 scores a window only if every one of its τ_s\* = 3 s sub-paths is complete, that is, only if an egg reports in each of its seconds.
+2. **What happens to any other window.** A window with a second that no egg reports is treated as a window with no complete sub-path already is: it is not scored, does not enter the holdout corpus, and is counted.
+3. **The counts.** The two counts are reported apart: windows with no complete sub-path, and windows with some but not all.
+4. **Unchanged.**
+   - A scored window's feature (now the mean over all its sub-paths);
+   - the window, stride, holdout fraction and k;
+   - both rules, the de-seasonalisation, the whole-week null, the threshold and Outcome 5's Q;
+   - §5.1's mean over complete sub-paths everywhere else.
+
+**What it costs, measured:**
+- **Under A and B:** about 0.8% of scored windows, and 0.77% and 0.83% of headline windows.
+- **Under C0.5 and C2:** 2.35% and 6.97% of headline windows, which is the share those models' outages touched. The floor drops exactly the windows the coincident outages touched.
+- **On the real archive:** the rate is unknown until the archive is read, which is why the counts are reported.
+
+**Chosen over:**
+- **A floor of 0.9.** It costs about 0.5% of scored windows and holds under C0.5. Under C2 it fails: `full`'s T is +0.467.
+- **2/3, 1/2 and 1/3.** Each fails under both coincident models.
+- **No floor,** the rule until now. It fails under both coincident models, though it holds when outages are independent of events or follow their era.
+
+**The original text.** §6.6 item 1's last sentence, extended (not replaced):
+
+> A window with no complete sub-path has no feature, as one with no reporting egg has none: it is not scored, it does not enter the holdout corpus, and the count of such windows is reported *(amendment 2026-11-11, fourth entry)*.
+
+**In the same commit, adding nothing further to the protocol:**
+- **The scan's code.** `anomaly.scan` leaves unscored a window with a second no egg reports. `run_scan` counts such windows apart from those with no complete sub-path, and `fit_holdout_scorer` leaves them out of the corpus.
+  - On an archive with no partial window, every score is byte-identical to before.
+  - Elsewhere the corpus loses its partial windows, so the variance norm is refitted and the complete windows are re-scored against it, as stage 2 scored them.
+  - The §6.8.5 control's runners and §8's arms inherit the rule through `run_scan`.
+- **The registry.** `s1-feature-complete-subpaths` is reworded for §6.6, and a new entry, `s1-scan-complete-windows-only`, records the floor, implemented and wired.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-11-13 — **basis**. Stage 1.
+- `docs/phase4_diagnostics.md` 2026-11-27 — **basis**. Stage 2.
+- `docs/phase4_diagnostics.md` 2026-10-16 — **unaffected**. The §6.8.5 control's kNN archives draw every second (`controls.phase4_knn_archives.simulate_seconds`), so none of their windows is partial. The score-level arms read no feature.
+- `docs/phase4_diagnostics.md` 2026-10-21 (second entry) — **unaffected**, likewise.
+- `docs/phase4_diagnostics.md` 2026-10-21 (third entry) — **unaffected**. Q's estimator was measured with days that have no scored window, and the floor adds unscored windows of that kind. Stage 2 read Q above its band in 0.004–0.028 of archives under every floor.
+- `docs/phase4_diagnostics.md` 2026-10-22 (second entry) — **unaffected**, likewise.
+- `docs/phase3_diagnostics.md` 2026-11-11 — **unaffected**. Phase 3's feature does not change.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.

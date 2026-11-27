@@ -57,11 +57,13 @@ from gcpsig.anomaly import (
     run_scan,
 )
 from gcpsig.anomaly.scan import build_window_starts
+from gcpsig.anomaly.score import KNNAnomalyScorer
+from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     PseudoArchiveEmitter,
 )
-from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.features import complete_subpaths, window_feature
 from gcpsig.paths.window import build_window
 
 # ---------------------------------------------------------------------------
@@ -566,28 +568,28 @@ class TestEndToEndDeterminism:
 
 
 class TestAWindowWithNoFeatureIsNotScored:
-    """§6.6 scores a window on its complete sub-paths, and leaves one with none unscored.
+    """§6.6 scores a window only when every sub-path is complete, and counts the others.
 
-    Amendment 2026-11-11, fourth entry: the scan takes §5.1's feature, the mean over the
-    3-second sub-paths with a reporting egg in every second. A window with no active egg, or
-    with eggs and no complete sub-path, has no feature: it is skipped and counted. Until this
-    class no test reached a skipped window; the null fixture has none. Oracle for the scored
-    window: the same window read before the outage, with the outage cut out of its series.
+    Amendment 2026-11-11, fourth entry: a window with no active egg, or with eggs and no
+    complete 3-second sub-path, has no feature, and is skipped and counted. Amendment
+    2026-11-27, second entry: a window with some complete sub-paths but not all is not scored
+    either, does not enter the holdout corpus, and is counted apart. Oracle: which of the
+    archive's windows had their seconds deleted, set by the fixture.
     """
 
     DAY = datetime(2000, 1, 1, tzinfo=timezone.utc)
     W = 900
 
     @classmethod
-    def _archive(cls, root: Path) -> tuple[Path, np.ndarray]:
-        """One null day with three damaged windows; returns it and window 3's clean series.
+    def _archive(cls, root: Path) -> Path:
+        """One null day with four damaged windows.
 
-        Window 1 (00:15) loses every third second of every egg, window 2 (00:30) every row, and
-        window 3 (00:45) the 300 seconds from its 300th.
+        Window 1 (00:15) loses every third second of every egg, window 2 (00:30) every row,
+        window 3 (00:45) the 300 seconds from its 300th, and window 5 (01:15) one second, its
+        451st.
         """
         emitter = PseudoArchiveEmitter(out_dir=root, egg_ids=(1, 2, 3))
         emitter.emit(cls.DAY.date(), cls.DAY.date(), BinomialNullGenerator(), seed=7)
-        clean = build_window(root, cls.DAY + timedelta(seconds=3 * cls.W), cls.W)
         path = root / "2000.parquet"
         df = pq.read_table(path).to_pandas()
         second = (df["timestamp"] - pd.Timestamp(cls.DAY)).dt.total_seconds().astype(int)
@@ -595,38 +597,15 @@ class TestAWindowWithNoFeatureIsNotScored:
             ((second // cls.W == 1) & (second % 3 == 0))
             | (second // cls.W == 2)
             | ((second >= 3 * cls.W + 300) & (second < 3 * cls.W + 600))
+            | (second == 5 * cls.W + 450)
         )
         pq.write_table(
             pa.Table.from_pandas(df.loc[~gone], schema=PARQUET_SCHEMA, preserve_index=False), path
         )
-        return root, clean.network_z_series()
+        return root
 
-    def test_the_scan_skips_and_counts_it(
-        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
-    ) -> None:
-        archive, _clean = self._archive(tmp_path)
-        # The case is live: window 1 has its eggs and 600 of its 900 seconds.
-        damaged = build_window(archive, self.DAY + timedelta(seconds=self.W), self.W)
-        assert len(damaged.egg_ids) == 3
-        assert int(damaged.reported_seconds().sum()) == 600
-        result = run_scan(
-            archive,
-            self.DAY,
-            self.DAY + timedelta(hours=2),
-            synthetic_null_holdout_fit.scorer,
-            window_seconds=self.W,
-            stride_seconds=self.W,
-        )
-        assert result.n_skipped_windows == 2
-        scored = [t.to_pydatetime() for t in result.scores["window_start"]]
-        assert scored == [self.DAY + timedelta(seconds=self.W * k) for k in (0, 3, 4, 5, 6, 7)]
-
-    def test_a_window_with_an_outage_is_scored_on_its_complete_sub_paths(
-        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
-    ) -> None:
-        archive, clean = self._archive(tmp_path)
-        scorer = synthetic_null_holdout_fit.scorer
-        result = run_scan(
+    def _scan(self, archive: Path, scorer: KNNAnomalyScorer) -> ScanResult:
+        return run_scan(
             archive,
             self.DAY,
             self.DAY + timedelta(hours=2),
@@ -634,19 +613,56 @@ class TestAWindowWithNoFeatureIsNotScored:
             window_seconds=self.W,
             stride_seconds=self.W,
         )
-        start = pd.Timestamp(self.DAY + timedelta(seconds=3 * self.W))
-        got = float(result.scores.loc[result.scores["window_start"] == start, "score"].iloc[0])
-        cut = np.delete(clean, np.arange(300, 600))
-        assert got == scorer.score(subpath_expected_signature(cut, tau=3, depth=5))
-        # Read as zero increments, the outage scored otherwise.
-        window = build_window(archive, start.to_pydatetime(), self.W)
-        imputed = subpath_expected_signature(window.network_z_series(), tau=3, depth=5)
-        assert got != scorer.score(imputed)
 
-    def test_the_holdout_fit_leaves_it_out_of_the_corpus(
+    def test_the_cases_are_live(self, tmp_path: Path) -> None:
+        archive = self._archive(tmp_path)
+        reported = {
+            k: build_window(archive, self.DAY + timedelta(seconds=self.W * k), self.W)
+            for k in (1, 3, 5)
+        }
+        assert all(len(w.egg_ids) == 3 for w in reported.values())
+        assert [int(w.reported_seconds().sum()) for w in reported.values()] == [600, 600, 899]
+
+    def test_the_scan_counts_featureless_and_partial_windows_apart(
+        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
+    ) -> None:
+        result = self._scan(self._archive(tmp_path), synthetic_null_holdout_fit.scorer)
+        assert result.n_skipped_windows == 2  # windows 1 and 2: no complete sub-path
+        assert result.n_partial_windows == 2  # windows 3 and 5: some sub-paths, not all
+        scored = [t.to_pydatetime() for t in result.scores["window_start"]]
+        assert scored == [self.DAY + timedelta(seconds=self.W * k) for k in (0, 4, 6, 7)]
+
+    def test_one_unreported_second_leaves_a_window_unscored(
+        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
+    ) -> None:
+        """Window 5 has 299 of its 300 sub-paths complete: until the amendment it was scored."""
+        archive = self._archive(tmp_path)
+        five = build_window(archive, self.DAY + timedelta(seconds=5 * self.W), self.W)
+        assert int(complete_subpaths(five.reported_seconds(), tau=3).sum()) == 299
+        result = self._scan(archive, synthetic_null_holdout_fit.scorer)
+        assert pd.Timestamp(self.DAY + timedelta(seconds=5 * self.W)) not in set(
+            result.scores["window_start"]
+        )
+
+    def test_a_complete_window_is_scored_on_its_feature_as_before(
+        self, tmp_path: Path, synthetic_null_holdout_fit: HoldoutFit
+    ) -> None:
+        """Every second reported: the score is the scorer's on §5.1's feature, byte for byte."""
+        archive = self._archive(tmp_path)
+        scorer = synthetic_null_holdout_fit.scorer
+        result = self._scan(archive, scorer)
+        for k in (0, 4, 6, 7):
+            start = self.DAY + timedelta(seconds=self.W * k)
+            window = build_window(archive, start, self.W)
+            want = scorer.score(window_feature(window, tau=3, depth=5))
+            got = result.scores.loc[result.scores["window_start"] == pd.Timestamp(start), "score"]
+            assert float(got.iloc[0]) == want
+
+    def test_the_holdout_fit_leaves_both_kinds_out_of_the_corpus(
         self, tmp_path: Path, test_k_neighbors: int
     ) -> None:
-        archive, _clean = self._archive(tmp_path / "archive")
+        """The corpus is the complete windows exactly: the norm fitted on them, refitted alone."""
+        archive = self._archive(tmp_path / "archive")
         fit = fit_holdout_scorer(
             archive,
             self.DAY,
@@ -658,7 +674,19 @@ class TestAWindowWithNoFeatureIsNotScored:
             k_neighbors=test_k_neighbors,
         )
         assert len(fit.holdout_window_starts) == 96
-        assert fit.n_holdout_signatures_fit == 94
+        assert fit.n_holdout_signatures_fit == 92
+        complete = [
+            window_feature(
+                build_window(archive, self.DAY + timedelta(seconds=self.W * k), self.W),
+                tau=3,
+                depth=5,
+            )
+            for k in range(96)
+            if k not in (1, 2, 3, 5)
+        ]
+        want = KNNAnomalyScorer(fit_variance_norm(np.stack(complete)), k=test_k_neighbors)
+        probe = window_feature(build_window(archive, self.DAY, self.W), tau=3, depth=5)
+        assert fit.scorer.score(probe) == want.score(probe)
 
 
 # ---------------------------------------------------------------------------

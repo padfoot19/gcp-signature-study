@@ -54,6 +54,11 @@ Decisions locked in chunk 3
   real cleaned-archive data go through the same code path. The
   ``synthetic_stand_in: true`` discipline lives in the Phase 6
   runner (chunk 6) at verdict-file level, not in the scan code.
+- Only a window whose every τ_s* sub-path is complete is scored or fitted (amendment
+  2026-11-27, second entry). A window with no complete sub-path has no feature (amendment
+  2026-11-11, fourth entry); one with some complete sub-paths but not all is left out too,
+  since its feature, a mean over fewer sub-paths, is noisier and scores high
+  (``docs/phase4_diagnostics.md`` 2026-11-13 and 2026-11-27). The two are counted apart.
 
 Constants (completing the seven-element audit table for the label-
 free modules)
@@ -72,13 +77,15 @@ change is an amendment.
 References
 ----------
 - ``docs/pre_registration.md`` §6.6 (window / stride / holdout
-  fraction); §5.1 (path construction); Appendix A rows "Anomaly scan
-  window", "Anomaly scan stride", "Anomaly scan k-NN".
-- ``docs/phase4_diagnostics.md`` chunk-3 entry.
+  fraction; item 1, the scored window); §5.1 (path construction); Appendix A rows
+  "Anomaly scan window", "Anomaly scan stride", "Anomaly scan k-NN", "Phase-4 scored window".
+- ``docs/phase4_diagnostics.md`` chunk-3 entry; 2026-11-13 and 2026-11-27, the partial-window
+  measurement behind the scored-window rule.
 """
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -99,7 +106,7 @@ from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
-    NoCompleteSubpathError,
+    complete_subpaths,
     window_feature,
 )
 from gcpsig.paths.window import build_window
@@ -110,6 +117,7 @@ __all__ = [
     "WINDOW_SECONDS",
     "HoldoutFit",
     "ScanResult",
+    "Unscored",
     "build_window_starts",
     "fit_holdout_scorer",
     "run_scan",
@@ -240,10 +248,15 @@ class ScanResult:
         Number of scoring-set windows skipped because they had no feature: zero
         active eggs, or no complete sub-path. Recorded so a downstream sanity check can flag
         unexpectedly many skipped windows.
+    n_partial_windows
+        Number of scoring-set windows skipped because some of their sub-paths were complete
+        and not all: §6.6 scores only a window whose every sub-path is complete (amendment
+        2026-11-27, second entry), and reports this count apart from ``n_skipped_windows``.
     """
 
     scores: pd.DataFrame
     n_skipped_windows: int
+    n_partial_windows: int
 
 
 def fit_holdout_scorer(
@@ -274,7 +287,8 @@ def fit_holdout_scorer(
        holdout), sort them, and write to cache.
     4. Compute the §5.1 sub-path expected signature (L = 5,
        τ_s = 3 s) of each holdout window's network z-series. Windows with no feature (zero
-       active eggs, or no complete sub-path) are silently skipped (no contribution to the fit).
+       active eggs, or no complete sub-path) and windows with a sub-path that is not complete
+       are skipped (no contribution to the fit; amendment 2026-11-27, second entry).
     5. Stack into a corpus matrix, fit :func:`fit_variance_norm`,
        wrap in :class:`KNNAnomalyScorer`.
 
@@ -361,12 +375,12 @@ def fit_holdout_scorer(
     corpus_rows: list[npt.NDArray[np.float64]] = []
     for t in holdout_starts:
         sig = _signature_for_window(archive_path, t, window_seconds)
-        if sig is not None:
+        if not isinstance(sig, Unscored):
             corpus_rows.append(sig)
     if not corpus_rows:
         raise ValueError(
-            f"none of the {len(holdout_starts)} holdout windows has a feature (no active "
-            f"egg, or no complete sub-path); variance-norm fit has no corpus to consume"
+            f"none of the {len(holdout_starts)} holdout windows has every sub-path complete "
+            f"(or any active egg); variance-norm fit has no corpus to consume"
         )
     corpus = np.stack(corpus_rows, axis=0)
 
@@ -409,7 +423,9 @@ def run_scan(
     materialised. Holdout windows are skipped entirely. Windows with no feature — zero
     active eggs (no surviving egg has any non-null reading in the window), or every
     3-second sub-window holding a second no egg reports (amendment 2026-11-11, fourth
-    entry) — are skipped and counted in :attr:`ScanResult.n_skipped_windows`.
+    entry) — are skipped and counted in :attr:`ScanResult.n_skipped_windows`. Windows with
+    some complete sub-paths but not all are skipped and counted in
+    :attr:`ScanResult.n_partial_windows` (amendment 2026-11-27, second entry).
 
     Parameters
     ----------
@@ -454,12 +470,16 @@ def run_scan(
     holdout_set = set(holdout_window_starts)
     score_rows: list[tuple[datetime, float]] = []
     n_skipped = 0
+    n_partial = 0
     for t in starts:
         if t in holdout_set:
             continue
         sig = _signature_for_window(archive_path, t, window_seconds)
-        if sig is None:
+        if sig is Unscored.NO_FEATURE:
             n_skipped += 1
+            continue
+        if sig is Unscored.PARTIAL:
+            n_partial += 1
             continue
         score_rows.append((t, scorer.score(sig)))
 
@@ -474,15 +494,26 @@ def run_scan(
                 "score": pd.Series(dtype=np.float64),
             }
         )
-    return ScanResult(scores=df, n_skipped_windows=n_skipped)
+    return ScanResult(scores=df, n_skipped_windows=n_skipped, n_partial_windows=n_partial)
+
+
+class Unscored(enum.Enum):
+    """Why §6.6 gives a window no score."""
+
+    #: No active egg, or no complete sub-path: the window has no §5.1 feature (amendment
+    #: 2026-11-11, fourth entry).
+    NO_FEATURE = "no_feature"
+    #: Some sub-paths complete and not all: §6.6 scores only a window whose every sub-path is
+    #: complete (amendment 2026-11-27, second entry).
+    PARTIAL = "partial"
 
 
 def _signature_for_window(
     archive_path: Path,
     t_start: datetime,
     window_seconds: int,
-) -> npt.NDArray[np.float64] | None:
-    """Build the §5.1 sub-path expected-signature feature for one window.
+) -> npt.NDArray[np.float64] | Unscored:
+    """Build the §5.1 sub-path expected-signature feature for one window, or say why not.
 
     Per §6.6 item 1 (amendment 2026-07-11): the mean truncated
     signature at depth 5 over τ_s* = 3 s sub-paths of the window's
@@ -491,23 +522,27 @@ def _signature_for_window(
     real-archive scan has never run (archive-gated), so no scores
     predate this construction.
 
-    Returns ``None`` for a window with no feature: one with zero active eggs (no surviving
-    non-null measurement anywhere in the window), or one in which every 3-second sub-window
-    holds a second no egg reports (amendment 2026-11-11, fourth entry). The scan loop treats
-    ``None`` as "skip silently and count" — the holdout fit drops
-    these from the corpus, and :func:`run_scan` records them in
-    :attr:`ScanResult.n_skipped_windows`.
+    Returns :attr:`Unscored.NO_FEATURE` for a window with no feature: one with zero active eggs
+    (no surviving non-null measurement anywhere in the window), or one in which every 3-second
+    sub-window holds a second no egg reports (amendment 2026-11-11, fourth entry). Returns
+    :attr:`Unscored.PARTIAL` for a window with some complete sub-windows and not all, which
+    §6.6 does not score (amendment 2026-11-27, second entry). The holdout fit drops both from
+    the corpus, and :func:`run_scan` counts them apart. At the scan's 900 s and τ_s* = 3 s the
+    sub-windows tile the window, so a scored window has an egg reporting in every second.
 
     Notes
     -----
-    Reuses :func:`gcpsig.paths.window.build_window` and
+    Reuses :func:`gcpsig.paths.window.build_window`,
+    :func:`gcpsig.paths.features.complete_subpaths` and
     :func:`gcpsig.paths.features.window_feature`
     end-to-end; the scan does not reimplement any of these. If §5.1
     changes the feature construction, the scan inherits the change.
     """
     window = build_window(archive_path, t_start, window_seconds)
-    try:
-        return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
-    except NoCompleteSubpathError:
+    complete = complete_subpaths(window.reported_seconds(), tau=SUBPATH_TAU_HEADLINE)
+    if not complete.any():
         # Covers the window with no active egg too: none of its seconds is reported.
-        return None
+        return Unscored.NO_FEATURE
+    if not complete.all():
+        return Unscored.PARTIAL
+    return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
