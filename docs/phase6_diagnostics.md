@@ -5165,3 +5165,77 @@ The floor reading, the half-flagged sliver, the leverage subsets, the null arm a
 - **The bars.** 0.05 and 0.90 are choices, and each part is one seed.
 
 **What follows.** The amendment's Measurements-affected field read `unmeasured` for the 2026-10-30 entry. It is `re-measured` as of this entry. The registered gate-validation is owed after §9, as before.
+
+## 2026-11-27 — the split levels' false-block rate: a calibrated Test A fails §6.8.1's arm in 0.100 of arms against 0.084 for the central stream alone; the Phase-5 arm fails in every arm, its central stream conservative under varying rosters
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
+file read. **This entry measures; it moves no registered value.** Amendment 2026-11-26 (fourth
+entry) set a target, a calibrated pipeline failing an arm about as often as before, up to about
+0.09 (2026-09-27), and owed this measurement.
+
+**What was run.** Vanda job `1632716`, 100 tasks of 20 replicates at `564d8fe` (the driver
+`scripts/study1_null_streams_size.py` at `77bb093`, plan md5 `208f0a6c…`), composed at `c69abce`.
+2,000 replicates: the 41 planned tuning events of the 2026-09-26 registry snapshot on the central
+battery calibration's tuning rosters (10 to 37 eggs, median 20), 808 period tiles; the central
+window cut from each event's own draw of its tiles, five shadows and ten baselines on its roster,
+binomial null trials. Test A's central p and both halves' p, and Phase 5's central joint headline
+p and period-reading p, each at B = 10,000 and c = 0.5. 20,000 arms of 200 drawn from the pool
+without replacement, each read three ways.
+
+**A method correction, made before any reading was recorded.** The driver first drew arms with
+replacement. Read on the pool, the central stream alone then failed 0.111 of arms where 200
+independent uniform draws fail 0.094 (4,000 arms each): duplicated values in an arm raise the
+K–S test's failures. Without replacement it failed 0.082, and the driver was changed to that
+(`c69abce`). With replacement the split levels had read 0.143.
+
+### The arms (share of arms failed, resampling standard error)
+
+| arm | split levels (the amendment) | every stream at α | the central stream alone at α |
+|---|---|---|---|
+| Test A | **0.100** ± 0.002 | 0.296 ± 0.003 | 0.084 ± 0.002 |
+| Phase 5 | 1.000 | 1.000 | 1.000 |
+
+The pool's halves of 1,000 read the Test-A arm's split levels at 0.102 and 0.061, and the central
+stream alone at 0.060 and 0.071: at half the pool an arm is a fifth of it, so the halves bound the
+pool's own error loosely, not tightly.
+
+### The streams
+
+| stream | pool K–S p | share below 0.05 |
+|---|---|---|
+| central | 0.684 | 0.0505 |
+| keep | 0.742 | 0.0545 |
+| flip | 0.565 | 0.0580 |
+| Phase 5 central | **0.000** | **0.0020** |
+| Phase 5 period | 0.883 | 0.0620 |
+
+Spearman correlations between the streams are small: central with keep 0.054, with flip 0.080,
+keep with flip 0.016; the largest, keep with Phase 5's period reading, 0.245. Test A's combined
+decision p falls below 0.05 in 0.0555 of replicates, Phase 5's in 0.030.
+
+### What it establishes
+
+- **The Test-A arm at the split levels fails a calibrated pipeline in about 0.10 of arms**, 0.016
+  above the central stream alone. The excess sits mostly in the flip half: at α/3 it fails 0.052 of
+  arms where an independent uniform stream fails 0.026, and its pool's rate below 0.05 is 0.058,
+  z ≈ 1.6 against 0.05 on 2,000.
+- **The Phase-5 arm fails every arm whatever its levels**, because the central Phase 5 joint
+  headline's p is strongly conservative here: 0.2% below 0.05. The events' rosters differ, an event
+  and its baselines share one, and the pooled permutation mixes events across rosters while
+  Phase 5's summaries move with the egg count, so permuted statistics spread wider than the
+  observed one. This is `docs/phase5_diagnostics.md` 2026-11-27's mechanism read on a null
+  control: on the real tuning set, whose rosters also vary, the arm would fail under the
+  registered construction.
+
+### What it does not establish
+
+- The arm's size on the archive's own substrate (pseudorandom clones of the tuning files), only
+  on Gaussian-free binomial nulls with all-valid seconds on the egg-host rosters.
+- The Phase-5 arm under the standardised construction, which was not run here.
+- Whether the flip half's 0.058 is the half's or the pool's noise.
+
+### What follows
+
+Two owner decisions: whether the Test-A arm's 0.10 against the 0.09 target stands, disclosed; and
+the Phase 5 construction (`docs/phase5_diagnostics.md` 2026-11-27), after which the Phase-5 arm
+is measured again under it.

@@ -1151,3 +1151,81 @@ does not resolve a residual excess in the gap cells; the run's level line, at 40
 **The run.** Vanda job `1630147` at `47b5995` (job file pinned to `bf3c896`), 72 cores for 11 h
 on `personal-e1353371`, 800 tasks, about 604 core-hours at the smoke's timings. Run clone
 `~/gcpsig-p5cov` from a bundle; nothing pushed. Records in `~/s1_p5cov_main/records`.
+
+## 2026-11-27 — the run: the registered summaries fail every level line a coverage gap or an egg shortfall touches; standardising each window against its own null holds every one and raises power where rosters vary; equal-count blocks do neither
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic sets only. **This
+entry measures; it moves no registered value.** The choice of construction is the owner's.
+
+**What was run.** Vanda job `1630147`, 800 tasks at `47b5995` (the driver pinned to `bf3c896`,
+plan design `01a74477…`, null table drawn a million times a key where one arm reads it more than
+the other: the 2026-11-26 second entry's fix), composed by `scripts/study1_phase5_coverage.py
+compose` at the same driver. 400 sets a cell; the central rule at B = 99 on 465 events against
+4,650 baselines, the period rule at B = 999 on the 465-event calendar's blocks. The lines were
+fixed in the driver before any replicate: each construction's level on each null cell, its
+rejections at 0.05 with an exact binomial upper tail against 0.05 of at least 0.01.
+
+### The level lines (rejections at 0.05 of 400; `FAIL` where the tail is below 0.01)
+
+| cell | registered | standardised | equal-count |
+|---|---|---|---|
+| `c_null` | 0.062 | 0.062 | — |
+| `c_gap_9` (coverage 0.99) | **0.667 FAIL** | 0.045 | — |
+| `c_gap_45` | **1.000 FAIL** | 0.058 | — |
+| `c_gap_90` | **1.000 FAIL** | 0.068 | — |
+| `c_short_1` | **1.000 FAIL** | 0.060 | — |
+| `c_short_2` | **1.000 FAIL** | 0.055 | — |
+| `p_null` | 0.040 | 0.040 | 0.040 |
+| `p_gap_9` | **1.000 FAIL** | 0.052 | **1.000 FAIL** |
+| `p_gap_45` | **1.000 FAIL** | 0.045 | **1.000 FAIL** |
+| `p_short_1` | **1.000 FAIL** | 0.068 | 0 (every set untested: no block kept) |
+| `p_roster` | 0.058 | 0.055 | 0.035 (132 of 465 blocks kept) |
+
+Ten registered and equal-count lines fail; every standardised line holds. The two standardised
+cells nearest their line, `c_gap_90` and `p_short_1` at 27 of 400, have tails of 0.073.
+
+### Power (rejections at 0.05 of 400)
+
+| cell | registered | standardised | equal-count |
+|---|---|---|---|
+| `c_effect_0.2` / `0.35` / `0.5` | 0.175 / 0.438 / 0.795 | the same (one key) | — |
+| `c_effect_roster_0.2` / `0.35` / `0.5` | 0.018 / 0.175 / 0.465 | 0.182 / 0.410 / **0.772** | — |
+| `p_effect_0.25` / `0.5` / `1.0` | 0.245 / 0.810 / 1.000 | the same (one key) | the same |
+| `p_effect_roster_0.25` / `0.5` / `1.0` | 0.045 / 0.075 / 0.095 | 0.198 / **0.795** / 1.000 | 0.062 / 0.268 / 0.858 |
+
+Where every window has thirty eggs and full coverage the three constructions read the same p by
+construction. Where egg counts vary, the registered summaries lose most of their power, the period
+reading almost all of it (0.095 at the multiple that reaches 1.000 with one count), because the
+count's own spread swamps the effect; the standardised construction keeps the one-count curve.
+
+### What it establishes
+
+- **The registered Phase 5 is not valid under the imbalances §4.5 admits.** A 9-second gap in each
+  event window, coverage 0.99, sends the central joint test to 0.667; a one-egg shortfall, inside
+  §4.5's ±2, to 1.000. On the period reading the same holds for an outage or an egg loss that goes
+  with the events.
+- **Equal-count blocks guard the egg count only**, and by dropping blocks: they fail both gap cells
+  and keep no block when an egg leaves at every event.
+- **Standardising each window's triple against its own null holds every line measured**, and under
+  varying rosters it multiplies power, 0.465 → 0.772 for the central reading and 0.075 → 0.795 for
+  the period reading at half the claimed total.
+
+### What it does not establish
+
+- Whole-second gaps only, and rosters fixed within a window; the archive's mix of whole-second and
+  per-egg gaps is not drawn. The per-window check (2026-11-26) found per-egg gaps leave the
+  registered summaries unmoved and the standardised ones too.
+- Gaussian z-trials; thirty eggs in the non-roster cells.
+- The standardised construction read off a table by (eggs, seconds); on the archive each window's
+  null would be drawn on its own valid cells, whose error is independent window to window. Its
+  precision and cost there are not measured.
+- Phase 5's floors (the period reading's 1.437e-3, §9.2) were measured on the registered
+  statistic and would be measured again under another construction.
+
+### What follows
+
+A decision for the owner, by amendment: which construction Phase 5's two readings use. The
+measurement of §6.8.1's split levels (`docs/phase6_diagnostics.md` 2026-11-27) found the central
+Phase 5 stream conservative under the tuning set's varying rosters, so the null control's Phase-5
+arm fails under the registered construction whatever its levels: the same mechanism, read on a
+null control.
