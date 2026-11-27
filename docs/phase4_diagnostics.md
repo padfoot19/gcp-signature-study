@@ -4899,4 +4899,9 @@ slow, but its contents are unchanged.
 
 **Decision.** None yet. The rule's recommendation, floor 1, goes to the owner, who decides as an amendment.
 
+**Still current against the protocol at `4d55ecb` (checked 2026-11-27).** The run's commit, `3179eeb` (2026-11-15), predates twenty-one amendment entries, 2026-11-18 to 2026-11-27.
+- **Unchanged text.** `pre_registration.md` §5.1, §6.6 and §4.2 are byte-identical to `3179eeb`'s. §4.5 changed only in a disclosure clause about Phase 3's matching. No entry names §6.6, §5.1's feature or Outcome 5's Q among its sections affected.
+- **Unchanged code.** The production code the driver imports changed only in two docstrings, three comment lines and a leave-one-egg-out method that Phase 4 does not call. The pinned calendar (`6fac79fc…`) is the one the run read.
+- **What those entries do change is what a floor would cascade into.** §8's out-of-bound and error-list arms re-run Phase 4's test as the headline reads it (amendment 2026-11-26, second entry), so a floor would carry into both arms. The Phase-4 control re-run owed since the fold (amendment 2026-11-15) would run under it.
+
 **A slip in the design note.** The design note's 2026-11-15 paragraph lists "the seed (2026111301)" among what did not change. Stage 2's seed is 2026111302, as its measurement section and the driver's `SEED2` fix it; 2026111301 is stage 1's. The records were drawn from 2026111302. The note carries a dated correction.
