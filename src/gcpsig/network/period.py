@@ -34,8 +34,12 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
-from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
-from gcpsig.paths.transforms import z_score
+from gcpsig.network.phase5 import (
+    NULL_DRAWS,
+    registered_triple,
+    require_null_draws,
+    standardised_triple,
+)
 from gcpsig.paths.window import Window
 from gcpsig.supervised import period_rule as pr
 
@@ -44,10 +48,29 @@ PHASE5_STREAM: Final[int] = 5
 _ALL: Final[tuple[npt.NDArray[np.intp], ...]] = (np.arange(3, dtype=np.intp),)
 
 
-def tile_triple(window: Window) -> npt.NDArray[np.float64]:
-    """Return a tile's M_b triple, as Phase 5 reads one from a window (§6.7)."""
-    m_b = correlation_matrix(z_score(window.trial_sums).T)
-    return np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+def tile_triple(
+    window: Window,
+    *,
+    null_draws: int | None = NULL_DRAWS,
+    exploratory_reason: str | None = None,
+) -> npt.NDArray[np.float64]:
+    """Return a tile's M_b triple as Phase 5 reads one from a window (§6.7).
+
+    Against its own null since amendment 2026-11-27
+    (:func:`gcpsig.network.phase5.standardised_triple`); ``None`` reads the registered triple,
+    which, like fewer than :data:`gcpsig.network.phase5.NULL_DRAWS` draws, needs a reason.
+
+    Raises
+    ------
+    ProtocolViolationError
+        As :func:`gcpsig.network.phase5.require_null_draws`.
+    """
+    require_null_draws(
+        null_draws, context="§6.7 period reading, one tile", exploratory_reason=exploratory_reason
+    )
+    if null_draws is None:
+        return registered_triple(window)
+    return standardised_triple(window, draws=null_draws)
 
 
 def standardised_blocks(

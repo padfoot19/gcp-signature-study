@@ -83,6 +83,13 @@ from gcpsig.network.statistics import (
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
 
+#: §6.7's draws of a window's null, against which its triple is read (amendment 2026-11-27).
+NULL_DRAWS: Final[int] = 1_000
+#: The stream a window's null draws come from, keyed by the window's start (amendment 2026-11-27).
+NULL_STREAM: Final[int] = 6_701
+#: Draws computed at once: memory holds this many ``(T, N)`` arrays.
+_NULL_CHUNK: Final[int] = 50
+
 #: Names of the three §6.7 scalar summaries, in feature-vector order.
 SUMMARY_NAMES: Final[tuple[str, str, str]] = (
     "offdiagonal_mean",
@@ -177,6 +184,9 @@ class Phase5Result:
     #: the exact-set preference was not met. Echoing only on a count mismatch made this
     #: field assert *no shortfall was taken* for exactly that case.
     active_set_shortfall: str | None
+    #: The null draws each window's triple was read against (§6.7, amendment 2026-11-27);
+    #: ``None`` where the registered triple was read.
+    null_draws: int | None = NULL_DRAWS
 
     __test__ = False
 
@@ -288,7 +298,106 @@ def _second_moment_offdiag(window: Window) -> float:
     return offdiagonal_mean(cosine_normalise(second_moment))
 
 
-def _summarise_window(window: Window) -> _WindowSummary:
+def registered_triple(window: Window) -> npt.NDArray[np.float64]:
+    """Return a window's M_b triple as registered: §6.7's summaries, null trials imputed at 0."""
+    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    return np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+
+
+def _batch_triples(z: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return the M_b triple of each ``(T, N)`` array of a batch, a batch at once.
+
+    As ``np.corrcoef`` and :func:`gcpsig.network.statistics.matrix_summary_triple` compute it.
+    """
+    t, n = z.shape[1], z.shape[2]
+    x = z - z.mean(axis=1, keepdims=True)
+    cov = np.matmul(np.transpose(x, (0, 2, 1)), x) / (t - 1)
+    sd = np.sqrt(np.einsum("kii->ki", cov))
+    corr = cov / sd[:, :, None] / sd[:, None, :]
+    np.clip(corr, -1.0, 1.0, out=corr)
+    trace = np.einsum("kii->k", corr)
+    off = (corr.sum(axis=(1, 2)) - trace) / (n * (n - 1))
+    radius = np.abs(np.linalg.eigvalsh(corr)).max(axis=1)
+    pr = trace**2 / np.einsum("kij,kji->k", corr, corr)
+    return np.stack([off, radius, pr], axis=1)
+
+
+def window_null_seed(window: Window) -> np.random.SeedSequence:
+    """Return a window's null stream: the project's seed, :data:`NULL_STREAM` and the window's start."""
+    return np.random.SeedSequence(
+        [RNG_SEED, NULL_STREAM, int(window.t_start.timestamp()), int(window.duration_seconds)]
+    )
+
+
+def null_moments(
+    valid_mask: npt.NDArray[np.bool_], *, draws: int, seed: np.random.SeedSequence
+) -> npt.NDArray[np.float64]:
+    """Return the ``(2, 3)`` mean and SD (ddof 1) of the M_b triple over null draws on these cells.
+
+    Each draw is independent N(0, 1) trials on the valid cells and 0 elsewhere, as §5.1 imputes a
+    null trial (amendment 2026-11-27).
+
+    Raises
+    ------
+    ValueError
+        If fewer than two draws are asked for, or a coordinate's null SD is zero or not finite.
+    """
+    if draws < 2:
+        raise ValueError(f"a null's SD needs at least two draws; got {draws}")
+    valid = np.asarray(valid_mask, dtype=bool)
+    rng = np.random.default_rng(seed)
+    rows = []
+    for first in range(0, draws, _NULL_CHUNK):
+        k = min(_NULL_CHUNK, draws - first)
+        z = rng.standard_normal((k, *valid.shape))
+        rows.append(_batch_triples(np.where(valid[None], z, 0.0)))
+    triples = np.concatenate(rows)
+    moments = np.stack([triples.mean(axis=0), triples.std(axis=0, ddof=1)])
+    if not (np.isfinite(moments).all() and (moments[1] > 0.0).all()):
+        raise ValueError(f"the window's null moments are degenerate: {moments.tolist()}")
+    return moments
+
+
+def standardised_triple(window: Window, *, draws: int = NULL_DRAWS) -> npt.NDArray[np.float64]:
+    """Return a window's M_b triple read against its own null (§6.7, amendment 2026-11-27).
+
+    The registered triple less its null mean, over its null SD, coordinate by coordinate, from
+    ``draws`` draws of N(0, 1) trials on the window's valid cells at its egg count, seeded by
+    :func:`window_null_seed`.
+    """
+    raw = registered_triple(window)
+    moments = null_moments(window.valid_mask, draws=draws, seed=window_null_seed(window))
+    return np.asarray((raw - moments[0]) / moments[1], dtype=np.float64)
+
+
+def require_null_draws(
+    null_draws: int | None, *, context: str, exploratory_reason: str | None
+) -> None:
+    """Refuse fewer than §6.7's :data:`NULL_DRAWS`, or the registered triple, without a reason.
+
+    ``None`` reads the registered triple, which is the standardised one's limit where every
+    window has one egg count and every second valid: a calibration drawn so may read it, with a
+    reason, as it may read fewer than B permutations.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``null_draws`` is ``None`` or below :data:`NULL_DRAWS` and no reason is given.
+    TypeError
+        If ``exploratory_reason`` is given and is not a non-blank string.
+    """
+    if null_draws is not None and null_draws >= NULL_DRAWS:
+        return
+    if exploratory_reason is None:
+        raise ProtocolViolationError(
+            f"{context}: §6.7 reads each window's triple against {NULL_DRAWS} null draws "
+            f"(amendment 2026-11-27); got {null_draws!r} without a reason"
+        )
+    if not isinstance(exploratory_reason, str) or not exploratory_reason.strip():
+        raise TypeError("exploratory_reason must be a non-blank string")
+
+
+def _summarise_window(window: Window, null_draws: int | None = NULL_DRAWS) -> _WindowSummary:
     """Build one window's primary matrix M_b and D⁽²⁾ and reduce to their summaries.
 
     The primary matrix is **M_b**, the per-second cross-egg correlation matrix:
@@ -301,7 +410,11 @@ def _summarise_window(window: Window) -> _WindowSummary:
     Outcome-8 locus) is unchanged.
     """
     m_b = correlation_matrix(z_score(window.trial_sums).T)
-    triple = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+    triple = (
+        np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+        if null_draws is None
+        else standardised_triple(window, draws=null_draws)
+    )
     return _WindowSummary(
         primary_triple=triple,
         inverse_participation=leading_eigenvector_participation(m_b),
@@ -385,6 +498,7 @@ def run_phase5(
     seed: int | None = None,
     exploratory_reason: str | None = None,
     active_set_shortfall_reason: str | None = None,
+    null_draws: int | None = NULL_DRAWS,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -456,6 +570,12 @@ def run_phase5(
         :attr:`Phase5Result.active_set_shortfall` whether or not the counts turn out
         to differ — the declaration records that no exact-set match was available,
         which is §6.7's criterion and is not recoverable from the counts.
+
+    null_draws
+        The null draws each window's M_b triple is read against (§6.7, amendment 2026-11-27):
+        :data:`NULL_DRAWS` by default. ``None`` reads the registered triple, the standardised
+        one's limit where every window has one egg count and every second valid; it, and fewer
+        draws, need ``exploratory_reason`` (:func:`require_null_draws`).
 
     Returns
     -------
@@ -550,8 +670,13 @@ def run_phase5(
             "active_set_shortfall_reason to declare that fallback."
         )
 
-    event_summaries = [_summarise_window(w) for w in event_windows]
-    baseline_summaries = [_summarise_window(w) for w in baseline_windows]
+    require_null_draws(
+        null_draws,
+        context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+        exploratory_reason=exploratory_reason,
+    )
+    event_summaries = [_summarise_window(w, null_draws) for w in event_windows]
+    baseline_summaries = [_summarise_window(w, null_draws) for w in baseline_windows]
 
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
@@ -621,4 +746,5 @@ def run_phase5(
         event_coverage=float(np.mean([w.coverage for w in event_windows])),
         baseline_coverage=float(np.mean([w.coverage for w in baseline_windows])),
         active_set_shortfall=active_set_shortfall_reason,
+        null_draws=null_draws,
     )

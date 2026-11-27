@@ -6572,13 +6572,26 @@ commitments:
       Phase 5 test reads the standardised triples. Was: Phase 5's contrast must control the
       per-window coverage as well as the egg count, because its spectral summaries are functions
       of the effective sample c*T: PR = N / (1 + (N-1)/(c*T)) on null data.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.network.phase5.standardised_triple
+      - gcpsig.network.phase5.null_moments
+      - gcpsig.network.phase5.window_null_seed
+      - gcpsig.network.phase5.require_null_draws
+      - gcpsig.network.phase5.NULL_DRAWS
+      - gcpsig.network.period.tile_triple
+    exercised_by:
+      - tests/network/test_phase5.py
+      - tests/network/test_period.py
     wired_into: []
     note: >
-      DECIDED 2026-11-27 on the measurement of docs/phase5_diagnostics.md 2026-11-27; NOT BUILT in
-      gcpsig.network (run_phase5, network.period.tile_triple read the registered triple). FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
+      DECIDED 2026-11-27 on the measurement of docs/phase5_diagnostics.md 2026-11-27, and BUILT the
+      same day: run_phase5 and network.period.tile_triple read each window's triple against 1,000
+      draws on its own valid cells, seeded by its start; the registered triple, or fewer draws,
+      need a reason (require_null_draws). The one-key calibrations (power_sweep, the null
+      controls' synthetic stand-in, the §6.8.7 battery) read the registered triple, the
+      construction's limit there. UNWIRED: Phase 5 has no archive run. Owed: the null controls'
+      Phase-5 arm measured under the construction, and its cost on the archive. FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
       THIS RULE — the entry records a measured gap, not an unimplemented rule, and no cut is moved
       by filing it.
 

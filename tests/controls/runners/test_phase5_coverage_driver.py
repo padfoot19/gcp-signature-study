@@ -61,9 +61,9 @@ def test_a_windows_triple_is_production_s_tile_triple_with_a_gap() -> None:
     rng = np.random.default_rng(1)
     z = rng.standard_normal((T, 8))
     valid = driver.gap_mask(rng, 8, 45)
-    np.testing.assert_allclose(
-        driver.triple(z, valid), tile_triple(_window(z, valid)), rtol=1e-10, atol=1e-13
-    )
+    # The driver measures the registered triple against its candidates: production's, read so.
+    registered = tile_triple(_window(z, valid), null_draws=None, exploratory_reason="the oracle")
+    np.testing.assert_allclose(driver.triple(z, valid), registered, rtol=1e-10, atol=1e-13)
 
 
 def test_a_gap_is_every_egg_missing_one_run_of_seconds() -> None:

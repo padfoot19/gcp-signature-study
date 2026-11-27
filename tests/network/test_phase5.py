@@ -15,7 +15,7 @@ Two layers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -842,9 +842,16 @@ class TestChildSeedWiring:
         )
 
     def test_every_reported_test_lands_on_its_documented_stream(self) -> None:
+        """On the registered triple, so the oracle computes the triples by hand; the standardised
+        triple has its own tests (``TestTheTripleAgainstItsOwnNull``)."""
         events, baselines = self._fixture()
         result = run_phase5(
-            events, baselines, B=self.B, seed=self.SEED, exploratory_reason=_SUB_FLOOR
+            events,
+            baselines,
+            B=self.B,
+            seed=self.SEED,
+            exploratory_reason=_SUB_FLOOR,
+            null_draws=None,
         )
         seeds = _child_seeds(self.SEED, 5)
 
@@ -900,4 +907,110 @@ class TestChildSeedWiring:
         assert (
             result.second_moment.result.p_value
             == permutation_test(ev_d2, bl_d2, linear_mmd_squared, self.B, seed=seeds[4]).p_value
+        )
+
+
+# ---------------------------------------------------------------------------
+# The triple against its own null (amendment 2026-11-27)
+# ---------------------------------------------------------------------------
+
+
+class TestTheTripleAgainstItsOwnNull:
+    """§6.7's summaries read less their null mean, over their null SD, window by window."""
+
+    def _window(self, n_eggs: int, *, seed: int, gap: int = 0, start_s: int = 0) -> Window:
+        trial_sums = BinomialNullGenerator().generate(300, n_eggs, seed=seed).astype(np.float32)
+        valid = np.ones((300, n_eggs), dtype=bool)
+        valid[:gap] = False
+        trial_sums[~valid] = np.nan
+        return Window(
+            t_start=_DT + timedelta(seconds=start_s),
+            duration_seconds=300,
+            egg_ids=tuple(range(1, n_eggs + 1)),
+            trial_sums=trial_sums,
+            valid_mask=valid,
+        )
+
+    def test_the_batched_draws_are_the_production_summaries_draw_by_draw(self) -> None:
+        import gcpsig.network.phase5 as p5
+
+        valid = np.ones((200, 5), dtype=bool)
+        valid[:30] = False
+        valid[50:60, 2] = False
+        got = p5.null_moments(valid, draws=73, seed=np.random.SeedSequence(4))
+        rng = np.random.default_rng(np.random.SeedSequence(4))
+        rows = []
+        for first in range(0, 73, p5._NULL_CHUNK):
+            k = min(p5._NULL_CHUNK, 73 - first)
+            z = rng.standard_normal((k, 200, 5))
+            for draw in np.where(valid[None], z, 0.0):
+                rows.append(matrix_summary_triple(correlation_matrix(draw.T)))
+        rows_a = np.asarray(rows, dtype=np.float64)
+        np.testing.assert_allclose(got[0], rows_a.mean(axis=0), rtol=1e-10, atol=1e-13)
+        np.testing.assert_allclose(got[1], rows_a.std(axis=0, ddof=1), rtol=1e-8)
+
+    def test_a_windows_triple_is_its_registered_one_against_its_seeded_null(self) -> None:
+        import gcpsig.network.phase5 as p5
+
+        w = self._window(6, seed=1, gap=40, start_s=900)
+        moments = p5.null_moments(w.valid_mask, draws=300, seed=p5.window_null_seed(w))
+        want = (p5.registered_triple(w) - moments[0]) / moments[1]
+        np.testing.assert_array_equal(p5.standardised_triple(w, draws=300), want)
+        again = self._window(6, seed=1, gap=40, start_s=900)
+        np.testing.assert_array_equal(
+            p5.standardised_triple(again, draws=300), p5.standardised_triple(w, draws=300)
+        )
+        other = self._window(6, seed=1, gap=40, start_s=1_800)
+        assert not np.array_equal(
+            p5.standardised_triple(other, draws=300), p5.standardised_triple(w, draws=300)
+        )
+
+    def test_an_egg_count_moves_the_registered_ratio_and_not_the_standardised_one(self) -> None:
+        import gcpsig.network.phase5 as p5
+
+        def ratios(n: int, *, standardised: bool) -> float:
+            values = []
+            for k in range(30):
+                w = self._window(n, seed=100 * n + k, start_s=k)
+                t = (
+                    p5.standardised_triple(w, draws=200)
+                    if standardised
+                    else p5.registered_triple(w)
+                )
+                values.append(t[2])
+            return float(np.mean(values))
+
+        assert ratios(10, standardised=False) - ratios(6, standardised=False) == pytest.approx(
+            4.0, abs=0.3
+        )
+        assert abs(ratios(10, standardised=True)) < 0.6
+        assert abs(ratios(6, standardised=True)) < 0.6
+
+    def test_fewer_draws_or_the_registered_triple_need_a_reason_at_the_entry_point(self) -> None:
+        import gcpsig.network.phase5 as p5
+
+        p5.require_null_draws(p5.NULL_DRAWS, context="x", exploratory_reason=None)
+        for draws in (None, p5.NULL_DRAWS - 1):
+            with pytest.raises(ProtocolViolationError):
+                p5.require_null_draws(draws, context="x", exploratory_reason=None)
+        with pytest.raises(TypeError):
+            p5.require_null_draws(None, context="x", exploratory_reason="  ")
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
+        with pytest.raises(ProtocolViolationError):
+            run_phase5(events, baselines, B=10_000, null_draws=None)
+        result = run_phase5(events, baselines, B=9, exploratory_reason=_SUB_FLOOR, null_draws=40)
+        assert result.null_draws == 40
+
+    def test_the_period_reading_reads_the_same_triple(self) -> None:
+        import gcpsig.network.period as np5
+        import gcpsig.network.phase5 as p5
+
+        w = self._window(5, seed=3, start_s=60)
+        np.testing.assert_array_equal(np5.tile_triple(w), p5.standardised_triple(w))
+        with pytest.raises(ProtocolViolationError):
+            np5.tile_triple(w, null_draws=None)
+        np.testing.assert_array_equal(
+            np5.tile_triple(w, null_draws=None, exploratory_reason="unit test"),
+            p5.registered_triple(w),
         )

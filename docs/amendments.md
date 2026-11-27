@@ -11331,7 +11331,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 2. **Both readings:** the central window's and every tile of the period reading's, event and shadow alike.
 3. **Every Phase 5 test reads the standardised triples** where it read the triples: the three per-summary tests, the joint test and the period reading. D² is unchanged; the exact-set preference and the shortfall flag stand.
 
-**Stated with it:** the draw count, 1,000 a window, is the implementation's, not measured: each window's null moments are its own draws', so their error is independent window to window and adds variance without bias. On the archive it costs about 2 core-hours for the central reading and about 60 for the period reading's tiles.
+**Stated with it:** the draw count, 1,000 a window, is the implementation's, not measured: each window's null moments are its own draws', so their error is independent window to window and adds variance without bias. On the archive it costs about 2 core-hours for the central reading and about 60 for the period reading's tiles. Where every window has one egg count and every second valid the standardised triples are the registered ones under one affine map a coordinate only up to that draw error, a variance about a thousandth of the null's; a calibration drawn so may read the registered triple, the construction's limit, declaring it as it would fewer permutations. *(Corrected the same day, while building the construction: this entry and §6.7 first said the two were the same there exactly.)*
 
 **Chosen over:** the summaries over reported seconds only, which left the dependence where it was and made one under per-egg gaps; equal-count blocks for the period reading, which failed both gap cells and kept no block when an egg left at the events; and the registered summaries, disclosed, under which a 9-second gap in each event window sent the central joint test's null rejections to 0.667.
 
@@ -11346,6 +11346,6 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
 - `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. Its Phase-5 arm read the registered construction, and failed in every arm; the arm under the standardised construction has not been measured.
-- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.

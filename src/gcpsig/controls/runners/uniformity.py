@@ -720,7 +720,10 @@ def _run_phase5_null_simulations(
             depth=depth,
             B=B,
             seed=phase5_seed,
-            exploratory_reason=_sub_floor_label(control_id, B),
+            exploratory_reason=_sub_floor_label(control_id, B)
+            or "synthetic stand-in at one egg count with every second valid, where the "
+            "registered triple is §6.7's standardised one's limit (amendment 2026-11-27)",
+            null_draws=None,
         )
         joint_p[sim_index] = float(result.joint_headline.p_value)
         d2_p[sim_index] = float(result.second_moment.result.p_value)

@@ -706,6 +706,9 @@ def _simulate_group(
             else:
                 features[row + i] = sub_features[i]
             if triples is not None:
+                # The registered triple: every window here has one egg count and every second
+                # valid, where §6.7's standardised triple is this under one affine map a
+                # coordinate up to its draws' error, so this is its limit (amendment 2026-11-27).
                 m_b = correlation_matrix(z_score(window_ts).T)
                 triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
             if d2 is not None:

@@ -1822,6 +1822,9 @@ def _run_phase5_cell(
             seed=phase5_seed,
             exploratory_reason="§9/§6.8 power-sweep calibration replicate — a rejection-rate cell, "
             "not a reported Phase-5 verdict",
+            # One egg count, every second valid: the registered triple is §6.7's standardised
+            # one's limit there (amendment 2026-11-27).
+            null_draws=None,
         )
         p_values = result.primary_p_values
         for key in counts:
@@ -1885,6 +1888,10 @@ def _run_phase5_effects(
             seed=phase5_seed,
             exploratory_reason="§6.8(v) power-sweep calibration replicate — an effect-size cell, "
             "not a reported Phase-5 verdict",
+            # One egg count, every second valid: the registered triple is §6.7's standardised
+            # one's limit there, and these cells read its summaries' raw means (amendment
+            # 2026-11-27).
+            null_draws=None,
         )
         summaries = {
             "offdiagonal_mean": result.offdiagonal_mean,
