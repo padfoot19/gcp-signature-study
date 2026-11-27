@@ -11287,7 +11287,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - **Decided:** by the owner, 2026-11-26, the recommended one of three options put.
 
 **Sections affected:**
-- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row).
+- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row). *(Added 2026-11-27: §6.8.1's closing note, the Test-A arm's measured rate disclosed.)*
 - `pre_registration.md` §7.8-D2 is not affected (below).
 - **Cascade into `proposal_v2.tex`:** §7.5, the contingency on Phase 3's calibration, which read "if Test A's permutation $p$-values are non-uniform under the null on the tuning set". The PDF is rebuilt in the same commit.
 - `proposal_study2.tex` is not affected; this is Study 1.
@@ -11305,12 +11305,14 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **What is given up, stated.**
 - **Power against one miscalibrated rule** is lower at α/3 than the single stream's at α: the conjunct fails at 18 of 200 rather than 16.
-- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built.
+- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built. *(Measured 2026-11-27 on synthetic nulls at the tuning set's geometry, and decided. Over 4,000 replicates the Test-A arm fails a calibrated pipeline in 0.097 of arms, where independent, exactly calibrated streams read 0.082 ± 0.016 from a pool that size: within the measurement's resolution, about ±0.02, it meets the target. The owner's decision, 2026-11-27: the rate stands, disclosed. The Phase-5 arm failed every arm under the registered triple, its central p conservative under varying rosters, and is measured again under amendment 2026-11-27's construction. The measurements are in the field below.)*
 - **The combined decision p is reported, not tested** for uniformity, which it cannot have.
 
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **unmeasured**. It measured the K–S test and the conjunct on one stream at α = 0.05 against a Test A at twice nominal Type-I; the split levels' power has not been measured.
-- `docs/phase6_diagnostics.md` 2026-09-27 — **unmeasured**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size has not been measured.
+- `docs/phase6_diagnostics.md` 2026-09-27 — **superseded**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size is the 2026-11-27 measurement's. *(Updated 2026-11-27: this line read that the split-level arm's size had not been measured.)*
+- `docs/phase6_diagnostics.md` 2026-11-27 — **re-measured**. The split-level arms' false-block rate on 2,000 synthetic null replicates at the tuning set's geometry: the Test-A arm 0.100, the Phase-5 arm 1.000 under the registered triple.
+- `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. 2,000 fresh replicates and a reference for a pool's own error: the Test-A arm 0.097 over all 4,000 against 0.082 ± 0.016 for independent calibrated streams; the flip half's excess does not replicate.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
 

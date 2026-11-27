@@ -5332,5 +5332,6 @@ entry found.
 
 The first entry's open owner decision, whether the Test-A arm's rate stands disclosed against the
 0.09 target, now reads 0.097 ± about 0.016 on 4,000 against 0.082 ± 0.016 for calibrated
-independent streams, not 0.100 ± 0.002. The driver's `se` is the arm resampling's alone, and its
+independent streams, not 0.100 ± 0.002. *Decided the same day by the owner: the rate stands, disclosed
+(amendment 2026-11-26, fourth entry; §6.8.1).* The driver's `se` is the arm resampling's alone, and its
 docstring now says so.
