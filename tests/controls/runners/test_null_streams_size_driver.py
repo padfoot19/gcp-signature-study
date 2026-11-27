@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Any
 
 import numpy as np
+import pytest
 
 from gcpsig.controls.runners.uniformity import null_stream_rule
 from gcpsig.supervised.period_rule import combined_p
@@ -107,15 +108,13 @@ def test_the_resampling_is_seeded_and_reads_a_miscalibrated_stream() -> None:
     assert bad["test_a"]["split"]["rate"] == 1.0 and bad["test_a"]["single"]["rate"] < 0.5
 
 
-def test_the_composition_reports_rates_halves_and_correlations() -> None:
+def test_the_composition_reports_rates_halves_and_correlations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pool = _pool(400, 3)
     rows = [{k: float(v[i]) for k, v in pool.items()} for i in range(400)]
-    driver_arms = driver.ARMS_RESAMPLED
-    try:
-        driver.ARMS_RESAMPLED = 200
-        doc = driver.compose(rows)
-    finally:
-        driver.ARMS_RESAMPLED = driver_arms
+    monkeypatch.setattr(driver, "ARMS_RESAMPLED", 200)
+    doc = driver.compose(rows)
     assert doc["replicates"] == 400 and len(doc["rates_by_half"]) == 2
     assert set(doc["rates"]) == {"test_a", "phase5"}
     assert "central~keep" in doc["spearman"]
@@ -126,3 +125,20 @@ def test_the_table_is_blocks_of_twenty() -> None:
     table = driver.tasks({"replicates": 2_000})
     assert len(table) == 100 and table[-1].first == 1_980 and table[-1].count == 20
     assert len(driver.tasks({"replicates": 45})) == 3
+
+
+def test_an_arm_draws_its_replicates_without_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A duplicated value in an arm raises its K–S failures, so no arm may hold one."""
+    seen: list[np.ndarray] = []
+
+    def spy(read: str, columns: dict[str, np.ndarray]) -> bool:
+        seen.append(next(iter(columns.values())))
+        return False
+
+    monkeypatch.setattr(driver, "_fails", spy)
+    pool = {
+        k: np.arange(400, dtype=float) / 400
+        for k in (*driver.TEST_A_STREAMS, *driver.PHASE5_STREAMS)
+    }
+    driver.arm_rates(pool, arms=20, seed=1)
+    assert seen and all(len(np.unique(arm)) == driver.ARM_REPLICATES for arm in seen)

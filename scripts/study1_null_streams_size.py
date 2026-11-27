@@ -18,8 +18,8 @@ c = 0.5: Test A's central p (``run_test_a_on_features``), the period rule's two 
 (``run_period_test``), Phase 5's central M_b joint headline p (``run_phase5``) and the period
 reading's p (``period_phase5_test``).
 
-**The arms.** From the pool of replicates, :data:`ARMS_RESAMPLED` arms of 200 are drawn with
-replacement, and each is read three ways: the amended reading (each stream at α over the streams,
+**The arms.** From the pool of replicates, :data:`ARMS_RESAMPLED` arms of 200 are drawn without
+replacement (:func:`arm_rates`), and each is read three ways: the amended reading (each stream at α over the streams,
 :func:`gcpsig.controls.runners.pseudorandom_substrate.split_level_arm`), every stream at the full α,
 and the pre-amendment reading (the central stream alone at α). A reading's false-block rate is the
 share of arms it fails.
@@ -319,16 +319,19 @@ def _fails(read: str, columns: Mapping[str, F64]) -> bool:
 
 
 def arm_rates(pool: Mapping[str, F64], *, arms: int, seed: int) -> dict[str, Any]:
-    """Return each arm's false-block rate under each reading, from arms resampled from the pool.
+    """Return each arm's false-block rate under each reading, from arms subsampled from the pool.
 
-    ``single`` reads the arm's first stream alone at α, the reading before the amendment.
+    ``single`` reads the arm's first stream alone at α, the reading before the amendment. An arm is
+    200 replicates drawn without replacement: drawn with replacement, its duplicated values raised
+    every reading's K–S failures, the central stream alone reading 0.111 where 200 independent
+    uniform draws read 0.094; without, 0.082 (``docs/phase6_diagnostics.md`` 2026-11-27).
     """
     n = len(next(iter(pool.values())))
     rng = np.random.default_rng(seed)
     families = {"test_a": TEST_A_STREAMS, "phase5": PHASE5_STREAMS}
     counts = {f: dict.fromkeys(("split", "full", "single"), 0) for f in families}
     for _ in range(arms):
-        idx = rng.integers(0, n, ARM_REPLICATES)
+        idx = rng.choice(n, ARM_REPLICATES, replace=False)
         for family, names in families.items():
             columns = {name: pool[name][idx] for name in names}
             for read in counts[family]:
