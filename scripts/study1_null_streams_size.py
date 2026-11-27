@@ -43,6 +43,15 @@ stand as recorded. The flip half's excess is read as **replicated** if the fresh
 replicated** otherwise (:func:`flip_reading`). The arms on the fresh pool and on all 4,000
 (``compose`` given both plans and both record directories) are reported beside it.
 
+**The re-measurement under the standardised construction** (the owner's decision of 2026-11-27,
+fixed here before any replicate). Amendment 2026-11-27 reads each window's Phase 5 triple against
+its own null. 2,000 replicates at numbers 4,000 to 5,999 (``plan --first 4000
+--phase5-null-draws 1000 --block 5``) read Phase 5 so, Test A as before; the Phase-5 arm's
+false-block rate under the split levels is reported against amendment 2026-11-26 (fourth entry)'s
+target of about 0.09, with no line, and its Test-A streams beside the first pools'. The first two
+plans carry no ``phase5_null_draws`` and read the registered triple, as they ran; a composition
+refuses to pool plans that read Phase 5 differently.
+
 The seed is this measurement's own (amendment 2026-10-08), fixed here before any replicate.
 
 Usage::
@@ -111,6 +120,10 @@ ARMS_RESAMPLED: Final[int] = 20_000
 ALPHA: Final[float] = 0.05
 TEST_A_STREAMS: Final[tuple[str, ...]] = ("central", "keep", "flip")
 PHASE5_STREAMS: Final[tuple[str, ...]] = ("p5_central", "p5_period")
+REGISTERED: Final[str] = (
+    "the first pools of the split levels' measurement read the registered Phase 5 triple, as they "
+    "ran before amendment 2026-11-27"
+)
 SHORTFALL: Final[str] = (
     "synthetic measurement of the null controls' split levels: every event's window and its "
     "baselines are on the event's own egg-host roster, so the counts differ across events"
@@ -200,8 +213,20 @@ def _tiles(sums: npt.NDArray[np.float32], tiles: int) -> list[npt.NDArray[np.flo
     return [sums[i * T : (i + 1) * T] for i in range(tiles)]
 
 
-def run_replicate(geometry: Sequence[Mapping[str, Any]], r: int) -> dict[str, float]:
-    """Draw one replicate and return its five underlying p-values and the two combinations."""
+def run_replicate(
+    geometry: Sequence[Mapping[str, Any]],
+    r: int,
+    *,
+    null_draws: int | None = None,
+    exploratory_reason: str | None = None,
+) -> dict[str, float]:
+    """Draw one replicate and return its five underlying p-values and the two combinations.
+
+    ``null_draws`` is Phase 5's construction: ``None`` the registered triple, as the first pools
+    read it, or the draws each window's triple is read against (amendment 2026-11-27); fewer than
+    §6.7's need ``exploratory_reason``.
+    """
+    reason = REGISTERED if null_draws is None else exploratory_reason
     events, baselines, event_windows, baseline_windows = [], [], [], []
     period_blocks, triple_blocks = [], []
     for k, entry in enumerate(geometry):
@@ -229,7 +254,14 @@ def run_replicate(geometry: Sequence[Mapping[str, Any]], r: int) -> dict[str, fl
         triple_blocks.append(
             np.stack(
                 [
-                    np.stack([tile_triple(_window(t, eggs)) for t in tiles])
+                    np.stack(
+                        [
+                            tile_triple(
+                                _window(t, eggs), null_draws=null_draws, exploratory_reason=reason
+                            )
+                            for t in tiles
+                        ]
+                    )
                     for tiles in schedules_tiles
                 ]
             )
@@ -256,6 +288,8 @@ def run_replicate(geometry: Sequence[Mapping[str, Any]], r: int) -> dict[str, fl
         B=B,
         seed=_int_seed(r, 900_003),
         active_set_shortfall_reason=SHORTFALL,
+        null_draws=null_draws,
+        exploratory_reason=reason,
     )
     p5_period = period_phase5_test(triple_blocks, n_permutations=B, seed=_int_seed(r, 900_004))
     combined_a, _ = pr.combined_p(float(central.p_value), period.p_pair)
@@ -288,9 +322,10 @@ class Task:
 
 
 def tasks(design: Mapping[str, Any]) -> list[Task]:
-    """Return the task table: :data:`BLOCK` replicates a task, numbered from the plan's first."""
+    """Return the task table: the plan's block of replicates a task, numbered from its first."""
     first, n = int(design.get("first_replicate", 0)), int(design["replicates"])
-    return [Task(first + a, min(BLOCK, n - a)) for a in range(0, n, BLOCK)]
+    block = int(design.get("block", BLOCK))
+    return [Task(first + a, min(block, n - a)) for a in range(0, n, block)]
 
 
 def flip_reading(rows: Sequence[Mapping[str, float]], level: float = ALPHA) -> dict[str, Any]:
@@ -313,11 +348,13 @@ def design_record(
     central_sha256: str,
     replicates: int,
     first_replicate: int = 0,
+    phase5_null_draws: int | None = None,
+    block: int = BLOCK,
 ) -> dict[str, Any]:
     """Return what every record is computed under.
 
-    A plan whose replicates start at 0 carries no ``first_replicate``, so the first run's plan
-    reads as it was written.
+    A field at its first run's value is left out (``first_replicate`` 0, ``phase5_null_draws``
+    ``None``, ``block`` :data:`BLOCK`), so the first run's plan reads as it was written.
     """
     record: dict[str, Any] = {
         "seed": SEED,
@@ -333,6 +370,10 @@ def design_record(
     }
     if first_replicate:
         record["first_replicate"] = first_replicate
+    if phase5_null_draws is not None:
+        record["phase5_null_draws"] = phase5_null_draws
+    if block != BLOCK:
+        record["block"] = block
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -414,6 +455,23 @@ def compose(rows: Sequence[Mapping[str, float]]) -> dict[str, Any]:
     }
 
 
+def check_plans(plans: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse plans a composition cannot pool: another seed, one numbering twice, two constructions.
+
+    Raises
+    ------
+    ValueError
+        If a plan was written at another seed, two plans number their replicates alike, or the
+        plans read Phase 5 under different constructions.
+    """
+    if any(int(p.get("seed", -1)) != SEED for p in plans):
+        raise ValueError("a plan was not written at this seed")
+    if len({int(p.get("first_replicate", 0)) for p in plans}) != len(plans):
+        raise ValueError("two plans number their replicates alike")
+    if len({p.get("phase5_null_draws") for p in plans}) != 1:
+        raise ValueError("the plans read Phase 5 under different constructions")
+
+
 def read_pool(design: Mapping[str, Any], records: Path) -> dict[str, Any]:
     """Return one plan's replicates, the commit they ran at and its design's digest.
 
@@ -450,6 +508,8 @@ def main() -> int:
     plan.add_argument("--out", type=Path, required=True)
     plan.add_argument("--pilot", type=int, default=None)
     plan.add_argument("--first", type=int, default=0)
+    plan.add_argument("--phase5-null-draws", type=int, default=None)
+    plan.add_argument("--block", type=int, default=BLOCK)
     count = steps.add_parser("count")
     count.add_argument("--plan", type=Path, required=True)
     task = steps.add_parser("task")
@@ -474,6 +534,8 @@ def main() -> int:
             central_sha256=hashlib.sha256(central).hexdigest(),
             replicates=REPLICATES if args.pilot is None else args.pilot,
             first_replicate=args.first,
+            phase5_null_draws=args.phase5_null_draws,
+            block=args.block,
         )
         write_exclusive(args.out, json.dumps(design).encode("utf-8"))
         tiles = sum(b["tiles"] for e in geometry for b in e["schedule"]["blocks"])
@@ -484,18 +546,15 @@ def main() -> int:
             sys.exit(f"refused before reading: {args.out} already exists")
         if len(args.plan) != len(args.records):
             sys.exit("refused: one --records directory a --plan")
-        pools, firsts = [], set()
-        for plan_path, record_dir in zip(args.plan, args.records, strict=True):
-            plan_doc = json.loads(plan_path.read_text(encoding="utf-8"))
-            if int(plan_doc.get("seed", -1)) != SEED:
-                sys.exit(f"refused: {plan_path} was not written at this seed")
-            try:
-                pools.append(read_pool(plan_doc, record_dir))
-            except ValueError as refused:
-                sys.exit(f"refused: {refused}")
-            firsts.add(int(plan_doc.get("first_replicate", 0)))
-        if len(firsts) != len(pools):
-            sys.exit("refused: two plans number their replicates alike")
+        plan_docs = [json.loads(path.read_text(encoding="utf-8")) for path in args.plan]
+        try:
+            check_plans(plan_docs)
+        except ValueError as refused:
+            sys.exit(f"refused before reading: {refused}")
+        try:
+            pools = [read_pool(d, r) for d, r in zip(plan_docs, args.records, strict=True)]
+        except ValueError as refused:
+            sys.exit(f"refused: {refused}")
         rows = [r for pool in pools for r in pool["rows"]]
         out = {
             "pools": [{k: v for k, v in pool.items() if k != "rows"} for pool in pools],
@@ -528,8 +587,10 @@ def main() -> int:
     started = datetime.now(UTC)
     clock = time.perf_counter()
     geometry = design["geometry"]
+    draws = design.get("phase5_null_draws")
     replicates = [
-        run_replicate(geometry, r) for r in range(target.first, target.first + target.count)
+        run_replicate(geometry, r, null_draws=None if draws is None else int(draws))
+        for r in range(target.first, target.first + target.count)
     ]
     doc: dict[str, Any] = {
         "task": asdict(target),

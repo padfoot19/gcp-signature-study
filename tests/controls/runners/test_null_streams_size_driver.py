@@ -181,3 +181,38 @@ def test_a_pool_refuses_a_record_from_another_design(tmp_path: Path) -> None:
     doc["design_sha256"] = driver.design_digest(design)
     (tmp_path / "block_00000.json").write_text(json.dumps(doc))
     assert driver.read_pool(design, tmp_path)["commit"] == "abc"
+
+
+def test_phase_5s_construction_moves_its_streams_and_leaves_test_as() -> None:
+    """The same draws read Test A alike, and Phase 5 against each window's own null or not."""
+    registered = driver.run_replicate(_geometry(), 0)
+    standardised = driver.run_replicate(
+        _geometry(), 0, null_draws=40, exploratory_reason="a test of the driver"
+    )
+    for name in ("central", "keep", "flip", "combined_a"):
+        assert standardised[name] == registered[name]
+    assert (standardised["p5_central"], standardised["p5_period"]) != (
+        registered["p5_central"],
+        registered["p5_period"],
+    )
+
+
+def test_a_plans_block_and_construction_are_fields_its_first_runs_plans_lack() -> None:
+    plain = driver.design_record([], registry_sha256="a", central_sha256="b", replicates=2_000)
+    assert "phase5_null_draws" not in plain and "block" not in plain
+    new = driver.design_record(
+        [],
+        registry_sha256="a",
+        central_sha256="b",
+        replicates=2_000,
+        first_replicate=4_000,
+        phase5_null_draws=1_000,
+        block=5,
+    )
+    table = driver.tasks(new)
+    assert len(table) == 400 and table[0].first == 4_000 and table[0].count == 5
+    with pytest.raises(ValueError):
+        driver.check_plans([plain, new])
+    driver.check_plans([plain, {**plain, "first_replicate": 2_000}])
+    with pytest.raises(ValueError):
+        driver.check_plans([plain, plain])
