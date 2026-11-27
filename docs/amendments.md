@@ -11313,3 +11313,39 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase6_diagnostics.md` 2026-09-27 — **unmeasured**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size has not been measured.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
+
+## 2026-11-27 — Phase 5 reads each window's M_b summaries standardised against the window's own null, in both readings
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Phase 5 has not run on an archive.
+- **Found by:** `s1-phase5-coverage-matching`, open since 2026-09-08: Phase 5's summaries move with a window's effective sample, so a coverage difference inside §4.5's ±0.10, or an egg count inside its ±2, separates event windows from baselines with no effect in them (`docs/phase5_diagnostics.md` 2026-09-08, second entry). The period rule (amendment 2026-11-25) added a second exposure, between an event's tiles and its shadows'.
+- **Verification:** three measurements on synthetic data, each recorded. Window by window, the summaries over reported seconds only kept the dependence under whole-second gaps and created one under per-egg gaps, and the standardised summaries' mean and spread stayed within 0.13 SD of the reference's in every case (`docs/phase5_diagnostics.md` 2026-11-26). The smoke found a shared null table a bias at the period reading's size (2026-11-26, second entry). Through Phase 5's two tests at the main set's size, the registered summaries failed every gap and shortfall line, the standardised construction held every one and raised power where rosters vary, and equal-count blocks failed the gaps (2026-11-27). The null-control measurement found the registered central reading's p conservative under the tuning set's varying rosters (`docs/phase6_diagnostics.md` 2026-11-27).
+- **Decided:** by the owner, 2026-11-26 (measure the candidates, then decide) and 2026-11-27 (this construction, for both readings), the recommended option each time.
+
+**Sections affected:**
+- `pre_registration.md` §6.7 (its second item: the summaries read against their own null); Appendix A (a row for the standardisation).
+- **Cascade into `proposal_v2.tex`:** §5.1, the Phase 5 paragraph's summary statistics. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-27).
+1. **Each window's M_b triple is read against its own null:** less the triple's mean, over its SD, coordinate by coordinate, over 1,000 draws of independent N(0, 1) trials on the window's valid cells, imputed as §5.1 imputes, at its egg count, seeded per window.
+2. **Both readings:** the central window's and every tile of the period reading's, event and shadow alike.
+3. **Every Phase 5 test reads the standardised triples** where it read the triples: the three per-summary tests, the joint test and the period reading. D² is unchanged; the exact-set preference and the shortfall flag stand.
+
+**Stated with it:** the draw count, 1,000 a window, is the implementation's, not measured: each window's null moments are its own draws', so their error is independent window to window and adds variance without bias. On the archive it costs about 2 core-hours for the central reading and about 60 for the period reading's tiles.
+
+**Chosen over:** the summaries over reported seconds only, which left the dependence where it was and made one under per-egg gaps; equal-count blocks for the period reading, which failed both gap cells and kept no block when an egg left at the events; and the registered summaries, disclosed, under which a 9-second gap in each event window sent the central joint test's null rejections to 0.667.
+
+**What is given up, stated.**
+- **A null law per window replaces the pooled one.** The tests read each window relative to noise on its own cells: an effect is read in units of the window's null spread, which differs with its egg count, so windows of different counts weigh differently than before.
+- **The cost and the precision on the archive are not measured**; the run read a table by (eggs, seconds), exact for whole-second gaps.
+- **Phase 5's floors** were measured at one egg count with every second valid, where the construction changes nothing; on the archive's rosters the statistic they are read against is the standardised one.
+
+**Measurements affected:**
+- `docs/phase5_diagnostics.md` 2026-09-08 (second entry) — **basis**.
+- `docs/phase5_diagnostics.md` 2026-11-26 — **basis**.
+- `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **basis**.
+- `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
+- `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. Its Phase-5 arm read the registered construction, and failed in every arm; the arm under the standardised construction has not been measured.
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.

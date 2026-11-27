@@ -6566,17 +6566,19 @@ commitments:
       network-average justification); docs/amendments.md 2026-09-02 §6.9.3 Decision 4 (the same
       observation, cascaded into band power only)
     statement: >
-      Phase 5's event-vs-baseline contrast must control the per-window COVERAGE (the fraction of
-      (second, egg) cells carrying a real measurement) as well as the active-egg count, because
-      its spectral summaries are functions of the EFFECTIVE sample c*T rather than of correlation:
-      PR = N / (1 + (N-1)/(c*T)) on null data, and D2's off-diagonal mean = c(1-c)/[c(2+(1-c)^2) +
-      (1-c)c^2], both to measurement precision.
+      DECIDED 2026-11-27 (amendment 2026-11-27): each window's and each tile's M_b triple is read
+      less its null mean, over its null SD, coordinate by coordinate, from 1,000 draws of N(0, 1)
+      trials on its own valid cells at its egg count, seeded per window, in both readings; every
+      Phase 5 test reads the standardised triples. Was: Phase 5's contrast must control the
+      per-window coverage as well as the egg count, because its spectral summaries are functions
+      of the effective sample c*T: PR = N / (1 + (N-1)/(c*T)) on null data.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
-      FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
+      DECIDED 2026-11-27 on the measurement of docs/phase5_diagnostics.md 2026-11-27; NOT BUILT in
+      gcpsig.network (run_phase5, network.period.tile_triple read the registered triple). FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
       THIS RULE — the entry records a measured gap, not an unimplemented rule, and no cut is moved
       by filing it.
 
