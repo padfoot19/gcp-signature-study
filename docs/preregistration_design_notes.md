@@ -2079,3 +2079,31 @@ independent cell is about 820. A stage 2 adds about 3,900.
 **Built so the runner is measured, not a copy.** The placement rules go into production as the
 §6.8.2 runner's placement step, and the study's driver calls them. The real runner then reads the
 same code on the archive's tuning files.
+
+## 2026-11-28 (third entry) — §6.8.2's study: the second entry's line could not be met at its sizes; the owner chose a direct test of the mechanism
+
+*Corrects the second entry, before any replicate ran.* Building the study found two things.
+
+- **Its line was mis-sized.** It said a comparison of false-block rates at 100 arms a cell was
+  resolvable. It is not. With a two-sided 99% interval and rates near 0.10, the interval's half-width
+  is about 0.11 at 100 a cell and 0.055 at 400. With no true difference, "stands" (upper end below
+  0.05) almost never happens at 100, and only about half the time at 400. The study would have run to
+  stage two, about 10,000 Vanda core-hours, and could still have ended ambiguous. The claim was the
+  design's error, not a measurement's.
+- **A placement costs about 162 s on the workstation, about 227 on Vanda.** Signature features for
+  the 4,848 period tiles and 451 central windows take about 100 s of it, matching about 29, Phase 5's
+  central test about 22. Stage one as designed was about 2,500 Vanda core-hours, not 1,300.
+
+**The owner's decision (2026-11-28): test the mechanism directly.** The independent cell is dropped.
+Within one archive the placements are drawn independently, so if overlap does no harm each stream's
+per-archive results have exact laws: its K–S p-value over 200 placements is uniform, and its count
+below 0.05 is at most Binomial(200, 0.05). The study tests those across 100 archives of the overlap
+cell. The false-block rate is reported against the measured independent reference
+(`docs/phase6_diagnostics.md` 2026-11-27, second entry). About 1,250 Vanda core-hours.
+
+**What comes before its line is fixed.** The new line is a significance test, not a confirmation, so
+an underpowered study would stand by default. Its power is to be sized on a cheap model, with no
+cluster time, against archive-level deviations large enough to raise the arm's false-block rate by
+the owner's tolerance of 0.05. The line and its level are then brought to the owner and fixed here
+before any replicate. Everything else in the second entry stands: the substrate, the placement,
+what a placement reads, B, the null table, the seed.
