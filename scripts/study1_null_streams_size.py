@@ -34,6 +34,15 @@ their event's roster; rosters from the egg-host file's open periods at the event
 central calibration's tuning geometry; Phase 5's rosters differ across events, so its run declares
 the shortfall (§6.7).
 
+**The replication** (the owner's decision of 2026-11-27, fixed here before any replicate). The
+first 2,000 replicates read the flip half below 0.05 in 0.058 of them, z ≈ 1.6 against 0.05
+(``docs/phase6_diagnostics.md`` 2026-11-27). 2,000 fresh replicates run at replicate numbers 2,000
+to 3,999 (``plan --first 2000``): new seeds under the same scheme, independent of the first, which
+stand as recorded. The flip half's excess is read as **replicated** if the fresh pool's count below
+0.05 fails a one-sided exact binomial test against Binomial(2000, 0.05) at 0.05, and as **not
+replicated** otherwise (:func:`flip_reading`). The arms on the fresh pool and on all 4,000
+(``compose`` given both plans and both record directories) are reported beside it.
+
 The seed is this measurement's own (amendment 2026-10-08), fixed here before any replicate.
 
 Usage::
@@ -65,7 +74,7 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from scipy.stats import spearmanr
+from scipy.stats import binomtest, spearmanr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -279,16 +288,38 @@ class Task:
 
 
 def tasks(design: Mapping[str, Any]) -> list[Task]:
-    """Return the task table: :data:`BLOCK` replicates a task."""
-    n = int(design["replicates"])
-    return [Task(a, min(BLOCK, n - a)) for a in range(0, n, BLOCK)]
+    """Return the task table: :data:`BLOCK` replicates a task, numbered from the plan's first."""
+    first, n = int(design.get("first_replicate", 0)), int(design["replicates"])
+    return [Task(first + a, min(BLOCK, n - a)) for a in range(0, n, BLOCK)]
+
+
+def flip_reading(rows: Sequence[Mapping[str, float]], level: float = ALPHA) -> dict[str, Any]:
+    """Return the replication's reading of the flip half: its count below 0.05 against the binomial."""
+    count = sum(r["flip"] < 0.05 for r in rows)
+    p = float(binomtest(count, len(rows), 0.05, alternative="greater").pvalue)
+    return {
+        "count": count,
+        "n": len(rows),
+        "rate": count / len(rows),
+        "binomial_p": p,
+        "replicated": p < level,
+    }
 
 
 def design_record(
-    geometry: list[dict[str, Any]], *, registry_sha256: str, central_sha256: str, replicates: int
+    geometry: list[dict[str, Any]],
+    *,
+    registry_sha256: str,
+    central_sha256: str,
+    replicates: int,
+    first_replicate: int = 0,
 ) -> dict[str, Any]:
-    """Return what every record is computed under."""
-    record = {
+    """Return what every record is computed under.
+
+    A plan whose replicates start at 0 carries no ``first_replicate``, so the first run's plan
+    reads as it was written.
+    """
+    record: dict[str, Any] = {
         "seed": SEED,
         "c_phi": C_PHI,
         "tau": TAU,
@@ -300,6 +331,8 @@ def design_record(
         "central_plan_sha256": central_sha256,
         "geometry": geometry,
     }
+    if first_replicate:
+        record["first_replicate"] = first_replicate
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -381,6 +414,32 @@ def compose(rows: Sequence[Mapping[str, float]]) -> dict[str, Any]:
     }
 
 
+def read_pool(design: Mapping[str, Any], records: Path) -> dict[str, Any]:
+    """Return one plan's replicates, the commit they ran at and its design's digest.
+
+    Raises
+    ------
+    ValueError
+        If a task has no record, a record ran under another design or task, or the records name
+        more than one commit.
+    """
+    digest = design_digest(design)
+    rows: list[dict[str, float]] = []
+    commits = set()
+    for t in tasks(design):
+        path = records / f"{t.name}.json"
+        if not path.exists():
+            raise ValueError(f"{t.name} has no record")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc["design_sha256"] != digest or doc["task"] != asdict(t):
+            raise ValueError(f"{t.name} ran under another design")
+        rows.extend(doc["replicates"])
+        commits.add(doc["provenance"]["git_head"])
+    if len(commits) != 1:
+        raise ValueError(f"the records name commits {sorted(map(str, commits))}")
+    return {"commit": commits.pop(), "design_sha256": digest, "rows": rows}
+
+
 def main() -> int:
     """Write the plan, count its tasks, run one, or compose."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
@@ -390,6 +449,7 @@ def main() -> int:
     plan.add_argument("--central-plan", type=Path, required=True)
     plan.add_argument("--out", type=Path, required=True)
     plan.add_argument("--pilot", type=int, default=None)
+    plan.add_argument("--first", type=int, default=0)
     count = steps.add_parser("count")
     count.add_argument("--plan", type=Path, required=True)
     task = steps.add_parser("task")
@@ -397,8 +457,8 @@ def main() -> int:
     task.add_argument("--index", type=int, required=True)
     task.add_argument("--out", type=Path, required=True)
     composed = steps.add_parser("compose")
-    composed.add_argument("--plan", type=Path, required=True)
-    composed.add_argument("--records", type=Path, required=True)
+    composed.add_argument("--plan", type=Path, action="append", required=True)
+    composed.add_argument("--records", type=Path, action="append", required=True)
     composed.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -413,10 +473,37 @@ def main() -> int:
             registry_sha256=hashlib.sha256(html).hexdigest(),
             central_sha256=hashlib.sha256(central).hexdigest(),
             replicates=REPLICATES if args.pilot is None else args.pilot,
+            first_replicate=args.first,
         )
         write_exclusive(args.out, json.dumps(design).encode("utf-8"))
         tiles = sum(b["tiles"] for e in geometry for b in e["schedule"]["blocks"])
         print(f"{len(geometry)} events, {tiles} tiles, {len(tasks(design))} tasks -> {args.out}")
+        return 0
+    if args.step == "compose":
+        if args.out.exists():
+            sys.exit(f"refused before reading: {args.out} already exists")
+        if len(args.plan) != len(args.records):
+            sys.exit("refused: one --records directory a --plan")
+        pools, firsts = [], set()
+        for plan_path, record_dir in zip(args.plan, args.records, strict=True):
+            plan_doc = json.loads(plan_path.read_text(encoding="utf-8"))
+            if int(plan_doc.get("seed", -1)) != SEED:
+                sys.exit(f"refused: {plan_path} was not written at this seed")
+            try:
+                pools.append(read_pool(plan_doc, record_dir))
+            except ValueError as refused:
+                sys.exit(f"refused: {refused}")
+            firsts.add(int(plan_doc.get("first_replicate", 0)))
+        if len(firsts) != len(pools):
+            sys.exit("refused: two plans number their replicates alike")
+        rows = [r for pool in pools for r in pool["rows"]]
+        out = {
+            "pools": [{k: v for k, v in pool.items() if k != "rows"} for pool in pools],
+            **compose(rows),
+            "flip_by_pool": [flip_reading(pool["rows"]) for pool in pools],
+        }
+        write_exclusive(args.out, json.dumps(out, indent=2).encode("utf-8"))
+        print(json.dumps({"rates": out["rates"], "flip": out["flip_by_pool"]}, indent=1))
         return 0
     design = json.loads(args.plan.read_text(encoding="utf-8"))
     if int(design.get("seed", -1)) != SEED:
@@ -424,26 +511,6 @@ def main() -> int:
     table = tasks(design)
     if args.step == "count":
         print(len(table))
-        return 0
-    if args.step == "compose":
-        if args.out.exists():
-            sys.exit(f"refused before reading: {args.out} already exists")
-        digest = design_digest(design)
-        rows, commits = [], set()
-        for t in table:
-            path = args.records / f"{t.name}.json"
-            if not path.exists():
-                sys.exit(f"refused: {t.name} has no record")
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            if doc["design_sha256"] != digest or doc["task"] != asdict(t):
-                sys.exit(f"refused: {t.name} ran under another design")
-            rows.extend(doc["replicates"])
-            commits.add(doc["provenance"]["git_head"])
-        if len(commits) != 1:
-            sys.exit(f"refused: the records name commits {sorted(map(str, commits))}")
-        out = {"commit": commits.pop(), "design_sha256": digest, **compose(rows)}
-        write_exclusive(args.out, json.dumps(out, indent=2).encode("utf-8"))
-        print(json.dumps(out["rates"], indent=1))
         return 0
     if not 0 <= args.index < len(table):
         sys.exit(f"refused: --index {args.index} is outside the {len(table)} tasks")
@@ -464,7 +531,7 @@ def main() -> int:
     replicates = [
         run_replicate(geometry, r) for r in range(target.first, target.first + target.count)
     ]
-    doc = {
+    doc: dict[str, Any] = {
         "task": asdict(target),
         "design_sha256": design_digest(design),
         "replicates": replicates,

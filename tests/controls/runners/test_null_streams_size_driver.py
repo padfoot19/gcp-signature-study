@@ -142,3 +142,42 @@ def test_an_arm_draws_its_replicates_without_replacement(monkeypatch: pytest.Mon
     }
     driver.arm_rates(pool, arms=20, seed=1)
     assert seen and all(len(np.unique(arm)) == driver.ARM_REPLICATES for arm in seen)
+
+
+def test_a_replication_numbers_its_replicates_from_its_first() -> None:
+    table = driver.tasks({"replicates": 2_000, "first_replicate": 2_000})
+    assert table[0].first == 2_000 and table[-1].first == 3_980 and len(table) == 100
+    assert {t.name for t in table}.isdisjoint({t.name for t in driver.tasks({"replicates": 2_000})})
+    plain = driver.design_record([], registry_sha256="a", central_sha256="b", replicates=2_000)
+    assert "first_replicate" not in plain
+
+
+def test_the_flip_halfs_excess_is_read_against_the_exact_binomial() -> None:
+    from scipy.stats import binom
+
+    def rows(count: int) -> list[dict[str, float]]:
+        return [{"flip": 0.01 if i < count else 0.5} for i in range(2_000)]
+
+    # The smallest count whose one-sided exact tail against Binomial(2000, 0.05) is below 0.05.
+    k = min(k for k in range(2_001) if binom.sf(k - 1, 2_000, 0.05) < 0.05)
+    assert driver.flip_reading(rows(k))["replicated"]
+    assert not driver.flip_reading(rows(k - 1))["replicated"]
+    assert driver.flip_reading(rows(116))["rate"] == 0.058
+
+
+def test_a_pool_refuses_a_record_from_another_design(tmp_path: Path) -> None:
+    import json
+
+    design = driver.design_record([], registry_sha256="a", central_sha256="b", replicates=20)
+    doc = {
+        "task": {"first": 0, "count": 20},
+        "design_sha256": "other",
+        "replicates": [],
+        "provenance": {"git_head": "abc"},
+    }
+    (tmp_path / "block_00000.json").write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        driver.read_pool(design, tmp_path)
+    doc["design_sha256"] = driver.design_digest(design)
+    (tmp_path / "block_00000.json").write_text(json.dumps(doc))
+    assert driver.read_pool(design, tmp_path)["commit"] == "abc"
