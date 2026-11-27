@@ -1007,3 +1007,61 @@ is unchanged in kind: at most 0.0775 on any null's first 2,000, and 0.0695 on th
 0.01 over all 4,000, both under 0.10.
 
 **What follows.** Nothing is changed.
+
+## 2026-11-27 — §9.4's battery calibration on the period rule's windows, its sizing: five power cells sized to the sign-keeping half's floor, each 6.4 to 7.3 times below the central calibration's sizing, and both missingness arms unreachable, as on the central window
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic draws only; no
+archive file read. **This entry records the sizing stage; it moves no registered value.** The
+owner's decisions of 2026-11-26 (amendment 2026-11-26, second and third entries): each injection
+sized to the sign-keeping half's floor, 250 replicates a cell, the joint false-positive rate in two
+stages.
+
+**What was run.** `scripts/study1_period_battery_calibration.py` (job file pinned `1be0eeb`, run
+at `7eb1dcd`, plan md5 `5249d696…`, seed 2026112650): 100 sizing replicates on the central
+calibration's `main_thinned` geometry, the 465 main-set events' 23,291 period tiles and five
+shadow schedules each, every power cell at the 12 log-spaced points of its range on one draw of
+its tiles. Vanda `1635024` and `1635025`, 50 cores each, both exit 0 on 2026-11-27, 100 records.
+Composed on the workstation at `a9f60f4` (the driver unchanged since `7eb1dcd`), `sized.json`
+md5 `7822d793…`. Records, plan and sizing: `results/study1_period_battery_2026-11-27/vanda/`.
+
+**Nothing since the run reaches it.** Amendment 2026-11-27's standardised Phase 5 construction
+changes `network.phase5` and `network.period.tile_triple`; the battery's "network" stratum is the
+§5.1 feature on every egg (`period_battery.read_tile`), not the M_b triple, and it imports only
+`standardised_blocks`, unchanged. The period-rule changes since `7eb1dcd` add a `sample_set`
+argument whose default is the main set.
+
+**Result: the sizing** (the median all-egg sign-keeping statistic against the floor 4.528e-6;
+interpolated log-log between the bracketing grid points).
+
+| cell | magnitude | bracket (medians) | central calibration, `main_thinned` | ratio |
+|---|---|---|---|---|
+| family, PEAR_portable | 0.0510 | 0.0434–0.0922 (3.1e-6, 1.8e-5) | 0.3415 | 6.7 |
+| family, Mindsong | 0.00450 | 0.0021–0.0045 (4.4e-7, 4.6e-6) | 0.0289 | 6.4 |
+| family, Orion | 0.00347 | 0.0021–0.0045 (1.4e-6, 8.6e-6) | 0.0254 | 7.3 |
+| population | 2.67e-4 | 2.0e-4–4.3e-4 (2.4e-6, 1.3e-5) | 1.92e-3 | 7.2 |
+| category, diffuse_onset (ρ) | 9.33e-5 | 3.6e-5–1.2e-4 (3.1e-7, 8.8e-6) | 6.2e-4 | 6.6 |
+| missing_cell | unreachable: 0.95 | — | unreachable: 0.95 | — |
+| missing_outage | unreachable: 0.95 | — | unreachable: 0.95 | — |
+
+The central column is 2026-11-22 (second entry)'s headline sizing for the families and the
+category and 2026-11-20's for the population, which 2026-11-22 did not re-size.
+
+**Checks.** Every sized cell's medians rise monotonically from the first grid point above the
+null's bias, and each magnitude lies inside its bracket; below it, PEAR_portable's first four
+points and diffuse_onset's first three wander between −2.5e-7 and −2.9e-7, the null's bias,
+not monotone and not near the floor. The five ratios sit between 6.4 and 7.3, where a statistic quadratic in the
+injection's magnitude predicts the square root of the two floors' ratio, √(2.587e-4 / 4.528e-6)
+≈ 7.6 (`docs/phase3_diagnostics.md` 2026-11-23, third entry). This is consistency, not a test:
+the two sizings read different windows on different statistics. Mindsong's bracket sits at the
+top of its interval, so its magnitude is near a grid point; nothing turns on it.
+
+**The missingness arms.** Both arms' medians stay at −1.8e-7 to −3.6e-7 at every grid point up to
+95% of cells knocked out or of eggs silenced, the null statistic's own bias: masking data does
+not move the sign-keeping half's statistic. The driver's rule, fixed before any replicate, runs
+their power cells at the range's top. This is the central calibration's finding (2026-11-20) on
+the period rule's windows, not a new one, and §6.9.4's power read there is at that size, not at a
+size the floor would give.
+
+**What follows.** The main run, Vanda `1638487`–`1638489` (1,750 tasks: 250 shared replicates of
+the power cells and the plain null, then 6 × 250 missing-data nulls; three packs of 72 cores, about
+3,700 core-hours estimated), then the composition, and stage two for any null above 14 of 250.

@@ -5168,6 +5168,10 @@ The floor reading, the half-flagged sliver, the leverage subsets, the null arm a
 
 ## 2026-11-27 — the split levels' false-block rate: a calibrated Test A fails §6.8.1's arm in 0.100 of arms against 0.084 for the central stream alone; the Phase-5 arm fails in every arm, its central stream conservative under varying rosters
 
+*Read with the second entry of the same day.* The ± figures below are the arm resampling's error
+given the pool, not the pool's own: one pool of 2,000 reads an arm's rate to about ±0.03. The flip
+half's excess did not replicate.
+
 **Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
 file read. **This entry measures; it moves no registered value.** Amendment 2026-11-26 (fourth
 entry) set a target, a calibrated pipeline failing an arm about as often as before, up to about
@@ -5239,3 +5243,94 @@ decision p falls below 0.05 in 0.0555 of replicates, Phase 5's in 0.030.
 Two owner decisions: whether the Test-A arm's 0.10 against the 0.09 target stands, disclosed; and
 the Phase 5 construction (`docs/phase5_diagnostics.md` 2026-11-27), after which the Phase-5 arm
 is measured again under it.
+
+## 2026-11-27 (second entry) — the flip half's excess does not replicate, 0.049 on 2,000 fresh replicates; and an arm's rate read from one pool carries the pool's own error, about 0.03 at 2,000, so the Test-A arm's 0.100 and 0.084 sit within reach of the 0.086 that independent calibrated streams give
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
+file read. **This entry measures; it moves no registered value.** The owner's decision of
+2026-11-27 ("Measure the flip half more"), its reading fixed in the driver before any replicate.
+
+**What was run.**
+
+- *The replication.* Vanda `1635098`, 100 tasks of 20 replicates at `ecf171d` (the driver at
+  `02421c6`, design SHA-256 `b2c7f504…`), replicate numbers 2,000 to 3,999: new seeds under the
+  first run's scheme, its geometry, B and c. Composed on the workstation at `a9f60f4`, alone and
+  with the first pool (`size_rep.json`, `size_both.json`; SHA-256 `06b6bdaf…`, `de29fac5…`).
+- *A reference for the arm reading*, added while composing: every stream an independent
+  Uniform(0, 1), 24 pools at each of 2,000 and 4,000, each read by the driver's own `arm_rates`
+  with 2,000 arms. Seed 2026112702, fixed before any draw. The first entry's ± figures are the arm
+  resampling's error given the pool. Arms drawn from one pool share its deviation from uniform, so
+  a pool's own error is the spread of its rate from pool to pool, which only this reference shows.
+
+Records, plans, compositions and the reference (`arm_reference.py`, run from the repository root,
+and its output `arm_reference.json`): `results/study1_null_streams_size_2026-11-27/`.
+
+### The flip half (the reading fixed before the run)
+
+The fresh pool reads the flip half below 0.05 in **98 of 2,000 (0.049)**, one-sided exact binomial
+p = 0.596 against 0.05: **not replicated**. All 4,000 read it in 214 (0.0535, p = 0.164).
+
+The flip stream's whole-distribution K–S p is 0.072 on the fresh pool and 0.049 on all 4,000,
+reported with no line. Its largest deviation is the ECDF 0.029 and 0.022 *below* uniform at
+p ≈ 0.55 and 0.61: fewer small-to-middle p-values than uniform, a conservative deviation that adds
+no rejection. Four streams are read; the keep half's K–S p on all 4,000 is 0.264, the central's
+0.953 and Phase 5's period reading's 0.339.
+
+### The streams, fresh pool
+
+| stream | pool K–S p | share below 0.05 |
+|---|---|---|
+| central | 0.689 | 0.0490 |
+| keep | 0.355 | 0.0530 |
+| flip | 0.072 | 0.0490 |
+| Phase 5 central | 0.000 | 0.0005 |
+| Phase 5 period | 0.127 | 0.0470 |
+
+Test A's combined decision p falls below 0.05 in 0.042 of the fresh replicates and 0.0488 of all
+4,000; Phase 5's in 0.0245 and 0.0273.
+
+### The Test-A arm against the pool's own error
+
+| pool | split levels | central stream alone | split − central alone |
+|---|---|---|---|
+| first 2,000 (2026-11-27) | 0.100 | 0.084 | +0.017 |
+| fresh 2,000 | 0.084 | 0.066 | +0.018 |
+| all 4,000 | 0.097 | 0.078 | +0.019 |
+| *uniform reference, 2,000 (mean ± pool SD)* | 0.086 ± 0.028 | 0.096 ± 0.036 | −0.010 ± 0.023 |
+| *uniform reference, 4,000* | 0.082 ± 0.016 | 0.086 ± 0.018 | −0.005 ± 0.017 |
+
+The Phase-5 arm fails every arm of every pool under the registered triple (1.000), as the first
+entry found.
+
+### What it establishes
+
+- **The first pool's flip-half excess was the pool's noise.** The pre-fixed reading does not
+  replicate, and the stream's whole-distribution deviation on 4,000 runs the conservative way.
+- **The Test-A arm's false-block rate is not distinguished from what independent, exactly
+  calibrated streams give.** Read from one pool, an arm's rate errs by about 0.03 at 2,000
+  replicates and 0.016 at 4,000 even when every stream is exactly uniform. That is about ten times
+  the ±0.002 the first entry gave. The two independent pools read 0.100 and 0.084 against the
+  reference's 0.086 (0.5 and −0.1 pool SDs), and all 4,000 read 0.097 against 0.082 (0.9). Within
+  this measurement's resolution, about ±0.02, the arm meets the target of about 0.09.
+- **The split levels may cost a little over the central stream alone, and no more than a few
+  hundredths.** Each independent pool reads the split levels above the central stream alone (+0.017,
+  +0.018). Independent streams read them below it (−0.010 ± 0.023), because at α/3 each stream's
+  K–S is more lenient than at α. The two pools' mean excess over the reference is 0.027 ± 0.017
+  (the pools' error and the reference mean's), 1.6 SD, consistent with the streams' small positive
+  correlations (Spearman, central with each half, 0.05 to 0.09 across the pools) and not
+  established.
+
+### What it does not establish
+
+- The reference streams are independent. It gives the scale of a pool's error, not exactly the
+  error of three correlated streams.
+- The arm on the archive's own substrate, pseudorandom clones of the tuning files.
+- The Phase-5 arm under the standardised construction, which runs as Vanda `1636446` and
+  `1636447`. It will read against this reference's Phase-5 split rate at 2,000, 0.092 ± 0.026.
+
+### What follows
+
+The first entry's open owner decision, whether the Test-A arm's rate stands disclosed against the
+0.09 target, now reads 0.097 ± about 0.016 on 4,000 against 0.082 ± 0.016 for calibrated
+independent streams, not 0.100 ± 0.002. The driver's `se` is the arm resampling's alone, and its
+docstring now says so.

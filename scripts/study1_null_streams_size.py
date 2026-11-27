@@ -399,6 +399,10 @@ def arm_rates(pool: Mapping[str, F64], *, arms: int, seed: int) -> dict[str, Any
     200 replicates drawn without replacement: drawn with replacement, its duplicated values raised
     every reading's K–S failures, the central stream alone reading 0.111 where 200 independent
     uniform draws read 0.094; without, 0.082 (``docs/phase6_diagnostics.md`` 2026-11-27).
+
+    ``se`` is the resampling's error given the pool, not the pool's own. Arms drawn from one pool
+    share its deviation from uniform, so even exactly uniform streams read an arm's rate to about
+    ±0.03 at 2,000 replicates and ±0.016 at 4,000 (2026-11-27, second entry).
     """
     n = len(next(iter(pool.values())))
     rng = np.random.default_rng(seed)
