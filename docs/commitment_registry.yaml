@@ -11659,15 +11659,16 @@ commitments:
   - id: s1-phase4-pseudorandom-arms
     study: 1
     source: >
-      docs/pre_registration.md §6.8 item 5 (a-iv) ("one pseudorandom clone of the main set, built as
-      §6.8.1's from the main set's files, is pushed through the real scan after K") and (c) ("the
-      main-set clone's scan beside them"), as amended 2026-09-26, 2026-11-10 (fifth entry) and
-      2026-11-13 (fourth entry)
+      docs/pre_registration.md §6.8 item 5 (a-iv) ("replicate 0 of the clone stream at the project
+      seed, its days drawn apart from the tuning-set clone's"; "above it when it exceeds 18.42 as
+      Outcome 5's does") and (c) ("the main-set clone's scan beside them"), as amended 2026-09-26,
+      2026-11-10 (fifth entry), 2026-11-13 (fourth entry) and 2026-11-29 (seventh entry)
     statement: >
-      One pseudorandom clone of the main set, built as §6.8.1's from the main set's files, is
-      pushed through the real scan after the calibration commit K and before the real scan's
-      result is read; its single replicate's day-lag Box-Pierce Q is read against 18.42 and
-      reported beside Outcome 5's, and (c)'s diurnality is measured on it. It gates nothing.
+      One pseudorandom clone of the main set, built as §6.8.1's from the main set's files —
+      replicate 0 of the clone stream at the project seed — is pushed through the real scan after
+      the calibration commit K and before the real scan's result is read; its single replicate's
+      day-lag Box-Pierce Q is read against 18.42, above it when it exceeds 18.42, and reported
+      beside Outcome 5's, and (c)'s diurnality is measured on it. It gates nothing.
     status: implemented
     symbols:
       - gcpsig.controls.phase4_run.build_main_set_clone
@@ -11722,7 +11723,9 @@ commitments:
       the label's sha256 (clone_archive_seen), and compose_run refuses a clone verdict of any other
       label; the job requires CLONE_ARCHIVE for KIND=real (10 mutants of the wait and of (5)
       killed); (3) and (4), the replicate (0, at the project seed) and the direction (Q > 18.42),
-      go into §6.8 item 5 and Appendix A by an amendment drafted for the owner; (5) the clone's
+      are in §6.8 item 5 and Appendix A by amendment 2026-11-29 (seventh entry), which the code
+      already did (MAIN_SET_CLONE_REPLICATE, checked at the clone's fit; q_above_band re-derived by
+      the verdict's audit); (5) the clone's
       §6.6 p, the headline's and each arm's, is read (Phase4CloneReading.p_values) and printed,
       gating nothing, and a clone verdict whose headline p is not a probability is refused. NOT
       CHECKED, and disclosed in the module: a clone cleaned by hand, unlabelled, would pass a real

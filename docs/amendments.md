@@ -11870,3 +11870,44 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. No certification has run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (seventh entry) — §6.8.5's main-set clone is replicate 0 of the clone stream at the project seed, and its Q is above the band when it exceeds 18.42
+
+**Status of analysis at time of amendment:** none on the real archive. The clone has never been built or run.
+- **Found by:** the clone arm's build (`s1-phase4-pseudorandom-arms`, merged 2026-11-28, `73ef7dd`), questions 3 and 4 of its five.
+- **Decided:** by the owner on 2026-11-28 ("as recommended").
+
+**The gaps.**
+- **Which clone.** §6.8 item 5 says "one pseudorandom clone of the main set" and names no replicate. The build fixes replicate 0 of the clone stream (`pseudorandom_clone`) at the project seed (`gcpsig.config.RNG_SEED`), and the clone run's fit refuses any other. Left unstated, the choice of clone reads to a sceptical reader as one that could have been made after looking.
+- **Which direction.** "Read against the single-replicate band, 18.42" does not say which side is "above". Outcome 5's criterion says Q "exceeds **18.42**" (§7.4). The build reads the clone's Q as above the band when Q > 18.42.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5, (a-iv)'s sentences on the main-set clone.
+- `pre_registration.md` Appendix A, the row "§6.8.5 main-set clone through the scan".
+- **No cascade into `proposal_v2.tex`.** It names only the tuning-set clone (§4, §5.1, §5.3), never the main-set clone.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-28):
+1. **The clone** is replicate 0 of the clone stream at the project seed. Each day is drawn from `SeedSequence([seed, *stream, replicate, day])`. Its draws are therefore keyed by day as well, and none is a draw §6.8.1's tuning-set clone reads.
+2. **The direction.** Its single-replicate Q is above the band when it exceeds 18.42, as Outcome 5's criterion reads it.
+3. **Unchanged:** the clone gates nothing; it runs after K and before the real scan's result is read; its Q and (c) are reported beside Outcome 5's.
+
+**The new text** (§6.8 item 5, (a-iv)):
+> one pseudorandom clone of the main set, built as §6.8.1's from the main set's files — replicate 0 of the clone stream at the project seed, its days drawn apart from the tuning-set clone's (amendment 2026-11-29, seventh entry) — is pushed through the real scan after K and before the real scan's result is read (the Lock-in clause). Its single-replicate statistic is read against the single-replicate band, 18.42, above it when it exceeds 18.42 as Outcome 5's does, and reported beside Outcome 5's,
+
+**The new text** (Appendix A, the row's description):
+> one pseudorandom clone of the main set, replicate 0 of the clone stream at the project seed, after K and before the real scan is read; its single-replicate Q, above 18.42 when it exceeds it, reported beside Outcome 5's; gates nothing _(added 2026-11-13, fourth entry; the replicate and the direction 2026-11-29, seventh entry)_
+
+**The original text** (§6.8 item 5, (a-iv)):
+> one pseudorandom clone of the main set, built as §6.8.1's from the main set's files, is pushed through the real scan after K and before the real scan's result is read (the Lock-in clause). Its single-replicate statistic is read against the single-replicate band, 18.42, and reported beside Outcome 5's,
+
+**The original text** (Appendix A, the row's description):
+> one pseudorandom clone of the main set, after K and before the real scan is read; its single-replicate Q against 18.42 reported beside Outcome 5's; gates nothing _(added 2026-11-13, fourth entry)_
+
+**In the same commit:**
+- **The registry.** `s1-phase4-pseudorandom-arms`'s statement names the replicate and the direction, and its open questions 3 and 4 are closed.
+- **No code changes.** The build already does both: `MAIN_SET_CLONE_REPLICATE = 0`, checked at the clone's fit; `q_above_band = Q > FIDELITY_SINGLE_BAND`, re-derived by the verdict's audit.
+
+**Measurements affected:** none. The clone has never run, and no dated diagnostics entry reads it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
