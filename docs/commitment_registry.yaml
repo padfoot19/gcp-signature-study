@@ -9094,8 +9094,11 @@ commitments:
       - tests/study2/gdelt/projection/test_theme_bundles.py
     wired_into: []
     note: >
-      BUILT 2026-11-28, UNWIRED: no driver runs either sibling, as none runs the primary (s2-r7).
-      The siblings go through the primary's loader path — the same slices, ascending read,
+      BUILT 2026-11-28, UNWIRED: nothing in src/ composes a sibling, as nothing there composes the
+      primary (s2-r7). scripts/study2_novelty_fullspan.py (merged the same day) computes the JS
+      sibling at prefix as `novelty_js` from the primary's checkpoint, and says the two taxonomy
+      siblings "need other collapses of the bundles and are not built here"; it does not call the
+      loaders below. The siblings go through the primary's loader path — the same slices, ascending read,
       per-slice array collapse, stable grouping into the CSR and manifest conservation — with the
       level's code map in place of the frozen prefix vocabulary; their vocabulary is the sorted
       distinct collapsed codes of the rows kept (admitted bins only in the union), carried beside
