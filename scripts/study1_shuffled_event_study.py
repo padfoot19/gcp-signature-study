@@ -135,7 +135,7 @@ REASON: Final[str] = (
     "entry): B = 1,000 and Phase 5's null table, declared"
 )
 #: Seed coordinates: the archives, the table, and a placement's draws.
-_CELL_CODE: Final[Mapping[str, int]] = {"overlap": 11, "table": 13}
+_CELL_CODE: Final[Mapping[str, int]] = {"overlap": 11, "table": 13, "replication": 21}
 _PLACE, _TEST_A, _PERIOD, _P5, _P5_PERIOD = 1, 2, 3, 4, 5
 
 
@@ -275,6 +275,51 @@ def _pseudo_registry(registry: EventRegistry, placement: Placement) -> EventRegi
     )
 
 
+def read_central(
+    archive: SyntheticArchive,
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    parts: Sequence[int],
+) -> dict[str, Any]:
+    """Draw one placement on ``archive`` and return Test A's central p alone, and its redraws.
+
+    The replication's reading (``docs/preregistration_design_notes.md`` 2026-11-29): the same
+    placement step and the same central contrast as :func:`read_placement`, the period tiles and
+    Phase 5 not read.
+    """
+    first_day, last_day = TUNING_SET
+    placement = draw_placement(
+        registry,
+        planned,
+        index=archive.index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=TAU,
+        rng=np.random.default_rng(_seq(*parts, _PLACE)),
+    )
+    windows = [e.t_window for e in placement.events]
+    contrast = contrast_features(
+        None, list(zip(windows, placement.test_a, strict=True)), tau=TAU, window_of=archive.window
+    )
+    events, baselines = contrast.at_depth(DEPTH)
+    central = run_test_a_on_features(
+        events,
+        baselines,
+        depth=DEPTH,
+        T_seconds=T,
+        c_phi=C_PHI,
+        kernel=HEADLINE_KERNEL,
+        B=B,
+        seed=_int_seed(*parts, _TEST_A),
+        exploratory_reason=REASON,
+    )
+    return {
+        "central": float(central.p_value),
+        "central_only": len(placement.central_only),
+        "redraws": dict(placement.redraws),
+    }
+
+
 def read_placement(
     archive: SyntheticArchive,
     registry: EventRegistry,
@@ -407,12 +452,16 @@ def design_digest(design: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(design, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def build_plan(registry_html: Path, egghosts: Path, *, archives: int = ARCHIVES) -> dict[str, Any]:
+def build_plan(
+    registry_html: Path, egghosts: Path, *, archives: int = ARCHIVES, replication: bool = False
+) -> dict[str, Any]:
     """Return what every task is computed under."""
     registry = parse_registry_html(registry_html.read_text(encoding="utf-8"))
     planned = plan_event_windows(registry, durations=LOCKED_DURATIONS).of("tuning", T)
     rosters = daily_rosters(egghosts)
+    extra: dict[str, Any] = {"replication": True} if replication else {}
     return {
+        **extra,
         "seed": SEED,
         "B": B,
         "c_phi": C_PHI,
@@ -498,8 +547,17 @@ def run_task(
         return {"draws": TABLE_DRAWS, "moments": moments.tolist()}
     if tables is None:
         raise ValueError("a placement task reads the null table")
-    table = load_table(design, tables)
     index, planned = design_index(design), planned_windows(design)
+    if design.get("replication"):
+        code = _CELL_CODE["replication"]
+        archive = SyntheticArchive(index, (SEED, code, target.number))
+        return {
+            "rows": [
+                read_central(archive, registry, planned, (code, target.number, p))
+                for p in range(PLACEMENTS)
+            ]
+        }
+    table = load_table(design, tables)
     code = _CELL_CODE["overlap"]
     archive = SyntheticArchive(index, (SEED, code, target.number))
     return {
@@ -563,9 +621,14 @@ def arms(rows: Sequence[Mapping[str, float]]) -> dict[str, ArmVerdict]:
 
 
 def compose(archives: Sequence[Sequence[Mapping[str, Any]]]) -> dict[str, Any]:
-    """Compose the archives' placements into the line's reading and the reports."""
+    """Compose the archives' placements into the line's reading and the reports.
+
+    A replication's rows hold Test A's central stream alone, and only it is read; the arms, which
+    need every stream, are left out.
+    """
     streams: dict[str, Any] = {}
-    for stream in STREAMS:
+    read = [s for s in STREAMS if s in archives[0][0]]
+    for stream in read:
         p = np.asarray([[r[stream] for r in rows] for rows in archives], dtype=np.float64)
         counts = (p < ALPHA).sum(axis=1)
         expected = PLACEMENTS * ALPHA
@@ -578,23 +641,26 @@ def compose(archives: Sequence[Sequence[Mapping[str, Any]]]) -> dict[str, Any]:
             ),
         }
         streams[stream]["rejects"] = streams[stream]["anova"]["p"] < LEVEL
-    verdicts = [arms(rows) for rows in archives]
     every = [r for rows in archives for r in rows]
-    return {
+    out: dict[str, Any] = {
         "archives": len(archives),
         "reading": "fails" if any(v["rejects"] for v in streams.values()) else "stands",
         "streams": streams,
-        "false_blocks": {
-            arm: {
-                "rate": float(np.mean([not v[arm].passed for v in verdicts])),
-                "reference": REFERENCES[arm],
-            }
-            for arm in ("test_a", "phase5")
-        },
         "redraws": {c: float(np.mean([r["redraws"][c] for r in every])) for c in REDRAW_CAUSES},
         "central_only": float(np.mean([r["central_only"] for r in every])),
-        "fell_back": float(np.mean([r["fell_back"] for r in every])),
     }
+    if read != list(STREAMS):
+        return out
+    verdicts = [arms(rows) for rows in archives]
+    out["false_blocks"] = {
+        arm: {
+            "rate": float(np.mean([not v[arm].passed for v in verdicts])),
+            "reference": REFERENCES[arm],
+        }
+        for arm in ("test_a", "phase5")
+    }
+    out["fell_back"] = float(np.mean([r["fell_back"] for r in every]))
+    return out
 
 
 def read_archives(design: Mapping[str, Any], records: Path) -> list[list[dict[str, Any]]]:
@@ -629,6 +695,7 @@ def main() -> int:
     plan.add_argument("--registry", type=Path, required=True)
     plan.add_argument("--egghosts", type=Path, required=True)
     plan.add_argument("--archives", type=int, default=ARCHIVES)
+    plan.add_argument("--replication", action="store_true")
     plan.add_argument("--out", type=Path, required=True)
     count = steps.add_parser("count")
     count.add_argument("--plan", type=Path, required=True)
@@ -647,7 +714,9 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.step == "plan":
-        design = build_plan(args.registry, args.egghosts, archives=args.archives)
+        design = build_plan(
+            args.registry, args.egghosts, archives=args.archives, replication=args.replication
+        )
         write_exclusive(args.out, json.dumps(design).encode("utf-8"))
         print(
             f"{len(design['planned'])} events, keys {design['table_keys']}, "
@@ -667,7 +736,9 @@ def main() -> int:
         out = compose(archives)
         write_exclusive(args.out, json.dumps(out, indent=2).encode("utf-8"))
         print(
-            json.dumps({"reading": out["reading"], "false_blocks": out["false_blocks"]}, indent=1)
+            json.dumps(
+                {"reading": out["reading"], "false_blocks": out.get("false_blocks")}, indent=1
+            )
         )
         return 0
     design = json.loads(args.plan.read_text(encoding="utf-8"))

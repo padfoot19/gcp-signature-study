@@ -327,3 +327,23 @@ def test_the_reading_rejects_a_stream_below_its_level_and_fails_on_any_one(
         out = driver.compose(archives)
         assert out["reading"] == reading
         assert [v["rejects"] for v in out["streams"].values()] == [p < 0.01 for p in ps]
+
+
+def test_the_replication_reads_the_central_stream_alone_on_the_same_placement(index: Any) -> None:
+    """A replication's row is the full reading's central p on the same archive and seeds."""
+    registry, planned = _small()
+    archive = driver.SyntheticArchive(index, (9,))
+    central = driver.read_central(archive, registry, planned, (21, 0, 0))
+    full = driver.read_placement(archive, registry, planned, _table(), (21, 0, 0))
+    assert set(central) == {"central", "central_only", "redraws"}
+    assert central["central"] == full["central"] and central["redraws"] == full["redraws"]
+
+
+def test_a_replication_composes_on_its_one_stream() -> None:
+    archives = [
+        [{"central": r["central"], "redraws": r["redraws"], "central_only": 0} for r in rows]
+        for rows in _archives(0.0, seed=8, a=20)
+    ]
+    out = driver.compose(archives)
+    assert set(out["streams"]) == {"central"} and "false_blocks" not in out
+    assert out["reading"] in ("stands", "fails")

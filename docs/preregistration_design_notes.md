@@ -2134,3 +2134,25 @@ period), a one-way ANOVA F-test across the 100 archives of the placements' probi
   (Test A's 0.097; Phase 5's 0.093, from the standardised re-measurement, `docs/phase6_diagnostics.md`
   2026-11-28, third entry);
 - redraws by cause, events read on the central rule only, and Phase 5 fallbacks.
+
+## 2026-11-29 — §6.8.2's study: Test A's central stream replicated; fixed before any replicate
+
+*The owner's decision of 2026-11-29.* The study failed on Test A's central stream alone
+(`docs/phase6_diagnostics.md` 2026-11-29), and the fixed-time-set mechanism was not supported (its
+second entry). The line false-alarms in about 0.035 of studies on the sizing model, so the rejection
+may be chance. This replication separates the two.
+
+**The run.** The study's design (this file, 2026-11-28, second and fourth entries), on 100 fresh
+synthetic archives: archive seeds (2026112801, 21, archive) and placement seeds keyed on cell code 21,
+none of the first study's. Each placement is the runner's own, through the same placement step,
+and reads Test A's central stream only, at B = 1,000 through production's contrast and test. The
+period tiles and Phase 5 are not read.
+
+**The line.** The central stream's one-way ANOVA of its probit p-values across the 100 archives, at
+0.01, the level each stream read in the first study.
+- **Replicates** if it rejects: the effect is real, and a remedy is the owner's decision.
+- **Does not replicate** if not: the first study's rejection is read as the line's own false alarm,
+  and overlap stands for the central stream as it does for the other four.
+
+**Reported:** the central stream's estimated intra-archive correlation with its interval, alone and
+pooled with the first study's archives.
