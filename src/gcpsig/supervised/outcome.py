@@ -91,6 +91,31 @@ What it deliberately does not do
   runner's p and statistic (:func:`read_phase5_result`); the floor and the interval reading are
   the caller's, from §9 and the §6.9.5 bootstrap.
 
+The lock-in join (2026-11-28)
+-----------------------------
+:func:`assemble_base_outcome` names the outcome the data meet and knows nothing of lock-in, so on
+the Outcome-8 pattern it returned Outcome 8 while the lock-in gate reported 8 unreachable, with no
+field that could say "exploratory" (``s1-lock-in-exploratory-join``). :func:`assemble_reported_outcome`
+is the entry point that reads both. §10's first bullet: an outcome a failed control demotes "is
+reported as exploratory, naming the failed control, not in a modified confirmatory form". So the
+join changes the outcome's **standing** (:class:`LockInStanding`) and nothing else: the routing
+and the basis are the assembly's, a demoted outcome is not re-routed to one the failed control
+does not touch, and the controls it names are the gate's typed keys
+(``LockInVerdict.demoted_by``).
+
+It reads the gate structurally (:class:`LockInDemotions`), never by importing
+``gcpsig.controls.runners.aggregator``: the aggregator imports ``gcpsig.controls.anchor``, and
+this module is outside the calibration code §7.8-D3 quarantines the anchor to.
+
+One cell it refuses rather than reads. The gate holds Outcomes 7, 9 and 10 unreachable as not yet
+implementable and names no control for them (``LockInVerdict.demoted_by``'s docstring), while
+this assembly names 7 when the §6.8.6 gate triggers. §10 gives a reading only for a demotion, so
+such an outcome is :attr:`LockInStanding.UNDETERMINED`, with
+:data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`: a finding for the owner. A result naming no
+outcome (§7.5, or a refusal above) is :attr:`LockInStanding.NO_NAMED_OUTCOME`: §10's map is over
+named outcomes. Whether a §7.5 report states the demotion of its base pattern, or of one of the
+two outcomes a mixed pattern names, the protocol does not say, and the join does not.
+
 References
 ----------
 - ``docs/pre_registration.md`` §7.4 (the named outcomes and their precedence), §7.7 (assembly,
@@ -103,14 +128,17 @@ References
   entry (which zones of Phase 5's joint test the outcomes' words name), 2026-11-12 (a clean
   Phase 5 beside a weak Test A goes to §7.5).
 - ``docs/phase6_diagnostics.md`` 2026-11-06 (what the routing does to a true null).
+- ``docs/pre_registration.md`` §10 (the first bullet and its table: which failing control demotes
+  which outcomes, and how a demoted outcome is reported), as amended 2026-09-25 (fourth entry).
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import numpy as np
 
@@ -921,3 +949,258 @@ def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
     if result.undetermined is not None:
         return result
     return replace(result, phase4_q_above_band=inputs.phase4_event_independent_anomalies)
+
+
+# ---------------------------------------------------------------------------
+# The lock-in join (§10): an assembled outcome read against the lock-in gate's demotions
+# ---------------------------------------------------------------------------
+
+
+class LockInStanding(str, Enum):
+    """Where §10's lock-in map leaves an assembled outcome."""
+
+    #: The lock-in gate holds the outcome reachable: it is reported as the confirmatory outcome.
+    CONFIRMATORY = "confirmatory"
+    #: A failed or missing control demoted it (§10's table): it is reported as exploratory, naming
+    #: the controls (:attr:`ReportedOutcome.demoted_by`), and not in a modified confirmatory form.
+    EXPLORATORY = "exploratory"
+    #: The gate holds it unreachable and names no control that demoted it: not yet implementable at
+    #: the gate. §10 gives no reading for that, so none is given here
+    #: (:data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`). A finding for the owner, not a routing.
+    UNDETERMINED = "undetermined"
+    #: The assembly named no outcome: a §7.5 routing or a refusal. §10's map is over named outcomes
+    #: and is not read.
+    NO_NAMED_OUTCOME = "no_named_outcome"
+
+
+class LockInDemotions(Protocol):
+    """What the join reads from the lock-in gate.
+
+    :class:`gcpsig.controls.runners.aggregator.LockInVerdict` has these four fields. The join reads
+    them through this protocol rather than importing the aggregator, which imports
+    ``gcpsig.controls.anchor``: §7.8-D3 confines the anchor to the calibration code, and this
+    module is not part of it.
+    """
+
+    @property
+    def lock_in_permitted(self) -> bool:
+        """Whether lock-in may proceed: no refusal and no blocking gate."""
+        ...
+
+    @property
+    def reachable_outcomes(self) -> Mapping[int, bool]:
+        """The §7.4 outcomes that remain confirmatory, each mapped to ``True``."""
+        ...
+
+    @property
+    def unreachable_outcomes(self) -> Mapping[int, Sequence[str]]:
+        """The §7.4 outcomes that do not, each with the gate's reasons."""
+        ...
+
+    @property
+    def demoted_by(self) -> Mapping[int, tuple[str, ...]]:
+        """For each outcome a failed or missing control demoted, the gate keys that demote it."""
+        ...
+
+
+#: §7.4's thirteen named outcomes, which the lock-in gate's two maps partition between them.
+SECTION_7_4_OUTCOMES: Final[frozenset[int]] = frozenset(range(1, 14))
+
+#: An outcome the gate holds unreachable with no control named (:attr:`LockInStanding.UNDETERMINED`).
+UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION: Final[str] = (
+    "The lock-in gate holds this outcome unreachable and names no control that demoted it: it is "
+    "not yet implementable at the gate. §10 reports an outcome whose other conditions the data meet "
+    "'as exploratory, naming the failed control' when a control's failure demoted it, and no clause "
+    "says how an outcome unreachable for another reason is reported, so it is reported as neither "
+    "confirmatory nor exploratory here."
+)
+
+
+@dataclass(frozen=True)
+class ReportedOutcome:
+    """An assembled outcome with its standing at lock-in (§10).
+
+    ``base`` is :func:`assemble_base_outcome`'s result, unchanged: a demoted outcome is reported as
+    the outcome the data meet, never in a modified form. The fields beside it say what lock-in made
+    of it.
+    """
+
+    base: BaseOutcomeResult
+    standing: LockInStanding
+    #: The gate keys of the controls that demoted the outcome, in the gate's order
+    #: (``LockInVerdict.demoted_by``). Set exactly when :attr:`standing` is ``EXPLORATORY``: what
+    #: §10's "naming the failed control" names.
+    demoted_by: tuple[str, ...] = ()
+    #: The gate's reasons for the outcome being unreachable, as it states them. Set exactly when
+    #: :attr:`standing` is ``EXPLORATORY`` or ``UNDETERMINED``.
+    unreachable_reasons: tuple[str, ...] = ()
+    #: Set exactly when :attr:`standing` is ``UNDETERMINED``: why no reading is given.
+    undetermined: str | None = None
+    #: Every gate key the lock-in gate demotes any outcome by, sorted, whatever this outcome's
+    #: standing. A demoted phase is "reported descriptively rather than inferentially" (§10) beside
+    #: any outcome, so the report needs them even where this outcome stands.
+    failed_controls: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse a standing its fields disagree with.
+
+        Raises
+        ------
+        TypeError
+            If ``standing`` is not a :class:`LockInStanding`.
+        ValueError
+            If ``standing`` is ``NO_NAMED_OUTCOME`` for a result naming an outcome or another
+            standing for one naming none; ``demoted_by`` is not set exactly for ``EXPLORATORY``;
+            ``undetermined`` is not set exactly for ``UNDETERMINED``; or reasons are carried for a
+            standing that has none.
+        """
+        if not isinstance(self.standing, LockInStanding):
+            raise TypeError(f"standing must be a LockInStanding; got {self.standing!r}")
+        named = self.base.outcome is not None
+        if named is (self.standing is LockInStanding.NO_NAMED_OUTCOME):
+            raise ValueError(
+                f"a result {'naming' if named else 'naming no'} outcome cannot stand "
+                f"{self.standing.value}"
+            )
+        if bool(self.demoted_by) is not (self.standing is LockInStanding.EXPLORATORY):
+            raise ValueError(
+                f"demoted_by is set exactly for an exploratory outcome; got {self.demoted_by!r} "
+                f"standing {self.standing.value}"
+            )
+        if (self.undetermined is not None) is not (self.standing is LockInStanding.UNDETERMINED):
+            raise ValueError(
+                f"undetermined is set exactly for an undetermined standing; got "
+                f"{self.undetermined!r} standing {self.standing.value}"
+            )
+        if self.unreachable_reasons and self.standing not in (
+            LockInStanding.EXPLORATORY,
+            LockInStanding.UNDETERMINED,
+        ):
+            raise ValueError(
+                f"a {self.standing.value} outcome carries no unreachable reasons; got "
+                f"{self.unreachable_reasons!r}"
+            )
+
+    @property
+    def outcome(self) -> BaseOutcome | None:
+        """The named outcome, as the assembly named it."""
+        return self.base.outcome
+
+    @property
+    def confirmatory(self) -> bool:
+        """Whether the outcome is reported as the confirmatory §7.4 outcome."""
+        return self.standing is LockInStanding.CONFIRMATORY
+
+
+def _failed_controls(lock_in: LockInDemotions) -> tuple[str, ...]:
+    """Check the gate's record and return every gate key it demotes by.
+
+    Raises
+    ------
+    TypeError
+        If ``lock_in_permitted`` is not a ``bool``.
+    ValueError
+        If the record does not permit lock-in, does not place each of §7.4's thirteen outcomes in
+        exactly one of its two maps, maps a reachable outcome to anything but ``True``, or names a
+        demotion that is empty or of an outcome it holds reachable.
+    """
+    permitted = lock_in.lock_in_permitted
+    if type(permitted) is not bool:
+        raise TypeError(f"lock_in_permitted must be a bool; got {permitted!r}")
+    if not permitted:
+        # §10: a Phase-3 calibration failure is "disqualifying rather than demoting"; "No main-set
+        # analysis runs", so there is no outcome to report.
+        raise ValueError(
+            "the lock-in gate does not permit lock-in, so no main-set analysis runs (§10, the "
+            "Lock-in clause) and no outcome is reported"
+        )
+    reachable = set(lock_in.reachable_outcomes)
+    unreachable = set(lock_in.unreachable_outcomes)
+    if reachable & unreachable or reachable | unreachable != SECTION_7_4_OUTCOMES:
+        raise ValueError(
+            "the lock-in record must place each of §7.4's thirteen outcomes in exactly one of its "
+            f"two maps; reachable {sorted(reachable)}, unreachable {sorted(unreachable)}"
+        )
+    not_true = sorted(o for o, flag in lock_in.reachable_outcomes.items() if flag is not True)
+    if not_true:
+        raise ValueError(f"a reachable outcome maps to True; outcomes {not_true} do not")
+    keys: set[str] = set()
+    for outcome, demoting in lock_in.demoted_by.items():
+        if outcome not in unreachable:
+            raise ValueError(f"outcome {outcome} is demoted by {demoting!r} and held reachable")
+        if not demoting or not all(isinstance(key, str) and key for key in demoting):
+            raise ValueError(f"outcome {outcome}'s demotion names no control: {demoting!r}")
+        keys.update(demoting)
+    return tuple(sorted(keys))
+
+
+def assemble_reported_outcome(inputs: OutcomeInputs, lock_in: LockInDemotions) -> ReportedOutcome:
+    """Assemble the §7.4 outcome and read it against the lock-in gate's demotions.
+
+    Implements §10's first bullet, as amended 2026-09-25 (fourth entry): a §6.8 failure other than
+    a Phase-3 calibration's demotes the outcomes that depend on it, and "an outcome whose other
+    conditions the data meet is reported as exploratory, naming the failed control, not in a
+    modified confirmatory form". The outcome is :func:`assemble_base_outcome`'s, unchanged; the
+    join reads the gate's record for it:
+
+    - held reachable: :attr:`LockInStanding.CONFIRMATORY`;
+    - held unreachable, with the controls that demoted it: :attr:`LockInStanding.EXPLORATORY`,
+      naming them;
+    - held unreachable with no control named, as the gate holds the outcomes it cannot yet
+      evaluate: :attr:`LockInStanding.UNDETERMINED`, which §10 does not read;
+    - no named outcome (§7.5, or a refusal): :attr:`LockInStanding.NO_NAMED_OUTCOME`.
+
+    Parameters
+    ----------
+    inputs
+        The main set's readings, as :func:`assemble_base_outcome` takes them.
+    lock_in
+        The lock-in gate's record:
+        :func:`gcpsig.controls.runners.aggregator.aggregate_verdicts`'s ``LockInVerdict``.
+
+    Returns
+    -------
+    ReportedOutcome
+
+    Raises
+    ------
+    TypeError
+        If the record's ``lock_in_permitted`` is not a ``bool``.
+    ValueError
+        If the record does not permit lock-in (no main-set analysis runs), or is not one the gate
+        writes: an outcome in neither map or in both, a reachable outcome not mapped to ``True``,
+        or a demotion that is empty or of a reachable outcome.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §10 (the first bullet and its table), §7.4.
+    - ``docs/amendments.md`` 2026-09-25 (fourth entry: "unreachable" chosen over "modified").
+    """
+    failed = _failed_controls(lock_in)
+    base = assemble_base_outcome(inputs)
+    if base.outcome is None:
+        return ReportedOutcome(
+            base=base, standing=LockInStanding.NO_NAMED_OUTCOME, failed_controls=failed
+        )
+    number = int(base.outcome)
+    if number in lock_in.reachable_outcomes:
+        return ReportedOutcome(
+            base=base, standing=LockInStanding.CONFIRMATORY, failed_controls=failed
+        )
+    reasons = tuple(lock_in.unreachable_outcomes[number])
+    demoting = tuple(lock_in.demoted_by.get(number, ()))
+    if demoting:
+        return ReportedOutcome(
+            base=base,
+            standing=LockInStanding.EXPLORATORY,
+            demoted_by=demoting,
+            unreachable_reasons=reasons,
+            failed_controls=failed,
+        )
+    return ReportedOutcome(
+        base=base,
+        standing=LockInStanding.UNDETERMINED,
+        unreachable_reasons=reasons,
+        undetermined=UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION,
+        failed_controls=failed,
+    )

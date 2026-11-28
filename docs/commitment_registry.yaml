@@ -392,7 +392,7 @@ coverage:
                  # No E1. Three E4s, the unregistered contingencies. Its separable commitments:
                  #   Phase-3 calibration failure blocks lock-in          s1-lock-in-gate
                  #   other §6.8 failures demote by the table             s1-lock-in-gate and each control's entry
-                 #   a demoted outcome reported exploratory, naming it   s1-lock-in-exploratory-join (absent)
+                 #   a demoted outcome reported exploratory, naming it   s1-lock-in-exploratory-join (built, unwired)
                  #   each demotion recorded in amendments.md; any other
                  #     calibration failure amended before a main run     s1-calibration-failure-record (absent)
                  #   D2's era check fails -> (ii), lock-in uninvolved    s1-era-uniformity-check, s1-era-augmented-matching
@@ -5067,7 +5067,7 @@ commitments:
       aggregator was said to be owed; that was wrong: the §7.4 assembly is
       gcpsig.supervised.outcome, which calls classify_level_locus (seams lens, 2026-09-25, S6).
       What is owed is the assembly consuming the lock-in gate's demotions:
-      s1-lock-in-exploratory-join.
+      s1-lock-in-exploratory-join (built 2026-11-28 as outcome.assemble_reported_outcome, unwired).
 
   - id: s1-level-locus-lock-check
     study: 1
@@ -10031,11 +10031,38 @@ commitments:
       A §7.4 outcome the lock-in gate made unreachable is reported, when the data meet its other
       conditions, as exploratory and naming the controls that demoted it: the outcome assembly
       reads the gate's demotions.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.assemble_reported_outcome
+      - gcpsig.supervised.outcome.ReportedOutcome
+      - gcpsig.supervised.outcome.LockInStanding
+      - gcpsig.supervised.outcome.LockInDemotions
+    exercised_by:
+      - tests/supervised/test_outcome_lock_in.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, beside the assembly, unwired: no main-set runner composes the outcome
+      (s1-base-outcome-assembly is implemented_unwired, and no lock-in composer exists,
+      s1-calibration-lock-record). assemble_reported_outcome(inputs, lock_in) assembles the base
+      outcome unchanged and reads its standing off the gate's record: CONFIRMATORY when reachable;
+      EXPLORATORY when demoted, with demoted_by the gate's keys for it, in the gate's order, and the
+      gate's reasons; NO_NAMED_OUTCOME for §7.5 and refusals. The routing is never changed, so a
+      demoted outcome is not re-routed or rewritten (§10's "not in a modified confirmatory form").
+      It reads the gate through a Protocol (LockInDemotions) because the aggregator imports
+      gcpsig.controls.anchor and supervised/ is quarantined from it (§7.8-D3). It refuses a gate
+      that does not permit lock-in (no main-set analysis runs, §10) and a record the gate never
+      writes. Every ReportedOutcome carries failed_controls, every key the gate demotes by, for the
+      report. Exercised through the real gate: aggregate_verdicts on the aggregator suite's
+      all-pass fixture with one verdict deleted, for five rows of §10's table, the expected sets
+      typed from the table, every outcome the assembly names checked under each. ONE CELL REFUSED,
+      a question for the owner: the gate holds 7, 9 and 10 unreachable as not yet implementable
+      and names no control (demoted_by omits them, even when §6.8.6's validation fails, since the
+      reachability loop skips them before reading the gates), while the assembly names 7 when the
+      §6.8.6 gate triggers. §10 reads only a demotion, so that outcome is UNDETERMINED
+      (UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION). Also unread, and the protocol silent: whether a
+      §7.5 result states its base pattern's demotion, and whether Outcomes 8 and 13 both satisfied
+      with one demoted leaves the other confirmatory; the battery overlay (Outcomes 7, 9 and 10 by
+      attribution) does not read the gate (s1-battery-attribution-rules).
       FILED by the controls/runners/ chunk-2 seams lens (S6, 2026-09-25). The gate now exposes the
       demotions typed (LockInVerdict.demoted_by, gate keys per outcome), but nothing reads them:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
