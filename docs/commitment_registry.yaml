@@ -2379,11 +2379,16 @@ commitments:
       - gcpsig.study2.gdelt.families.market.leg_scale_ratios
       - gcpsig.study2.gdelt.families.market.cross_sectional_median
       - gcpsig.study2.gdelt.families.market.coherence_statistics
-      - gcpsig.study2.gdelt.families.market.market_presence_status
+      - gcpsig.study2.gdelt.families.market.volatility_presence_status
+      - gcpsig.study2.gdelt.families.market.coherence_presence_status
       - gcpsig.study2.gdelt.families.market.MARKET_SERIES_IDS
+      - gcpsig.study2.gdelt.families.market.crypto_volatility_salience
+      - gcpsig.study2.gdelt.families.market.CRYPTO_M_MIN
+      - gcpsig.study2.gdelt.families.market.CRYPTO_VOLATILITY_SERIES_ID
       - gcpsig.study2.gdelt.families.market_io.load_market_panel
       - gcpsig.study2.gdelt.families.market_io.verify_panel
       - gcpsig.study2.gdelt.families.market_io.panel_input_from_tables
+      - gcpsig.study2.gdelt.families.market_io.MarketArm
       - gcpsig.study2.gdelt.families.market_io.MARKET_SESSION_SCHEMA
       - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.market_column.attach_market_columns
@@ -2411,7 +2416,32 @@ commitments:
       complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins was not stated
       until 2026-11-29: amendment 2026-11-29, fourth entry, item 6, names `mkt_volatility`, held as
       `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i).
-      Retire to `implemented` when a production driver reads real bars into it. History:
+      Retire to `implemented` when a production driver reads real bars into it.
+
+
+      AMENDED 2026-11-29 (amendments.md 2026-11-29, fourth entry; spec §2d's vendor-gap row, §3's
+      M_MIN row, §4a), BUILT the same day, still on synthetic panels and unwired. Item 1: the
+      crypto arm `mkt_vol_crypto` is built (`market.crypto_volatility_salience`), V alone over
+      BTC/USD and ETH/USD, 24/7, through the panel's own V path (`market._volatility`, shared, not
+      copied) with `CRYPTO_M_MIN = 2` for that arm only; `MarketPanelInput.arm` records which
+      arm's legs an input holds (`panel_input_from_tables(arm=)`, `load_panel_input` reading
+      `crypto/<leg>/` per spec §1), and each measure refuses the other arm's input, so the floor of
+      two cannot reach the panel. Item 2: a leg's vendor gap removes only that leg, as a closed
+      session does — `gap_rule` and its literal default are REMOVED, the amended rule is the only
+      behaviour: V's bin is MISSING only when, with a gap present, the legs left with a bar are
+      fewer than its floor (`volatility_presence_status`), and a gap never makes C's bin MISSING
+      (`coherence_presence_status`); it reaches C only by removing the leg's returns from the
+      window. `MarketSalience.presence_status` is per series, and `l2/market_column.py` reads each
+      series' own. Items 4 and 7 need no code: the panel stands (BIS 2001), and adjacent-bin
+      returns and pairwise correlation stay the defaults (the alternatives remain selectable and
+      are marked as departing from the amendment). Item 5 (coherence's floor) is a measurement
+      owed before any value moves (study2_market_arm_diagnostics.md 2026-11-29); OPEN (1) above
+      stands until then. Item 6 is s2-r9i. Each new rule's call site was mutated and a test
+      failed, with an unmutated control first; the gap rule's oracle is the amendment's own
+      words (a gapped panel and the same panel with the leg's session closed give identical
+      tables), the crypto arm's an identity (two legs at a floor of two equal the panel's V on
+      those legs each counted twice). NOT BUILT, as before: mkt_vol_implied, mkt_safe_haven,
+      mkt_turnover, the spec 5 battery, the market contrasts. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
       `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
@@ -2444,6 +2474,8 @@ commitments:
       - gcpsig.study2.gdelt.families.market_calendar.announcement_bins
       - gcpsig.study2.gdelt.families.market_calendar.announcement_exclusion
       - gcpsig.study2.gdelt.families.market_calendar.triple_witching_dates
+      - gcpsig.study2.gdelt.families.market_calendar.triple_witching_instants
+      - gcpsig.study2.gdelt.families.market_calendar.TRIPLE_WITCHING_LOCAL_TIMES
       - gcpsig.study2.gdelt.families.market_calendar.load_announcement_calendar
     exercised_by:
       - tests/study2/gdelt/families/test_market_calendar.py
@@ -2458,8 +2490,13 @@ commitments:
       duplicates, unsourced entries and witching entries off a third Friday. NOT BUILT:
       `configs/market_announcements.json` itself — the FOMC, ECB, payrolls and CPI instants must
       be fetched from the Federal Reserve, ECB and BLS (spec 4a), which is an acquisition item.
-      OPEN: the instant of a triple-witching day is not frozen (16:00 New York close implemented,
-      09:30 open selectable); the rule does not move an expiry off an exchange holiday, which no
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, fourth entry, item 3; spec §4a): triple
+      witching is filtered at both instants, the 09:30 New York open and the 16:00 close, with
+      the +/-4-bin filter at each. BUILT the same day: `TRIPLE_WITCHING_LOCAL_TIMES` is the two
+      instants and `triple_witching_instants` gives both (its `local_times` keyword is removed),
+      and the loader refuses a witching day whose New York times are not exactly the two (one
+      without the other, or another time). Until then the instant was open, the 16:00 close
+      alone implemented. The rule does not move an expiry off an exchange holiday, which no
       expiry month meets inside 2015-02-19 -> 2026-04-03. The spec 5.3 teeth check is not built.
       Earlier note: Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
       quarterly triple witching), which is what keeps it free of discretion. It carries the
