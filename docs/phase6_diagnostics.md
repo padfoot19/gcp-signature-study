@@ -5502,3 +5502,62 @@ correlation between streams is again the keep half with Phase 5's period reading
 Nothing changes. Amendment 2026-11-27's "Measurements affected" field now names this entry.
 *Decided the same day by the owner: the rate stands, disclosed, and §6.8.1's note gives it as it
 gives the Test-A arm's (amendment 2026-11-26, fourth entry).*
+
+## 2026-11-29 — §6.8.2's replicate-scheme study read: overlap fails on Test A's central stream, which carries an archive effect of about 0.002; the period halves and Phase 5's streams carry none
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic archives only; no
+archive file read. **This entry reads the study's line; it moves no registered value.** The design
+and line were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-28, second
+to fourth entries; sizing 2026-11-28, second entry, of this file).
+
+**What was run.** `scripts/study1_shuffled_event_study.py` at `a4e8117` (job pinned `c82557c`, plan
+md5 `54f8d532…`): 100 synthetic tuning archives, each with 200 §6.8.2 placements under the owner's
+rules, read through production's compositions at B = 1,000. Vanda `1641249` (the null table, 21
+keys) then `1641250` and `1641251`, CFP05, all exit 0 on 2026-11-28, 100 records. Composed on the
+workstation (`study.json`, SHA-256 `5bcefbd5…`). Records:
+`results/study1_shuffled_event_study_2026-11-28/`.
+
+### The line (per stream, a one-way ANOVA of the probit p-values across the 100 archives, at 0.01)
+
+| stream | F | p | intra-archive correlation (95%) | dispersion p | K–S of K–S p |
+|---|---|---|---|---|---|
+| Test A central | 1.435 | **0.0031** | **0.0022** (0.0005 to 0.0047) | 0.236 | 0.024 |
+| Test A keep | 0.949 | 0.626 | −0.0003 (−0.0014 to 0.0014) | 0.174 | 0.527 |
+| Test A flip | 1.166 | 0.125 | 0.0008 (−0.0005 to 0.0029) | 0.086 | 0.304 |
+| Phase 5 central | 1.119 | 0.198 | 0.0006 (−0.0007 to 0.0026) | 0.080 | 0.035 |
+| Phase 5 period | 0.859 | 0.839 | −0.0007 (−0.0017 to 0.0008) | 0.980 | 0.737 |
+
+**Reading: fails.** Test A's central stream rejects; no other stream does.
+
+### Reported
+
+- **The arms' false-block rates over the 100 archives.** Test A 0.13 against 0.097 for independent
+  replicates; Phase 5 0.10 against 0.093. Each rate carries about ±0.03 at 100 archives. At ρ = 0.002
+  the sizing model gives the Test-A arm 0.151 against 0.089 at ρ = 0, so +0.06; the measured +0.03 is
+  within error of that.
+- **Redraws a placement:** 1.09 for a real registered window, 0.67 for another placed event, 0.34
+  for admission and 0.002 unmatched. Events read on the central rule only: 0.065 a placement. Phase
+  5's fallbacks to the ±2 count: 1.73 events a placement.
+
+### What it establishes
+
+- **Two hundred placements of one archive are not independent for Test A's central reading.** Its
+  p-values carry an archive effect of about 0.002 on the probit scale, at the size the sizing put at
+  the owner's tolerance.
+- **The period rule's halves and Phase 5's streams carry none detectable.** Each interval covers 0
+  and sits below the tolerance point.
+
+### What it does not establish
+
+- **The mechanism.** It is a hypothesis, not measured. Each event keeps its time of day, so its
+  central window is always one of about 518 windows, one a day. Its baselines come from the much
+  larger ±1-hour pool. Every placement of one archive draws the event from that same small set, so
+  the set's chance departure from the pool is shared. The period halves read event tiles and
+  shadows at the same time of day, so they share no such set.
+- **The size on the real archive.** These archives are stationary binomial nulls; the real one has
+  structure of its own.
+
+### What follows
+
+The remedy is the owner's decision (fourth entry's line). Overlapping placements as specified do not
+meet the study's line for Test A's central stream.
