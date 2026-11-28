@@ -9087,8 +9087,13 @@ commitments:
       - gcpsig.study2.gdelt.families.human_impact.impact_count_salience
       - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
       - gcpsig.study2.gdelt.clustering.cluster.kill_dedup_log_sum
+      - gcpsig.study2.gdelt.l2.sibling_columns.LOGGED_SIBLINGS
+      - gcpsig.study2.gdelt.l2.sibling_columns.EXPLORATORY_PREFIX
+      - gcpsig.study2.gdelt.l2.sibling_columns.compute_l1_siblings
+      - gcpsig.study2.gdelt.l2.sibling_columns.attach_sibling_columns
     exercised_by:
       - tests/study2/gdelt/families/test_family_siblings.py
+      - tests/study2/gdelt/l2/test_sibling_columns.py
     wired_into: []
     note: >
       BUILT 2026-11-28 (seventeen constructs), UNWIRED: no `l2/series.py` or `l2/chunked.py`
@@ -9126,6 +9131,28 @@ commitments:
       |tone| from the field, the year rule for KILL only, each bound made exclusive) and a test
       failed after an unmutated control; the L2 golden reference passes (10 passed), so the
       primaries are unchanged.
+
+
+      Item 1 (a logged sibling is a labelled exploratory column, attached to the L2 and reported,
+      not swept as a claim), BUILT 2026-11-29: `l2/sibling_columns.py`. `LOGGED_SIBLINGS` holds
+      the built constructs the appendix calls siblings — emotion's |tone| / negativity /
+      positivity, geography's distinct-country count, severity's QuadClass 1-3 shares, signed and
+      absolute Goldstein and the mass-violence share, impact's AFFECT and WOUND (twelve, each with
+      a `compute` over L1Tables), and s2-r7d's two-token, raw and JS siblings (read from the theme
+      artifacts) — each gated on its primary's presence stream. `attach_sibling_columns` adds them
+      to a copy of an L2 through `novelty_column.attach_novelty_column` (the schema-generic
+      column-add, its window guard included). THE LABEL IS IN THE NAME: sibling <id> attaches as
+      `sal_exploratory_<id>` / `state_exploratory_<id>`. Not attached, as item 1 leaves the
+      appendix's arms of the sweep unchanged: Event-breadth's top-decile and full sums and impact's
+      deduplicated sum (arms), impact's de-diurnalised variant and geography's growth-only
+      comparator. A test pins that no sibling id, bare or labelled, is in any claim roster
+      (series_ids(), ANALYSIS_SERIES, COMPLEMENT_ROSTER with the market member, STREAM_CHECK_SERIES,
+      the contrasts' pairs, the market series). Faults planted at each call site (label dropped, a
+      sibling added to ANALYSIS_SERIES or COMPLEMENT_ROSTER, a wrong presence stream, the attach
+      ignoring it, the unknown-id guard) each killed after an unmutated control. Still
+      `implemented_unwired`: no driver computes the siblings at full span (the chunked producer
+      computes the roster only). OPEN, not changed here: scripts/study2_novelty_fullspan.py
+      attaches the JS sibling as an unlabelled `novelty_js` column, which item 1 would label.
 
 
       CORRECTED 2026-11-28: this note said "the V1THEMES breadth sibling reads the theme fold, which
@@ -9387,7 +9414,9 @@ commitments:
       union against an unadmitted bin that would otherwise keep a code; the bare-prefix identity,
       now the two-token (uncapped) sibling equal to the primary and the raw sibling equal to
       `cap_raw_vocabulary` of it. Nine call-site faults planted, each killed after an unmutated
-      control. THE PRIMARY IS BYTE-IDENTICAL: the pinned a9f60f4 NoveltyInputs digests pass on
+      control. The siblings attach as labelled exploratory columns, `exploratory_novelty_two_token`,
+      `exploratory_novelty_raw`, `exploratory_novelty_js` (s2-01b, item 1;
+      `l2/sibling_columns.py`). THE PRIMARY IS BYTE-IDENTICAL: the pinned a9f60f4 NoveltyInputs digests pass on
       both fixtures and on the two-feed union (test_novelty_io.py, test_novelty_corpus.py), and a
       planted change to the primary's collapse fails them. The full-span memory of the capped raw
       sibling is unmeasured.
