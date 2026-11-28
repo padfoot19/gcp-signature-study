@@ -33,7 +33,7 @@ construction's limit for every-second-valid windows, declared. A partial window 
 - *Overlap:* each archive's 200 placements share it, one task an archive.
 
 **The line, fixed before any replicate** (the owner, 2026-11-28, on the sizing of
-``docs/phase6_diagnostics.md`` 2026-11-28). For each of the five streams (Test A's central, keep and
+``docs/phase6_diagnostics.md`` 2026-11-28, second entry). For each of the five streams (Test A's central, keep and
 flip; Phase 5's central and period), a one-way ANOVA F-test across the archives of the placements'
 probit p-values, Φ⁻¹(p − ½/(B + 1)), each at :data:`LEVEL`, a family of 0.05.
 - *Stands* if no stream rejects.
@@ -60,7 +60,7 @@ Usage::
 References
 ----------
 - ``docs/preregistration_design_notes.md`` 2026-09-26; 2026-11-28 (all four entries).
-- ``docs/phase6_diagnostics.md`` 2026-11-28 (the sizing).
+- ``docs/phase6_diagnostics.md`` 2026-11-28, second entry (the sizing).
 - ``docs/pre_registration.md`` §6.8 item 2, §4.5, §5.3, §6.7.
 - Searle, S. R. (1971). *Linear Models*, §9.7: the one-way random-effects ANOVA and the interval on
   its intra-class correlation.
@@ -119,7 +119,7 @@ LEVEL: Final[float] = 0.01
 ALPHA: Final[float] = 0.05
 #: The arms' false-block rates for independent calibrated replicates, reported beside the cell's:
 #: Test A's measured on 4,000 (``docs/phase6_diagnostics.md`` 2026-11-27, second entry), Phase 5's
-#: under the standardised construction on 2,000 (2026-11-28, second entry).
+#: under the standardised construction on 2,000 (2026-11-28, third entry).
 REFERENCES: Final[Mapping[str, float | None]] = {"test_a": 0.097, "phase5": 0.093}
 #: The days GCP's listing does not serve in the tuning span (``docs/phase1_diagnostics.md``
 #: 2026-11-07).

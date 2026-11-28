@@ -2110,7 +2110,7 @@ what a placement reads, B, the null table, the seed.
 
 ## 2026-11-28 (fourth entry) — §6.8.2's study: its line, fixed before any replicate
 
-*Approved by the owner on 2026-11-28, on the sizing of `docs/phase6_diagnostics.md` 2026-11-28.*
+*Approved by the owner on 2026-11-28, on the sizing of `docs/phase6_diagnostics.md` 2026-11-28 (second entry).*
 
 **The cell.** The second entry's overlap cell alone: 100 synthetic archives with 200 placements
 each, the second entry's substrate, placement, readings, B = 1,000, null table and seed. About 1,260
@@ -2132,5 +2132,5 @@ period), a one-way ANOVA F-test across the 100 archives of the placements' probi
 - the K–S of its per-archive K–S p-values;
 - the arms' false-block rates over the 100 archives, against the measured independent references
   (Test A's 0.097; Phase 5's 0.093, from the standardised re-measurement, `docs/phase6_diagnostics.md`
-  2026-11-28, second entry);
+  2026-11-28, third entry);
 - redraws by cause, events read on the central rule only, and Phase 5 fallbacks.

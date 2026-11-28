@@ -11313,7 +11313,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase6_diagnostics.md` 2026-09-27 — **superseded**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size is the 2026-11-27 measurement's. *(Updated 2026-11-27: this line read that the split-level arm's size had not been measured.)*
 - `docs/phase6_diagnostics.md` 2026-11-27 — **re-measured**. The split-level arms' false-block rate on 2,000 synthetic null replicates at the tuning set's geometry: the Test-A arm 0.100, the Phase-5 arm 1.000 under the registered triple.
 - `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. 2,000 fresh replicates and a reference for a pool's own error: the Test-A arm 0.097 over all 4,000 against 0.082 ± 0.016 for independent calibrated streams; the flip half's excess does not replicate.
-- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **re-measured**. The Phase-5 arm under amendment 2026-11-27's construction: 0.093 on 2,000 fresh replicates, against 0.092 ± 0.026 for independent calibrated streams.
+- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **re-measured**. The Phase-5 arm under amendment 2026-11-27's construction: 0.093 on 2,000 fresh replicates, against 0.092 ± 0.026 for independent calibrated streams.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
 
@@ -11349,7 +11349,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
 - `docs/phase6_diagnostics.md` 2026-11-27 — **superseded**. Its Phase-5 arm read the registered construction, and failed in every arm. *(Updated 2026-11-28: this line read **unmeasured**.)*
-- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **re-measured**. The Phase-5 arm under the standardised construction, on 2,000 fresh replicates: it fails a calibrated pipeline in 0.093 of arms, on the 0.092 ± 0.026 of independent calibrated streams; the central stream is calibrated (5.4% below 0.05).
+- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **re-measured**. The Phase-5 arm under the standardised construction, on 2,000 fresh replicates: it fails a calibrated pipeline in 0.093 of arms, on the 0.092 ± 0.026 of independent calibrated streams; the central stream is calibrated (5.4% below 0.05).
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
 - `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. The construction's cost, which this entry estimated: 47 to 95 core-hours a run on the main set; the estimates hold.
 

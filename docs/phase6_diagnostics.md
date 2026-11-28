@@ -5378,7 +5378,7 @@ docstring now says so.
 
 **Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. The owner chose to settle on this run: amendment 2026-11-28 (fifth entry) rewrites §6.7's claim and reading on it.
 
-## 2026-11-28 — §6.8.2's replicate-scheme study, sized: the arms' false-block rate rises by 0.05 at an intra-archive correlation of about 0.0018, which a per-stream ANOVA across 100 archives detects in about 94% of studies
+## 2026-11-28 (second entry) — §6.8.2's replicate-scheme study, sized: the arms' false-block rate rises by 0.05 at an intra-archive correlation of about 0.0018, which a per-stream ANOVA across 100 archives detects in about 94% of studies
 
 **Status of analysis at time of measurement:** none on the archive. A model only; no archive file
 read, no cluster time. **This entry measures; it moves no registered value.** It sized the line of
@@ -5443,7 +5443,7 @@ Seeds 2026112802 and 2026112803 (the finer grid), fixed before any draw. Scripts
 The line (design note 2026-11-28, fourth entry), approved by the owner. Then the driver's
 composition, the Vanda run of 100 archives, and the reading.
 
-## 2026-11-28 (second entry) — the Phase-5 arm under the standardised construction: a calibrated pipeline fails it in 0.093 of arms, on the 0.092 independent calibrated streams give; the central stream, conservative under the registered triple, is calibrated
+## 2026-11-28 (third entry) — the Phase-5 arm under the standardised construction: a calibrated pipeline fails it in 0.093 of arms, on the 0.092 independent calibrated streams give; the central stream, conservative under the registered triple, is calibrated
 
 **Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
 file read. **This entry measures; it moves no registered value.** Amendment 2026-11-27 owed this
