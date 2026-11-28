@@ -1636,7 +1636,8 @@ commitments:
       skeleton `scripts/study2_native_translated_check.py`, tested on synthetic fixtures (emitted
       archive) and never run at scale or on RNG data; the full-corpus sweep has no production
       driver either. Retire to `implemented` when a production run composes it.
-      READINGS TAKEN, NOT SETTLED (owner questions, raised 2026-11-28): (1) "every configuration"
+      READINGS TAKEN 2026-11-28 and DECIDED as built 2026-11-29 (the last paragraph): (1) "every
+      configuration"
       is read as the full factorial the primary's sweep carries, 2 tau_s rungs x 2 data-quality
       readings x 6 c x 2 baselines = 48 per axis; each axis is a driver flag. (2) The unmatched
       diagnostic and the RBF companion are left out: detection is read "under the matched
@@ -1647,6 +1648,27 @@ commitments:
       the {60, 90, 120}-day band. (6) Each feed and reading has its own permutation stream; the
       configurations of one feed and reading share their relabellings. The GKG anniversary
       filter is article-level, so applying it within a feed leaves nothing to choose.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, second entry; sec:boundary-translation now
+      states the six readings), each as built. The driver's `sweep` runs the decided set by
+      default: all 48 configurations of each axis (`CONFIGURATIONS_PER_AXIS`; `archive_providers`
+      now defaults to both rungs under both readings; `stream_check_configurations` already
+      defaulted to every c and both baselines). `--tau`/`--quality`/`--c`/`--baseline`/`--series`
+      remain for tests and sharding but each says in its help that leaving a value out departs from
+      the amendment (`--series`, from sec:boundary-translation's all three axes);
+      `configuration_set` returns each departure as a typed `Departure`, the output records them
+      under `departures` beside `configuration_set`, and the command prints them to stderr. The
+      other five are fixed behaviour with no option: matched + block-crossed readings only (no
+      unmatched or RBF path exists), the 48 strata (`feed_universes(match=None)`, the driver passes
+      none; the roster-epoch crossing enters there when its data exist), each feed's reference from
+      its own universe, its own permutation streams. Item 5 is now enforced: `assemble` refuses a
+      `--novelty-salience` file not named `novelty.parquet`, the primary's file as
+      scripts/study2_novelty_fullspan.py names it (a stability arm's or the JS sibling's is
+      refused, exit 2). Tests: the 48 labels enumerated by hand, each narrowing a departure, a
+      reordered full axis none, the novelty refusal with its mirror; the guard's call site, the
+      departure record, the output field and the providers' default were each mutated and a test
+      failed. Still unwired: the driver has never run at scale or on RNG data.
 
   - id: s2-r11-anniversary-filter-reach-reported
     study: 2
