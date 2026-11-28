@@ -1,4 +1,4 @@
-"""§4.5's baseline matcher: for one analysed window, ten non-event windows matched on five criteria.
+"""§4.5's baseline matcher: for one analysed window, ten non-event windows matched on six criteria.
 
 The third piece of the event-set layer (``docs/preregistration_design_notes.md`` 2026-11-14,
 step 5). It reads the archive index (:mod:`gcpsig.eventset.index`), never a window's trials.
@@ -11,7 +11,11 @@ start (amendment 2026-11-14):
 4. calendar season within ±45 days. The distance is calendar days from the candidate's start
    date to the nearest date carrying the window's day-of-year number, in the candidate's year or
    the year either side;
-5. coverage within ±0.10.
+5. coverage within ±0.10;
+6. the share of complete sub-paths within ±0.05, at τ_s = 3 s and at τ_s = 15 s, whichever scale
+   the contrast runs (amendment 2026-11-28). A share is the count of a window's complete disjoint
+   τ_s-second sub-paths over their number, compared exactly (as fractions), so a difference of one
+   sub-path in twenty passes.
 
 A candidate with no complete sub-path at the τ_s being run is passed over (§4.5, §5.1).
 
@@ -26,13 +30,24 @@ A candidate with no complete sub-path at the τ_s being run is passed over (§4.
 **The draw.** Up to :data:`N_BASELINE` baselines, uniformly at random from the pool and one at a
 time, each from the candidates that overlap none drawn before it. They are returned in time
 order. Fewer than ten are all used and flagged, and none leaves the window unmatched (§4.5, §10).
-The pool's size without criterion 5 is returned too, since §4.5 reports the events short of ten
-because of that criterion specifically.
+The pool's size without criterion 5, and without criterion 6, are returned too, since §4.5 reports
+the events short of ten because of each of those criteria specifically. Each is the count of
+candidates meeting every other criterion.
+
+**Phase 5's preference** (§6.7; ``docs/preregistration_design_notes.md`` 2026-06-14, def-4).
+Phase 5's baselines prefer an exact active-egg-set match: with ``prefer_exact_active_set``, a
+window whose pool holds any candidate whose active eggs are the window's own draws from those
+candidates only, short of ten if they are fewer, under §4.5's shortfall rule unchanged; a window
+whose pool holds none falls back to the pool, and the fallback is recorded on the window
+(:attr:`MatchedWindow.exact_active_set`), so the share of events on each is auditable. Without
+it the draw is §4.5's, the same random stream consumed the same way.
 
 References
 ----------
 - ``docs/pre_registration.md`` §4.5, §5.1, Appendix A (N_baseline = 10).
-- ``docs/amendments.md`` 2026-11-14; registry entry ``s1-baseline-matching``.
+- ``docs/amendments.md`` 2026-11-14 and 2026-11-28 (criterion 6); registry entries
+  ``s1-baseline-matching``, ``s1-sixth-criterion-share`` and ``s1-phase5-exact-active-set-baseline``.
+- ``docs/phase3_diagnostics.md`` 2026-11-18, the measurement behind criterion 6's tolerance.
 """
 
 from __future__ import annotations
@@ -41,6 +56,7 @@ import bisect
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from typing import Final
 
 import numpy as np
@@ -54,6 +70,10 @@ TIME_OF_DAY_TOLERANCE_SECONDS: Final[int] = 3600
 ACTIVE_EGG_TOLERANCE: Final[int] = 2
 SEASON_TOLERANCE_DAYS: Final[int] = 45
 COVERAGE_TOLERANCE: Final[float] = 0.10
+#: Criterion 6 (amendment 2026-11-28): the share of complete sub-paths, within ±0.05, read at
+#: each of these scales whatever τ_s the contrast runs. Exact, so one sub-path in twenty passes.
+SHARE_TOLERANCE: Final[Fraction] = Fraction(1, 20)
+SHARE_SCALES: Final[tuple[int, ...]] = (3, 15)
 N_BASELINE: Final[int] = 10
 #: The candidate grid (amendment 2026-11-14): one start a minute.
 GRID_SECONDS: Final[int] = 60
@@ -167,6 +187,27 @@ def _has_complete_subpath(cells: WindowCells, tau: int) -> bool:
     return bool(complete_subpaths(cells.reported, tau=tau).any())
 
 
+def complete_shares(cells: WindowCells) -> tuple[Fraction, ...]:
+    """Return a window's share of complete sub-paths at each of :data:`SHARE_SCALES`, exactly.
+
+    Raises
+    ------
+    ValueError
+        If the window is shorter than a scale, so it has no sub-path there to count.
+    """
+    out: list[Fraction] = []
+    for tau in SHARE_SCALES:
+        flags = complete_subpaths(cells.reported, tau=tau)
+        if flags.size == 0:
+            raise ValueError(f"a window of {cells.reported.size} s has no {tau}-s sub-path")
+        out.append(Fraction(int(flags.sum()), int(flags.size)))
+    return tuple(out)
+
+
+def _shares_match(a: tuple[Fraction, ...], b: tuple[Fraction, ...]) -> bool:
+    return all(abs(x - y) <= SHARE_TOLERANCE for x, y in zip(a, b, strict=True))
+
+
 @dataclass(frozen=True)
 class MatchedWindow:
     """One analysed window's baselines, with what the report reads beside them."""
@@ -178,8 +219,17 @@ class MatchedWindow:
     baselines: tuple[datetime, ...]
     #: Candidates meeting every criterion and free of the occupancy when this window was matched.
     pool_size: int
-    #: The same without criterion 5, for §4.5's report of events short of ten because of it.
+    #: Those meeting every criterion but 5, for §4.5's report of events short of ten because of it.
     pool_size_without_coverage: int
+    #: Those meeting every criterion but 6, for the same report of criterion 6 (amendment
+    #: 2026-11-28).
+    pool_size_without_share: int
+    #: Phase 5's exact active-egg-set preference (§6.7): ``None`` where it was not applied,
+    #: ``True`` where the baselines were drawn from the candidates whose active eggs are the
+    #: window's, ``False`` where the pool held none and the draw fell back to it.
+    exact_active_set: bool | None = None
+    #: The pool's candidates whose active eggs are the window's; ``None`` where not applied.
+    exact_pool_size: int | None = None
 
     @property
     def short(self) -> bool:
@@ -190,6 +240,11 @@ class MatchedWindow:
     def short_because_of_coverage(self) -> bool:
         """Short of ten, where the pool without criterion 5 held ten or more."""
         return self.short and self.pool_size_without_coverage >= N_BASELINE
+
+    @property
+    def short_because_of_share(self) -> bool:
+        """Short of ten, where the pool without criterion 6 held ten or more."""
+        return self.short and self.pool_size_without_share >= N_BASELINE
 
 
 def match_window(
@@ -202,6 +257,7 @@ def match_window(
     last_day: date,
     occupancy: Occupancy,
     rng: np.random.Generator,
+    prefer_exact_active_set: bool = False,
 ) -> MatchedWindow:
     """Draw one analysed window's baselines, and add them to ``occupancy``.
 
@@ -220,6 +276,9 @@ def match_window(
         Registered windows and the contrast's baselines drawn so far; updated with this draw.
     rng
         The contrast's seeded stream.
+    prefer_exact_active_set
+        Phase 5's preference (§6.7): draw from the pool's candidates whose active eggs are the
+        window's, where any is, and fall back to the pool where none is.
 
     Raises
     ------
@@ -230,8 +289,11 @@ def match_window(
         raise ValueError(f"tau must be at least 2; got {tau}")
     target = index.window(window_start, duration_seconds)
     n_target = len(target.active_egg_ids)
+    target_shares = complete_shares(target)
     without_coverage: list[int] = []
+    without_share: list[int] = []
     pool: list[int] = []
+    exact: list[int] = []
     for start in candidate_starts(window_start, duration_seconds, first_day, last_day):
         if occupancy.overlaps(start, start + duration_seconds):
             continue
@@ -240,14 +302,23 @@ def match_window(
             continue
         if not _has_complete_subpath(cells, tau):
             continue
-        without_coverage.append(start)
-        if abs(cells.coverage - target.coverage) <= COVERAGE_TOLERANCE:
+        coverage_ok = abs(cells.coverage - target.coverage) <= COVERAGE_TOLERANCE
+        share_ok = _shares_match(complete_shares(cells), target_shares)
+        if share_ok:
+            without_coverage.append(start)
+        if coverage_ok:
+            without_share.append(start)
+        if coverage_ok and share_ok:
             pool.append(start)
+            if cells.active_egg_ids == target.active_egg_ids:
+                exact.append(start)
+    on_exact = prefer_exact_active_set and bool(exact)
+    drawn_from = exact if on_exact else pool
     chosen: list[int] = []
-    for i in rng.permutation(len(pool)).tolist():
+    for i in rng.permutation(len(drawn_from)).tolist():
         if len(chosen) == N_BASELINE:
             break
-        start = pool[i]
+        start = drawn_from[i]
         if any(start < c + duration_seconds and c < start + duration_seconds for c in chosen):
             continue
         chosen.append(start)
@@ -260,6 +331,9 @@ def match_window(
         baselines=tuple(_at(s) for s in sorted(chosen)),
         pool_size=len(pool),
         pool_size_without_coverage=len(without_coverage),
+        pool_size_without_share=len(without_share),
+        exact_active_set=on_exact if prefer_exact_active_set else None,
+        exact_pool_size=len(exact) if prefer_exact_active_set else None,
     )
 
 
@@ -272,11 +346,13 @@ def match_contrast(
     last_day: date,
     registry: EventRegistry,
     rng: np.random.Generator,
+    prefer_exact_active_set: bool = False,
 ) -> tuple[MatchedWindow, ...]:
     """Match one contrast's windows in the order given: the plan's registry order.
 
     Each window draws from what the baselines drawn before it leave, so no two baselines of the
-    contrast share a second (amendment 2026-11-14).
+    contrast share a second (amendment 2026-11-14). ``prefer_exact_active_set`` is Phase 5's
+    preference (:func:`match_window`).
     """
     occupancy = registered_occupancy(registry)
     return tuple(
@@ -289,6 +365,7 @@ def match_contrast(
             last_day=last_day,
             occupancy=occupancy,
             rng=rng,
+            prefer_exact_active_set=prefer_exact_active_set,
         )
         for start, duration in windows
     )

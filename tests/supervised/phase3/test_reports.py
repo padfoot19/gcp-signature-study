@@ -255,15 +255,16 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
     def planned(event: int, sub: bool) -> PlannedWindow:
         return PlannedWindow(event, 900, t0 + timedelta(days=event), "main", sub, False)
 
-    def matched(n: int, pool: int, pool_wo: int) -> MatchedWindow:
+    def matched(n: int, pool: int, pool_wo: int, pool_ws: int) -> MatchedWindow:
         return MatchedWindow(
-            t0, 900, 3, tuple(t0 - timedelta(days=i + 1) for i in range(n)), pool, pool_wo
+            t0, 900, 3, tuple(t0 - timedelta(days=i + 1) for i in range(n)), pool, pool_wo, pool_ws
         )
 
     pairs = [
-        (planned(1, True), matched(10, 40, 40)),
-        (planned(2, False), matched(7, 7, 30)),
-        (planned(3, False), matched(6, 6, 6)),
+        (planned(1, True), matched(10, 40, 40, 40)),
+        (planned(2, False), matched(7, 7, 30, 7)),
+        (planned(3, False), matched(6, 6, 6, 6)),
+        (planned(6, False), matched(5, 5, 5, 25)),
     ]
     admission = SimpleNamespace(
         excluded=(
@@ -283,10 +284,9 @@ def test_the_exclusion_report_counts_what_it_names() -> None:
     assert [e["event"] for e in report["excluded"]] == [5, 9, 4]
     assert report["excluded"][2]["rule"] == "no_matched_baseline"
     assert report["null_stratum_events"] == [8]
-    assert (report["sub_duration_count"], report["short_matches"]) == (1, 2)
-    assert report["short_because_of_criterion_5"] == sum(
-        1 for _, m in pairs if m.short_because_of_coverage
-    )
+    assert (report["sub_duration_count"], report["short_matches"]) == (1, 3)
+    assert report["short_because_of_criterion_5"] == 1  # event 2: thirty without criterion 5
+    assert report["short_because_of_criterion_6"] == 1  # event 6: 25 without criterion 6
 
 
 def test_the_echo_reports_its_left_out_windows() -> None:

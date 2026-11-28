@@ -1014,3 +1014,86 @@ class TestTheTripleAgainstItsOwnNull:
             np5.tile_triple(w, null_draws=None, exploratory_reason="unit test"),
             p5.registered_triple(w),
         )
+
+
+class TestTheShortfallFlagEventByEvent:
+    """§6.7's flag read per event when the caller says which event each baseline was matched to
+    (``baseline_events``): the oracle is the egg sets the windows are built with."""
+
+    REASON = "unit test of the per-event shortfall flag"
+
+    def _w(self, eggs: tuple[int, ...], seed: int) -> Window:
+        trial_sums = BinomialNullGenerator().generate(120, len(eggs), seed=seed).astype(np.float32)
+        return Window(
+            t_start=_DT,
+            duration_seconds=120,
+            egg_ids=eggs,
+            trial_sums=trial_sums,
+            valid_mask=np.ones((120, len(eggs)), dtype=bool),
+        )
+
+    def _contrast(
+        self, off: tuple[int, ...] | None = None
+    ) -> tuple[list[Window], list[Window], list[int]]:
+        """Two events of five and seven eggs, three exact-set baselines each; ``off`` replaces
+        the first event's last baseline with one on those eggs."""
+        sets = [(1, 2, 3, 4, 5), (1, 2, 3, 4, 5, 6, 7)]
+        events = [self._w(s, seed=10 + i) for i, s in enumerate(sets)]
+        baselines, owners = [], []
+        for i, s in enumerate(sets):
+            for j in range(3):
+                baselines.append(self._w(s, seed=100 + 10 * i + j))
+                owners.append(i)
+        if off is not None:
+            baselines[2] = self._w(off, seed=999)
+        return events, baselines, owners
+
+    def _run(self, events: list[Window], baselines: list[Window], **kw: object) -> Phase5Result:
+        return run_phase5(
+            events,
+            baselines,
+            B=50,
+            seed=0,
+            exploratory_reason=self.REASON,
+            null_draws=None,
+            **kw,  # type: ignore[arg-type]
+        )
+
+    def test_events_of_different_counts_with_their_own_sets_need_no_flag(self) -> None:
+        events, baselines, owners = self._contrast()
+        r = self._run(events, baselines, baseline_events=owners)
+        assert r.baselines_off_event_set == 0 and r.active_set_shortfall is None
+        assert r.active_egg_counts == (5, 7)
+        with pytest.raises(ProtocolViolationError):
+            self._run(events, baselines)  # read flat, two counts need the flag
+
+    def test_a_baseline_off_its_events_set_needs_the_flag_and_is_counted(self) -> None:
+        events, baselines, owners = self._contrast(off=(1, 2, 3, 4))
+        with pytest.raises(ProtocolViolationError):
+            self._run(events, baselines, baseline_events=owners)
+        r = self._run(
+            events, baselines, baseline_events=owners, active_set_shortfall_reason="fell back"
+        )
+        assert r.baselines_off_event_set == 1 and r.active_set_shortfall == "fell back"
+
+    def test_the_set_is_read_not_only_the_count(self) -> None:
+        """A baseline of the event's count on other eggs is off its set."""
+        events, baselines, owners = self._contrast(off=(1, 2, 3, 4, 9))
+        assert len(baselines[2].egg_ids) == len(events[0].egg_ids)
+        with pytest.raises(ProtocolViolationError):
+            self._run(events, baselines, baseline_events=owners)
+
+    @pytest.mark.parametrize("bad", ["short", "out_of_range", "event_without_baseline"])
+    def test_a_pairing_that_does_not_name_each_baselines_event_is_refused(self, bad: str) -> None:
+        events, baselines, owners = self._contrast()
+        pairing = {
+            "short": owners[:-1],
+            "out_of_range": [*owners[:-1], 2],
+            "event_without_baseline": [0] * len(owners),
+        }[bad]
+        # The reason keeps the shortfall guard, a ValueError too, from answering for this one.
+        with pytest.raises(ValueError) as refused:
+            self._run(
+                events, baselines, baseline_events=pairing, active_set_shortfall_reason="declared"
+            )
+        assert not isinstance(refused.value, ProtocolViolationError)

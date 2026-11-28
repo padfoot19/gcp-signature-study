@@ -69,7 +69,7 @@ def _pair(
 ) -> tuple[PlannedWindow, MatchedWindow]:
     return (
         PlannedWindow(event_id, t, start, "main", False, False),
-        MatchedWindow(start, t, tau, baselines, len(baselines), len(baselines)),
+        MatchedWindow(start, t, tau, baselines, len(baselines), len(baselines), len(baselines)),
     )
 
 

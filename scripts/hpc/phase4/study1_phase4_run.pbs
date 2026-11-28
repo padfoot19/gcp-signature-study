@@ -1,0 +1,114 @@
+#!/bin/bash
+# ===========================================================================
+# Study 1's §6.6 Phase-4 run on the main set (NUS Atlas, PBS Pro): fit once, scan in chunks, compose
+#
+# WHY: docs/commitment_registry.yaml, s1-phase4-run-driver. After lock-in the Phase-4 scan scores
+# the real main-set archive (§6.6, §2.2, the Lock-in clause) and writes the verdict the outcome
+# assembly reads. A full-archive scan was priced at about 560 core-hours
+# (docs/phase4_diagnostics.md 2026-09-26, third entry), so the scorer is fitted once and the main
+# set is scanned as an array of date-range blocks on that fit (gcpsig.controls.phase4_run).
+# WHAT: scripts/study1_phase4_run.py, one step per submission, chosen by STEP:
+#   STEP=fit (one job): the inputs checked (the main set, the pinned calendar), then the 10%
+#     holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg replicates,
+#     about 25 h, unmeasured on the real archive.
+#   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, each
+#     chunk saved with its record as it finishes (64 chunks for 5,844 days; ~9 h a chunk at §6.8.5's
+#     ~1.3 s a window). A resubmitted block scans only its missing chunks.
+#   STEP=compose (one job): the chunks' field, the §6.6 test and its arms, Outcome 5's Q, the
+#     verdict written once and read back as the post-lock assembly reads it.
+# ORDER: the Lock-in clause has the main-set pseudorandom clone pushed through the scan before the
+#   real scan's result is read (§6.8 item 5 (a-iv)). Compose reads that result; run it only after
+#   the clone's scan is recorded. Nothing here checks it: the clone's scan has no driver yet
+#   (s1-phase4-pseudorandom-arms).
+# MEMORY: 48 GB, §6.8.5's scan job's, a placeholder: the fit's peak at the full corpus and the real
+#   archive's per-worker read are unmeasured. The fit and the compose records carry their peak RSS
+#   (run_provenance); size later submissions from them.
+# WALLTIME: over-requested; a walltime kill loses the step, and a resubmitted scan block resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+#
+# SUBMIT (after K, from a clone pinned at R)
+#   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<the cleaned main-set archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4run/scripts/hpc/phase4/study1_phase4_run.pbs
+#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,$V "$J"
+#   ... once `status` shows the run fitted, and `blocks` prints six blocks ...
+#   qsub -J 0-5 -v STEP=scan,$V "$J"
+#   ... once `status` shows every chunk done, and the clone's scan is recorded ...
+#   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=96:00:00
+#PBS -j oe
+#PBS -N s1p4run
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${ARCHIVE:?ARCHIVE not set (the cleaned main-set archive)}"
+: "${CALENDAR:?CALENDAR not set (the pinned main-set calendar)}"
+: "${STEP:?STEP not set (fit, scan or compose)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_phase4_run.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/phase4_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §6.6 Phase-4 run, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  fit)
+    /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
+      --out "$OUTDIR" --real 2>&1 | tee -a "$LOG"
+    ;;
+  scan)
+    : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
+    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive "$ARCHIVE" \
+      --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    /usr/bin/time -v "$PY" "$SCRIPT" compose --calendar "$CALENDAR" --out "$OUTDIR" \
+      --notes "Phase-4 run, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be fit, scan or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+"$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

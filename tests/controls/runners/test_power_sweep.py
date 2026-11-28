@@ -183,7 +183,8 @@ class TestThePairedTieBand:
             )
 
     def test_a_type_i_exactly_at_alpha_is_admitted(self) -> None:
-        """§9.1 admits Type-I at or below α (amendment 2026-09-24, finding K1).
+        """A rate of exactly α is admitted (amendment 2026-09-24, finding K1; since amendment
+        2026-11-28, second entry, because the one-sided exact binomial test cannot reject it).
 
         The recorded selection rests on this cell: c = 0.5's Type-I is 100 of 2,000, exactly
         0.05 in floating point, and it is the unique maximum.
@@ -197,6 +198,72 @@ class TestThePairedTieBand:
             alpha_type_i=0.05,
         )
         assert (selected, reason) == (0.5, None)
+
+
+class TestTheTypeIGateIsABinomialTest:
+    """§9.1's gate (amendment 2026-11-28, second entry): a c is excluded only when the one-sided
+    exact binomial test of its null rejections against Binomial(n, 0.05) rejects at 0.05.
+
+    Oracle: the cut computed here from the binomial distribution itself, by summing its pmf,
+    not by calling the test the code calls.
+    """
+
+    @staticmethod
+    def _cut(n: int) -> int:
+        """The smallest k with P(X >= k) < 0.05 under Binomial(n, 0.05), by the pmf."""
+        from math import comb
+
+        tail = 1.0
+        for k in range(n + 1):
+            if tail < 0.05:
+                return k
+            tail -= comb(n, k) * 0.05**k * 0.95 ** (n - k)
+        raise AssertionError("no cut")
+
+    def _admitted(self, k: int, n: int) -> bool:
+        selected, _, _ = _select_c_with_tie_break(
+            c_grid=(0.5, 1.0),
+            type_i_by_c={0.5: k / n, 1.0: 0.04},
+            power_at_selection_delta={0.5: 0.95, 1.0: 0.60},
+            n_simulations_per_cell=n,
+            alpha_type_i=0.05,
+        )
+        return selected == 0.5
+
+    @pytest.mark.parametrize("n", [200, 1900, 2000])
+    def test_the_cut_is_the_binomial_tail(self, n: int) -> None:
+        k = self._cut(n)
+        assert self._admitted(k - 1, n) and not self._admitted(k, n)
+
+    def test_the_registered_floor_cuts_at_112_and_200_at_16(self) -> None:
+        """The figures the amendment and Appendix A state."""
+        assert (self._cut(1900), self._cut(200)) == (112, 16)
+
+    def test_a_rate_above_alpha_and_not_shown_above_it_is_admitted(self) -> None:
+        """110 of 2,000 is 0.055: excluded under the literal 'at or below 0.05', admitted now."""
+        assert 110 / 2000 > 0.05
+        assert self._admitted(110, 2000)
+
+    def test_a_rate_that_is_no_count_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            _select_c_with_tie_break(
+                c_grid=(1.0,),
+                type_i_by_c={1.0: 0.0512345},
+                power_at_selection_delta={1.0: 0.9},
+                n_simulations_per_cell=2000,
+                alpha_type_i=0.05,
+            )
+
+    def test_the_uninformative_bound_stays_alpha(self) -> None:
+        """The selection-fail rule reads power against 0.05, unchanged by the amendment."""
+        selected, reason, _ = _select_c_with_tie_break(
+            c_grid=(1.0,),
+            type_i_by_c={1.0: 0.04},
+            power_at_selection_delta={1.0: 0.05},
+            n_simulations_per_cell=2000,
+            alpha_type_i=0.05,
+        )
+        assert selected is None and reason is not None and "uninformative" in reason
 
 
 class TestSelectionLogic:

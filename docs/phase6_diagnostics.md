@@ -5168,6 +5168,10 @@ The floor reading, the half-flagged sliver, the leverage subsets, the null arm a
 
 ## 2026-11-27 — the split levels' false-block rate: a calibrated Test A fails §6.8.1's arm in 0.100 of arms against 0.084 for the central stream alone; the Phase-5 arm fails in every arm, its central stream conservative under varying rosters
 
+*Read with the second entry of the same day.* The ± figures below are the arm resampling's error
+given the pool, not the pool's own: one pool of 2,000 reads an arm's rate to about ±0.03. The flip
+half's excess did not replicate.
+
 **Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
 file read. **This entry measures; it moves no registered value.** Amendment 2026-11-26 (fourth
 entry) set a target, a calibrated pipeline failing an arm about as often as before, up to about
@@ -5239,3 +5243,137 @@ decision p falls below 0.05 in 0.0555 of replicates, Phase 5's in 0.030.
 Two owner decisions: whether the Test-A arm's 0.10 against the 0.09 target stands, disclosed; and
 the Phase 5 construction (`docs/phase5_diagnostics.md` 2026-11-27), after which the Phase-5 arm
 is measured again under it.
+
+## 2026-11-27 (second entry) — the flip half's excess does not replicate, 0.049 on 2,000 fresh replicates; and an arm's rate read from one pool carries the pool's own error, about 0.03 at 2,000, so the Test-A arm's 0.100 and 0.084 sit within reach of the 0.086 that independent calibrated streams give
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
+file read. **This entry measures; it moves no registered value.** The owner's decision of
+2026-11-27 ("Measure the flip half more"), its reading fixed in the driver before any replicate.
+
+**What was run.**
+
+- *The replication.* Vanda `1635098`, 100 tasks of 20 replicates at `ecf171d` (the driver at
+  `02421c6`, design SHA-256 `b2c7f504…`), replicate numbers 2,000 to 3,999: new seeds under the
+  first run's scheme, its geometry, B and c. Composed on the workstation at `a9f60f4`, alone and
+  with the first pool (`size_rep.json`, `size_both.json`; SHA-256 `06b6bdaf…`, `de29fac5…`).
+- *A reference for the arm reading*, added while composing: every stream an independent
+  Uniform(0, 1), 24 pools at each of 2,000 and 4,000, each read by the driver's own `arm_rates`
+  with 2,000 arms. Seed 2026112702, fixed before any draw. The first entry's ± figures are the arm
+  resampling's error given the pool. Arms drawn from one pool share its deviation from uniform, so
+  a pool's own error is the spread of its rate from pool to pool, which only this reference shows.
+
+Records, plans, compositions and the reference (`arm_reference.py`, run from the repository root,
+and its output `arm_reference.json`): `results/study1_null_streams_size_2026-11-27/`.
+
+### The flip half (the reading fixed before the run)
+
+The fresh pool reads the flip half below 0.05 in **98 of 2,000 (0.049)**, one-sided exact binomial
+p = 0.596 against 0.05: **not replicated**. All 4,000 read it in 214 (0.0535, p = 0.164).
+
+The flip stream's whole-distribution K–S p is 0.072 on the fresh pool and 0.049 on all 4,000,
+reported with no line. Its largest deviation is the ECDF 0.029 and 0.022 *below* uniform at
+p ≈ 0.55 and 0.61: fewer small-to-middle p-values than uniform, a conservative deviation that adds
+no rejection. Four streams are read; the keep half's K–S p on all 4,000 is 0.264, the central's
+0.953 and Phase 5's period reading's 0.339.
+
+### The streams, fresh pool
+
+| stream | pool K–S p | share below 0.05 |
+|---|---|---|
+| central | 0.689 | 0.0490 |
+| keep | 0.355 | 0.0530 |
+| flip | 0.072 | 0.0490 |
+| Phase 5 central | 0.000 | 0.0005 |
+| Phase 5 period | 0.127 | 0.0470 |
+
+Test A's combined decision p falls below 0.05 in 0.042 of the fresh replicates and 0.0488 of all
+4,000; Phase 5's in 0.0245 and 0.0273.
+
+### The Test-A arm against the pool's own error
+
+| pool | split levels | central stream alone | split − central alone |
+|---|---|---|---|
+| first 2,000 (2026-11-27) | 0.100 | 0.084 | +0.017 |
+| fresh 2,000 | 0.084 | 0.066 | +0.018 |
+| all 4,000 | 0.097 | 0.078 | +0.019 |
+| *uniform reference, 2,000 (mean ± pool SD)* | 0.086 ± 0.028 | 0.096 ± 0.036 | −0.010 ± 0.023 |
+| *uniform reference, 4,000* | 0.082 ± 0.016 | 0.086 ± 0.018 | −0.005 ± 0.017 |
+
+The Phase-5 arm fails every arm of every pool under the registered triple (1.000), as the first
+entry found.
+
+### What it establishes
+
+- **The first pool's flip-half excess was the pool's noise.** The pre-fixed reading does not
+  replicate, and the stream's whole-distribution deviation on 4,000 runs the conservative way.
+- **The Test-A arm's false-block rate is not distinguished from what independent, exactly
+  calibrated streams give.** Read from one pool, an arm's rate errs by about 0.03 at 2,000
+  replicates and 0.016 at 4,000 even when every stream is exactly uniform. That is about ten times
+  the ±0.002 the first entry gave. The two independent pools read 0.100 and 0.084 against the
+  reference's 0.086 (0.5 and −0.1 pool SDs), and all 4,000 read 0.097 against 0.082 (0.9). Within
+  this measurement's resolution, about ±0.02, the arm meets the target of about 0.09.
+- **The split levels may cost a little over the central stream alone, and no more than a few
+  hundredths.** Each independent pool reads the split levels above the central stream alone (+0.017,
+  +0.018). Independent streams read them below it (−0.010 ± 0.023), because at α/3 each stream's
+  K–S is more lenient than at α. The two pools' mean excess over the reference is 0.027 ± 0.017
+  (the pools' error and the reference mean's), 1.6 SD, consistent with the streams' small positive
+  correlations (Spearman, central with each half, 0.05 to 0.09 across the pools) and not
+  established.
+
+### What it does not establish
+
+- The reference streams are independent. It gives the scale of a pool's error, not exactly the
+  error of three correlated streams.
+- The arm on the archive's own substrate, pseudorandom clones of the tuning files.
+- The Phase-5 arm under the standardised construction, which runs as Vanda `1636446` and
+  `1636447`. It will read against this reference's Phase-5 split rate at 2,000, 0.092 ± 0.026.
+
+### What follows
+
+The first entry's open owner decision, whether the Test-A arm's rate stands disclosed against the
+0.09 target, now reads 0.097 ± about 0.016 on 4,000 against 0.082 ± 0.016 for calibrated
+independent streams, not 0.100 ± 0.002. *Decided the same day by the owner: the rate stands, disclosed
+(amendment 2026-11-26, fourth entry; §6.8.1).* The driver's `se` is the arm resampling's alone, and its
+docstring now says so.
+
+## 2026-11-28 — the registered generator-(iv) run: D² detects shared volatility from ω = 0.025 where the linear M_b joint reads chance, and the joint rejects from ω = 0.1 through the spectral radius and the participation ratio
+
+**Why.** §6.8 item 3 and amendment 2026-09-28 (K1) settle §6.7's wording "after the registered run" of generator (iv), purely nonlinear coupling (`s1-section-6-7-nonlinear-reading-settlement`). The owner moved the run forward on 2026-11-14, pilot first. Until now it was measured only at M = 20, B = 199 and 20 replicates (2026-09-28, second and third entries).
+
+**Run.**
+- **Driver.** `scripts/study1_generator_battery.py --only iv` at its registered defaults, from the clone `~/gcpsig-pw` at `685fae7` with `src/` clean. Vanda job `1559960` on CN-031, 2026-11-15 14:59–17:20 UTC, 72 workers.
+- **Cost.** 165.9 core-hours of process time, against the 170 priced; peak memory 0.81 GB a process.
+- **Geometry.** M = 450 events with ten baselines each, N = 30 eggs, T = 900 s, τ_s = 3 s, L = 5, c = 0.5, B = 10,000.
+- **Draws.** 800 replicates at each of eight magnitudes, ω from 0.00625 to 0.8, seed 20260506.
+- **Output.** `generator_iv.json`, md5 `7a0f202d002280d90bc0eed245f2aa15`, recorded at `685fae7` with its import manifest. A copy is outside the repository in `results/study1_generator_iv_2026-11-16/vanda/`. This entry is its first reading.
+
+**Result.** Power at α = 0.05. The joint is Phase 5's M_b joint; the last three columns are its summaries read alone.
+
+| ω | Test A | M_b joint | D² | off-diagonal mean | spectral radius | participation ratio |
+|---|---|---|---|---|---|---|
+| 0.00625 | 0.050 | 0.050 | 0.055 | 0.044 | 0.049 | 0.060 |
+| 0.0125 | 0.052 | 0.043 | 0.171 | 0.051 | 0.043 | 0.035 |
+| 0.025 | 0.052 | 0.051 | 0.981 | 0.059 | 0.040 | 0.051 |
+| 0.05 | 0.051 | 0.085 | 1.000 | 0.056 | 0.070 | 0.123 |
+| 0.1 | 0.059 | 0.685 | 1.000 | 0.063 | 0.371 | 0.861 |
+| 0.2 | 0.221 | 1.000 | 1.000 | 0.056 | 1.000 | 1.000 |
+| 0.4 | 1.000 | 1.000 | 1.000 | 0.059 | 1.000 | 1.000 |
+| 0.8 | 1.000 | 1.000 | 1.000 | 0.089 | 1.000 | 1.000 |
+
+- **The crossings.** The joint reaches 80% at ω = 0.129 and Test A at 0.335. Both curves are monotone, and the harness is informative.
+- **Wilson intervals.** At ω = 0.025, Test A's is 0.039–0.070 and the joint's 0.038–0.069. At ω = 0.1 the joint's is 0.652–0.716.
+
+**What it means.**
+- **§6.7's claim does not hold at this geometry.** §6.7 says purely nonlinear coupling "is null in the linear primary M_b by construction". The joint rejects in 0.685 of replicates at ω = 0.1 and in all of them from 0.2. It does so through the spectral radius and the participation ratio. The off-diagonal mean stays at chance, 0.04–0.09, at every magnitude.
+- **The reading built on it holds only in a window.** §6.7 reads "a null M_b primary alongside a present D²" as purely nonlinear coupling. That pattern appears only at small magnitudes. At ω = 0.025, D² rejects in 0.981 of replicates while the joint reads 0.051 and Test A 0.052; at 0.0125, D² reads 0.171. From ω = 0.1, coupling of this kind reads in the joint.
+- **Test A responds too**, from ω = 0.2 (0.221, and 1.000 at 0.4).
+
+**What this does not establish.**
+- **The current construction.** The run predates amendment 2026-11-27, which standardises Phase 5's summaries against each window's own null in both readings.
+  - **What the amendment allows.** Where every window has one egg count and every second valid, as here, the standardised triples are the registered ones under one affine map a coordinate, up to each window's draw error. A calibration drawn so "may read the registered triple, the construction's limit, declaring it". This run read the registered triple.
+  - **The code since.** The battery at `HEAD` reads the registered triple too (`4d55ecb`). A re-run now would therefore read the same construction.
+  - **Not measured:** whether the joint's power moves under that per-coordinate affine map.
+- **The main set's event count.** M = 450 is §6.8.3's registered geometry, not the main set's count after the 2015 fold.
+- **Missing data.** Every egg reports every second (register S8).
+
+**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. The owner chose to settle on this run: amendment 2026-11-28 (fifth entry) rewrites §6.7's claim and reading on it.

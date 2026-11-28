@@ -3,7 +3,8 @@
 The raw days are written in GCP's daily-file format by the clone tests' own writer's rules, four
 eggs over the first four hours of each event's weekday for the weeks around it, in 1999, the tuning
 set. Oracles: the exact binomial for the split-level conjunct; the period rule's own combination
-for the pair and the decision p; a replicate drawn twice, and two replicates drawn once.
+for the pair and the decision p, Test A's and Phase 5's; a replicate drawn twice, and two
+replicates drawn once; and, at the call site, what the replicate hands Phase 5.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from gcpsig.supervised.period_rule import combined_p
 EGGS = (1, 28, 37, 100)
 HOURS = 4
 REASON = "unit test of §6.8.1's real-substrate replicate"
+DRAWS = 20
 EVENT_DAYS = (date(1999, 6, 2), date(1999, 6, 9), date(1999, 6, 16))
 
 
@@ -83,6 +85,7 @@ def _replicate(raw: dict[str, Any], work: Path, replicate: int, **kw: Any) -> ps
         n_permutations=99,
         rotten_egg_spec=None,
         exploratory_reason=REASON,
+        phase5_null_draws=DRAWS,
         **kw,
     )
 
@@ -97,6 +100,69 @@ class TestAReplicate:
         assert all(0.0 < p <= 1.0 for p in (r.central_p, r.keep_p, r.flip_p))
         assert r.n_events == 3 and r.n_baselines > 0 and r.n_blocks == 3
         assert r.clone["files"] == len(list(raw["dir"].iterdir()))
+
+    def test_phase_5s_decision_p_is_the_period_rules_combination(
+        self, raw: dict[str, Any], tmp_path: Path
+    ) -> None:
+        r = _replicate(raw, tmp_path, 6)
+        assert r.p5_combined_p == combined_p(r.p5_central_p, r.p5_period_p)[0]
+        assert all(0.0 < p <= 1.0 for p in (r.p5_central_p, r.p5_period_p, r.p5_d2_p))
+        # Every day holds the same eggs, so every event's baselines are its exact set.
+        assert r.p5_n_events == 3 and r.p5_n_baselines > 0 and r.p5_fell_back == 0
+
+    def test_both_decision_ps_combine_the_rules_own_ps(
+        self, raw: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each period reading's p is set small at the call site, so the decision p can only be
+        twice it: on the fixture both rules' p sit high enough that twice either is 1."""
+        from dataclasses import replace
+
+        from gcpsig.network.period import period_phase5_test as real_p5
+        from gcpsig.supervised.phase3.period import period_reading as real_a
+
+        monkeypatch.setattr(
+            ps, "period_reading", lambda *a, **kw: replace(real_a(*a, **kw), p_pair=0.004)
+        )
+        monkeypatch.setattr(
+            ps, "period_phase5_test", lambda *a, **kw: replace(real_p5(*a, **kw), p=0.006)
+        )
+        r = _replicate(raw, tmp_path, 8)
+        assert r.pair_p == 0.004 and r.p5_period_p == 0.006
+        assert r.central_p > 0.004 and r.p5_central_p > 0.006
+        assert r.combined_p == pytest.approx(0.008) and r.p5_combined_p == pytest.approx(0.012)
+
+    def test_phase_5_is_handed_its_own_exact_set_baselines_and_the_period_rules_tiles(
+        self, raw: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A spy at the call site: Phase 5's central test reads each baseline's event and the
+        construction's draws, and its period reading the period rule's own blocks."""
+        seen: dict[str, Any] = {}
+        from gcpsig.eventset.matching import match_contrast as real_match
+        from gcpsig.network.inputs import period_triples as real_triples
+        from gcpsig.network.phase5 import run_phase5 as real_run
+
+        def run_spy(*a: Any, **kw: Any) -> Any:
+            seen["run"] = kw
+            return real_run(*a, **kw)
+
+        def triples_spy(processed: Any, blocks: Any, **kw: Any) -> Any:
+            seen["blocks"], seen["triples"] = blocks, kw
+            return real_triples(processed, blocks, **kw)
+
+        def match_spy(*a: Any, **kw: Any) -> Any:
+            seen.setdefault("prefer", []).append(kw.get("prefer_exact_active_set", False))
+            return real_match(*a, **kw)
+
+        monkeypatch.setattr(ps, "run_phase5", run_spy)
+        monkeypatch.setattr(ps, "period_triples", triples_spy)
+        monkeypatch.setattr(ps, "match_contrast", match_spy)
+        r = _replicate(raw, tmp_path, 7)
+        assert seen["prefer"] == [False, True], "Test A's draw is §4.5's, Phase 5's its own"
+        assert seen["run"]["null_draws"] == DRAWS
+        assert seen["run"]["active_set_shortfall_reason"] is None
+        assert len(seen["run"]["baseline_events"]) == r.p5_n_baselines
+        assert seen["triples"]["null_draws"] == DRAWS
+        assert seen["blocks"].event_ids and len(seen["blocks"].event_ids) == r.n_blocks
 
     def test_a_replicate_is_reproducible_and_another_is_its_own_clone(
         self, raw: dict[str, Any], tmp_path: Path
@@ -178,14 +244,48 @@ class TestTheArm:
         with pytest.raises(ValueError):
             ps.split_level_arm({"a": _stream(10), "b": _stream(10, n=100)})
 
-    def test_the_test_a_arm_reads_its_three_streams(self) -> None:
-        rows = [
-            ps.SubstrateReplicate(r, c, k, f, min(1.0, 2 * min(k, f)), 1.0, 3, 30, 3, {})
-            for r, (c, k, f) in enumerate(
-                zip(_stream(5), _stream(6, seed=1), _stream(7, seed=2), strict=True)
+    def _rows(self) -> list[ps.SubstrateReplicate]:
+        streams = zip(
+            _stream(5),
+            _stream(6, seed=1),
+            _stream(7, seed=2),
+            _stream(8, seed=3),
+            _stream(17, seed=4),
+            strict=True,
+        )
+        return [
+            ps.SubstrateReplicate(
+                replicate=r,
+                central_p=c,
+                keep_p=k,
+                flip_p=f,
+                pair_p=min(1.0, 2 * min(k, f)),
+                combined_p=1.0,
+                n_events=3,
+                n_baselines=30,
+                n_blocks=3,
+                clone={},
+                p5_central_p=q,
+                p5_period_p=t,
+                p5_combined_p=min(1.0, 2 * min(q, t)),
+                p5_d2_p=0.5,
+                p5_n_events=3,
+                p5_n_baselines=30,
+                p5_fell_back=0,
             )
+            for r, (c, k, f, q, t) in enumerate(streams)
         ]
-        arm = ps.read_test_a_arm(rows)
+
+    def test_the_test_a_arm_reads_its_three_streams(self) -> None:
+        arm = ps.read_test_a_arm(self._rows())
         assert set(arm.streams) == {"central", "keep", "flip"}
         assert arm.streams["flip"].rate.count == 7
-        assert arm.combined_rejection_rate == 0.0
+        assert arm.combined_rejection_rate == 0.0 and arm.passed
+
+    def test_the_phase_5_arm_reads_its_two_streams_at_half_the_level(self) -> None:
+        """17 of 200 below 0.05 fails at α/2 (the exact binomial): the period stream fails it."""
+        arm = ps.read_phase5_arm(self._rows())
+        assert set(arm.streams) == {"central", "period"} and arm.level == pytest.approx(0.025)
+        assert arm.streams["central"].rate.count == 8 and arm.streams["central"].passed
+        assert arm.streams["period"].rate.count == 17 and not arm.streams["period"].passed
+        assert not arm.passed

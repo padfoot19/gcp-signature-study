@@ -28,7 +28,8 @@ the Phase-5 M_b primary; φ-scaling applies only to Phase 3.
   synthetic-injection power sweep across ``magnitude_grid`` (Phase-3
   Test A). Select the ``c`` that maximises power at
   ``selection_magnitude`` **subject to the constraint that Type-I error
-  under the null is ≤ ``alpha_type_i``**. The Type-I check is evaluated
+  under the null is not shown above ``alpha_type_i``** (a one-sided exact binomial test at
+  0.05, :func:`type_i_admissible`; amendment 2026-11-28, second entry). The Type-I check is evaluated
   at every candidate ``c`` upfront so the selection is a single
   constrained argmax, not a cascading "max power then check Type-I".
   Ties (within 2 standard errors) resolve to the smallest ``c``.
@@ -340,9 +341,9 @@ class PowerSweepResult:
         per §9.1" (claims lens C2, 2026-09-24).
         ``None`` iff :attr:`selection_failed`.
     selection_failed
-        ``True`` iff the §9.1 selection failed: no c in ``c_grid`` satisfies Type-I ≤
-        ``alpha_type_i``, or no admissible c's power exceeds it (the uninformative selection,
-        amendment 2026-09-24; this named only the first).
+        ``True`` iff the §9.1 selection failed: no c in ``c_grid`` passes the Type-I gate
+        (:func:`type_i_admissible`, amendment 2026-11-28, second entry), or no admissible c's power
+        exceeds ``alpha_type_i`` (the uninformative selection, amendment 2026-09-24).
     selection_failure_reason
         Human-readable reason; ``None`` when the selection succeeded.
     tie_set
@@ -764,7 +765,8 @@ def run_power_sweep(
         "rules": {
             "§9.1": (
                 "LEGACY FORM, not §9.1 as amended: argmax_{c in c_grid} power(c, mag=selection_magnitude) "
-                "subject to Type-I(c) <= alpha_type_i; ties (within 2 SE of any maximiser) "
+                "subject to Type-I(c) not shown above alpha_type_i (one-sided exact binomial at "
+                "0.05, amendment 2026-11-28); ties (within 2 SE of any maximiser) "
                 "broken by smallest c; fails if no admissible c's power exceeds alpha_type_i "
                 "(Phase-3 network path)"
             ),
@@ -2110,6 +2112,32 @@ def _synthetic_network_path(
 # ---------------------------------------------------------------------------
 
 
+#: The level of §9.1's Type-I gate's binomial test (amendment 2026-11-28, second entry), as
+#: Appendix A's null-control conjunct reads a Type-I rate.
+TYPE_I_GATE_SIGNIFICANCE: Final[float] = 0.05
+
+
+def type_i_admissible(type_i_rate: float, n: int, alpha_type_i: float) -> bool:
+    """Return whether §9.1's Type-I gate admits a c whose null arm rejected at ``type_i_rate``.
+
+    The one-sided exact binomial test of the ``k = type_i_rate · n`` null rejections against
+    Binomial(n, ``alpha_type_i``), at :data:`TYPE_I_GATE_SIGNIFICANCE`; the c is excluded when it
+    rejects (amendment 2026-11-28, second entry).
+
+    Raises
+    ------
+    ValueError
+        If ``n`` is below 1, or ``type_i_rate`` is not a count over ``n`` replicates.
+    """
+    if n < 1:
+        raise ValueError(f"n must be at least 1; got {n}")
+    k = round(type_i_rate * n)
+    if not 0 <= k <= n or not math.isclose(k / n, type_i_rate, rel_tol=0.0, abs_tol=1e-9):
+        raise ValueError(f"a Type-I rate of {type_i_rate} is not a count over {n} replicates")
+    p = stats.binomtest(k, n, alpha_type_i, alternative="greater").pvalue
+    return bool(p >= TYPE_I_GATE_SIGNIFICANCE)
+
+
 def _select_c_with_tie_break(
     *,
     c_grid: tuple[float, ...],
@@ -2121,9 +2149,14 @@ def _select_c_with_tie_break(
 ) -> tuple[float | None, str | None, tuple[float, ...]]:
     """§9.1 constrained argmax with 2-SE tie-break.
 
-    The Type-I constraint admits ``type_i <= alpha_type_i``: at or below α, as §9.1 states it
-    since the 2026-09-24 amendment (the text had said "below" while this code had used ``<=``
-    since 2026-05-13; the owner kept ``<=`` and recorded the choice).
+    The Type-I constraint (amendment 2026-11-28, second entry) admits a c unless the one-sided
+    exact binomial test of its null rejections against Binomial(n, ``alpha_type_i``) rejects at
+    :data:`TYPE_I_GATE_SIGNIFICANCE`: the reading Appendix A gives a null control's Type-I rate.
+    At §9.1's floor of 1,900 replicates a c is excluded at 112 rejections or more. Until then it
+    admitted ``type_i <= alpha_type_i``, which a super-uniform permutation test straddles by
+    construction, excluding an exactly calibrated c in about half of runs
+    (``docs/phase6_diagnostics.md`` 2026-08-24). Both arms of every caller draw
+    ``n_simulations_per_cell`` replicates, so a rate is read as ``k / n_simulations_per_cell``.
 
     ``rejections_by_c`` gives each replicate's reject / no-reject decision at every c, in
     replicate order, when every c was scored on the **same** draws — as
@@ -2137,8 +2170,8 @@ def _select_c_with_tie_break(
     -------
     (selected_c, failure_reason, tie_set)
         ``selected_c`` is ``None`` and ``failure_reason`` is set iff no c in ``c_grid``
-        satisfies ``type_i <= alpha_type_i``, or no such c's power exceeds ``alpha_type_i`` (an
-        uninformative selection; amendment 2026-09-24).
+        passes the Type-I gate, or no such c's power exceeds ``alpha_type_i`` (an uninformative
+        selection; amendment 2026-09-24, its bound unchanged by amendment 2026-11-28).
         ``tie_set`` is the sorted tuple of c values within 2 SE of
         the argmax, or empty when selection fails.
 
@@ -2147,7 +2180,8 @@ def _select_c_with_tie_break(
     ValueError
         If ``rejections_by_c`` disagrees with ``power_at_selection_delta`` or with
         ``n_simulations_per_cell`` for any c: the two are one quantity from one producer, and a
-        tie band computed from outcomes that are not the powers' would be silently wrong.
+        tie band computed from outcomes that are not the powers' would be silently wrong. Also if
+        a Type-I rate is not a count over ``n_simulations_per_cell`` replicates.
 
     References
     ----------
@@ -2170,13 +2204,16 @@ def _select_c_with_tie_break(
                     f"rejections_by_c[{c}] ({sum(flags)} of {len(flags)}) does not match "
                     f"power {power_at_selection_delta[c]} over {n_simulations_per_cell} replicates"
                 )
-    candidates = [c for c in c_grid if type_i_by_c[c] <= alpha_type_i]
+    candidates = [
+        c for c in c_grid if type_i_admissible(type_i_by_c[c], n_simulations_per_cell, alpha_type_i)
+    ]
     if not candidates:
         worst = max(type_i_by_c.values())
         return (
             None,
             (
-                f"no c satisfies Type-I <= {alpha_type_i:.3f}; "
+                f"no c passes the Type-I gate (one-sided exact binomial against "
+                f"Binomial(n, {alpha_type_i:.3f}) at {TYPE_I_GATE_SIGNIFICANCE}); "
                 f"observed Type-I rates: "
                 + ", ".join(f"c={c}: {type_i_by_c[c]:.3f}" for c in c_grid)
                 + f" (worst {worst:.3f})"

@@ -106,10 +106,11 @@ coverage:
        it is low-yield."
     - "docs/study2_market_arm_measure_spec.md — NOT SWEPT. Found in the same 2026-09-11 pass.
        It declares `Status: FROZEN 2026-09-04` in its own header and was named nowhere in this
-       coverage block. Nothing in src/ cites it because nothing implements it yet
-       (`s2-r8-market-family` is `absent`), which is why no code-side review would have
+       coverage block. Nothing in src/ cited it then because nothing implemented it
+       (`s2-r8-market-family` was `absent`), which is why no code-side review would have
        reached it — a frozen spec with no implementation is exactly the case a citation-driven
-       sweep cannot see. Sweep it when the market arm is built."
+       sweep cannot see. Sweep it when the market arm is built. (Built 2026-11-28, on synthetic
+       panels; not yet swept.)"
   contract_document_gate_declined:
     # Offered 2026-09-11 (`l2/` chunk 1, round 1) and DECLINED, recorded here on the same
     # terms `docs/optimization_ledger.md` records a refused optimisation: with the
@@ -393,7 +394,7 @@ coverage:
                  # No E1. Three E4s, the unregistered contingencies. Its separable commitments:
                  #   Phase-3 calibration failure blocks lock-in          s1-lock-in-gate
                  #   other §6.8 failures demote by the table             s1-lock-in-gate and each control's entry
-                 #   a demoted outcome reported exploratory, naming it   s1-lock-in-exploratory-join (absent)
+                 #   a demoted outcome reported exploratory, naming it   s1-lock-in-exploratory-join (built, unwired)
                  #   each demotion recorded in amendments.md; any other
                  #     calibration failure amended before a main run     s1-calibration-failure-record (absent)
                  #   D2's era check fails -> (ii), lock-in uninvolved    s1-era-uniformity-check, s1-era-augmented-matching
@@ -428,7 +429,7 @@ coverage:
                  # supplementary or §6.9.7, and the lagged supplementary now lags M_b. One E5: §12's
                  # list omitted 1/IPR. Three E4s, the entries below. Their separable commitments:
                  #   confirmatory set, exploratory remainder, labelling  s1-confirmatory-boundary (absent)
-                 #   the ledger: exhaustive, uncorrected p, count, all    s1-multiple-comparison-ledger (absent)
+                 #   the ledger: exhaustive, uncorrected p, count, all    s1-multiple-comparison-ledger (built, unwired)
                  #     results, promotion only by amendment
                  #   no ledger entry gates a §7.4 outcome                 s1-ledger-entries-gate-nothing
                  "12", "12.1",
@@ -1583,14 +1584,49 @@ commitments:
       function-dependence contrast; its curves are not axes of the complement; reported for all
       three axes whatever the full-corpus verdict; not crossed with the time split, and the
       translated feed not split by translation engine.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.l2.corpus.read_one_feed_l1
+      - gcpsig.study2.gdelt.l2.feed_alone.assemble_feed_alone_l2
+      - gcpsig.study2.gdelt.l2.feed_alone.feed_alone_specs
+      - gcpsig.study2.gdelt.l2.feed_alone.require_feed_l2
+      - gcpsig.study2.gdelt.sweep.stream_check.feed_universes
+      - gcpsig.study2.gdelt.sweep.stream_check.run_feed_sweep
+      - gcpsig.study2.gdelt.sweep.stream_check.classify_feeds
+      - gcpsig.study2.gdelt.sweep.stream_check.StreamOutcome
+      - gcpsig.study2.gdelt.sweep.stream_check.stream_check_configurations
+      - gcpsig.study2.gdelt.sweep.stream_check.run_stream_check
+    exercised_by:
+      - tests/study2/gdelt/l2/test_feed_alone.py
+      - tests/study2/gdelt/sweep/test_stream_check.py
+      - tests/study2/gdelt/sweep/test_native_translated_check_script.py
     wired_into: []
     note: >
       FILED 2026-10-11 with the amendment. `docs/study2_sweep_diagnostics.md` 2026-09-15 names this
       check by its draft id `s2-r9-native-translated-check`; s2-r9a-i were filed for the
-      complement on 2026-10-08, so it is s2-r10. Not built.
+      complement on 2026-10-08, so it is s2-r10.
+      BUILT 2026-11-28, UNWIRED. Each feed's L2 of the emotion and human-impact primaries is the
+      chunked producer on that feed's root and its own bin status (`l2/feed_alone.py`), with the
+      feed's content-novelty salience attached as a column-add gated on the feed's own GKG status;
+      the novelty salience itself (a* and the pooled baseline from the feed's own history) is an
+      input, built by the per-feed novelty driver, not here. `sweep/stream_check.py` sweeps each
+      feed's universe through `run_sweep` on its matched strata and on them crossed with 13-week
+      blocks, whole span, and classifies; Z-peak, shape (`n_prominent_regions`) and the
+      defined-bin count are reported beside and read by nothing. The only caller is the driver
+      skeleton `scripts/study2_native_translated_check.py`, tested on synthetic fixtures (emitted
+      archive) and never run at scale or on RNG data; the full-corpus sweep has no production
+      driver either. Retire to `implemented` when a production run composes it.
+      READINGS TAKEN, NOT SETTLED (owner questions, raised 2026-11-28): (1) "every configuration"
+      is read as the full factorial the primary's sweep carries, 2 tau_s rungs x 2 data-quality
+      readings x 6 c x 2 baselines = 48 per axis; each axis is a driver flag. (2) The unmatched
+      diagnostic and the RBF companion are left out: detection is read "under the matched
+      strata", and RBF has no sup-envelope. (3) The matched strata are the L2's 48 cells; the
+      roster-epoch crossing (s2-07b/s2-07c, data-gated) enters through `feed_universes(match=)`
+      once the full-corpus sweep applies it. (4) The stratified reference is drawn from each
+      feed's own universe. (5) Content novelty is read at its primary baseline only, not across
+      the {60, 90, 120}-day band. (6) Each feed and reading has its own permutation stream; the
+      configurations of one feed and reading share their relabellings. The GKG anniversary
+      filter is article-level, so applying it within a feed leaves nothing to choose.
 
   - id: s2-r11-anniversary-filter-reach-reported
     study: 2
@@ -2021,7 +2057,8 @@ commitments:
       read as a pattern across the six families, the content-novelty spoke and the market family.
       Five are built as curve contrasts (CURVE_CONTRASTS), one as the novelty discordant-quadrant
       population check; the market-against-attention and volatility-against-coherence contrasts
-      await the market family (s2-r8, absent). Until 2026-09-12 this statement said "six named
+      are not built (the market family, s2-r8, is implemented_unwired since 2026-11-28; it
+      read absent here until then). Until 2026-09-12 this statement said "six named
       contrasts": the protocol was amended to eight on 2026-09-04 when the market family was
       frozen, and this entry was not (the l2/ chunk-2 commitments lens).
     status: implemented_unwired
@@ -2135,7 +2172,7 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.hellinger
       - gcpsig.study2.gdelt.families.novelty.A_STAR_QUANTILE
       - gcpsig.study2.gdelt.families.novelty.subsample_positions
-      - gcpsig.study2.gdelt.families.novelty.compacted_trailing_robust_z
+      - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.novelty_column.attach_novelty_column
     exercised_by:
       - tests/study2/gdelt/families/test_novelty.py
@@ -2246,11 +2283,44 @@ commitments:
       matrix, reduced by the same three statistics as the cross-egg arm). Includes the
       enumeration rule fixing the panel, the INVERTED contrast direction against attention,
       and an entirely pre-RNG validation battery.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.market.market_family_salience
+      - gcpsig.study2.gdelt.families.market.parkinson_variance
+      - gcpsig.study2.gdelt.families.market.leg_scale_ratios
+      - gcpsig.study2.gdelt.families.market.cross_sectional_median
+      - gcpsig.study2.gdelt.families.market.coherence_statistics
+      - gcpsig.study2.gdelt.families.market.market_presence_status
+      - gcpsig.study2.gdelt.families.market.MARKET_SERIES_IDS
+      - gcpsig.study2.gdelt.families.market_io.load_market_panel
+      - gcpsig.study2.gdelt.families.market_io.verify_panel
+      - gcpsig.study2.gdelt.families.market_io.panel_input_from_tables
+      - gcpsig.study2.gdelt.families.market_io.MARKET_SESSION_SCHEMA
+      - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
+      - gcpsig.study2.gdelt.l2.market_column.attach_market_columns
+    exercised_by:
+      - tests/study2/gdelt/families/test_market.py
+      - tests/study2/gdelt/families/test_market_io.py
+      - tests/study2/gdelt/l2/test_market_column.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, on synthetic panels only (`docs/study2_market_arm_diagnostics.md`
+      2026-11-28): both estimators and the two coherence arms (`families/market.py`), the frozen
+      panel's loader and its admission checks, the bar and session contracts and the bin aligner
+      (`families/market_io.py`), the six-state presence and the L2 column-add
+      (`l2/market_column.py`, through the roster's own `derive_series_state`);
+      `compacted_trailing_robust_z` promoted to `families/base.py` as spec §8 asks. UNWIRED: no
+      market data exists, so no driver in src/ or scripts/ runs it. OPEN, for the owner: (1) under
+      the frozen W_C/T_MIN/N_MIN coherence is undefined at every bin of the frozen panel — each
+      equity cash session is under the 12 hours T_MIN needs, leaving at most six qualifying legs
+      against N_MIN = 8 (pinned by a test); (2) the readings implemented where the spec leaves a
+      choice — gap rule, pairing, return rule, whether C's window includes b — each a keyword with
+      the literal reading as default; (3) spec §1 lists no session calendar, yet EMPTY vs MISSING
+      needs one: MARKET_SESSION_SCHEMA is its contract and the artifact is an acquisition item.
+      NOT BUILT: the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto, the
+      spec §5 validation battery, the two market contrasts (s2-r3), and a market series in the
+      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins is not stated).
+      Retire to `implemented` when a production driver reads real bars into it. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
       `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
@@ -2276,12 +2346,31 @@ commitments:
       quarterly expiries — the market-side analogue of the anniversary filter, excluding bins
       within +/-4 bins of a scheduled instant. Frozen on market-internal grounds before any
       RNG contact, like the other five build-deferred artifacts.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.market_calendar.ANNOUNCEMENT_HALF_WIDTH
+      - gcpsig.study2.gdelt.families.market_calendar.ANNOUNCEMENT_CLASSES
+      - gcpsig.study2.gdelt.families.market_calendar.announcement_bins
+      - gcpsig.study2.gdelt.families.market_calendar.announcement_exclusion
+      - gcpsig.study2.gdelt.families.market_calendar.triple_witching_dates
+      - gcpsig.study2.gdelt.families.market_calendar.load_announcement_calendar
+    exercised_by:
+      - tests/study2/gdelt/families/test_market_calendar.py
+      - tests/study2/gdelt/families/test_market.py
     wired_into: []
     note: >
-      NOT BUILT. Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
+      THE RULE IS BUILT, THE ARTIFACT IS NOT (2026-11-28). Built: the +/-4-bin exclusion on the
+      bin containing each instant (nine bins an instant), applied by
+      `market.market_family_salience`, which takes the calendar as a required argument (an empty
+      one is spec 5.3's filter-disabled arm); the triple-witching date rule; and the loader that
+      fixes the artifact's shape and refuses unknown or missing classes, non-UTC instants,
+      duplicates, unsourced entries and witching entries off a third Friday. NOT BUILT:
+      `configs/market_announcements.json` itself — the FOMC, ECB, payrolls and CPI instants must
+      be fetched from the Federal Reserve, ECB and BLS (spec 4a), which is an acquisition item.
+      OPEN: the instant of a triple-witching day is not frozen (16:00 New York close implemented,
+      09:30 open selectable); the rule does not move an expiry off an exchange holiday, which no
+      expiry month meets inside 2015-02-19 -> 2026-04-03. The spec 5.3 teeth check is not built.
+      Earlier note: Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
       quarterly triple witching), which is what keeps it free of discretion. It carries the
       anniversary filter's rationale verbatim: a price move fixed on a calendar months in
       advance is not a response to something happening now. Spec section 2c; expected
@@ -3498,21 +3587,32 @@ commitments:
       - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
       - gcpsig.controls.runners.pseudorandom_substrate.split_level_arm
       - gcpsig.controls.runners.pseudorandom_substrate.read_test_a_arm
+      - gcpsig.controls.runners.pseudorandom_substrate.read_phase5_arm
+      - gcpsig.network.inputs.central_windows
+      - gcpsig.network.inputs.period_triples
       - gcpsig.supervised.period_rule.tile_admissible
       - gcpsig.supervised.phase3.period.prepare_period_blocks
     exercised_by:
       - tests/controls/runners/test_pseudorandom_substrate.py
+      - tests/network/test_inputs.py
       - tests/supervised/test_period_rule.py
     wired_into: []
     note: >
       FILED 2026-11-26 with the amendment; the §6.8.1 replicate on its real substrate and the
       split-level arm BUILT the same day. A replicate clones the tuning span, cleans and indexes
       it, and runs Test A on the tuning set under both rules, the period rule's shadows tuning
-      weeks (period_rule's sample_set). UNWIRED: no driver runs 200 replicates, and the lock-in
-      gate still reads one Test-A stream and one Phase-5 stream at alpha. Not built: the
-      Phase-5 arm on the real substrate (Phase 5 has no archive run), and §6.8.2's runner
-      (s1-shuffled-event-control). The false-block rate under the split levels is owed a
-      measurement.
+      weeks (period_rule's sample_set). The Phase-5 arm on the real substrate BUILT 2026-11-27:
+      the replicate runs Phase 5 under both rules, the central joint headline on its own
+      exact-set baselines (s1-phase5-exact-active-set-baseline) read event by event, the period
+      reading on the period rule's tiles, each triple against its own null (amendment
+      2026-11-27); read_phase5_arm reads the two at alpha/2, kept apart from the Test-A arm since a
+      failure demotes rather than blocks. The Test-A arm's false-block rate under the split levels
+      was measured on synthetic nulls (0.097 over 4,000, against 0.082 +- 0.016 for independent
+      streams) and stands, disclosed (docs/phase6_diagnostics.md 2026-11-27, both entries); the
+      Phase-5 arm's under the standardised construction is being measured. UNWIRED: no driver runs
+      200 replicates, and the lock-in gate still reads one Test-A stream and one Phase-5 stream at
+      alpha; its reading of the two arms waits on that driver's verdict document. Not built:
+      §6.8.2's runner (s1-shuffled-event-control).
 
   - id: s1-null-control-ks-criterion
     study: 1
@@ -3614,6 +3714,10 @@ commitments:
       tuning range, and the tuning events at permuted dates" until then.
 
 
+      2026-11-28: the owner decided two of §6.8.2's rules, new dates with time of day kept, and a
+      redraw on a collision or an unmatched window; the replicate scheme is to be studied, its
+      design brought before anything runs (docs/preregistration_design_notes.md 2026-11-28). At
+      most about ten replicates fit the span disjointly, so the study is of overlapping ones.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K5, an E1). OPEN BY THE
       OWNER'S DECISION: registered as open and to be studied before it is specified. The 200
       comes from independent replicates (docs/phase6_diagnostics.md 2026-09-25 §3); on the
@@ -3768,7 +3872,12 @@ commitments:
       is in the null or indeterminate zone (§7.1). Carries a pre-committed reading, and the result
       is a reported anomaly naming roster composition and seasonal period as the unmatched
       covariates (amendment 2026-10-10: the week-shift-null diagnostic is retired, the
-      §6.6 null now being that null).
+      §6.6 null now being that null). Since amendment 2026-11-28 (third entry) the reading names
+      two causes, archive structure or an effect spread over the registered period, and Phase 3's
+      period reading alone decides at §7.1's zones: marginal reads the spread effect, clean null
+      the archive structure, indeterminate or tension that the design cannot tell; the report
+      states which Phase-4 rule carried the enrichment. The reading is reported text, routing no
+      outcome, so the assembly is unchanged; the report that states it is unbuilt.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
@@ -3968,12 +4077,18 @@ commitments:
     exercised_by:
       - tests/anomaly/test_scan.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/anomaly/scan.py
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
       - src/gcpsig/controls/phase4_scan_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
-      FILED AND BUILT 2026-11-27 with the amendment. The rule's basis is the two-stage
+      THE POST-LOCK RUN, 2026-11-28 (s1-phase4-run-driver): the driver sums the two counts over its
+      chunks' records and echoes them apart; on an archive with a forty-minute outage and two lost
+      seconds they are the damage's, six windows with no feature and ten partial, less the holdout;
+      the post-lock reading refuses a verdict without the partial count, or whose counts do not
+      account for the grid. FILED AND BUILT 2026-11-27 with the amendment. The rule's basis is the two-stage
       partial-window measurement (docs/phase4_diagnostics.md 2026-11-13 and 2026-11-27; register
       R36). Every floor held when outages were independent of events or followed their era, and
       only this one held when they coincided with events. One check in _signature_for_window
@@ -4201,6 +4316,39 @@ commitments:
       registry by a local test that CI skips (GCP's page is not committed). Unwired: nothing runs
       the plan yet. Consequence axis: E1 · verdict · latent.
 
+  - id: s1-sixth-criterion-share
+    study: 1
+    source: >
+      docs/pre_registration.md §4.5 criterion 6 and Appendix A ("Baseline matching: complete
+      sub-paths"), AS AMENDED by docs/amendments.md 2026-11-28 (first entry)
+    statement: >
+      A baseline's share of complete sub-paths is within ±0.05 of the analysed window's, at
+      tau_s = 3 s and at tau_s = 15 s whichever scale the contrast runs, read on the primary
+      analysis's cells; the events short of ten matched baselines because of criterion 6
+      specifically are reported beside criterion 5's.
+    status: implemented
+    symbols:
+      - gcpsig.eventset.matching.SHARE_TOLERANCE
+      - gcpsig.eventset.matching.SHARE_SCALES
+      - gcpsig.eventset.matching.complete_shares
+      - gcpsig.eventset.matching.MatchedWindow
+      - gcpsig.supervised.phase3.reports.exclusion_report
+    exercised_by:
+      - tests/eventset/test_matching.py
+      - tests/supervised/phase3/test_reports.py
+    wired_into:
+      - src/gcpsig/eventset/matching.py
+      - src/gcpsig/supervised/phase3/reports.py
+    note: >
+      FILED AND BUILT 2026-11-28 with the amendment, on the owner's choice of ±0.05 from the four
+      options of docs/phase3_diagnostics.md 2026-11-18. Shares are compared exactly, as counts of
+      sub-paths over their number (fractions), so a difference of one sub-path in twenty passes;
+      a float comparison would refuse it (1 - 0.95 is 0.05000000000000004). The pools without
+      criterion 5 and without criterion 6 each count the candidates meeting every other
+      criterion. Power check: five mutants killed through match_window (the criterion off, a
+      float tolerance, only the 3-s scale, the pool without criterion 5 ignoring criterion 6, the
+      wrong shortfall count). At T = 60 s and tau_s = 15 s the criterion asks equal shares.
+
   - id: s1-baseline-matching
     study: 1
     source: >
@@ -4208,9 +4356,10 @@ commitments:
       ("§4.5 gains a fifth matching criterion: window coverage")
     statement: >
       each event's N_baseline = 10 baselines are drawn from non-event periods matching on
-      ALL FIVE of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
+      ALL SIX of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
       (±45 d of the event's day of the year, read across the year's end, in any year of the
-      event's set) and window coverage (±0.10) — with fewer-than-10 flagging a sensitivity
+      event's set), window coverage (±0.10) and the share of complete sub-paths (±0.05 at
+      tau_s = 3 and 15 s; amendment 2026-11-28, s1-sixth-criterion-share) — with fewer-than-10 flagging a sensitivity
       stratum and zero matches excluding the event from the headline contrast. The pool is the
       event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
       entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
@@ -5069,7 +5218,7 @@ commitments:
       aggregator was said to be owed; that was wrong: the §7.4 assembly is
       gcpsig.supervised.outcome, which calls classify_level_locus (seams lens, 2026-09-25, S6).
       What is owed is the assembly consuming the lock-in gate's demotions:
-      s1-lock-in-exploratory-join.
+      s1-lock-in-exploratory-join (built 2026-11-28 as outcome.assemble_reported_outcome, unwired).
 
   - id: s1-level-locus-lock-check
     study: 1
@@ -5137,11 +5286,41 @@ commitments:
       uncorrected p and the ledger's total entry count, whatever the result; promoted to
       confirmatory only by amendment; one table in the final paper, mirrored in the released
       results artifact.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.ledger.assemble_ledger
+      - gcpsig.supervised.ledger.MultipleComparisonLedger
+      - gcpsig.supervised.ledger.LedgerEntry
+      - gcpsig.supervised.ledger.LEDGER_ITEMS
+      - gcpsig.supervised.ledger.Category
+    exercised_by:
+      - tests/supervised/test_ledger.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, unwired: no main-set runner composes it, as none composes the outcome
+      (s1-base-outcome-assembly, s1-lock-in-exploratory-join). assemble_ledger takes Phase 5's
+      result, §6.9.5's and §6.9.6's, and the lock-in join's ReportedOutcome, every argument
+      required, None declaring a run that did not happen. The list was RE-DERIVED from
+      docs/pre_registration.md as it stands, and is still the 11 below (no amendment since
+      2026-10-08 labels a new analysis exploratory): every section using the word was read and is
+      classified in tests/supervised/test_ledger.py, which also reads §12.1's four categories, the
+      four headings marked exploratory and §7.8's five supplementary bullets off the real document,
+      so an entry cannot leave the ledger while the document labels it, nor a new label go unlisted
+      (§12.1's promotion-only-by-amendment, held by the document). The entry the join demotes is
+      added: an outcome reported exploratory (§10) is an entry naming its controls. An unbuilt
+      producer is listed OWED (7: §6.9.7, §6.9.8 and the five supplementaries) and a built one not
+      run NOT_RUN; neither is dropped or uncounted. THREE PROTOCOL QUESTIONS, raised and not
+      resolved, each carried as a constant naming the clauses: (1) of the four built producers
+      only D2 computes a p. §6.9's preamble (amended 2026-09-01) gives §6.9.5-§6.9.8 "no p-value
+      to report" while §12.1 and the same preamble's last sentence report one for every test
+      (NO_P_EXPLORATORY_BATTERY); (2) §7.8-B1 names no test for 1/IPR, and Phase5Diagnostics
+      holds its two means only (NO_P_INVERSE_IPR), so s1-phase5-exploratory-arm's "each reported
+      with its uncorrected p-value" is not true of 1/IPR; (3) a demoted outcome has no statistic or
+      p of its own, and §10 demotes "its phase" while its table names outcomes, not tests
+      (NO_P_DEMOTED_OUTCOME, UNREAD_PHASE_DEMOTIONS). The count says when it is incomplete
+      (MultipleComparisonLedger.unread_sources): the battery's §10 demotions reach no record
+      (s1-battery-power-calibration is absent), so count_is_complete is False today. The table in
+      the final paper and the released artifact's mirror are the report's rendering, not built.
       FILED by the §12.1 reconciliation (2026-10-08). At this date it holds 11 entries: §6.7 D2, the
       1/IPR diagnostic, §6.9.5-§6.9.8 (four) and the five §7.8 supplementaries, plus any test a
       lock-in contingency demotes to exploratory. Nothing assembles it. Two are built (D2 and 1/IPR
@@ -5162,9 +5341,16 @@ commitments:
       - gcpsig.controls.runners.aggregator.KNOWN_CONTROL_IDS
     exercised_by:
       - tests/controls/runners/test_aggregator.py
+      - tests/supervised/test_ledger.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      KEPT TRUE by the ledger's build (2026-11-28, s1-multiple-comparison-ledger): the ledger reads
+      the outcome and the D2 and 1/IPR results, and nothing on the outcome's path or the gate's reads
+      the ledger. TestTheLedgerGatesNothing imports the assembly, the lock-in join, the aggregator,
+      the battery's attribution rules and the Phase-3 runner in a fresh interpreter and asserts the
+      ledger is not loaded, with a positive control that the probe sees it when imported; and no
+      ledger type carries a verdict field.
       FILED by the §12.1 reconciliation (2026-10-08). TestExploratoryAndBatteryNoGate asserts
       §6.9.5 and §6.9.6 are in no gating set (§6.9.7 and §6.9.8 are unbuilt). The outcome assembly
       reads neither D2 nor 1/IPR. The gate reads D2 only to require that generator (iv)'s verdict
@@ -6150,12 +6336,30 @@ commitments:
       flag — only when no exact-set match exists; the preference is what cancels the
       N-dependence of the spectral-radius and participation-ratio summaries in the
       event-vs-baseline contrast.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.eventset.matching.match_window
+      - gcpsig.eventset.matching.match_contrast
+      - gcpsig.network.phase5.run_phase5
+      - gcpsig.network.inputs.central_windows
+    exercised_by:
+      - tests/eventset/test_matching.py
+      - tests/network/test_phase5.py
+      - tests/network/test_inputs.py
+      - tests/controls/runners/test_pseudorandom_substrate.py
     wired_into: []
     note: >
-      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
+      BUILT 2026-11-27 for §6.8.1's Phase-5 arm on its real substrate. match_window's
+      prefer_exact_active_set draws from the pool's candidates whose active eggs are the
+      window's where any is, short of ten if fewer, and falls back to the pool where none is,
+      recording which on MatchedWindow.exact_active_set (def-4's per-event record); without it
+      the draw is §4.5's, the stream consumed the same way. run_phase5's baseline_events reads
+      §6.7's shortfall flag event by event: a baseline off its own event's set needs the
+      reason, and events of different counts do not. Read flat, as before, any two counts
+      needed it, so a run on the archive, whose events never share one count, would have
+      declared a fallback that did not happen. UNWIRED: Phase 5 has no archive run; the
+      substrate replicate is its one caller. Not built: def-4's logged N and Jaccard
+      distributions. FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form, and NOT covered by s1-baseline-matching, whose statement enumerates only §4.5's
       five criteria and whose owed facts are the coverage read and the criterion-5 shortfall
       count. The baseline CONSTRUCTION remains absent — nothing in src/ builds matched
@@ -6480,9 +6684,11 @@ commitments:
       off its whole-window signature: on the §5.1 lead-lag path, sum_t z_net(t)^2 is the
       antisymmetric level-2 pair S^(S_lead, S_lag) - S^(S_lag, S_lead), equal to 14 digits on a
       test series. Both one-sided p's come from one stream of B label permutations (stream 7301).
-      OPEN, for the owner: §7.4 Outcome 8's parenthetical calls the netvar image "the §5.1 level-2
-      diagonal", which on this path is (sum_t z_net(t))^2 / 2, the squared total increment, not the
-      variance; the statistic's own definition (mean_t z_net(t)^2) is what is built. UNWIRED: the
+      DECIDED 2026-11-28 (amendment 2026-11-28, fourth entry): §7.4 Outcome 8's parenthetical called
+      the netvar image "the §5.1 level-2 diagonal", which on this path is (sum_t z_net(t))^2 / 2,
+      the squared total increment, not the variance. The wording was corrected in four places to
+      the antisymmetric lead-lag term; the statistic's own definition (mean_t z_net(t)^2) is what
+      is built, unchanged. UNWIRED: the
       driver's record (piece 7) calls it on a Test-A rejection.
       FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form. Nothing in src/gcpsig outside study2 computes a one-sided permutation p — grep
@@ -6517,8 +6723,11 @@ commitments:
     statement: >
       Phase 5 additionally computes two EXPLORATORY quantities on M_b's data — D2, the
       cross-egg correlation of the de-meaned squared per-second increments
-      u_i(t) = z_i(t)^2 - <z_i^2>, where a null M_b primary alongside a present D2 indicates
-      purely-nonlinear coupling; and the leading-eigenvector delocalisation 1/IPR (§7.8 B1)
+      u_i(t) = z_i(t)^2 - <z_i^2>, where a present D2 beside a null M_b off-diagonal mean
+      indicates coupling in the squared increments with no linear correlation, whether or not the
+      M_b joint rejects (amendment 2026-11-28, fifth entry; it read "a null M_b primary alongside
+      a present D2 indicates purely-nonlinear coupling"); and the leading-eigenvector
+      delocalisation 1/IPR (§7.8 B1)
       — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
       outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
       uniformity.py computes phase5_passed = bool(joint_ks.passed and d2_ks.passed), and the
@@ -6535,6 +6744,11 @@ commitments:
     wired_into:
       - src/gcpsig/network/phase5.py
     note: >
+      FOUND 2026-11-28 by the ledger's build (s1-multiple-comparison-ledger): the statement's "each
+      reported with its uncorrected p-value" holds for D2 (SecondMomentTest's permutation p) and
+      not for 1/IPR, for which Phase5Diagnostics records the event and baseline means and no test
+      is run; §7.8-B1 names none. The ledger carries 1/IPR with no p and the reason
+      (ledger.NO_P_INVERSE_IPR), a question for the owner; status unchanged.
       FILED 2026-09-08, `network/` review round, agent 1. (uniformity.py is deliberately NOT
       listed in wired_into: it reaches D2 through `result.second_moment` attribute access and
       imports none of this entry's symbols, so the gate correctly refuses the composition
@@ -7365,19 +7579,26 @@ commitments:
       Outcome 5 holds when the §6.6 headline is not enriched and the Box-Pierce Q of the scan's
       de-seasonalised daily mean normal scores over day lags 1-7 exceeds 18.42; the fitted seasonal
       amplitude is reported and not counted.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.cross_day_structure
       - gcpsig.anomaly.enrichment.box_pierce
       - gcpsig.anomaly.enrichment.seasonal_amplitude
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+      - scripts/study1_phase4_run.py
     note: >
+      WIRED 2026-11-28 (s1-phase4-run-driver): Q, the empty days and the amplitude are produced by
+      the post-lock driver's composition, and the post-lock reading (read_phase4_verdict) re-derives
+      Outcome 5 from Q and the zone and refuses a verdict whose flag disagrees, or whose Q is unread.
+      The assembly that would consume the reading is still unwired (s1-base-outcome-assembly).
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -7419,9 +7640,15 @@ commitments:
     exercised_by:
       - tests/anomaly/test_enrichment.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      PHASE-4 HALF WIRED 2026-11-28 (s1-phase4-run-driver): the post-lock driver composes the
+      headline and arm (iii) through the runner's composition, the rejected events read from the
+      pinned calendar file and checked against PHASE4_REJECTED_SHA256 at its fit and its compose; on a
+      real nine-day scan arm (iii) alone reads the rejected event. Still implemented_unwired for the
+      Phase-1 half: reproduce_stouffer_z's caller, acquisition.reproduction, has none.
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -8277,6 +8504,19 @@ commitments:
       this entry needs a carrier as well as a time axis, and the carrier is in `sweep/`, which
       is unreviewed.
 
+
+      2026-11-28, NOT CLOSED, and not the same mechanism as s2-l2-07: that entry is the RNG
+      side's rule and its record; this one is the era resolution BOTH sides' records owe. What
+      the s2-l2-07 build gives this entry is the RNG half's time axis and a carrier:
+      `sweep.scorable.exclusion_counts` counts the RNG exclusions by any per-bin era labelling the
+      caller passes, over the grid or over one family's DEFINED bins, and
+      `sweep.scorable.ScorableUniverse` carries a family's RNG-removed bins beside the universe a
+      curve is computed from. Still open: (1) the grain, which stays a protocol decision, so the
+      labelling is an argument and `utc_year_of_bins` is offered, not chosen; (2) the GDELT half:
+      `l2/report.py` still has no time axis, and `FamilyUniverse` still carries no GDELT-side
+      exclusion, so the 2025 outage above still leaves no trace in the universe; (3) nothing is
+      wired. Symbols are left empty here because nothing listed would discharge the entry.
+
   # ------------------------------------------------------------ `l2/` chunk 2, round 4 (2026-09-12)
   - id: s2-l2-07-rng-scorable-bin-rule-and-exclusion-record
     study: 2
@@ -8293,12 +8533,23 @@ commitments:
       grid and at least N_min eggs reporting across it; one short of either is EXCLUDED, not
       imputed, interpolated, or scored at a reduced egg count — and its exclusion is recorded
       with its reason and counted in the report, symmetrically with the GDELT side.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.scorable.bin_reporting
+      - gcpsig.study2.gdelt.sweep.scorable.ReportingTable
+      - gcpsig.study2.gdelt.sweep.scorable.ReportingTable.from_bins
+      - gcpsig.study2.gdelt.sweep.scorable.scorable_bins
+      - gcpsig.study2.gdelt.sweep.scorable.RngExclusionRecord
+      - gcpsig.study2.gdelt.sweep.scorable.RngExclusionRecord.excluded_with_reasons
+      - gcpsig.study2.gdelt.sweep.scorable.exclusion_counts
+      - gcpsig.study2.gdelt.sweep.scorable.restrict_to_scorable
+      - gcpsig.study2.gdelt.sweep.scorable.ScorableUniverse
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_scorable.py
     wired_into: []
     note: >
-      NOT BUILT, and until 2026-09-12 NOT RECORDED. Filed by `l2/` chunk 2 round 4 (seams lens,
+      NOT BUILT until 2026-11-28 (BUILT, the last paragraph), and until 2026-09-12 NOT RECORDED.
+      Filed by `l2/` chunk 2 round 4 (seams lens,
       finding S1), splitting sec:data-binning's exclusion-record sentence by SIDE the way
       s2-l2-06 split it by grain. s2-l2-04 is correctly `implemented` for the GDELT half and its
       statement now says so; this is the half no code reaches.
@@ -8340,6 +8591,59 @@ commitments:
       a bin THIS rule would exclude and nothing yet does: the mean over the bin's complete
       sub-paths where it used to read the outage as zero increments, and a refusal
       (NoCompleteSubpathError) for a bin with none. The rule is still unbuilt.
+
+
+      BUILT 2026-11-28, UNWIRED: `sweep/scorable.py`. `bin_reporting` counts one bin from a
+      window's (900, n_eggs) valid mask over the eggs the bin is read with
+      (`provider.bin_excluded_eggs`, the function both archive providers use, so the rule counts
+      the eggs the object reads): seconds with a reporting egg, min N(t), eggs complete over all
+      900 seconds, eggs reporting at all. `ReportingTable` holds those counts for every grid bin
+      (a partial table is refused, so the count report cannot silently cover part of the span).
+      `scorable_bins` applies the rule and returns `RngExclusionRecord`, every excluded bin with
+      its reason (INCOMPLETE_GRID, BELOW_N_MIN or BOTH). `exclusion_counts` reports the counts by
+      era, each reason apart, over the grid or over one family's DEFINED bins.
+      `restrict_to_scorable` removes the unscorable bins from a `FamilyUniverse` BEFORE
+      `split_by_time`, so the median cut moves with them (the power audit's `restrict` was the
+      precedent and is not changed). The carrier is the sweep's: `ScorableUniverse` keeps the
+      DEFINED universe, the restricted one and the record. The L2 spine still has no RNG column,
+      so `bin_status_distribution` stays GDELT-only.
+
+
+      N_MIN IS NOT SUPPLIED. `scorable_bins` takes the `ExecutionCondition` itself, keyword-only
+      and with no default, and reads its `n_min`, since the text makes the floor that
+      condition's; a bare number is refused (TypeError).
+
+
+      UNWIRED because nothing can call it for real yet: the counts need the archive read bin by
+      bin (a driver over `build_window`; the provider stays gated), and N_min needs Study 1's
+      delta. No src/ driver calls it.
+
+
+      THREE READINGS ARE OPEN, for the owner, and none is a default: each is a required argument.
+      (1) The grid clause when the network reports every second but an egg does not:
+      `GridReading.NETWORK` (a second is reported when one egg reports, amendment 2026-11-11
+      fourth entry) or `GridReading.EVERY_EGG` (every egg read reports every second).
+      (2) What the floor counts: `FloorReading.EVERY_SECOND` (min N(t)), `WHOLE_BIN` (eggs
+      complete over all 900 seconds, the correlation arm's retained eggs) or `ANY_SECOND` (eggs
+      reporting at all). Evidence: proposal_study2.tex sec:pipeline-structure says a scorable bin
+      has a complete grid "on every egg retained in it", which only `WHOLE_BIN` floors: under
+      `EVERY_SECOND` a bin with rotating dropouts is scorable while
+      `ArchiveCorrelationProvider` retains none of its eggs (pinned by a test). Under
+      `NETWORK` with `EVERY_SECOND` or `WHOLE_BIN` the grid clause is implied by the floor
+      (N_min >= 1), so 'short of either' names two separable conditions only under `ANY_SECOND`
+      or the `EVERY_EGG` grid.
+      (3) Whether an egg the data-quality rule masks counts: `bin_reporting(quality=mask)` leaves
+      it out ('as a dropout is', amendment 2026-11-11), `quality=None` counts it. Counting the
+      eggs each reading reads gives the headline and the sensitivity DIFFERENT universes, so
+      `quality_runs.run_*_under_both_rules`, which takes one universe for both and promises they
+      'differ in the eggs they read and in nothing else', could not take the rule as it stands;
+      counting before the mask keeps one universe but lets a headline bin be scored below N_min.
+      The author's plainest reading is NETWORK + EVERY_SECOND with the mask applied (the module
+      docstring argues it); it is not a decision.
+
+
+      NOT DONE HERE: the era grain (s2-l2-06, still absent: `exclusion_counts` takes the labelling
+      as an argument, `utc_year_of_bins` offered, not chosen) and the GDELT side's time axis.
 
   - id: s2-l2-08-two-feed-bin-file
     study: 2
@@ -9368,10 +9672,13 @@ commitments:
       Pass 1 measures the §6.8.7 set-level power curve at c = 1 and takes its 80%-power crossing
       rho*_(c=1) as the selection point. Pass 2 evaluates set-level power at every c in the locked
       grid at rho*_(c=1) and selects the c maximising it subject to Type-I error under the seeded
-      synthetic null at the same M-event/window geometry (rho = 0) remaining at or below 0.05;
+      synthetic null at the same M-event/window geometry (rho = 0) not shown above 0.05 by a
+      one-sided exact binomial test at 0.05 (amendment 2026-11-28, second entry; it read
+      "remaining at or below 0.05"; type_i_admissible);
       candidates within 2 standard errors (the paired SE of the difference) of the maximum are
       tied and the smallest is chosen; at tied maxima, within 2 SE of any maximiser; the selection
-      fails if no admissible c's power exceeds the Type-I bound (0.05), and moves with it. The
+      fails if no admissible c's power exceeds the Type-I bound (0.05), which the 2026-11-28 gate
+      leaves at 0.05. The
       power curve is re-measured at the selected c and its 80%-power crossing is the final rho*
       consumed by §9.2. The selected c applies only to the Phase-3 network-path tests.
     status: implemented
@@ -9671,8 +9978,9 @@ commitments:
     statement: >
       Generator (iv) calibrates §6.7's exploratory D2 decomposition: D2's response to (iv) is
       measured over (iv)'s magnitude beside the M_b primary's response on the same draws, so that
-      the reading "a null M_b primary alongside a present D2 indicates purely-nonlinear
-      coupling" rests on a measured M_b null. Phase 5's M_b joint detecting (iv) is reported.
+      §6.7's reading rests on measured responses: since amendment 2026-11-28 (fifth entry), set on
+      the registered run, a present D2 beside a null M_b off-diagonal mean, whether or not the
+      joint rejects. Phase 5's M_b joint detecting (iv) is reported.
     status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_generator_battery
@@ -10187,16 +10495,48 @@ commitments:
       A §7.4 outcome the lock-in gate made unreachable is reported, when the data meet its other
       conditions, as exploratory and naming the controls that demoted it: the outcome assembly
       reads the gate's demotions.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.assemble_reported_outcome
+      - gcpsig.supervised.outcome.ReportedOutcome
+      - gcpsig.supervised.outcome.LockInStanding
+      - gcpsig.supervised.outcome.LockInDemotions
+    exercised_by:
+      - tests/supervised/test_outcome_lock_in.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, beside the assembly, unwired: no main-set runner composes the outcome
+      (s1-base-outcome-assembly is implemented_unwired, and no lock-in composer exists,
+      s1-calibration-lock-record). assemble_reported_outcome(inputs, lock_in) assembles the base
+      outcome unchanged and reads its standing off the gate's record: CONFIRMATORY when reachable;
+      EXPLORATORY when demoted, with demoted_by the gate's keys for it, in the gate's order, and the
+      gate's reasons; NO_NAMED_OUTCOME for §7.5 and refusals. The routing is never changed, so a
+      demoted outcome is not re-routed or rewritten (§10's "not in a modified confirmatory form").
+      It reads the gate through a Protocol (LockInDemotions) because the aggregator imports
+      gcpsig.controls.anchor and supervised/ is quarantined from it (§7.8-D3). It refuses a gate
+      that does not permit lock-in (no main-set analysis runs, §10) and a record the gate never
+      writes. Every ReportedOutcome carries failed_controls, every key the gate demotes by, for the
+      report. Exercised through the real gate: aggregate_verdicts on the aggregator suite's
+      all-pass fixture with one verdict deleted, for five rows of §10's table, the expected sets
+      typed from the table, every outcome the assembly names checked under each. ONE CELL REFUSED,
+      a question for the owner: the gate holds 7, 9 and 10 unreachable as not yet implementable
+      and names no control (demoted_by omits them, even when §6.8.6's validation fails, since the
+      reachability loop skips them before reading the gates), while the assembly names 7 when the
+      §6.8.6 gate triggers. §10 reads only a demotion, so that outcome is UNDETERMINED
+      (UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION). Also unread, and the protocol silent: whether a
+      §7.5 result states its base pattern's demotion, and whether Outcomes 8 and 13 both satisfied
+      with one demoted leaves the other confirmatory; the battery overlay (Outcomes 7, 9 and 10 by
+      attribution) does not read the gate (s1-battery-attribution-rules).
       FILED by the controls/runners/ chunk-2 seams lens (S6, 2026-09-25). The gate now exposes the
       demotions typed (LockInVerdict.demoted_by, gate keys per outcome), but nothing reads them:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
       with no field that can say "exploratory" while the gate reports 8 unreachable. The join is
       owed where the lock-in composer or the assembly is built.
+      2026-11-28 (the owner's decision, item 4 of the build's questions): the gate's reachability
+      loop now reads every row for the not-yet-evaluable outcomes too, so a failed or missing §6.8.6
+      validation names 7 in LockInVerdict.demoted_by, and the join reports 7 exploratory naming it;
+      with every gate passing 7 stays undetermined. The reasons for 7, 9 and 10 were stale ("not yet
+      implemented"); they now say what is owed: a battery verdict reaching the gate.
 
   - id: s1-amendment-format
     study: 1
@@ -10556,7 +10896,7 @@ commitments:
       Sensitivity arms, deciding nothing: all events the Include column does not reject; the headline
       set also excluding runs touching 20-22 Sep; the headline rule with the Include column ignored. The 10% variance-norm holdout is
       fit-only and never scored, so it is absent from the aggregate.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.build_aggregate_score_field
       - gcpsig.anomaly.enrichment.aggregate_event_arms
@@ -10569,9 +10909,17 @@ commitments:
       - tests/anomaly/test_enrichment_aggregate.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/runners/test_phase4_enrichment_control.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      WIRED 2026-11-28 (s1-phase4-run-driver): the aggregate is composed by the runner's
+      compose_phase4_anomaly_scan, which the post-lock driver calls on its chunks' field
+      (scripts/study1_phase4_run.py through gcpsig.controls.phase4_run.compose_run) as
+      run_phase4_anomaly_scan calls it on its one-process scan; the two verdicts are equal on a real
+      nine-day scan whose headline, Peace-Day and Include-ignored arms read different events (no
+      event falls near New Year there, so the all-events arm is the headline's). Not yet run on the
+      archive.
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -10820,7 +11168,7 @@ commitments:
     symbols:
       - gcpsig.controls.phase4_scan_run.scan_commits
       - gcpsig.controls.phase4_scan_run.scan_part_commit
-      - gcpsig.controls.phase4_scan_run.check_scan_emissions
+      - gcpsig.controls.phase4_control_run.check_scan_emissions
     exercised_by:
       - tests/controls/test_phase4_scan_run.py
       - tests/controls/test_phase4_control_run.py
@@ -10871,11 +11219,52 @@ commitments:
       headline aggregate and its three sensitivity arms, Outcome 5's Q and the seasonal amplitude;
       the assembly audits the verdict's registered constants, its span (s1-phase4-run-span) and
       its calendar, the echoed calendar_sha256 against the registered digest (s1-phase4-calendar).
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_run.fit_run
+      - gcpsig.controls.phase4_run.scan_block
+      - gcpsig.controls.phase4_run.compose_run
+      - gcpsig.controls.phase4_run.write_run_verdict
+      - gcpsig.controls.phase4_run.read_phase4_verdict
+      - gcpsig.controls.phase4_run.phase4_verdict_failures
+      - gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs
+      - gcpsig.controls.runners.phase4_anomaly_scan.compose_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_anomaly_scan.PREREGISTERED_ECHO
+    exercised_by:
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
     note: >
+      BUILT 2026-11-28, and not run: it runs after lock-in, from a clone pinned at R
+      (scripts/hpc/phase4/study1_phase4_run.pbs refuses to run until PRECOMMIT_SHA is set there).
+      gcpsig.controls.phase4_run and scripts/study1_phase4_run.py, in steps. fit: the runner's input
+      checks (check_phase4_inputs, split out of run_phase4_anomaly_scan) before the fit, then one
+      holdout fit at the production defaults. scan: an array of date-range blocks on that one fit,
+      §6.8.5's chunk machinery reused unchanged (64 chunks in six blocks on the main set). compose:
+      the fit's record and every chunk's must name the composing commit and the fit's archive, and
+      the events must be the fit's; the two unscored counts are the chunks' sums; the field is formed
+      from the chunks and run through the runner's own composition (compose_phase4_anomaly_scan,
+      split out the same way), which checks the inputs again; the verdict is written once. On a
+      nine-day archive with outages in three chunks, run as a real run with the pins moved onto it,
+      the chunked verdict equals the one-process runner's field for field, and the two counts are
+      the archive's damage (tests/controls/test_phase4_run.py). The post-lock reading,
+      read_phase4_verdict, audits the registered constants against the runner's PREREGISTERED_ECHO
+      (exactly; the lock-in gate's Phase-4 row now reads the same table), the span
+      (s1-phase4-run-span), the calendar and rejected digests (s1-phase4-calendar), the counts against
+      the grid, and re-derives the zone and Outcome 5 from the numbers; each audit is refused alone
+      by one change to a real verdict. The driver's compose step reads a real verdict back through
+      it. Its consumer, the assembly that would pass the two values into OutcomeInputs, is
+      s1-base-outcome-assembly's and is unwired. NOT ENFORCED, and reported to the owner: the Lock-in
+      clause's order, the main-set clone's scan before the real scan's result is read (§6.8 item 5
+      (a-iv)), since that scan has no driver (s1-phase4-pseudorandom-arms); and which archive ran,
+      a recorded path. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
+      strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
+      start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and
+      loaders to phase4_enrichment_control, all re-exported by phase4_control_run;
+      tests/controls/test_anchor_quarantine.py walks phase4_run as a main-set module. Memory and the
+      real archive's per-window cost are unmeasured; the job's 48 GB is §6.8.5's, a placeholder the
+      fit and block records' peak RSS replace. Earlier history follows.
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K3).
       run_phase4_anomaly_scan and write_phase4_anomaly_scan_verdict have no caller in src/ or
       scripts/ beyond runners/__init__'s re-export, and no PBS job runs them. The runner fits and
@@ -10888,6 +11277,11 @@ commitments:
       s1-outcome-5-criterion, s1-phase4-event-set-curation) are reachable only through it. The
       lock-in gate audits a stand-in's constants as a dry run and refuses a real verdict
       (s1-lock-in-gate), so the real verdict's registered-values audit moves here.
+      2026-11-28 (the owner's decision): compose keeps refusing events other than the ones the fit
+      read, so a calendar re-registered between fit and compose forces a refit; a re-registration
+      after lock is an amendment in any case. The clone-before-real order is being built as
+      s1-phase4-pseudorandom-arms.
+
   - id: s1-phase4-scan-construction
     study: 1
     source: >
@@ -10990,13 +11384,26 @@ commitments:
     statement: >
       The Phase-4 run reads the main set (2000-01-01 to 2015-12-31, D = 5,844), and its verdict is
       refused off it.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs
+      - gcpsig.controls.phase4_run.fit_run
+      - gcpsig.controls.phase4_run.compose_run
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_phase4_anomaly_scan.py
-    wired_into: []
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
+      ASSEMBLY HALF BUILT 2026-11-28 with s1-phase4-run-driver. The driver's fit refuses a real run
+      off the main set before the fit, and its compose refuses one again (check_phase4_inputs, the
+      runner's; each cell through the driver's command line: a day late, a day short, a day early);
+      the post-lock reading, read_phase4_verdict, refuses a real verdict whose echoed span is not
+      [2000-01-01, 2016-01-01) or is naive. Wired: the driver and its job; not yet run.
       RUNNER HALF BUILT 2026-10-02 (chunk-6 linear L1): a real run (synthetic_stand_in=False) off
       the main set is refused before the fit, every off-by-a-day cell tested. Unwired: the runner
       has no production caller (s1-phase4-run-driver), and the assembly's audit of the echoed span
@@ -11031,14 +11438,31 @@ commitments:
       - gcpsig.controls.runners.phase4_enrichment_control.compose_phase4_enrichment_control
       - gcpsig.controls.runners.phase4_enrichment_control.PHASE4_REJECTED_SHA256
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_enrichment_control.MAIN_SET_CALENDAR_SHA256
+      - gcpsig.controls.runners.phase4_enrichment_control.load_main_set_calendar
+      - gcpsig.controls.phase4_run.load_run_calendar
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/test_phase4_control_run.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/test_phase4_calendar_registration.py
-    wired_into: []
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
     note: >
+      THE POST-LOCK RUN AND ITS READING, 2026-11-28 (s1-phase4-run-driver). A real run of the driver
+      reads the calendar file through load_main_set_calendar, which refuses any file but the pinned
+      one; its fit and its compose refuse other accepted or rejected events
+      (check_phase4_inputs); its compose refuses events that are not the ones its fit read; and the
+      post-lock reading refuses a verdict whose echoed calendar_sha256 or rejected_sha256 is not the
+      registered digest. The loader and the file's pin moved the same day from phase4_control_run,
+      which re-exports them, to phase4_enrichment_control beside the digest, so the calendar has one
+      owner module and the run reaches no anchor. Still implemented_unwired: the run half is wired
+      (the driver and its job, not yet run), and the lock-in gate's half has no caller
+      (s1-lock-in-gate).
       RE-REGISTERED 2026-10-10 (second entry): it was the 444 events read before the repairs,
       events_digest e34d7c83...99a51 (#72 absent, #223 and #274 single 42- and 6-day windows, #96
       partly five days early); the calendar file's pin moved with it (MAIN_SET_CALENDAR_SHA256,
@@ -11129,15 +11553,17 @@ commitments:
     study: 1
     source: >
       docs/amendments.md 2026-09-28 (K1, "Decision: measure, report, then amend": "§6.7's sentence
-      is amended after the registered (iv) run shows where each responds"); docs/pre_registration.md
-      §6.7 (purely nonlinear coupling "is null in the linear primary M_b by construction but present
-      in D²", and the reading "a null M_b primary alongside a present D² indicates purely-nonlinear
-      coupling") and §6.8 item 3 ("§6.7's wording is settled after the registered run")
+      is amended after the registered (iv) run shows where each responds"), SETTLED by
+      docs/amendments.md 2026-11-28 (fifth entry); docs/pre_registration.md §6.7 ("leaves M_b's
+      off-diagonal mean at chance and is present in D²", and the reading "A present D² beside a
+      null off-diagonal mean therefore indicates coupling in the squared increments with no linear
+      correlation, whether or not the joint rejects") and §6.8 item 3
     statement: >
-      §6.7's claim that purely nonlinear coupling is null in the linear primary M_b by construction,
-      and the Outcome-8 nonlinear reading built on it, are settled by a dated amendment on the
-      registered generator-(iv) set-level run's measured M_b-joint and D2 powers by magnitude, at
-      the registered geometry and floors, once that run exists.
+      SETTLED 2026-11-28 (amendment 2026-11-28, fifth entry) on the registered generator-(iv) run
+      (docs/phase6_diagnostics.md 2026-11-28). What remains owed is the reading's report: a present
+      D2 beside a null M_b off-diagonal mean is reported as coupling in the squared increments with
+      no linear correlation, whether or not the M_b joint rejects, and a null joint beside it as
+      that coupling at small magnitude; exploratory, beside D2's own p in the §12.1 ledger.
     status: absent
     symbols: []
     exercised_by: []
@@ -11158,6 +11584,13 @@ commitments:
       M = 20 events, B = 199, 20 replicates (docs/phase6_diagnostics.md 2026-09-28 second and third
       entries): the joint rejected (iv) at 1.00 at omega 0.4 and 0.30 at 0.2, and at omega 0.05 and 0.1
       D2 rejected at 0.70-1.00 where the joint read 0.00-0.15.
+      .
+      2026-11-28: the registered run is RECORDED (docs/phase6_diagnostics.md 2026-11-28; Vanda
+      1559960 at 685fae7, M = 450, N = 30, 800 replicates a magnitude). D2 rejected in 0.981 at
+      omega 0.025 where the joint read 0.051; the joint rejected in 0.685 at 0.1 and 1.000 from 0.2,
+      through the spectral radius and the participation ratio, so "null in M_b by construction"
+      does not hold. It predates the Phase 5 standardisation (amendment 2026-11-27). The owner chose
+      to re-run (iv) under the current construction and settle on that run.
 
   - id: s2-egg-quality-rule
     study: 2

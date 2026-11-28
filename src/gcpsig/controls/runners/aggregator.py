@@ -126,19 +126,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
-from gcpsig.anomaly.enrichment import (
-    AGGREGATE_P_THRESHOLD,
-    NEW_YEAR_EXCLUSION_DATES,
-    PEACE_DAY_EXCLUSION_DATES,
-    SEASONAL_HARMONICS,
-    STRUCTURE_MAX_LAG_DAYS,
-    STRUCTURE_Q_BAND,
-    TROPICAL_YEAR_DAYS,
-    WINDOW_LAG_CORRELATIONS,
-)
-from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
-from gcpsig.anomaly.score import K_NEIGHBORS
-from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
+from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.audit.post_lock_freeze import registration_commit as _registration_in_header
 from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
@@ -201,6 +189,9 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.phase4_anomaly_scan import (
+    PREREGISTERED_ECHO as PHASE4_PREREGISTERED_ECHO,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_BAND,
     FIDELITY_REPLICATES,
@@ -487,25 +478,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # chunk 6 that this table consumed its echo; it had no row, so a Phase-4 verdict run at any k,
     # holdout or seed passed. A verdict of the retired top-k test carries none of the aggregate's
     # keys and is refused here too.
-    PHASE4_ANOMALY_SCAN_CONTROL_ID: {
-        "seed": int(RNG_SEED),
-        "zero_tolerance": float(ZERO_TOLERANCE),
-        "subspace_threshold": float(SUBSPACE_THRESHOLD),
-        "svd_rcond_factor": float(SVD_RCOND_FACTOR),
-        "k_neighbors": int(K_NEIGHBORS),
-        "window_seconds": int(WINDOW_SECONDS),
-        "stride_seconds": int(STRIDE_SECONDS),
-        "holdout_fraction": float(HOLDOUT_FRACTION),
-        "aggregate_p_threshold": float(AGGREGATE_P_THRESHOLD),
-        "seasonal_harmonics": [int(h) for h in SEASONAL_HARMONICS],
-        "tropical_year_days": float(TROPICAL_YEAR_DAYS),
-        "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
-        "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
-        "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
-        # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
-        "structure_max_lag_days": int(STRUCTURE_MAX_LAG_DAYS),
-        "structure_q_band": float(STRUCTURE_Q_BAND),
-    },
+    # One list with the post-lock reading of the real verdict, which reads it from the runner, a
+    # module that does not reach the calibration anchor (2026-11-28, s1-phase4-run-driver).
+    PHASE4_ANOMALY_SCAN_CONTROL_ID: dict(PHASE4_PREREGISTERED_ECHO),
     # The legacy per-small-set sweep (POWER_SWEEP_CONTROL_ID) and the per-window Outcome-8
     # construction check (OUTCOME8_CONTROL_ID) are no longer audited here: neither gates anything,
     # and their "pre-registered" defaults were retired or never registered (review findings C6,
@@ -731,23 +706,30 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # audited verdict), but Outcome 10's *selection* is a §7.7 rule-1
     # conjunction needing §6.9.1/2/3 too — so 10 stays here with a refined
     # reason rather than clearing. Each reason records the specific inputs owed:
+    # 2026-11-28: the §6.9.1-§6.9.4 tests and §7.7's rules are built (gcpsig.alternatives, the
+    # 2026-11-20 battery build), so the reasons below say what is owed now: no battery verdict
+    # reaches this gate, since the battery's archive runs and §9.4's power calibration
+    # (s1-battery-power-calibration) are not built. Until then they read "not yet implemented".
     7: [
-        "needs §6.9.1 (device-family) consistent + §7.7 rule 3 — not yet implemented; the "
+        "needs §6.9.1 (device-family) consistent + §7.7 rule 3: the test and the rule are built "
+        "(gcpsig.alternatives.device_family, gcpsig.alternatives.attribution), but no §6.9.1 "
+        "verdict reaches this gate (its archive run and §9.4's power calibration are owed); the "
         "§6.8.6 genuineness gate's validation control is built, and demotes this outcome if it "
         "fails or is missing (this named a post-hoc Phase-6 window-subset diagnostic, which the "
         "2026-07-08 amendment retired)"
     ],
     9: [
-        "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both "
-        "consistent + §7.7 rule 2 — not yet implemented (await the GPW raster "
-        "and the locked event-category coding)"
+        "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both consistent + §7.7 "
+        "rule 2: the tests and the rule are built (gcpsig.alternatives.population_density, "
+        "event_category, attribution), but no §6.9.2 or §6.9.3 verdict reaches this gate (their "
+        "archive runs, §9.4's power calibration and the locked event-category coding are owed)"
     ],
     10: [
-        "§6.9.4 (archive-handling) is built and emits a verdict, but the named "
-        "Outcome 10 is a §7.7 rule-1 conjunction — §6.9.4 consistent AND "
-        "§6.9.1/§6.9.2/§6.9.3 all not-supported — and §6.9.1/2/3 plus the §7.7 "
-        "attribution rule are not yet implemented; the standalone §6.9.4 verdict "
-        "is reportable as an input but does not by itself select Outcome 10"
+        "§6.9.4 (archive-handling) is built and emits a verdict, but the named Outcome 10 is a "
+        "§7.7 rule-1 conjunction — §6.9.4 consistent AND §6.9.1/§6.9.2/§6.9.3 all not-supported "
+        "— and no §6.9.1-§6.9.3 verdict reaches this gate (the tests and §7.7's rules are built; "
+        "their archive runs and §9.4's power calibration are owed); the standalone §6.9.4 "
+        "verdict is reportable as an input but does not by itself select Outcome 10"
     ],
 }
 
@@ -972,9 +954,11 @@ class LockInVerdict:
     #: For each outcome demoted by a gate, the keys of :data:`_OUTCOMES_DEPENDING_ON` that demote
     #: it. §10 reports such an outcome "as exploratory, naming the failed control"; the control was
     #: named only in prose, so a consumer had to parse text (review finding S6, 2026-09-25). The
-    #: join into the §7.4 assembly is owed (``s1-lock-in-exploratory-join``). Outcomes unreachable
-    #: only because they are not yet implementable (7, 9, 10) have no gate and no entry
-    #: (linear lens, 2026-09-26); :attr:`unreachable_outcomes` holds every unreachable outcome.
+    #: §7.4 assembly reads it through ``gcpsig.supervised.outcome.assemble_reported_outcome``
+    #: (``s1-lock-in-exploratory-join``, 2026-11-28). A not-yet-evaluable outcome (7, 9, 10) has an
+    #: entry when a failing row names it, as §6.8.6's validation row names 7; until 2026-11-28 the
+    #: reachability loop skipped them before reading the gates, so 7 never had one.
+    #: :attr:`unreachable_outcomes` holds every unreachable outcome.
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
@@ -2319,9 +2303,10 @@ def _evaluate_outcome_reachability(
 ) -> tuple[dict[int, bool], dict[int, list[str]], dict[int, tuple[str, ...]]]:
     """Compute the §7.4 outcome reachability map.
 
-    Outcomes preempted by :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are
-    marked unreachable with the phase-N reason. The remaining outcomes
-    are evaluated against every pass-through gate in :data:`_OUTCOMES_DEPENDING_ON` (§10's map).
+    Outcomes in :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are marked unreachable with their
+    reason, and every outcome, those included, is read against every pass-through gate in
+    :data:`_OUTCOMES_DEPENDING_ON` (§10's map): a failing row that names one adds its reason and
+    its key to :attr:`LockInVerdict.demoted_by`.
     """
     failing_gates = _collect_pass_through_failures(verdicts)
 
@@ -2330,17 +2315,21 @@ def _evaluate_outcome_reachability(
     demoted_by: dict[int, tuple[str, ...]] = {}
 
     for outcome in range(1, 14):
-        if outcome in _NOT_YET_IMPLEMENTABLE_OUTCOMES:
-            unreachable[outcome] = list(_NOT_YET_IMPLEMENTABLE_OUTCOMES[outcome])
-            continue
         keys = tuple(
             gate_key
             for gate_key in failing_gates
             if outcome in _OUTCOMES_DEPENDING_ON.get(gate_key, frozenset())
         )
         if keys:
-            unreachable[outcome] = [failing_gates[key] for key in keys]
             demoted_by[outcome] = keys
+        if outcome in _NOT_YET_IMPLEMENTABLE_OUTCOMES:
+            # Read the gates for these too (2026-11-28): §6.8.6's validation row names 7, and the
+            # loop skipped 7 before reading it, so a failed validation never named 7 as demoted.
+            unreachable[outcome] = list(_NOT_YET_IMPLEMENTABLE_OUTCOMES[outcome]) + [
+                failing_gates[key] for key in keys
+            ]
+        elif keys:
+            unreachable[outcome] = [failing_gates[key] for key in keys]
         else:
             reachable[outcome] = True
 
@@ -2877,9 +2866,10 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
     """Report generator (iv)'s §6.8 item 3 findings; they demote nothing (amendment 2026-09-25).
 
     A missing verdict, an unreadable curve, a harness that never rejected, either curve not
-    monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicts
-    §6.7's "null in the linear primary M_b by construction" (the owner's decision on review
-    finding K1, amendment 2026-09-28). D⁽²⁾'s power by magnitude, and whether it detects (iv), is
+    monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicted
+    §6.7's former "null in the linear primary M_b by construction" (the owner's decision on review
+    finding K1, amendment 2026-09-28); since amendment 2026-11-28 (fifth entry), settled on the
+    registered run, §6.7 expects it at larger magnitudes, and it is still reported. D⁽²⁾'s power by magnitude, and whether it detects (iv), is
     reported on every readable (iv) verdict: §6.7 calibrates D⁽²⁾ on (iv), and it was printed only
     beside an M_b detection, so the case §6.7 expects left no record (the owner's decision on
     review finding S4, amendment 2026-09-28, sixth entry). The flags are re-derived from the
@@ -2911,8 +2901,8 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
                 parts.append(f"{' and '.join(curves)} power not monotone in the magnitude")
             if flags.phase5_detects:
                 parts.append(
-                    "Phase 5's M_b joint detects (iv), which §6.7 reads as null in M_b by "
-                    "construction"
+                    "Phase 5's M_b joint detects (iv), as §6.7 expects at larger magnitudes "
+                    "(amendment 2026-11-28, fifth entry)"
                 )
             d2 = _d2_powers(envelope["result"]["curve"])
             if d2 is None or flags.d2_detects is None:
