@@ -9313,6 +9313,9 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.SiblingInputs
       - gcpsig.study2.gdelt.families.novelty.sibling_inputs_from_tables
       - gcpsig.study2.gdelt.families.novelty.cap_vocabulary
+      - gcpsig.study2.gdelt.families.novelty.coverage_cap_size
+      - gcpsig.study2.gdelt.families.novelty.cap_raw_vocabulary
+      - gcpsig.study2.gdelt.families.novelty.RAW_CODE_COVERAGE
       - gcpsig.study2.gdelt.families.novelty.jensen_shannon
       - gcpsig.study2.gdelt.families.novelty_io.load_sibling_inputs
       - gcpsig.study2.gdelt.families.novelty_io.load_sibling_union
@@ -9359,6 +9362,35 @@ commitments:
       optional prefix tag-mode diagnostic (spec §6, off the critical path). A sibling checkpoint
       is refused by write_novelty_checkpoint's int16 dtype pin rather than written without its
       vocabulary.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, items 3 and 4; spec §6's raw and
+      intermediate rows). Item 3, the two-token collapse, is the reading already built
+      (`two_token_of`: the first two underscore-separated tokens, a code of one or two tokens its
+      own; WB_ and TAX_ disclosed, not special-cased), so no code changed. Item 4, BUILT the same
+      day: the raw-code set is capped to its most frequent codes covering 99 % of theme mentions
+      over the span read. `coverage_cap_size` gives the smallest such K, ranking the themes
+      artifact's `n_mentions` (theme frequency only, never salience or RNG), most mentions first,
+      TIES TO THE CODE FIRST IN CODE-POINT ORDER (the lower slot id), compared exactly
+      (100 x cumulative >= 99 x total). CAPPED-OUT CODES ARE MERGED into one tail slot
+      (`TAIL_SLOT`), not dropped from the articles' lists: spec §6 rules a floor out because it
+      "would suppress rare-but-surging codes", and dropping every code beyond the K-th is a
+      frequency floor at that code's count; the merged slot keeps their mass, an article carrying
+      several carrying it once. Applied in both raw loader paths: `sibling_inputs_from_tables` via
+      `cap_raw_vocabulary` (-> `cap_vocabulary`, which gained a `mentions` keyword), and
+      `load_sibling_inputs` / `load_sibling_union` (hence `load_corpus_sibling_inputs`) inside
+      `_sibling_from_parts`, before the dense (bins x K) baseline is laid out, through the same
+      `cap_slot_map`; the union ranks the admitted bins' mentions only. The two-token sibling is
+      not capped. The ranking reads the rows a call reads, so the registered cap is a full-span
+      call's. Oracles: hand-computed cap sizes and a tie; a fixture whose kept set differs between
+      ranking by n_mentions and by n_articles, disk and memory agreeing with the hand layout; the
+      union against an unadmitted bin that would otherwise keep a code; the bare-prefix identity,
+      now the two-token (uncapped) sibling equal to the primary and the raw sibling equal to
+      `cap_raw_vocabulary` of it. Nine call-site faults planted, each killed after an unmutated
+      control. THE PRIMARY IS BYTE-IDENTICAL: the pinned a9f60f4 NoveltyInputs digests pass on
+      both fixtures and on the two-feed union (test_novelty_io.py, test_novelty_corpus.py), and a
+      planted change to the primary's collapse fails them. The full-span memory of the capped raw
+      sibling is unmeasured.
 
   - id: s2-acq-01-attention-time-bin-index
     study: 2
