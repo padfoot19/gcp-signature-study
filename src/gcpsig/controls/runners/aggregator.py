@@ -972,9 +972,11 @@ class LockInVerdict:
     #: For each outcome demoted by a gate, the keys of :data:`_OUTCOMES_DEPENDING_ON` that demote
     #: it. §10 reports such an outcome "as exploratory, naming the failed control"; the control was
     #: named only in prose, so a consumer had to parse text (review finding S6, 2026-09-25). The
-    #: join into the §7.4 assembly is owed (``s1-lock-in-exploratory-join``). Outcomes unreachable
-    #: only because they are not yet implementable (7, 9, 10) have no gate and no entry
-    #: (linear lens, 2026-09-26); :attr:`unreachable_outcomes` holds every unreachable outcome.
+    #: §7.4 assembly reads it through ``gcpsig.supervised.outcome.assemble_reported_outcome``
+    #: (``s1-lock-in-exploratory-join``, 2026-11-28). The not-yet-implementable outcomes (7, 9, 10)
+    #: have no entry (linear lens, 2026-09-26), even where a failing row names one, as §6.8.6's
+    #: validation row names 7: the reachability loop skips them before reading the gates.
+    #: :attr:`unreachable_outcomes` holds every unreachable outcome.
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
