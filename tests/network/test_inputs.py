@@ -65,6 +65,7 @@ def _match(start: datetime, baselines: list[datetime], exact: bool | None) -> Ma
         baselines=tuple(baselines),
         pool_size=len(baselines),
         pool_size_without_coverage=len(baselines),
+        pool_size_without_share=len(baselines),
         exact_active_set=exact,
         exact_pool_size=None if exact is None else len(baselines) * int(exact),
     )

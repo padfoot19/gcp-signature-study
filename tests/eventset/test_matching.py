@@ -1,6 +1,6 @@
 """Tests for ``gcpsig.eventset.matching`` — §4.5's matcher.
 
-Oracles: §4.5's five criteria and amendment 2026-11-14's readings, written out here per candidate
+Oracles: §4.5's six criteria and amendment 2026-11-14's readings, written out here per candidate
 second, by brute force; and the archive index, read candidate by candidate (the index is checked
 against ``build_window`` in ``test_index.py``).
 """
@@ -8,6 +8,7 @@ against ``build_window`` in ``test_index.py``).
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from itertools import pairwise
 
 import numpy as np
@@ -17,6 +18,7 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry, IncludeStatu
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.matching import (
     N_BASELINE,
+    SHARE_SCALES,
     MatchedWindow,
     Occupancy,
     candidate_starts,
@@ -164,11 +166,17 @@ def index() -> ArchiveIndex:
     return _index(np.random.default_rng(20261114))
 
 
+def _share(reported: np.ndarray, tau: int) -> Fraction:
+    flags = complete_subpaths(reported, tau=tau)
+    return Fraction(int(flags.sum()), len(flags))
+
+
 def _pool_by_hand(
     index: ArchiveIndex, window_start: datetime, t: int, tau: int, occupied: Occupancy
-) -> tuple[set[int], set[int]]:
+) -> tuple[set[int], set[int], set[int], set[int]]:
+    """By hand: the pool, the pool without criterion 5, without criterion 6, and without both."""
     target = index.window(window_start, t)
-    pool, without = set(), set()
+    pool, without_coverage, without_share, before = set(), set(), set(), set()
     for s in candidate_starts(window_start, t, FIRST, LAST):
         if occupied.overlaps(s, s + t):
             continue
@@ -177,10 +185,19 @@ def _pool_by_hand(
             continue
         if not complete_subpaths(c.reported, tau=tau).any():
             continue
-        without.add(s)
-        if abs(c.coverage - target.coverage) <= 0.10:
+        before.add(s)
+        coverage_ok = abs(c.coverage - target.coverage) <= 0.10
+        share_ok = all(
+            abs(_share(c.reported, k) - _share(target.reported, k)) <= Fraction(1, 20)
+            for k in (3, 15)
+        )
+        if share_ok:
+            without_coverage.add(s)
+        if coverage_ok:
+            without_share.add(s)
+        if coverage_ok and share_ok:
             pool.add(s)
-    return pool, without
+    return pool, without_coverage, without_share, before
 
 
 class TestMatchWindow:
@@ -188,7 +205,7 @@ class TestMatchWindow:
 
     def test_the_pool_is_every_candidate_meeting_every_criterion(self, index: ArchiveIndex) -> None:
         occ = Occupancy()
-        pool, without = _pool_by_hand(index, self.START, 300, 3, occ)
+        pool, without, without_share, _ = _pool_by_hand(index, self.START, 300, 3, occ)
         m = match_window(
             self.START,
             300,
@@ -200,15 +217,18 @@ class TestMatchWindow:
             rng=np.random.default_rng(1),
         )
         assert m.pool_size == len(pool) and m.pool_size_without_coverage == len(without)
+        assert m.pool_size_without_share == len(without_share)
         assert {int(b.timestamp()) for b in m.baselines} <= pool
         assert len(m.baselines) == N_BASELINE and not m.short
 
     def test_each_criterion_removed_candidates(self, index: ArchiveIndex) -> None:
         """The fixture's degraded days are in the window's season and weekday, so each
-        criterion has something to remove: the pool is smaller than the candidate list."""
-        pool, without = _pool_by_hand(index, self.START, 300, 3, Occupancy())
+        criterion has something to remove: the pool is smaller than the candidate list. Its
+        50% Saturdays fail criteria 5 and 6 together, so the step measured is the pool before
+        both; criterion 6 alone is shown removing candidates in ``TestTheSixthCriterion``."""
+        pool, _, _, before = _pool_by_hand(index, self.START, 300, 3, Occupancy())
         candidates = candidate_starts(self.START, 300, FIRST, LAST)
-        assert len(pool) < len(without) < len(candidates)
+        assert len(pool) < len(before) < len(candidates)
 
     def test_baselines_overlap_no_registered_window_and_no_other_baseline(
         self, index: ArchiveIndex
@@ -250,10 +270,11 @@ class TestMatchWindow:
     def test_complete_sub_paths_are_read_at_the_tau_run(self, index: ArchiveIndex) -> None:
         """2010-01-23's windows of 60 s hold a 20-second gap: at τ_s = 3 some sub-path is
         complete, at τ_s = 30 none is, so that day's candidates leave the τ_s = 30 pool. The gap
-        also lowers their coverage, so the pools compared are those before criterion 5."""
+        also lowers their coverage and their share of complete sub-paths, so the pools compared are
+        those before criteria 5 and 6."""
         start = datetime(2010, 1, 9, 10, 0, 5, tzinfo=UTC)  # a Saturday
-        _, at3 = _pool_by_hand(index, start, 60, 3, Occupancy())
-        _, at30 = _pool_by_hand(index, start, 60, 30, Occupancy())
+        _, _, _, at3 = _pool_by_hand(index, start, 60, 3, Occupancy())
+        _, without30, _, at30 = _pool_by_hand(index, start, 60, 30, Occupancy())
         day23 = {s for s in at3 if datetime.fromtimestamp(s, UTC).date() == date(2010, 1, 23)}
         assert day23 and not {
             s for s in at30 if datetime.fromtimestamp(s, UTC).date() == date(2010, 1, 23)
@@ -268,7 +289,7 @@ class TestMatchWindow:
             occupancy=Occupancy(),
             rng=np.random.default_rng(3),
         )
-        assert m.pool_size_without_coverage == len(at30)
+        assert m.pool_size_without_coverage == len(without30)
 
     def test_a_small_pool_is_used_whole_and_flagged(self, index: ArchiveIndex) -> None:
         """A one-week span holds one Saturday: 121 candidates, overlapping each other, so fewer
@@ -330,6 +351,185 @@ def _set_of(day: date) -> tuple[int, ...]:
     return SETS[(day - FIRST).days // 7 % 3] if day.weekday() == 2 else SETS[0]
 
 
+class TestTheSixthCriterion:
+    """§4.5's criterion 6 (amendment 2026-11-28): a candidate's share of complete sub-paths within
+    ±0.05 of the window's, at τ_s = 3 s and at τ_s = 15 s, whichever scale the contrast runs.
+
+    Oracle: an archive where every egg reports every second, except one 20-second outage on one
+    Saturday. A 300-s candidate holding the whole of it keeps 280/300 of its cells, inside
+    criterion 5's ±0.10, and loses at least 7 of its 100 three-second sub-paths, outside ±0.05:
+    criterion 6 alone removes it. A candidate catching only the outage's edge can lose as few as
+    5 in 100, a share of exactly 0.95, which passes; the hand-built pools cover those too.
+    """
+
+    START = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)  # a Saturday, as TestMatchWindow's
+    OUTAGE = datetime(2010, 2, 13, 6, 30, 0, tzinfo=UTC)  # the next Saturday
+
+    @pytest.fixture(scope="class")
+    def outage(self) -> ArchiveIndex:
+        days: dict[date, DayCells] = {}
+        day = FIRST
+        o0 = int(self.OUTAGE.timestamp()) - int(datetime(2010, 2, 13, tzinfo=UTC).timestamp())
+        while day <= LAST:
+            valid = np.ones((5, DAY_SECONDS), dtype=bool)
+            if day == self.OUTAGE.date():
+                valid[:, o0 : o0 + 20] = False
+            days[day] = DayCells(
+                day=day, egg_ids=(1, 2, 3, 4, 5), packed=np.packbits(valid, axis=1)
+            )
+            day += timedelta(days=1)
+        return ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+
+    def _match(self, index: ArchiveIndex, tau: int) -> MatchedWindow:
+        return match_window(
+            self.START,
+            300,
+            tau=tau,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(7),
+        )
+
+    def _holding_the_outage(self) -> set[int]:
+        """Candidates whose window holds the whole 20-second outage."""
+        o = int(self.OUTAGE.timestamp())
+        return {
+            s
+            for s in candidate_starts(self.START, 300, FIRST, LAST)
+            if s <= o and o + 20 <= s + 300
+        }
+
+    def test_the_case_is_live(self, outage: ArchiveIndex) -> None:
+        holding = self._holding_the_outage()
+        assert holding, "some candidates hold the outage"
+        for s in holding:
+            c = outage.window(datetime.fromtimestamp(s, UTC), 300)
+            assert abs(c.coverage - 1.0) <= 0.10  # criterion 5 keeps it
+            assert _share(c.reported, 3) < Fraction(19, 20)  # criterion 6 does not
+
+    @pytest.mark.parametrize("tau", [3, 15])
+    def test_it_removes_exactly_the_candidates_outside_its_tolerance(
+        self, outage: ArchiveIndex, tau: int
+    ) -> None:
+        """At either scale run: the matcher's pools are the hand-built ones."""
+        pool, without_coverage, without_share, _ = _pool_by_hand(
+            outage, self.START, 300, tau, Occupancy()
+        )
+        m = self._match(outage, tau)
+        assert self._holding_the_outage() <= without_share - pool
+        assert (m.pool_size, m.pool_size_without_coverage, m.pool_size_without_share) == (
+            len(pool),
+            len(without_coverage),
+            len(without_share),
+        )
+        assert not {int(b.timestamp()) for b in m.baselines} & self._holding_the_outage()
+
+    def test_both_scales_are_read(self, outage: ArchiveIndex) -> None:
+        """A candidate losing one 3-s sub-path of 100 passes at τ_s = 3 (0.01) and fails at
+        τ_s = 15 if it loses one 15-s sub-path of 20 (0.05 passes) or two (0.10 fails)."""
+        assert SHARE_SCALES == (3, 15)
+        o = int(self.OUTAGE.timestamp())
+        s = o - 280  # the outage is the candidate's last 20 seconds, on the 15-s grid
+        c = outage.window(datetime.fromtimestamp(s, UTC), 300)
+        assert (_share(c.reported, 3), _share(c.reported, 15)) == (
+            Fraction(93, 100),
+            Fraction(18, 20),
+        )
+
+    def test_a_difference_of_exactly_the_tolerance_passes(self) -> None:
+        """One 3-s sub-path of 20 at T = 60 is a difference of exactly 1/20: inside ±0.05, read
+        exactly (a float 1 − 0.95 is 0.05000000000000004)."""
+        days: dict[date, DayCells] = {}
+        day = FIRST
+        while day <= LAST:
+            valid = np.ones((5, DAY_SECONDS), dtype=bool)
+            if day == date(2010, 2, 13):
+                second = 6 * 3600 + 30 * 60 + 1
+                valid[:, second] = False  # one second: one 3-s sub-path, one 15-s one
+            days[day] = DayCells(
+                day=day, egg_ids=(1, 2, 3, 4, 5), packed=np.packbits(valid, axis=1)
+            )
+            day += timedelta(days=1)
+        index = ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+        start = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)
+        pool, _, _, _ = _pool_by_hand(index, start, 300, 3, Occupancy())
+        m = match_window(
+            start,
+            300,
+            tau=3,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(8),
+        )
+        holding = {
+            s
+            for s in candidate_starts(start, 300, FIRST, LAST)
+            if s <= int(datetime(2010, 2, 13, 6, 30, 1, tzinfo=UTC).timestamp()) < s + 300
+        }
+        assert holding and holding <= pool  # 1/100 at τ_s = 3 and 1/20 at τ_s = 15 both pass
+        assert m.pool_size == len(pool)
+
+    def test_the_fifteen_second_scale_is_read_when_the_contrast_runs_three(self) -> None:
+        """Two seconds straddling one candidate's 15-s boundary: 2 of its 100 three-second
+        sub-paths (0.98, inside) and 2 of its 20 fifteen-second ones (0.90, outside). Run at
+        τ_s = 3, criterion 6 still removes it, through the 15-second share."""
+        start = datetime(2010, 2, 6, 6, 0, 13, tzinfo=UTC)
+        s0 = int(datetime(2010, 2, 13, 6, 20, 13, tzinfo=UTC).timestamp())  # a grid candidate
+        day0 = int(datetime(2010, 2, 13, tzinfo=UTC).timestamp())
+        days: dict[date, DayCells] = {}
+        day = FIRST
+        while day <= LAST:
+            valid = np.ones((5, DAY_SECONDS), dtype=bool)
+            if day == date(2010, 2, 13):
+                valid[:, s0 - day0 + 14 : s0 - day0 + 16] = False
+            days[day] = DayCells(
+                day=day, egg_ids=(1, 2, 3, 4, 5), packed=np.packbits(valid, axis=1)
+            )
+            day += timedelta(days=1)
+        index = ArchiveIndex(first_day=FIRST, last_day=LAST, days=days)
+        c = index.window(datetime.fromtimestamp(s0, UTC), 300)
+        assert (_share(c.reported, 3), _share(c.reported, 15)) == (
+            Fraction(98, 100),
+            Fraction(18, 20),
+        )
+        assert s0 in candidate_starts(start, 300, FIRST, LAST)
+        pool, _, without_share, _ = _pool_by_hand(index, start, 300, 3, Occupancy())
+        assert s0 in without_share and s0 not in pool
+        m = match_window(
+            start,
+            300,
+            tau=3,
+            index=index,
+            first_day=FIRST,
+            last_day=LAST,
+            occupancy=Occupancy(),
+            rng=np.random.default_rng(9),
+        )
+        assert m.pool_size == len(pool)
+
+    def test_a_short_window_reports_the_criterion_that_made_it_short(self) -> None:
+        """Short of ten, where the pool without criterion 6 held ten or more."""
+
+        def short(without_coverage: int, without_share: int) -> MatchedWindow:
+            return MatchedWindow(
+                window_start=self.START,
+                duration_seconds=300,
+                tau=3,
+                baselines=(self.START,) * 3,
+                pool_size=3,
+                pool_size_without_coverage=without_coverage,
+                pool_size_without_share=without_share,
+            )
+
+        by_share, by_coverage = short(3, 40), short(40, 3)
+        assert by_share.short_because_of_share and not by_share.short_because_of_coverage
+        assert by_coverage.short_because_of_coverage and not by_coverage.short_because_of_share
+
+
 @pytest.fixture(scope="module")
 def rotating() -> ArchiveIndex:
     rng = np.random.default_rng(20261127)
@@ -357,7 +557,7 @@ class TestPhase5ExactActiveSet:
         self, rotating: ArchiveIndex
     ) -> None:
         start = _wednesday(SETS[0])
-        pool, _ = _pool_by_hand(rotating, start, 300, 3, Occupancy())
+        pool, _, _, _ = _pool_by_hand(rotating, start, 300, 3, Occupancy())
         target = rotating.window(start, 300).active_egg_ids
         exact = {
             s

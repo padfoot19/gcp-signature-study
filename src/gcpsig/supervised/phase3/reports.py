@@ -14,7 +14,8 @@ permutations. On the §5.1 path a window's ``Σ_t z_net(t)²`` is its cumulative
 quadratic variation, which the lead-lag transform carries exactly in the antisymmetric level-2
 pair of the lead and lag value channels, ``S^(S_lead, S_lag) − S^(S_lag, S_lead)``
 (:func:`window_netvar`; measured equal to 14 digits). The level-2 diagonal, which §7.4's
-parenthetical names, is ``(Σ_t z_net(t))² / 2``, the squared total increment, not the variance.
+parenthetical named until amendment 2026-11-28 (fourth entry), is ``(Σ_t z_net(t))² / 2``, the
+squared total increment, not the variance.
 
 References
 ----------
@@ -357,7 +358,7 @@ def exclusion_report(
     the headline τ_s; ``unmatched`` the windows no candidate matched, with the τ_s they were
     matched at, which leave the contrast (§4.5). The counts are §5.3's sub-duration count
     (windows longer than their registered window), §4.5's short matches, and those short because
-    of criterion 5 alone.
+    of criterion 5 alone or of criterion 6 alone (amendment 2026-11-28).
     """
     excluded = [
         {
@@ -396,6 +397,7 @@ def exclusion_report(
         "sub_duration_count": sum(1 for planned, _ in matched if planned.sub_duration),
         "short_matches": sum(1 for _, m in matched if m.short),
         "short_because_of_criterion_5": sum(1 for _, m in matched if m.short_because_of_coverage),
+        "short_because_of_criterion_6": sum(1 for _, m in matched if m.short_because_of_share),
     }
 
 

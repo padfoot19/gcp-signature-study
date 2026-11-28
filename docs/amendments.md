@@ -11420,3 +11420,166 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 - `docs/phase3_diagnostics.md` 2026-11-11 — **unaffected**. Phase 3's feature does not change.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-27.
+
+## 2026-11-28 — §4.5 adds a sixth matching criterion: a baseline's share of complete sub-paths within ±0.05 of its window's, at τ_s = 3 s and at τ_s = 15 s
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and the matcher has never run on archive data.
+- **Found by:** amendment 2026-11-11 (fourth entry). It left precision as the residual of the §5.1 feature: a window with fewer complete sub-paths is a noisier estimate, and criterion 5 bounds cells, not that share.
+  - The owner decided on 2026-11-12 to add a criterion, its tolerance measured first. The criterion, the measurement and the rule were fixed before any replicate (`docs/preregistration_design_notes.md` 2026-11-12).
+  - The measurement found the rule's bound at 1/60 (`docs/phase3_diagnostics.md` 2026-11-18), so the choice went to the owner.
+- **Decided:** by the owner on 2026-11-28: ±0.05, the second of the four options.
+
+**Sections affected:**
+- `pre_registration.md` §4.5:
+  - the sixth criterion is added to the list;
+  - its report line goes beside criterion 5's;
+  - "all five criteria" becomes "all six criteria", twice;
+  - "The window matched" names criterion 6's shares beside criterion 5's coverage.
+- `pre_registration.md` Appendix A: a new row, "Baseline matching: complete sub-paths"; no row listed §4.5's tolerances.
+- **Cascade into `proposal_v2.tex`:** §5.1, its *Baseline matching* paragraph ("satisfying all five criteria" and the list). The PDF is rebuilt in the same commit.
+- **Not affected:** `pre_registration.md` §5.1, whose feature is unchanged, and §6.6, which matches nothing. `proposal_study2.tex` is not affected; this is Study 1.
+
+**The measurement** (`docs/phase3_diagnostics.md` 2026-11-18): 200 replicates at §9's geometry (450 against 4,500, N = 30, T = 900 s, L = 5, c = 0.5).
+- **Linear Test A** held under every imbalance tried: at most 0.065 at τ_s = 3 and 0.080 at τ_s = 15, up to every event or every baseline missing 6/60 of its window.
+- **RBF at τ_s = 3** failed the rule's 0.08 from 3/60, reading 0.09–0.10 there. So the rule's bound is 1/60.
+- **The stress run** (`docs/phase6_diagnostics.md` 2026-11-18) went beyond that range. Scattered missing seconds, a share imbalance of 0.22, moved the linear headline to 0.069.
+
+**The decision** (the owner, 2026-11-28):
+1. **The sixth criterion.** A baseline's share of complete sub-paths is within ±0.05 of the analysed window's, at τ_s = 3 s and at τ_s = 15 s, both read whichever scale the contrast runs.
+   - The share is the fraction of the window's disjoint τ_s-second sub-paths with an egg reporting in every second (§5.1).
+   - It is read on the primary analysis's cells, as coverage is.
+2. **Reported:** the number of events short of ten matched baselines because of criterion 6 specifically, beside criterion 5's count.
+   - The shares are compared exactly, as counts of sub-paths, so a difference of one sub-path in twenty passes.
+3. **At T = 60 s and τ_s = 15 s** a window has four sub-paths, so a share moves in steps of 1/4 and ±0.05 asks equal shares. At every other T and τ_s a step is at most 1/20.
+4. **Unchanged:** criteria 1–5, the ten baselines, and the shortfall and zero-match rules.
+
+**What it costs:**
+- **The protection:** the headline and both τ_s = 15 reports stay inside the range measured to hold.
+- **The RBF report at τ_s = 3** can run at 0.09–0.10 under a total imbalance of 3/60. That is disclosed beside the RBF cells of §6.1's table.
+- **The pools:** how far the criterion shrinks them is unknown until the archive is read, which is why its shortfall count is reported.
+
+**Chosen over:**
+- **±1/60, the rule's bound.** It protects every statistic but is close to exact matching: an event whose window holds an outage of more than about 15 s keeps only baselines with nearly the same loss.
+- **±0.10, criterion 5's tolerance.** RBF reaches about 0.2 at τ_s = 3 and 0.15 at τ_s = 15 under a total imbalance of that size.
+- **No criterion.** The share is unbounded, and the stress run's imbalance moved the linear headline.
+
+**The original text.**
+- §4.5's list ended at criterion 5.
+- Its baseline paragraph read "satisfying all five criteria" and "If **zero** matches satisfy all five criteria".
+
+**In the same commit, adding nothing further to the protocol:**
+- **The matcher.** `eventset.matching` reads criterion 6, with `SHARE_TOLERANCE = 0.05` at both scales. `MatchedWindow` reports the pool without criterion 6 and `short_because_of_share`, as it does for criterion 5.
+- **Tests**, through `match_window`'s entry point.
+- **The registry.** `s1-baseline-matching` is reworded, and a new entry for the criterion is filed.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-11 — **basis**.
+- `docs/phase3_diagnostics.md` 2026-11-18 — **basis**.
+- `docs/phase6_diagnostics.md` 2026-11-18 — **basis**. The stress run's missing-data arm.
+- `docs/phase3_diagnostics.md` 2026-11-14 — **unaffected**. The matcher's cost is its candidates' cell reads, which criterion 6 reuses.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-28 (second entry) — §9.1's Type-I gate excludes a c only when a one-sided exact binomial test shows its rate above 0.05
+
+**Status of analysis at time of amendment:** none on the real archive. §9.1's lock run has not run.
+- **Found by:** `docs/phase6_diagnostics.md` 2026-08-24.
+  - c = 0.5 passed "at or below 0.05" by one rejection in 2,000.
+  - The permutation test is super-uniform, so its Type-I rate converges onto α and the estimate sits on the boundary by construction.
+  - That entry proposed comparing a confidence bound instead, and left the change as a decision of its own.
+  - Lock-in reminder 34(c) priced it: at §9.1's floor of 1,900 replicates, the literal reading excludes an exactly calibrated c in 0.47 of runs.
+- **Decided:** by the owner on 2026-11-28.
+
+**Sections affected:**
+- `pre_registration.md` §9.1: pass 2's constraint sentence.
+- `pre_registration.md` Appendix A: a row for the gate's reading.
+- **Cascade into `proposal_v2.tex`:** §5.3, its φ-scaling item ("subject to Type-I error staying at or below 0.05"). The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-28):
+1. **The gate.** A c is admissible unless the one-sided exact binomial test of its null-arm rejections against Binomial(n, 0.05) rejects at α = 0.05. This is the reading Appendix A's null-control conjunct already gives a Type-I rate.
+   - At the floor of 1,900 replicates a c is excluded at 112 or more rejections, a rate of 0.0589 or above.
+2. **The selection-fail rule is unchanged.** A selection fails if no admissible c's power exceeds 0.05.
+   - Amendment 2026-09-25 tied that bound to the gate's. The bound stays 0.05; only how the gate reads an estimate changes.
+3. **Unchanged:** the null source, the replicate floor, pass 1, the paired tie band and the smallest-c rule.
+
+**What it changes.** The chance that the gate excludes a c, at 1,900 replicates, by the c's true Type-I rate: 0.044 at 0.050, 0.24 at 0.055, 0.59 at 0.060, 0.87 at 0.065, 0.98 at 0.070, and 1.00 at 0.080. The literal reading excludes a c at exactly 0.050 in 0.47.
+
+**Chosen over:**
+- **The literal reading**, which excludes an exactly calibrated c about half the time.
+- **A margin of two standard errors** (about 0.060): a similar cut, but not a test, and not the reading the protocol already uses elsewhere.
+
+**The original text.** §9.1: "subject to the constraint that Type-I error under the specified null source … remains **at or below** 0.05".
+
+**In the same commit:**
+- `controls.runners.power_sweep.type_i_admissible` reads the binomial test, and `_select_c_with_tie_break` admits by it. All three callers go through it: the power sweep, the event-set calibration and the aggregator's lock-in re-check. Both arms of each draw the same replicates, so a rate is read as a count over them.
+- Tests, through each entry point.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-08-24 — **re-measured**. Re-read under the binomial reading every c is admissible: 0.043–0.050 at n = 2,000, where the cut is 117. The selection stays c = 0.5, with the tie set {0.5}.
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. That entry is the paired tie band, which this does not touch.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-28 (third entry) — Outcome 13's pre-committed reading names two causes, and Phase 3's period reading decides between them
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** lock-in reminder 33(b). Since §6.6's `full` rule, a real effect spread over the registered period gives Outcome 13's pattern about two times in three (scratch model), and the reading named only archive structure.
+- **Decided:** by the owner on 2026-11-20, "two readings, test decides". It was to be written with the period rule, and was not.
+  - The option as put: "Where a registered-period test exists its result decides between them; where none exists the report says the design cannot tell, and gives which Phase-4 rule carried the enrichment."
+  - On 2026-11-28 the owner approved this wording and the mapping below.
+
+**Sections affected:**
+- `pre_registration.md` §7.4, Outcome 13: its *Pre-committed reading* is replaced, and the old text is kept in a dated note.
+- **Cascade into `proposal_v2.tex`:** §7.2, the Outcome 13 item's *Pre-committed reading*. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**What the period rule's form changes.** Since amendment 2026-11-25, Test A's p is twice the smaller of the central and period readings' p. Outcome 13 needs Test A null or indeterminate, so p ≥ 0.05. Within Outcome 13 the period reading alone therefore has p ≥ 0.025: it reads marginal, indeterminate or null at §7.1's zones, never a clean rejection.
+
+**The decision** (the owner, 2026-11-20 and 2026-11-28):
+1. **Two readings.**
+   - (a) Archive structure the matching removes and the §6.6 null does not: roster composition or seasonal period.
+   - (b) An event-linked effect spread over the registered period, which §6.6's `full` rule sums while Phase 3's central window holds a fraction of it.
+2. **The period reading decides**, read alone at §7.1's zones against its own floor:
+   - marginal reads (b);
+   - clean null reads (a);
+   - indeterminate, or the tension cell, reads that the design cannot tell.
+   - An event set with no period reading reads that the design cannot tell.
+3. **The report** states in every case which Phase-4 rule, `full` or `central`, carried the enrichment.
+4. **Unchanged:** the outcome's conditions, its "no further diagnostic", and its standing as a reported anomaly with the unmatched covariates named.
+
+**Chosen over:**
+- **Deciding on the period reading's p alone at 0.05, with no floor**, which reads (b) a little more often. Every other test is read at its zones.
+- **Two readings with no verdict.**
+- **The old reading,** under which a real spread effect would be reported as probably not event-linked.
+
+**The original text** is kept verbatim in the dated note in §7.4.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-25 — **unaffected**. The period rule's tree reports verdicts, and Outcome 13's reading routes no verdict.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-20 and 2026-11-28.
+
+## 2026-11-28 (fourth entry) — netvar is the lead–lag path's antisymmetric level-2 term, not its level-2 diagonal, in four places
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the Phase-3 driver build, piece 6 (2026-11-14). §7.4 names netvar "the §5.1 level-2 diagonal".
+  - On the lead–lag path the level-2 diagonal of the value channel is (Σ_t z_net(t))² / 2, the squared total increment.
+  - Σ_t z_net(t)², the window's quadratic variation, is carried exactly by the antisymmetric pair S^(S_lead, S_lag) − S^(S_lag, S_lead).
+  - The code reads the antisymmetric pair (`supervised.phase3.reports.window_netvar`), measured equal to Σ z² to 14 digits. So the code and S are right, and only the wording was wrong.
+- **Decided:** by the owner on 2026-11-28: reword, the code unchanged.
+
+**Sections affected:**
+- `pre_registration.md` §7.4, Outcome 8's (iii): "the netvar image recovered as the §5.1 level-2 diagonal".
+- `pre_registration.md` §5.1, the τ_s\* = 3 justification: "the GCP's own netvar sufficient statistic is recovered as the level-2 diagonal coordinate".
+- **Cascade into `proposal_v2.tex`:**
+  - §5.1, the *Why (measured, not assumed)* paragraph: "recovers the GCP's own network-variance sufficient statistic as the level-2 diagonal coordinate";
+  - §7.2, the signed-shift sentence: "the GCP's own netvar recovered as the level-2 diagonal coordinate".
+  - The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The new wording,** the same in all four places, adapted to each sentence: the GCP's netvar, mean_t z_net(t)², which the §5.1 lead–lag path carries exactly as the antisymmetric level-2 term of its lead and lag value channels, the network sum's quadratic variation. Each place in `pre_registration.md` keeps its old phrase in a dated note.
+
+**Measurements affected:** none. No measurement read the diagonal; the code always read the antisymmetric term.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.

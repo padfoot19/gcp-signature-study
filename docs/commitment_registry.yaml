@@ -3781,7 +3781,12 @@ commitments:
       is in the null or indeterminate zone (§7.1). Carries a pre-committed reading, and the result
       is a reported anomaly naming roster composition and seasonal period as the unmatched
       covariates (amendment 2026-10-10: the week-shift-null diagnostic is retired, the
-      §6.6 null now being that null).
+      §6.6 null now being that null). Since amendment 2026-11-28 (third entry) the reading names
+      two causes, archive structure or an effect spread over the registered period, and Phase 3's
+      period reading alone decides at §7.1's zones: marginal reads the spread effect, clean null
+      the archive structure, indeterminate or tension that the design cannot tell; the report
+      states which Phase-4 rule carried the enrichment. The reading is reported text, routing no
+      outcome, so the assembly is unchanged; the report that states it is unbuilt.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
@@ -4214,6 +4219,39 @@ commitments:
       registry by a local test that CI skips (GCP's page is not committed). Unwired: nothing runs
       the plan yet. Consequence axis: E1 · verdict · latent.
 
+  - id: s1-sixth-criterion-share
+    study: 1
+    source: >
+      docs/pre_registration.md §4.5 criterion 6 and Appendix A ("Baseline matching: complete
+      sub-paths"), AS AMENDED by docs/amendments.md 2026-11-28 (first entry)
+    statement: >
+      A baseline's share of complete sub-paths is within ±0.05 of the analysed window's, at
+      tau_s = 3 s and at tau_s = 15 s whichever scale the contrast runs, read on the primary
+      analysis's cells; the events short of ten matched baselines because of criterion 6
+      specifically are reported beside criterion 5's.
+    status: implemented
+    symbols:
+      - gcpsig.eventset.matching.SHARE_TOLERANCE
+      - gcpsig.eventset.matching.SHARE_SCALES
+      - gcpsig.eventset.matching.complete_shares
+      - gcpsig.eventset.matching.MatchedWindow
+      - gcpsig.supervised.phase3.reports.exclusion_report
+    exercised_by:
+      - tests/eventset/test_matching.py
+      - tests/supervised/phase3/test_reports.py
+    wired_into:
+      - src/gcpsig/eventset/matching.py
+      - src/gcpsig/supervised/phase3/reports.py
+    note: >
+      FILED AND BUILT 2026-11-28 with the amendment, on the owner's choice of ±0.05 from the four
+      options of docs/phase3_diagnostics.md 2026-11-18. Shares are compared exactly, as counts of
+      sub-paths over their number (fractions), so a difference of one sub-path in twenty passes;
+      a float comparison would refuse it (1 - 0.95 is 0.05000000000000004). The pools without
+      criterion 5 and without criterion 6 each count the candidates meeting every other
+      criterion. Power check: five mutants killed through match_window (the criterion off, a
+      float tolerance, only the 3-s scale, the pool without criterion 5 ignoring criterion 6, the
+      wrong shortfall count). At T = 60 s and tau_s = 15 s the criterion asks equal shares.
+
   - id: s1-baseline-matching
     study: 1
     source: >
@@ -4221,9 +4259,10 @@ commitments:
       ("§4.5 gains a fifth matching criterion: window coverage")
     statement: >
       each event's N_baseline = 10 baselines are drawn from non-event periods matching on
-      ALL FIVE of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
+      ALL SIX of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
       (±45 d of the event's day of the year, read across the year's end, in any year of the
-      event's set) and window coverage (±0.10) — with fewer-than-10 flagging a sensitivity
+      event's set), window coverage (±0.10) and the share of complete sub-paths (±0.05 at
+      tau_s = 3 and 15 s; amendment 2026-11-28, s1-sixth-criterion-share) — with fewer-than-10 flagging a sensitivity
       stratum and zero matches excluding the event from the headline contrast. The pool is the
       event's own §4.3 set: no baseline reads a day of another set (amendment 2026-11-11, second
       entry). On §8's out-of-bound arm the matching inputs read the primary analysis's cells
@@ -6511,9 +6550,11 @@ commitments:
       off its whole-window signature: on the §5.1 lead-lag path, sum_t z_net(t)^2 is the
       antisymmetric level-2 pair S^(S_lead, S_lag) - S^(S_lag, S_lead), equal to 14 digits on a
       test series. Both one-sided p's come from one stream of B label permutations (stream 7301).
-      OPEN, for the owner: §7.4 Outcome 8's parenthetical calls the netvar image "the §5.1 level-2
-      diagonal", which on this path is (sum_t z_net(t))^2 / 2, the squared total increment, not the
-      variance; the statistic's own definition (mean_t z_net(t)^2) is what is built. UNWIRED: the
+      DECIDED 2026-11-28 (amendment 2026-11-28, fourth entry): §7.4 Outcome 8's parenthetical called
+      the netvar image "the §5.1 level-2 diagonal", which on this path is (sum_t z_net(t))^2 / 2,
+      the squared total increment, not the variance. The wording was corrected in four places to
+      the antisymmetric lead-lag term; the statistic's own definition (mean_t z_net(t)^2) is what
+      is built, unchanged. UNWIRED: the
       driver's record (piece 7) calls it on a Test-A rejection.
       FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form. Nothing in src/gcpsig outside study2 computes a one-sided permutation p — grep
@@ -9245,10 +9286,13 @@ commitments:
       Pass 1 measures the §6.8.7 set-level power curve at c = 1 and takes its 80%-power crossing
       rho*_(c=1) as the selection point. Pass 2 evaluates set-level power at every c in the locked
       grid at rho*_(c=1) and selects the c maximising it subject to Type-I error under the seeded
-      synthetic null at the same M-event/window geometry (rho = 0) remaining at or below 0.05;
+      synthetic null at the same M-event/window geometry (rho = 0) not shown above 0.05 by a
+      one-sided exact binomial test at 0.05 (amendment 2026-11-28, second entry; it read
+      "remaining at or below 0.05"; type_i_admissible);
       candidates within 2 standard errors (the paired SE of the difference) of the maximum are
       tied and the smallest is chosen; at tied maxima, within 2 SE of any maximiser; the selection
-      fails if no admissible c's power exceeds the Type-I bound (0.05), and moves with it. The
+      fails if no admissible c's power exceeds the Type-I bound (0.05), which the 2026-11-28 gate
+      leaves at 0.05. The
       power curve is re-measured at the selected c and its 80%-power crossing is the final rho*
       consumed by §9.2. The selected c applies only to the Phase-3 network-path tests.
     status: implemented
