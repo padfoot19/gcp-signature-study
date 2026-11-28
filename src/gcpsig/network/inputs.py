@@ -38,10 +38,24 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.network.period import tile_triple
-from gcpsig.network.phase5 import NULL_DRAWS
+from gcpsig.network.phase5 import NULL_DRAWS, NullTable
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3.features import WindowSource
 from gcpsig.supervised.phase3.period import PeriodBlocks
+
+
+def _source(
+    processed_dir: Path | str | None, excluded_eggs: frozenset[int], window_of: WindowSource | None
+) -> WindowSource:
+    if window_of is not None:
+        return window_of
+    if processed_dir is None:
+        raise ValueError("Phase 5's inputs need a processed archive or a window source")
+    directory = Path(processed_dir)
+    return lambda start, seconds: build_window(
+        directory, start, seconds, excluded_eggs=excluded_eggs
+    )
 
 
 @dataclass(frozen=True)
@@ -68,22 +82,25 @@ class CentralWindows:
 
 
 def central_windows(
-    processed_dir: Path | str,
+    processed_dir: Path | str | None,
     matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
     *,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    window_of: WindowSource | None = None,
 ) -> CentralWindows:
     """Build the central reading's event windows and baselines from the archive.
 
     ``matched`` is each admitted event window with its Phase 5 baselines, drawn with
     ``prefer_exact_active_set`` (an event with none is left out by the caller, as §4.5 leaves it).
+    ``window_of`` is where the trials come from in place of ``processed_dir``, a calibration's
+    synthetic archive (:data:`gcpsig.supervised.phase3.features.WindowSource`).
 
     Raises
     ------
     ValueError
         If a window was matched without Phase 5's preference, or an event has no baseline.
     """
-    directory = Path(processed_dir)
+    window = _source(processed_dir, excluded_eggs, window_of)
     events: list[Window] = []
     baselines: list[Window] = []
     owners: list[int] = []
@@ -96,15 +113,9 @@ def central_windows(
             )
         if not match.baselines:
             raise ValueError(f"event {planned.event_id} has no baseline: §4.5 leaves it out")
-        events.append(
-            build_window(
-                directory, planned.t_start, planned.duration_seconds, excluded_eggs=excluded_eggs
-            )
-        )
+        events.append(window(planned.t_start, planned.duration_seconds))
         for start in match.baselines:
-            baselines.append(
-                build_window(directory, start, match.duration_seconds, excluded_eggs=excluded_eggs)
-            )
+            baselines.append(window(start, match.duration_seconds))
             owners.append(k)
         if not match.exact_active_set:
             fell_back.append(planned.event_id)
@@ -118,19 +129,22 @@ def central_windows(
 
 
 def period_triples(
-    processed_dir: Path | str,
+    processed_dir: Path | str | None,
     blocks: PeriodBlocks,
     *,
     null_draws: int | None = NULL_DRAWS,
     exploratory_reason: str | None = None,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    null_table: NullTable | None = None,
+    window_of: WindowSource | None = None,
 ) -> list[npt.NDArray[np.float64]]:
     """Return each block's ``(6, kept tiles, 3)`` tile triples, read from the archive.
 
     The tiles are the period rule's: each block's kept positions on the event's schedule and its
     five shadows (``blocks``, from :func:`gcpsig.supervised.phase3.period.prepare_period_blocks`),
-    so the two readings of the period rule read the same seconds. ``null_draws`` is §6.7's
-    (:func:`gcpsig.network.period.tile_triple`).
+    so the two readings of the period rule read the same seconds. ``null_draws`` and
+    ``null_table`` are §6.7's (:func:`gcpsig.network.period.tile_triple`); ``window_of`` is where
+    the trials come from in place of ``processed_dir``.
 
     Raises
     ------
@@ -140,7 +154,7 @@ def period_triples(
         As :func:`gcpsig.network.statistics.correlation_matrix` raises on a tile with fewer than
         two active eggs.
     """
-    directory = Path(processed_dir)
+    window = _source(processed_dir, excluded_eggs, window_of)
     out: list[npt.NDArray[np.float64]] = []
     for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
         schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
@@ -150,11 +164,10 @@ def period_triples(
                     np.stack(
                         [
                             tile_triple(
-                                build_window(
-                                    directory, t, pr.TILE_SECONDS, excluded_eggs=excluded_eggs
-                                ),
+                                window(t, pr.TILE_SECONDS),
                                 null_draws=null_draws,
                                 exploratory_reason=exploratory_reason,
+                                null_table=null_table,
                             )
                             for t, kept in zip(schedule, keep, strict=True)
                             if kept

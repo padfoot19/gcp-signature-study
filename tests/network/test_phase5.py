@@ -1097,3 +1097,113 @@ class TestTheShortfallFlagEventByEvent:
                 events, baselines, baseline_events=pairing, active_set_shortfall_reason="declared"
             )
         assert not isinstance(refused.value, ProtocolViolationError)
+
+
+class TestTheNullTable:
+    """A calibration's limit for every-second-valid windows: one table of draws per (count, T)."""
+
+    REASON = "unit test of the null table"
+
+    def _w(self, n: int = 6, seconds: int = 300, gap: int = 0, seed: int = 1) -> Window:
+        trial_sums = BinomialNullGenerator().generate(seconds, n, seed=seed).astype(np.float32)
+        valid = np.ones((seconds, n), dtype=bool)
+        valid[:gap] = False
+        trial_sums[~valid] = np.nan
+        return Window(
+            t_start=_DT + timedelta(seconds=seed),
+            duration_seconds=seconds,
+            egg_ids=tuple(range(1, n + 1)),
+            trial_sums=trial_sums,
+            valid_mask=valid,
+        )
+
+    def test_a_tables_moments_are_a_windows_own_nulls_within_their_draws_error(self) -> None:
+        """Two independent estimates of the same null: the table's and a window's own draws."""
+        import gcpsig.network.phase5 as p5
+
+        table = p5.build_null_table([6], 300, draws=4_000, seed=11)
+        own = p5.null_moments(
+            np.ones((300, 6), dtype=bool), draws=4_000, seed=np.random.SeedSequence(99)
+        )
+        se = own[1] * np.sqrt(2.0 / 4_000)
+        assert np.all(np.abs(table.moments[(6, 300)][0] - own[0]) < 5 * se)
+        assert np.all(np.abs(table.moments[(6, 300)][1] / own[1] - 1.0) < 0.06)
+
+    def test_with_a_table_no_window_draws_its_own_null(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gcpsig.network.phase5 as p5
+
+        table = p5.build_null_table([6], 300, draws=200, seed=12)
+
+        def no_draws(*a: object, **kw: object) -> None:
+            raise AssertionError("a window drew its own null")
+
+        monkeypatch.setattr(p5, "null_moments", no_draws)
+        w = self._w()
+        m = table.moments[(6, 300)]
+        np.testing.assert_array_equal(
+            p5.standardised_triple(w, table=table), (p5.registered_triple(w) - m[0]) / m[1]
+        )
+        events = [self._w(seed=s) for s in range(4)]
+        baselines = [self._w(seed=10 + s) for s in range(4)]
+        r = run_phase5(
+            events, baselines, B=50, seed=0, exploratory_reason=self.REASON, null_table=table
+        )
+        assert r.null_draws == 200
+
+    def test_a_table_needs_a_reason_through_each_entry_point(self) -> None:
+        import gcpsig.network.phase5 as p5
+        from gcpsig.network.period import tile_triple
+
+        table = p5.build_null_table([6], 300, draws=50, seed=13)
+        events = [self._w(seed=s) for s in range(4)]
+        baselines = [self._w(seed=10 + s) for s in range(4)]
+        with pytest.raises(ProtocolViolationError):
+            run_phase5(
+                events,
+                baselines,
+                B=10_000,
+                seed=0,
+                null_table=table,
+            )
+        with pytest.raises(ProtocolViolationError):
+            tile_triple(self._w(), null_table=table)
+        m = table.moments[(6, 300)]
+        w = self._w()
+        np.testing.assert_array_equal(
+            tile_triple(w, null_table=table, exploratory_reason=self.REASON),
+            (p5.registered_triple(w) - m[0]) / m[1],
+        )
+
+    def test_a_window_with_an_invalid_second_or_another_key_is_refused(self) -> None:
+        import gcpsig.network.phase5 as p5
+
+        table = p5.build_null_table([6], 300, draws=50, seed=14)
+        with pytest.raises(ValueError):
+            table.lookup(self._w(gap=1))
+        with pytest.raises(KeyError):
+            table.lookup(self._w(n=7))
+        with pytest.raises(KeyError):
+            table.lookup(self._w(seconds=301))
+
+
+def test_a_null_tables_fallback_reads_a_partial_windows_own_draws() -> None:
+    """Outside the table a window reads production's own draws, the same stream and count."""
+    import gcpsig.network.phase5 as p5
+
+    table = p5.NullTable(
+        draws=50,
+        moments=p5.build_null_table([6], 300, draws=50, seed=15).moments,
+        fallback_draws=80,
+    )
+    t = TestTheNullTable()
+    for w in (t._w(gap=20), t._w(n=7)):
+        np.testing.assert_array_equal(
+            p5.standardised_triple(w, table=table), p5.standardised_triple(w, draws=80)
+        )
+    full = t._w()
+    m = table.moments[(6, 300)]
+    np.testing.assert_array_equal(
+        p5.standardised_triple(full, table=table), (p5.registered_triple(full) - m[0]) / m[1]
+    )

@@ -11,11 +11,14 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import ProtocolViolationError
@@ -23,7 +26,8 @@ from gcpsig.network.inputs import central_windows, period_triples
 from gcpsig.network.period import tile_triple
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.period import PeriodBlocks
+from gcpsig.supervised.phase3.features import contrast_features
+from gcpsig.supervised.phase3.period import PeriodBlocks, prepare_period_blocks
 
 FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
 REASON = "unit test of Phase 5's archive inputs"
@@ -44,6 +48,22 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def _at(day: date, minutes: int) -> datetime:
     return datetime(day.year, day.month, day.day, 1, tzinfo=UTC) + timedelta(minutes=minutes)
+
+
+def _record(i: int, window: tuple[datetime, datetime]) -> EventRecord:
+    return EventRecord(
+        id=i,
+        asterisk=False,
+        description=f"e{i}",
+        windows=(window,),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
 
 
 def _planned(event_id: int, start: datetime) -> PlannedWindow:
@@ -143,3 +163,56 @@ class TestPeriodTriples:
     def test_fewer_draws_than_section_6_7s_need_a_reason(self, archive: Path) -> None:
         with pytest.raises(ProtocolViolationError):
             period_triples(archive, self._blocks(), null_draws=DRAWS)
+
+
+class TestTheWindowSource:
+    """Each composition with no processed directory and a window source reading the same archive
+    equals the composition reading the directory: the hook is threaded, and nothing else moves."""
+
+    def _source(self, archive: Path) -> Any:
+        return lambda start, seconds: build_window(archive, start, seconds)
+
+    def _registry(self) -> EventRegistry:
+        start = _at(date(2010, 1, 27), 0)
+        window = (start, start + timedelta(seconds=1_799))
+        return EventRegistry(events=(_record(7, window),))
+
+    def test_the_period_rule_s_blocks(self, archive: Path) -> None:
+        index = build_archive_index(archive, FIRST, LAST)
+        kw: dict[str, Any] = {"index": index, "first_day": FIRST, "last_day": LAST, "tau": 3}
+        a = prepare_period_blocks(archive, self._registry(), [7], **kw)
+        b = prepare_period_blocks(
+            None, self._registry(), [7], window_of=self._source(archive), **kw
+        )
+        assert a.event_ids == b.event_ids == (7,) and a.weeks == b.weeks
+        np.testing.assert_array_equal(a.sums.sums, b.sums.sums)
+        np.testing.assert_array_equal(a.sums.squares, b.sums.squares)
+        with pytest.raises(ValueError):
+            prepare_period_blocks(None, self._registry(), [7], **kw)
+
+    def test_test_a_s_central_contrast(self, archive: Path) -> None:
+        contrast = TestCentralWindows()._contrast(second_exact=True)
+        a = contrast_features(archive, contrast, tau=3)
+        b = contrast_features(None, contrast, tau=3, window_of=self._source(archive))
+        np.testing.assert_array_equal(a.events, b.events)
+        np.testing.assert_array_equal(a.baselines, b.baselines)
+        with pytest.raises(ValueError):
+            contrast_features(None, contrast, tau=3)
+
+    def test_phase_5_s_inputs(self, archive: Path) -> None:
+        contrast = TestCentralWindows()._contrast(second_exact=True)
+        a = central_windows(archive, contrast)
+        b = central_windows(None, contrast, window_of=self._source(archive))
+        assert a.events == b.events and a.baselines == b.baselines
+        blocks = TestPeriodTriples()._blocks()
+        kw: dict[str, Any] = {"null_draws": DRAWS, "exploratory_reason": REASON}
+        for x, y in zip(
+            period_triples(archive, blocks, **kw),
+            period_triples(None, blocks, window_of=self._source(archive), **kw),
+            strict=True,
+        ):
+            np.testing.assert_array_equal(x, y)
+        with pytest.raises(ValueError):
+            central_windows(None, contrast)
+        with pytest.raises(ValueError):
+            period_triples(None, blocks, **kw)

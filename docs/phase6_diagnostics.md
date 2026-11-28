@@ -5377,3 +5377,128 @@ docstring now says so.
 - **Missing data.** Every egg reports every second (register S8).
 
 **Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. The owner chose to settle on this run: amendment 2026-11-28 (fifth entry) rewrites §6.7's claim and reading on it.
+
+## 2026-11-28 — §6.8.2's replicate-scheme study, sized: the arms' false-block rate rises by 0.05 at an intra-archive correlation of about 0.0018, which a per-stream ANOVA across 100 archives detects in about 94% of studies
+
+**Status of analysis at time of measurement:** none on the archive. A model only; no archive file
+read, no cluster time. **This entry measures; it moves no registered value.** It sized the line of
+the study the owner chose on 2026-11-28 (`docs/preregistration_design_notes.md` 2026-11-28, third
+entry), and the line was approved on it.
+
+**The model.** An archive-level random effect. In archive i, placement j's p-value on a stream is
+Φ(√ρ·aᵢ + √(1−ρ)·e_ij), with aᵢ and e_ij independent N(0, 1). So every p is uniform over archives,
+as a calibrated test's is, and ρ is the intra-archive correlation on the probit scale. ρ = 0 is
+"overlap does no harm". Streams are independent; the measured correlations between them are 0.05 to
+0.09 (2026-11-27, second entry).
+
+**What was run.** For each ρ, on the workstation:
+- the arms' false-block rate over 3,000 archives of 200 placements, read by production's arm
+  reader (Test A's three streams at α/3, Phase 5's two at α/2);
+- the power, over 400 studies of 100 archives, of three per-stream tests across archives, each at
+  0.01 for five streams (family 0.05):
+  - a one-way ANOVA F-test of the probit p-values;
+  - the per-archive count below 0.05, as a dispersion χ² against Binomial(200, 0.05);
+  - the K–S of the per-archive K–S p-values.
+
+Seeds 2026112802 and 2026112803 (the finer grid), fixed before any draw. Scripts and outputs:
+`results/study1_shuffled_event_study_2026-11-28/sizing/`.
+
+### Result (false-block rates ± about 0.005)
+
+| ρ | Test-A arm | Phase-5 arm | ANOVA | dispersion | K–S of K–S |
+|---|---|---|---|---|---|
+| 0 | 0.089 | 0.091 | 0.035 | 0.053 | 0.030 |
+| 0.0005 | 0.094 | 0.093 | 0.26 | 0.08 | 0.08 |
+| 0.001 | 0.108 | 0.117 | 0.61 | 0.12 | 0.13 |
+| 0.0013 | 0.122 | 0.119 | 0.82 | 0.16 | 0.24 |
+| 0.0016 | 0.121 | 0.123 | 0.90 | 0.20 | 0.27 |
+| 0.002 | 0.151 | 0.142 | 0.98 | 0.22 | 0.43 |
+| 0.004 | 0.192 | 0.191 | 1.00 | 0.54 | 0.94 |
+| 0.01 | 0.371 | 0.337 | 1.00 | 0.99 | 1.00 |
+
+### What it establishes
+
+- **At ρ = 0 the model reproduces the independent reference.** It gives 0.089 for the Test-A arm,
+  against 0.082 ± 0.016 for independent calibrated streams and 0.097 measured
+  (2026-11-27, second entry). Each test's false alarm stays at or below about 0.05.
+- **The arms are very sensitive to shared archive structure.** An intra-archive correlation of
+  0.002, an archive effect of 0.045 SD on the probit scale, already adds 0.06 of false blocks. The
+  owner's tolerance of 0.05 sits at ρ ≈ 0.0018.
+- **The ANOVA is the test that can see it.** It detects ρ = 0.0016 in 90% of studies and ρ = 0.002
+  in 98%, where the dispersion test reaches 20% and 22%. It reads only the variance between
+  archives, the overlap mechanism, and is blind to whether the streams are calibrated, which is the
+  control's own question.
+
+### What it does not establish
+
+- **The real dependence's shape.** Placements in one archive may correlate pair by pair through the
+  seconds they share, not through one common effect. The ANOVA's between-archive variance reads
+  the average pairwise correlation whatever its shape, but the mapping from that average to false
+  blocks is the model's.
+- **The discreteness of B = 1,000 permutation p-values.** The study reads each p less half a
+  permutation step before the probit, so that p = 1 stays finite.
+
+### What follows
+
+The line (design note 2026-11-28, fourth entry), approved by the owner. Then the driver's
+composition, the Vanda run of 100 archives, and the reading.
+
+## 2026-11-28 (second entry) — the Phase-5 arm under the standardised construction: a calibrated pipeline fails it in 0.093 of arms, on the 0.092 independent calibrated streams give; the central stream, conservative under the registered triple, is calibrated
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic nulls only; no archive
+file read. **This entry measures; it moves no registered value.** Amendment 2026-11-27 owed this
+re-measurement (its "Measurements affected" field). The reading was fixed in the driver before any
+replicate: the Phase-5 arm's false-block rate under the split levels, reported against the about-0.09
+target, with no line.
+
+**What was run.** Vanda `1636446` and `1636447`, 400 tasks of 5 replicates at `a9f60f4` (the driver
+at `30f4397`, design SHA-256 `c3518604…`), replicate numbers 4,000 to 5,999. Each window's Phase 5
+triple was read against 1,000 draws of its own null (amendment 2026-11-27), and Test A as before.
+The first two pools' geometry, B and c. Composed on the workstation (`size_std.json`, SHA-256
+`e63e0c7b…`). Records: `results/study1_null_streams_size_2026-11-27/records_std/`.
+
+### The arms (share of 20,000 arms of 200 failed)
+
+| arm | split levels | every stream at α | the first stream alone | reference, independent streams |
+|---|---|---|---|---|
+| Phase 5 | **0.093** | 0.176 | 0.103 | 0.092 ± 0.026 |
+| Test A | 0.073 | 0.233 | 0.060 | 0.086 ± 0.028 |
+
+The reference is the uniform streams' (2026-11-27, second entry): the mean over 24 pools of 2,000,
+± the pool-to-pool SD, the error a pool's own rate carries.
+
+### The streams
+
+| stream | pool K–S p | share below 0.05 | under the registered triple (first pool) |
+|---|---|---|---|
+| Phase 5 central | 0.875 | 0.0540 | K–S p 0.000, 0.0020 |
+| Phase 5 period | 0.681 | 0.0515 | 0.883, 0.0620 |
+| central | 0.727 | 0.0455 | |
+| keep | 0.173 | 0.0450 | |
+| flip | 0.303 | 0.0540 | |
+
+Phase 5's decision p falls below 0.05 in 0.0485 of replicates, and Test A's in 0.0455. The largest
+correlation between streams is again the keep half with Phase 5's period reading, 0.184.
+
+### What it establishes
+
+- **The construction fixes the Phase-5 arm.** Under the registered triple it failed every arm,
+  because the central joint headline's p was conservative under the tuning set's varying rosters:
+  0.2% below 0.05, against 5.4% now. Its false-block rate at the split levels, 0.093, is what
+  independent calibrated streams give from a pool this size, 0.092 ± 0.026. That is within the
+  amendment's target of about 0.09.
+- **The Test-A arm reads as the first two pools did.** It gives 0.073 here, against 0.100 and 0.084
+  before, inside the reference's band.
+
+### What it does not establish
+
+- **The arm on the real substrate.** Pseudorandom clones of the tuning files hold the archive's
+  real gaps, which these all-valid binomial windows do not.
+- **A pool's own error.** The pool's two halves read the Phase-5 arm at 0.143 and 0.052. At half the
+  pool an arm is a fifth of it, so the halves bound the pool's error loosely.
+
+### What follows
+
+Nothing changes. Amendment 2026-11-27's "Measurements affected" field now names this entry.
+*Decided the same day by the owner: the rate stands, disclosed, and §6.8.1's note gives it as it
+gives the Test-A arm's (amendment 2026-11-26, fourth entry).*

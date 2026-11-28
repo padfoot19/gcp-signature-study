@@ -2107,3 +2107,30 @@ cluster time, against archive-level deviations large enough to raise the arm's f
 the owner's tolerance of 0.05. The line and its level are then brought to the owner and fixed here
 before any replicate. Everything else in the second entry stands: the substrate, the placement,
 what a placement reads, B, the null table, the seed.
+
+## 2026-11-28 (fourth entry) — §6.8.2's study: its line, fixed before any replicate
+
+*Approved by the owner on 2026-11-28, on the sizing of `docs/phase6_diagnostics.md` 2026-11-28.*
+
+**The cell.** The second entry's overlap cell alone: 100 synthetic archives with 200 placements
+each, the second entry's substrate, placement, readings, B = 1,000, null table and seed. About 1,260
+Vanda core-hours on CFP05.
+
+**The line.** For each of the five streams (Test A's central, keep and flip; Phase 5's central and
+period), a one-way ANOVA F-test across the 100 archives of the placements' probit p-values,
+Φ⁻¹(p − ½/(B + 1)), each at 0.01, a family of 0.05.
+- **Overlap stands** if no stream rejects. §6.8.2 then reads 200 overlapping placements of the one
+  tuning archive, and its arms keep §6.8's rule.
+- **It fails** if any stream rejects. A remedy, such as a band recalibrated for the dependence, is
+  then the owner's decision.
+- On the sizing model the line false-alarms at about 0.035, and catches the arms' false-block rate
+  rising by the owner's tolerance of 0.05 in about 94% of studies.
+
+**Reported, with no line:**
+- each stream's estimated intra-archive correlation, with its interval;
+- the dispersion χ² of its per-archive counts below 0.05;
+- the K–S of its per-archive K–S p-values;
+- the arms' false-block rates over the 100 archives, against the measured independent references
+  (Test A's 0.097; Phase 5's 0.093, from the standardised re-measurement, `docs/phase6_diagnostics.md`
+  2026-11-28, second entry);
+- redraws by cause, events read on the central rule only, and Phase 5 fallbacks.

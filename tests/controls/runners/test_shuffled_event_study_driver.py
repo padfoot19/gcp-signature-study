@@ -1,0 +1,329 @@
+"""Tests for ``scripts/study1_shuffled_event_study.py`` — §6.8.2's replicate-scheme study.
+
+Oracles: production's ``build_window`` and ``build_archive_index`` on parquet written from the
+synthetic archive's own trials; a roster change written out by hand; Newcombe's (1998) worked
+example for the interval; the exact binomial behind production's arm reader for the composition.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
+from gcpsig.controls.synthetic import PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.eventset.plan import PlannedWindow
+from gcpsig.network.phase5 import NullTable, build_null_table
+from gcpsig.paths.window import build_window
+from gcpsig.supervised.period_rule import combined_p
+
+_PATH = Path(__file__).parents[3] / "scripts" / "study1_shuffled_event_study.py"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("study1_shuffled_event_study", _PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["study1_shuffled_event_study"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+driver = _load()
+
+FIVE, SIX = (1, 2, 3, 4, 5), (1, 2, 3, 4, 5, 6)
+CHANGE = date(1999, 4, 1)
+
+
+def _rosters() -> dict[date, tuple[int, ...]]:
+    """1999-01-01 to 06-30 held: eggs 1 to 5, and egg 6 too from 1 April."""
+    out: dict[date, tuple[int, ...]] = {}
+    day = date(1999, 1, 1)
+    while day <= date(1999, 6, 30):
+        out[day] = SIX if day >= CHANGE else FIVE
+        day += timedelta(days=1)
+    return out
+
+
+@pytest.fixture(scope="module")
+def index() -> Any:
+    return driver.archive_index(_rosters(), [])
+
+
+class TestTheSyntheticArchive:
+    def test_its_windows_and_index_are_production_s_on_parquet_of_its_trials(
+        self, index: Any, tmp_path: Path
+    ) -> None:
+        archive = driver.SyntheticArchive(index, (1, 2, 3))
+        days = [date(1999, 3, 25) + timedelta(days=k) for k in range(5)]
+
+        class FromArchive:
+            def __init__(self) -> None:
+                self.days = iter(days)
+
+            def generate(
+                self, n_seconds: int, n_eggs: int, *, seed: int = 0
+            ) -> npt.NDArray[np.float32]:
+                return np.asarray(archive.day(next(self.days)), dtype=np.float32)
+
+        PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=FIVE).emit(days[0], days[-1], FromArchive())
+        for start, seconds in [
+            (datetime(1999, 3, 25, 0, 0, tzinfo=UTC), 900),
+            (datetime(1999, 3, 26, 23, 50, 7, tzinfo=UTC), 900),  # across a midnight
+            (datetime(1999, 3, 28, 13, 0, tzinfo=UTC), 3_600),
+        ]:
+            got, want = archive.window(start, seconds), build_window(tmp_path, start, seconds)
+            assert got.egg_ids == want.egg_ids
+            np.testing.assert_array_equal(got.trial_sums, want.trial_sums)
+            np.testing.assert_array_equal(got.valid_mask, want.valid_mask)
+        built = build_archive_index(tmp_path, days[0], days[-1])
+        for d in days:
+            assert built.days[d].egg_ids == index.days[d].egg_ids
+            np.testing.assert_array_equal(built.days[d].packed, index.days[d].packed)
+
+    def test_a_window_across_a_roster_change_holds_the_new_egg_for_its_part(
+        self, index: Any
+    ) -> None:
+        archive = driver.SyntheticArchive(index, (4,))
+        start = datetime(1999, 3, 31, 23, 55, tzinfo=UTC)
+        w = archive.window(start, 600)
+        assert w.egg_ids == SIX
+        assert not w.valid_mask[:300, 5].any() and w.valid_mask[300:, 5].all()
+        assert w.valid_mask[:, :5].all()
+        np.testing.assert_array_equal(w.trial_sums[300:, :], archive.day(CHANGE)[:300])
+
+    def test_a_day_is_its_archives_and_another_archive_draws_its_own(self, index: Any) -> None:
+        a, again, other = (driver.SyntheticArchive(index, s) for s in ((7,), (7,), (8,)))
+        d = date(1999, 2, 2)
+        np.testing.assert_array_equal(a.day(d), again.day(d))
+        assert not np.array_equal(a.day(d), other.day(d))
+        assert not np.array_equal(a.hour(d, 5), a.hour(d + timedelta(days=1), 5))
+        assert not np.array_equal(a.hour(d, 5), a.hour(d, 6))
+        assert a.day(d).shape == (86_400, 5) and a.day(d).max() <= 200
+
+
+def _event(i: int, start: datetime, hours: int) -> EventRecord:
+    return EventRecord(
+        id=i,
+        asterisk=False,
+        description=f"e{i}",
+        windows=((start, start + timedelta(hours=hours) - timedelta(seconds=1)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+
+
+def _small() -> tuple[EventRegistry, list[PlannedWindow]]:
+    events = [
+        _event(1, datetime(1999, 2, 10, 9, tzinfo=UTC), 1),
+        _event(2, datetime(1999, 3, 17, 20, tzinfo=UTC), 1),
+        _event(3, datetime(1999, 5, 5, 3, tzinfo=UTC), 2),
+    ]
+    planned = [
+        PlannedWindow(
+            event_id=e.id,
+            duration_seconds=900,
+            t_start=e.windows[0][0] + timedelta(minutes=22, seconds=30),
+            sample_set="tuning",
+            sub_duration=False,
+            include_rejected=False,
+        )
+        for e in events
+    ]
+    return EventRegistry(events=tuple(events)), planned
+
+
+def _table() -> NullTable:
+    built = build_null_table([5, 6], 900, draws=200, seed=3)
+    return NullTable(draws=200, moments=built.moments, fallback_draws=200)
+
+
+class TestAPlacement:
+    def test_it_reads_every_stream_and_combines_them_as_the_period_rule_does(
+        self, index: Any
+    ) -> None:
+        registry, planned = _small()
+        row = driver.read_placement(
+            driver.SyntheticArchive(index, (9,)), registry, planned, _table(), (11, 0, 0)
+        )
+        streams = ("central", "keep", "flip", "p5_central", "p5_period", "d2")
+        assert all(0.0 < row[k] <= 1.0 for k in streams)
+        pair = min(1.0, 2 * min(row["keep"], row["flip"]))
+        assert row["combined_a"] == combined_p(row["central"], pair)[0]
+        assert row["combined_5"] == combined_p(row["p5_central"], row["p5_period"])[0]
+        assert set(row["redraws"]) == {"registered", "placement", "admission", "unmatched"}
+        assert row["redraws"]["admission"] > 0  # the index holds half a year of 518 days
+        assert row["blocks"] + row["central_only"] <= 3
+
+    def test_a_placement_is_its_seeds_and_another_is_its_own(self, index: Any) -> None:
+        registry, planned = _small()
+
+        def row(archive_seed: int, parts: tuple[int, ...]) -> dict[str, Any]:
+            archive = driver.SyntheticArchive(index, (archive_seed,))
+            return dict(driver.read_placement(archive, registry, planned, _table(), parts))
+
+        a, again, other = row(9, (11, 0, 1)), row(9, (11, 0, 1)), row(9, (11, 0, 2))
+        assert a == again
+        assert (a["central"], a["keep"], a["p5_central"]) != (
+            other["central"],
+            other["keep"],
+            other["p5_central"],
+        )
+
+
+class TestTheTasks:
+    def test_each_part_s_table(self) -> None:
+        design = {"archives": 100, "table_keys": [7, 8, 30]}
+        assert [t.number for t in driver.tasks(design, "table")] == [7, 8, 30]
+        overlap = driver.tasks(design, "overlap")
+        assert [t.number for t in overlap] == list(range(100))
+        assert len({t.name for t in overlap}) == 100
+        with pytest.raises(ValueError):
+            driver.tasks(design, "independent")
+
+    def test_a_table_task_s_records_load_as_the_null_table(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(driver, "TABLE_DRAWS", 60)
+        design = {"seed": driver.SEED, "archives": 1, "table_keys": [5, 6]}
+        for t in driver.tasks(design, "table"):
+            body = driver.run_task(design, t, registry=EventRegistry(events=()), tables=None)
+            doc = {"task": {"part": t.part, "number": t.number}}
+            doc |= {"design_sha256": driver.design_digest(design), **body}
+            (tmp_path / f"{t.name}.json").write_text(json.dumps(doc))
+        table = driver.load_table(design, tmp_path)
+        assert set(table.moments) == {(5, 900), (6, 900)} and table.fallback_draws == 1_000
+        (tmp_path / "table_n006.json").unlink()
+        with pytest.raises(ValueError):
+            driver.load_table(design, tmp_path)
+
+
+def _archives(rho: float, seed: int, a: int = 100) -> list[list[dict[str, Any]]]:
+    """The sizing's random-effect model: each stream's p is Φ(√ρ·archive + √(1−ρ)·placement),
+    on B = 1,000's permutation grid as a permutation p is."""
+    from scipy.stats import norm
+
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(a):
+        effect = rng.standard_normal(len(driver.STREAMS))
+        z = np.sqrt(rho) * effect + np.sqrt(1 - rho) * rng.standard_normal((200, len(effect)))
+        grid = driver.B + 1
+        p = np.ceil(norm.cdf(z) * grid) / grid
+        redraws = {"registered": 1, "placement": 0, "admission": 2, "unmatched": 0}
+        out.append(
+            [
+                {k: float(p[j, i]) for i, k in enumerate(driver.STREAMS)}
+                | {"redraws": redraws, "central_only": 1, "fell_back": 0}
+                for j in range(200)
+            ]
+        )
+    return out
+
+
+class TestTheComposition:
+    def test_the_anova_is_scipy_s_one_way_f_test(self) -> None:
+        from scipy.stats import f_oneway
+
+        z = np.random.default_rng(1).standard_normal((12, 30)) + np.linspace(0, 0.3, 12)[:, None]
+        got = driver.anova(z)
+        want = f_oneway(*z)
+        assert got["F"] == pytest.approx(want.statistic, rel=1e-12)
+        assert got["p"] == pytest.approx(want.pvalue, rel=1e-9)
+
+    def test_the_correlation_estimate_recovers_a_known_one(self) -> None:
+        archives = _archives(0.02, seed=2)
+        z = driver.probit(np.asarray([[r["central"] for r in rows] for rows in archives]))
+        est = driver.anova(z)
+        lo, hi = est["rho_interval_95"]
+        assert lo < 0.02 < hi and abs(est["rho"] - 0.02) < 0.01
+
+    def test_the_probit_keeps_a_p_of_one_finite_and_its_order(self) -> None:
+        grid = np.arange(1, driver.B + 2) / (driver.B + 1)
+        z = driver.probit(grid)
+        assert np.isfinite(z).all() and (np.diff(z) > 0).all()
+
+    @pytest.mark.parametrize("bad", [0.0, 0.0004, 1.01, float("nan")])
+    def test_a_value_off_the_permutation_range_is_refused(self, bad: float) -> None:
+        with pytest.raises(ValueError):
+            driver.probit([0.5, bad])
+
+    def test_no_archive_effect_stands_and_a_large_one_fails(self) -> None:
+        assert driver.compose(_archives(0.0, seed=3))["reading"] == "stands"
+        failing = driver.compose(_archives(0.01, seed=4))
+        assert failing["reading"] == "fails"
+        assert all(v["rejects"] for v in failing["streams"].values())
+
+    def test_the_false_blocks_are_production_s_reader_s(self) -> None:
+        from gcpsig.controls.runners.pseudorandom_substrate import split_level_arm
+
+        archives = _archives(0.004, seed=5, a=30)
+        out = driver.compose(archives)
+        for arm, streams in (("test_a", driver.TEST_A_STREAMS), ("phase5", driver.PHASE5_STREAMS)):
+            counted = np.mean(
+                [
+                    not split_level_arm({k: [r[k] for r in rows] for k in streams}).passed
+                    for rows in archives
+                ]
+            )
+            assert out["false_blocks"][arm]["rate"] == counted
+        assert out["false_blocks"]["test_a"]["reference"] == 0.097
+        assert out["false_blocks"]["phase5"]["reference"] == 0.093
+        assert out["redraws"]["admission"] == 2.0 and out["archives"] == 30
+
+    def test_a_missing_foreign_or_short_record_is_refused(self, tmp_path: Path) -> None:
+        design = {"seed": driver.SEED, "archives": 2, "table_keys": [5]}
+        digest = driver.design_digest(design)
+        rows = _archives(0.0, seed=6, a=2)
+        for k in range(2):
+            doc = {
+                "task": {"part": "overlap", "number": k},
+                "design_sha256": digest,
+                "rows": rows[k],
+            }
+            (tmp_path / f"overlap_a{k:04d}.json").write_text(json.dumps(doc))
+        assert len(driver.read_archives(design, tmp_path)) == 2
+        bad = json.loads((tmp_path / "overlap_a0001.json").read_text())
+        for broken in (
+            {**bad, "design_sha256": "other"},
+            {**bad, "rows": bad["rows"][:-1]},
+        ):
+            (tmp_path / "overlap_a0001.json").write_text(json.dumps(broken))
+            with pytest.raises(ValueError):
+                driver.read_archives(design, tmp_path)
+        (tmp_path / "overlap_a0001.json").unlink()
+        with pytest.raises(ValueError):
+            driver.read_archives(design, tmp_path)
+
+
+def test_the_reading_rejects_a_stream_below_its_level_and_fails_on_any_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each stream's ANOVA p set at the call site: 0.009 rejects at 0.01 and 0.011 does not, and
+    one stream's rejection is enough to fail the line."""
+    archives = _archives(0.0, seed=7, a=4)
+    for ps, reading in (
+        ([0.011] * 5, "stands"),
+        ([0.5, 0.5, 0.009, 0.5, 0.5], "fails"),
+        ([0.0099, 0.011, 0.011, 0.011, 0.011], "fails"),
+    ):
+        it = iter(ps)
+        monkeypatch.setattr(driver, "anova", lambda z, it=it: {"F": 1.0, "p": next(it)})
+        out = driver.compose(archives)
+        assert out["reading"] == reading
+        assert [v["rejects"] for v in out["streams"].values()] == [p < 0.01 for p in ps]

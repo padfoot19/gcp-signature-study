@@ -59,7 +59,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -364,16 +364,109 @@ def null_moments(
     return moments
 
 
-def standardised_triple(window: Window, *, draws: int = NULL_DRAWS) -> npt.NDArray[np.float64]:
+@dataclass(frozen=True, eq=False)
+class NullTable:
+    """Null moments by (egg count, seconds), for windows with every second valid.
+
+    Such a window's null depends on its egg count and length alone, so one table of many draws
+    is the per-window construction's limit as its draws grow (amendment 2026-11-27). A
+    calibration whose windows are all of that kind may read it with a reason, as it may read
+    fewer permutations; production draws each window's own (:data:`NULL_DRAWS`).
+    """
+
+    #: The draws each key's moments were read from.
+    draws: int
+    #: Each key's ``(2, 3)`` mean and SD, as :func:`null_moments` returns them.
+    moments: Mapping[tuple[int, int], npt.NDArray[np.float64]]
+    #: The draws a window outside the table reads of its own, as production does, seeded by
+    #: :func:`window_null_seed`; ``None`` refuses such a window.
+    fallback_draws: int | None = None
+
+    # Holds arrays, so it compares by identity: a generated ``__eq__`` would raise on their
+    # ambiguous truth (``tests/audit/test_numpy_dataclass_equality.py``).
+
+    def lookup(self, window: Window) -> npt.NDArray[np.float64]:
+        """Return the window's null moments: the table's, or its own draws outside the table.
+
+        Raises
+        ------
+        ValueError
+            If a second of the window is not valid, so its null is not the table's, and there is
+            no ``fallback_draws``.
+        KeyError
+            If the table holds no moments for the window's egg count and length, and there is no
+            ``fallback_draws``.
+        """
+        valid = np.asarray(window.valid_mask, dtype=bool)
+        key = (len(window.egg_ids), int(window.duration_seconds))
+        if valid.all() and key in self.moments:
+            return self.moments[key]
+        if self.fallback_draws is not None:
+            return null_moments(valid, draws=self.fallback_draws, seed=window_null_seed(window))
+        if not valid.all():
+            raise ValueError("a null table holds windows with every second valid only")
+        return self.moments[key]
+
+
+def build_null_table(
+    egg_counts: Sequence[int], duration_seconds: int, *, draws: int, seed: int
+) -> NullTable:
+    """Return a :class:`NullTable` for every-second-valid windows of these counts and length.
+
+    Each key draws from its own stream, keyed on ``seed``, the count and the length.
+    """
+    return NullTable(
+        draws=draws,
+        moments={
+            (n, duration_seconds): null_moments(
+                np.ones((duration_seconds, n), dtype=bool),
+                draws=draws,
+                seed=np.random.SeedSequence([seed, n, duration_seconds]),
+            )
+            for n in sorted(set(egg_counts))
+        },
+    )
+
+
+def standardised_triple(
+    window: Window, *, draws: int = NULL_DRAWS, table: NullTable | None = None
+) -> npt.NDArray[np.float64]:
     """Return a window's M_b triple read against its own null (§6.7, amendment 2026-11-27).
 
     The registered triple less its null mean, over its null SD, coordinate by coordinate, from
     ``draws`` draws of N(0, 1) trials on the window's valid cells at its egg count, seeded by
-    :func:`window_null_seed`.
+    :func:`window_null_seed`; or, given ``table``, from the table's moments for its key.
     """
     raw = registered_triple(window)
-    moments = null_moments(window.valid_mask, draws=draws, seed=window_null_seed(window))
+    moments = (
+        table.lookup(window)
+        if table is not None
+        else null_moments(window.valid_mask, draws=draws, seed=window_null_seed(window))
+    )
     return np.asarray((raw - moments[0]) / moments[1], dtype=np.float64)
+
+
+def require_null_table(
+    table: NullTable | None, *, context: str, exploratory_reason: str | None
+) -> None:
+    """Refuse a :class:`NullTable` without a reason: production draws each window's own null.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``table`` is given and no reason is.
+    TypeError
+        If ``exploratory_reason`` is given and is not a non-blank string.
+    """
+    if table is None:
+        return
+    if exploratory_reason is None:
+        raise ProtocolViolationError(
+            f"{context}: §6.7 draws each window's own null (amendment 2026-11-27); a null table "
+            "is a calibration's limit and needs a reason"
+        )
+    if not isinstance(exploratory_reason, str) or not exploratory_reason.strip():
+        raise TypeError("exploratory_reason must be a non-blank string")
 
 
 def require_null_draws(
@@ -403,7 +496,9 @@ def require_null_draws(
         raise TypeError("exploratory_reason must be a non-blank string")
 
 
-def _summarise_window(window: Window, null_draws: int | None = NULL_DRAWS) -> _WindowSummary:
+def _summarise_window(
+    window: Window, null_draws: int | None = NULL_DRAWS, table: NullTable | None = None
+) -> _WindowSummary:
     """Build one window's primary matrix M_b and D⁽²⁾ and reduce to their summaries.
 
     The primary matrix is **M_b**, the per-second cross-egg correlation matrix:
@@ -416,11 +511,12 @@ def _summarise_window(window: Window, null_draws: int | None = NULL_DRAWS) -> _W
     Outcome-8 locus) is unchanged.
     """
     m_b = correlation_matrix(z_score(window.trial_sums).T)
-    triple = (
-        np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
-        if null_draws is None
-        else standardised_triple(window, draws=null_draws)
-    )
+    if table is not None:
+        triple = standardised_triple(window, table=table)
+    elif null_draws is None:
+        triple = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+    else:
+        triple = standardised_triple(window, draws=null_draws)
     return _WindowSummary(
         primary_triple=triple,
         inverse_participation=leading_eigenvector_participation(m_b),
@@ -533,6 +629,7 @@ def run_phase5(
     active_set_shortfall_reason: str | None = None,
     null_draws: int | None = NULL_DRAWS,
     baseline_events: Sequence[int] | None = None,
+    null_table: NullTable | None = None,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -620,6 +717,10 @@ def run_phase5(
         calibrations, whose windows have one count. An archive's events never have one count,
         so a run on one gives it; the count is recorded as
         :attr:`Phase5Result.baselines_off_event_set`.
+    null_table
+        A :class:`NullTable` the windows' null moments are read from in place of each window's
+        own draws: a calibration's limit for windows with every second valid, which needs
+        ``exploratory_reason`` (:func:`require_null_table`). The result records its draws.
 
     Returns
     -------
@@ -735,13 +836,21 @@ def run_phase5(
             "active_set_shortfall_reason to declare that fallback."
         )
 
-    require_null_draws(
-        null_draws,
-        context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
-        exploratory_reason=exploratory_reason,
-    )
-    event_summaries = [_summarise_window(w, null_draws) for w in event_windows]
-    baseline_summaries = [_summarise_window(w, null_draws) for w in baseline_windows]
+    if null_table is None:
+        require_null_draws(
+            null_draws,
+            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+            exploratory_reason=exploratory_reason,
+        )
+    else:
+        require_null_table(
+            null_table,
+            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+            exploratory_reason=exploratory_reason,
+        )
+        null_draws = null_table.draws
+    event_summaries = [_summarise_window(w, null_draws, null_table) for w in event_windows]
+    baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baseline_windows]
 
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])

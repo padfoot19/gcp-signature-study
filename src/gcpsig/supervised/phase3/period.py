@@ -51,7 +51,7 @@ from gcpsig.eventset.sets import sets_read
 from gcpsig.paths.features import NoCompleteSubpathError, window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.features import ArmRunRefusedError, ContrastFeatures
+from gcpsig.supervised.phase3.features import ArmRunRefusedError, ContrastFeatures, WindowSource
 from gcpsig.supervised.phase3.run import PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
@@ -99,12 +99,13 @@ PERIOD_ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
 
 
 def _tile_feature(
-    processed_dir: Path,
+    processed_dir: Path | None,
     start: datetime,
     duration: int,
     tau: int,
     excluded_eggs: frozenset[int],
     arm: str,
+    window_of: WindowSource | None = None,
 ) -> npt.NDArray[np.float64]:
     """Return one tile's feature, its out-of-bound trials removed on that arm.
 
@@ -116,7 +117,12 @@ def _tile_feature(
     ArmRunRefusedError
         On an arm, if its removal leaves the tile with no complete sub-path (§8).
     """
-    window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
+    if window_of is not None:
+        window = window_of(start, duration)
+    elif processed_dir is not None:
+        window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
+    else:
+        raise ValueError("a tile needs a processed archive or a window source")
     if arm == "out_of_bound_excluded":
         window = window.without_out_of_bound()
     try:
@@ -133,18 +139,19 @@ def _tile_feature(
 
 
 def _schedule_sums(
-    processed_dir: Path,
+    processed_dir: Path | None,
     spans: Sequence[Span],
     tau: int,
     groups: Sequence[npt.NDArray[np.intp]],
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     arm: str = "primary",
+    window_of: WindowSource | None = None,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return one schedule's feature sum and per-group squared-norm sums over its tiles."""
     total: npt.NDArray[np.float64] | None = None
     squares = np.zeros(len(groups), dtype=np.float64)
     for start, duration in spans:
-        f = _tile_feature(processed_dir, start, duration, tau, excluded_eggs, arm)
+        f = _tile_feature(processed_dir, start, duration, tau, excluded_eggs, arm, window_of)
         total = f.copy() if total is None else total + f
         squares += np.asarray([float(f[g] @ f[g]) for g in groups])
     if total is None:
@@ -153,12 +160,13 @@ def _schedule_sums(
 
 
 def _block(
-    processed_dir: Path,
+    processed_dir: Path | None,
     schedules: Sequence[Sequence[Span]],
     keep: npt.NDArray[np.bool_],
     tau: int,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     arm: str = "primary",
+    window_of: WindowSource | None = None,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     groups = pr.feature_groups(PERIOD_DEPTH)
     rows = [
@@ -169,6 +177,7 @@ def _block(
             groups,
             excluded_eggs,
             arm,
+            window_of,
         )
         for spans in schedules
     ]
@@ -176,7 +185,7 @@ def _block(
 
 
 def prepare_period_blocks(
-    processed_dir: Path | str,
+    processed_dir: Path | str | None,
     registry: EventRegistry,
     event_ids: Sequence[int],
     *,
@@ -186,6 +195,7 @@ def prepare_period_blocks(
     tau: int,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     sample_set: str = "main",
+    window_of: WindowSource | None = None,
 ) -> PeriodBlocks:
     """Build the rule's blocks for ``event_ids`` from the archive (§5.3, items 1 and 2).
 
@@ -193,7 +203,9 @@ def prepare_period_blocks(
     §6.8.6's leave-one-egg re-run, with an ``index`` derived without them too
     (:meth:`gcpsig.eventset.index.ArchiveIndex.without_egg`). ``sample_set`` is the set the
     shadows are weeks of: the main set, or the tuning set for §6.8.1's and §6.8.2's controls
-    (amendment 2026-11-26, fourth entry).
+    (amendment 2026-11-26, fourth entry). ``window_of`` is where the trials come from in place of
+    ``processed_dir``, a calibration's synthetic archive
+    (:data:`gcpsig.supervised.phase3.features.WindowSource`); production leaves it out.
 
     Raises
     ------
@@ -202,7 +214,7 @@ def prepare_period_blocks(
     ValueError
         If no event keeps a position, or a tile the index admits has no feature on the archive.
     """
-    directory = Path(processed_dir)
+    directory = None if processed_dir is None else Path(processed_dir)
     by_id = {e.id: e for e in registry.events}
     occupancy = registered_occupancy(registry)
     ids: list[int] = []
@@ -236,7 +248,9 @@ def prepare_period_blocks(
             left[event_id] = "no_kept_position"
             continue
         spans = [[(t, pr.TILE_SECONDS) for t in s] for s in schedules]
-        block_sum, block_squares = _block(directory, spans, keep, tau, excluded_eggs)
+        block_sum, block_squares = _block(
+            directory, spans, keep, tau, excluded_eggs, window_of=window_of
+        )
         ids.append(event_id)
         weeks_of.append(weeks)
         starts_of.append(starts)
@@ -306,14 +320,24 @@ def period_arm_blocks(
 
 
 def period_reading(
-    blocks: PeriodBlocks, *, c_phi: float, n_permutations: int, exploratory_reason: str | None
+    blocks: PeriodBlocks,
+    *,
+    c_phi: float,
+    n_permutations: int,
+    exploratory_reason: str | None,
+    seed: int | None = None,
 ) -> pr.PeriodResult:
-    """Run the rule at the selected c (§5.3, items 3–5), on the harness's seed rule."""
+    """Run the rule at the selected c (§5.3, items 3–5), on the harness's seed rule.
+
+    ``seed`` replaces that rule for a caller whose replicates must draw their own permutations:
+    §6.8.2's, whose placements share one archive (``docs/preregistration_design_notes.md``
+    2026-11-28, second entry).
+    """
     return pr.run_period_test(
         blocks.sums.at_c(c_phi, depth=PERIOD_DEPTH),
         depth=PERIOD_DEPTH,
         n_permutations=n_permutations,
-        seed=None,
+        seed=seed,
         exploratory_reason=exploratory_reason,
     )
 

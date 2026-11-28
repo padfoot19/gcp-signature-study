@@ -36,8 +36,10 @@ from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.network.phase5 import (
     NULL_DRAWS,
+    NullTable,
     registered_triple,
     require_null_draws,
+    require_null_table,
     standardised_triple,
 )
 from gcpsig.paths.window import Window
@@ -53,18 +55,29 @@ def tile_triple(
     *,
     null_draws: int | None = NULL_DRAWS,
     exploratory_reason: str | None = None,
+    null_table: NullTable | None = None,
 ) -> npt.NDArray[np.float64]:
     """Return a tile's M_b triple as Phase 5 reads one from a window (§6.7).
 
     Against its own null since amendment 2026-11-27
     (:func:`gcpsig.network.phase5.standardised_triple`); ``None`` reads the registered triple,
-    which, like fewer than :data:`gcpsig.network.phase5.NULL_DRAWS` draws, needs a reason.
+    which, like fewer than :data:`gcpsig.network.phase5.NULL_DRAWS` draws, needs a reason. A
+    ``null_table`` replaces the tile's own draws with the table's, a calibration's limit for a
+    tile with every second valid, and needs a reason too.
 
     Raises
     ------
     ProtocolViolationError
-        As :func:`gcpsig.network.phase5.require_null_draws`.
+        As :func:`gcpsig.network.phase5.require_null_draws` and
+        :func:`gcpsig.network.phase5.require_null_table`.
     """
+    if null_table is not None:
+        require_null_table(
+            null_table,
+            context="§6.7 period reading, one tile",
+            exploratory_reason=exploratory_reason,
+        )
+        return standardised_triple(window, table=null_table)
     require_null_draws(
         null_draws, context="§6.7 period reading, one tile", exploratory_reason=exploratory_reason
     )

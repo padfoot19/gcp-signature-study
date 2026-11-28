@@ -27,7 +27,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -90,24 +90,37 @@ class ContrastFeatures:
         return self.events[:, :dim], self.baselines[:, :dim]
 
 
+#: Where a window's trials come from, in place of the cleaned archive: ``(start, seconds)`` to the
+#: window ``build_window`` would return on the source's archive, §4.2's excluded eggs already out.
+#: A calibration's synthetic archive passes one; production reads the processed directory.
+WindowSource = Callable[[datetime, int], Window]
+
+
 def _window(
-    processed_dir: Path,
+    processed_dir: Path | None,
     start: datetime,
     duration: int,
     out_of_bound_excluded: bool,
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    window_of: WindowSource | None = None,
 ) -> Window:
-    window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
+    if window_of is not None:
+        window = window_of(start, duration)
+    elif processed_dir is not None:
+        window = build_window(processed_dir, start, duration, excluded_eggs=excluded_eggs)
+    else:
+        raise ValueError("a window needs a processed archive or a window source")
     return window.without_out_of_bound() if out_of_bound_excluded else window
 
 
 def contrast_features(
-    processed_dir: Path | str,
+    processed_dir: Path | str | None,
     matched: Sequence[tuple[PlannedWindow, MatchedWindow]],
     *,
     tau: int,
     arm: str = "primary",
     excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    window_of: WindowSource | None = None,
 ) -> ContrastFeatures:
     """Build one contrast's features: each event window and its baselines, at ``tau``.
 
@@ -130,6 +143,9 @@ def contrast_features(
     excluded_eggs
         The eggs read as absent: §4.2's seven by default, and one more for §6.8.6's leave-one-egg
         re-run (:mod:`gcpsig.supervised.phase3.gate`).
+    window_of
+        Where the trials come from in place of ``processed_dir`` (:data:`WindowSource`): a
+        calibration's synthetic archive. Production leaves it out.
 
     Raises
     ------
@@ -142,7 +158,7 @@ def contrast_features(
     """
     if arm not in {"primary", "out_of_bound_excluded", "error_list"}:
         raise ValueError(f"unknown arm {arm!r}")
-    directory = Path(processed_dir)
+    directory = None if processed_dir is None else Path(processed_dir)
     durations = {w.duration_seconds for w, _ in matched} | {m.duration_seconds for _, m in matched}
     if len(durations) > 1 or any(m.tau != tau for _, m in matched):
         raise ValueError(f"a contrast is one T and one tau; got T {sorted(durations)}")
@@ -171,7 +187,9 @@ def contrast_features(
     event_ids: list[int] = []
     owners: list[int] = []
     for planned, match in matched:
-        window = _window(directory, planned.t_start, planned.duration_seconds, oob, excluded_eggs)
+        window = _window(
+            directory, planned.t_start, planned.duration_seconds, oob, excluded_eggs, window_of
+        )
         rows["e"].append(feature(window, f"event {planned.event_id}'s window"))
         whole = echo(window)
         if whole is not None:
@@ -179,7 +197,9 @@ def contrast_features(
             rows["ee"].append(whole)
         event_ids.append(planned.event_id)
         for start in match.baselines:
-            baseline = _window(directory, start, match.duration_seconds, oob, excluded_eggs)
+            baseline = _window(
+                directory, start, match.duration_seconds, oob, excluded_eggs, window_of
+            )
             rows["b"].append(feature(baseline, f"a baseline of event {planned.event_id}"))
             whole = echo(baseline)
             if whole is not None:

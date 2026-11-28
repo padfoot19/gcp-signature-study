@@ -3789,6 +3789,14 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-28: the placement step BUILT, the owner's rules of that day
+      (gcpsig.controls.runners.shuffled_event.draw_placement: whole-day shifts with the time of
+      day kept; a redraw on a collision with a real or placed registered window, an unadmitted
+      T-window or no baseline; fewer than five shadow weeks read on the central rule only; Phase
+      5's own exact-set baselines). The replicate scheme is under study
+      (scripts/study1_shuffled_event_study.py, docs/preregistration_design_notes.md 2026-11-28,
+      second to fourth entries). Still absent: the runner that reads placements on the real
+      tuning archive and writes the verdict, and the amendment fixing §6.8.2's specification.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K2). Archive-gated and
       correctly unbuildable now; what was owed is the record. run_shuffled_event_control draws
       i.i.d. BinomialNullGenerator windows exactly as run_pseudorandom_control does: no event
