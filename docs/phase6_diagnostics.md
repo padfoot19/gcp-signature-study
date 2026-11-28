@@ -5547,6 +5547,11 @@ workstation (`study.json`, SHA-256 `5bcefbd5…`). Records:
 - **The period rule's halves and Phase 5's streams carry none detectable.** Each interval covers 0
   and sits below the tolerance point.
 
+**The matcher it ran.** The study ran at `a4e8117`, before amendment 2026-11-28's sixth §4.5
+criterion (`83fa388`: a baseline's share of complete sub-paths within ±0.05) reached this branch.
+In these all-valid archives every second is reported, so every window's share is 1 and the criterion
+removes nothing, except a window touching 1998-08-01 to 04. The reading stands under it.
+
 ### What it does not establish
 
 - **The mechanism.** It is a hypothesis, not measured. Each event keeps its time of day, so its
@@ -5561,3 +5566,48 @@ workstation (`study.json`, SHA-256 `5bcefbd5…`). Records:
 
 The remedy is the owner's decision (fourth entry's line). Overlapping placements as specified do not
 meet the study's line for Test A's central stream.
+
+## 2026-11-29 (second entry) — §6.8.2's archive effect, diagnosed: each event's fixed-time window set does not explain it
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic archives only; no archive
+file read. **This entry measures; it moves no registered value.** The owner chose on 2026-11-29 to
+diagnose the mechanism before choosing a remedy for the study's failure (this file, 2026-11-29).
+
+**What was run.** `scripts/study1_shuffled_event_mechanism.py` (`ee9cd21`, job pinned `9d47e58`,
+plan md5 `903fd00e…`, seed 2026112901). Each of the study's 100 synthetic archives was rebuilt from
+its seed. For each of the 41 events it read the fixed set, its T-window at its own time of day on
+every day of its shift range, and four pool windows a day at minute offsets within ±1 hour. Each
+window's φ-weighted feature is production's. D is the squared norm of the events' mean gap. Vanda
+`1645266`, charged to personal-e1353371, exit 0, 100 records. Composed on the workstation against the
+study's records (`mechanism_result.json`, SHA-256 in the results folder). Records:
+`results/study1_shuffled_event_mechanism_2026-11-29/`.
+
+**The reading, fixed before any archive was rebuilt:** the Spearman correlation across archives
+between D and the archive's mean probit central p, supported if negative at one-sided p < 0.01, with
+the keep and flip halves as controls.
+
+| stream | Spearman with D | one-sided p | Pearson² |
+|---|---|---|---|
+| central | −0.041 | 0.34 | 0.013 |
+| keep (control) | −0.203 | 0.022 | 0.033 |
+| flip (control) | +0.016 | 0.56 | 0.005 |
+
+D averages 1.68e-6 with SD 1.36e-6 across archives.
+
+### What it establishes
+
+- **The fixed-time-set hypothesis is not supported.** The offset accounts for about 1% of the
+  central stream's variation between archives, and it does not order the archives' central p-values.
+
+### What it does not establish
+
+- **Another mechanism.** Exact reuse of an event's date across placements predicts an effect of
+  about 1/518 too. But it should reach the period halves, whose blocks are reused as often, and they
+  show none (this file, 2026-11-29).
+- **That the study's rejection is real.** The line false-alarms in about 0.035 of studies on the
+  sizing model, and the central stream rejected at p = 0.0031 with the other four streams null. A
+  replication would separate a real effect from the line's own false alarm.
+
+### What follows
+
+The remedy, or a replication first, is the owner's decision.
