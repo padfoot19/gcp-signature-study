@@ -3966,12 +3966,18 @@ commitments:
     exercised_by:
       - tests/anomaly/test_scan.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/anomaly/scan.py
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
       - src/gcpsig/controls/phase4_scan_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
-      FILED AND BUILT 2026-11-27 with the amendment. The rule's basis is the two-stage
+      THE POST-LOCK RUN, 2026-11-28 (s1-phase4-run-driver): the driver sums the two counts over its
+      chunks' records and echoes them apart; on an archive with a forty-minute outage and two lost
+      seconds they are the damage's, six windows with no feature and ten partial, less the holdout;
+      the post-lock reading refuses a verdict without the partial count, or whose counts do not
+      account for the grid. FILED AND BUILT 2026-11-27 with the amendment. The rule's basis is the two-stage
       partial-window measurement (docs/phase4_diagnostics.md 2026-11-13 and 2026-11-27; register
       R36). Every floor held when outages were independent of events or followed their era, and
       only this one held when they coincided with events. One check in _signature_for_window
@@ -7363,19 +7369,26 @@ commitments:
       Outcome 5 holds when the §6.6 headline is not enriched and the Box-Pierce Q of the scan's
       de-seasonalised daily mean normal scores over day lags 1-7 exceeds 18.42; the fitted seasonal
       amplitude is reported and not counted.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.cross_day_structure
       - gcpsig.anomaly.enrichment.box_pierce
       - gcpsig.anomaly.enrichment.seasonal_amplitude
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/runners/test_aggregator.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+      - scripts/study1_phase4_run.py
     note: >
+      WIRED 2026-11-28 (s1-phase4-run-driver): Q, the empty days and the amplitude are produced by
+      the post-lock driver's composition, and the post-lock reading (read_phase4_verdict) re-derives
+      Outcome 5 from Q and the zone and refuses a verdict whose flag disagrees, or whose Q is unread.
+      The assembly that would consume the reading is still unwired (s1-base-outcome-assembly).
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -7417,9 +7430,15 @@ commitments:
     exercised_by:
       - tests/anomaly/test_enrichment.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      PHASE-4 HALF WIRED 2026-11-28 (s1-phase4-run-driver): the post-lock driver composes the
+      headline and arm (iii) through the runner's composition, the rejected events read from the
+      pinned calendar file and checked against PHASE4_REJECTED_SHA256 at its fit and its compose; on a
+      real nine-day scan arm (iii) alone reads the rejected event. Still implemented_unwired for the
+      Phase-1 half: reproduce_stouffer_z's caller, acquisition.reproduction, has none.
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -10400,7 +10419,7 @@ commitments:
       Sensitivity arms, deciding nothing: all events the Include column does not reject; the headline
       set also excluding runs touching 20-22 Sep; the headline rule with the Include column ignored. The 10% variance-norm holdout is
       fit-only and never scored, so it is absent from the aggregate.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.build_aggregate_score_field
       - gcpsig.anomaly.enrichment.aggregate_event_arms
@@ -10413,9 +10432,17 @@ commitments:
       - tests/anomaly/test_enrichment_aggregate.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/runners/test_phase4_enrichment_control.py
+      - tests/controls/test_phase4_run.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      WIRED 2026-11-28 (s1-phase4-run-driver): the aggregate is composed by the runner's
+      compose_phase4_anomaly_scan, which the post-lock driver calls on its chunks' field
+      (scripts/study1_phase4_run.py through gcpsig.controls.phase4_run.compose_run) as
+      run_phase4_anomaly_scan calls it on its one-process scan; the two verdicts are equal on a real
+      nine-day scan whose headline, Peace-Day and Include-ignored arms read different events (no
+      event falls near New Year there, so the all-events arm is the headline's). Not yet run on the
+      archive.
       UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
       run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
       wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
@@ -10715,11 +10742,52 @@ commitments:
       headline aggregate and its three sensitivity arms, Outcome 5's Q and the seasonal amplitude;
       the assembly audits the verdict's registered constants, its span (s1-phase4-run-span) and
       its calendar, the echoed calendar_sha256 against the registered digest (s1-phase4-calendar).
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_run.fit_run
+      - gcpsig.controls.phase4_run.scan_block
+      - gcpsig.controls.phase4_run.compose_run
+      - gcpsig.controls.phase4_run.write_run_verdict
+      - gcpsig.controls.phase4_run.read_phase4_verdict
+      - gcpsig.controls.phase4_run.phase4_verdict_failures
+      - gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs
+      - gcpsig.controls.runners.phase4_anomaly_scan.compose_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_anomaly_scan.PREREGISTERED_ECHO
+    exercised_by:
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
     note: >
+      BUILT 2026-11-28, and not run: it runs after lock-in, from a clone pinned at R
+      (scripts/hpc/phase4/study1_phase4_run.pbs refuses to run until PRECOMMIT_SHA is set there).
+      gcpsig.controls.phase4_run and scripts/study1_phase4_run.py, in steps. fit: the runner's input
+      checks (check_phase4_inputs, split out of run_phase4_anomaly_scan) before the fit, then one
+      holdout fit at the production defaults. scan: an array of date-range blocks on that one fit,
+      §6.8.5's chunk machinery reused unchanged (64 chunks in six blocks on the main set). compose:
+      the fit's record and every chunk's must name the composing commit and the fit's archive, and
+      the events must be the fit's; the two unscored counts are the chunks' sums; the field is formed
+      from the chunks and run through the runner's own composition (compose_phase4_anomaly_scan,
+      split out the same way), which checks the inputs again; the verdict is written once. On a
+      nine-day archive with outages in three chunks, run as a real run with the pins moved onto it,
+      the chunked verdict equals the one-process runner's field for field, and the two counts are
+      the archive's damage (tests/controls/test_phase4_run.py). The post-lock reading,
+      read_phase4_verdict, audits the registered constants against the runner's PREREGISTERED_ECHO
+      (exactly; the lock-in gate's Phase-4 row now reads the same table), the span
+      (s1-phase4-run-span), the calendar and rejected digests (s1-phase4-calendar), the counts against
+      the grid, and re-derives the zone and Outcome 5 from the numbers; each audit is refused alone
+      by one change to a real verdict. The driver's compose step reads a real verdict back through
+      it. Its consumer, the assembly that would pass the two values into OutcomeInputs, is
+      s1-base-outcome-assembly's and is unwired. NOT ENFORCED, and reported to the owner: the Lock-in
+      clause's order, the main-set clone's scan before the real scan's result is read (§6.8 item 5
+      (a-iv)), since that scan has no driver (s1-phase4-pseudorandom-arms); and which archive ran,
+      a recorded path. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
+      strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
+      start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and
+      loaders to phase4_enrichment_control, all re-exported by phase4_control_run;
+      tests/controls/test_anchor_quarantine.py walks phase4_run as a main-set module. Memory and the
+      real archive's per-window cost are unmeasured; the job's 48 GB is §6.8.5's, a placeholder the
+      fit and block records' peak RSS replace. Earlier history follows.
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K3).
       run_phase4_anomaly_scan and write_phase4_anomaly_scan_verdict have no caller in src/ or
       scripts/ beyond runners/__init__'s re-export, and no PBS job runs them. The runner fits and
@@ -10834,13 +10902,26 @@ commitments:
     statement: >
       The Phase-4 run reads the main set (2000-01-01 to 2015-12-31, D = 5,844), and its verdict is
       refused off it.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs
+      - gcpsig.controls.phase4_run.fit_run
+      - gcpsig.controls.phase4_run.compose_run
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_phase4_anomaly_scan.py
-    wired_into: []
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
+      ASSEMBLY HALF BUILT 2026-11-28 with s1-phase4-run-driver. The driver's fit refuses a real run
+      off the main set before the fit, and its compose refuses one again (check_phase4_inputs, the
+      runner's; each cell through the driver's command line: a day late, a day short, a day early);
+      the post-lock reading, read_phase4_verdict, refuses a real verdict whose echoed span is not
+      [2000-01-01, 2016-01-01) or is naive. Wired: the driver and its job; not yet run.
       RUNNER HALF BUILT 2026-10-02 (chunk-6 linear L1): a real run (synthetic_stand_in=False) off
       the main set is refused before the fit, every off-by-a-day cell tested. Unwired: the runner
       has no production caller (s1-phase4-run-driver), and the assembly's audit of the echoed span
@@ -10875,14 +10956,31 @@ commitments:
       - gcpsig.controls.runners.phase4_enrichment_control.compose_phase4_enrichment_control
       - gcpsig.controls.runners.phase4_enrichment_control.PHASE4_REJECTED_SHA256
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+      - gcpsig.controls.runners.phase4_enrichment_control.MAIN_SET_CALENDAR_SHA256
+      - gcpsig.controls.runners.phase4_enrichment_control.load_main_set_calendar
+      - gcpsig.controls.phase4_run.load_run_calendar
+      - gcpsig.controls.phase4_run.read_phase4_verdict
     exercised_by:
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_phase4_enrichment_control.py
       - tests/controls/test_phase4_control_run.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/test_phase4_calendar_registration.py
-    wired_into: []
+      - tests/controls/test_phase4_run.py
+      - tests/controls/test_phase4_run_driver.py
+    wired_into:
+      - scripts/study1_phase4_run.py
     note: >
+      THE POST-LOCK RUN AND ITS READING, 2026-11-28 (s1-phase4-run-driver). A real run of the driver
+      reads the calendar file through load_main_set_calendar, which refuses any file but the pinned
+      one; its fit and its compose refuse other accepted or rejected events
+      (check_phase4_inputs); its compose refuses events that are not the ones its fit read; and the
+      post-lock reading refuses a verdict whose echoed calendar_sha256 or rejected_sha256 is not the
+      registered digest. The loader and the file's pin moved the same day from phase4_control_run,
+      which re-exports them, to phase4_enrichment_control beside the digest, so the calendar has one
+      owner module and the run reaches no anchor. Still implemented_unwired: the run half is wired
+      (the driver and its job, not yet run), and the lock-in gate's half has no caller
+      (s1-lock-in-gate).
       RE-REGISTERED 2026-10-10 (second entry): it was the 444 events read before the repairs,
       events_digest e34d7c83...99a51 (#72 absent, #223 and #274 single 42- and 6-day windows, #96
       partly five days early); the calendar file's pin moved with it (MAIN_SET_CALENDAR_SHA256,
