@@ -11035,6 +11035,13 @@ commitments:
       M = 20 events, B = 199, 20 replicates (docs/phase6_diagnostics.md 2026-09-28 second and third
       entries): the joint rejected (iv) at 1.00 at omega 0.4 and 0.30 at 0.2, and at omega 0.05 and 0.1
       D2 rejected at 0.70-1.00 where the joint read 0.00-0.15.
+      .
+      2026-11-28: the registered run is RECORDED (docs/phase6_diagnostics.md 2026-11-28; Vanda
+      1559960 at 685fae7, M = 450, N = 30, 800 replicates a magnitude). D2 rejected in 0.981 at
+      omega 0.025 where the joint read 0.051; the joint rejected in 0.685 at 0.1 and 1.000 from 0.2,
+      through the spectral radius and the participation ratio, so "null in M_b by construction"
+      does not hold. It predates the Phase 5 standardisation (amendment 2026-11-27). The owner chose
+      to re-run (iv) under the current construction and settle on that run.
 
   - id: s2-egg-quality-rule
     study: 2

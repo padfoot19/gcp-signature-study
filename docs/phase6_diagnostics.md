@@ -5335,3 +5335,42 @@ The first entry's open owner decision, whether the Test-A arm's rate stands disc
 independent streams, not 0.100 ± 0.002. *Decided the same day by the owner: the rate stands, disclosed
 (amendment 2026-11-26, fourth entry; §6.8.1).* The driver's `se` is the arm resampling's alone, and its
 docstring now says so.
+
+## 2026-11-28 — the registered generator-(iv) run: D² detects shared volatility from ω = 0.025 where the linear M_b joint reads chance, and the joint rejects from ω = 0.1 through the spectral radius and the participation ratio
+
+**Why.** §6.8 item 3 and amendment 2026-09-28 (K1) settle §6.7's wording "after the registered run" of generator (iv), purely nonlinear coupling (`s1-section-6-7-nonlinear-reading-settlement`). The owner moved the run forward on 2026-11-14, pilot first. Until now it was measured only at M = 20, B = 199 and 20 replicates (2026-09-28, second and third entries).
+
+**Run.**
+- **Driver.** `scripts/study1_generator_battery.py --only iv` at its registered defaults, from the clone `~/gcpsig-pw` at `685fae7` with `src/` clean. Vanda job `1559960` on CN-031, 2026-11-15 14:59–17:20 UTC, 72 workers.
+- **Cost.** 165.9 core-hours of process time, against the 170 priced; peak memory 0.81 GB a process.
+- **Geometry.** M = 450 events with ten baselines each, N = 30 eggs, T = 900 s, τ_s = 3 s, L = 5, c = 0.5, B = 10,000.
+- **Draws.** 800 replicates at each of eight magnitudes, ω from 0.00625 to 0.8, seed 20260506.
+- **Output.** `generator_iv.json`, md5 `7a0f202d002280d90bc0eed245f2aa15`, recorded at `685fae7` with its import manifest. A copy is outside the repository in `results/study1_generator_iv_2026-11-16/vanda/`. This entry is its first reading.
+
+**Result.** Power at α = 0.05. The joint is Phase 5's M_b joint; the last three columns are its summaries read alone.
+
+| ω | Test A | M_b joint | D² | off-diagonal mean | spectral radius | participation ratio |
+|---|---|---|---|---|---|---|
+| 0.00625 | 0.050 | 0.050 | 0.055 | 0.044 | 0.049 | 0.060 |
+| 0.0125 | 0.052 | 0.043 | 0.171 | 0.051 | 0.043 | 0.035 |
+| 0.025 | 0.052 | 0.051 | 0.981 | 0.059 | 0.040 | 0.051 |
+| 0.05 | 0.051 | 0.085 | 1.000 | 0.056 | 0.070 | 0.123 |
+| 0.1 | 0.059 | 0.685 | 1.000 | 0.063 | 0.371 | 0.861 |
+| 0.2 | 0.221 | 1.000 | 1.000 | 0.056 | 1.000 | 1.000 |
+| 0.4 | 1.000 | 1.000 | 1.000 | 0.059 | 1.000 | 1.000 |
+| 0.8 | 1.000 | 1.000 | 1.000 | 0.089 | 1.000 | 1.000 |
+
+- **The crossings.** The joint reaches 80% at ω = 0.129 and Test A at 0.335. Both curves are monotone, and the harness is informative.
+- **Wilson intervals.** At ω = 0.025, Test A's is 0.039–0.070 and the joint's 0.038–0.069. At ω = 0.1 the joint's is 0.652–0.716.
+
+**What it means.**
+- **§6.7's claim does not hold at this geometry.** §6.7 says purely nonlinear coupling "is null in the linear primary M_b by construction". The joint rejects in 0.685 of replicates at ω = 0.1 and in all of them from 0.2. It does so through the spectral radius and the participation ratio. The off-diagonal mean stays at chance, 0.04–0.09, at every magnitude.
+- **The reading built on it holds only in a window.** §6.7 reads "a null M_b primary alongside a present D²" as purely nonlinear coupling. That pattern appears only at small magnitudes. At ω = 0.025, D² rejects in 0.981 of replicates while the joint reads 0.051 and Test A 0.052; at 0.0125, D² reads 0.171. From ω = 0.1, coupling of this kind reads in the joint.
+- **Test A responds too**, from ω = 0.2 (0.221, and 1.000 at 0.4).
+
+**What this does not establish.**
+- **The current construction.** The run predates amendment 2026-11-27, which standardises Phase 5's summaries against each window's own null in both readings. The powers above are of the summaries as they stood at `685fae7`. Under the standardised construction the joint, its summaries and D² are unmeasured.
+- **The main set's event count.** M = 450 is §6.8.3's registered geometry, not the main set's count after the 2015 fold.
+- **Missing data.** Every egg reports every second (register S8).
+
+**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run. The re-run is priced first. Nothing is amended.
