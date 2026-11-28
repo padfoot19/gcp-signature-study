@@ -424,7 +424,9 @@ class TestTheWholeRun:
         headline_p=(0.4, 0.5, 0.6),
     )
     RECALL = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
-    DIURNALITY = DiurnalityResult(acf_at_period=0.1, tod_amplitude=0.2)
+    DIURNALITY = tuple(
+        DiurnalityResult(acf_at_period=0.1 * (r + 1), tod_amplitude=0.2) for r in range(3)
+    )
 
     def _compose(self, out: Path, plan: RunPlan, scan: Path, response: StructureResponse) -> Any:
         return compose(

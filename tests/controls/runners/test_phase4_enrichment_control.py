@@ -1052,7 +1052,10 @@ _FIDELITY = ScanFidelity(
     lag2=(0.33,) * 3,
     headline_p=(0.4, 0.5, 0.6),
 )
-_DIURNAL = DiurnalityResult(acf_at_period=0.01, tod_amplitude=0.02)
+#: (c), one reading per fidelity replicate (§6.8 item 5 (c); the owner's decision, 2026-11-28).
+_DIURNAL = tuple(
+    DiurnalityResult(acf_at_period=0.01 * (r + 1), tod_amplitude=0.02) for r in range(3)
+)
 
 
 def _positive(passed: bool = True) -> PositiveControlResult:
@@ -1117,6 +1120,14 @@ def _compose(**over: Any) -> Any:
 
 
 class TestComposition:
+    @pytest.mark.parametrize("n", [1, 2, 4])
+    def test_c_is_refused_unless_it_holds_one_reading_per_fidelity_replicate(self, n: int) -> None:
+        """Oracle: §6.8 item 5 (c), "measured on ... (a-iv)'s replicates", of which there are
+        three. Replicate 0's reading alone was the pre-2026-11-28 verdict, and it is refused."""
+        with pytest.raises(ValueError):
+            _compose(diurnality=_DIURNAL[:1] * n)
+        assert _compose().diurnality == _DIURNAL
+
     def test_complete_and_passing(self) -> None:
         result = _compose()
         assert result.type_i.passed is True and result.positive.discrimination_passed is True

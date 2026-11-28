@@ -167,6 +167,13 @@ class Setup:
     clone_out: Path
     fits: list[int]
 
+    def built(self) -> Setup:
+        """Build the main-set clone's archive, which a real fit waits for (the Lock-in clause; the
+        owner's decision, 2026-11-28). A real-fit test starts from it, so that only the guard it
+        names can refuse its input (``docs/testing_instructions.md`` §2.6)."""
+        assert drv.main(self.clone_args()) == 0
+        return self
+
     def clone_args(self, *, archive: Path | None = None) -> list[str]:
         where = self.clone_archive if archive is None else archive
         return [
@@ -185,7 +192,11 @@ class Setup:
         kind: str = "--real",
         archive: Path | None = None,
         out: Path | None = None,
+        clone_archive: Path | None = None,
+        with_clone_archive: bool = True,
     ) -> list[str]:
+        waits = kind == "--real" and with_clone_archive
+        where = self.clone_archive if clone_archive is None else clone_archive
         return [
             "fit",
             "--archive",
@@ -203,6 +214,7 @@ class Setup:
             "2",
             "--per-block",
             "2",
+            *(["--clone-archive", str(where)] if waits else []),
             *extra,
         ]
 
@@ -484,6 +496,7 @@ class TestTheFitStep:
     def test_a_real_run_on_the_main_set_and_the_calendar_reaches_the_fit(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        setup.built()
         _stop_at_the_fit(monkeypatch)
         with pytest.raises(_ReachedError):
             drv.main(setup.fit_args())
@@ -516,6 +529,7 @@ class TestTheFitStep:
     ) -> None:
         """The calendar file passes its loader (its bytes are pinned): only the runner's input
         check, called by the fit step, reads the rejected events against their registration."""
+        setup.built()
         _stop_at_the_fit(monkeypatch)
         monkeypatch.setattr(runner, "PHASE4_REJECTED_SHA256", events_digest(()))
         with pytest.raises(SystemExit):
@@ -564,6 +578,8 @@ class TestTheFitStep:
     def test_a_tree_that_cannot_vouch_for_a_run_is_refused_before_the_fit(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        setup.built()
+
         def dirty(_driver: Path) -> str:
             raise RuntimeError("dirty")
 
@@ -573,6 +589,7 @@ class TestTheFitStep:
             drv.main(setup.fit_args())
 
     def test_a_fit_is_written_once(self, setup: Setup) -> None:
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         record = (run_dir(setup.out) / FIT_RECORD).read_bytes()
         with pytest.raises(SystemExit):
@@ -584,6 +601,7 @@ class TestTheFitStep:
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Code that moved while the fit ran leaves no record, so the rerun fits again."""
+        setup.built()
 
         def moved(_commit: str, _driver: Path) -> None:
             raise RuntimeError("moved")
@@ -613,6 +631,65 @@ _LABEL_CHANGES: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_digest_off": lambda d: d["parquet_sha256"].update({"2000.parquet": "0" * 64}),
     "no_parquet_listed": lambda d: d.update(parquet_sha256={}),
 }
+
+
+class TestTheRealFitWaitsForTheBuiltClone:
+    """The Lock-in clause's first half, "The first read of the main set's files after K builds a
+    pseudorandom clone", held at the real fit: it refuses before fitting unless the main-set clone's
+    archive is built, at this commit (the owner's decision, 2026-11-28). Mirror: with the clone
+    built, the real fit reaches the fit (``TestTheFitStep``)."""
+
+    def test_no_clone_archive_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.fit_args(with_clone_archive=False))
+        with pytest.raises(_ReachedError):
+            drv.main(setup.fit_args())
+
+    def test_a_clone_not_yet_built_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.fit_args())
+        assert setup.fits == []
+
+    @pytest.mark.parametrize("name", ["incomplete", "another_commit", "a_digest_off"])
+    def test_a_clone_archive_its_label_refuses_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """The real fit reads the clone's archive as the clone run's fit does, at this commit."""
+        setup.built()
+        _edit(setup.clone_archive / CLONE_MARKER_NAME, _LABEL_CHANGES[name])
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.fit_args())
+
+    @pytest.mark.parametrize("kind", ["--pseudorandom-clone", "--synthetic-stand-in"])
+    def test_a_clone_or_dry_run_given_a_clone_archive_is_refused(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        archive = setup.clone_archive if kind == "--pseudorandom-clone" else setup.archive
+        out = setup.clone_out if kind == "--pseudorandom-clone" else setup.out
+        base = setup.fit_args(kind=kind, archive=archive, out=out)
+        with pytest.raises(SystemExit):
+            drv.main([*base, "--clone-archive", str(setup.clone_archive)])
+        with pytest.raises(_ReachedError):
+            drv.main(base)
+
+    def test_the_record_names_the_clone_it_waited_for(self, setup: Setup) -> None:
+        setup.built()
+        assert drv.main(setup.fit_args()) == 0
+        doc = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        assert doc["clone_archive_seen"] == {
+            "archive": str(setup.clone_archive.resolve()),
+            "label_sha256": _sha256(setup.clone_archive / CLONE_MARKER_NAME),
+        }
 
 
 class TestTheFitReadsTheArchivesKind:
@@ -708,6 +785,7 @@ class TestTheFitReadsTheArchivesKind:
     def test_a_fit_record_naming_two_kinds_is_refused(self, setup: Setup) -> None:
         """The plan's own check, on the path the scan step takes (``plan_from_record``). Mirror:
         the record unedited scans (``TestTheScanStep``)."""
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d["plan"].update(pseudorandom_clone=True))
         _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d["plan"].update(synthetic_stand_in=True))
@@ -722,6 +800,7 @@ class TestTheScanStep:
     def test_the_fitted_archive_reaches_the_scan(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         _stop_at_the_scan(monkeypatch)
         with pytest.raises(_ReachedError):
@@ -730,6 +809,7 @@ class TestTheScanStep:
     def test_another_archive_is_refused_before_the_scan(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         _stop_at_the_scan(monkeypatch)
         other = tmp_path / "other"
@@ -740,6 +820,7 @@ class TestTheScanStep:
     def test_another_commit_is_refused_before_the_scan(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         _stop_at_the_scan(monkeypatch)
         monkeypatch.setattr(drv, "start_state", lambda _driver: "d" * 40)
@@ -751,6 +832,7 @@ class TestTheScanStep:
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, index: int
     ) -> None:
         """Nine days in two-day chunks are five chunks, three blocks of two."""
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         _stop_at_the_scan(monkeypatch)
         with pytest.raises(SystemExit):
@@ -765,6 +847,7 @@ class TestTheScanStep:
     def test_a_resubmitted_block_scans_only_what_is_missing(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         assert drv.main(setup.scan_args(0)) == 0
         scanned: list[int] = []
@@ -1067,6 +1150,8 @@ _CLONE_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "no_diurnality": lambda d: d["result"].update(diurnality=None),
     "acf_unread": lambda d: d["result"]["diurnality"].update(acf_at_period=None),
     "a_negative_count": lambda d: _cecho(d).update(n_partial=-1),
+    "headline_p_unread": lambda d: _scan(d)["aggregate"]["headline"].update(p_value=None),
+    "headline_p_above_one": lambda d: _scan(d)["aggregate"]["headline"].update(p_value=1.5),
 }
 
 
@@ -1097,6 +1182,20 @@ class TestTheRealRunIsComposedAfterTheClone:
     ) -> None:
         (scanned.setup.clone_out / CLONE_VERDICT_FILE).unlink()
         _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_a_clone_verdict_other_than_the_one_the_fit_waited_for_is_refused(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The clone the real fit waited for is the clone whose verdict admits the composition: a
+        fit record naming another clone label, or none, is refused before a score is read."""
+        record = run_dir(scanned.out) / FIT_RECORD
+        _edit(record, lambda d: d["clone_archive_seen"].update(label_sha256="e" * 64))
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+        _edit(record, lambda d: d.update(clone_archive_seen=None))
         with pytest.raises(SystemExit):
             drv.main(scanned.setup.real_compose_args())
 
@@ -1307,6 +1406,7 @@ class TestTheRunnersComposition:
     def test_a_field_of_another_span(self, setup: Setup) -> None:
         """The runner's composition checks the field against the span it echoes. Oracle: the same
         scores on a span one day longer compose there and are refused here."""
+        setup.built()
         assert drv.main(setup.fit_args()) == 0
         for index in range(3):
             assert drv.main(setup.scan_args(index)) == 0
@@ -1506,6 +1606,25 @@ class TestTheClonesReading:
         assert (reading.n_skipped, reading.n_partial) == (5, 5)
         assert (reading.clone_mean, reading.clone_chi2) == (label["mean"], label["chi2"])
         assert reading.git_commit == HEAD
+        # The §6.6 p of the headline and each arm, as (a-iv) reports each replicate's (the owner's
+        # decision, 2026-11-28): read from the verdict's own aggregate, arm by arm.
+        aggregate = scan["aggregate"]
+        assert reading.p_values == {
+            arm: (None if aggregate[arm] is None else aggregate[arm]["p_value"])
+            for arm in ("headline", "all_events", "headline_minus_peace_day", "include_ignored")
+        }
+        assert reading.p_values["headline"] is not None
+
+    def test_an_absent_arm_reads_none_and_the_verdict_still_reads(
+        self, clone_envelope: dict[str, Any]
+    ) -> None:
+        """The Peace-Day arm is ``None`` when none of its events is scored (the runner's rule): its
+        p reads ``None`` and nothing is refused."""
+        envelope = _mutated(
+            clone_envelope, lambda d: _scan(d)["aggregate"].update(headline_minus_peace_day=None)
+        )
+        assert clone_verdict_failures(envelope) == []
+        assert read_clone_verdict(envelope).p_values["headline_minus_peace_day"] is None
 
     @pytest.mark.parametrize("name", sorted(_CLONE_ONE_CHANGE))
     def test_one_change_is_refused(self, clone_envelope: dict[str, Any], name: str) -> None:
@@ -1526,6 +1645,8 @@ class TestTheClonesReading:
 
 class TestTheOtherSteps:
     def test_blocks_and_status(self, setup: Setup, capsys: pytest.CaptureFixture[str]) -> None:
+        setup.built()
+        capsys.readouterr()  # the clone step's own report
         assert drv.main(["status", "--out", str(setup.out)]) == 0
         assert json.loads(capsys.readouterr().out)["fitted"] is False
         assert drv.main(setup.fit_args()) == 0
@@ -1674,10 +1795,26 @@ class TestTheJob:
         ("kind", "flag"), [("real", "--real"), ("clone", "--pseudorandom-clone")]
     )
     def test_the_fit_states_the_kind(self, pinned: PinnedJob, kind: str, flag: str) -> None:
-        code, calls = pinned.run(STEP="fit", KIND=kind)
+        code, calls = pinned.run(STEP="fit", KIND=kind, CLONE_ARCHIVE="/ca")
         assert code == 0 and len(calls) == 1
         assert calls[0][1] == "fit" and flag in calls[0]
         assert {"--real", "--pseudorandom-clone"} & set(calls[0]) == {flag}
+
+    def test_the_real_fit_waits_for_the_clones_archive(self, pinned: PinnedJob) -> None:
+        """The real fit waits for the built clone (the owner's decision, 2026-11-28): the job passes
+        the clone's archive, and refuses the step without one before the driver runs."""
+        code, calls = pinned.run(STEP="fit", KIND="real")
+        assert code != 0 and calls == []
+        # Set but empty: `set -u` passes it, and the job's own check refuses it.
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca")
+        assert code == 0 and calls[0][1] == "fit"
+        assert calls[0][calls[0].index("--clone-archive") + 1] == "/ca"
+
+    def test_the_clones_fit_passes_no_clone_archive(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="fit", KIND="clone", CLONE_ARCHIVE="/ca")
+        assert code == 0 and calls[0][1] == "fit" and "--clone-archive" not in calls[0]
 
     def test_the_real_compose_reads_the_clones_run(self, pinned: PinnedJob) -> None:
         """The real result is read after the clone's: the job passes the clone's run directory,

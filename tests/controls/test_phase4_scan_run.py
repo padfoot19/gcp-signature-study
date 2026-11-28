@@ -898,9 +898,7 @@ class TestPlantedScores:
 
 
 class TestFidelityRead:
-    def test_fidelity_reads_the_three_null_replicates_and_diurnality_the_first(
-        self, tmp_path: Path
-    ) -> None:
+    def test_fidelity_and_diurnality_read_the_three_null_replicates(self, tmp_path: Path) -> None:
         """Oracle: the control's own readers on the fields, called directly.
 
         Synthetic chunk scores on a 12-day grid: Box-Pierce over day lags 1-7 needs eight days,
@@ -940,8 +938,7 @@ class TestFidelityRead:
         ]
         assert fidelity == scan_fidelity(fields, events)
         assert fidelity.q[0] == fidelity.q[2] != fidelity.q[1]
-        assert diurnality == diurnality_from_field(fields[0])
-        assert diurnality != diurnality_from_field(fields[1])
+        assert diurnality == tuple(diurnality_from_field(f) for f in fields)
 
 
 class TestRecall:
@@ -1479,11 +1476,12 @@ class TestTheCampaignCells:
         record = recall_plant_record((SecondOverlay(generator, mask),), [])
         assert record["rho_over_rho_w"] == pytest.approx(0.01 / rho_window_equivalent(30, 900.0))
 
-    def test_diurnality_is_the_first_replicate_s_when_all_three_differ(
+    def test_diurnality_is_each_replicate_s_in_order_when_all_three_differ(
         self, tmp_path: Path
     ) -> None:
-        """Oracle: the stated rule, replicate 0's reading. The fixture above makes replicate 2 equal
-        replicate 0, so it could not tell the first replicate from the last."""
+        """Oracle: §6.8 item 5 (c), "measured on ... (a-iv)'s replicates": one reading each, in
+        replicate order (the owner's decision, 2026-11-28; until then replicate 0's alone). The
+        fixture above makes replicate 2 equal replicate 0, so it could not tell the order apart."""
         grid = ControlGrid(datetime(2001, 6, 1, tzinfo=UTC), 12)
         starts = grid.window_starts()[: grid.n_windows - 2]
         for r in FIDELITY_REPLICATE_IDS:
@@ -1509,5 +1507,6 @@ class TestTheCampaignCells:
         fields = [
             load_replicate_field(tmp_path, r, grid, chunk_days=5) for r in FIDELITY_REPLICATE_IDS
         ]
-        assert diurnality == diurnality_from_field(fields[0])
-        assert diurnality != diurnality_from_field(fields[2])
+        readings = [diurnality_from_field(f) for f in fields]
+        assert len(set(readings)) == 3, "the fixture must make all three differ"
+        assert diurnality == tuple(readings)

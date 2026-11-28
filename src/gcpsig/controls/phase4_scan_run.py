@@ -754,11 +754,13 @@ def fidelity_and_diurnality(
     events: Sequence[EventWindow],
     *,
     chunk_days: int = SCAN_CHUNK_DAYS,
-) -> tuple[ScanFidelity, DiurnalityResult]:
-    """Read (a-iv) over the three null replicates, and (c) on the first of them.
+) -> tuple[ScanFidelity, tuple[DiurnalityResult, ...]]:
+    """Read (a-iv) over the three null replicates, and (c) on each of them, in replicate order.
 
     (c) is read on (a-iv)'s replicates, which carry the diurnal network composition it names
-    (amendment 2026-09-26); the verdict carries one reading, so it is replicate 0's.
+    (amendment 2026-09-26). Until 2026-11-28 the verdict carried replicate 0's reading alone,
+    against the text's "(a-iv)'s replicates"; the owner's decision on the clone-arm build's first
+    question.
 
     Raises
     ------
@@ -769,7 +771,7 @@ def fidelity_and_diurnality(
         load_replicate_field(scan_dir, r, grid, chunk_days=chunk_days)
         for r in FIDELITY_REPLICATE_IDS
     ]
-    return scan_fidelity(fields, events), diurnality_from_field(fields[0])
+    return scan_fidelity(fields, events), tuple(diurnality_from_field(f) for f in fields)
 
 
 def planted_runs(

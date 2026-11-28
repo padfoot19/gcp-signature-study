@@ -1138,7 +1138,10 @@ class Phase4EnrichmentControlResult:
 
     type_i: TypeIResult
     positive: PositiveControlResult
-    diurnality: DiurnalityResult | None
+    #: (c), one reading per (a-iv) replicate in replicate order: §6.8 item 5 (c), "measured on
+    #: ... (a-iv)'s replicates" (until 2026-11-28 replicate 0's alone; the owner's decision on the
+    #: clone-arm build's first question). ``None`` until the real-scan parts run.
+    diurnality: tuple[DiurnalityResult, ...] | None
     passed: bool
     failure_reason: str | None
     synthetic_stand_in: bool
@@ -1238,7 +1241,7 @@ def compose_phase4_enrichment_control(
     positive: PositiveControlResult,
     knn: Sequence[KnnCrossCheck] = (),
     fidelity: ScanFidelity | None = None,
-    diurnality: DiurnalityResult | None = None,
+    diurnality: tuple[DiurnalityResult, ...] | None = None,
     grid: ControlGrid,
     n_headline_events: int,
     events_sha256: str,
@@ -1266,7 +1269,8 @@ def compose_phase4_enrichment_control(
         scan fidelity against another band than the verdict records. The echo and the criterion
         state the registered values, and the gate audits the echo, so a part read otherwise would
         pass under a description of a test it did not run: arms read at α = 0.001 with twice the
-        nominal Type-I passed (review, chunk 6, C2).
+        nominal Type-I passed (review, chunk 6, C2). Also if ``diurnality`` does not hold one
+        reading per fidelity replicate.
     """
     off = sorted(
         [a.label for a in arms if a.alpha != alpha or a.size != TYPE_I_ARM_SIZE]
@@ -1279,6 +1283,11 @@ def compose_phase4_enrichment_control(
         )
     if fidelity is not None and fidelity.band != FIDELITY_BAND:
         raise ValueError(f"scan fidelity read against band {fidelity.band}, not {FIDELITY_BAND}")
+    if diurnality is not None and len(diurnality) != FIDELITY_REPLICATES:
+        raise ValueError(
+            f"(c) is read on each of the {FIDELITY_REPLICATES} fidelity replicates; got "
+            f"{len(diurnality)} readings"
+        )
     parts = present_parts(
         arms=arms,
         knn=knn,
@@ -1368,7 +1377,7 @@ def run_phase4_enrichment_control(
     knn: Sequence[KnnCrossCheck] = (),
     fidelity: ScanFidelity | None = None,
     recall: ScanRecall | None = None,
-    diurnality: DiurnalityResult | None = None,
+    diurnality: tuple[DiurnalityResult, ...] | None = None,
     seed: int = RNG_SEED,
     commit: str,
 ) -> Phase4EnrichmentControlResult:

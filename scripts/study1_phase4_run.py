@@ -157,6 +157,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         events,
         rejected,
         git_head=commit,
+        clone_archive=Path(args.clone_archive) if args.clone_archive else None,
         before_record=lambda: _end_check(commit),
     )
     print(
@@ -207,7 +208,8 @@ def _compose_clone(args: argparse.Namespace, commit: str, out: Path) -> int:
         f"against {reading.single_band} (above: {reading.q_above_band}), "
         f"{reading.structure_empty_days} days unscored; (c) 24-h ACF {reading.acf_at_period:.4g}, "
         f"time-of-day amplitude {reading.tod_amplitude:.4g}; unscored {reading.n_skipped} with no "
-        f"feature and {reading.n_partial} partial"
+        f"feature and {reading.n_partial} partial; §6.6 p (a null replicate's, gating nothing) "
+        + ", ".join(f"{arm} {p}" for arm, p in reading.p_values.items())
     )
     return 0
 
@@ -287,6 +289,11 @@ def _parser() -> argparse.ArgumentParser:
         help="the main set's clone, after K and before the real result is read",
     )
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
+    f.add_argument(
+        "--clone-archive",
+        default=None,
+        help="a real run's: the main-set clone's cleaned archive, which must be built first",
+    )
     f.add_argument("--first", default=MAIN_SET[0].isoformat())
     f.add_argument("--last", default=MAIN_SET[1].isoformat())
     f.add_argument("--chunk-days", type=int, default=SCAN_CHUNK_DAYS)

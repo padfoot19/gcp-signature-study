@@ -57,9 +57,11 @@ after K builds a pseudorandom clone of the main set and pushes it through the Ph
    diurnality measured on the field. :func:`write_clone_verdict` writes it under its own control id,
    :data:`CLONE_CONTROL_ID`, and :func:`read_clone_verdict` reads it.
 
-The real run's :func:`compose_run` then refuses, before it reads a score, unless the clone's verdict
-admits it (:func:`require_clone_verdict`): the clone's, at the same commit, on the main set and the
-registered calendar, of another archive. So a clone verdict cannot pass for the real one (its control
+The real run's :func:`fit_run` refuses, before it fits, unless the main-set clone's archive is built
+at the same commit (``clone_archive``, read by :func:`read_clone_label`), and records which clone it
+saw. Its :func:`compose_run` then refuses, before it reads a score, unless the clone's verdict admits
+it (:func:`require_clone_verdict`): the clone's, at the same commit, on the main set and the
+registered calendar, of another archive, and the clone the fit saw. So a clone verdict cannot pass for the real one (its control
 id, its echo and its archive's label are each refused there) and the real one cannot pass for the
 clone's.
 
@@ -68,9 +70,11 @@ What this does not check
 Which archive ran: the archive is a path, recorded and compared between steps, and nothing ties it
 to the cleaned GCP archive, as nothing does for the runner (its ``synthetic_stand_in`` flag is
 self-declared). The clone's label is the clone step's: a clone cleaned by hand, unlabelled, would
-pass a real run's fit. And the order checked is the second sentence of the clause's, the clone's
-scan recorded before the real scan's result is read; that the clone's build was the first read of
-the main set's files after K is not.
+pass a real run's fit. And the order checked is this driver's: the clone built before the real fit,
+and its scan recorded before the real scan's result is read (the owner's decision on the clone-arm
+build's second question, 2026-11-28). The real archive's own cleaning, outside this driver, is not
+made to wait, so that the clone's build was the very first read of the main set's files after K is
+not checked.
 
 References
 ----------
@@ -143,6 +147,7 @@ from gcpsig.controls.runners._verdict import (
     write_verdict,
 )
 from gcpsig.controls.runners.phase4_anomaly_scan import (
+    ARMS,
     CONTROL_ID,
     PREREGISTERED_ECHO,
     Phase4AnomalyScanResult,
@@ -559,6 +564,35 @@ def _clone_label_of(archive: Path, plan: Phase4RunPlan, *, git_head: str) -> dic
     return None
 
 
+def _clone_archive_seen(
+    clone_archive: Path | None, plan: Phase4RunPlan, *, git_head: str
+) -> dict[str, str] | None:
+    """Read the built main-set clone a real run's fit waits for; ``None`` for another kind.
+
+    Raises
+    ------
+    ValueError
+        If a real run is given no clone archive or one :func:`read_clone_label` refuses, or a dry
+        run or the clone's own run is given one.
+    """
+    if plan.synthetic_stand_in or plan.pseudorandom_clone:
+        if clone_archive is not None:
+            raise ValueError(
+                f"a {plan.kind} run is fitted without a clone archive; a real run waits for it"
+            )
+        return None
+    if clone_archive is None:
+        raise ValueError(
+            "a real run is fitted only once the main-set clone is built (the Lock-in clause, §6.8 "
+            "item 5 (a-iv)): no clone archive was given"
+        )
+    label = read_clone_label(Path(clone_archive), git_head=git_head)
+    return {
+        "archive": str(Path(clone_archive).resolve()),
+        "label_sha256": str(label["label_sha256"]),
+    }
+
+
 def fit_run(
     archive_dir: Path,
     out_dir: Path,
@@ -567,9 +601,18 @@ def fit_run(
     rejected_events: Sequence[EventWindow],
     *,
     git_head: str,
+    clone_archive: Path | None = None,
     before_record: Callable[[], None] = _no_check,
 ) -> dict[str, Any]:
     """Check the run's inputs, fit the scorer once on the holdout, and write the fit and its record.
+
+    A real run is fitted only once the main-set clone is built: ``clone_archive`` is its cleaned
+    archive, read as the clone run's fit reads it (:func:`read_clone_label`: complete, built at
+    ``git_head``, the one main-set clone), before the real archive is fitted. The Lock-in clause's
+    "The first read of the main set's files after K builds a pseudorandom clone" is held this far
+    (the owner's decision on the clone-arm build's second question, 2026-11-28); a dry run and the
+    clone's own run take none. The record names the clone archive it saw and its label's sha256,
+    and :func:`compose_run` requires the clone verdict it reads to be that clone's.
 
     The checks are the runner's (:func:`check_phase4_inputs`), before the fit: a real run, and the
     main-set clone's, read the main set and the registered calendar. Then the archive is read for its
@@ -586,7 +629,8 @@ def fit_run(
     ------
     TypeError, ValueError
         As :func:`check_phase4_inputs`, before the fit; ``ValueError`` too for an archive of another
-        kind than the run's.
+        kind than the run's, a real run given no clone archive or one that is not the main-set
+        clone's built archive, and a dry or clone run given one.
     FileNotFoundError
         If ``archive_dir`` is not a directory.
     FileExistsError
@@ -603,6 +647,7 @@ def fit_run(
     if not archive.is_dir():
         raise FileNotFoundError(f"archive_dir does not exist: {archive}")
     clone_label = _clone_label_of(archive, plan, git_head=git_head)
+    clone_seen = _clone_archive_seen(clone_archive, plan, git_head=git_head)
     rep = run_dir(out_dir)
     if (rep / FIT_RECORD).exists():
         raise FileExistsError(f"the run is fitted already: {rep / FIT_RECORD}")
@@ -628,6 +673,7 @@ def fit_run(
         "calendar_sha256": events_digest(events),
         "rejected_sha256": events_digest(rejected_events),
         "clone_label": clone_label,
+        "clone_archive_seen": clone_seen,
         "seed": int(RNG_SEED),
         "holdout_fraction": float(HOLDOUT_FRACTION),
         "k_neighbors": int(fit.scorer.k),
@@ -862,8 +908,8 @@ def compose_run(
     FileNotFoundError
         If the run is not fitted.
     ValueError
-        If the run is the clone's; a real run's clone verdict is missing or not admitted, or a dry
-        run is given one; a record names another commit or archive, a planned chunk has no record of
+        If the run is the clone's; a real run's clone verdict is missing or not admitted, or is not
+        the clone's whose archive the real fit waited for; or a dry run is given one; a record names another commit or archive, a planned chunk has no record of
         its own, a chunk record's counts are not counts, the events are not the fit's, the chunk
         files are not the plan's (:func:`~gcpsig.controls.phase4_scan_run.replicate_field`), or the
         runner's composition refuses.
@@ -881,8 +927,34 @@ def compose_run(
         require_clone_verdict(
             clone_verdict, git_head=git_head, real_archive=Path(str(fit_doc.get("archive")))
         )
+        _require_the_clone_the_fit_saw(fit_doc, clone_verdict)
     run = _run_field(out_dir, fit_doc, plan, events, rejected_events, git_head=git_head)
     return _compose_field(run, fit_doc, plan, events, rejected_events)
+
+
+def _require_the_clone_the_fit_saw(
+    fit_doc: Mapping[str, Any], clone_verdict: Mapping[str, Any] | None
+) -> None:
+    """Refuse a clone verdict other than the clone's whose built archive the real fit waited for.
+
+    Raises
+    ------
+    ValueError
+        If the fit record names no clone archive, or its label's sha256 is not the verdict's.
+    """
+    seen = fit_doc.get("clone_archive_seen")
+    result = clone_verdict.get("result") if isinstance(clone_verdict, Mapping) else None
+    label = result.get("clone_label") if isinstance(result, Mapping) else None
+    read = label.get("label_sha256") if isinstance(label, Mapping) else None
+    if not isinstance(seen, Mapping) or not isinstance(seen.get("label_sha256"), str):
+        raise ValueError(
+            f"the real run's fit record names no clone archive it waited for: {seen!r}"
+        )
+    if seen["label_sha256"] != read:
+        raise ValueError(
+            f"the real fit waited for the clone labelled {seen['label_sha256']}, and the clone "
+            f"verdict read is of the clone labelled {read!r}"
+        )
 
 
 @dataclass(frozen=True)
@@ -1263,9 +1335,23 @@ def _clone_label_failures(label: object) -> list[str]:
     return failures
 
 
+def _clone_p_values(scan: Mapping[str, Any]) -> dict[str, float | None]:
+    """Return the clone's §6.6 p for the headline and each arm, ``None`` for an absent arm."""
+    aggregate = scan.get("aggregate")
+    out: dict[str, float | None] = {}
+    for arm in ARMS:
+        entry = aggregate.get(arm) if isinstance(aggregate, dict) else None
+        p = _number(entry.get("p_value")) if isinstance(entry, dict) else None
+        out[arm] = p if p is not None and 0.0 <= p <= 1.0 else None
+    return out
+
+
 def _clone_reading_failures(result: Mapping[str, Any], scan: Mapping[str, Any]) -> list[str]:
-    """Q against the single band and (c)'s two numbers, as the clone's verdict records them."""
+    """Q against the single band, (c)'s two numbers and the headline's §6.6 p, as recorded."""
     failures = []
+    headline = _clone_p_values(scan)["headline"]
+    if headline is None:
+        failures.append("the clone's §6.6 headline p is not a probability")
     raw_q = scan.get("structure_q")
     q = None if raw_q is None else _number(raw_q)
     band = result.get("single_band")
@@ -1378,6 +1464,11 @@ class Phase4CloneReading:
         The clone's two unscored counts: its coverage's damage.
     clone_mean, clone_chi2
         The clone's mean and χ² against Binomial(200, ½), from its label.
+    p_values
+        The clone's §6.6 p, the headline's and each sensitivity arm's
+        (:data:`~gcpsig.controls.runners.phase4_anomaly_scan.ARMS`), ``None`` for an arm with no
+        scored event. A null replicate's p, reported as (a-iv) reports each replicate's, gating
+        nothing (the owner's decision on the clone-arm build's fifth question, 2026-11-28).
     git_commit
         The commit the clone's verdict names.
     """
@@ -1392,6 +1483,7 @@ class Phase4CloneReading:
     n_partial: int
     clone_mean: float | None
     clone_chi2: float | None
+    p_values: dict[str, float | None]
     git_commit: str
 
 
@@ -1424,5 +1516,6 @@ def read_clone_verdict(envelope: Mapping[str, Any]) -> Phase4CloneReading:
         n_partial=int(echo["n_partial"]),
         clone_mean=_number(label.get("mean")),
         clone_chi2=_number(label.get("chi2")),
+        p_values=_clone_p_values(scan),
         git_commit=str(envelope["git_commit"]),
     )

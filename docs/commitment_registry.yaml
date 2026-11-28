@@ -11406,7 +11406,8 @@ commitments:
       2026-11-28 (the owner's decision): compose keeps refusing events other than the ones the fit
       read, so a calendar re-registered between fit and compose forces a refit; a re-registration
       after lock is an amendment in any case. The clone-before-real order was built the same day
-      as s1-phase4-pseudorandom-arms (above).
+      as s1-phase4-pseudorandom-arms (above): the real fit waits for the built clone's archive and
+      the real compose for that clone's verdict.
 
   - id: s1-phase4-scan-construction
     study: 1
@@ -11506,15 +11507,24 @@ commitments:
       one change to a clone verdict, through the real compose's entry point
       (tests/controls/test_phase4_run_driver.py), and on the real scan of a damaged nine-day archive
       the clone's two unscored counts are the archive's damage, its values other
-      (tests/controls/test_phase4_run.py). FIDELITY_SINGLE_BAND has its reader. NOT CHECKED, and
-      disclosed in the module: that the clone's build was the first read of the main set's files
-      after K (only that its scan was recorded before the real result); a clone cleaned by hand,
-      unlabelled, would pass a real fit; "after K" is the pinned clone's, as for the real run. The
-      report "beside Outcome 5's" is the real compose's printout and the two verdicts; the outcome
-      assembly that would report them together is s1-base-outcome-assembly's and unwired. OPEN WITH
-      THE OWNER: what (c)'s diurnality on the clone is compared against (the text says measured and
-      reported, beside (a-iv)'s replicates, whose (c) the §6.8.5 verdict reads on replicate 0 only).
-      Earlier history follows.
+      (tests/controls/test_phase4_run.py). FIDELITY_SINGLE_BAND has its reader. THE OWNER'S FIVE
+      DECISIONS on the build's questions (2026-11-28, "as recommended"): (1) the clone's (c) is
+      reported beside (a-iv)'s and compared against nothing, and the §6.8.5 verdict now reads (c) on
+      each of (a-iv)'s three replicates (phase4_scan_run.fidelity_and_diurnality; the composer
+      refuses any other count), where it read replicate 0's alone; (2) the real fit waits for the
+      built clone: fit_run refuses a real run, before fitting, without --clone-archive naming the
+      main-set clone's cleaned archive as read_clone_label admits it at the run's commit, records
+      the label's sha256 (clone_archive_seen), and compose_run refuses a clone verdict of any other
+      label; the job requires CLONE_ARCHIVE for KIND=real (10 mutants of the wait and of (5)
+      killed); (3) and (4), the replicate (0, at the project seed) and the direction (Q > 18.42),
+      go into §6.8 item 5 and Appendix A by an amendment drafted for the owner; (5) the clone's
+      §6.6 p, the headline's and each arm's, is read (Phase4CloneReading.p_values) and printed,
+      gating nothing, and a clone verdict whose headline p is not a probability is refused. NOT
+      CHECKED, and disclosed in the module: a clone cleaned by hand, unlabelled, would pass a real
+      fit; "after K" is the pinned clone's, as for the real run; the real archive's own cleaning,
+      outside this driver, is not made to wait. The report "beside Outcome 5's" is the real
+      compose's printout and the two verdicts; the outcome assembly that would report them
+      together is s1-base-outcome-assembly's and unwired. Earlier history follows.
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). It was
       conditional on GCP's pseudorandom stream, which no longer exists; amendment 2026-11-10
       (fourth entry) names the clone and leaves the clause conditional. OPEN WITH THE OWNER:

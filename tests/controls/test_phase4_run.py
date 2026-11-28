@@ -235,11 +235,21 @@ class Built:
     clone_verdict: dict[str, Any]
 
 
-def _steps(archive: Path, out: Path, calendar: Path, kind: str, **compose: str) -> None:
-    """The driver's fit, three scan blocks (two through the fork pool) and compose."""
+def _steps(
+    archive: Path,
+    out: Path,
+    calendar: Path,
+    kind: str,
+    *,
+    clone_archive: Path | None = None,
+    **compose: str,
+) -> None:
+    """The driver's fit, three scan blocks (two through the fork pool) and compose. A real fit waits
+    for the built clone's archive, ``clone_archive``."""
     common = ["--archive", str(archive), "--out", str(out)]
     fit = ["fit", *common, "--calendar", str(calendar), kind, "--first", FIRST.isoformat()]
     fit += ["--last", LAST.isoformat(), "--chunk-days", str(CHUNK_DAYS)]
+    fit += [] if clone_archive is None else ["--clone-archive", str(clone_archive)]
     assert drv.main([*fit, "--per-block", str(PER_BLOCK)]) == 0
     for index, workers in ((0, 2), (1, 2), (2, 1)):
         assert drv.main(["scan", "--index", str(index), *common, "--workers", str(workers)]) == 0
@@ -276,7 +286,9 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
         write_phase4_anomaly_scan_verdict(
             one, root / "runner.json", git_commit=HEAD, timestamp=_FIXED
         )
-        _steps(archive, out, calendar, "--real", clone_run=str(clone_out))
+        _steps(
+            archive, out, calendar, "--real", clone_archive=clone_archive, clone_run=str(clone_out)
+        )
     return Built(
         archive=archive,
         calendar=calendar,

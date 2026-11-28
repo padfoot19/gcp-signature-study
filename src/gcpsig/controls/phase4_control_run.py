@@ -715,7 +715,7 @@ def compose(
     response: StructureResponse | None = None,
     fidelity: ScanFidelity | None = None,
     recall: ScanRecall | None = None,
-    diurnality: DiurnalityResult | None = None,
+    diurnality: tuple[DiurnalityResult, ...] | None = None,
     attested: Mapping[str, str] | None = None,
     scan_dir: Path | None = None,
     typed_scan_commits: Mapping[str, str | None] | None = None,
