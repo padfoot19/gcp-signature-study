@@ -6589,8 +6589,11 @@ commitments:
     statement: >
       Phase 5 additionally computes two EXPLORATORY quantities on M_b's data — D2, the
       cross-egg correlation of the de-meaned squared per-second increments
-      u_i(t) = z_i(t)^2 - <z_i^2>, where a null M_b primary alongside a present D2 indicates
-      purely-nonlinear coupling; and the leading-eigenvector delocalisation 1/IPR (§7.8 B1)
+      u_i(t) = z_i(t)^2 - <z_i^2>, where a present D2 beside a null M_b off-diagonal mean
+      indicates coupling in the squared increments with no linear correlation, whether or not the
+      M_b joint rejects (amendment 2026-11-28, fifth entry; it read "a null M_b primary alongside
+      a present D2 indicates purely-nonlinear coupling"); and the leading-eigenvector
+      delocalisation 1/IPR (§7.8 B1)
       — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
       outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
       uniformity.py computes phase5_passed = bool(joint_ks.passed and d2_ks.passed), and the
@@ -9592,8 +9595,9 @@ commitments:
     statement: >
       Generator (iv) calibrates §6.7's exploratory D2 decomposition: D2's response to (iv) is
       measured over (iv)'s magnitude beside the M_b primary's response on the same draws, so that
-      the reading "a null M_b primary alongside a present D2 indicates purely-nonlinear
-      coupling" rests on a measured M_b null. Phase 5's M_b joint detecting (iv) is reported.
+      §6.7's reading rests on measured responses: since amendment 2026-11-28 (fifth entry), set on
+      the registered run, a present D2 beside a null M_b off-diagonal mean, whether or not the
+      joint rejects. Phase 5's M_b joint detecting (iv) is reported.
     status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_generator_battery
@@ -11050,15 +11054,17 @@ commitments:
     study: 1
     source: >
       docs/amendments.md 2026-09-28 (K1, "Decision: measure, report, then amend": "§6.7's sentence
-      is amended after the registered (iv) run shows where each responds"); docs/pre_registration.md
-      §6.7 (purely nonlinear coupling "is null in the linear primary M_b by construction but present
-      in D²", and the reading "a null M_b primary alongside a present D² indicates purely-nonlinear
-      coupling") and §6.8 item 3 ("§6.7's wording is settled after the registered run")
+      is amended after the registered (iv) run shows where each responds"), SETTLED by
+      docs/amendments.md 2026-11-28 (fifth entry); docs/pre_registration.md §6.7 ("leaves M_b's
+      off-diagonal mean at chance and is present in D²", and the reading "A present D² beside a
+      null off-diagonal mean therefore indicates coupling in the squared increments with no linear
+      correlation, whether or not the joint rejects") and §6.8 item 3
     statement: >
-      §6.7's claim that purely nonlinear coupling is null in the linear primary M_b by construction,
-      and the Outcome-8 nonlinear reading built on it, are settled by a dated amendment on the
-      registered generator-(iv) set-level run's measured M_b-joint and D2 powers by magnitude, at
-      the registered geometry and floors, once that run exists.
+      SETTLED 2026-11-28 (amendment 2026-11-28, fifth entry) on the registered generator-(iv) run
+      (docs/phase6_diagnostics.md 2026-11-28). What remains owed is the reading's report: a present
+      D2 beside a null M_b off-diagonal mean is reported as coupling in the squared increments with
+      no linear correlation, whether or not the M_b joint rejects, and a null joint beside it as
+      that coupling at small magnitude; exploratory, beside D2's own p in the §12.1 ledger.
     status: absent
     symbols: []
     exercised_by: []

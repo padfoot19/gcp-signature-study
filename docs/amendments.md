@@ -11583,3 +11583,44 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. No measurement read the diagonal; the code always read the antisymmetric term.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-28 (fifth entry) — §6.7's nonlinear reading is settled on the registered generator-(iv) run: D² beside a null off-diagonal mean, not beside a null M_b joint
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** amendment 2026-09-28 (finding K1). It deferred §6.7's wording "until the registered (iv) run shows where each responds" (§6.8 item 3). That run is recorded in `docs/phase6_diagnostics.md` 2026-11-28 (Vanda `1559960` at `685fae7`, M = 450, N = 30, 800 replicates a magnitude).
+- **Decided:** by the owner on 2026-11-28 (option 5a): settle on the recorded run, which read the registered triple, as amendment 2026-11-27 allows a calibration with one egg count and every second valid, declaring it.
+
+**The measurement.**
+- **D²** rejected in 0.981 of replicates at ω = 0.025, where the M_b joint read 0.051 and Test A 0.052. At ω = 0.0125 it read 0.171.
+- **The joint** rejected in 0.685 at ω = 0.1 and in all replicates from 0.2. It did so through the spectral radius (0.371 at 0.1) and the participation ratio (0.861).
+- **M_b's off-diagonal mean** stayed at chance, 0.04–0.09, at every magnitude.
+- **So "null in the linear primary M_b by construction" does not hold.** What stays null is the summary that reads the linear correlation itself, the off-diagonal mean.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, the D² paragraph: its sentence on purely nonlinear coupling, its reading, and the dated note that deferred them.
+- `pre_registration.md` §6.8 item 3: "§6.7's wording is settled after the registered run" now says it was settled.
+- **No cascade into `proposal_v2.tex`.** Its §5.1 reads "a null level 1 alongside a present level 2", level 1 being the linear correlation, which the run left at chance; that reading stands.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-28):
+1. **The claim.** Purely nonlinear coupling, a shared volatility zᵢ(t) = σ(t)εᵢ(t), leaves M_b's off-diagonal mean at chance and is present in D². At larger magnitudes it moves M_b's spectral radius and participation ratio, so the M_b joint detects it too.
+2. **The reading.** A present D² beside a null M_b off-diagonal mean indicates coupling in the squared increments with no linear correlation, whether or not the M_b joint rejects. A null joint beside a present D² places it at small magnitude. The reading stays exploratory, as D² is.
+3. **Declared:** the run read the registered triple (amendment 2026-11-27), and the lock-in suite re-runs (iv) at R's code and at the main set's M.
+4. **Unchanged:** D² itself, its calibration, its place in the multiple-comparison ledger, and Outcome 8's conditions, where "the §6.7 exploratory D² decomposition characterises its order".
+
+**Chosen over:**
+- **Re-running (iv) at `HEAD` first.** It would read the same construction (the battery reads the registered triple, `4d55ecb`).
+- **Measuring the affine-map question at two magnitudes**, about 330 core-hours and a code change, which the lock-in re-run will see in any case.
+
+**The original text** (§6.7):
+> Purely nonlinear coupling — a shared volatility zᵢ(t) = σ(t)εᵢ(t), for which Cov(zᵢ, zⱼ) = 0 but Cov(zᵢ², zⱼ²) > 0 — is null in the linear primary M_b by construction but present in D². This is the principled locus for the nonlinear reading of Outcome 8: a null M_b primary alongside a present D² indicates purely-nonlinear coupling.
+
+**In the same commit:**
+- **The registry.** `s1-section-6-7-nonlinear-reading-settlement` is settled, and the entries that restated the reading unqualified are reworded.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-11-28 — **basis**.
+- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **superseded**. Its small-set reading of (iv) (M = 20, B = 199, 20 replicates) is replaced by the registered run.
+- `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **superseded**, likewise.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.

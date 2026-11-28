@@ -1999,8 +1999,9 @@ def run_generator_battery(
         arm=_ARM_GEN_III if generator == "iii" else _ARM_GEN_IV,
         sub_window_tau=sub_window_tau,
         injection=GENERATOR_INJECTION[generator],
-        # §6.7's D⁽²⁾ beside M_b on (iv)'s draws, so that "a null M_b primary alongside a present
-        # D⁽²⁾" is measured, not assumed (the owner's decision on review finding K1, 2026-09-28).
+        # §6.7's D⁽²⁾ beside M_b on (iv)'s draws, so that its reading is measured, not assumed (the
+        # owner's decision on review finding K1, 2026-09-28; settled on the registered run,
+        # amendment 2026-11-28, fifth entry).
         with_d2=generator == "iv",
     )
     # (iii)'s separation reads a Phase-5 null, so the same run shows Phase 5 live on generator (ii)

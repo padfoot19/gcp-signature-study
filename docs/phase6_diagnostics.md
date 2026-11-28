@@ -5376,4 +5376,4 @@ docstring now says so.
 - **The main set's event count.** M = 450 is §6.8.3's registered geometry, not the main set's count after the 2015 fold.
 - **Missing data.** Every egg reports every second (register S8).
 
-**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. Nothing is amended.
+**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. The owner chose to settle on this run: amendment 2026-11-28 (fifth entry) rewrites §6.7's claim and reading on it.

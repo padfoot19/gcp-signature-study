@@ -29,8 +29,11 @@ Reported tests:
 - **Exploratory second-moment test (the (iv)/Outcome-8 nonlinear target)** — the
   off-diagonal mean of ``D⁽²⁾``, the cosine-normalised cross-egg correlation of
   de-meaned squared per-second increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``. A
-  linear off-diagonal mean is null under (iv) (zero linear correlation), so
-  purely-nonlinear coupling is read as **M_b null + D⁽²⁾ present**. (The earlier
+  linear off-diagonal mean is null under (iv) (zero linear correlation), so the
+  nonlinear reading is **a present D⁽²⁾ beside a null M_b off-diagonal mean**, whether
+  or not the M_b joint rejects (amendment 2026-11-28, fifth entry: it read "M_b null
+  + D⁽²⁾ present"; on the registered (iv) run the joint detected (iv) through its
+  spectral radius and participation ratio from ω = 0.1). (The earlier
   raw-``K⁽ⁿ⁾`` per-level decomposition is retired — amendment 2026-06-24.)
 
 Diagnostic (logged, never primary): the leading-eigenvector localisation

@@ -2877,9 +2877,10 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
     """Report generator (iv)'s §6.8 item 3 findings; they demote nothing (amendment 2026-09-25).
 
     A missing verdict, an unreadable curve, a harness that never rejected, either curve not
-    monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicts
-    §6.7's "null in the linear primary M_b by construction" (the owner's decision on review
-    finding K1, amendment 2026-09-28). D⁽²⁾'s power by magnitude, and whether it detects (iv), is
+    monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicted
+    §6.7's former "null in the linear primary M_b by construction" (the owner's decision on review
+    finding K1, amendment 2026-09-28); since amendment 2026-11-28 (fifth entry), settled on the
+    registered run, §6.7 expects it at larger magnitudes, and it is still reported. D⁽²⁾'s power by magnitude, and whether it detects (iv), is
     reported on every readable (iv) verdict: §6.7 calibrates D⁽²⁾ on (iv), and it was printed only
     beside an M_b detection, so the case §6.7 expects left no record (the owner's decision on
     review finding S4, amendment 2026-09-28, sixth entry). The flags are re-derived from the
@@ -2911,8 +2912,8 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
                 parts.append(f"{' and '.join(curves)} power not monotone in the magnitude")
             if flags.phase5_detects:
                 parts.append(
-                    "Phase 5's M_b joint detects (iv), which §6.7 reads as null in M_b by "
-                    "construction"
+                    "Phase 5's M_b joint detects (iv), as §6.7 expects at larger magnitudes "
+                    "(amendment 2026-11-28, fifth entry)"
                 )
             d2 = _d2_powers(envelope["result"]["curve"])
             if d2 is None or flags.d2_detects is None:
