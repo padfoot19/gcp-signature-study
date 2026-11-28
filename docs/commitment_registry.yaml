@@ -8608,6 +8608,8 @@ commitments:
       - gcpsig.study2.gdelt.sweep.scorable.exclusion_counts
       - gcpsig.study2.gdelt.sweep.scorable.restrict_to_scorable
       - gcpsig.study2.gdelt.sweep.scorable.ScorableUniverse
+      - gcpsig.study2.gdelt.sweep.scorable.REGISTERED_READING
+      - gcpsig.study2.gdelt.sweep.scorable.registered_scorable_universe
     exercised_by:
       - tests/study2/gdelt/sweep/test_scorable.py
     wired_into: []
@@ -8683,7 +8685,8 @@ commitments:
       delta. No src/ driver calls it.
 
 
-      THREE READINGS ARE OPEN, for the owner, and none is a default: each is a required argument.
+      THREE READINGS WERE OPEN until 2026-11-29 (DECIDED, the last paragraph), each a required
+      argument with no default.
       (1) The grid clause when the network reports every second but an egg does not:
       `GridReading.NETWORK` (a second is reported when one egg reports, amendment 2026-11-11
       fourth entry) or `GridReading.EVERY_EGG` (every egg read reports every second).
@@ -8708,6 +8711,24 @@ commitments:
 
       NOT DONE HERE: the era grain (s2-l2-06, still absent: `exclusion_counts` takes the labelling
       as an argument, `utc_year_of_bins` offered, not chosen) and the GDELT side's time axis.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, first entry; sec:data-binning now states the
+      readings). (1) The grid is NETWORK: a second is reported when one egg reports in it. (2) The
+      floor counts WHOLE_BIN, the eggs complete over all 900 seconds, which ArchiveCorrelationProvider
+      retains; EVERY_SECOND is not taken (the author's plainest reading above is superseded). (3) A
+      masked egg does not count, and the bins this leaves are the universe of BOTH the headline and
+      the sensitivity reading, which resolves the quality_runs conflict recorded above: one universe,
+      no headline bin below N_min. BUILT the same day: `REGISTERED_READING` =
+      ScorableReading(NETWORK, WHOLE_BIN), and `registered_scorable_universe(universe, table,
+      condition=)`, which applies it once to a table counted with the mask and refuses one counted
+      with the rule off (ValueError); its `.universe` is what both arms of
+      `run_sweep_under_both_rules` / `run_time_split_under_both_rules` take. The parameterised API
+      stays, no defaults, for tests and alternatives. Tests: the truth table's registered row, masks
+      counted by hand with and without the mask (each kept bin clears the floor under both
+      readings' counts), and the grid clause implied by the floor on random masks; the guard's call
+      site and the constant were each mutated and a test failed. STILL UNWIRED: N_min waits on
+      Study 1's delta (sec:power-param), and no driver reads the archive bin by bin.
 
   - id: s2-l2-08-two-feed-bin-file
     study: 2
