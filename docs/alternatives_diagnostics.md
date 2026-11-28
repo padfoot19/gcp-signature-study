@@ -1065,3 +1065,70 @@ size the floor would give.
 **What follows.** The main run, Vanda `1638487`–`1638489` (1,750 tasks: 250 shared replicates of
 the power cells and the plain null, then 6 × 250 missing-data nulls; three packs of 72 cores, about
 3,700 core-hours estimated), then the composition, and stage two for any null above 14 of 250.
+
+## 2026-11-28 — §9.4's battery calibration on the period rule's windows, stage one: every power cell clears 80% but the population cell, at 0.768; four missing-data nulls run on to 2,000 under the two-stage rule
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic draws only; no archive
+file read. **This entry measures; it moves no registered value.** The design and its lines were
+fixed before any replicate (`scripts/study1_period_battery_calibration.py`; amendment 2026-11-26,
+second and third entries).
+
+**What was run.** The main run on the sizing of 2026-11-27 (`sized.json` md5 `7822d793…`): 250
+shared replicates of the power cells and the plain null, then 250 of each of the six missing-data
+nulls. Vanda `1638487`–`1638489`, three packs of 72 cores at `7eb1dcd` (job file pinned `1be0eeb`,
+plan md5 `5249d696…`), all exit 0 on 2026-11-28, 1,750 records. The records' own wall times: 3.2 h
+a shared task, 1.59 h a missing-data null's, 3,191 core-hours in all. Composed on the workstation
+(`battery.json`, SHA-256 `d8867d00…`). Records: `results/study1_period_battery_2026-11-27/vanda/`.
+
+### Power (the share of replicates in which the cell's own test reads consistent; line ≥ 0.80)
+
+| cell | test | power | central reading, `main_thinned` |
+|---|---|---|---|
+| family, PEAR_portable | §6.9.1 | 1.000 | |
+| family, Mindsong | §6.9.1 | 1.000 | |
+| family, Orion | §6.9.1 | 0.992 | |
+| population | §6.9.2 | **0.768** (192 of 250; Wilson 95% about 0.71–0.82) | 0.886 |
+| category, diffuse_onset | §6.9.3 | 0.996 | |
+| missing_cell | §6.9.4 | 1.000 | |
+| missing_outage | §6.9.4 | 1.000 | |
+
+The population cell's 58 misses read "not supported", not "underpowered" (0 of 250). Its median
+sign-keeping statistic is 4.44e-6 against the floor's 4.528e-6, so the sizing put the injection
+where it meant to. The missingness arms run at the range's top, where their sizing found the floor
+unreachable (2026-11-27): their 1.000 is at that size, not at one the floor sets.
+
+### The joint false-positive rate, stage one (§7.7 naming a mechanism; pass at ≤ 14 of 250)
+
+| null | count | rate | 99% upper | stage |
+|---|---|---|---|---|
+| null | 3 / 250 | 0.012 | 0.040 | within target at 250 |
+| missing cell, 0.01 | 20 / 250 | 0.080 | 0.129 | runs to 2,000 |
+| missing cell, 0.05 | 8 / 250 | 0.032 | 0.068 | within target at 250 |
+| missing cell, 0.2 | 19 / 250 | 0.076 | 0.124 | runs to 2,000 |
+| missing outage, 0.01 | 20 / 250 | 0.080 | 0.129 | runs to 2,000 |
+| missing outage, 0.05 | 24 / 250 | 0.096 | 0.148 | runs to 2,000 |
+| missing outage, 0.2 | 0 / 250 | 0.000 | 0.018 | within target at 250 |
+
+The joint rate is not final: four nulls run to 2,000, and it is the largest of the seven at their
+counts against 0.10.
+
+### What it establishes
+
+- **§6.9.1, §6.9.3 and §6.9.4 clear §9.4's power line on the period rule's windows**, each at
+  0.99 or more.
+- **§6.9.2 does not.** At its sizing on the sign-keeping half's floor it reads consistent in 0.768
+  of replicates, below 0.80. §9.4 demotes a primary test below 80% power on its injection to
+  exploratory (§10). On this provisional run, at c = 0.5 and the provisional floor, §6.9.2 would be
+  demoted where the period rule carries a rejection. The reading that binds is the lock-in run's.
+
+### What it does not establish
+
+- Power at the locked c and floor, which the lock-in run measures.
+- Why the population test is weaker here than on the central window (0.768 against 0.886). The two
+  are sized on different statistics and windows, and the mechanism has not been diagnosed.
+
+### What follows
+
+- Stage two for the four nulls above 14 of 250: 1,750 more replicates each, about 11,100 Vanda
+  core-hours at 1.59 a replicate.
+- The owner's reading of §6.9.2's power.
