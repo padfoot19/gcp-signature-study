@@ -11871,6 +11871,23 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 
 **Measurements affected:** none. No certification has run.
 
+## 2026-11-29 (sixth entry) — Phase 5's period reading reads §7.1's interval as Test A's does: the permutation shift on its own block permutations
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read, and Phase 5 has not run on an archive.
+- **Found by:** building Phase 5's real-archive driver. Under the two window rules §7.1 separates a clean null from tension at p ≥ 0.20 by whether the carrying reading's 95% interval excludes 0. For the central reading that is the event bootstrap. §6.7's period paragraph names the period reading's statistic and floor, not its interval. Amendment 2026-11-25 (third entry) fixed Test A's period interval and did not name Phase 5.
+- **Decided:** by the owner, 2026-11-29, the recommended one of three options put.
+
+**Sections affected:**
+- `pre_registration.md` §7.1 (the sentence on the period rule's interval) and Appendix A (the row for it).
+- **No cascade into `proposal_v2.tex`:** its tension cell is defined for any test, and it does not describe the period readings' intervals.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-11-29). Where Phase 5's period reading carries a p ≥ 0.20, its §7.1 interval is the permutation shift on its own block permutations, [S − q₉₇.₅, S − q₂.₅], with S its observed statistic and q the percentiles of its permuted values, read on the side its p tests. Test A's period reading reads the same construction (amendment 2026-11-25, third entry). As there, the interval lies wholly above 0 only where p is about 0.025 or below, so a period-carried reading at p ≥ 0.20 is never in the tension cell.
+
+**Chosen over:** a block bootstrap of the period statistic, a construction new to the project and extra compute per run; and leaving the cell unzoned until later.
+
+**Measurements affected:** none. No recorded measurement reads Phase 5's period-carried zone at p ≥ 0.20; the period floor and the coverage run read rejections.
+
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
 
 ## 2026-11-29 (seventh entry) — §6.8.5's main-set clone is replicate 0 of the clone stream at the project seed, and its Q is above the band when it exceeds 18.42
