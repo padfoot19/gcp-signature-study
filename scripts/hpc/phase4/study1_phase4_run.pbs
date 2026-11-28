@@ -7,18 +7,26 @@
 # assembly reads. A full-archive scan was priced at about 560 core-hours
 # (docs/phase4_diagnostics.md 2026-09-26, third entry), so the scorer is fitted once and the main
 # set is scanned as an array of date-range blocks on that fit (gcpsig.controls.phase4_run).
-# WHAT: scripts/study1_phase4_run.py, one step per submission, chosen by STEP:
-#   STEP=fit (one job): the inputs checked (the main set, the pinned calendar), then the 10%
-#     holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg replicates,
-#     about 25 h, unmeasured on the real archive.
+# WHAT: scripts/study1_phase4_run.py, one step per submission, chosen by STEP, for the run KIND
+#   names: KIND=clone, the main set's pseudorandom clone (§6.8 item 5 (a-iv)), or KIND=real.
+#   STEP=clone (KIND=clone, one job): the main set's raw daily files (RAW) cloned into CLONE_RAW,
+#     §6.8.1's construction, and the clone cleaned into ARCHIVE and labelled. Single-threaded;
+#     unmeasured at the main set's 5,844 days.
+#   STEP=fit (one job): the inputs checked (the main set, the pinned calendar; a real run refuses
+#     an archive labelled a clone, the clone's run one that is not the main-set clone's), then the
+#     10% holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg
+#     replicates, about 25 h, unmeasured on the real archive.
 #   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, each
 #     chunk saved with its record as it finishes (64 chunks for 5,844 days; ~9 h a chunk at §6.8.5's
 #     ~1.3 s a window). A resubmitted block scans only its missing chunks.
 #   STEP=compose (one job): the chunks' field, the §6.6 test and its arms, Outcome 5's Q, the
-#     verdict written once and read back as the post-lock assembly reads it.
-# ORDER: the Lock-in clause has the main-set pseudorandom clone pushed through the scan before the
-#   real scan's result is read (§6.8 item 5 (a-iv)). Compose reads that result; run it only after
-#   the clone's scan is recorded. Nothing here checks it: the clone's scan has no driver yet
+#     verdict written once and read back. The clone's verdict also carries its Q against 18.42 and
+#     (c)'s diurnality.
+# ORDER: the Lock-in clause: "The first read of the main set's files after K builds a pseudorandom
+#   clone of the main set and pushes it through the Phase-4 scan (§6.8 item 5 (a-iv)). The real
+#   scan's result is read after it." So the clone's steps run first, STEP=clone among the first
+#   reads of the main set's files. The real compose reads the clone's verdict from CLONE_OUTDIR and
+#   refuses until it is recorded at this commit, on the main set and the pinned calendar
 #   (s1-phase4-pseudorandom-arms).
 # MEMORY: 48 GB, §6.8.5's scan job's, a placeholder: the fit's peak at the full corpus and the real
 #   archive's per-worker read are unmeasured. The fit and the compose records carry their peak RSS
@@ -28,15 +36,22 @@
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run.
 #
-# SUBMIT (after K, from a clone pinned at R)
-#   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<the cleaned main-set archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+# SUBMIT (after K, from a clone pinned at R): the main-set clone's run, then the real run
 #   J=$HOME/gcpsig-p4run/scripts/hpc/phase4/study1_phase4_run.pbs
+#   COUT=$HOME/s1_phase4_clone && mkdir -p "$COUT/logs" && cd "$COUT/logs" && \
+#   C=KIND=clone,REPO=$HOME/gcpsig-p4run,OUTDIR=$COUT,ARCHIVE=$HOME/s1_phase4_clone_archive,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=clone,RAW=<the raw archive>,CLONE_RAW=$HOME/s1_phase4_clone_raw,$C "$J"
+#   ... once the clone's archive is labelled complete ...
+#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,$C "$J"
+#   qsub -J 0-5 -v STEP=scan,$C "$J"
+#   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$C "$J"
+#   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=KIND=real,REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<the cleaned main-set archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,$V "$J"
 #   ... once `status` shows the run fitted, and `blocks` prints six blocks ...
 #   qsub -J 0-5 -v STEP=scan,$V "$J"
-#   ... once `status` shows every chunk done, and the clone's scan is recorded ...
-#   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$V "$J"
+#   ... once `status` shows every chunk done, and the clone's verdict is written ...
+#   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,CLONE_OUTDIR=$COUT,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
@@ -47,9 +62,10 @@
 set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
-: "${ARCHIVE:?ARCHIVE not set (the cleaned main-set archive)}"
+: "${ARCHIVE:?ARCHIVE not set (the cleaned main-set archive, or the cleaned clone)}"
 : "${CALENDAR:?CALENDAR not set (the pinned main-set calendar)}"
-: "${STEP:?STEP not set (fit, scan or compose)}"
+: "${STEP:?STEP not set (clone, fit, scan or compose)}"
+: "${KIND:?KIND not set (clone or real)}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="set-at-R"
 SCRIPT=scripts/study1_phase4_run.py
@@ -92,10 +108,24 @@ fi
 if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
+case "$KIND" in
+  real) KIND_FLAG=--real ;;
+  clone) KIND_FLAG=--pseudorandom-clone ;;
+  *) echo "FATAL: KIND must be clone or real; got $KIND" | tee -a "$LOG"; exit 2 ;;
+esac
 case "$STEP" in
+  clone)
+    if [ "$KIND" != clone ]; then
+      echo "FATAL: STEP=clone builds the clone run's archive; KIND is $KIND" | tee -a "$LOG"; exit 2
+    fi
+    : "${RAW:?RAW not set (the main set raw daily files)}"
+    : "${CLONE_RAW:?CLONE_RAW not set (a new directory for the clone daily files)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" clone --raw "$RAW" --clone "$CLONE_RAW" \
+      --archive "$ARCHIVE" 2>&1 | tee -a "$LOG"
+    ;;
   fit)
     /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
-      --out "$OUTDIR" --real 2>&1 | tee -a "$LOG"
+      --out "$OUTDIR" "$KIND_FLAG" 2>&1 | tee -a "$LOG"
     ;;
   scan)
     : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
@@ -103,11 +133,18 @@ case "$STEP" in
       --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
     ;;
   compose)
-    /usr/bin/time -v "$PY" "$SCRIPT" compose --calendar "$CALENDAR" --out "$OUTDIR" \
-      --notes "Phase-4 run, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    if [ "$KIND" = real ]; then
+      # The real result is read after the clone's scan: the driver refuses without its verdict.
+      : "${CLONE_OUTDIR:?CLONE_OUTDIR not set (the main-set clone run directory)}"
+      /usr/bin/time -v "$PY" "$SCRIPT" compose --calendar "$CALENDAR" --out "$OUTDIR" \
+        --clone-run "$CLONE_OUTDIR" --notes "Phase-4 run, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    else
+      /usr/bin/time -v "$PY" "$SCRIPT" compose --calendar "$CALENDAR" --out "$OUTDIR" \
+        --notes "Phase-4 main-set clone run, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    fi
     ;;
   *)
-    echo "FATAL: STEP must be fit, scan or compose; got $STEP" | tee -a "$LOG"; exit 2
+    echo "FATAL: STEP must be clone, fit, scan or compose; got $STEP" | tee -a "$LOG"; exit 2
     ;;
 esac
 "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"

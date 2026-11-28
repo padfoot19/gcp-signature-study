@@ -440,6 +440,7 @@ def compose_phase4_anomaly_scan(
     holdout_fraction: float = HOLDOUT_FRACTION,
     k_neighbors: int = K_NEIGHBORS,
     seed: int = RNG_SEED,
+    pseudorandom_clone: bool = False,
 ) -> Phase4AnomalyScanResult:
     r"""Run the §6.6 test on a scan's score field and pack the Phase-4 result.
 
@@ -448,6 +449,13 @@ def compose_phase4_anomaly_scan(
     its chunks, so the two paths share every step after the field. The inputs are checked again
     (:func:`check_phase4_inputs`), so no path composes a real verdict off the main set or on another
     calendar, and the field must be the span's.
+
+    ``pseudorandom_clone`` marks the scan of the main set's pseudorandom clone, which §6.8 item 5
+    (a-iv) pushes through the real scan after K and before the real scan's result is read
+    (:func:`gcpsig.controls.phase4_run.compose_clone_run`). Such a run reads the main set and the
+    registered calendar, so it is checked as a real run (``synthetic_stand_in=False``), and the
+    echo's ``pseudorandom_clone`` is then what tells the two apart: the real run's reading refuses
+    an echo that does not say ``False``.
 
     Parameters
     ----------
@@ -465,6 +473,8 @@ def compose_phase4_anomaly_scan(
         sub-paths but not all (amendment 2026-11-27, second entry).
     holdout_fraction, k_neighbors, seed
         The values the fit used, echoed.
+    pseudorandom_clone
+        Whether the scan read the main set's pseudorandom clone; echoed.
 
     Returns
     -------
@@ -472,10 +482,24 @@ def compose_phase4_anomaly_scan(
 
     Raises
     ------
-    TypeError, ValueError
-        As :func:`check_phase4_inputs`; ``ValueError`` too if the field is not the span's, or the
-        headline has no event with a scored window at its own times.
+    TypeError
+        As :func:`check_phase4_inputs`, or if ``pseudorandom_clone`` is not a ``bool``.
+    ValueError
+        As :func:`check_phase4_inputs`; if ``pseudorandom_clone`` and ``synthetic_stand_in`` are
+        both set (a clone run reads the main set and the registered calendar, a dry run neither);
+        or if the field is not the span's, or the headline has no event with a scored window at its
+        own times.
     """
+    if type(pseudorandom_clone) is not bool:
+        raise TypeError(
+            f"pseudorandom_clone must be a bool; got {type(pseudorandom_clone).__name__} "
+            f"{pseudorandom_clone!r}"
+        )
+    if pseudorandom_clone and synthetic_stand_in is True:
+        raise ValueError(
+            "a pseudorandom-clone run reads the main set and the registered calendar, as a real run "
+            "does; it is not a dry run"
+        )
     arms = check_phase4_inputs(
         start_date=start_date,
         end_date=end_date,
@@ -525,6 +549,7 @@ def compose_phase4_anomaly_scan(
         start_date=start_date,
         end_date=end_date,
         synthetic_stand_in=synthetic_stand_in,
+        pseudorandom_clone=pseudorandom_clone,
         holdout_fraction=holdout_fraction,
         k_neighbors=k_neighbors,
         seed=seed,
@@ -611,6 +636,7 @@ def _build_config_echo(
     start_date: datetime,
     end_date: datetime,
     synthetic_stand_in: bool,
+    pseudorandom_clone: bool,
     holdout_fraction: float,
     k_neighbors: int,
     seed: int,
@@ -642,6 +668,8 @@ def _build_config_echo(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "synthetic_stand_in": bool(synthetic_stand_in),
+        # The main set's pseudorandom clone through the scan (§6.8 item 5 (a-iv)), or not.
+        "pseudorandom_clone": bool(pseudorandom_clone),
         "seed": int(seed),
         # Pipeline summary counts.
         "holdout_size": int(holdout_size),

@@ -156,7 +156,8 @@ TYPE_I_ARM_SIZE: Final[float] = TYPE_I_FAMILY_SIZE / TYPE_I_ARMS
 #: :data:`KNN_CROSSCHECK_FAIL_AT`, is derived below from (a)'s binomial rule.
 KNN_CROSSCHECK_REPLICATES: Final[int] = 1_000
 #: (a-iv): real-scan replicates, the day lags read, and the pooled and single-replicate 99th
-#: percentiles of Q on (a-i)'s field (``docs/phase4_diagnostics.md`` 2026-09-26).
+#: percentiles of Q on (a-i)'s field (``docs/phase4_diagnostics.md`` 2026-09-26). The single band is
+#: read by the main-set clone's run after K (:func:`gcpsig.controls.phase4_run.compose_clone_run`).
 FIDELITY_REPLICATES: Final[int] = 3
 FIDELITY_MAX_LAG_DAYS: Final[int] = STRUCTURE_MAX_LAG_DAYS
 FIDELITY_BAND: Final[float] = 38.94
