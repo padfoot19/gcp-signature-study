@@ -8275,6 +8275,19 @@ commitments:
       this entry needs a carrier as well as a time axis, and the carrier is in `sweep/`, which
       is unreviewed.
 
+
+      2026-11-28, NOT CLOSED, and not the same mechanism as s2-l2-07: that entry is the RNG
+      side's rule and its record; this one is the era resolution BOTH sides' records owe. What
+      the s2-l2-07 build gives this entry is the RNG half's time axis and a carrier:
+      `sweep.scorable.exclusion_counts` counts the RNG exclusions by any per-bin era labelling the
+      caller passes, over the grid or over one family's DEFINED bins, and
+      `sweep.scorable.ScorableUniverse` carries a family's RNG-removed bins beside the universe a
+      curve is computed from. Still open: (1) the grain, which stays a protocol decision, so the
+      labelling is an argument and `utc_year_of_bins` is offered, not chosen; (2) the GDELT half:
+      `l2/report.py` still has no time axis, and `FamilyUniverse` still carries no GDELT-side
+      exclusion, so the 2025 outage above still leaves no trace in the universe; (3) nothing is
+      wired. Symbols are left empty here because nothing listed would discharge the entry.
+
   # ------------------------------------------------------------ `l2/` chunk 2, round 4 (2026-09-12)
   - id: s2-l2-07-rng-scorable-bin-rule-and-exclusion-record
     study: 2
@@ -8291,12 +8304,23 @@ commitments:
       grid and at least N_min eggs reporting across it; one short of either is EXCLUDED, not
       imputed, interpolated, or scored at a reduced egg count — and its exclusion is recorded
       with its reason and counted in the report, symmetrically with the GDELT side.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.scorable.bin_reporting
+      - gcpsig.study2.gdelt.sweep.scorable.ReportingTable
+      - gcpsig.study2.gdelt.sweep.scorable.ReportingTable.from_bins
+      - gcpsig.study2.gdelt.sweep.scorable.scorable_bins
+      - gcpsig.study2.gdelt.sweep.scorable.RngExclusionRecord
+      - gcpsig.study2.gdelt.sweep.scorable.RngExclusionRecord.excluded_with_reasons
+      - gcpsig.study2.gdelt.sweep.scorable.exclusion_counts
+      - gcpsig.study2.gdelt.sweep.scorable.restrict_to_scorable
+      - gcpsig.study2.gdelt.sweep.scorable.ScorableUniverse
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_scorable.py
     wired_into: []
     note: >
-      NOT BUILT, and until 2026-09-12 NOT RECORDED. Filed by `l2/` chunk 2 round 4 (seams lens,
+      NOT BUILT until 2026-11-28 (BUILT, the last paragraph), and until 2026-09-12 NOT RECORDED.
+      Filed by `l2/` chunk 2 round 4 (seams lens,
       finding S1), splitting sec:data-binning's exclusion-record sentence by SIDE the way
       s2-l2-06 split it by grain. s2-l2-04 is correctly `implemented` for the GDELT half and its
       statement now says so; this is the half no code reaches.
@@ -8338,6 +8362,59 @@ commitments:
       a bin THIS rule would exclude and nothing yet does: the mean over the bin's complete
       sub-paths where it used to read the outage as zero increments, and a refusal
       (NoCompleteSubpathError) for a bin with none. The rule is still unbuilt.
+
+
+      BUILT 2026-11-28, UNWIRED: `sweep/scorable.py`. `bin_reporting` counts one bin from a
+      window's (900, n_eggs) valid mask over the eggs the bin is read with
+      (`provider.bin_excluded_eggs`, the function both archive providers use, so the rule counts
+      the eggs the object reads): seconds with a reporting egg, min N(t), eggs complete over all
+      900 seconds, eggs reporting at all. `ReportingTable` holds those counts for every grid bin
+      (a partial table is refused, so the count report cannot silently cover part of the span).
+      `scorable_bins` applies the rule and returns `RngExclusionRecord`, every excluded bin with
+      its reason (INCOMPLETE_GRID, BELOW_N_MIN or BOTH). `exclusion_counts` reports the counts by
+      era, each reason apart, over the grid or over one family's DEFINED bins.
+      `restrict_to_scorable` removes the unscorable bins from a `FamilyUniverse` BEFORE
+      `split_by_time`, so the median cut moves with them (the power audit's `restrict` was the
+      precedent and is not changed). The carrier is the sweep's: `ScorableUniverse` keeps the
+      DEFINED universe, the restricted one and the record. The L2 spine still has no RNG column,
+      so `bin_status_distribution` stays GDELT-only.
+
+
+      N_MIN IS NOT SUPPLIED. `scorable_bins` takes the `ExecutionCondition` itself, keyword-only
+      and with no default, and reads its `n_min`, since the text makes the floor that
+      condition's; a bare number is refused (TypeError).
+
+
+      UNWIRED because nothing can call it for real yet: the counts need the archive read bin by
+      bin (a driver over `build_window`; the provider stays gated), and N_min needs Study 1's
+      delta. No src/ driver calls it.
+
+
+      THREE READINGS ARE OPEN, for the owner, and none is a default: each is a required argument.
+      (1) The grid clause when the network reports every second but an egg does not:
+      `GridReading.NETWORK` (a second is reported when one egg reports, amendment 2026-11-11
+      fourth entry) or `GridReading.EVERY_EGG` (every egg read reports every second).
+      (2) What the floor counts: `FloorReading.EVERY_SECOND` (min N(t)), `WHOLE_BIN` (eggs
+      complete over all 900 seconds, the correlation arm's retained eggs) or `ANY_SECOND` (eggs
+      reporting at all). Evidence: proposal_study2.tex sec:pipeline-structure says a scorable bin
+      has a complete grid "on every egg retained in it", which only `WHOLE_BIN` floors: under
+      `EVERY_SECOND` a bin with rotating dropouts is scorable while
+      `ArchiveCorrelationProvider` retains none of its eggs (pinned by a test). Under
+      `NETWORK` with `EVERY_SECOND` or `WHOLE_BIN` the grid clause is implied by the floor
+      (N_min >= 1), so 'short of either' names two separable conditions only under `ANY_SECOND`
+      or the `EVERY_EGG` grid.
+      (3) Whether an egg the data-quality rule masks counts: `bin_reporting(quality=mask)` leaves
+      it out ('as a dropout is', amendment 2026-11-11), `quality=None` counts it. Counting the
+      eggs each reading reads gives the headline and the sensitivity DIFFERENT universes, so
+      `quality_runs.run_*_under_both_rules`, which takes one universe for both and promises they
+      'differ in the eggs they read and in nothing else', could not take the rule as it stands;
+      counting before the mask keeps one universe but lets a headline bin be scored below N_min.
+      The author's plainest reading is NETWORK + EVERY_SECOND with the mask applied (the module
+      docstring argues it); it is not a decision.
+
+
+      NOT DONE HERE: the era grain (s2-l2-06, still absent: `exclusion_counts` takes the labelling
+      as an argument, `utc_year_of_bins` offered, not chosen) and the GDELT side's time axis.
 
   - id: s2-l2-08-two-feed-bin-file
     study: 2
