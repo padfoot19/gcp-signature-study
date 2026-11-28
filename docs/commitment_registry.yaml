@@ -427,7 +427,7 @@ coverage:
                  # supplementary or §6.9.7, and the lagged supplementary now lags M_b. One E5: §12's
                  # list omitted 1/IPR. Three E4s, the entries below. Their separable commitments:
                  #   confirmatory set, exploratory remainder, labelling  s1-confirmatory-boundary (absent)
-                 #   the ledger: exhaustive, uncorrected p, count, all    s1-multiple-comparison-ledger (absent)
+                 #   the ledger: exhaustive, uncorrected p, count, all    s1-multiple-comparison-ledger (built, unwired)
                  #     results, promotion only by amendment
                  #   no ledger entry gates a §7.4 outcome                 s1-ledger-entries-gate-nothing
                  "12", "12.1",
@@ -5135,11 +5135,41 @@ commitments:
       uncorrected p and the ledger's total entry count, whatever the result; promoted to
       confirmatory only by amendment; one table in the final paper, mirrored in the released
       results artifact.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.ledger.assemble_ledger
+      - gcpsig.supervised.ledger.MultipleComparisonLedger
+      - gcpsig.supervised.ledger.LedgerEntry
+      - gcpsig.supervised.ledger.LEDGER_ITEMS
+      - gcpsig.supervised.ledger.Category
+    exercised_by:
+      - tests/supervised/test_ledger.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, unwired: no main-set runner composes it, as none composes the outcome
+      (s1-base-outcome-assembly, s1-lock-in-exploratory-join). assemble_ledger takes Phase 5's
+      result, §6.9.5's and §6.9.6's, and the lock-in join's ReportedOutcome, every argument
+      required, None declaring a run that did not happen. The list was RE-DERIVED from
+      docs/pre_registration.md as it stands, and is still the 11 below (no amendment since
+      2026-10-08 labels a new analysis exploratory): every section using the word was read and is
+      classified in tests/supervised/test_ledger.py, which also reads §12.1's four categories, the
+      four headings marked exploratory and §7.8's five supplementary bullets off the real document,
+      so an entry cannot leave the ledger while the document labels it, nor a new label go unlisted
+      (§12.1's promotion-only-by-amendment, held by the document). The entry the join demotes is
+      added: an outcome reported exploratory (§10) is an entry naming its controls. An unbuilt
+      producer is listed OWED (7: §6.9.7, §6.9.8 and the five supplementaries) and a built one not
+      run NOT_RUN; neither is dropped or uncounted. THREE PROTOCOL QUESTIONS, raised and not
+      resolved, each carried as a constant naming the clauses: (1) of the four built producers
+      only D2 computes a p. §6.9's preamble (amended 2026-09-01) gives §6.9.5-§6.9.8 "no p-value
+      to report" while §12.1 and the same preamble's last sentence report one for every test
+      (NO_P_EXPLORATORY_BATTERY); (2) §7.8-B1 names no test for 1/IPR, and Phase5Diagnostics
+      holds its two means only (NO_P_INVERSE_IPR), so s1-phase5-exploratory-arm's "each reported
+      with its uncorrected p-value" is not true of 1/IPR; (3) a demoted outcome has no statistic or
+      p of its own, and §10 demotes "its phase" while its table names outcomes, not tests
+      (NO_P_DEMOTED_OUTCOME, UNREAD_PHASE_DEMOTIONS). The count says when it is incomplete
+      (MultipleComparisonLedger.unread_sources): the battery's §10 demotions reach no record
+      (s1-battery-power-calibration is absent), so count_is_complete is False today. The table in
+      the final paper and the released artifact's mirror are the report's rendering, not built.
       FILED by the §12.1 reconciliation (2026-10-08). At this date it holds 11 entries: §6.7 D2, the
       1/IPR diagnostic, §6.9.5-§6.9.8 (four) and the five §7.8 supplementaries, plus any test a
       lock-in contingency demotes to exploratory. Nothing assembles it. Two are built (D2 and 1/IPR
@@ -5160,9 +5190,16 @@ commitments:
       - gcpsig.controls.runners.aggregator.KNOWN_CONTROL_IDS
     exercised_by:
       - tests/controls/runners/test_aggregator.py
+      - tests/supervised/test_ledger.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      KEPT TRUE by the ledger's build (2026-11-28, s1-multiple-comparison-ledger): the ledger reads
+      the outcome and the D2 and 1/IPR results, and nothing on the outcome's path or the gate's reads
+      the ledger. TestTheLedgerGatesNothing imports the assembly, the lock-in join, the aggregator,
+      the battery's attribution rules and the Phase-3 runner in a fresh interpreter and asserts the
+      ledger is not loaded, with a positive control that the probe sees it when imported; and no
+      ledger type carries a verdict field.
       FILED by the §12.1 reconciliation (2026-10-08). TestExploratoryAndBatteryNoGate asserts
       §6.9.5 and §6.9.6 are in no gating set (§6.9.7 and §6.9.8 are unbuilt). The outcome assembly
       reads neither D2 nor 1/IPR. The gate reads D2 only to require that generator (iv)'s verdict
@@ -6533,6 +6570,11 @@ commitments:
     wired_into:
       - src/gcpsig/network/phase5.py
     note: >
+      FOUND 2026-11-28 by the ledger's build (s1-multiple-comparison-ledger): the statement's "each
+      reported with its uncorrected p-value" holds for D2 (SecondMomentTest's permutation p) and
+      not for 1/IPR, for which Phase5Diagnostics records the event and baseline means and no test
+      is run; §7.8-B1 names none. The ledger carries 1/IPR with no p and the reason
+      (ledger.NO_P_INVERSE_IPR), a question for the owner; status unchanged.
       FILED 2026-09-08, `network/` review round, agent 1. (uniformity.py is deliberately NOT
       listed in wired_into: it reaches D2 through `result.second_moment` attribute access and
       imports none of this entry's symbols, so the gate correctly refuses the composition
