@@ -256,7 +256,7 @@ coverage:
                  #                                                      s1-xor-ablation-magnitudes
                  #   §6.8.5 (a)-(c), grid, calendar, verdict commits    s1-phase4-enrichment-control,
                  #                                                      s1-phase4-control-span, s1-phase4-calendar,
-                 #                                                      s1-phase4-pseudorandom-arms (deferred),
+                 #                                                      s1-phase4-pseudorandom-arms,
                  #                                                      s1-outcome-5-criterion
                  #   replicate counts: the rules, every floor, refusal  s1-lock-in-gate
                  #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
@@ -11099,10 +11099,13 @@ commitments:
       the grid, and re-derives the zone and Outcome 5 from the numbers; each audit is refused alone
       by one change to a real verdict. The driver's compose step reads a real verdict back through
       it. Its consumer, the assembly that would pass the two values into OutcomeInputs, is
-      s1-base-outcome-assembly's and is unwired. NOT ENFORCED, and reported to the owner: the Lock-in
-      clause's order, the main-set clone's scan before the real scan's result is read (§6.8 item 5
-      (a-iv)), since that scan has no driver (s1-phase4-pseudorandom-arms); and which archive ran,
-      a recorded path. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
+      s1-base-outcome-assembly's and is unwired. 2026-11-28, later (the owner's decision (b)): the
+      Lock-in clause's order is ENFORCED in compose_run, which refuses a real run's composition
+      before it reads a score unless the main-set clone's verdict admits it (require_clone_verdict;
+      the driver's compose --clone-run, the job's CLONE_OUTDIR), and the real reading refuses an
+      echo whose pseudorandom_clone is not False (s1-phase4-pseudorandom-arms). NOT ENFORCED: which
+      archive ran, a recorded path; a real fit refuses an archive labelled a clone, but not an
+      unlabelled one. §7.8-D3: the real-run path reaches no anchor. To make it so the recall plant's
       strength, which is anchor-derived, moved from phase4_scan_run to phase4_control_run, and
       start_state, unmoved and run_provenance moved to _verdict and the main-set calendar's pin and
       loaders to phase4_enrichment_control, all re-exported by phase4_control_run;
@@ -11123,8 +11126,8 @@ commitments:
       (s1-lock-in-gate), so the real verdict's registered-values audit moves here.
       2026-11-28 (the owner's decision): compose keeps refusing events other than the ones the fit
       read, so a calendar re-registered between fit and compose forces a refit; a re-registration
-      after lock is an amendment in any case. The clone-before-real order is being built as
-      s1-phase4-pseudorandom-arms.
+      after lock is an amendment in any case. The clone-before-real order was built the same day
+      as s1-phase4-pseudorandom-arms (above).
 
   - id: s1-phase4-scan-construction
     study: 1
@@ -11180,11 +11183,59 @@ commitments:
       pushed through the real scan after the calibration commit K and before the real scan's
       result is read; its single replicate's day-lag Box-Pierce Q is read against 18.42 and
       reported beside Outcome 5's, and (c)'s diurnality is measured on it. It gates nothing.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.phase4_run.build_main_set_clone
+      - gcpsig.controls.phase4_run.read_clone_label
+      - gcpsig.controls.phase4_run.compose_clone_run
+      - gcpsig.controls.phase4_run.write_clone_verdict
+      - gcpsig.controls.phase4_run.clone_verdict_failures
+      - gcpsig.controls.phase4_run.read_clone_verdict
+      - gcpsig.controls.phase4_run.require_clone_verdict
+      - gcpsig.controls.phase4_run.CLONE_CONTROL_ID
+      - gcpsig.controls.phase4_run.MAIN_SET_CLONE_REPLICATE
+      - gcpsig.controls.runners.phase4_enrichment_control.FIDELITY_SINGLE_BAND
+      - gcpsig.controls.runners.phase4_enrichment_control.diurnality_from_field
+    exercised_by:
+      - tests/controls/test_phase4_run_driver.py
+      - tests/controls/test_phase4_run.py
+    wired_into:
+      - scripts/study1_phase4_run.py
+      - src/gcpsig/controls/phase4_run.py
     note: >
+      BUILT 2026-11-28 (the owner's decisions of that day), and not run: it runs after K, from a
+      clone pinned at R (scripts/hpc/phase4/study1_phase4_run.pbs, KIND=clone; the job refuses to run
+      until PRECOMMIT_SHA is set there). (a) The same driver: the clone's run is the real run's fit /
+      chunked scan / compose (s1-phase4-run-driver) on the clone's directory. Its steps: clone
+      (build_main_set_clone: §6.8.1's clone_archive over the main set's days, replicate 0, then
+      §4.2's cleaning, the cleaned directory labelled PSEUDORANDOM_CLONE.json before the cleaning
+      writes a file and rewritten complete afterwards, with the commit, the clone's seed, stream,
+      replicate, days, mean and chi2, and every parquet file's sha256); fit --pseudorandom-clone, a
+      third plan kind checked as a real run (the main set, the pinned calendar) whose fit refuses an
+      archive that is not that clone (read_clone_label: complete, at the run's commit, seed,
+      stream, replicate 0, the main set's days, exactly the parquet it lists), while a real fit
+      refuses any archive holding the label, complete or not; the scan unchanged; compose
+      (compose_clone_run: compose_run's records, chunks and composition, the echo's
+      pseudorandom_clone True, then the single-replicate Q read against FIDELITY_SINGLE_BAND and
+      (c)'s diurnality_from_field on the same field), written under its own control id,
+      phase4_pseudorandom_clone, and read back by read_clone_verdict. (b) The order, enforced: the
+      real run's compose_run refuses, before it reads a score, without a clone verdict that passes
+      clone_verdict_failures at the composing commit and read another archive than the real fit's
+      (require_clone_verdict). The identity: a clone verdict cannot be read as the real one (its
+      control id, then its echo's pseudorandom_clone, which the real reading requires False) and
+      the real one cannot be the clone's (control id, echo, label); each audit is refused alone by
+      one change to a clone verdict, through the real compose's entry point
+      (tests/controls/test_phase4_run_driver.py), and on the real scan of a damaged nine-day archive
+      the clone's two unscored counts are the archive's damage, its values other
+      (tests/controls/test_phase4_run.py). FIDELITY_SINGLE_BAND has its reader. NOT CHECKED, and
+      disclosed in the module: that the clone's build was the first read of the main set's files
+      after K (only that its scan was recorded before the real result); a clone cleaned by hand,
+      unlabelled, would pass a real fit; "after K" is the pinned clone's, as for the real run. The
+      report "beside Outcome 5's" is the real compose's printout and the two verdicts; the outcome
+      assembly that would report them together is s1-base-outcome-assembly's and unwired. OPEN WITH
+      THE OWNER: what (c)'s diurnality on the clone is compared against (the text says measured and
+      reported, beside (a-iv)'s replicates, whose (c) the §6.8.5 verdict reads on replicate 0 only).
+      Earlier history follows.
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). It was
       conditional on GCP's pseudorandom stream, which no longer exists; amendment 2026-11-10
       (fourth entry) names the clone and leaves the clause conditional. OPEN WITH THE OWNER:
