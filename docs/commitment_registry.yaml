@@ -2379,11 +2379,16 @@ commitments:
       - gcpsig.study2.gdelt.families.market.leg_scale_ratios
       - gcpsig.study2.gdelt.families.market.cross_sectional_median
       - gcpsig.study2.gdelt.families.market.coherence_statistics
-      - gcpsig.study2.gdelt.families.market.market_presence_status
+      - gcpsig.study2.gdelt.families.market.volatility_presence_status
+      - gcpsig.study2.gdelt.families.market.coherence_presence_status
       - gcpsig.study2.gdelt.families.market.MARKET_SERIES_IDS
+      - gcpsig.study2.gdelt.families.market.crypto_volatility_salience
+      - gcpsig.study2.gdelt.families.market.CRYPTO_M_MIN
+      - gcpsig.study2.gdelt.families.market.CRYPTO_VOLATILITY_SERIES_ID
       - gcpsig.study2.gdelt.families.market_io.load_market_panel
       - gcpsig.study2.gdelt.families.market_io.verify_panel
       - gcpsig.study2.gdelt.families.market_io.panel_input_from_tables
+      - gcpsig.study2.gdelt.families.market_io.MarketArm
       - gcpsig.study2.gdelt.families.market_io.MARKET_SESSION_SCHEMA
       - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.market_column.attach_market_columns
@@ -2411,7 +2416,32 @@ commitments:
       complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins was not stated
       until 2026-11-29: amendment 2026-11-29, fourth entry, item 6, names `mkt_volatility`, held as
       `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i).
-      Retire to `implemented` when a production driver reads real bars into it. History:
+      Retire to `implemented` when a production driver reads real bars into it.
+
+
+      AMENDED 2026-11-29 (amendments.md 2026-11-29, fourth entry; spec §2d's vendor-gap row, §3's
+      M_MIN row, §4a), BUILT the same day, still on synthetic panels and unwired. Item 1: the
+      crypto arm `mkt_vol_crypto` is built (`market.crypto_volatility_salience`), V alone over
+      BTC/USD and ETH/USD, 24/7, through the panel's own V path (`market._volatility`, shared, not
+      copied) with `CRYPTO_M_MIN = 2` for that arm only; `MarketPanelInput.arm` records which
+      arm's legs an input holds (`panel_input_from_tables(arm=)`, `load_panel_input` reading
+      `crypto/<leg>/` per spec §1), and each measure refuses the other arm's input, so the floor of
+      two cannot reach the panel. Item 2: a leg's vendor gap removes only that leg, as a closed
+      session does — `gap_rule` and its literal default are REMOVED, the amended rule is the only
+      behaviour: V's bin is MISSING only when, with a gap present, the legs left with a bar are
+      fewer than its floor (`volatility_presence_status`), and a gap never makes C's bin MISSING
+      (`coherence_presence_status`); it reaches C only by removing the leg's returns from the
+      window. `MarketSalience.presence_status` is per series, and `l2/market_column.py` reads each
+      series' own. Items 4 and 7 need no code: the panel stands (BIS 2001), and adjacent-bin
+      returns and pairwise correlation stay the defaults (the alternatives remain selectable and
+      are marked as departing from the amendment). Item 5 (coherence's floor) is a measurement
+      owed before any value moves (study2_market_arm_diagnostics.md 2026-11-29); OPEN (1) above
+      stands until then. Item 6 is s2-r9i. Each new rule's call site was mutated and a test
+      failed, with an unmutated control first; the gap rule's oracle is the amendment's own
+      words (a gapped panel and the same panel with the leg's session closed give identical
+      tables), the crypto arm's an identity (two legs at a floor of two equal the panel's V on
+      those legs each counted twice). NOT BUILT, as before: mkt_vol_implied, mkt_safe_haven,
+      mkt_turnover, the spec 5 battery, the market contrasts. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
       `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
@@ -2444,6 +2474,8 @@ commitments:
       - gcpsig.study2.gdelt.families.market_calendar.announcement_bins
       - gcpsig.study2.gdelt.families.market_calendar.announcement_exclusion
       - gcpsig.study2.gdelt.families.market_calendar.triple_witching_dates
+      - gcpsig.study2.gdelt.families.market_calendar.triple_witching_instants
+      - gcpsig.study2.gdelt.families.market_calendar.TRIPLE_WITCHING_LOCAL_TIMES
       - gcpsig.study2.gdelt.families.market_calendar.load_announcement_calendar
     exercised_by:
       - tests/study2/gdelt/families/test_market_calendar.py
@@ -2458,8 +2490,13 @@ commitments:
       duplicates, unsourced entries and witching entries off a third Friday. NOT BUILT:
       `configs/market_announcements.json` itself — the FOMC, ECB, payrolls and CPI instants must
       be fetched from the Federal Reserve, ECB and BLS (spec 4a), which is an acquisition item.
-      OPEN: the instant of a triple-witching day is not frozen (16:00 New York close implemented,
-      09:30 open selectable); the rule does not move an expiry off an exchange holiday, which no
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, fourth entry, item 3; spec §4a): triple
+      witching is filtered at both instants, the 09:30 New York open and the 16:00 close, with
+      the +/-4-bin filter at each. BUILT the same day: `TRIPLE_WITCHING_LOCAL_TIMES` is the two
+      instants and `triple_witching_instants` gives both (its `local_times` keyword is removed),
+      and the loader refuses a witching day whose New York times are not exactly the two (one
+      without the other, or another time). Until then the instant was open, the 16:00 close
+      alone implemented. The rule does not move an expiry off an exchange holiday, which no
       expiry month meets inside 2015-02-19 -> 2026-04-03. The spec 5.3 teeth check is not built.
       Earlier note: Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
       quarterly triple witching), which is what keeps it free of discretion. It carries the
@@ -9050,8 +9087,13 @@ commitments:
       - gcpsig.study2.gdelt.families.human_impact.impact_count_salience
       - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
       - gcpsig.study2.gdelt.clustering.cluster.kill_dedup_log_sum
+      - gcpsig.study2.gdelt.l2.sibling_columns.LOGGED_SIBLINGS
+      - gcpsig.study2.gdelt.l2.sibling_columns.EXPLORATORY_PREFIX
+      - gcpsig.study2.gdelt.l2.sibling_columns.compute_l1_siblings
+      - gcpsig.study2.gdelt.l2.sibling_columns.attach_sibling_columns
     exercised_by:
       - tests/study2/gdelt/families/test_family_siblings.py
+      - tests/study2/gdelt/l2/test_sibling_columns.py
     wired_into: []
     note: >
       BUILT 2026-11-28 (seventeen constructs), UNWIRED: no `l2/series.py` or `l2/chunked.py`
@@ -9074,6 +9116,43 @@ commitments:
       the dedup-sum is log1p of the sum of the distinct KILL numbers (App A.5's "the arm counts
       each distinct number once"); AFFECT and WOUND take no default for the year-toll exclusion
       (`drop_year_valued` is required), since App A.5 states it for KILL claims only.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, items 5-7), BUILT the same day,
+      still unwired. Item 5: the tone channels read GDELT's own fields (|tone| = |Positive −
+      Negative|, GDELT's Tone by its codebook; negativity and positivity the Negative and Positive
+      Scores); the stored Tone equals Positive minus Negative to 1.8e-6 on 121,904 real records of
+      both feeds (docs/study2_families_diagnostics.md 2026-11-29), so `abs_tone_field` and
+      `minus_tone` are REMOVED from `emotion.EmotionChannel` with their test cases, and a test
+      refuses both names. Item 6: the dedup-sum as built. Item 7: AFFECT and WOUND drop
+      year-valued claims as KILL does — `drop_year_valued` is REMOVED from
+      `impact_count_salience` and from the shared scaffold, so the exclusion is the only
+      behaviour for every count type. Each change's call site was mutated (a channel restored,
+      |tone| from the field, the year rule for KILL only, each bound made exclusive) and a test
+      failed after an unmutated control; the L2 golden reference passes (10 passed), so the
+      primaries are unchanged.
+
+
+      Item 1 (a logged sibling is a labelled exploratory column, attached to the L2 and reported,
+      not swept as a claim), BUILT 2026-11-29: `l2/sibling_columns.py`. `LOGGED_SIBLINGS` holds
+      the built constructs the appendix calls siblings — emotion's |tone| / negativity /
+      positivity, geography's distinct-country count, severity's QuadClass 1-3 shares, signed and
+      absolute Goldstein and the mass-violence share, impact's AFFECT and WOUND (twelve, each with
+      a `compute` over L1Tables), and s2-r7d's two-token, raw and JS siblings (read from the theme
+      artifacts) — each gated on its primary's presence stream. `attach_sibling_columns` adds them
+      to a copy of an L2 through `novelty_column.attach_novelty_column` (the schema-generic
+      column-add, its window guard included). THE LABEL IS IN THE NAME: sibling <id> attaches as
+      `sal_exploratory_<id>` / `state_exploratory_<id>`. Not attached, as item 1 leaves the
+      appendix's arms of the sweep unchanged: Event-breadth's top-decile and full sums and impact's
+      deduplicated sum (arms), impact's de-diurnalised variant and geography's growth-only
+      comparator. A test pins that no sibling id, bare or labelled, is in any claim roster
+      (series_ids(), ANALYSIS_SERIES, COMPLEMENT_ROSTER with the market member, STREAM_CHECK_SERIES,
+      the contrasts' pairs, the market series). Faults planted at each call site (label dropped, a
+      sibling added to ANALYSIS_SERIES or COMPLEMENT_ROSTER, a wrong presence stream, the attach
+      ignoring it, the unknown-id guard) each killed after an unmutated control. Still
+      `implemented_unwired`: no driver computes the siblings at full span (the chunked producer
+      computes the roster only). OPEN, not changed here: scripts/study2_novelty_fullspan.py
+      attaches the JS sibling as an unlabelled `novelty_js` column, which item 1 would label.
 
 
       CORRECTED 2026-11-28: this note said "the V1THEMES breadth sibling reads the theme fold, which
@@ -9261,6 +9340,9 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.SiblingInputs
       - gcpsig.study2.gdelt.families.novelty.sibling_inputs_from_tables
       - gcpsig.study2.gdelt.families.novelty.cap_vocabulary
+      - gcpsig.study2.gdelt.families.novelty.coverage_cap_size
+      - gcpsig.study2.gdelt.families.novelty.cap_raw_vocabulary
+      - gcpsig.study2.gdelt.families.novelty.RAW_CODE_COVERAGE
       - gcpsig.study2.gdelt.families.novelty.jensen_shannon
       - gcpsig.study2.gdelt.families.novelty_io.load_sibling_inputs
       - gcpsig.study2.gdelt.families.novelty_io.load_sibling_union
@@ -9307,6 +9389,37 @@ commitments:
       optional prefix tag-mode diagnostic (spec §6, off the critical path). A sibling checkpoint
       is refused by write_novelty_checkpoint's int16 dtype pin rather than written without its
       vocabulary.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, items 3 and 4; spec §6's raw and
+      intermediate rows). Item 3, the two-token collapse, is the reading already built
+      (`two_token_of`: the first two underscore-separated tokens, a code of one or two tokens its
+      own; WB_ and TAX_ disclosed, not special-cased), so no code changed. Item 4, BUILT the same
+      day: the raw-code set is capped to its most frequent codes covering 99 % of theme mentions
+      over the span read. `coverage_cap_size` gives the smallest such K, ranking the themes
+      artifact's `n_mentions` (theme frequency only, never salience or RNG), most mentions first,
+      TIES TO THE CODE FIRST IN CODE-POINT ORDER (the lower slot id), compared exactly
+      (100 x cumulative >= 99 x total). CAPPED-OUT CODES ARE MERGED into one tail slot
+      (`TAIL_SLOT`), not dropped from the articles' lists: spec §6 rules a floor out because it
+      "would suppress rare-but-surging codes", and dropping every code beyond the K-th is a
+      frequency floor at that code's count; the merged slot keeps their mass, an article carrying
+      several carrying it once. Applied in both raw loader paths: `sibling_inputs_from_tables` via
+      `cap_raw_vocabulary` (-> `cap_vocabulary`, which gained a `mentions` keyword), and
+      `load_sibling_inputs` / `load_sibling_union` (hence `load_corpus_sibling_inputs`) inside
+      `_sibling_from_parts`, before the dense (bins x K) baseline is laid out, through the same
+      `cap_slot_map`; the union ranks the admitted bins' mentions only. The two-token sibling is
+      not capped. The ranking reads the rows a call reads, so the registered cap is a full-span
+      call's. Oracles: hand-computed cap sizes and a tie; a fixture whose kept set differs between
+      ranking by n_mentions and by n_articles, disk and memory agreeing with the hand layout; the
+      union against an unadmitted bin that would otherwise keep a code; the bare-prefix identity,
+      now the two-token (uncapped) sibling equal to the primary and the raw sibling equal to
+      `cap_raw_vocabulary` of it. Nine call-site faults planted, each killed after an unmutated
+      control. The siblings attach as labelled exploratory columns, `exploratory_novelty_two_token`,
+      `exploratory_novelty_raw`, `exploratory_novelty_js` (s2-01b, item 1;
+      `l2/sibling_columns.py`). THE PRIMARY IS BYTE-IDENTICAL: the pinned a9f60f4 NoveltyInputs digests pass on
+      both fixtures and on the two-feed union (test_novelty_io.py, test_novelty_corpus.py), and a
+      planted change to the primary's collapse fails them. The full-span memory of the capped raw
+      sibling is unmeasured.
 
   - id: s2-acq-01-attention-time-bin-index
     study: 2
