@@ -1,0 +1,74 @@
+#!/bin/bash
+#PBS -N s1s682
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=50:mem=200gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#
+# §6.8.2's replicate-scheme study on Vanda (`scripts/study1_shuffled_event_study.py`): do 200
+# shuffled placements sharing the one tuning archive carry an archive effect? The design is
+# docs/preregistration_design_notes.md 2026-11-28 (second to fourth entries), approved by the owner
+# on 2026-11-28, charged to CFP05-SF-180.
+#
+# PART is "table" (one task per egg count, the null table's 1,000,000 draws at T = 900 s; about a
+# quarter of a core-hour each) or "overlap" (one task per synthetic archive, 200 placements of about
+# 227 s each, about 12.6 core-hours and 1.5 GB). The overlap part reads every table record. One pack =
+# tasks k, k + PACKS, …, PAR at a time. Submit from OUT:
+#   qsub -v PART=table,PACK=0 -l select=1:ncpus=21:mem=40gb -l walltime=2:00:00 <this file>
+#   qsub -v PART=overlap,PACK=0,PACKS=2 -W depend=afterok:<table job> <this file>   (and PACK=1)
+# A task already recorded is skipped, so a pack cut short is submitted again as it was.
+#
+# REPO is the run clone, held at PRECOMMIT_SHA or a descendant whose src/ and driver equal it. PY
+# may name another clone's interpreter whose lock matches; gcpsig must still resolve to REPO. OUT
+# holds plan.json and registry.html, written on the workstation and copied here, and takes tables/,
+# records/ and logs/.
+set -euo pipefail
+
+PRECOMMIT_SHA="db4deee"
+REPO="${REPO:-$HOME/gcpsig-s682}"
+OUT="${OUT:-$HOME/s1_shuffled_event_study}"
+PART="${PART:?set PART}"
+PACK="${PACK:?set PACK}"
+PACKS="${PACKS:-1}"
+PAR="${PAR:-50}"
+DRIVER=scripts/study1_shuffled_event_study.py
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0
+command -v git >/dev/null || { echo "FATAL: no git on this node after module load"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="${PY:-$REPO/.venv/bin/python}"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+test -f "$OUT/plan.json"
+test -f "$OUT/registry.html"
+case "$PART" in
+  table) DEST="$OUT/tables" ;;
+  overlap) DEST="$OUT/records" ;;
+  *) echo "FATAL: PART is table or overlap"; exit 3 ;;
+esac
+mkdir -p "$DEST" "$OUT/logs"
+
+N_TASKS=$("$PY" "$DRIVER" count --plan "$OUT/plan.json" --part "$PART")
+echo "$PART pack $PACK of $PACKS: tasks $PACK, $((PACK + PACKS)), … of $N_TASKS, $PAR at a time, at $(git rev-parse --short HEAD) on $(hostname)"
+
+export PY
+seq "$PACK" "$PACKS" "$((N_TASKS - 1))" | xargs -P "$PAR" -I{} sh -c \
+    '"$PY" "$1" task --plan "$0/plan.json" --part "$2" --registry "$0/registry.html" --tables "$0/tables" --index "$4" --out "$3" > "$0/logs/$2_$4.log" 2>&1' \
+    "$OUT" "$DRIVER" "$PART" "$DEST" {}
+echo "$PART pack $PACK done at $(date -u +%FT%TZ)"
