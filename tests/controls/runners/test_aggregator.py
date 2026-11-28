@@ -1379,9 +1379,36 @@ class TestAllPass:
             assert outcome in verdict.unreachable_outcomes
             assert outcome not in verdict.reachable_outcomes
             assert any(
-                "not yet implemented" in r.lower() or "none implemented" in r.lower()
-                for r in verdict.unreachable_outcomes[outcome]
-            )
+                "reaches this gate" in r.lower() for r in verdict.unreachable_outcomes[outcome]
+            ), "each reason says what is owed: a battery verdict reaching the gate (2026-11-28)"
+
+    def test_a_failed_genuineness_validation_names_7_among_its_demotions(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§10's row "§6.8.6 gate-validation ... demotes 1, 4, 6, 7, 12" reaches 7 too.
+
+        Until 2026-11-28 the reachability loop skipped the not-yet-evaluable outcomes before
+        reading any gate, so a failed validation never named 7 as demoted. Oracle: §10's table.
+        """
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        assert 7 not in clean.demoted_by
+        _write(
+            verdict_dir / "genuineness_validation.json",
+            _envelope(GENUINENESS_VALIDATION_CONTROL_ID, _genuineness_validation_result(held=0)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        demoted = {
+            o for o, keys in verdict.demoted_by.items() if GENUINENESS_VALIDATION_CONTROL_ID in keys
+        }
+        assert demoted == {1, 4, 6, 7, 12}
+        reasons = verdict.unreachable_outcomes[7]
+        assert reasons[: len(clean.unreachable_outcomes[7])] == clean.unreachable_outcomes[7]
+        assert len(reasons) == len(clean.unreachable_outcomes[7]) + 1
+        assert 7 not in verdict.reachable_outcomes
+        for outcome in (9, 10):  # no row of §10's table names them
+            assert outcome not in verdict.demoted_by
+            assert verdict.unreachable_outcomes[outcome] == clean.unreachable_outcomes[outcome]
 
     def test_every_outcome_is_accounted_for(self, verdict_dir: Path, config_path: Path) -> None:
         """All thirteen §7.4 outcomes are reachable or unreachable, none neither (review K8).

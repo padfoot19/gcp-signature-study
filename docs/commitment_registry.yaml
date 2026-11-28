@@ -10376,6 +10376,11 @@ commitments:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
       with no field that can say "exploratory" while the gate reports 8 unreachable. The join is
       owed where the lock-in composer or the assembly is built.
+      2026-11-28 (the owner's decision, item 4 of the build's questions): the gate's reachability
+      loop now reads every row for the not-yet-evaluable outcomes too, so a failed or missing §6.8.6
+      validation names 7 in LockInVerdict.demoted_by, and the join reports 7 exploratory naming it;
+      with every gate passing 7 stays undetermined. The reasons for 7, 9 and 10 were stale ("not yet
+      implemented"); they now say what is owed: a battery verdict reaching the gate.
 
   - id: s1-amendment-format
     study: 1
@@ -11116,6 +11121,11 @@ commitments:
       s1-outcome-5-criterion, s1-phase4-event-set-curation) are reachable only through it. The
       lock-in gate audits a stand-in's constants as a dry run and refuses a real verdict
       (s1-lock-in-gate), so the real verdict's registered-values audit moves here.
+      2026-11-28 (the owner's decision): compose keeps refusing events other than the ones the fit
+      read, so a calendar re-registered between fit and compose forces a refit; a re-registration
+      after lock is an amendment in any case. The clone-before-real order is being built as
+      s1-phase4-pseudorandom-arms.
+
   - id: s1-phase4-scan-construction
     study: 1
     source: >

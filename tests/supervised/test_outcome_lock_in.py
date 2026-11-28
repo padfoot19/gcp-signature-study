@@ -198,7 +198,8 @@ class TestTheJoinOnTheRealGate:
         demoted: frozenset[int],
     ) -> None:
         """Every outcome the assembly names, under every row: exploratory naming the row's control
-        exactly when the row demotes it, confirmatory otherwise, and 7 undetermined (below)."""
+        exactly when the row demotes it, 7 undetermined where no row demotes it (below), and
+        confirmatory otherwise. §6.8.6's validation row demotes 7 too (2026-11-28)."""
         (verdict_dir / deleted).unlink()
         gate = _gate(verdict_dir, config_path)
         assert gate.lock_in_permitted
@@ -206,11 +207,11 @@ class TestTheJoinOnTheRealGate:
             reported = assemble_reported_outcome(_pattern(outcome), gate)
             assert reported.outcome is BaseOutcome(outcome), outcome
             assert reported.failed_controls == (control,), outcome
-            if outcome in _NOT_IMPLEMENTABLE_AT_THE_GATE:
-                assert reported.standing is LockInStanding.UNDETERMINED, outcome
-            elif outcome in demoted:
+            if outcome in demoted:
                 assert reported.standing is LockInStanding.EXPLORATORY, outcome
                 assert reported.demoted_by == (control,), outcome
+            elif outcome in _NOT_IMPLEMENTABLE_AT_THE_GATE:
+                assert reported.standing is LockInStanding.UNDETERMINED, outcome
             else:
                 assert reported.standing is LockInStanding.CONFIRMATORY, outcome
                 assert reported.demoted_by == (), outcome
