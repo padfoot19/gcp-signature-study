@@ -105,10 +105,11 @@ coverage:
        it is low-yield."
     - "docs/study2_market_arm_measure_spec.md — NOT SWEPT. Found in the same 2026-09-11 pass.
        It declares `Status: FROZEN 2026-09-04` in its own header and was named nowhere in this
-       coverage block. Nothing in src/ cites it because nothing implements it yet
-       (`s2-r8-market-family` is `absent`), which is why no code-side review would have
+       coverage block. Nothing in src/ cited it then because nothing implemented it
+       (`s2-r8-market-family` was `absent`), which is why no code-side review would have
        reached it — a frozen spec with no implementation is exactly the case a citation-driven
-       sweep cannot see. Sweep it when the market arm is built."
+       sweep cannot see. Sweep it when the market arm is built. (Built 2026-11-28, on synthetic
+       panels; not yet swept.)"
   contract_document_gate_declined:
     # Offered 2026-09-11 (`l2/` chunk 1, round 1) and DECLINED, recorded here on the same
     # terms `docs/optimization_ledger.md` records a refused optimisation: with the
@@ -2019,7 +2020,8 @@ commitments:
       read as a pattern across the six families, the content-novelty spoke and the market family.
       Five are built as curve contrasts (CURVE_CONTRASTS), one as the novelty discordant-quadrant
       population check; the market-against-attention and volatility-against-coherence contrasts
-      await the market family (s2-r8, absent). Until 2026-09-12 this statement said "six named
+      are not built (the market family, s2-r8, is implemented_unwired since 2026-11-28; it
+      read absent here until then). Until 2026-09-12 this statement said "six named
       contrasts": the protocol was amended to eight on 2026-09-04 when the market family was
       frozen, and this entry was not (the l2/ chunk-2 commitments lens).
     status: implemented_unwired
@@ -2133,7 +2135,7 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.hellinger
       - gcpsig.study2.gdelt.families.novelty.A_STAR_QUANTILE
       - gcpsig.study2.gdelt.families.novelty.subsample_positions
-      - gcpsig.study2.gdelt.families.novelty.compacted_trailing_robust_z
+      - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.novelty_column.attach_novelty_column
     exercised_by:
       - tests/study2/gdelt/families/test_novelty.py
@@ -2244,11 +2246,44 @@ commitments:
       matrix, reduced by the same three statistics as the cross-egg arm). Includes the
       enumeration rule fixing the panel, the INVERTED contrast direction against attention,
       and an entirely pre-RNG validation battery.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.market.market_family_salience
+      - gcpsig.study2.gdelt.families.market.parkinson_variance
+      - gcpsig.study2.gdelt.families.market.leg_scale_ratios
+      - gcpsig.study2.gdelt.families.market.cross_sectional_median
+      - gcpsig.study2.gdelt.families.market.coherence_statistics
+      - gcpsig.study2.gdelt.families.market.market_presence_status
+      - gcpsig.study2.gdelt.families.market.MARKET_SERIES_IDS
+      - gcpsig.study2.gdelt.families.market_io.load_market_panel
+      - gcpsig.study2.gdelt.families.market_io.verify_panel
+      - gcpsig.study2.gdelt.families.market_io.panel_input_from_tables
+      - gcpsig.study2.gdelt.families.market_io.MARKET_SESSION_SCHEMA
+      - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
+      - gcpsig.study2.gdelt.l2.market_column.attach_market_columns
+    exercised_by:
+      - tests/study2/gdelt/families/test_market.py
+      - tests/study2/gdelt/families/test_market_io.py
+      - tests/study2/gdelt/l2/test_market_column.py
     wired_into: []
     note: >
+      BUILT 2026-11-28, on synthetic panels only (`docs/study2_market_arm_diagnostics.md`
+      2026-11-28): both estimators and the two coherence arms (`families/market.py`), the frozen
+      panel's loader and its admission checks, the bar and session contracts and the bin aligner
+      (`families/market_io.py`), the six-state presence and the L2 column-add
+      (`l2/market_column.py`, through the roster's own `derive_series_state`);
+      `compacted_trailing_robust_z` promoted to `families/base.py` as spec §8 asks. UNWIRED: no
+      market data exists, so no driver in src/ or scripts/ runs it. OPEN, for the owner: (1) under
+      the frozen W_C/T_MIN/N_MIN coherence is undefined at every bin of the frozen panel — each
+      equity cash session is under the 12 hours T_MIN needs, leaving at most six qualifying legs
+      against N_MIN = 8 (pinned by a test); (2) the readings implemented where the spec leaves a
+      choice — gap rule, pairing, return rule, whether C's window includes b — each a keyword with
+      the literal reading as default; (3) spec §1 lists no session calendar, yet EMPTY vs MISSING
+      needs one: MARKET_SESSION_SCHEMA is its contract and the artifact is an acquisition item.
+      NOT BUILT: the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto, the
+      spec §5 validation battery, the two market contrasts (s2-r3), and a market series in the
+      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins is not stated).
+      Retire to `implemented` when a production driver reads real bars into it. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
       `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
@@ -2274,12 +2309,31 @@ commitments:
       quarterly expiries — the market-side analogue of the anniversary filter, excluding bins
       within +/-4 bins of a scheduled instant. Frozen on market-internal grounds before any
       RNG contact, like the other five build-deferred artifacts.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.market_calendar.ANNOUNCEMENT_HALF_WIDTH
+      - gcpsig.study2.gdelt.families.market_calendar.ANNOUNCEMENT_CLASSES
+      - gcpsig.study2.gdelt.families.market_calendar.announcement_bins
+      - gcpsig.study2.gdelt.families.market_calendar.announcement_exclusion
+      - gcpsig.study2.gdelt.families.market_calendar.triple_witching_dates
+      - gcpsig.study2.gdelt.families.market_calendar.load_announcement_calendar
+    exercised_by:
+      - tests/study2/gdelt/families/test_market_calendar.py
+      - tests/study2/gdelt/families/test_market.py
     wired_into: []
     note: >
-      NOT BUILT. Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
+      THE RULE IS BUILT, THE ARTIFACT IS NOT (2026-11-28). Built: the +/-4-bin exclusion on the
+      bin containing each instant (nine bins an instant), applied by
+      `market.market_family_salience`, which takes the calendar as a required argument (an empty
+      one is spec 5.3's filter-disabled arm); the triple-witching date rule; and the loader that
+      fixes the artifact's shape and refuses unknown or missing classes, non-UTC instants,
+      duplicates, unsourced entries and witching entries off a third Friday. NOT BUILT:
+      `configs/market_announcements.json` itself — the FOMC, ECB, payrolls and CPI instants must
+      be fetched from the Federal Reserve, ECB and BLS (spec 4a), which is an acquisition item.
+      OPEN: the instant of a triple-witching day is not frozen (16:00 New York close implemented,
+      09:30 open selectable); the rule does not move an expiry off an exchange holiday, which no
+      expiry month meets inside 2015-02-19 -> 2026-04-03. The spec 5.3 teeth check is not built.
+      Earlier note: Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
       quarterly triple witching), which is what keeps it free of discretion. It carries the
       anniversary filter's rationale verbatim: a price move fixed on a calendar months in
       advance is not a response to something happening now. Spec section 2c; expected
