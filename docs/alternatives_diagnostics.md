@@ -1127,8 +1127,22 @@ counts against 0.10.
 - Why the population test is weaker here than on the central window (0.768 against 0.886). The two
   are sized on different statistics and windows, and the mechanism has not been diagnosed.
 
-### What follows
+### What drives the four nulls (read from these records, no compute)
 
-- Stage two for the four nulls above 14 of 250: 1,750 more replicates each, about 11,100 Vanda
-  core-hours at 1.59 a replicate.
-- The owner's reading of §6.9.2's power.
+On a missing-data null, the joint rate is mostly two tests' own false positives adding up:
+- §6.9.4 names "archive handling" in 56 of the six nulls' 1,500 replicates (0.037). That is about
+  its own 0.05 level; it never fires on the plain null, which holds no missingness to read.
+- §6.9.1 names "instrumental/hardware" in 35 (0.023), against 3 of 250 on the plain null.
+- The highest null, outage at 0.05, is 15 and 9 of 250.
+
+So the joint rate sits structurally near 0.08 on every missing-data null, close to the target of
+0.10.
+
+### What follows (the owner's decisions of 2026-11-28)
+
+- **Stage two is held until lock.** This run is at the provisional c = 0.5, and a run at another
+  locked c would be re-measured anyway. If the joint rate fails 0.10 at lock, §9.4's Bonferroni
+  fallback (§7.7 at α/4 a test) is the remedy it already names. It cuts exactly these two tests'
+  false positives. Stage two's four nulls, about 11,100 core-hours, are a lock-in reminder.
+- **§6.9.2's power is diagnosed before it is read.** A small run records §6.9.2's slope and its
+  standard error per replicate in each reading, charged to the personal allocation.
