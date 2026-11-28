@@ -1574,6 +1574,7 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.cross_axis_reading
       - gcpsig.study2.gdelt.anomaly.enrichment.COMPLEMENT_ROSTER
+      - gcpsig.study2.gdelt.anomaly.enrichment.MARKET_COMPLEMENT_MEMBER
     exercised_by:
       - tests/study2/gdelt/anomaly/test_enrichment.py
     wired_into: []
@@ -1585,6 +1586,11 @@ commitments:
       lens, finding I6): a NaN p counted as a Holm rejection, a verdict decided at another alpha
       was read at this one, and an empty roster read no association; each is now refused, and the
       reading names any axis that ran exploratory.
+      2026-11-29 (amendments.md 2026-11-29, fourth entry, item 6): the market axis's member is
+      `mkt_volatility`, the anchor, named as `MARKET_COMPLEMENT_MEMBER` (spelled in enrichment.py,
+      which takes no market-family import on the blinding boundary; a test pins it equal to
+      `families.market.VOLATILITY_SERIES_ID`). It joins COMPLEMENT_ROSTER when its column exists in
+      the L2, which needs market data; the roster is unchanged at seven, and a test pins that too.
 
   - id: s2-r10-native-translated-check
     study: 2
@@ -2381,7 +2387,9 @@ commitments:
       needs one: MARKET_SESSION_SCHEMA is its contract and the artifact is an acquisition item.
       NOT BUILT: the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto, the
       spec §5 validation battery, the two market contrasts (s2-r3), and a market series in the
-      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins is not stated).
+      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins was not stated
+      until 2026-11-29: amendment 2026-11-29, fourth entry, item 6, names `mkt_volatility`, held as
+      `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i).
       Retire to `implemented` when a production driver reads real bars into it. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
