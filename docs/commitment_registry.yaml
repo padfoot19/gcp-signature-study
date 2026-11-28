@@ -2242,6 +2242,11 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.subsample_positions
       - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.novelty_column.attach_novelty_column
+      - gcpsig.study2.gdelt.families.novelty_validation.volume_orthogonality_verdict
+      - gcpsig.study2.gdelt.families.novelty_validation.flatness_verdict
+      - gcpsig.study2.gdelt.families.novelty_validation.VOLUME_RHO_BOUND
+      - gcpsig.study2.gdelt.families.novelty_validation.LEAK_AUC_BAND
+      - gcpsig.study2.gdelt.families.novelty_validation.STRATUM_SPREAD_BOUND
     exercised_by:
       - tests/study2/gdelt/families/test_novelty.py
       - tests/study2/gdelt/families/test_novelty_validation.py
@@ -2260,6 +2265,22 @@ commitments:
       S(b) measure is built, tested and UNCOMPOSED — a third instance of the failure mode
       that motivated this registry. Retire to `implemented` when a production path computes
       S(b) rather than consuming an artifact someone computed elsewhere.
+      2026-11-29 (amendments.md 2026-11-29, fifth entry; spec §5 items 2 and 3 now carry the
+      bands): the pre-RNG validation's two certifications take pass rules. BUILT the same day in
+      `families/novelty_validation.py`: `volume_orthogonality_verdict` (|rho| <= VOLUME_RHO_BOUND =
+      0.05 on `mean_within_stratum_rho`, the whole-span statistic whose sampling error the
+      amendment gives as ~0.002, and the top-volume-decile leakAUC in LEAK_AUC_BAND = [0.45, 0.55];
+      the largest single-stratum |rho| is reported beside it) and `flatness_verdict` (per-stratum
+      mean-S spread <= STRATUM_SPREAD_BOUND = 0.05 and the spiked-bin leakAUC in LEAK_AUC_BAND; the
+      Kruskal p it replaces is reported and decides nothing). Each returns a CertificationVerdict
+      with every value against its band. Bounds inclusive; a NaN fails. Tests: each bound passes
+      and the next float outside fails, through the verdict functions fed by the real report
+      functions; every bound, the inclusivity, the NaN rule and the conjunction were mutated and a
+      test failed. UNWIRED: no driver runs the certifications (scripts/study2_novelty_fullspan.py
+      leaves them out). MEASURED, not acted on: on the harness's own 90-day dual-structure null
+      (831 defined bins, ~17 per stratum) the flatness spread is 0.347 (Kruskal p 0.69) and the
+      volume leakAUC 0.4496, so both certifications fail there on sampling noise; the bands are
+      sized for the full span (~7,900 bins per stratum).
 
   - id: s2-02d-family-v1-parameters
     study: 2
