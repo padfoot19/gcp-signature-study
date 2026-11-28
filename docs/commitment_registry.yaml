@@ -9113,6 +9113,21 @@ commitments:
       (`drop_year_valued` is required), since App A.5 states it for KILL claims only.
 
 
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, items 5-7), BUILT the same day,
+      still unwired. Item 5: the tone channels read GDELT's own fields (|tone| = |Positive −
+      Negative|, GDELT's Tone by its codebook; negativity and positivity the Negative and Positive
+      Scores); the stored Tone equals Positive minus Negative to 1.8e-6 on 121,904 real records of
+      both feeds (docs/study2_families_diagnostics.md 2026-11-29), so `abs_tone_field` and
+      `minus_tone` are REMOVED from `emotion.EmotionChannel` with their test cases, and a test
+      refuses both names. Item 6: the dedup-sum as built. Item 7: AFFECT and WOUND drop
+      year-valued claims as KILL does — `drop_year_valued` is REMOVED from
+      `impact_count_salience` and from the shared scaffold, so the exclusion is the only
+      behaviour for every count type. Each change's call site was mutated (a channel restored,
+      |tone| from the field, the year rule for KILL only, each bound made exclusive) and a test
+      failed after an unmutated control; the L2 golden reference passes (10 passed), so the
+      primaries are unchanged.
+
+
       CORRECTED 2026-11-28: this note said "the V1THEMES breadth sibling reads the theme fold, which
       is built". It does not: the sibling's reach(u) is the distinct WEB sources covering theme u in
       a bin (design notes §6), and neither theme artifact carries a source (themes/ is per (bin,
