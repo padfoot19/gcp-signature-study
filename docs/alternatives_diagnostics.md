@@ -1146,3 +1146,61 @@ So the joint rate sits structurally near 0.08 on every missing-data null, close 
   false positives. Stage two's four nulls, about 11,100 core-hours, are a lock-in reminder.
 - **§6.9.2's power is diagnosed before it is read.** A small run records §6.9.2's slope and its
   standard error per replicate in each reading, charged to the personal allocation.
+
+## 2026-11-28 (second entry) — §6.9.2's lower power on the period windows, diagnosed: the test is unbiased and its interval calibrated; the keep-floor sizing puts the injection where its slope's z is 2.98 rather than 3.27
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic draws only; no archive
+file read. **This entry measures; it moves no registered value**, and no line was set. It is the
+diagnosis the owner asked for before §6.9.2's stage-one power of 0.768 is read (this file,
+2026-11-28).
+
+**What was run.** `scripts/study1_population_power_diagnosis.py` (`f8c1bcf`; job pinned `e6514f4`;
+plan md5 `ab9399c3…`) rebuilt the period battery's population cell for replicates 0 to 39 as its main
+run built them, and recorded §6.9.2's slope and HC3 interval. Vanda `1641310`, charged to
+personal-e1353371, exit 0. **All 40 verdicts reproduce their stage-one records.** The central reading
+is the central calibration's 500 records at `main_thinned` (2026-11-20), which kept the slope.
+Records and composition: `results/study1_population_diagnosis_2026-11-28/`.
+
+### The slope, per reading
+
+| | injection | mean slope | SD across replicates | z = mean / SD | power |
+|---|---|---|---|---|---|
+| period (40) | 2.67e-4 | 2.73e-4 ± 0.14e-4 | 9.15e-5 ± 1.0e-5 | 2.98 | 0.750 (0.768 on 250) |
+| central (500) | 1.92e-3 | 1.90e-3 ± 0.03e-3 | 5.81e-4 ± 0.18e-4 | 3.27 | 0.886 |
+
+- The signal ratio is 6.96, against the magnitude ratio of 7.20, within its error (about ±0.4).
+- The noise ratio is 6.35 (about ±0.75).
+- The z ratio is 0.91.
+
+### The interval and the shape (period)
+
+- **§6.9.2's HC3 interval is calibrated.** Its standard error averages 9.16e-5, against the slope's
+  spread across replicates of 9.15e-5.
+- **The slope is near normal** (Shapiro p = 0.35; skew −0.15, excess kurtosis −0.86).
+- **The error itself varies from replicate to replicate.** So each replicate's slope over its error
+  has an SD of 1.21, not 1, with a mean of 3.08.
+- **Implied power.** The mean and SD alone imply about 0.84; with the spread of z, about 0.82. The
+  measured 0.75 here and 0.768 on 250 sit below that. At 40 replicates the last few points cannot be
+  resolved, and stage one kept verdicts, not slopes.
+
+### What it establishes
+
+- **The test is not at fault.** Its slope tracks the injection without bias on the period windows,
+  and its interval is calibrated.
+- **The sizing hypothesis holds in direction and explains part of the gap.** The keep-floor sizing
+  shrinks the injection 7.2 times and §6.9.2's noise 6.35 times, so the slope's z falls from 3.27 to
+  2.98. That takes about 0.06 of the 0.12 drop in power. The replicate-to-replicate spread of the
+  test's own error takes a little more. The rest is unresolved at this size.
+- **§6.9.2 sits just under §9.4's line on the period windows by construction of the sizing.** It
+  does not fail by any defect. Whether it reads below 0.80 at lock depends on the locked c and
+  floor.
+
+### What it does not establish
+
+- The last few points of the gap. They would need slopes on a few hundred replicates.
+- Power at the locked configuration.
+
+### What follows
+
+Nothing changes. §6.9.2's stage-one reading stands as recorded; it binds at lock, where a test below
+80% is demoted to exploratory (§9.4).
