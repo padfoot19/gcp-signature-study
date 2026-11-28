@@ -197,3 +197,15 @@ class TestTheIntervals:
             )
             with pytest.raises(ValueError):
                 _ = reading.interval_excludes_null
+
+
+def test_an_interval_that_is_not_an_interval_cannot_be_read() -> None:
+    """The same refusals as Tests A and B's reader: NaN, or its ends out of order."""
+    for interval in ((float("nan"), 1.0), (2e-3, 1e-3)):
+        period = np5.PeriodPhase5Result(
+            statistic=2e-3, p=0.9, n_blocks=400, n_permutations=10_000, interval=interval
+        )
+        reading = np5.phase5_two_rules(0.95, 3e-3, 2.239e-3, period, 1.437e-3)
+        assert reading.carrier == "period"
+        with pytest.raises(ValueError):
+            _ = reading.interval_excludes_null

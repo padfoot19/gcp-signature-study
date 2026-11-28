@@ -2757,6 +2757,9 @@ commitments:
       phase3.run.effect_interval reads it at the headline (T = 900, L = 5, the selected c, linear);
       zone_test_a/b compare the headline total MMD^2 with §9.2's threshold (strictly above) and
       zone_test_c the AUC with its floor. UNWIRED until the driver's record feeds OutcomeInputs.
+      Phase 5's two inputs are computed by network.phase5_run.read_arm (2026-11-29): the carrying
+      reading's MMD^2 against its floor, and at p >= 0.20 its interval wholly above 0
+      (s1-phase5-period-interval).
       UPDATED 2026-11-09 (amendment 2026-11-09): Test C's p >= 0.20 input is read on the side its p
       tests, an interval wholly above 0.5, and gcpsig.supervised.test_c.auc_interval_above_chance
       computes it (tests/supervised/test_test_c.py); the null-rate read-out is its one caller, so
@@ -5151,7 +5154,7 @@ commitments:
       Phase 5 (linear, block null, coordinate-standardised tile triples) gets a period reading
       combined with the central joint test by min(1, 2 min), its zone read on the smaller-p
       reading against its own floor.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.network.period.tile_triple
       - gcpsig.network.period.standardised_blocks
@@ -5159,17 +5162,59 @@ commitments:
       - gcpsig.network.period.phase5_two_rules
     exercised_by:
       - tests/network/test_period.py
-    wired_into: []
+      - tests/network/test_phase5_run.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
       FILED 2026-11-25 when the rule's core was built (s1-registered-period-rule); narrowed the
       same day when Tests A, B and D, the zones and §7.6's locus were wired there. Measured in the
       drivers (scripts/study1_period_tree.py, study1_parity_tree.py) on synthetic sets. Step 3
       (2026-11-26): Test C's period reading and the gate on the carrying half are wired in
-      s1-registered-period-rule. Phase 5's period reading (network.period) is BUILT and UNWIRED:
-      no Phase-5 run on the archive exists for either reading, and §6.7's coverage handling is
-      undecided (s1-phase5-coverage-matching); §6.7's active-egg-count and coverage rules, written
-      for matched windows, are not restated for tiles against shadows, and the measurement held
-      every egg count at thirty.
+      s1-registered-period-rule. Phase 5's period reading (network.period) is WIRED 2026-11-29:
+      network.phase5_run reads it on the archive beside the central joint test, on the blocks
+      Phase 3's driver reads (supervised.phase3.period.headline_period_blocks, the one definition
+      both call), combines the two by twice the smaller p and zones the carrying reading with its
+      own floor and interval (s1-phase5-period-interval); scripts/study1_phase5_run.py is its job.
+      Each tile's triple is read against its own null at its egg count and valid cells
+      (s1-phase5-coverage-matching, decided 2026-11-27), which is how §6.7's count and coverage
+      concern reaches tiles against shadows; nothing restates §6.7's matching rules for tiles. The
+      provisional period floor was measured with every egg count at thirty
+      (s1-period-rule-floors).
+
+  - id: s1-phase5-period-interval
+    study: 1
+    source: >
+      docs/pre_registration.md §7.1 (the period rule's interval) and Appendix A's "Period
+      reading's interval" row, as amended by docs/amendments.md 2026-11-29 (sixth entry)
+    statement: >
+      Where Phase 5's period reading carries a p >= 0.20, its §7.1 interval is the permutation
+      shift on its own block permutations, [S - q97.5, S - q2.5], read wholly above 0 as Test A's
+      period reading reads its own; where the central joint test carries, the interval is its
+      MMD^2 event bootstrap (§6.9.5's convention).
+    status: implemented
+    symbols:
+      - gcpsig.network.period.period_phase5_test
+      - gcpsig.network.period.phase5_two_rules
+      - gcpsig.network.period.Phase5Reading
+      - gcpsig.network.phase5.run_phase5
+      - gcpsig.network.phase5_run.read_arm
+    exercised_by:
+      - tests/network/test_period.py
+      - tests/network/test_phase5.py
+      - tests/network/test_phase5_run.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
+    note: >
+      FILED AND BUILT 2026-11-29, late: the amendment (a8048e5) went in without this entry, and it
+      was filed when the driver was built the same day. period_phase5_test returns the interval
+      off the same permutations as its p; run_phase5 computes the joint headline's event bootstrap
+      (rbf_event_bootstrap_interval at the observed test's median-heuristic bandwidth, on the same
+      coordinate-standardised triples) when given bootstrap_resamples and its seed; Appendix A's
+      10,000 is the driver's default. Phase5Reading carries the carrying reading's interval and
+      reads it through mmd.bootstrap.interval_above_zero, Tests A and B's reader, so a withheld,
+      NaN or reversed interval is refused rather than read as no exclusion. read_arm consults it
+      only at p >= 0.20. The RBF bootstrap's coverage has not been measured (its docstring says
+      so; the linear one's was, amendment 2026-09-07).
 
   - id: s1-period-rule-floors
     study: 1
@@ -5215,12 +5260,15 @@ commitments:
       - gcpsig.supervised.phase3.reports.arm_rows_two_rules
       - gcpsig.supervised.phase3.run.period_arm_name
       - gcpsig.supervised.phase3.run.is_period_contrast
+      - gcpsig.network.phase5_run.run_phase5_on_archive
     exercised_by:
       - tests/supervised/phase3/test_period.py
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
+      - tests/network/test_phase5_run.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - scripts/study1_phase5_run.py
     note: >
       FILED 2026-11-26 with the amendment and BUILT the same day. prepare_phase3 builds each arm's
       period blocks from the primary's (events, weeks, kept positions, so admission reads the
@@ -5228,8 +5276,13 @@ commitments:
       ("period_<arm>", grouped by event as the headline's); run_phase3 reads each arm's Tests A, B
       and C under both rules beside the headline's decision p's, every row with its carrier.
       scripts/study1_phase3_run.py prepares and composes the arms' period Test C blocks.
-      The central-only reports.arm_rows is retired. Phase 5's arms wait on Phase 5's run on the
-      archive (s1-phase5-coverage-matching); §8's active-egg strata read the central window, as
+      The central-only reports.arm_rows is retired. Phase 5's arms are read by
+      network.phase5_run.run_phase5_on_archive (2026-11-29): both rules on Phase 5's own primary
+      matches and the headline's blocks, out-of-bound trials removed from every window or the
+      error-list archive read, each arm zoned on its own carrying reading; an arm that takes a
+      window off its event's active-egg set declares it (s1-phase5-exact-active-set-baseline).
+      Phase 5's triple has no sub-paths, so the tile refusal does not arise there. §8's active-egg
+      strata read the central window, as
       the amendment leaves them.
 
   - id: s1-period-rule-battery
@@ -6752,18 +6805,22 @@ commitments:
       flag — only when no exact-set match exists; the preference is what cancels the
       N-dependence of the spectral-radius and participation-ratio summaries in the
       event-vs-baseline contrast.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.eventset.matching.match_window
       - gcpsig.eventset.matching.match_contrast
       - gcpsig.network.phase5.run_phase5
       - gcpsig.network.inputs.central_windows
+      - gcpsig.network.phase5_run.prepare_phase5
+      - gcpsig.network.phase5_run.arm_shortfall_reason
     exercised_by:
       - tests/eventset/test_matching.py
       - tests/network/test_phase5.py
       - tests/network/test_inputs.py
       - tests/controls/runners/test_pseudorandom_substrate.py
-    wired_into: []
+      - tests/network/test_phase5_run.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
       BUILT 2026-11-27 for §6.8.1's Phase-5 arm on its real substrate. match_window's
       prefer_exact_active_set draws from the pool's candidates whose active eggs are the
@@ -6773,14 +6830,20 @@ commitments:
       §6.7's shortfall flag event by event: a baseline off its own event's set needs the
       reason, and events of different counts do not. Read flat, as before, any two counts
       needed it, so a run on the archive, whose events never share one count, would have
-      declared a fallback that did not happen. UNWIRED: Phase 5 has no archive run; the
-      substrate replicate is its one caller. Not built: def-4's logged N and Jaccard
+      declared a fallback that did not happen. WIRED 2026-11-29: network.phase5_run.prepare_phase5
+      matches Phase 5's contrast with the preference on a stream of its own, apart from Test A's,
+      and read_arm passes baseline_events. §8's arms read the primary's matches (amendment
+      2026-11-26, second entry), so an arm's removal can take a window off the set its event was
+      matched on; arm_shortfall_reason declares that, and baselines_off_event_set counts it. Found
+      building it: without the declaration an error-list arm masking one egg on one day refused the
+      whole run (18 baselines off their events' sets), and since the record is written last, the
+      primary's reading with it. The substrate replicate remains a caller. Not built: def-4's logged N and Jaccard
       distributions. FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
       form, and NOT covered by s1-baseline-matching, whose statement enumerates only §4.5's
       five criteria and whose owed facts are the coverage read and the criterion-5 shortfall
       count. The baseline CONSTRUCTION remains absent — nothing in src/ builds matched
       baselines at all, deferred while the archive is under repair
-      (docs/phase5_diagnostics.md) — which is why this entry stays `absent`.
+      (docs/phase5_diagnostics.md) — which is why this entry stayed `absent` until 2026-11-27.
 
       What was measured this round is that the deferral has a live cost, and it is not
       cosmetic. Until 2026-09-08 run_phase5 never read Window.egg_ids, so it could neither
@@ -6897,7 +6960,7 @@ commitments:
       Outcome 8. One floor, §6.7's, serves all three outcomes, and where it cannot exist Phase 5
       has no clean-rejection zone. Phase 5's zone, p and joint-RBF MMD^2 are reported whichever
       zone it is.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.read_phase5
       - gcpsig.supervised.outcome.read_phase5_result
@@ -6905,7 +6968,9 @@ commitments:
       - gcpsig.supervised.outcome.Phase5Reading
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/network/test_phase5_run.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, sixth entry). BUILT 2026-11-11, at the
       owner's instruction. read_phase5 zones the joint-RBF test on its p and the floor through
@@ -6918,12 +6983,14 @@ commitments:
       test cannot be a clean rejection. A floor that is zero, negative or not finite is refused.
 
 
-      UNWIRED: no production module calls it. No runner produces Phase 5's result on the archive
-      and nothing assembles OutcomeInputs outside tests and scripts/study1_protocol_null_rate.py,
-      which keeps the inline map it was run with. Two inputs are the caller's and neither has a
-      source yet: the floor's value, from the lock record (s1-phase5-joint-rbf-es-floor), and the
-      interval flag at p >= 0.20, from the MMD^2 event bootstrap (s1-zone-effect-inputs, absent).
-      The reading reaches no report yet. The supervised/ round's chunk 2 reads this build. The
+      WIRED 2026-11-29: network.phase5_run.read_arm zones the carrying reading of the two window
+      rules through read_phase5, the central joint test against §6.7's floor or the period
+      reading against its own (amendment 2026-11-25), with the interval flag from that reading's
+      interval at p >= 0.20 (s1-phase5-period-interval); phase5_record reports the zone, p and
+      statistic whichever zone it is. The floors' values are Phase5Config's, from the lock record
+      (s1-phase5-joint-rbf-es-floor, s1-period-rule-floors). Not built: OutcomeInputs assembled
+      from the Phase-3 and Phase-5 records; nothing assembles them outside tests and
+      scripts/study1_protocol_null_rate.py, which keeps the inline map it was run with. The supervised/ round's chunk 2 reads this build. The
       complete-null measurement of 2026-10-10 used this reading through its own script, so its
       1.6% stands. A consequence the preamble states and the tests pin: a Phase 5 in the marginal
       zone beside three clean-null tests reads Outcome 2, Full null, with Phase 5's zone, p and
@@ -7247,7 +7314,7 @@ commitments:
       Phase 5 test reads the standardised triples. Was: Phase 5's contrast must control the
       per-window coverage as well as the egg count, because its spectral summaries are functions
       of the effective sample c*T: PR = N / (1 + (N-1)/(c*T)) on null data.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.network.phase5.standardised_triple
       - gcpsig.network.phase5.null_moments
@@ -7258,15 +7325,20 @@ commitments:
     exercised_by:
       - tests/network/test_phase5.py
       - tests/network/test_period.py
-    wired_into: []
+      - tests/network/test_phase5_run.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
       DECIDED 2026-11-27 on the measurement of docs/phase5_diagnostics.md 2026-11-27, and BUILT the
       same day: run_phase5 and network.period.tile_triple read each window's triple against 1,000
       draws on its own valid cells, seeded by its start; the registered triple, or fewer draws,
       need a reason (require_null_draws). The one-key calibrations (power_sweep, the null
       controls' synthetic stand-in, the §6.8.7 battery) read the registered triple, the
-      construction's limit there. UNWIRED: Phase 5 has no archive run. Owed: the null controls'
-      Phase-5 arm measured under the construction, and its cost on the archive. FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
+      construction's limit there. WIRED 2026-11-29: network.phase5_run reads both rules at NULL_DRAWS a
+      window (scripts/study1_phase5_run.py its job); the exploratory NullTable is not on that
+      path. Measured since the build: the null controls' Phase-5 arm under the construction, 0.093,
+      which stands, disclosed (docs/phase6_diagnostics.md 2026-11-28, third entry); and its cost
+      (docs/phase5_diagnostics.md 2026-11-27, second entry). FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
       THIS RULE — the entry records a measured gap, not an unimplemented rule, and no cut is moved
       by filing it.
 

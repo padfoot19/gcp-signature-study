@@ -1,0 +1,379 @@
+r"""Phase 5 on an archive, end to end: its contrast, both window rules, the zone, and §8's arms.
+
+§6.7 as amended reads Phase 5 under §5.3's two window rules (amendment 2026-11-25), each window's
+M_b triple against its own null (amendment 2026-11-27):
+
+1. :func:`prepare_phase5` plans the main set's T-windows at the headline T, admits them as Phase 3
+   admits them, and draws Phase 5's own baselines, preferring the exact active-egg set
+   (:func:`gcpsig.eventset.matching.match_contrast` with ``prefer_exact_active_set``), on a
+   matching stream of its own. Its period reading reads the period rule's blocks, Phase 3's own
+   (:class:`gcpsig.supervised.phase3.period.PeriodBlocks`), so the two tests' period readings read
+   the same tiles and shadows.
+2. :func:`run_phase5_on_archive` reads both rules:
+   - the central joint headline (:func:`gcpsig.network.phase5.run_phase5`), read event by event
+     for §6.7's shortfall flag, with its event-bootstrap interval;
+   - the period reading (:func:`gcpsig.network.period.period_phase5_test`) on the blocks' tile
+     triples, with its permutation-shift interval (amendment 2026-11-29, sixth entry).
+   They combine by twice the smaller p (:func:`gcpsig.network.period.phase5_two_rules`), and §7.4
+   zones the carrying reading (:func:`gcpsig.supervised.outcome.read_phase5`).
+3. §8's arms re-run both rules as the headline reads them (amendment 2026-11-26, second entry), on
+   the headline's own matches and blocks: out-of-bound trials removed from every window, or the
+   archive cleaned with GCP's error list.
+
+Nothing here reads a trial before the caller has read the archive; a run on the main set waits on
+lock-in.
+
+References
+----------
+- ``docs/pre_registration.md`` §4.5, §5.3, §6.7, §7.1, §7.4, §8.
+- ``docs/amendments.md`` 2026-11-25; 2026-11-26 (second entry); 2026-11-27; 2026-11-29 (sixth entry).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.config import RNG_SEED
+from gcpsig.eventset.admission import admit_windows
+from gcpsig.eventset.index import ArchiveIndex
+from gcpsig.eventset.matching import MatchedWindow, match_contrast
+from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
+from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
+from gcpsig.network.inputs import CentralWindows, central_windows, period_triples
+from gcpsig.network.period import (
+    PeriodPhase5Result,
+    Phase5Reading,
+    period_phase5_test,
+    phase5_two_rules,
+)
+from gcpsig.network.phase5 import NULL_DRAWS, Phase5Result, run_phase5
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.window import Window, build_window
+from gcpsig.supervised.outcome import Phase5Reading as Phase5Zone
+from gcpsig.supervised.outcome import read_phase5
+from gcpsig.supervised.phase3.period import PeriodBlocks
+from gcpsig.supervised.phase3.run import HEADLINE_T
+
+#: §8's arms, as Phase 3 names them.
+ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
+#: Appendix A's event-bootstrap resamples (Tests A and B's MMD², and Phase 5's joint-RBF, §7.1).
+BOOTSTRAP_RESAMPLES: Final[int] = 10_000
+#: §7.1 reads the interval at p ≥ 0.20, where it separates a clean null from tension.
+INTERVAL_P: Final[float] = 0.20
+#: Phase 5's matching stream and its run's seed streams, apart from Phase 3's (7,201).
+MATCH_STREAM: Final[int] = 6_901
+RUN_STREAM: Final[int] = 6_902
+#: What the record names its streams by.
+STREAMS: Final[dict[str, int]] = {"matching": MATCH_STREAM, "run": RUN_STREAM}
+
+
+@dataclass(frozen=True)
+class Phase5Config:
+    """What a Phase 5 run reads beside the archive: its floors from the lock record, and its counts."""
+
+    #: §6.7's central floor; ``None`` where it does not exist (§6.8, "Replicate counts").
+    effect_floor: float | None
+    #: The period reading's floor (§9.2).
+    period_floor: float
+    B: int = B_PREREG
+    bootstrap_resamples: int = BOOTSTRAP_RESAMPLES
+    null_draws: int = NULL_DRAWS
+    root_seed: int = RNG_SEED
+    #: Why a run reads fewer than B permutations or null draws; passed to the tests' own guards.
+    exploratory_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class PreparedPhase5:
+    """Phase 5's contrast: each admitted event window with its own baselines, and the blocks."""
+
+    matched: tuple[tuple[PlannedWindow, MatchedWindow], ...]
+    period: PeriodBlocks
+    #: The admitted windows that got no baseline, and so leave the contrast (§4.5).
+    unmatched: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Phase5Arm:
+    """One reading of Phase 5 under both rules: the primary or one of §8's arms."""
+
+    central: Phase5Result
+    period: PeriodPhase5Result
+    reading: Phase5Reading
+    zone: Phase5Zone
+    #: The events whose baselines fell back from the exact active-egg set (§6.7).
+    fell_back: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Phase5Run:
+    """Phase 5 on an archive: the primary reading, §8's arms, and the arms not run."""
+
+    primary: Phase5Arm
+    arms: dict[str, Phase5Arm] = field(default_factory=dict)
+    refused_arms: dict[str, str] = field(default_factory=dict)
+
+
+def matching_rng(config: Phase5Config, tau: int = SUBPATH_TAU_HEADLINE) -> np.random.Generator:
+    """Return Phase 5's matching stream, apart from Phase 3's."""
+    return np.random.default_rng(
+        np.random.SeedSequence(config.root_seed, spawn_key=(MATCH_STREAM, HEADLINE_T, tau))
+    )
+
+
+def _run_seed(config: Phase5Config, part: int) -> int:
+    seq = np.random.SeedSequence(config.root_seed, spawn_key=(RUN_STREAM, part))
+    return int(seq.generate_state(1)[0])
+
+
+def prepare_phase5(
+    registry: EventRegistry,
+    period: PeriodBlocks,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    config: Phase5Config,
+    sample_set: str = "main",
+) -> PreparedPhase5:
+    """Plan, admit and match Phase 5's contrast on the archive's index; read no trial.
+
+    ``period`` is the period rule's blocks as Phase 3 built them
+    (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    windows = plan.of(sample_set, HEADLINE_T)  # type: ignore[arg-type]
+    admitted = admit_windows(windows, index, tau=SUBPATH_TAU_HEADLINE)
+    matches = match_contrast(
+        [(w.t_start, HEADLINE_T) for w in admitted.formal],
+        tau=SUBPATH_TAU_HEADLINE,
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        registry=registry,
+        rng=matching_rng(config),
+        prefer_exact_active_set=True,
+    )
+    pairs = list(zip(admitted.formal, matches, strict=True))
+    return PreparedPhase5(
+        matched=tuple((w, m) for w, m in pairs if m.baselines),
+        period=period,
+        unmatched=tuple(w.event_id for w, m in pairs if not m.baselines),
+    )
+
+
+WindowSource = Callable[[datetime, int], Window]
+
+
+def window_source(
+    processed_dir: Path | str,
+    arm: str = "primary",
+    *,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+) -> WindowSource:
+    """Return where an arm reads its windows: the archive, its out-of-bound trials removed, or not.
+
+    Raises
+    ------
+    ValueError
+        If ``arm`` is not the primary or one of §8's.
+    """
+    if arm not in ("primary", *ARMS):
+        raise ValueError(f"unknown arm {arm!r}")
+    directory = Path(processed_dir)
+    if arm == "out_of_bound_excluded":
+        return lambda start, seconds: build_window(
+            directory, start, seconds, excluded_eggs=excluded_eggs
+        ).without_out_of_bound()
+    return lambda start, seconds: build_window(
+        directory, start, seconds, excluded_eggs=excluded_eggs
+    )
+
+
+def arm_shortfall_reason(arm: str, primary_reason: str | None) -> str | None:
+    """Return the shortfall flag an arm's run declares: the primary's, and the arm's removal.
+
+    An arm reads the windows matched on the primary analysis's cells (amendment 2026-11-26,
+    second entry), so removing an egg's trials can take a window off the active-egg set its
+    event was matched on. That is not §6.7's fallback, and it is not a reason to refuse the arm:
+    the run declares it, and :attr:`gcpsig.network.phase5.Phase5Result.baselines_off_event_set`
+    counts what it did.
+    """
+    if arm == "primary":
+        return primary_reason
+    removal = (
+        f"§8's {arm} arm reads the windows matched on the primary analysis's cells (amendment "
+        f"2026-11-26, second entry), so its removal can take a window off its event's active-egg "
+        f"set; baselines_off_event_set counts the baselines it left off."
+    )
+    return removal if primary_reason is None else f"{primary_reason}. {removal}"
+
+
+def read_arm(
+    prepared: PreparedPhase5,
+    config: Phase5Config,
+    window_of: WindowSource,
+    *,
+    arm: str = "primary",
+) -> Phase5Arm:
+    """Read Phase 5 under both rules on one window source, and zone it (§7.4)."""
+    central: CentralWindows = central_windows(None, prepared.matched, window_of=window_of)
+    result = run_phase5(
+        central.events,
+        central.baselines,
+        B=config.B,
+        seed=_run_seed(config, 0),
+        exploratory_reason=config.exploratory_reason,
+        active_set_shortfall_reason=arm_shortfall_reason(arm, central.shortfall_reason()),
+        null_draws=config.null_draws,
+        baseline_events=central.baseline_events,
+        bootstrap_resamples=config.bootstrap_resamples,
+        bootstrap_seed=_run_seed(config, 1),
+    )
+    period = period_phase5_test(
+        period_triples(
+            None,
+            prepared.period,
+            null_draws=config.null_draws,
+            exploratory_reason=config.exploratory_reason,
+            window_of=window_of,
+        ),
+        n_permutations=config.B,
+        exploratory_reason=config.exploratory_reason,
+    )
+    reading = phase5_two_rules(
+        float(result.joint_headline.p_value),
+        float(result.joint_headline.observed),
+        config.effect_floor,
+        period,
+        config.period_floor,
+        central_interval=result.joint_interval,
+    )
+    # §7.1 reads the interval only at p ≥ 0.20; below it the flag is not consulted.
+    excludes = reading.interval_excludes_null if reading.p >= INTERVAL_P else False
+    zone = read_phase5(
+        reading.p, reading.statistic, effect_floor=reading.floor, effect_ci_excludes_null=excludes
+    )
+    return Phase5Arm(
+        central=result, period=period, reading=reading, zone=zone, fell_back=central.fell_back
+    )
+
+
+def run_phase5_on_archive(
+    prepared: PreparedPhase5,
+    config: Phase5Config,
+    processed_dir: Path | str,
+    *,
+    error_list_dir: Path | str | None = None,
+) -> Phase5Run:
+    """Run Phase 5 on the archive under both rules, and §8's arms beside it.
+
+    ``error_list_dir`` is the archive cleaned with GCP's error list applied; without one that arm
+    is recorded as not run.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``config.B`` is below the pre-registered floor and the run gives no exploratory reason
+        (:func:`gcpsig.mmd.permutation.require_prereg_permutations`), before any window is read.
+    """
+    require_prereg_permutations(
+        config.B, context="Phase 5 on the archive", exploratory_reason=config.exploratory_reason
+    )
+    primary = read_arm(prepared, config, window_source(processed_dir))
+    sources: Mapping[str, Path | str | None] = {
+        "out_of_bound_excluded": processed_dir,
+        "error_list": error_list_dir,
+    }
+    arms: dict[str, Phase5Arm] = {}
+    refused: dict[str, str] = {}
+    for arm in ARMS:
+        source = sources[arm]
+        if source is None:
+            refused[arm] = "not run: no archive with GCP's error list applied was given"
+            continue
+        arms[arm] = read_arm(prepared, config, window_source(source, arm), arm=arm)
+    return Phase5Run(primary=primary, arms=arms, refused_arms=refused)
+
+
+def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
+    c, r = arm.central, arm.reading
+    return {
+        "zone": asdict(arm.zone),
+        "reading": {
+            "p": r.p,
+            "carrier": r.carrier,
+            "statistic": r.statistic,
+            "floor": r.floor,
+            "interval": r.interval,
+        },
+        "central": {
+            "p": float(c.joint_headline.p_value),
+            "statistic": float(c.joint_headline.observed),
+            "interval": c.joint_interval,
+            "linear_p": float(c.joint_robustness.p_value),
+            "n_events": c.n_event_windows,
+            "n_baselines": c.n_baseline_windows,
+            "null_draws": c.null_draws,
+            "baselines_off_event_set": c.baselines_off_event_set,
+            "active_set_shortfall": c.active_set_shortfall,
+        },
+        "period": asdict(arm.period),
+        "fell_back": list(arm.fell_back),
+    }
+
+
+def phase5_record(run: Phase5Run, prepared: PreparedPhase5) -> dict[str, Any]:
+    """Return the record's body: the primary reading, §8's arms, and who was read."""
+    return {
+        "primary": _arm_record(run.primary),
+        "arms": {name: _arm_record(arm) for name, arm in run.arms.items()},
+        "not_run": dict(run.refused_arms),
+        "events": [w.event_id for w, _ in prepared.matched],
+        "unmatched": list(prepared.unmatched),
+        "period_events": list(prepared.period.event_ids),
+    }
+
+
+def write_phase5_record(
+    record: Mapping[str, Any], path: Path, *, config: Phase5Config
+) -> dict[str, Any]:
+    """Write the Phase-5 record once, under its provenance; return what was written.
+
+    The provenance is the import manifest
+    (:func:`gcpsig.controls.runners._verdict.import_manifest`), the config and the streams, as
+    Phase 3's record carries them. A run that is not exploratory refuses a tree the manifest does
+    not call clean, since such a record could not be tied to R.
+
+    Raises
+    ------
+    RuntimeError
+        If the tree is not clean and the run is not exploratory.
+    FileExistsError
+        If ``path`` exists.
+    """
+    from gcpsig.controls.runners._verdict import import_manifest
+
+    manifest = import_manifest()
+    if not manifest.get("clean") and config.exploratory_reason is None:
+        raise RuntimeError("the code tree is not clean, so the record cannot be tied to R")
+    doc = {
+        **record,
+        "provenance": {
+            "import_manifest": manifest,
+            "config": asdict(config),
+            "streams": dict(STREAMS),
+        },
+    }
+    with open(path, "x", encoding="utf-8") as handle:
+        json.dump(doc, handle, indent=2, sort_keys=True)
+    return doc

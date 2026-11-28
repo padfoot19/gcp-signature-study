@@ -1,0 +1,59 @@
+#!/bin/bash
+#PBS -N s1phase5
+#PBS -P personal-e1353371
+#PBS -l select=1:ncpus=1:mem=32gb
+#PBS -l walltime=720:00:00
+#PBS -j oe
+#
+# Study 1's Phase 5 on the cleaned archive under both window rules, with §8's arms
+# (scripts/study1_phase5_run.py; gcpsig.network.phase5_run). Runs after K, from a clone pinned at
+# the registration commit R, once, from $OUT with this file copied there:
+#   qsub <this file>
+# Priced 2026-11-27 (docs/phase5_diagnostics.md, second entry): the standardised triples cost 1.25 s
+# a 900-second window at 65 eggs, so the headline and §8's two arms read 140 to 284 workstation
+# core-hours, the period tiles nearly all of it; §4.5's matcher adds about 50 s a window (465
+# events, about 6.5 h) and the period blocks are built once. Single-threaded, that is about 6 to 12
+# days: the walltime is the cap. A pool over windows would be byte-identical, since each window's
+# null is seeded by its start, and is not built. Memory is unmeasured at archive scale: 32 GB is a
+# placeholder to replace from a first run's peak.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+set -euo pipefail
+
+PRECOMMIT_SHA="set-at-R"
+REPO="${REPO:?set REPO to the clone pinned at R}"
+OUT="${OUT:-$PWD}"
+DRIVER=scripts/study1_phase5_run.py
+PROCESSED="${PROCESSED:?set PROCESSED to the cleaned archive}"
+REGISTRY="${REGISTRY:?set REGISTRY to the registry snapshot}"
+CONFIG="${CONFIG:?set CONFIG to the Phase-5 values K registered}"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node"; exit 3; }
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+PY="$REPO/.venv/bin/python"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
+fi
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone"; exit 3
+fi
+
+echo "phase 5: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse --short HEAD)"
+# The span is the script's default, config.MAIN_SET (2000-2015, amendment 2026-11-15).
+/usr/bin/time -v "$PY" "$DRIVER" --processed "$PROCESSED" --registry "$REGISTRY" \
+  --config "$CONFIG" --out "$OUT" ${ERROR_LIST:+--error-list "$ERROR_LIST"}
+echo "phase 5: done $(date -u +%FT%TZ)"

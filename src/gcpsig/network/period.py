@@ -33,6 +33,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
+from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.network.phase5 import (
     NULL_DRAWS,
@@ -178,7 +179,9 @@ class Phase5Reading:
     p: float
     carrier: pr.Rule
     statistic: float
-    floor: float
+    #: The carrying reading's floor; ``None`` where §6.7's central floor does not exist, so the
+    #: central reading has no clean-rejection zone (§6.8, "Replicate counts").
+    floor: float | None
     #: The carrying reading's §7.1 interval: the central joint test's event bootstrap, or the
     #: period reading's permutation shift (amendment 2026-11-29, sixth entry); ``None`` where the
     #: central reading carries and no interval was computed.
@@ -188,20 +191,23 @@ class Phase5Reading:
     def interval_excludes_null(self) -> bool:
         """Whether the interval lies wholly above 0, read on the side the p tests (§7.1).
 
+        Tests A and B read theirs the same way (:func:`gcpsig.mmd.bootstrap.interval_above_zero`).
+
         Raises
         ------
         ValueError
-            If there is no interval to read.
+            If there is no interval to read, it was withheld, or it is not two finite values in
+            order.
         """
-        if self.interval is None or self.interval[0] is None:
+        if self.interval is None:
             raise ValueError("the carrying reading has no interval to read")
-        return bool(self.interval[0] > 0.0)
+        return interval_above_zero(self.interval)
 
 
 def phase5_two_rules(
     central_p: float,
     central_statistic: float,
-    central_floor: float,
+    central_floor: float | None,
     period: PeriodPhase5Result,
     period_floor: float,
     central_interval: tuple[float | None, float | None] | None = None,

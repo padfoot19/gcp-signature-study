@@ -53,12 +53,12 @@ from gcpsig.supervised.phase3.features import (
 from gcpsig.supervised.phase3.gate import central_gate, period_gate_on_archive
 from gcpsig.supervised.phase3.period import (
     PeriodBlocks,
+    headline_period_blocks,
     period_arm_blocks,
     period_locus_result,
     period_reading,
     period_test_c_contrast,
     period_test_d,
-    prepare_period_blocks,
 )
 from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.reports import (
@@ -264,14 +264,13 @@ def prepare_phase3(
         plan_exclusions = [e for e in plan.excluded if e.duration_seconds in (None, T)]
         exclusions[T] = exclusion_report(plan_exclusions, admissions, matched, unmatched)
     assert tau_rung is not None
-    period = prepare_period_blocks(
+    period = headline_period_blocks(
         processed_dir,
         registry,
-        [w.event_id for w in plan.of(sample_set, HEADLINE_T)],  # type: ignore[arg-type]
         index=index,
         first_day=first_day,
         last_day=last_day,
-        tau=SUBPATH_TAU_HEADLINE,
+        sample_set=sample_set,
     )
     # §8's arms re-run both window rules as the headline reads them (amendment 2026-11-26,
     # second entry): the central contrast and the period blocks, each admitted on the primary's

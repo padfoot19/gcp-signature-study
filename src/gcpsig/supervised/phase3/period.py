@@ -47,12 +47,13 @@ from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.eventset.index import ArchiveIndex, WindowCells
 from gcpsig.eventset.matching import Occupancy, registered_occupancy
+from gcpsig.eventset.plan import LOCKED_DURATIONS, plan_event_windows
 from gcpsig.eventset.sets import sets_read
-from gcpsig.paths.features import NoCompleteSubpathError, window_feature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, NoCompleteSubpathError, window_feature
 from gcpsig.paths.window import build_window
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.phase3.features import ArmRunRefusedError, ContrastFeatures, WindowSource
-from gcpsig.supervised.phase3.run import PERIOD_ARM
+from gcpsig.supervised.phase3.run import HEADLINE_T, PERIOD_ARM
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, perturbation_spec
 
@@ -271,6 +272,35 @@ def prepare_period_blocks(
             n_tiles=np.asarray(tiles, dtype=np.int64),
         ),
         left=left,
+    )
+
+
+def headline_period_blocks(
+    processed_dir: Path | str,
+    registry: EventRegistry,
+    *,
+    index: ArchiveIndex,
+    first_day: date,
+    last_day: date,
+    sample_set: str = "main",
+) -> PeriodBlocks:
+    """Build the rule's blocks for a set's planned events at the headline T and τ_s.
+
+    The one definition of the blocks the headline reads: Phase 3's driver
+    (:func:`gcpsig.supervised.phase3.driver.prepare_phase3`) and Phase 5's job
+    (``scripts/study1_phase5_run.py``) both call it, so Test A's and Phase 5's period readings
+    read the same tiles and shadows (§5.3, §6.7; amendment 2026-11-25).
+    """
+    plan = plan_event_windows(registry, durations=LOCKED_DURATIONS)
+    return prepare_period_blocks(
+        processed_dir,
+        registry,
+        [w.event_id for w in plan.of(sample_set, HEADLINE_T)],  # type: ignore[arg-type]
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=SUBPATH_TAU_HEADLINE,
+        sample_set=sample_set,
     )
 
 

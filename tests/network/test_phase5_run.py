@@ -1,0 +1,413 @@
+"""Tests for ``gcpsig.network.phase5_run`` — Phase 5 on an archive under both window rules.
+
+The archive is a pseudo-archive of four eggs over six weeks of 2010 (the main set), three reporting
+from 01:00 to 05:00 each day and the fourth all day. Fourteen events sit in those hours, two on each
+day of the week of 2010-01-25, so each has room for its ten baselines and five shadow weeks, and
+there are enough for the joint test's event bootstrap.
+Oracles: the period rule's combination of the two readings' p; §7.4's zoning of the carrying
+reading; the error-list arm on the same archive, which must equal the primary; ``build_window``
+with out-of-bound trials removed, for that arm's windows.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry
+from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.network import phase5_run as run
+from gcpsig.network.inputs import central_windows
+from gcpsig.paths.window import build_window
+from gcpsig.supervised.outcome import read_phase5
+from gcpsig.supervised.period_rule import combined_p
+from gcpsig.supervised.phase3.period import prepare_period_blocks
+
+FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
+REASON = "unit test of Phase 5's archive driver"
+
+
+class _WithExtremes:
+    """Binomial trials, and egg 1 at 150 every 97 seconds: out of bound (§4.2's ≥ 145)."""
+
+    def generate(self, n_seconds: int, n_eggs: int, *, seed: int = 0) -> npt.NDArray[np.float32]:
+        out = BinomialNullGenerator().generate(n_seconds, n_eggs, seed=seed)
+        out[::97, 0] = 150.0
+        return np.asarray(out, dtype=np.float32)
+
+
+@pytest.fixture(scope="module")
+def archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    out = tmp_path_factory.mktemp("processed")
+    offline = np.ones((86_400, 4), dtype=bool)
+    offline[3_600:18_000] = False
+    offline[:, 3] = False
+    PseudoArchiveEmitter(out_dir=out, egg_ids=(1, 2, 3, 4), offline=offline).emit(
+        FIRST, LAST, _WithExtremes(), seed=11
+    )
+    return out
+
+
+EVENTS = [(i, date(2010, 1, 25) + timedelta(days=i // 2), 1 + 2 * (i % 2)) for i in range(14)]
+
+
+def _event(i: int, day: date, hour: int) -> EventRecord:
+    start = datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
+    return EventRecord(
+        id=i + 1,
+        asterisk=False,
+        description=f"e{i}",
+        windows=((start, start + timedelta(seconds=899)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        include_hedged=False,
+        is_excluded=False,
+    )
+
+
+@pytest.fixture(scope="module")
+def setup(archive: Path) -> dict[str, Any]:
+    registry = EventRegistry(events=tuple(_event(*e) for e in EVENTS))
+    index = build_archive_index(archive, FIRST, LAST)
+    config = run.Phase5Config(
+        effect_floor=1e-3,
+        period_floor=1.437e-3,
+        B=99,
+        bootstrap_resamples=99,
+        null_draws=30,
+        exploratory_reason=REASON,
+    )
+    blocks = prepare_period_blocks(
+        archive,
+        registry,
+        [i + 1 for i, _, _ in EVENTS],
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        tau=3,
+    )
+    prepared = run.prepare_phase5(
+        registry, blocks, index=index, first_day=FIRST, last_day=LAST, config=config
+    )
+    return {"registry": registry, "index": index, "config": config, "prepared": prepared}
+
+
+class TestPrepare:
+    def test_every_admitted_window_draws_its_own_exact_set_baselines(
+        self, setup: dict[str, Any]
+    ) -> None:
+        prepared = setup["prepared"]
+        assert [w.event_id for w, _ in prepared.matched] == list(range(1, 15))
+        assert all(m.baselines and m.exact_active_set is not None for _, m in prepared.matched)
+        assert prepared.unmatched == () and len(prepared.period.event_ids) == 14
+
+    def test_the_matching_stream_is_phase_5s_own(self, setup: dict[str, Any]) -> None:
+        from dataclasses import replace
+
+        def baselines(config: run.Phase5Config) -> list[Any]:
+            p = run.prepare_phase5(
+                setup["registry"],
+                setup["prepared"].period,
+                index=setup["index"],
+                first_day=FIRST,
+                last_day=LAST,
+                config=config,
+            )
+            return [m.baselines for _, m in p.matched]
+
+        config = setup["config"]
+        assert baselines(config) == baselines(config)
+        assert baselines(config) != baselines(replace(config, root_seed=config.root_seed + 1))
+        # Not Phase 3's stream: the same preference on Test A's matching stream draws others.
+        from gcpsig.eventset.matching import match_contrast
+
+        prepared = setup["prepared"]
+        test_a = match_contrast(
+            [(w.t_start, 900) for w, _ in prepared.matched],
+            tau=3,
+            index=setup["index"],
+            first_day=FIRST,
+            last_day=LAST,
+            registry=setup["registry"],
+            rng=np.random.default_rng(
+                np.random.SeedSequence(config.root_seed, spawn_key=(7_201, 900, 3, 0))
+            ),
+            prefer_exact_active_set=True,
+        )
+        assert [m.baselines for m in test_a] != baselines(config)
+
+
+class TestRun:
+    @pytest.fixture(scope="class")
+    def result(self, setup: dict[str, Any], archive: Path) -> run.Phase5Run:
+        return run.run_phase5_on_archive(
+            setup["prepared"], setup["config"], archive, error_list_dir=archive
+        )
+
+    def test_the_decision_p_combines_the_two_readings_and_the_carrier_is_zoned(
+        self, result: run.Phase5Run
+    ) -> None:
+        arm = result.primary
+        central_p, period_p = float(arm.central.joint_headline.p_value), arm.period.p
+        p, carrier = combined_p(central_p, period_p)
+        assert (arm.reading.p, arm.reading.carrier) == (p, carrier)
+        floor = 1e-3 if carrier == "central" else 1.437e-3
+        assert arm.reading.floor == floor
+        excludes = arm.reading.interval_excludes_null if p >= 0.20 else False
+        want = read_phase5(
+            p, arm.reading.statistic, effect_floor=floor, effect_ci_excludes_null=excludes
+        )
+        assert arm.zone == want
+        assert arm.central.joint_interval is not None and arm.central.null_draws == 30
+
+    def test_each_reading_carries_its_own_interval_and_its_fallbacks(
+        self, setup: dict[str, Any], result: run.Phase5Run
+    ) -> None:
+        arm = result.primary
+        expected = (
+            arm.central.joint_interval if arm.reading.carrier == "central" else arm.period.interval
+        )
+        assert arm.reading.interval == expected
+        fell = tuple(
+            w.event_id for w, m in setup["prepared"].matched if m.exact_active_set is False
+        )
+        assert arm.fell_back == fell
+
+    def test_the_out_of_bound_arm_reads_other_windows_than_the_primary(
+        self, result: run.Phase5Run
+    ) -> None:
+        oob, primary = result.arms["out_of_bound_excluded"], result.primary
+        assert oob.central.joint_headline.observed != primary.central.joint_headline.observed
+
+    def test_the_error_list_arm_on_the_same_archive_is_the_primary(
+        self, result: run.Phase5Run
+    ) -> None:
+        arm, primary = result.arms["error_list"], result.primary
+        assert arm.reading == primary.reading and arm.zone == primary.zone
+        assert "out_of_bound_excluded" in result.arms and result.refused_arms == {}
+
+    def test_without_an_error_list_archive_that_arm_is_not_run(
+        self, setup: dict[str, Any], archive: Path
+    ) -> None:
+        r = run.run_phase5_on_archive(setup["prepared"], setup["config"], archive)
+        assert set(r.arms) == {"out_of_bound_excluded"} and set(r.refused_arms) == {"error_list"}
+
+
+class TestWindowSource:
+    def test_the_out_of_bound_arm_reads_its_windows_without_those_trials(
+        self, archive: Path
+    ) -> None:
+        start = datetime(2010, 1, 27, 1, 0, tzinfo=UTC)
+        got = run.window_source(archive, "out_of_bound_excluded")(start, 900)
+        want = build_window(archive, start, 900).without_out_of_bound()
+        np.testing.assert_array_equal(got.valid_mask, want.valid_mask)
+        np.testing.assert_array_equal(got.trial_sums, want.trial_sums)
+        plain = run.window_source(archive)(start, 900)
+        np.testing.assert_array_equal(
+            plain.trial_sums, build_window(archive, start, 900).trial_sums
+        )
+
+    def test_an_unknown_arm_is_refused(self, archive: Path) -> None:
+        with pytest.raises(ValueError):
+            run.window_source(archive, "another")
+
+
+def test_at_p_of_point_two_or_more_the_zone_reads_the_carrying_interval(
+    setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two-rule reading set at the call site: p 0.5, an interval wholly above 0."""
+    from gcpsig.network.period import Phase5Reading
+
+    fixed = Phase5Reading(0.5, "central", 2e-3, 1e-3, (1e-4, 3e-3))
+    monkeypatch.setattr(run, "phase5_two_rules", lambda *a, **kw: fixed)
+    arm = run.read_arm(setup["prepared"], setup["config"], run.window_source(archive))
+    assert arm.zone == read_phase5(0.5, 2e-3, effect_floor=1e-3, effect_ci_excludes_null=True)
+    assert arm.zone != read_phase5(0.5, 2e-3, effect_floor=1e-3, effect_ci_excludes_null=False)
+
+
+def test_where_the_central_reading_carries_its_bootstrap_interval_is_read(
+    setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The period reading set at p = 1 at the call site, so the central reading carries."""
+    from gcpsig.network.period import PeriodPhase5Result
+
+    flat = PeriodPhase5Result(
+        statistic=0.0, p=1.0, n_blocks=14, n_permutations=99, interval=(-1.0, 1.0)
+    )
+    monkeypatch.setattr(run, "period_phase5_test", lambda *a, **kw: flat)
+    arm = run.read_arm(setup["prepared"], setup["config"], run.window_source(archive))
+    assert arm.reading.carrier == "central" and arm.central.joint_interval is not None
+    assert arm.reading.interval == arm.central.joint_interval
+
+
+class TestTheRecord:
+    def test_the_record_is_written_once_under_its_provenance(
+        self, setup: dict[str, Any], archive: Path, tmp_path: Path
+    ) -> None:
+        import json
+
+        result = run.run_phase5_on_archive(setup["prepared"], setup["config"], archive)
+        body = run.phase5_record(result, setup["prepared"])
+        path = tmp_path / "phase5_record.json"
+        run.write_phase5_record(body, path, config=setup["config"])
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        primary = result.primary
+        assert doc["primary"]["reading"]["p"] == primary.reading.p
+        assert doc["primary"]["reading"]["carrier"] == primary.reading.carrier
+        assert doc["primary"]["zone"]["zone"] == primary.zone.zone
+        assert doc["primary"]["period"]["p"] == primary.period.p
+        assert doc["primary"]["central"]["p"] == float(primary.central.joint_headline.p_value)
+        assert doc["not_run"] == {"error_list": result.refused_arms["error_list"]}
+        assert doc["events"] == list(range(1, 15)) and doc["unmatched"] == []
+        assert doc["provenance"]["config"]["exploratory_reason"] == REASON
+        assert doc["provenance"]["streams"] == {"matching": 6_901, "run": 6_902}
+        with pytest.raises(FileExistsError):
+            run.write_phase5_record(body, path, config=setup["config"])
+
+    def test_a_run_that_is_not_exploratory_refuses_a_tree_that_is_not_clean(
+        self, setup: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dataclasses import replace
+
+        import gcpsig.controls.runners._verdict as verdict
+
+        monkeypatch.setattr(verdict, "import_manifest", lambda: {"clean": False, "files": {}})
+        path = tmp_path / "phase5_record.json"
+        with pytest.raises(RuntimeError):
+            run.write_phase5_record(
+                {}, path, config=replace(setup["config"], exploratory_reason=None)
+            )
+        assert not path.exists()
+        run.write_phase5_record({}, path, config=setup["config"])
+        assert path.exists()
+
+
+def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
+    setup: dict[str, Any], archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script end to end on the pseudo-archive, its registry given at the loader."""
+    import importlib.util
+    import json
+    import sys
+    from dataclasses import asdict
+
+    script = Path(__file__).parents[2] / "scripts" / "study1_phase5_run.py"
+    spec = importlib.util.spec_from_file_location("study1_phase5_run", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
+    read: list[Any] = []
+    real = run.prepare_phase5
+
+    def recording(registry: Any, blocks: Any, **kw: Any) -> run.PreparedPhase5:
+        read.append(blocks)
+        return real(registry, blocks, **kw)
+
+    monkeypatch.setattr(run, "prepare_phase5", recording)
+    config = tmp_path / "phase5.json"
+    config.write_text(json.dumps(asdict(setup["config"])), encoding="utf-8")
+    out = tmp_path / "out"
+    argv = ["x", "--processed", str(archive), "--registry", "r", "--config", str(config)]
+    argv += ["--out", str(out), "--first", FIRST.isoformat(), "--last", LAST.isoformat()]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert module.main() == 0
+    doc = json.loads((out / "phase5_record.json").read_text(encoding="utf-8"))
+    assert (
+        doc["primary"]["reading"]["p"]
+        == run.run_phase5_on_archive(setup["prepared"], setup["config"], archive).primary.reading.p
+    )
+    # The blocks the job read are the headline's: the set's planned events at T and τ_s.
+    assert read[0].event_ids == setup["prepared"].period.event_ids
+    with pytest.raises(SystemExit):
+        module.main()  # a second run refuses before reading
+
+
+@pytest.fixture(scope="module")
+def error_list_archive(archive: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The archive with egg 2 masked rotten on 2010-01-25, as the cleaner masks it: events 1
+    and 2 lose an egg their baselines, on other days, keep."""
+    import shutil
+
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out = tmp_path_factory.mktemp("error_list")
+    shutil.copy(archive / "2010.metadata.json", out / "2010.metadata.json")
+    source = archive / "2010.parquet"
+    frame = pd.read_parquet(source)
+    hit = (frame["timestamp"].dt.date == date(2010, 1, 25)) & (frame["egg_id"] == 2)
+    frame.loc[hit, "trial_sum"] = np.nan
+    frame.loc[hit, "rotten"] = True
+    table = pa.Table.from_pandas(frame, schema=pq.read_schema(source), preserve_index=False)
+    pq.write_table(table, out / "2010.parquet")
+    return out
+
+
+def test_an_arm_that_takes_a_window_off_its_events_set_is_read_and_records_it(
+    setup: dict[str, Any], archive: Path, error_list_archive: Path
+) -> None:
+    """The arm reads the primary's matches (amendment 2026-11-26, second entry), so its removal
+    can take a baseline off its event's set: recorded, never a refusal of the run."""
+    start = datetime(2010, 1, 25, 1, tzinfo=UTC)
+    assert (
+        build_window(error_list_archive, start, 900).egg_ids
+        != build_window(archive, start, 900).egg_ids
+    )
+    r = run.run_phase5_on_archive(
+        setup["prepared"], setup["config"], archive, error_list_dir=error_list_archive
+    )
+    arm = r.arms["error_list"]
+    assert arm.central.baselines_off_event_set is not None
+    assert arm.central.baselines_off_event_set > (r.primary.central.baselines_off_event_set or 0)
+    assert arm.central.active_set_shortfall is not None and "error_list" in (
+        arm.central.active_set_shortfall
+    )
+    assert (
+        r.primary.central.active_set_shortfall
+        == central_windows(
+            None, setup["prepared"].matched, window_of=run.window_source(archive)
+        ).shortfall_reason()
+    )
+
+
+def test_the_job_carries_the_post_lock_guards() -> None:
+    """The post-lock jobs' pattern (``scripts/hpc/phase3/study1_phase3_run.pbs``)."""
+    job = Path(__file__).parents[2] / "scripts" / "hpc" / "phase5" / "study1_phase5_run.pbs"
+    code = "\n".join(
+        ln for ln in job.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#")
+    )
+    assert "set -euo pipefail" in code and "DRIVER=scripts/study1_phase5_run.py" in code
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        assert f"export {var}=1" in code
+    assert 'export PYTHONPATH="$REPO/src"' in code
+    assert 'PRECOMMIT_SHA="set-at-R"' in code
+    assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+    assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"' in code
+    assert 'git diff --quiet HEAD -- src "$DRIVER"' in code
+
+
+def test_below_the_floor_without_a_reason_the_run_refuses_before_reading(
+    setup: dict[str, Any], archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from gcpsig.mmd.permutation import ProtocolViolationError
+
+    def no_read(*a: Any, **kw: Any) -> Any:
+        raise AssertionError("a window was read")
+
+    monkeypatch.setattr(run, "build_window", no_read)
+    config = replace(setup["config"], exploratory_reason=None)
+    with pytest.raises(ProtocolViolationError):
+        run.run_phase5_on_archive(setup["prepared"], config, archive)
