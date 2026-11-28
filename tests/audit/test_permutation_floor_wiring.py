@@ -171,6 +171,12 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "one relabelling per draw serves every ordering, and asserts the floor where the "
         "contrast's p-values are formed."
     ),
+    "study2/gdelt/sweep/stream_check.py": (
+        "The native-versus-translated check (`sec:boundary-translation`, ledger item added "
+        "2026-10-11), same shape as `split.py` — `run_feed_sweep` calls `run_sweep` for each "
+        "feed's matched and block-crossed readings and asserts the floor before either, and "
+        "`run_stream_check` asserts it before any feed is swept."
+    ),
     "study2/gdelt/anomaly/enrichment.py": (
         "The unsupervised complement's whole-week shifts of salience within each roster epoch "
         "(`sec:pipeline-unsupervised`, ledger item 8; floor enforced 2026-10-08, amendment tenth "
