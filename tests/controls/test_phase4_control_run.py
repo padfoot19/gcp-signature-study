@@ -34,6 +34,8 @@ from gcpsig.controls.phase4_control_run import (
     load_main_set_calendar,
     plan_record,
     production_plan,
+    recall_overlays,
+    recall_plant_record,
     record_stream,
     run_provenance,
     run_task,
@@ -58,8 +60,6 @@ from gcpsig.controls.phase4_scan_run import (
     FIT_RECORD,
     RECALL_REPLICATE,
     block_record_name,
-    recall_overlays,
-    recall_plant_record,
     replicate_dir,
     replicate_seed,
     scan_chunks,
@@ -1346,7 +1346,7 @@ class TestOneOwnerForTheMainSetAndTheCalendar:
         """Were the file pin moved alone, the loader would read another calendar; it refuses."""
         import hashlib
 
-        import gcpsig.controls.phase4_control_run as run
+        from gcpsig.controls.runners import phase4_enrichment_control as owner
 
         path = tmp_path / "calendar.json"
         path.write_text(
@@ -1358,11 +1358,13 @@ class TestOneOwnerForTheMainSetAndTheCalendar:
                 }
             )
         )
+        # The pin's owner since 2026-11-28; ``phase4_control_run`` re-exports the loader, so the
+        # call below is the loader every driver imports.
         monkeypatch.setattr(
-            run, "MAIN_SET_CALENDAR_SHA256", hashlib.sha256(path.read_bytes()).hexdigest()
+            owner, "MAIN_SET_CALENDAR_SHA256", hashlib.sha256(path.read_bytes()).hexdigest()
         )
         with pytest.raises(ValueError):
-            run.load_main_set_calendar(path)
+            load_main_set_calendar(path)
 
     def test_main_set_events_keeps_whole_events_inside_the_span(self) -> None:
         from gcpsig.controls.runners.phase4_enrichment_control import main_set_events
@@ -1559,9 +1561,10 @@ class TestTheDriversStampTheStartCommit:
 
     @pytest.fixture(autouse=True)
     def _elsewhere(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import gcpsig.controls.phase4_control_run as p4
+        # ``run_provenance``'s write-time resolver, in ``_verdict`` since 2026-11-28.
+        from gcpsig.controls.runners import _verdict
 
-        monkeypatch.setattr(p4, "code_commit", lambda: "b" * 40)
+        monkeypatch.setattr(_verdict, "code_commit", lambda: "b" * 40)
 
     @staticmethod
     def _unmoved(moved: bool) -> Any:

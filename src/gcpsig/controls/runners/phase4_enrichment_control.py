@@ -344,7 +344,7 @@ def main_set_events(windows: Sequence[EventWindow]) -> list[EventWindow]:
     An event is in the main set iff every one of its windows lies within the main set's span,
     ``[first day 00:00 UTC, last day + 1 00:00 UTC)``; an event straddling either end is out.
     Windows come out grouped by event, events in first-appearance order: the order the calendar
-    file was written in, whose bytes ``phase4_control_run`` pins. It lived only as a private
+    file was written in, whose bytes :data:`MAIN_SET_CALENDAR_SHA256` pins. It lived only as a private
     function of the calendar builder, while the runner documented a recipe without it (review,
     chunk 6, R1).
     """
@@ -406,6 +406,64 @@ class TypeIArm:
     alpha: float
     passed: bool
     stream: int | None = None
+
+
+#: The main-set calendar of the 2026-09-26 snapshot (465 events, 3 Include-rejected), as
+#: ``scripts/study1_phase4_control_sizing.py calendar`` writes it on the main set 2000–2015 with the
+#: 2026-10-08 window repairs and the 2026-11-13 dates: the file's bytes (amendment 2026-11-15; it
+#: was ``0a387eb8…``, 444 events, then ``8eda165f…``, 445 events on 2000–2014). It and the two
+#: loaders below lived in :mod:`gcpsig.controls.phase4_control_run`, which still exports them,
+#: until 2026-11-28: they moved beside the events' digest so that the §6.6 run reads the pinned
+#: calendar without importing a module that reaches the calibration anchor (§7.8-D3).
+MAIN_SET_CALENDAR_SHA256: Final[str] = (
+    "6fac79fc6905ddc86fc46cc46b1da501b11071826edb7ab3ca9c11bba78fcbb7"
+)
+
+
+def load_main_set_calendar(path: Path) -> list[EventWindow]:
+    """Read the main-set calendar's accepted events, refusing any file but the pinned one.
+
+    The file's bytes are pinned (:data:`MAIN_SET_CALENDAR_SHA256`), and its accepted events must be
+    Phase 4's registered calendar (``PHASE4_CALENDAR_SHA256``), the digest the lock-in gate checks:
+    a one-sided edit of either pin now fails here, at task start, rather than at lock-in after the
+    whole control has run (review, controls/runners chunk 6, R1).
+
+    Raises
+    ------
+    ValueError
+        If the file's sha256 is not :data:`MAIN_SET_CALENDAR_SHA256`, or its accepted events'
+        digest is not the registered calendar's.
+    """
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if sha != MAIN_SET_CALENDAR_SHA256:
+        raise ValueError(f"calendar sha256 {sha} is not the pinned {MAIN_SET_CALENDAR_SHA256}")
+    events, _rejected = load_calendar(path)
+    digest = events_digest(events)
+    if digest != PHASE4_CALENDAR_SHA256:
+        raise ValueError(
+            f"calendar events {digest} are not the registered {PHASE4_CALENDAR_SHA256}"
+        )
+    return events
+
+
+def load_calendar(
+    path: Path, *, expect_sha: str | None = None
+) -> tuple[list[EventWindow], list[EventWindow]]:
+    """Read a calendar JSON written by the control's calendar step as ``(events, rejected)``.
+
+    Raises
+    ------
+    ValueError
+        If ``expect_sha`` is given and the calendar's registry snapshot is not it.
+    """
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if expect_sha is not None and doc.get("registry_html_sha256") != expect_sha:
+        raise ValueError("the calendar is not from the pinned registry snapshot")
+
+    def windows(rows: list[list[Any]]) -> list[EventWindow]:
+        return [EventWindow(int(i), pd.Timestamp(s), pd.Timestamp(t)) for i, s, t in rows]
+
+    return windows(doc["events"]), windows(doc["rejected"])
 
 
 def phase4_type_i_block(

@@ -10664,7 +10664,7 @@ commitments:
     symbols:
       - gcpsig.controls.phase4_scan_run.scan_commits
       - gcpsig.controls.phase4_scan_run.scan_part_commit
-      - gcpsig.controls.phase4_scan_run.check_scan_emissions
+      - gcpsig.controls.phase4_control_run.check_scan_emissions
     exercised_by:
       - tests/controls/test_phase4_scan_run.py
       - tests/controls/test_phase4_control_run.py
