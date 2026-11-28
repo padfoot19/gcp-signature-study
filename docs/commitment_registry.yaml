@@ -8918,6 +8918,9 @@ commitments:
       - gcpsig.study2.gdelt.sweep.impact_arms.two_arm_reading
       - gcpsig.study2.gdelt.sweep.impact_arms.ArmDivergence
       - gcpsig.study2.gdelt.sweep.impact_arms.TwoArmReport
+      - gcpsig.study2.gdelt.sweep.impact_arms.two_arm_windows
+      - gcpsig.study2.gdelt.sweep.impact_arms.TwoArmWindow
+      - gcpsig.study2.gdelt.sweep.impact_arms.IMPACT_WINDOWS
     exercised_by:
       - tests/study2/gdelt/sweep/test_impact_arms.py
     wired_into: []
@@ -8938,10 +8941,27 @@ commitments:
       `unresolved_between_arms` when exactly one claims. UNWIRED: no sweep driver exists, and the
       reading needs both arms' curves, which need RNG data. The full-corpus scalars need the raw
       arms recomputed on the two-feed L1 (`detrend=False`; a cluster run, owed) beside the two-feed
-      L2's detrended columns. OPEN WITH THE OWNER: the binding sentence "Both arms are reported for
+      L2's detrended columns. OPEN WITH THE OWNER until 2026-11-29 (DECIDED, the last paragraph):
+      the binding sentence "Both arms are reported for
       every window" names no unit; in Study 2 a window could be each sweep configuration (curve),
       each threshold set E_k, each time-split half, or the whole span, as the gap was measured. The
       code computes over the bins and the curves it is given and does not choose.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, item 2; app:fam-impact now reads
+      "A window here is the whole span and each half of the time split"). BUILT the same day:
+      `two_arm_windows(primary, arm, primary_report=, arm_report=, primary_raw=, arm_raw=)` returns
+      one `TwoArmWindow` per `IMPACT_WINDOWS` entry (whole_span, first_half, second_half), each with
+      the two scalars and the reading. The whole span is each arm's universe as its time split ran
+      on it, read by `two_arm_reading` (the claim); each half is `split.split_by_time`'s half of
+      that universe (the cut is reused, never re-derived), read as each curve's detection in that
+      half under both readings, re-read from its p-values at DETECTION_ALPHA. The scalars over a
+      window are taken on the bins both universes hold in it, the bins its claim reads, with the
+      raw arms given one value per grid bin. Refused (ValueError): universes not (primary, arm) in
+      order; a report whose n_first/n_second are not its universe's halves; a half's flags read at
+      another level; a raw arm not one value per grid bin. Each guard's call site, the halves, the
+      half readings and the whole-span reading were mutated and a test failed. Still unwired: no
+      sweep driver exists.
 
   - id: s2-05e-sweep-detection-level
     study: 2
