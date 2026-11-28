@@ -51,6 +51,7 @@ from gcpsig.supervised.outcome import (
     OutcomeInputs,
     Phase5Resolution,
     ReportedOutcome,
+    Section75Reading,
     assemble_base_outcome,
     assemble_reported_outcome,
 )
@@ -413,3 +414,105 @@ class TestReportedOutcomeInvariants:
     def test_a_standing_must_be_a_standing(self) -> None:
         with pytest.raises(TypeError):
             ReportedOutcome(base=self._BASE, standing="confirmatory")  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# A §7.5 result states its demotions, and they never change where it routes
+# ---------------------------------------------------------------------------
+
+#: Test A in the null zone, Phase 5 clean, Phase 4 enriched: Outcomes 8 and 13 both satisfied,
+#: incomparable conjunct sets, so §7.5 (§7.4 preamble; amendment 2026-11-13, second entry).
+_EIGHT_AND_THIRTEEN = _CLEAN_NULL | {
+    "phase5": Phase5Resolution.RELATIONAL,
+    "phase4_enrichment": True,
+}
+
+
+class TestSection75Demotions:
+    """§7.5, as amended 2026-11-28 (seventh entry): "A result reported under §7.5 states every
+    control §10 records as failed. Where its pattern satisfies more than one named outcome
+    (Outcomes 8 and 13 together, §7.4 preamble), each one's reading is stated with its own
+    standing ... A demotion never changes where a result routes". Oracle: that text and §10's
+    table, through the real gate with one verdict deleted (8: §6.8(v); 13: §6.8.5)."""
+
+    def _readings(self, reported: ReportedOutcome) -> dict[int, Section75Reading]:
+        return {int(r.outcome): r for r in reported.section_7_5_readings}
+
+    def test_on_the_all_pass_gate_both_are_stated_and_neither_is_demoted(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        reported = assemble_reported_outcome(
+            _inputs(**_EIGHT_AND_THIRTEEN), _gate(verdict_dir, config_path)
+        )
+        assert reported.standing is LockInStanding.NO_NAMED_OUTCOME
+        readings = self._readings(reported)
+        assert list(readings) == [8, 13]
+        for reading in readings.values():
+            assert reading.satisfied is True
+            assert reading.demoted is False and reading.unreachable_reasons == ()
+
+    @pytest.mark.parametrize(
+        ("deleted", "demoted", "standing"),
+        [("outcome8_set.json", 8, 13), ("phase4_enrichment_control.json", 13, 8)],
+    )
+    def test_one_demoted_leaves_the_routing_and_the_other_where_they_were(
+        self, verdict_dir: Path, config_path: Path, deleted: str, demoted: int, standing: int
+    ) -> None:
+        """With one demoted the pattern still satisfies both and is still §7.5: the other is not
+        thereby the one named outcome, and the base result is the clean gate's, unchanged."""
+        inputs = _inputs(**_EIGHT_AND_THIRTEEN)
+        clean = assemble_reported_outcome(inputs, _gate(verdict_dir, config_path))
+        (verdict_dir / deleted).unlink()
+        gate = _gate(verdict_dir, config_path)
+        assert gate.lock_in_permitted
+        reported = assemble_reported_outcome(inputs, gate)
+        assert reported.standing is LockInStanding.NO_NAMED_OUTCOME
+        assert reported.outcome is None
+        assert reported.base == clean.base
+        readings = self._readings(reported)
+        assert readings[demoted].demoted_by == tuple(gate.demoted_by[demoted])
+        assert readings[demoted].unreachable_reasons == tuple(gate.unreachable_outcomes[demoted])
+        assert readings[standing].demoted is False
+        assert set(reported.failed_controls) >= set(gate.demoted_by[demoted])
+
+    def test_a_base_pattern_is_stated_with_its_standing_and_not_as_satisfied(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§7.7's base pattern of a rejection the gate has no verdict on (Outcome 1 here), with
+        §6.8.4's verdict deleted (§10: demotes 1, 4, 6, 12)."""
+        inputs = _inputs(genuineness_gate=GenuinenessGate.NOT_APPLICABLE)
+        (verdict_dir / "xor_ablation.json").unlink()
+        reported = assemble_reported_outcome(inputs, _gate(verdict_dir, config_path))
+        assert reported.standing is LockInStanding.NO_NAMED_OUTCOME
+        (reading,) = reported.section_7_5_readings
+        assert reading.outcome is BaseOutcome.STRONG_CONFIRMATION
+        assert reading.satisfied is False
+        assert reading.demoted_by == (XOR_ABLATION_CONTROL_ID,)
+
+    def test_a_result_naming_an_outcome_carries_no_readings(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        for outcome in (1, 8, 13):
+            reported = assemble_reported_outcome(_pattern(outcome), _gate(verdict_dir, config_path))
+            assert reported.section_7_5_readings == (), outcome
+
+    def test_a_named_standing_refuses_readings(self) -> None:
+        reading = Section75Reading(outcome=BaseOutcome(8), satisfied=True)
+        with pytest.raises(ValueError):
+            ReportedOutcome(
+                base=assemble_base_outcome(_inputs()),
+                standing=LockInStanding.CONFIRMATORY,
+                section_7_5_readings=(reading,),
+            )
+
+    def test_a_demotion_states_its_reason(self) -> None:
+        with pytest.raises(ValueError):
+            Section75Reading(
+                outcome=BaseOutcome(8), satisfied=True, demoted_by=(OUTCOME8_SET_CONTROL_ID,)
+            )
+        Section75Reading(
+            outcome=BaseOutcome(8),
+            satisfied=True,
+            demoted_by=(OUTCOME8_SET_CONTROL_ID,),
+            unreachable_reasons=("failed",),
+        )

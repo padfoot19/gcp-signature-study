@@ -50,7 +50,6 @@ from gcpsig.supervised.ledger import (
     NO_P_EXPLORATORY_BATTERY,
     NO_P_INVERSE_IPR,
     UNREAD_BATTERY_DEMOTIONS,
-    UNREAD_PHASE_DEMOTIONS,
     UNREAD_UNDETERMINED_STANDING,
     Category,
     EntryState,
@@ -61,12 +60,13 @@ from gcpsig.supervised.ledger import (
     assemble_ledger,
 )
 from gcpsig.supervised.outcome import (
+    GenuinenessGate,
     LockInStanding,
     ReportedOutcome,
     assemble_reported_outcome,
 )
 
-from .test_outcome_lock_in import _pattern, _record
+from .test_outcome_lock_in import _EIGHT_AND_THIRTEEN, _inputs, _pattern, _record
 
 _PREREG = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
 
@@ -308,9 +308,10 @@ def _stats(entry: LedgerEntry) -> dict[str, float | None]:
 
 class TestWhatAnEntryCarries:
     def test_d2_carries_its_statistic_and_its_uncorrected_p(self, phase5: Phase5Result) -> None:
-        """§12.1: "Each is reported with its test statistic and its **uncorrected** p-value". D²
-        has a permutation test (``SecondMomentTest``), so it carries both, read from that test and
-        not from the joint test or a summary beside it."""
+        """§12.1, as amended 2026-11-28 (sixth entry): "An entry whose section names a test (the
+        §6.7 D² decomposition) is reported with its **uncorrected** p-value". D² has a permutation
+        test (``SecondMomentTest``), so it carries both, read from that test and not from the joint
+        test or a summary beside it."""
         ledger = assemble_ledger(
             phase5=phase5, day_of_week=None, spectral_band=None, reported=_confirmatory()
         )
@@ -327,7 +328,7 @@ class TestWhatAnEntryCarries:
 
     def test_1_ipr_carries_its_means_and_no_p(self, phase5: Phase5Result) -> None:
         """Phase 5 logs 1/IPR's event and baseline means and runs no test of it: §7.8-B1 names
-        none. The entry says so rather than inventing one (a protocol question; see the constant)."""
+        none, so it enters with its statistic only (§12.1, amendment 2026-11-28, sixth entry)."""
         ledger = assemble_ledger(
             phase5=phase5, day_of_week=None, spectral_band=None, reported=_confirmatory()
         )
@@ -339,7 +340,7 @@ class TestWhatAnEntryCarries:
 
     def test_day_of_week_carries_its_headline_contrast_and_no_p(self) -> None:
         """§6.9.5: "The weekday/weekend contrast is the headline descriptive comparison", with "no
-        pre-committed sharp null". No p, and the entry names the clauses in tension."""
+        pre-committed sharp null". No p, and the entry says no test is named."""
         ledger = assemble_ledger(
             phase5=None, day_of_week=_day_of_week(), spectral_band=None, reported=_confirmatory()
         )
@@ -461,6 +462,93 @@ class TestTheJoinsDemotions:
         assert all(e.category is not Category.LOCK_IN_DEMOTION for e in ledger.entries)
 
 
+class TestASection75ResultsDemotions:
+    """§7.5, as amended 2026-11-28 (seventh entry): beside a result satisfying Outcomes 8 and 13
+    together, each one's reading is stated with its standing. One a control demotes is reported as
+    exploratory (§10: the data meet its conditions), so it is an entry (§12.1, sixth entry)."""
+
+    def _ledger(self, demoted: dict[int, tuple[str, ...]]) -> MultipleComparisonLedger:
+        reported = assemble_reported_outcome(
+            _inputs(**_EIGHT_AND_THIRTEEN), _record(demoted=demoted)
+        )
+        assert reported.standing is LockInStanding.NO_NAMED_OUTCOME
+        return assemble_ledger(phase5=None, day_of_week=None, spectral_band=None, reported=reported)
+
+    def test_neither_demoted_adds_no_entry(self) -> None:
+        assert self._ledger({}).total_entry_count == 11
+
+    def test_the_demoted_one_is_an_entry_and_the_other_is_not(self) -> None:
+        ledger = self._ledger({8: (OUTCOME8_SET_CONTROL_ID,)})
+        assert ledger.total_entry_count == 12
+        entry = ledger.entries[-1]
+        assert entry.key == "outcome_8" and entry.category is Category.LOCK_IN_DEMOTION
+        assert entry.demoted_by == (OUTCOME8_SET_CONTROL_ID,)
+        assert entry.no_p_value == NO_P_DEMOTED_OUTCOME and entry.p_value is None
+
+    def test_both_demoted_are_two_entries_in_section_7_4_order(self) -> None:
+        ledger = self._ledger({8: (OUTCOME8_SET_CONTROL_ID,), 13: (XOR_ABLATION_CONTROL_ID,)})
+        assert [e.key for e in ledger.entries[11:]] == ["outcome_8", "outcome_13"]
+        assert [e.demoted_by for e in ledger.entries[11:]] == [
+            (OUTCOME8_SET_CONTROL_ID,),
+            (XOR_ABLATION_CONTROL_ID,),
+        ]
+
+    def test_a_demoted_base_pattern_is_not_an_entry(self) -> None:
+        """A base pattern is not satisfied (§7.7: the gate gives no verdict), so its demotion is
+        stated beside the result, and the data do not meet the outcome it would be."""
+        reported = assemble_reported_outcome(
+            _inputs(genuineness_gate=GenuinenessGate.NOT_APPLICABLE),
+            _record(demoted={1: (XOR_ABLATION_CONTROL_ID,)}),
+        )
+        (reading,) = reported.section_7_5_readings
+        assert reading.demoted and not reading.satisfied
+        ledger = assemble_ledger(
+            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+        )
+        assert ledger.total_entry_count == 11
+
+
+class TestTheAmendedRuleIsTheDocuments:
+    """The rule the constants cite, read off the real §12.1 (``docs/testing_instructions.md``
+    §2.8), so the code and the document cannot part silently."""
+
+    def test_only_the_entry_whose_section_names_a_test_carries_a_p(
+        self, phase5: Phase5Result
+    ) -> None:
+        section = _sections()["12.1"]
+        assert (
+            "An entry whose section names a test (the §6.7 D² decomposition) is reported with its "
+            "**uncorrected** p-value."
+        ) in section
+        assert (
+            "One whose section names none (the exploratory battery tests §6.9.5–§6.9.8, the 1/IPR "  # noqa: RUF001
+            "diagnostic and the §7.8 supplementary analyses) carries no p"
+        ) in section
+        ledger = assemble_ledger(
+            phase5=phase5,
+            day_of_week=_day_of_week(),
+            spectral_band=_spectral_band(),
+            reported=_confirmatory(),
+        )
+        with_p = {e.category for e in ledger.entries if e.p_value is not None}
+        assert with_p == {Category.D2}
+
+    def test_the_exclusions_are_the_documents(self) -> None:
+        """§12.1's "Not entries:" sentence names three exclusions; each is classified here as not
+        a ledger section, so the derivation and the document agree."""
+        section = _sections()["12.1"]
+        (sentence,) = re.findall(r"Not entries: [^*]*", section)
+        for phrase in (
+            "§12's open class",
+            "§7.5's interpretive discussion",
+            "the calibration streams of §6.8 and §9",
+        ):
+            assert phrase in sentence
+        classified = TestTheEntriesAreTheDocuments._CLASSIFIED
+        for label in ("12", "7.5", "6.8"):
+            assert not classified[label].startswith("LEDGER"), label
+
+
 class TestTheCountSaysWhenItIsIncomplete:
     """A count that silently omits entries would defeat §12.1's purpose ("a sceptical reader
     should be able to count how many tests were run"), so what the assembly cannot read is listed."""
@@ -472,19 +560,20 @@ class TestTheCountSaysWhenItIsIncomplete:
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
         assert ledger.count_is_complete is False
 
-    def test_a_failed_control_leaves_its_phases_tests_unread(self) -> None:
-        """Even where this outcome stands: §10 demotes the failed control's phase."""
+    def test_a_failed_control_adds_no_entry_where_the_outcome_stands(self) -> None:
+        """§10, as amended 2026-11-28 (seventh entry): a row demotes the outcomes it names, and a
+        demoted phase's tests "are not ledger entries". With §6.8.4 failed and Outcome 2 standing,
+        nothing enters and nothing is left unread on the control's account."""
         reported = assemble_reported_outcome(
             _pattern(2), _record(demoted={12: (XOR_ABLATION_CONTROL_ID,)})
         )
         assert reported.standing is LockInStanding.CONFIRMATORY
+        assert reported.failed_controls == (XOR_ABLATION_CONTROL_ID,)
         ledger = assemble_ledger(
             phase5=None, day_of_week=None, spectral_band=None, reported=reported
         )
-        assert ledger.unread_sources == (
-            UNREAD_BATTERY_DEMOTIONS,
-            UNREAD_PHASE_DEMOTIONS.format(controls=XOR_ABLATION_CONTROL_ID),
-        )
+        assert ledger.total_entry_count == 11
+        assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
 
     def test_an_undetermined_standing_is_unread(self) -> None:
         reported = assemble_reported_outcome(_pattern(7), _record())

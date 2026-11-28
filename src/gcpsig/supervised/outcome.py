@@ -107,14 +107,15 @@ It reads the gate structurally (:class:`LockInDemotions`), never by importing
 ``gcpsig.controls.runners.aggregator``: the aggregator imports ``gcpsig.controls.anchor``, and
 this module is outside the calibration code §7.8-D3 quarantines the anchor to.
 
-One cell it refuses rather than reads. The gate holds Outcomes 7, 9 and 10 unreachable as not yet
-implementable and names no control for them (``LockInVerdict.demoted_by``'s docstring), while
-this assembly names 7 when the §6.8.6 gate triggers. §10 gives a reading only for a demotion, so
-such an outcome is :attr:`LockInStanding.UNDETERMINED`, with
-:data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`: a finding for the owner. A result naming no
-outcome (§7.5, or a refusal above) is :attr:`LockInStanding.NO_NAMED_OUTCOME`: §10's map is over
-named outcomes. Whether a §7.5 report states the demotion of its base pattern, or of one of the
-two outcomes a mixed pattern names, the protocol does not say, and the join does not.
+One cell it refuses rather than reads. The gate holds Outcomes 7, 9 and 10 unreachable while no
+battery verdict reaches it, and this assembly names 7 when the §6.8.6 gate triggers. Where a failed
+control also demotes 7 (§6.8.6's validation row, read since 2026-11-28) it is
+:attr:`LockInStanding.EXPLORATORY`, naming it; where none does, §10 gives no reading, so 7 is
+:attr:`LockInStanding.UNDETERMINED`, with :data:`UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION`. A
+result naming no outcome (§7.5, or a refusal above) is :attr:`LockInStanding.NO_NAMED_OUTCOME`:
+§10's map is over named outcomes, and the result keeps its routing. A §7.5 result carries the
+standing of each named outcome it bears on (:class:`Section75Reading`): Outcomes 8 and 13 when its
+pattern satisfies both, and its base pattern (§7.5, amendment 2026-11-28, seventh entry).
 
 References
 ----------
@@ -312,6 +313,12 @@ class BaseOutcomeResult:
     #: rejection, a fragile signal and Outcome 8, and its criterion is reported beside every other
     #: outcome (amendment 2026-11-13, second entry). ``None`` on a refusal.
     phase4_q_above_band: bool | None = None
+    #: The named outcomes a §7.5 pattern satisfies together, their satisfied conjunct sets
+    #: incomparable (§7.4 preamble), in §7.4's order: set only with
+    #: :data:`SECTION_7_5_OUTCOMES_8_AND_13`, as ``(8, 13)``. The lock-in join states each one's
+    #: standing beside the result (amendment 2026-11-28, seventh entry). Empty for every other
+    #: result.
+    satisfied_outcomes: tuple[BaseOutcome, ...] = ()
 
 
 #: §7.2 verdicts that are network-path rejections for §7.7's purposes.
@@ -766,6 +773,10 @@ def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
                 "sets (amendment 2026-11-13, second entry)",
                 section_7_5=SECTION_7_5_OUTCOMES_8_AND_13,
                 section_7_5_label="mixed patterns",
+                satisfied_outcomes=(
+                    BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
+                    BaseOutcome.LABEL_FREE_ENRICHMENT,
+                ),
             )
         return BaseOutcomeResult(
             outcome=BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
@@ -1017,6 +1028,46 @@ UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION: Final[str] = (
 
 
 @dataclass(frozen=True)
+class Section75Reading:
+    """A named outcome a §7.5 result bears on, with its standing at lock-in.
+
+    §7.5, as amended 2026-11-28 (seventh entry): "Where its pattern satisfies more than one named
+    outcome (Outcomes 8 and 13 together, §7.4 preamble), each one's reading is stated with its own
+    standing: demoted, naming its failed controls, or not." The base pattern of a rejection
+    §6.8.6's gate has no verdict on (§7.7, :data:`SECTION_7_5_GATE_NOT_APPLICABLE`) is read the same
+    way, as the owner's decision on the question both came from asked.
+    """
+
+    outcome: BaseOutcome
+    #: ``True`` for an outcome the pattern satisfies (Outcomes 8 and 13 together); ``False`` for a
+    #: base pattern, whose other conditions the data meet while the gate gives no verdict.
+    satisfied: bool
+    #: The gate keys of the controls that demoted it, in the gate's order; empty where none did.
+    demoted_by: tuple[str, ...] = ()
+    #: The gate's reasons where it holds the outcome unreachable; empty where it is reachable.
+    unreachable_reasons: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse a demotion with no reason.
+
+        Raises
+        ------
+        ValueError
+            If ``demoted_by`` is set while ``unreachable_reasons`` is empty: the gate states a
+            reason for every outcome it demotes.
+        """
+        if self.demoted_by and not self.unreachable_reasons:
+            raise ValueError(
+                f"outcome {int(self.outcome)} is demoted by {self.demoted_by!r} with no reason"
+            )
+
+    @property
+    def demoted(self) -> bool:
+        """Whether a failed or missing control demoted it (§10's table)."""
+        return bool(self.demoted_by)
+
+
+@dataclass(frozen=True)
 class ReportedOutcome:
     """An assembled outcome with its standing at lock-in (§10).
 
@@ -1040,6 +1091,12 @@ class ReportedOutcome:
     #: standing. A demoted phase is "reported descriptively rather than inferentially" (§10) beside
     #: any outcome, so the report needs them even where this outcome stands.
     failed_controls: tuple[str, ...] = ()
+    #: For a §7.5 result, the standing of each named outcome it bears on: those its pattern
+    #: satisfies (:attr:`BaseOutcomeResult.satisfied_outcomes`), then its base pattern
+    #: (:attr:`BaseOutcomeResult.base_pattern`). Set only when :attr:`standing` is
+    #: ``NO_NAMED_OUTCOME``: a demotion is stated beside the result and never changes where it
+    #: routes (§7.5, amendment 2026-11-28, seventh entry).
+    section_7_5_readings: tuple[Section75Reading, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse a standing its fields disagree with.
@@ -1051,8 +1108,8 @@ class ReportedOutcome:
         ValueError
             If ``standing`` is ``NO_NAMED_OUTCOME`` for a result naming an outcome or another
             standing for one naming none; ``demoted_by`` is not set exactly for ``EXPLORATORY``;
-            ``undetermined`` is not set exactly for ``UNDETERMINED``; or reasons are carried for a
-            standing that has none.
+            ``undetermined`` is not set exactly for ``UNDETERMINED``; reasons are carried for a
+            standing that has none; or §7.5 readings are carried by a result naming an outcome.
         """
         if not isinstance(self.standing, LockInStanding):
             raise TypeError(f"standing must be a LockInStanding; got {self.standing!r}")
@@ -1079,6 +1136,11 @@ class ReportedOutcome:
             raise ValueError(
                 f"a {self.standing.value} outcome carries no unreachable reasons; got "
                 f"{self.unreachable_reasons!r}"
+            )
+        if self.section_7_5_readings and self.standing is not LockInStanding.NO_NAMED_OUTCOME:
+            raise ValueError(
+                f"only a result naming no outcome carries §7.5 readings; got standing "
+                f"{self.standing.value}"
             )
 
     @property
@@ -1148,7 +1210,10 @@ def assemble_reported_outcome(inputs: OutcomeInputs, lock_in: LockInDemotions) -
       naming them;
     - held unreachable with no control named, as the gate holds the outcomes it cannot yet
       evaluate: :attr:`LockInStanding.UNDETERMINED`, which §10 does not read;
-    - no named outcome (§7.5, or a refusal): :attr:`LockInStanding.NO_NAMED_OUTCOME`.
+    - no named outcome (§7.5, or a refusal): :attr:`LockInStanding.NO_NAMED_OUTCOME`, with the
+      standing of each named outcome a §7.5 result bears on
+      (:attr:`ReportedOutcome.section_7_5_readings`): Outcomes 8 and 13 where the pattern
+      satisfies both, and a base pattern.
 
     Parameters
     ----------
@@ -1174,13 +1239,32 @@ def assemble_reported_outcome(inputs: OutcomeInputs, lock_in: LockInDemotions) -
     References
     ----------
     - ``docs/pre_registration.md`` §10 (the first bullet and its table), §7.4.
-    - ``docs/amendments.md`` 2026-09-25 (fourth entry: "unreachable" chosen over "modified").
+    - ``docs/amendments.md`` 2026-09-25 (fourth entry: "unreachable" chosen over "modified"),
+      2026-11-28 (seventh entry: a §7.5 result states its demotions, which never change where it
+      routes).
     """
     failed = _failed_controls(lock_in)
     base = assemble_base_outcome(inputs)
     if base.outcome is None:
+        # §7.5 (amendment 2026-11-28, seventh entry): each named outcome the result bears on is
+        # stated with its standing, and the routing is the assembly's whatever the gate says.
+        bears_on = [(o, True) for o in base.satisfied_outcomes]
+        if base.base_pattern is not None:
+            bears_on.append((base.base_pattern, False))
+        readings = tuple(
+            Section75Reading(
+                outcome=o,
+                satisfied=satisfied,
+                demoted_by=tuple(lock_in.demoted_by.get(int(o), ())),
+                unreachable_reasons=tuple(lock_in.unreachable_outcomes.get(int(o), ())),
+            )
+            for o, satisfied in bears_on
+        )
         return ReportedOutcome(
-            base=base, standing=LockInStanding.NO_NAMED_OUTCOME, failed_controls=failed
+            base=base,
+            standing=LockInStanding.NO_NAMED_OUTCOME,
+            failed_controls=failed,
+            section_7_5_readings=readings,
         )
     number = int(base.outcome)
     if number in lock_in.reachable_outcomes:

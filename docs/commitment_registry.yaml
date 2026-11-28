@@ -5307,15 +5307,16 @@ commitments:
       (§12.1's promotion-only-by-amendment, held by the document). The entry the join demotes is
       added: an outcome reported exploratory (§10) is an entry naming its controls. An unbuilt
       producer is listed OWED (7: §6.9.7, §6.9.8 and the five supplementaries) and a built one not
-      run NOT_RUN; neither is dropped or uncounted. THREE PROTOCOL QUESTIONS, raised and not
-      resolved, each carried as a constant naming the clauses: (1) of the four built producers
-      only D2 computes a p. §6.9's preamble (amended 2026-09-01) gives §6.9.5-§6.9.8 "no p-value
-      to report" while §12.1 and the same preamble's last sentence report one for every test
-      (NO_P_EXPLORATORY_BATTERY); (2) §7.8-B1 names no test for 1/IPR, and Phase5Diagnostics
-      holds its two means only (NO_P_INVERSE_IPR), so s1-phase5-exploratory-arm's "each reported
-      with its uncorrected p-value" is not true of 1/IPR; (3) a demoted outcome has no statistic or
-      p of its own, and §10 demotes "its phase" while its table names outcomes, not tests
-      (NO_P_DEMOTED_OUTCOME, UNREAD_PHASE_DEMOTIONS). The count says when it is incomplete
+      run NOT_RUN; neither is dropped or uncounted. Its three protocol questions were DECIDED by
+      the owner on 2026-11-28 and applied (amendment 2026-11-28, sixth and seventh entries): an
+      entry carries a p only where its section names a test, so D2 does and 1/IPR and
+      §6.9.5-§6.9.8 do not (NO_P_INVERSE_IPR, NO_P_EXPLORATORY_BATTERY, each citing the rule); a
+      demoted outcome's entry names its controls and carries no statistic (NO_P_DEMOTED_OUTCOME);
+      and a demoted phase adds no entries, its tests reported in its own tables (§10), so
+      UNREAD_PHASE_DEMOTIONS is retired. Beside a §7.5 result satisfying Outcomes 8 and 13, each
+      one a control demotes is an entry; a demoted base pattern is not (tests/supervised/
+      test_ledger.py, TestASection75ResultsDemotions; §12.1's rule read off the document in
+      TestTheAmendedRuleIsTheDocuments). The count says when it is incomplete
       (MultipleComparisonLedger.unread_sources): the battery's §10 demotions reach no record
       (s1-battery-power-calibration is absent), so count_is_complete is False today. The table in
       the final paper and the released artifact's mirror are the report's rendering, not built.
@@ -5847,8 +5848,10 @@ commitments:
       enumeration (a)-(d), and the "Interpretation framework" / "Implementation" paragraphs.
 
       '
-    statement: 'every §6.9 test runs at per-test alpha = 0.05 with no family-wise correction; uncorrected
-      p-values are reported for every test, primary and exploratory; each test consumes its inputs through
+    statement: 'every primary §6.9 test runs at per-test alpha = 0.05 with no family-wise correction; uncorrected
+      p-values are reported for every primary test, and the exploratory tests §6.9.5-§6.9.8 enter the §12.1
+      ledger without a p (amendment 2026-11-28, sixth entry; it read "for every test, primary and exploratory");
+      each test consumes its inputs through
       a caller-supplied adapter and emits a verdict using the shared envelope in controls/runners/_verdict.py;
       battery modules live under src/gcpsig/alternatives/.
 
@@ -6726,8 +6729,9 @@ commitments:
       M_b joint rejects (amendment 2026-11-28, fifth entry; it read "a null M_b primary alongside
       a present D2 indicates purely-nonlinear coupling"); and the leading-eigenvector
       delocalisation 1/IPR (§7.8 B1)
-      — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
-      outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
+      — each in the §12.1 ledger with its statistic, D2 with its uncorrected p-value and 1/IPR
+      with none, since no test of it is named (amendment 2026-11-28, sixth entry; this read "each
+      reported with its uncorrected p-value"), and gating no §7.4 outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
       uniformity.py computes phase5_passed = bool(joint_ks.passed and d2_ks.passed), and the
       aggregator demotes Outcomes 1, 4, 6 and 8 when that flag is false (4 since 2026-09-18).
     status: implemented
@@ -10362,15 +10366,17 @@ commitments:
       writes. Every ReportedOutcome carries failed_controls, every key the gate demotes by, for the
       report. Exercised through the real gate: aggregate_verdicts on the aggregator suite's
       all-pass fixture with one verdict deleted, for five rows of §10's table, the expected sets
-      typed from the table, every outcome the assembly names checked under each. ONE CELL REFUSED,
-      a question for the owner: the gate holds 7, 9 and 10 unreachable as not yet implementable
-      and names no control (demoted_by omits them, even when §6.8.6's validation fails, since the
-      reachability loop skips them before reading the gates), while the assembly names 7 when the
-      §6.8.6 gate triggers. §10 reads only a demotion, so that outcome is UNDETERMINED
-      (UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION). Also unread, and the protocol silent: whether a
-      §7.5 result states its base pattern's demotion, and whether Outcomes 8 and 13 both satisfied
-      with one demoted leaves the other confirmatory; the battery overlay (Outcomes 7, 9 and 10 by
-      attribution) does not read the gate (s1-battery-attribution-rules).
+      typed from the table, every outcome the assembly names checked under each. Outcome 7 when the
+      §6.8.6 gate triggers: EXPLORATORY where a failed control demotes it (§6.8.6's validation row,
+      which the gate reads since fba156e), and otherwise UNDETERMINED
+      (UNDETERMINED_UNREACHABLE_WITHOUT_DEMOTION), since the gate holds 7, 9 and 10 unreachable
+      while no battery verdict reaches it and §10 reads only a demotion. A §7.5 result
+      (NO_NAMED_OUTCOME) carries section_7_5_readings, the standing of each named outcome it bears
+      on: Outcomes 8 and 13 where its pattern satisfies both (BaseOutcomeResult.satisfied_outcomes)
+      and its base pattern; a demotion never changes the routing (amendment 2026-11-28, seventh
+      entry; tests/supervised/test_outcome_lock_in.py, TestSection75Demotions, through the real
+      gate). The battery overlay (Outcomes 7, 9 and 10 by attribution) does not read the gate
+      (s1-battery-attribution-rules).
       FILED by the controls/runners/ chunk-2 seams lens (S6, 2026-09-25). The gate now exposes the
       demotions typed (LockInVerdict.demoted_by, gate keys per outcome), but nothing reads them:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern

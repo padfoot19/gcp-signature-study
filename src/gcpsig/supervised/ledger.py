@@ -4,8 +4,9 @@ What it is
 ----------
 §12.1 defines "A single, exhaustive register of every analysis in this protocol that is labelled
 exploratory", whose purpose is "disclosure of multiplicity in one place". Each entry is reported
-with its statistic, its **uncorrected** p and the ledger's total entry count, whatever its result;
-no entry gates a §7.4 outcome; and an entry is promoted to confirmatory only by amendment.
+with the statistic its section states and the ledger's total entry count, with its **uncorrected**
+p where its section names a test (amendment 2026-11-28, sixth entry), whatever its result; no
+entry gates a §7.4 outcome; and an entry is promoted to confirmatory only by amendment.
 :func:`assemble_ledger` builds that register as one record (:class:`MultipleComparisonLedger`),
 from the producers that are built and from the lock-in join's reading of the outcome.
 
@@ -25,33 +26,34 @@ Every section of the document that uses the word was read for this, and the read
 word fails until it is read. The ledger's labels are the document's own words, so an entry leaves
 the ledger only when the document stops labelling it, which after lock-in is an amendment.
 
-To those the ledger adds the outcome the lock-in join reports as exploratory
-(:func:`gcpsig.supervised.outcome.assemble_reported_outcome`): §10 demotes it to exploratory, and
-an analysis so labelled enters (§12.1, "if a section says 'exploratory', the analysis is in the
-ledger").
+To those the ledger adds each outcome the lock-in join reports as exploratory
+(:func:`gcpsig.supervised.outcome.assemble_reported_outcome`), one entry naming its failed
+controls (§12.1, "What enters it", as amended 2026-11-28, sixth entry): the named outcome it
+demotes, or, beside a §7.5 result whose pattern satisfies Outcomes 8 and 13 together, each of the
+two a control demotes (§7.5, seventh entry). A demoted *phase* adds none: its tests are reported
+in its own tables, descriptively (§10, seventh entry). Not entries: §12's open class, §7.5's
+interpretive discussion, and the calibration streams of §6.8 and §9.
 
-What a built entry carries, and what the protocol leaves open
--------------------------------------------------------------
+What a built entry carries
+--------------------------
 Four producers are built, and only one of them computes a p:
 
-- **D²** (:class:`gcpsig.network.phase5.SecondMomentTest`): its MMD² and its permutation p.
-- **1/IPR** (:class:`gcpsig.network.phase5.Phase5Diagnostics`): its event and baseline means. No
-  test is run, and §7.8-B1 names none (:data:`NO_P_INVERSE_IPR`).
+- **D²** (:class:`gcpsig.network.phase5.SecondMomentTest`): its MMD² and its permutation p, the
+  one entry whose section names a test.
+- **1/IPR** (:class:`gcpsig.network.phase5.Phase5Diagnostics`): its event and baseline means, and
+  no p: §7.8-B1 names no test (:data:`NO_P_INVERSE_IPR`).
 - **§6.9.5 and §6.9.6** (:mod:`gcpsig.alternatives.day_of_week`,
-  :mod:`gcpsig.alternatives.spectral_band`): their effect sizes. §6.9's preamble says these tests
-  have "no p-value to report", while §12.1 and the same preamble's last sentence report one for
-  every test (:data:`NO_P_EXPLORATORY_BATTERY`).
+  :mod:`gcpsig.alternatives.spectral_band`): their effect sizes, and no p: each states "no
+  pre-committed sharp null" (:data:`NO_P_EXPLORATORY_BATTERY`).
 
-Where an entry has no p the record says why, in a constant naming the clauses in tension, and no p
-is invented. A demoted outcome is a joint pattern of tests, so its entry carries no statistic of
-its own (:data:`NO_P_DEMOTED_OUTCOME`). Each of the three is a protocol question for the owner,
-not an implementation choice. Unbuilt producers are listed :attr:`EntryState.OWED`, and a built
+Where an entry has no p the record says why, in a constant citing the rule, and no p is invented.
+A demoted outcome's entry names the outcome and its controls and carries no statistic of its own
+(:data:`NO_P_DEMOTED_OUTCOME`). Unbuilt producers are listed :attr:`EntryState.OWED`, and a built
 one whose result the caller does not supply is :attr:`EntryState.NOT_RUN`: neither is dropped.
 
 **The count says when it is incomplete** (:attr:`MultipleComparisonLedger.unread_sources`). §10
-also demotes primary battery tests to exploratory, and a failed control's phase, and no record of
-either reaches this assembly: the battery's lock-in calibration is unbuilt, and §10's table names
-the outcomes a control demotes, not its phase's tests. While any source is unread, the total is a
+also demotes primary battery tests to exploratory, by name, and no record of that reaches this
+assembly: the battery's lock-in calibration is unbuilt. While any source is unread, the total is a
 lower bound and :attr:`~MultipleComparisonLedger.count_is_complete` is ``False``.
 
 It gates nothing
@@ -66,7 +68,8 @@ References
   lock-in demotions).
 - ``docs/amendments.md`` 2026-08-16 (second entry: §12.1 defined), 2026-09-01 (third entry: the
   §6.9 preamble's obligations scoped to the primary tests), 2026-10-08 (second entry: 1/IPR added
-  to §12's list).
+  to §12's list), 2026-11-28 (sixth entry: a p only where a test is named, and the ledger's
+  scope; seventh entry: what a demotion adds, and a §7.5 result's demotions).
 """
 
 from __future__ import annotations
@@ -170,29 +173,23 @@ LEDGER_ITEMS: Final[tuple[LedgerItem, ...]] = (
     ),
 )
 
-#: §6.9.5 and §6.9.6 carry no p. The protocol is in tension with itself on whether they have one.
+#: §6.9.5-§6.9.8 carry no p: their sections name no test.
 NO_P_EXPLORATORY_BATTERY: Final[str] = (
-    "§6.9's preamble, as amended 2026-09-01, says the exploratory tests §6.9.5-§6.9.8 'report "
-    "effect sizes with CIs and narrative — there is no α for them to run at and no p-value to "  # noqa: RUF001
-    "report', and §6.9.5 states 'no pre-committed sharp null'. §12.1 reports each ledger entry "
-    "'with its test statistic and its uncorrected p-value', and the same preamble ends 'Uncorrected "
-    "p-values are reported for every test, primary and exploratory.' No p is computed here: which "
-    "clause governs is a question for the owner."
+    "No test named: the exploratory battery tests §6.9.5-§6.9.8 each state 'no pre-committed sharp "
+    "null' and report what their subsections state, and enter the ledger without a p (§12.1 and "
+    "the §6.9 preamble, amendment 2026-11-28, sixth entry)."
 )
-#: 1/IPR carries no p: no test of it is named anywhere.
+#: 1/IPR carries no p: §7.8-B1 names no test of it.
 NO_P_INVERSE_IPR: Final[str] = (
-    "§7.8-B1 logs 1/IPR 'as an exploratory diagnostic (multiple-comparison ledger, §12.1; gating no "
-    "outcome)', read from M_b (§6.7 step 2), and names no test of it; Phase 5 records its event and "
-    "baseline means. §12.1 reports each ledger entry with its uncorrected p-value. No p is computed "
-    "here: what test gives 1/IPR its p is a question for the owner."
+    "No test named: §7.8-B1 logs 1/IPR as an exploratory diagnostic read from M_b (§6.7 step 2) and "
+    "names no test of it, so it enters the ledger with its statistic only (§12.1, amendment "
+    "2026-11-28, sixth entry)."
 )
 #: A demoted outcome carries no statistic of its own.
 NO_P_DEMOTED_OUTCOME: Final[str] = (
-    "§10 reports this outcome as exploratory, naming the controls that demoted it, and §12.1 "
-    "reports each ledger entry with its test statistic and uncorrected p-value. A §7.4 outcome is a "
-    "joint pattern of the primary tests, each reported with its own statistic and p, and the "
-    "protocol does not say what statistic or p a demoted outcome's entry carries, or whether the "
-    "demoted phase's tests enter in its place. None is given here: a question for the owner."
+    "A demoted outcome's entry names the outcome and its failed controls and carries no statistic "
+    "of its own: its tests' statistics and p-values are those reported in their phases' tables "
+    "(§12.1, amendment 2026-11-28, sixth entry)."
 )
 
 #: Entries §10 makes at lock-in that no record yet carries to this assembly.
@@ -202,12 +199,6 @@ UNREAD_BATTERY_DEMOTIONS: Final[str] = (
     "cannot be obtained or fails verification, and §6.9.9 on a power shortfall. No record of them "
     "reaches this assembly (s1-battery-power-calibration is absent), so the count does not hold "
     "them."
-)
-#: The tests of the phases a failed control demotes; ``{controls}`` is the gate keys.
-UNREAD_PHASE_DEMOTIONS: Final[str] = (
-    "§10: a failed §6.8 control 'demotes its phase to exploratory supplementary analysis', and its "
-    "table names the outcomes each control demotes, not the tests. The tests of the phases these "
-    "controls demote are not in the count until the owner says which they are: {controls}."
 )
 #: The join gave the outcome no standing, so whether it is an entry is not known.
 UNREAD_UNDETERMINED_STANDING: Final[str] = (
@@ -363,17 +354,19 @@ def assemble_ledger(
     reported
         The lock-in join's reading of the outcome
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
-        exploratory is an entry.
+        exploratory is an entry, and so is each outcome a §7.5 result satisfies that a control
+        demotes (Outcomes 8 and 13 together).
 
     Returns
     -------
     MultipleComparisonLedger
-        The eleven document entries in :data:`LEDGER_ITEMS` order, then the demoted outcome if
-        there is one, and the sources the count does not hold.
+        The eleven document entries in :data:`LEDGER_ITEMS` order, then the demoted outcomes in
+        §7.4's order, and the sources the count does not hold.
 
     References
     ----------
-    - ``docs/pre_registration.md`` §12.1, §10.
+    - ``docs/pre_registration.md`` §12.1, §10, §7.5.
+    - ``docs/amendments.md`` 2026-11-28, sixth and seventh entries.
     """
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
@@ -417,23 +410,36 @@ def assemble_ledger(
             # An item given a producer without a reader here would otherwise be listed as if read.
             raise RuntimeError(f"{item.key}: a built producer this assembly does not read")
 
+    demoted: list[tuple[int, tuple[str, ...], str]] = []
     if reported.standing is LockInStanding.EXPLORATORY and reported.outcome is not None:
-        number = int(reported.outcome)
+        demoted.append((int(reported.outcome), reported.demoted_by, "reported as exploratory"))
+    # §7.5 (amendment 2026-11-28, seventh entry): beside a result whose pattern satisfies Outcomes
+    # 8 and 13 together, an outcome a control demotes is stated as demoted; the data meet its
+    # conditions, so §10 reports it as exploratory and §12.1 counts it. A base pattern is not
+    # satisfied, so its demotion is stated beside the result and is not an entry.
+    for reading in reported.section_7_5_readings:
+        if reading.satisfied and reading.demoted:
+            demoted.append(
+                (
+                    int(reading.outcome),
+                    reading.demoted_by,
+                    "reported as exploratory beside a §7.5 result",
+                )
+            )
+    for number, controls, how in demoted:
         entries.append(
             LedgerEntry(
                 key=f"outcome_{number}",
                 section="10",
-                label=f"§7.4 Outcome {number}, reported as exploratory",
+                label=f"§7.4 Outcome {number}, {how}",
                 category=Category.LOCK_IN_DEMOTION,
                 state=EntryState.REPORTED,
                 no_p_value=NO_P_DEMOTED_OUTCOME,
-                demoted_by=reported.demoted_by,
+                demoted_by=controls,
             )
         )
 
     unread = [UNREAD_BATTERY_DEMOTIONS]
-    if reported.failed_controls:
-        unread.append(UNREAD_PHASE_DEMOTIONS.format(controls=", ".join(reported.failed_controls)))
     if reported.standing is LockInStanding.UNDETERMINED:
         unread.append(UNREAD_UNDETERMINED_STANDING)
     return MultipleComparisonLedger(entries=tuple(entries), unread_sources=tuple(unread))

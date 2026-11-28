@@ -11624,3 +11624,124 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 - `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **superseded**, likewise.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-28 (sixth entry) — §12.1's ledger reports a p only for an entry whose section names a test, and holds what this document labels exploratory: a demoted outcome among them, §12's open class not
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the multiple-comparison ledger's build (`s1-multiple-comparison-ledger`, 2026-11-28). It carries three of its questions as constants (`NO_P_EXPLORATORY_BATTERY`, `NO_P_INVERSE_IPR`, `NO_P_DEMOTED_OUTCOME`), and it read the ledger's scope one way without the text deciding it.
+- **Decided:** by the owner on 2026-11-28 (questions 1, 2 and 6 of the build's eight, "as recommended").
+
+**The conflict.**
+- §12.1 reports every entry "with its test statistic and its **uncorrected** p-value".
+- But four of its own categories name no test:
+  - **§6.9.5–§6.9.8.** Each states "no pre-committed sharp null". The §6.9 preamble's 2026-09-01 note says there is "no p-value to report", while the same preamble's last sentence reports one "for every test, primary and exploratory". The 2026-09-01 amendment reached the first sentence and not the last.
+  - **The 1/IPR diagnostic** (§6.7 / §7.8-B1) is "logged". No test is named, and the built diagnostic holds its two means only.
+  - **The §7.8 supplementary analyses** are "all exploratory; descriptive".
+  - **A demoted outcome** has no statistic of its own.
+- §12.1's "What enters it" names four categories and "anything added by amendment". It does not say whether these are in or out:
+  - an outcome §10 reports as exploratory;
+  - §12's open class ("anything else, must be explicitly labelled");
+  - §7.5's "exploratory interpretation";
+  - §6.8's calibration streams (the Phase-5 arm's D² null stream among them).
+
+**Sections affected:**
+- `pre_registration.md` §12.1: its "What enters it" paragraph, and the first bullet of "What is done with entries".
+- `pre_registration.md` §6.9, the preamble's *Interpretation framework*: its last sentence.
+- **Cascade into `proposal_v2.tex`:** §9, the *Open data and code, enumerated* item: "the full multiple-comparison ledger of exploratory analyses with their uncorrected $p$-values and total entry count" becomes "… with their statistics, the uncorrected $p$-value of each entry that names a test, and the total entry count". The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-28):
+1. **A p where a test is named.**
+   - Every entry is reported with the statistic its section states, beside the ledger's total entry count.
+   - An entry whose section names a test (the §6.7 D² decomposition) carries its uncorrected p-value.
+   - An entry whose section names none carries no p, and is marked as having no test named:
+     - §6.9.5–§6.9.8;
+     - the 1/IPR diagnostic;
+     - the §7.8 supplementary analyses.
+2. **1/IPR** enters with its statistic only, under rule 1.
+3. **A demoted outcome is an entry.** It names the outcome and its failed controls and carries no statistic of its own. Its tests' statistics and p-values are those reported in their phases' tables.
+4. **Not entries:**
+   - **§12's open class.** Analyses this document does not specify, any suggested by the main-set results among them, are labelled exploratory where they are reported (§12), but are not pre-registered entries.
+   - **§7.5's interpretive discussion**, which is discussion, not an analysis.
+   - **The calibration streams of §6.8 and §9**, §6.8's D² null stream among them. They are reported with their controls.
+5. **Unchanged:** no entry gates any §7.4 outcome; no entry is promoted without an amendment; entries are reported whatever their result.
+
+**The new text** (§12.1, "What enters it"):
+> **What enters it.** Every analysis the document labels exploratory, at the moment it is so labelled — the four categories named above, plus anything added by amendment and marked exploratory — and each outcome §10 reports as exploratory, one entry naming its failed controls. Entry is not a judgement call made at analysis time: if a section says "exploratory", the analysis is in the ledger. Not entries: §12's open class (analyses this document does not specify, any suggested by the main-set results among them), labelled exploratory where it is reported (§12); §7.5's interpretive discussion, which is discussion rather than an analysis; and the calibration streams of §6.8 and §9, §6.8's D² null stream among them, reported with their controls. *(Amendment 2026-11-28, sixth entry: the demoted outcome and the three exclusions were undecided.)*
+
+**The new text** (§12.1, the first bullet of "What is done with entries"):
+> - Each is reported with the statistic its section states, together with the ledger's total entry count, so the reader can apply whatever correction they consider appropriate. An entry whose section names a test (the §6.7 D² decomposition) is reported with its **uncorrected** p-value. One whose section names none (the exploratory battery tests §6.9.5–§6.9.8, the 1/IPR diagnostic and the §7.8 supplementary analyses) carries no p and is marked as having no test named. A demoted outcome's entry names the outcome and its failed controls: its tests' statistics and p-values are those reported in their phases' tables. *(Amendment 2026-11-28, sixth entry: this read "with its test statistic and its **uncorrected** p-value", which four of the ledger's own categories cannot meet.)*
+
+**The new text** (§6.9 preamble, its last sentence):
+> Uncorrected p-values are reported for every primary test. The exploratory tests §6.9.5–§6.9.8 report what their subsections state, and enter the multiple-comparison ledger (§12.1) without a p *(amendment 2026-11-28, sixth entry: this read "for every test, primary and exploratory", which the 2026-09-01 note above contradicted and did not reach)*.
+
+**The original text** (§12.1):
+> **What enters it.** Every analysis the document labels exploratory, at the moment it is so labelled — the four categories named above, plus anything added by amendment and marked exploratory. Entry is not a judgement call made at analysis time: if a section says "exploratory", the analysis is in the ledger.
+
+> - Each is reported with its test statistic and its **uncorrected** p-value, together with the ledger's total entry count, so the reader can apply whatever correction they consider appropriate.
+
+**The original text** (§6.9 preamble):
+> Uncorrected p-values are reported for every test, primary and exploratory.
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.supervised.ledger`'s three question constants become the rule, citing this entry; no entry's p is required where its section names no test.
+  - Its scope test reads the exclusions off the amended §12.1.
+- **The registry.**
+  - `s1-multiple-comparison-ledger`'s note drops its three questions.
+  - `s1-phase5-exploratory-arm`'s "each reported with its uncorrected p-value" becomes true as amended (D² with a p, 1/IPR without).
+
+**Measurements affected:** none. No dated diagnostics entry reads how the ledger reports.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-28 (seventh entry) — §10 demotes the outcomes its map names, and a phase only on that phase's own Type-I failure; a §7.5 result states its pattern's demotions, and a demotion never changes where a result routes
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the lock-in join's and the ledger's builds (`s1-lock-in-exploratory-join`, `s1-multiple-comparison-ledger`, 2026-11-28; the ledger's `UNREAD_PHASE_DEMOTIONS`).
+- **Decided:** by the owner on 2026-11-28 (questions 3 and 5 of the build's eight, "as recommended").
+
+**The conflict.**
+- **§10's first bullet** says any non-Phase-3 §6.8 failure "demotes its phase to exploratory supplementary analysis, reported descriptively rather than inferentially, and the outcomes that depend on it leave the confirmatory set, by this map".
+- **The map's rows name outcomes, not phases.** Several rows belong to no phase whose demotion is defined: §6.8.4, §6.8(v), §6.8.6, generator (iii), and §6.8.3's Phase-5 power arm. So it was undefined which tests a failure demotes, and so which enter the ledger.
+- **The map already answers the one hard case.** §6.8.3's Phase-5 power row demotes 1, 4 and 6 but not Outcome 8, which rests on a Phase-5 rejection. A power failure therefore leaves Phase 5's rejections inferential, and only a Type-I failure makes a phase descriptive. That is the proposal's reading too: its §7.5 Phase-5 contingency gives a Type-I example and demotes 1, 4, 6 and 8, the Type-I row's set. Its Phase-4 contingency is §6.8.5(a).
+- **§7.5 is silent on demotion.** It does not say whether a result reported under it states a demotion. Nor does it say what happens when Outcomes 8 and 13 both hold (§7.4 preamble: incomparable conjunct sets, so §7.5) and one of them is demoted.
+
+**Sections affected:**
+- `pre_registration.md` §10, the first bullet: its sentence on demotion.
+- `pre_registration.md` §7.5: a paragraph added.
+- **No cascade into `proposal_v2.tex`.** Its §7.5 Phase-5 and Phase-4 contingencies are the two Type-I rows this entry names, and it states no generic phase demotion. Its §7.1 reports mixed patterns without reference to demotion, which this entry refines.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-28):
+1. **A row demotes its outcomes.** They leave the confirmatory set. An outcome whose other conditions the data meet is reported as exploratory, naming the failed control, not in a modified form, and is a ledger entry (the sixth entry).
+2. **A row demotes a phase only on that phase's own Type-I failure.**
+   - The Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5, and §6.8.5(a) demotes Phase 4 (its bullet, unchanged).
+   - A demoted phase is reported descriptively rather than inferentially, in its own tables, with the failure stated beside it. Its tests are not ledger entries.
+   - The other rows demote only their outcomes.
+3. **A §7.5 result states its demotions.**
+   - It states every control §10 records as failed.
+   - Where its pattern satisfies more than one named outcome, each one's reading is stated with its own standing: demoted, naming its controls, or not.
+4. **A demotion never changes routing.** With one of Outcomes 8 and 13 demoted, the pattern still satisfies both and is still reported under §7.5. The other is not thereby the one named outcome.
+
+**The new text** (§10, the first bullet, replacing its fourth and fifth sentences):
+> Any other §6.8 failure demotes the outcomes its row of this map names: they leave the confirmatory set, and an outcome whose other conditions the data meet is reported as exploratory, naming the failed control, not in a modified confirmatory form, and is an entry of the multiple-comparison ledger (§12.1). A row demotes a phase only where the failed control is that phase's own Type-I calibration: the Phase-5 arms of §6.8.1 and §6.8.2 demote Phase 5 to exploratory supplementary analysis, and §6.8.5(a) does the same for Phase 4 (its bullet below). A demoted phase is reported descriptively rather than inferentially, in its own tables, with the failure stated beside it; its tests are not ledger entries. The other rows demote only their outcomes. *(Amendment 2026-11-28, seventh entry: this read "demotes its phase … and the outcomes that depend on it leave the confirmatory set, by this map", while the rows name outcomes and several belong to no phase. §6.8.3's Phase-5 power row demotes 1, 4 and 6 and not 8, which rests on a Phase-5 rejection, so a power failure leaves Phase 5's rejections inferential.)*
+
+**The new text** (§7.5, added after its list):
+> **Demotions beside a §7.5 result** *(amendment 2026-11-28, seventh entry)*. A result reported under §7.5 states every control §10 records as failed. Where its pattern satisfies more than one named outcome (Outcomes 8 and 13 together, §7.4 preamble), each one's reading is stated with its own standing: demoted, naming its failed controls, or not. A demotion never changes where a result routes: with one of Outcomes 8 and 13 demoted, the pattern still satisfies both and is still reported under §7.5, and the other is not thereby the one named outcome.
+
+**The original text** (§10, the first bullet's fourth and fifth sentences):
+> Any other §6.8 failure demotes its phase to exploratory supplementary analysis, reported descriptively rather than inferentially, and the outcomes that depend on it leave the confirmatory set, by this map: an outcome whose other conditions the data meet is reported as exploratory, naming the failed control, not in a modified confirmatory form. The demotion is recorded in `docs/amendments.md`.
+
+*(The last sentence, "The demotion is recorded in `docs/amendments.md`.", is kept after the new text.)*
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.supervised.outcome.assemble_reported_outcome`: the §7.5 result for Outcomes 8 and 13 carries each one's standing off the gate.
+  - The ledger's `UNREAD_PHASE_DEMOTIONS` is retired: a demoted phase adds no entries.
+  - Tests go through the real gate (`aggregate_verdicts`, one verdict deleted).
+- **The registry.** `s1-lock-in-exploratory-join`'s two open questions are closed, and its sentence on 7 (stale since `fba156e`) is corrected.
+
+**Measurements affected:** none. No dated diagnostics entry reads how a demotion is reported.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
