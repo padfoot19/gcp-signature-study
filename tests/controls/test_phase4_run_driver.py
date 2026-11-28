@@ -956,16 +956,27 @@ class TestTheClonesCompose:
             compose_clone_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD)
 
     def test_compose_run_refuses_the_clones_run(
-        self, setup: Setup, clone_envelope: dict[str, Any]
+        self, setup: Setup, clone_envelope: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The library's entry: the clone's run is not composed as a real or dry one."""
+        """The library's entry: the clone's run is not composed as a real or dry one. Given a
+        clone verdict the order check would admit (one of another archive), only this refusal
+        stands before the first score (docs/testing_instructions.md §2.6)."""
+        elsewhere = _mutated(clone_envelope, lambda d: _cecho(d).update(archive_dir="/elsewhere"))
+        _stop_at_the_first_score(monkeypatch)
         with pytest.raises(ValueError):
-            compose_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD)
+            compose_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD, clone_verdict=elsewhere)
 
-    def test_compose_clone_run_refuses_a_real_run(self, setup: Setup) -> None:
+    def test_compose_clone_run_refuses_a_real_run(
+        self, setup: Setup, clone_envelope: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A real run's record carries no clone label, which the label's own check refuses too; with
+        the clone's label put in it, only the kind's refusal stands before the first score."""
         assert drv.main(setup.fit_args()) == 0
         for index in range(3):
             assert drv.main(setup.scan_args(index)) == 0
+        label = clone_envelope["result"]["clone_label"]
+        _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d.update(clone_label=label))
+        _stop_at_the_first_score(monkeypatch)
         with pytest.raises(ValueError):
             compose_clone_run(setup.out, EVENTS, REJECTED, git_head=HEAD)
 
