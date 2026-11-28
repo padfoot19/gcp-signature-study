@@ -39,7 +39,8 @@ coverage:
        unregistered — the {60, 90, 120}-day baseline band (§3, §5.4) -> s2-r7b. The rest
        reconcile to s2-r7, s2-p7 and s2-p8. §6's four taxonomy / distance siblings are covered
        by s2-r7 only loosely; `families/novelty.py` is not this chunk's surface, so they are
-       flagged rather than filed."
+       flagged rather than filed. Filed 2026-11-28 as s2-r7d, when the taxonomy siblings were
+       built."
     - "proposal_study2.tex sec:boundary-commit (the pre-committed ledger: 8 items when first
        audited, 15 by 2026-09-12, when every entry's item number was renumbered to the current
        list — nine sources and s2-r7b had drifted, found by the l2/ chunk-2 claims lens; 16 since
@@ -901,9 +902,10 @@ commitments:
     source: "proposal_study2.tex sec:boundary-commit item 1"
     statement: >
       the six salience families and their primary functions. The item's "with the sibling and
-      variant sets of Appendix app:families" is a separate commitment, not implemented:
-      s2-01b-family-sibling-and-variant-sets (absent). Until 2026-09-12 this statement read
-      "with siblings/variants" under `status: implemented` (the l2/ chunk-2 commitments lens).
+      variant sets of Appendix app:families" is a separate commitment:
+      s2-01b-family-sibling-and-variant-sets (implemented_unwired since 2026-11-28, seventeen
+      constructs), s2-01f (absent, six) and s2-01g (deferred, one). Until 2026-09-12 this statement
+      read "with siblings/variants" under `status: implemented` (the l2/ chunk-2 commitments lens).
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.families.attention.coverage_volume_salience
@@ -8546,36 +8548,122 @@ commitments:
     statement: >
       the SIBLING AND VARIANT SETS of app:families are pre-committed alongside the six
       primaries — each family's logged siblings and sweep arms, fixed before any RNG contact.
-      Read from the appendix prose: volume's share-of-total sibling, Event-breadth's
-      top-decile-sum and full-sum arms, the V1THEMES surge-relative breadth sibling; emotion's
-      |tone| / negativity / positivity channels and the four GCAM bundles; geography's
-      distinct-country count, its growth-only comparator, the GKG V1LOCATIONS cross-check and
-      source-geography; severity's other three QuadClass shares, signed and absolute
-      coverage-weighted Goldstein, the CAMEO mass-violence root share and the surge-relative
-      variant; impact's deduplicated-sum arm, AFFECT, WOUND, V2.1AMOUNTS and the de-diurnalised
-      variant; surprise's rise-time, forecast residual and the other-substrate operator.
+      This entry holds the seventeen that need only code and the existing L1 inputs and that the
+      appendix defines closely enough to compute: Event-breadth's top-decile-sum and full-sum
+      arms; emotion's |tone| / negativity / positivity channels; geography's distinct-country
+      count and its growth-only comparator; severity's other three QuadClass shares, signed and
+      absolute coverage-weighted Goldstein, and the CAMEO mass-violence root share; impact's
+      deduplicated-sum arm, AFFECT, WOUND and the de-diurnalised variant. The rest of the set is
+      s2-01f (absent), s2-01g (deferred) and s2-08a/b/c (build-deferred artifacts).
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.attention.source_breadth_salience
+      - gcpsig.study2.gdelt.families.attention.EventBreadthAggregation
+      - gcpsig.study2.gdelt.families.emotion.emotion_tone_salience
+      - gcpsig.study2.gdelt.families.emotion.TONE_SIBLING_CHANNELS
+      - gcpsig.study2.gdelt.families.geography.content_geo_salience
+      - gcpsig.study2.gdelt.families.severity.quad_class_share_salience
+      - gcpsig.study2.gdelt.families.severity.goldstein_salience
+      - gcpsig.study2.gdelt.families.severity.mass_violence_share_salience
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_sum_salience
+      - gcpsig.study2.gdelt.families.human_impact.impact_count_salience
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
+      - gcpsig.study2.gdelt.clustering.cluster.kill_dedup_log_sum
+    exercised_by:
+      - tests/study2/gdelt/families/test_family_siblings.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-28 (seventeen constructs), UNWIRED: no `l2/series.py` or `l2/chunked.py`
+      roster entry computes any of them, so none reaches the assembled L2 or the sweep. Wiring is
+      not code-only in effect: `role` is a reporting label and the sweep reads every rostered
+      series, so a roster entry adds a curve to the sweep — the owner's decision, not this build's
+      (and s2-l2-05, the full roster in the artifact, stays absent). Each sibling is its primary's
+      construction with one thing swapped (a V1.5TONE field, the QuadClass, a CAMEO root test, the
+      Goldstein score, the count type, the reduction, or the detrend), through the primary's own
+      function where one exists, so the primaries are unchanged: the families' own tests and
+      tests/study2/gdelt/l2/test_golden_reference.py's L2 digest pass. Oracle: App A applied by hand
+      to small fixtures, plus a 24-distinct-strata fixture on which a variant's detrend must differ
+      from its primary's; eight planted bugs, one per kind of swap, each killed
+      (docs/study2_families_diagnostics.md 2026-11-28).
+
+
+      READINGS TAKEN, recorded there for the owner rather than settled: |tone| is |pos − neg| as
+      App A.2 writes it (the V1.5TONE tone field is kept as channel `abs_tone_field`); negativity is
+      the negative score (the design notes' "negative-score / −tone" alternative is `minus_tone`);
+      the dedup-sum is log1p of the sum of the distinct KILL numbers (App A.5's "the arm counts
+      each distinct number once"); AFFECT and WOUND take no default for the year-toll exclusion
+      (`drop_year_valued` is required), since App A.5 states it for KILL claims only.
+
+
+      CORRECTED 2026-11-28: this note said "the V1THEMES breadth sibling reads the theme fold, which
+      is built". It does not: the sibling's reach(u) is the distinct WEB sources covering theme u in
+      a bin (design notes §6), and neither theme artifact carries a source (themes/ is per (bin,
+      code) n_articles / n_mentions; theme_bundles/ is per article bin + code set), while L1 GKG
+      keeps only v1_theme_count and the 7-bit v1_theme_flags. It needs a (bin, theme, source)
+      artifact — s2-01f.
+
+
+      HISTORY: filed by `l2/` chunk 2 round 1 (finding K1, 2026-09-12), absent; s2-01 had carried
+      "with siblings/variants" under `status: implemented` with only the six primaries as symbols.
+      THE PART WORTH KEEPING: `l2/series.py`'s `DEFERRED_SERIES` is `()` with "nothing remains
+      deferred", which is true of the roster and reads, to an auditor, as true of the protocol.
+      The siblings built here are not in that roster either.
+
+  - id: s2-01f-family-siblings-not-built
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit item 1; app:fam-attention ("the share-of-total
+      normalisation is a logged sibling"; "Themes (V1THEMES), surge-relative, are a logged
+      sibling"); app:fam-geography ("the GKG locations (V1LOCATIONS country codes) provide the
+      conflict-skew cross-check"); app:fam-severity ("a surge-relative variant (severe-type
+      coverage above a ninety-day baseline) that de-trends without coverage weighting");
+      app:fam-surprise ("a rise-time or sharpness measure (peak height over the number of bins
+      from baseline to peak), a forecast residual (the actual value minus a linear or
+      autoregressive extrapolation from the trailing window)")
+    statement: >
+      the six pre-committed siblings of app:families that s2-01b's build left unbuilt: volume's
+      share-of-total sibling, the V1THEMES surge-relative GKG-breadth sibling, geography's GKG
+      V1LOCATIONS cross-check, severity's surge-relative variant, and surprise's rise-time and
+      forecast-residual siblings.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
-      NOT BUILT, and until 2026-09-12 NOT RECORDED. Filed by `l2/` chunk 2 round 1 (finding K1).
-      s2-01 carried "with siblings/variants" inside its statement under `status: implemented`,
-      with the six primaries as its symbols; the sibling sets had no entry of any status. The
-      appendix names twenty-five constructs by one reading (twenty-four if signed and absolute
-      Goldstein count as one). Three are covered elsewhere, only because they also need a
-      build-deferred artifact: GCAM bundles (s2-08a), source-geography (s2-08b), AMOUNTS
-      (s2-08c). The other twenty-two need no build-deferred artifact — the V1THEMES breadth
-      sibling reads the theme fold, which is built — and nothing records them. None appears in
-      `l2/series.py`'s roster, and the families layer computes none — `severity.py`'s docstring
-      names the QuadClass shares, Goldstein and CAMEO root share as not built.
+      FILED 2026-11-28 when s2-01b's buildable set landed. Each is unbuilt for a stated reason
+      (docs/study2_families_diagnostics.md 2026-11-28). NEEDS AN ARTIFACT: the V1THEMES breadth
+      sibling (reach = distinct sources per theme per bin; no existing artifact carries a theme
+      beside its source — s2-01b's CORRECTED paragraph). NEEDS A DEFINITION FROM THE OWNER: the
+      share-of-total sibling (share of which total — the span's, a day's, the stratum's? over the
+      span it is rank-equivalent to the raw count the roster's attn_volume already carries); the
+      severity surge-relative variant ("severe-type coverage above a ninety-day baseline" that
+      "de-trends without coverage weighting" — which count, which baseline statistic, and
+      differenced or standardised); rise-time ("peak height over the number of bins from baseline
+      to peak" — which peak and which baseline, for a per-bin salience); the forecast residual
+      ("linear or autoregressive" is a disjunction, and the AR order and window are unstated).
+      NEEDS BOTH: the V1LOCATIONS cross-check is computable from L1 (`v1_locations`) but leaves
+      the weighting open (each article's distinct countries, or each location entry), and L1's
+      country codes are wrong in 43.9 % of records before the 2015-03-01 16:00 slice
+      (docs/study2_acquisition_diagnostics.md 2026-09-13 §8), which a consumer must exclude or
+      re-derive — a choice of its own.
 
-
-      THE PART WORTH KEEPING: `l2/series.py` reads as the opposite. Its `DEFERRED_SERIES` is `()`
-      with "nothing remains deferred", which is true of the roster and reads, to an auditor, as
-      true of the protocol. s2-r7's note explains that the novelty axis slipped because it is
-      not a roster entry; the sibling sets slip the same way. Retire per family as each set
-      lands, or split into six per-family entries if that proves the more useful grain.
+  - id: s2-01g-surprise-other-substrate-deferred
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-surprise ("the same surprise operator applied to other
+      substrates — an emotion-surprise, a sudden tone shift — which is deferred"; "the choice of
+      the attention substrate (emotion-surprise deferred)")
+    statement: >
+      surprise's other-substrate sibling — the surprise operator on a substrate other than
+      attention (emotion-surprise, a sudden tone shift).
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-28. Deferred by the binding text itself, twice in app:fam-surprise; listed in
+      s2-01b's statement until it was split, and recorded here so the deferral is an entry rather
+      than a sentence.
 
   - id: s2-r7b-novelty-baseline-window-band
     study: 2
@@ -8668,6 +8756,74 @@ commitments:
       for two roots no order is stated, and the realised S(b) depends on it, so it is fixed when
       the union loader is built, before RNG contact. The English-only input build measured ~23 h
       and a ~215 GB peak; the union is ~2.5-2.7x the GKG input.
+  - id: s2-r7d-novelty-taxonomy-and-distance-siblings
+    study: 2
+    source: >
+      proposal_study2.tex app:fam-novelty, paragraph "Siblings" ("a two-token intermediate
+      collapse and the full raw-code set are logged siblings ... The Jensen--Shannon divergence is
+      a distance-stability sibling"); docs/study2_translation_b_measure_spec.md §1 ("every collapse
+      level ... is a measure-time function of the same artifact"), §2 step 3 (the JS sibling), §6
+      (the siblings table: raw codes verbatim with a measure-time K_eff cap if needed and no
+      floor, the two-token collapse, JS at prefix, all article-mode with the identical correction;
+      the prefix tag-mode variant an optional diagnostic off the critical path)
+    statement: >
+      content novelty's TAXONOMY SIBLINGS — the two-token intermediate collapse and the raw-code
+      set — each computed from the same per-article bundle rows as the prefix primary with the
+      identical seeded article subsample, so a peak shift across {prefix, intermediate, raw} reads
+      as a granularity effect; and the Jensen-Shannon DISTANCE SIBLING at prefix. The raw sibling
+      tests whether finer granularity carries signal; it is not a candidate to replace the primary.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.projection.theme_bundles.two_token_of
+      - gcpsig.study2.gdelt.projection.theme_bundles.collapse_code
+      - gcpsig.study2.gdelt.projection.theme_bundles.SIBLING_LEVELS
+      - gcpsig.study2.gdelt.families.novelty.SiblingInputs
+      - gcpsig.study2.gdelt.families.novelty.sibling_inputs_from_tables
+      - gcpsig.study2.gdelt.families.novelty.cap_vocabulary
+      - gcpsig.study2.gdelt.families.novelty.jensen_shannon
+      - gcpsig.study2.gdelt.families.novelty_io.load_sibling_inputs
+      - gcpsig.study2.gdelt.families.novelty_io.load_sibling_union
+      - gcpsig.study2.gdelt.l2.novelty_column.load_corpus_sibling_inputs
+    exercised_by:
+      - tests/study2/gdelt/families/test_novelty_io.py
+      - tests/study2/gdelt/l2/test_novelty_corpus.py
+      - tests/study2/gdelt/projection/test_theme_bundles.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-28, UNWIRED: no driver runs either sibling, as none runs the primary (s2-r7).
+      The siblings go through the primary's loader path — the same slices, ascending read,
+      per-slice array collapse, stable grouping into the CSR and manifest conservation — with the
+      level's code map in place of the frozen prefix vocabulary; their vocabulary is the sorted
+      distinct collapsed codes of the rows kept (admitted bins only in the union), carried beside
+      the ids in SiblingInputs. The articles and their within-bin order are the primary's exactly,
+      so salience_from_inputs draws the same subsample at every level, and the JS sibling is
+      `distance="js"` at any level. Oracles: a hand-computed layout; the article-by-article
+      in-memory twin at the array edges; the collapse hierarchy (each sibling's article j collapses
+      to the primary's article j); two identities (a corpus of the 175 bare frozen prefixes makes
+      the raw sibling the primary; codes of at most two tokens make the two levels identical); the
+      hand-merged root for the union. The PRIMARY IS BYTE-IDENTICAL to a9f60f4 on the existing
+      fixtures: every NoveltyInputs field and the salience under Hellinger, JS and the 60-day
+      window, with a planted-mutation control showing the capture can fail; the NoveltyInputs
+      digests are pinned in both test files (docs/study2_translation_b_measure_diagnostics.md
+      2026-11-28).
+
+
+      FULL SPAN, ESTIMATED NOT RUN (same entry): the raw sibling does not fit as built. The
+      measure's dense (bins x K) baseline is ~54 GB at K = 17,304 (the distinct codes of a 400-slice
+      sample) to ~185 GB at the lookup's 59,315, once in the loader's output and again in
+      `_trailing_baselines`' output; the article side at ~26 int32 ids an article is ~150 GB English
+      and ~375-420 GB for the union. It needs a sparse pooled baseline with a per-bin trailing
+      window, and an article accumulation that does not hold two id copies. The two-token level's
+      vocabulary and density are unmeasured.
+
+
+      OPEN FOR THE OWNER: what "two-token" means for codes of one or two tokens and for the WB_ /
+      TAX_ families; whether the raw sibling takes the K_eff cap, at what value, and over which
+      span its frequency ranking is read (`cap_vocabulary` exists, unapplied); NOT BUILT: the
+      optional prefix tag-mode diagnostic (spec §6, off the critical path). A sibling checkpoint
+      is refused by write_novelty_checkpoint's int16 dtype pin rather than written without its
+      vocabulary.
+
   - id: s2-acq-01-attention-time-bin-index
     study: 2
     source: >
