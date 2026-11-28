@@ -19,7 +19,7 @@
 # records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="8d34e69"
+PRECOMMIT_SHA="22df332"
 REPO="${REPO:-$HOME/gcpsig-s682m}"
 OUT="${OUT:-$HOME/s1_shuffled_event_mechanism}"
 PACK="${PACK:?set PACK}"
