@@ -5369,8 +5369,11 @@ docstring now says so.
 - **Test A responds too**, from ω = 0.2 (0.221, and 1.000 at 0.4).
 
 **What this does not establish.**
-- **The current construction.** The run predates amendment 2026-11-27, which standardises Phase 5's summaries against each window's own null in both readings. The powers above are of the summaries as they stood at `685fae7`. Under the standardised construction the joint, its summaries and D² are unmeasured.
+- **The current construction.** The run predates amendment 2026-11-27, which standardises Phase 5's summaries against each window's own null in both readings.
+  - **What the amendment allows.** Where every window has one egg count and every second valid, as here, the standardised triples are the registered ones under one affine map a coordinate, up to each window's draw error. A calibration drawn so "may read the registered triple, the construction's limit, declaring it". This run read the registered triple.
+  - **The code since.** The battery at `HEAD` reads the registered triple too (`4d55ecb`). A re-run now would therefore read the same construction.
+  - **Not measured:** whether the joint's power moves under that per-coordinate affine map.
 - **The main set's event count.** M = 450 is §6.8.3's registered geometry, not the main set's count after the 2015 fold.
 - **Missing data.** Every egg reports every second (register S8).
 
-**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run. The re-run is priced first. Nothing is amended.
+**Decision.** On 2026-11-28 the owner chose to re-run (iv) under the current construction and to settle §6.7 on that run, pricing it first. The pricing found that the current construction, for this calibration, is the one this run read (above), so the choice went back to the owner the same day. Nothing is amended.
