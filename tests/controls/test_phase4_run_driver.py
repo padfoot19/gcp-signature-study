@@ -1,17 +1,34 @@
-"""The §6.6 run's steps, command line and job file, and the post-lock reading, on a substituted scan.
+"""The §6.6 run's steps, command line and job file, the post-lock reading, and the main-set clone's
+run that comes before it, on a substituted scan.
 
 The scan is substituted at its two seams, the holdout fit (``gcpsig.anomaly.scan``'s, which the run
 calls through the module) and the per-chunk scan (``phase4_scan_run._scan_one``), so these tests
 reach every step's guards in seconds; ``tests/controls/test_phase4_run.py`` runs the real scan. A
-guard is shown to fire by **where** the step stopped: the fit, or the chunks' scan, is replaced by a
-stub that raises :class:`_ReachedError`, so a refusal is a ``SystemExit`` before it and a deleted guard
-lets the stub raise (``docs/testing_instructions.md`` §2.5 and §2.6). Each refusal has a mirror that
-reaches the stub.
+guard is shown to fire by **where** the step stopped: the fit, the chunks' scan, or the composition's
+first read of a score is replaced by a stub that raises :class:`_ReachedError`, so a refusal is a
+``SystemExit`` before it and a deleted guard lets the stub raise (``docs/testing_instructions.md``
+§2.5 and §2.6). Each refusal has a mirror that reaches the stub.
+
+The main-set clone (§6.8 item 5 (a-iv), the Lock-in clause) is built for real through the driver's
+``clone`` step, from raw days written in GCP's format (``tests/controls/gcp_days.py``): cloned by
+``gcpsig.controls.pseudorandom_clone`` and cleaned by ``gcpsig.acquisition.clean_archive``. Its
+substituted scan draws other scores than the real run's (seeded by whether the archive is labelled a
+clone), so a test can tell which field a number was read on.
+
+Oracles: the pre-registration's text for the order ("The real scan's result is read after it", the
+Lock-in clause) and for what the clone's verdict carries (§6.8 item 5 (a-iv): "Its single-replicate
+statistic is read against the single-replicate band, 18.42"; (c): diurnality "measured on [...] the
+main-set clone's scan"), quoted where a test turns on it; the files on disk, hashed here, for the
+clone's label; and (a-iv)'s own functions (``cross_day_structure``, ``diurnality_from_field``) applied
+here to the field formed from the clone run's chunks, for the numbers its verdict carries. That last
+is self-consistency (§3): it shows the clone run measures (a-iv)'s statistics on its own field, and
+leaves the statistics to their own tests.
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -19,7 +36,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -28,29 +45,45 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
 import gcpsig.anomaly.scan as scan_module
-from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
+from gcpsig.acquisition import clean_archive
+from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
+from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_run as run
 from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_run import (
+    CLONE_CONTROL_ID,
+    CLONE_VERDICT_FILE,
     FIT_PICKLE,
+    MAIN_SET_CLONE_REPLICATE,
     RUN_REPLICATE,
     VERDICT_FILE,
+    clone_verdict_failures,
+    compose_clone_run,
     compose_run,
     phase4_verdict_failures,
     plan_from_record,
+    read_clone_verdict,
     read_phase4_verdict,
     run_dir,
 )
-from gcpsig.controls.phase4_scan_run import FIT_RECORD, ScanChunk, chunk_record_path
+from gcpsig.controls.phase4_scan_run import (
+    FIT_RECORD,
+    ScanChunk,
+    chunk_record_path,
+    load_replicate_field,
+)
+from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, aggregate_verdicts
-from gcpsig.controls.runners.phase4_anomaly_scan import compose_phase4_anomaly_scan
-from gcpsig.controls.runners.phase4_enrichment_control import events_digest
+from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
+from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
+from tests.controls.gcp_days import write_gcp_day
 
 UTC = timezone.utc
 FIRST = date(2000, 9, 15)
@@ -60,6 +93,10 @@ HEAD = "c0ffee" * 6 + "abcd"
 _ROOT = Path(__file__).parents[2]
 _DRIVER = _ROOT / "scripts" / "study1_phase4_run.py"
 _JOB = _ROOT / "scripts" / "hpc" / "phase4" / "study1_phase4_run.pbs"
+#: The raw days' eggs and seconds: under the substituted scan the clone's archive is read for its
+#: label alone, so two minutes a day keep the clone and its cleaning fast.
+EGGS = (1, 2, 3)
+RAW_SECONDS = 120
 
 
 def _ts(text: str) -> pd.Timestamp:
@@ -102,6 +139,19 @@ def write_calendar(
     return path
 
 
+def _write_raw(directory: Path) -> Path:
+    """The fixture span's raw days: three eggs, two minutes each, Binomial(200, ½) values."""
+    rng = np.random.default_rng(5)
+    for k in range(DAYS):
+        values = rng.binomial(200, 0.5, size=(RAW_SECONDS, len(EGGS))).astype(float)
+        write_gcp_day(directory, FIRST + timedelta(days=k), range(RAW_SECONDS), values, EGGS)
+    return directory
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 class _ReachedError(Exception):
     """Raised by a stub: the step got past every check before it."""
 
@@ -111,17 +161,39 @@ class Setup:
     archive: Path
     calendar: Path
     out: Path
+    raw: Path
+    clone_raw: Path
+    clone_archive: Path
+    clone_out: Path
     fits: list[int]
 
-    def fit_args(self, *extra: str, kind: str = "--real") -> list[str]:
+    def clone_args(self, *, archive: Path | None = None) -> list[str]:
+        where = self.clone_archive if archive is None else archive
+        return [
+            "clone",
+            "--raw",
+            str(self.raw),
+            "--clone",
+            str(self.clone_raw),
+            "--archive",
+            str(where),
+        ]
+
+    def fit_args(
+        self,
+        *extra: str,
+        kind: str = "--real",
+        archive: Path | None = None,
+        out: Path | None = None,
+    ) -> list[str]:
         return [
             "fit",
             "--archive",
-            str(self.archive),
+            str(self.archive if archive is None else archive),
             "--calendar",
             str(self.calendar),
             "--out",
-            str(self.out),
+            str(self.out if out is None else out),
             kind,
             "--first",
             FIRST.isoformat(),
@@ -134,13 +206,40 @@ class Setup:
             *extra,
         ]
 
-    def scan_args(self, index: int, *, archive: Path | None = None) -> list[str]:
-        where = self.archive if archive is None else archive
-        return ["scan", "--index", str(index), "--archive", str(where), "--out", str(self.out)]
+    def clone_fit_args(self, *, archive: Path | None = None) -> list[str]:
+        where = self.clone_archive if archive is None else archive
+        return self.fit_args(kind="--pseudorandom-clone", archive=where, out=self.clone_out)
 
-    def compose_args(self, calendar: Path | None = None) -> list[str]:
+    def scan_args(
+        self, index: int, *, archive: Path | None = None, out: Path | None = None
+    ) -> list[str]:
+        where = self.archive if archive is None else archive
+        return [
+            "scan",
+            "--index",
+            str(index),
+            "--archive",
+            str(where),
+            "--out",
+            str(self.out if out is None else out),
+        ]
+
+    def clone_scan_args(self, index: int) -> list[str]:
+        return self.scan_args(index, archive=self.clone_archive, out=self.clone_out)
+
+    def compose_args(
+        self,
+        calendar: Path | None = None,
+        *,
+        out: Path | None = None,
+        clone_run: Path | None = None,
+    ) -> list[str]:
         cal = self.calendar if calendar is None else calendar
-        return ["compose", "--calendar", str(cal), "--out", str(self.out)]
+        args = ["compose", "--calendar", str(cal), "--out", str(self.out if out is None else out)]
+        return args if clone_run is None else [*args, "--clone-run", str(clone_run)]
+
+    def real_compose_args(self) -> list[str]:
+        return self.compose_args(clone_run=self.clone_out)
 
 
 def _fake_fit(
@@ -162,9 +261,12 @@ def _fake_fit(
 def _fake_scan(chunk: ScanChunk) -> ScanResult:
     """The chunk's windows not held out, iid normal; its first two count as unscored, one of each.
 
-    The final chunk stops where the whole scan does: its last two positions overrun the span.
+    The final chunk stops where the whole scan does: its last two positions overrun the span. The
+    scores are seeded by the chunk and by whether the archive is labelled a clone, so the clone's
+    run and the real run read different fields.
     """
     fit, grid = scan_run._CONTEXT["fit"], scan_run._CONTEXT["grid"]
+    clone = (Path(scan_run._CONTEXT["archive"]) / CLONE_MARKER_NAME).exists()
     until = min(chunk.end, grid.end - timedelta(seconds=900 - STRIDE_SECONDS))
     held = set(fit.holdout_window_starts)
     starts = [
@@ -172,7 +274,7 @@ def _fake_scan(chunk: ScanChunk) -> ScanResult:
         for t in pd.date_range(chunk.start, until, freq="300s", inclusive="left")
         if t.to_pydatetime() not in held
     ]
-    rng = np.random.default_rng(chunk.index)
+    rng = np.random.default_rng([chunk.index, int(clone)])
     frame = pd.DataFrame(
         {"window_start": starts[2:], "score": rng.standard_normal(len(starts) - 2)}
     )
@@ -190,8 +292,6 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
         monkeypatch.setattr(module, "MAIN_SET", (FIRST, LAST))
         monkeypatch.setattr(module, "PHASE4_CALENDAR_SHA256", accepted)
         monkeypatch.setattr(module, "PHASE4_REJECTED_SHA256", refused)
-    import hashlib
-
     monkeypatch.setattr(
         control, "MAIN_SET_CALENDAR_SHA256", hashlib.sha256(calendar.read_bytes()).hexdigest()
     )
@@ -206,7 +306,16 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
 
     monkeypatch.setattr(scan_module, "fit_holdout_scorer", fit)
     monkeypatch.setattr(scan_run, "_scan_one", _fake_scan)
-    yield Setup(archive=archive, calendar=calendar, out=tmp_path / "out", fits=fits)
+    yield Setup(
+        archive=archive,
+        calendar=calendar,
+        out=tmp_path / "out",
+        raw=_write_raw(tmp_path / "raw"),
+        clone_raw=tmp_path / "clone_raw",
+        clone_archive=tmp_path / "clone_archive",
+        clone_out=tmp_path / "clone_out",
+        fits=fits,
+    )
 
 
 def _stop_at_the_fit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,11 +332,149 @@ def _stop_at_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run, "scan_and_save_chunks", reached)
 
 
+def _stop_at_the_first_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The composition's first read of a score: the field formed from the chunk files."""
+
+    def reached(*args: Any, **kwargs: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(run, "load_replicate_field", reached)
+
+
+def _run_clone(s: Setup) -> dict[str, Any]:
+    """The main-set clone's run through the driver: clone, fit, scan, compose; its verdict."""
+    assert drv.main(s.clone_args()) == 0
+    assert drv.main(s.clone_fit_args()) == 0
+    for index in range(3):
+        assert drv.main(s.clone_scan_args(index)) == 0
+    assert drv.main(s.compose_args(out=s.clone_out)) == 0
+    envelope: dict[str, Any] = json.loads((s.clone_out / CLONE_VERDICT_FILE).read_text())
+    return envelope
+
+
 def _run_all(s: Setup, *, kind: str = "--real") -> None:
+    """A run through the driver; a real one after the main-set clone's."""
+    if kind == "--real":
+        _run_clone(s)
     assert drv.main(s.fit_args(kind=kind)) == 0
     for index in range(3):
         assert drv.main(s.scan_args(index)) == 0
-    assert drv.main(s.compose_args()) == 0
+    assert drv.main(s.compose_args(clone_run=s.clone_out if kind == "--real" else None)) == 0
+
+
+def _edit(path: Path, change: Callable[[dict[str, Any]], Any]) -> None:
+    doc = json.loads(path.read_text())
+    change(doc)
+    path.write_text(json.dumps(doc))
+
+
+# ------------------------------------------------------------------------------- the clone step
+
+
+class TestTheCloneStep:
+    """``clone``: §6.8 item 5 (a-iv)'s "one pseudorandom clone of the main set, built as §6.8.1's
+    from the main set's files", cleaned as the archive is, and labelled."""
+
+    def test_the_clone_is_built_cleaned_and_labelled(self, setup: Setup) -> None:
+        """Oracle: the files on disk, hashed here. The raw clone carries the clone's own label; the
+        cleaned clone carries one naming the one main-set clone, the commit, the raw label's sha256
+        and every parquet file beside it."""
+        assert drv.main(setup.clone_args()) == 0
+        raw_label = json.loads((setup.clone_raw / CLONE_MARKER_NAME).read_text())
+        assert (raw_label["replicate"], raw_label["seed"]) == (MAIN_SET_CLONE_REPLICATE, RNG_SEED)
+        assert (raw_label["first_day"], raw_label["last_day"]) == (
+            FIRST.isoformat(),
+            LAST.isoformat(),
+        )
+        label = json.loads((setup.clone_archive / CLONE_MARKER_NAME).read_text())
+        parquet = sorted(setup.clone_archive.glob("*.parquet"))
+        assert [p.name for p in parquet] == ["2000.parquet"]
+        assert label["parquet_sha256"] == {p.name: _sha256(p) for p in parquet}
+        assert label["clone_label_sha256"] == _sha256(setup.clone_raw / CLONE_MARKER_NAME)
+        assert label["complete"] is True and label["git_head"] == HEAD
+        assert (label["seed"], label["stream"], label["replicate"]) == (
+            RNG_SEED,
+            "pseudorandom_clone",
+            0,
+        )
+        assert (label["first_day"], label["last_day"]) == (FIRST.isoformat(), LAST.isoformat())
+        assert (label["n_files"], label["n_values"]) == (DAYS, DAYS * RAW_SECONDS * len(EGGS))
+        assert (label["mean"], label["chi2"]) == (raw_label["mean"], raw_label["chi2"])
+
+    def test_the_archive_is_the_clones_cleaning_not_the_sources(
+        self, setup: Setup, tmp_path: Path
+    ) -> None:
+        """§6.8.1's construction: "each egg, second and missing sample in place, and each trial
+        value replaced". The source cleaned the same way has the clone's rows and other values."""
+        assert drv.main(setup.clone_args()) == 0
+        clean_archive(setup.raw, tmp_path / "source")
+        source = pq.read_table(tmp_path / "source" / "2000.parquet").to_pandas()
+        clone = pq.read_table(setup.clone_archive / "2000.parquet").to_pandas()
+        assert clone["timestamp"].equals(source["timestamp"])
+        assert clone["egg_id"].equals(source["egg_id"])
+        assert clone["trial_sum"].isna().equals(source["trial_sum"].isna())
+        assert (clone["trial_sum"] != source["trial_sum"]).mean() > 0.9
+
+    def test_only_the_main_sets_days_are_cloned(self, setup: Setup) -> None:
+        """A raw day outside the main set (the fixture's span) is not read into the clone."""
+        write_gcp_day(setup.raw, LAST + timedelta(days=1), range(10), np.full((10, 3), 100.0), EGGS)
+        write_gcp_day(setup.raw, FIRST - timedelta(days=1), range(10), np.full((10, 3), 99.0), EGGS)
+        assert drv.main(setup.clone_args()) == 0
+        names = sorted(p.name for p in setup.clone_raw.glob("basketdata-*"))
+        assert names == [f"basketdata-{FIRST + timedelta(days=k)}.csv" for k in range(DAYS)]
+        label = json.loads((setup.clone_archive / CLONE_MARKER_NAME).read_text())
+        assert label["n_files"] == DAYS
+
+    def test_an_archive_directory_holding_anything_is_refused(self, setup: Setup) -> None:
+        """Nothing is cloned: the refusal comes before the main set's files are read. Mirror: an
+        empty directory that exists is taken."""
+        setup.clone_archive.mkdir()
+        (setup.clone_archive / "2000.parquet").write_bytes(b"x")
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_args())
+        assert not setup.clone_raw.exists()
+        (setup.clone_archive / "2000.parquet").unlink()
+        assert drv.main(setup.clone_args()) == 0
+
+    def test_the_clone_and_its_cleaning_cannot_be_one_directory(self, setup: Setup) -> None:
+        """The cleaned label would replace the clone's own. Nothing is written."""
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_args(archive=setup.clone_raw))
+        assert not setup.clone_raw.exists()
+
+    def test_an_interrupted_cleaning_leaves_a_label_saying_incomplete(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The label lands before the cleaning writes a file: a cleaning killed after its first
+        file leaves parquet under a label that says ``"complete": false``, which the real run's fit
+        refuses as a clone and the clone run's fit refuses as unbuilt."""
+
+        def killed(raw: Path, out: Path, **kwargs: Any) -> None:
+            (Path(out) / "2000.parquet").write_bytes(b"partial")
+            raise RuntimeError("killed")
+
+        monkeypatch.setattr(run, "clean_archive", killed)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_args())
+        label = json.loads((setup.clone_archive / CLONE_MARKER_NAME).read_text())
+        assert label["complete"] is False and (setup.clone_archive / "2000.parquet").exists()
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.fit_args(archive=setup.clone_archive))
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_fit_args())
+
+    def test_code_that_moved_during_the_clone_leaves_it_incomplete(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def moved(_commit: str, _driver: Path) -> None:
+            raise RuntimeError("moved")
+
+        monkeypatch.setattr(drv, "unmoved", moved)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_args())
+        label = json.loads((setup.clone_archive / CLONE_MARKER_NAME).read_text())
+        assert label["complete"] is False and label["parquet_sha256"] == {}
 
 
 # ------------------------------------------------------------------------------------- fit
@@ -241,6 +488,7 @@ class TestTheFitStep:
         with pytest.raises(_ReachedError):
             drv.main(setup.fit_args())
 
+    @pytest.mark.parametrize("kind", ["--real", "--pseudorandom-clone"])
     @pytest.mark.parametrize(
         ("first", "last"),
         [
@@ -250,11 +498,14 @@ class TestTheFitStep:
         ],
         ids=["a_day_late", "a_day_short", "a_day_early"],
     )
-    def test_a_real_run_off_the_main_set_is_refused_before_the_fit(
-        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, first: date, last: date
+    def test_a_run_off_the_main_set_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, first: date, last: date, kind: str
     ) -> None:
+        """The clone's run reads the main set as a real run does (its mirror reaches the fit in
+        ``TestTheFitReadsTheArchivesKind``)."""
+        assert drv.main(setup.clone_args()) == 0
         _stop_at_the_fit(monkeypatch)
-        args = setup.fit_args()
+        args = setup.fit_args() if kind == "--real" else setup.clone_fit_args()
         args[args.index("--first") + 1] = first.isoformat()
         args[args.index("--last") + 1] = last.isoformat()
         with pytest.raises(SystemExit):
@@ -270,12 +521,14 @@ class TestTheFitStep:
         with pytest.raises(SystemExit):
             drv.main(setup.fit_args())
 
-    def test_a_real_run_on_a_calendar_file_that_is_not_pinned_is_refused(
-        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    @pytest.mark.parametrize("kind", ["--real", "--pseudorandom-clone"])
+    def test_a_run_on_a_calendar_file_that_is_not_pinned_is_refused(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
     ) -> None:
+        assert drv.main(setup.clone_args()) == 0
         _stop_at_the_fit(monkeypatch)
         other = write_calendar(tmp_path / "other.json", EVENTS, REJECTED[:0])
-        args = setup.fit_args()
+        args = setup.fit_args() if kind == "--real" else setup.clone_fit_args()
         args[args.index("--calendar") + 1] = str(other)
         with pytest.raises(SystemExit):
             drv.main(args)
@@ -292,7 +545,14 @@ class TestTheFitStep:
             drv.main(args)
 
     @pytest.mark.parametrize(
-        "kinds", [(), ("--real", "--synthetic-stand-in")], ids=["neither", "both"]
+        "kinds",
+        [
+            (),
+            ("--real", "--synthetic-stand-in"),
+            ("--real", "--pseudorandom-clone"),
+            ("--pseudorandom-clone", "--synthetic-stand-in"),
+        ],
+        ids=["neither", "real_and_dry", "real_and_clone", "clone_and_dry"],
     )
     def test_the_kind_of_run_is_stated_once(self, setup: Setup, kinds: tuple[str, ...]) -> None:
         args = [a for a in setup.fit_args() if a != "--real"] + list(kinds)
@@ -337,6 +597,122 @@ class TestTheFitStep:
         assert drv.main(setup.fit_args()) == 0
         doc = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
         assert doc["provenance"]["git_head"] == HEAD and setup.fits == [1, 1]
+        assert doc["clone_label"] is None and doc["plan"]["pseudorandom_clone"] is False
+
+
+#: One change each to the cleaned clone's label, every one a single check of ``read_clone_label``.
+_LABEL_CHANGES: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "incomplete": lambda d: d.update(complete=False),
+    "another_commit": lambda d: d.update(git_head="d" * 40),
+    "another_seed": lambda d: d.update(seed=d["seed"] + 1),
+    "a_float_seed": lambda d: d.update(seed=float(d["seed"])),
+    "another_replicate": lambda d: d.update(replicate=1),
+    "another_stream": lambda d: d.update(stream="pseudorandom_clone_2"),
+    "a_day_late": lambda d: d.update(first_day=(FIRST + timedelta(days=1)).isoformat()),
+    "a_day_short": lambda d: d.update(last_day=(LAST - timedelta(days=1)).isoformat()),
+    "a_digest_off": lambda d: d["parquet_sha256"].update({"2000.parquet": "0" * 64}),
+    "no_parquet_listed": lambda d: d.update(parquet_sha256={}),
+}
+
+
+class TestTheFitReadsTheArchivesKind:
+    """A real run refuses the clone's archive; the clone's run refuses any other (the identity's
+    first half: the clone directory's label, read at the fit)."""
+
+    def test_the_clone_run_on_the_clones_archive_reaches_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(_ReachedError):
+            drv.main(setup.clone_fit_args())
+
+    def test_the_clone_runs_record_carries_the_label_it_read(self, setup: Setup) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        assert drv.main(setup.clone_fit_args()) == 0
+        doc = json.loads((run_dir(setup.clone_out) / FIT_RECORD).read_text())
+        label = doc["clone_label"]
+        assert label["label_sha256"] == _sha256(setup.clone_archive / CLONE_MARKER_NAME)
+        assert (label["seed"], label["replicate"], label["git_head"]) == (RNG_SEED, 0, HEAD)
+        assert "parquet_sha256" not in label
+        assert doc["plan"]["pseudorandom_clone"] is True
+        assert doc["plan"]["synthetic_stand_in"] is False
+
+    @pytest.mark.parametrize("where", ["cleaned", "raw"])
+    def test_a_real_run_on_a_clone_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, where: str
+    ) -> None:
+        """The cleaned clone, or the raw clone's directory, which its own label marks."""
+        assert drv.main(setup.clone_args()) == 0
+        _stop_at_the_fit(monkeypatch)
+        archive = setup.clone_archive if where == "cleaned" else setup.clone_raw
+        with pytest.raises(SystemExit):
+            drv.main(setup.fit_args(archive=archive))
+
+    def test_a_dry_run_reads_a_labelled_archive(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(_ReachedError):
+            drv.main(setup.fit_args(kind="--synthetic-stand-in", archive=setup.clone_archive))
+
+    def test_the_clone_run_on_an_unlabelled_archive_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real archive (here the fixture's unlabelled directory) is not the clone's."""
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_fit_args(archive=setup.archive))
+
+    @pytest.mark.parametrize("name", sorted(_LABEL_CHANGES))
+    def test_one_change_to_the_label_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        _edit(setup.clone_archive / CLONE_MARKER_NAME, _LABEL_CHANGES[name])
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_fit_args())
+
+    @pytest.mark.parametrize(
+        "change",
+        ["an_unlisted_parquet", "a_listed_parquet_gone", "a_parquet_rewritten"],
+    )
+    def test_parquet_that_is_not_the_labels_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, change: str
+    ) -> None:
+        """A label beside other parquet than the cleaning wrote, the real archive's among them."""
+        assert drv.main(setup.clone_args()) == 0
+        listed = setup.clone_archive / "2000.parquet"
+        if change == "an_unlisted_parquet":
+            shutil.copyfile(listed, setup.clone_archive / "2001.parquet")
+        elif change == "a_listed_parquet_gone":
+            listed.unlink()
+        else:
+            listed.write_bytes(listed.read_bytes() + b"\0")
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_fit_args())
+
+    @pytest.mark.parametrize("content", [b"{not json", b"[]"], ids=["not_json", "a_list"])
+    def test_a_label_that_is_not_an_object_is_refused(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, content: bytes
+    ) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        (setup.clone_archive / CLONE_MARKER_NAME).write_bytes(content)
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(setup.clone_fit_args())
+
+    def test_a_fit_record_naming_two_kinds_is_refused(self, setup: Setup) -> None:
+        """The plan's own check, on the path the scan step takes (``plan_from_record``). Mirror:
+        the record unedited scans (``TestTheScanStep``)."""
+        assert drv.main(setup.fit_args()) == 0
+        _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d["plan"].update(pseudorandom_clone=True))
+        _edit(run_dir(setup.out) / FIT_RECORD, lambda d: d["plan"].update(synthetic_stand_in=True))
+        with pytest.raises(SystemExit):
+            drv.main(setup.scan_args(0))
 
 
 # ------------------------------------------------------------------------------------ scan
@@ -412,26 +788,28 @@ class TestTheComposeStep:
         verdict = json.loads((setup.out / VERDICT_FILE).read_text())
         echo = verdict["result"]["config_echo"]
         assert verdict["git_commit"] == HEAD and verdict["result"]["synthetic_stand_in"] is False
+        assert echo["pseudorandom_clone"] is False
         assert (echo["n_skipped"], echo["n_partial"]) == (5, 5)  # one each in five chunks
         assert echo["calendar_sha256"] == events_digest(EVENTS)
         assert echo["archive_dir"] == str(setup.archive.resolve())
         written = (setup.out / VERDICT_FILE).read_bytes()
         with pytest.raises(SystemExit):
-            drv.main(setup.compose_args())
+            drv.main(setup.real_compose_args())
         assert (setup.out / VERDICT_FILE).read_bytes() == written
 
     def test_a_real_verdict_that_does_not_read_exits_after_writing(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The compose step reads a real verdict back as the post-lock assembly does. Here the
-        reading's pins are left at the registered calendar while the run's are the fixture's, so the
-        verdict is written and the reading refuses it."""
+        reading's count of overrunning end positions is moved, which the composition and the clone's
+        audit do not read, so the verdict is written and the reading refuses it."""
+        _run_clone(setup)
         assert drv.main(setup.fit_args()) == 0
         for index in range(3):
             assert drv.main(setup.scan_args(index)) == 0
-        monkeypatch.setattr(run, "PHASE4_CALENDAR_SHA256", control.PHASE4_REJECTED_SHA256)
+        monkeypatch.setattr(run, "END_POSITIONS", run.END_POSITIONS + 1)
         with pytest.raises(SystemExit):
-            drv.main(setup.compose_args())
+            drv.main(setup.real_compose_args())
         assert (setup.out / VERDICT_FILE).exists()
 
     def test_a_dry_run_composed_on_another_calendar_is_refused(
@@ -451,6 +829,7 @@ class TestTheComposeStep:
     def test_code_that_moved_while_composing_writes_no_verdict(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        _run_clone(setup)
         assert drv.main(setup.fit_args()) == 0
         for index in range(3):
             assert drv.main(setup.scan_args(index)) == 0
@@ -460,14 +839,15 @@ class TestTheComposeStep:
 
         monkeypatch.setattr(drv, "unmoved", moved)
         with pytest.raises(SystemExit):
-            drv.main(setup.compose_args())
+            drv.main(setup.real_compose_args())
         assert not (setup.out / VERDICT_FILE).exists()
 
     def test_an_incomplete_scan_is_refused(self, setup: Setup) -> None:
+        _run_clone(setup)
         assert drv.main(setup.fit_args()) == 0
         assert drv.main(setup.scan_args(0)) == 0
         with pytest.raises(SystemExit):
-            drv.main(setup.compose_args())
+            drv.main(setup.real_compose_args())
         assert not (setup.out / VERDICT_FILE).exists()
 
     def test_a_dry_runs_verdict_passes_the_lock_in_gates_phase4_audits(
@@ -488,22 +868,330 @@ class TestTheComposeStep:
         assert not any(PHASE4_ANOMALY_SCAN_CONTROL_ID in r for r in gate.lock_in_failure_reasons)
 
 
-# --------------------------------------------------------------------- the composition's guards
+# ------------------------------------------------------------------------- the clone's compose
 
 
 @pytest.fixture
-def scanned(setup: Setup) -> Path:
-    """A real run fitted and scanned in full, not yet composed."""
+def clone_envelope(setup: Setup) -> dict[str, Any]:
+    """The main-set clone's run through the driver; its verdict."""
+    return _run_clone(setup)
+
+
+def _clone_field(out: Path) -> Any:
+    plan = plan_from_record(json.loads((run_dir(out) / FIT_RECORD).read_text()))
+    return load_replicate_field(out, RUN_REPLICATE, plan.grid, chunk_days=plan.chunk_days)
+
+
+class TestTheClonesCompose:
+    """The clone's verdict carries §6.8 item 5 (a-iv)'s "single-replicate statistic [...] read
+    against the single-replicate band, 18.42" and (c)'s diurnality "measured on [...] the main-set
+    clone's scan"."""
+
+    def test_the_clone_run_writes_its_own_verdict(
+        self, setup: Setup, clone_envelope: dict[str, Any]
+    ) -> None:
+        assert not (setup.clone_out / VERDICT_FILE).exists()
+        assert clone_envelope["control_id"] == CLONE_CONTROL_ID
+        assert clone_envelope["git_commit"] == HEAD
+        result = clone_envelope["result"]
+        scan, echo = result["scan"], result["scan"]["config_echo"]
+        assert echo["pseudorandom_clone"] is True
+        assert scan["synthetic_stand_in"] is False and echo["synthetic_stand_in"] is False
+        assert echo["archive_dir"] == str(setup.clone_archive.resolve())
+        record = json.loads((run_dir(setup.clone_out) / FIT_RECORD).read_text())
+        assert result["clone_label"] == record["clone_label"]
+        assert result["single_band"] == 18.42
+        assert result["q_above_band"] is (scan["structure_q"] > 18.42)
+        assert clone_verdict_failures(clone_envelope) == []
+
+    def test_its_q_and_diurnality_are_its_own_fields(
+        self, setup: Setup, clone_envelope: dict[str, Any]
+    ) -> None:
+        """(a-iv)'s statistics on the field formed here from the clone run's chunks; the real run's
+        field, scored differently, gives other numbers, so the equality says which field was read."""
+        _run_all_real_after(setup)
+        clone_field, real_field = _clone_field(setup.clone_out), _clone_field(setup.out)
+        result = clone_envelope["result"]
+        assert result["scan"]["structure_q"] == cross_day_structure(clone_field)
+        ours = diurnality_from_field(clone_field)
+        assert result["diurnality"] == {
+            "acf_at_period": ours.acf_at_period,
+            "tod_amplitude": ours.tod_amplitude,
+        }
+        assert cross_day_structure(real_field) != cross_day_structure(clone_field)
+        assert diurnality_from_field(real_field) != ours
+
+    def test_q_is_read_against_the_single_band(
+        self, setup: Setup, clone_envelope: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The band read is the single-replicate one, by name: moved just below and just above
+        this run's Q, the reading follows it both ways."""
+        q = clone_envelope["result"]["scan"]["structure_q"]
+        for band, above in ((q - 2**-20, True), (q + 2**-20, False)):
+            monkeypatch.setattr(run, "FIDELITY_SINGLE_BAND", band)
+            result = compose_clone_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD)
+            assert (result.single_band, result.q_above_band) == (band, above)
+
+    def test_a_clone_run_is_composed_without_a_clone_run(self, setup: Setup) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        assert drv.main(setup.clone_fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.clone_scan_args(index)) == 0
+        with pytest.raises(SystemExit):
+            drv.main(setup.compose_args(out=setup.clone_out, clone_run=setup.clone_out))
+        assert not (setup.clone_out / CLONE_VERDICT_FILE).exists()
+
+    def test_a_clone_record_without_its_label_is_refused(self, setup: Setup) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        assert drv.main(setup.clone_fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.clone_scan_args(index)) == 0
+        _edit(run_dir(setup.clone_out) / FIT_RECORD, lambda d: d.update(clone_label=None))
+        with pytest.raises(SystemExit):
+            drv.main(setup.compose_args(out=setup.clone_out))
+        assert not (setup.clone_out / CLONE_VERDICT_FILE).exists()
+        # The guard's own type: without it the composition still fails, later, on ``dict(None)``,
+        # a ``TypeError`` the driver also refuses (docs/testing_instructions.md §2.6).
+        with pytest.raises(ValueError):
+            compose_clone_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD)
+
+    def test_compose_run_refuses_the_clones_run(
+        self, setup: Setup, clone_envelope: dict[str, Any]
+    ) -> None:
+        """The library's entry: the clone's run is not composed as a real or dry one."""
+        with pytest.raises(ValueError):
+            compose_run(setup.clone_out, EVENTS, REJECTED, git_head=HEAD)
+
+    def test_compose_clone_run_refuses_a_real_run(self, setup: Setup) -> None:
+        assert drv.main(setup.fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        with pytest.raises(ValueError):
+            compose_clone_run(setup.out, EVENTS, REJECTED, git_head=HEAD)
+
+
+def _run_all_real_after(s: Setup) -> None:
+    """The real run, after the clone's run already made."""
+    assert drv.main(s.fit_args()) == 0
+    for index in range(3):
+        assert drv.main(s.scan_args(index)) == 0
+    assert drv.main(s.real_compose_args()) == 0
+
+
+# ------------------------------------------------------------------------------- the order
+
+
+@dataclass
+class Scanned:
+    """The clone's run complete, and the real run fitted and scanned in full, not composed."""
+
+    setup: Setup
+    clone: dict[str, Any]
+
+    @property
+    def out(self) -> Path:
+        return self.setup.out
+
+    def write_clone(self, envelope: dict[str, Any]) -> None:
+        (self.setup.clone_out / CLONE_VERDICT_FILE).write_text(json.dumps(envelope))
+
+
+@pytest.fixture
+def scanned(setup: Setup) -> Scanned:
+    clone = _run_clone(setup)
     assert drv.main(setup.fit_args()) == 0
     for index in range(3):
         assert drv.main(setup.scan_args(index)) == 0
-    return setup.out
+    return Scanned(setup=setup, clone=clone)
 
 
-def _edit(path: Path, change: Any) -> None:
-    doc = json.loads(path.read_text())
+def _mutated(envelope: dict[str, Any], change: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:
+    doc = copy.deepcopy(envelope)
     change(doc)
-    path.write_text(json.dumps(doc))
+    return doc
+
+
+def _scan(d: dict[str, Any]) -> dict[str, Any]:
+    scan: dict[str, Any] = d["result"]["scan"]
+    return scan
+
+
+def _cecho(d: dict[str, Any]) -> dict[str, Any]:
+    echo: dict[str, Any] = d["result"]["scan"]["config_echo"]
+    return echo
+
+
+def _clabel(d: dict[str, Any]) -> dict[str, Any]:
+    label: dict[str, Any] = d["result"]["clone_label"]
+    return label
+
+
+#: One change each to the clone's verdict, every one a single audit of ``clone_verdict_failures``:
+#: the reading refuses each, and so does the real run's composition, before it reads a score.
+_CLONE_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "the_real_runs_control": lambda d: d.update(control_id=CONTROL_ID),
+    "no_commit": lambda d: d.update(git_commit="unknown"),
+    "a_stand_in": lambda d: _scan(d).update(synthetic_stand_in=True),
+    "a_stand_in_echo": lambda d: _cecho(d).update(synthetic_stand_in=True),
+    "the_real_archives_echo": lambda d: _cecho(d).update(pseudorandom_clone=False),
+    "no_clone_flag": lambda d: _cecho(d).pop("pseudorandom_clone"),
+    "another_k": lambda d: _cecho(d).update(k_neighbors=15),
+    "a_day_late": lambda d: _cecho(d).update(start_date="2000-09-16T00:00:00+00:00"),
+    "another_calendar": lambda d: _cecho(d).update(calendar_sha256="0" * 64),
+    "other_rejected_events": lambda d: _cecho(d).update(rejected_sha256="0" * 64),
+    "no_label": lambda d: d["result"].update(clone_label=None),
+    "another_seed": lambda d: _clabel(d).update(seed=_clabel(d)["seed"] + 1),
+    "another_replicate": lambda d: _clabel(d).update(replicate=1),
+    "another_stream": lambda d: _clabel(d).update(stream="pseudorandom_clone_2"),
+    "a_tuning_span_clone": lambda d: _clabel(d).update(first_day="1998-08-01"),
+    "a_label_a_day_short": lambda d: _clabel(d).update(
+        last_day=(LAST - timedelta(days=1)).isoformat()
+    ),
+    "an_incomplete_label": lambda d: _clabel(d).update(complete=False),
+    "no_label_sha256": lambda d: _clabel(d).pop("label_sha256"),
+    "another_band": lambda d: d["result"].update(single_band=38.94),
+    "an_int_band": lambda d: d["result"].update(single_band=18),
+    "q_above_flipped": lambda d: d["result"].update(q_above_band=not d["result"]["q_above_band"]),
+    "q_not_a_number": lambda d: _scan(d).update(structure_q="18.0"),
+    "no_diurnality": lambda d: d["result"].update(diurnality=None),
+    "acf_unread": lambda d: d["result"]["diurnality"].update(acf_at_period=None),
+    "a_negative_count": lambda d: _cecho(d).update(n_partial=-1),
+}
+
+
+class TestTheRealRunIsComposedAfterTheClone:
+    """The Lock-in clause: "The first read of the main set's files after K builds a pseudorandom
+    clone of the main set and pushes it through the Phase-4 scan (§6.8 item 5 (a-iv)). The real
+    scan's result is read after it." The real run's composition is where its result is first read,
+    so it refuses before it reads a score unless the clone's verdict is recorded, at the same commit,
+    on the main set and the registered calendar, and is the clone's."""
+
+    def test_the_clones_verdict_admits_the_real_composition(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(_ReachedError):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_without_the_clones_run_it_is_refused_before_a_score_is_read(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.compose_args())
+        assert not (scanned.out / VERDICT_FILE).exists()
+
+    def test_a_clone_run_with_no_verdict_is_refused(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (scanned.setup.clone_out / CLONE_VERDICT_FILE).unlink()
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_the_library_refuses_a_real_composition_with_no_clone_verdict(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The order is the library's, not only the command line's. Mirror: with it, a score."""
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(ValueError):
+            compose_run(scanned.out, EVENTS, REJECTED, git_head=HEAD)
+        with pytest.raises(_ReachedError):
+            compose_run(scanned.out, EVENTS, REJECTED, git_head=HEAD, clone_verdict=scanned.clone)
+
+    @pytest.mark.parametrize("name", sorted(_CLONE_ONE_CHANGE))
+    def test_one_change_to_the_clones_verdict_is_refused_before_a_score_is_read(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        envelope = _mutated(scanned.clone, _CLONE_ONE_CHANGE[name])
+        failures = clone_verdict_failures(
+            envelope, git_head=HEAD, real_archive=scanned.setup.archive
+        )
+        assert len(failures) == 1, failures
+        scanned.write_clone(envelope)
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_a_clone_composed_at_another_commit_is_refused(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """ "That verdict must come from the same code commit" (the owner, 2026-11-28)."""
+        envelope = _mutated(scanned.clone, lambda d: d.update(git_commit="d" * 40))
+        assert clone_verdict_failures(envelope) == []
+        assert len(clone_verdict_failures(envelope, git_head=HEAD)) == 1
+        scanned.write_clone(envelope)
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_a_clone_verdict_that_read_the_real_archive_is_refused(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real = str(scanned.setup.archive.resolve())
+        envelope = _mutated(scanned.clone, lambda d: _cecho(d).update(archive_dir=real))
+        assert clone_verdict_failures(envelope) == []
+        assert len(clone_verdict_failures(envelope, real_archive=scanned.setup.archive)) == 1
+        scanned.write_clone(envelope)
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(scanned.setup.real_compose_args())
+
+    def test_a_dry_runs_verdict_as_the_clones_is_refused(
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A stand-in's verdict, filed under the clone's name."""
+        s = scanned.setup
+        dry = tmp_path / "dry"
+        assert drv.main(s.fit_args(kind="--synthetic-stand-in", out=dry)) == 0
+        for index in range(3):
+            assert drv.main(s.scan_args(index, out=dry)) == 0
+        assert drv.main(s.compose_args(out=dry)) == 0
+        shutil.copyfile(dry / VERDICT_FILE, s.clone_out / CLONE_VERDICT_FILE)
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(s.real_compose_args())
+
+    def test_a_real_verdict_as_the_clones_is_refused(
+        self, scanned: Scanned, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A real run's verdict, filed under the clone's name, does not admit a second real run."""
+        s = scanned.setup
+        assert drv.main(s.real_compose_args()) == 0
+        second = tmp_path / "second"
+        assert drv.main(s.fit_args(out=second)) == 0
+        for index in range(3):
+            assert drv.main(s.scan_args(index, out=second)) == 0
+        shutil.copyfile(s.out / VERDICT_FILE, s.clone_out / CLONE_VERDICT_FILE)
+        _stop_at_the_first_score(monkeypatch)
+        with pytest.raises(SystemExit):
+            drv.main(s.compose_args(out=second, clone_run=s.clone_out))
+
+    def test_a_dry_run_takes_no_clone_verdict(self, scanned: Scanned, tmp_path: Path) -> None:
+        """A dry run composes without one (``TestTheComposeStep``) and refuses one given."""
+        s = scanned.setup
+        dry = tmp_path / "dry"
+        assert drv.main(s.fit_args(kind="--synthetic-stand-in", out=dry)) == 0
+        for index in range(3):
+            assert drv.main(s.scan_args(index, out=dry)) == 0
+        with pytest.raises(SystemExit):
+            drv.main(s.compose_args(out=dry, clone_run=s.clone_out))
+        assert not (dry / VERDICT_FILE).exists()
+
+    def test_the_clones_q_is_reported_beside_outcome_5s(
+        self, scanned: Scanned, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """ "[...] reported beside Outcome 5's": the real compose's report gives both numbers."""
+        capsys.readouterr()
+        assert drv.main(scanned.setup.real_compose_args()) == 0
+        lines = [ln for ln in capsys.readouterr().out.splitlines() if "Outcome 5's Q" in ln]
+        real = json.loads((scanned.out / VERDICT_FILE).read_text())["result"]["structure_q"]
+        assert len(lines) == 1
+        assert f"{real:.6g}" in lines[0]
+        assert str(scanned.clone["result"]["scan"]["structure_q"]) in lines[0]
+
+
+# --------------------------------------------------------------------- the composition's guards
 
 
 def _chunk_record(out: Path, index: int) -> Path:
@@ -511,11 +1199,17 @@ def _chunk_record(out: Path, index: int) -> Path:
     return chunk_record_path(out, RUN_REPLICATE, plan.chunks()[index])
 
 
+def _compose(s: Scanned, *, git_head: str = HEAD, clone: dict[str, Any] | None = None) -> Any:
+    """The real run's composition, after the clone's verdict (``clone``, the run's by default)."""
+    admitted = s.clone if clone is None else clone
+    return compose_run(s.out, EVENTS, REJECTED, git_head=git_head, clone_verdict=admitted)
+
+
 class TestTheCompositionRefuses:
     """Each case changes one thing in a scanned run; ``test_the_run_composes`` is the mirror."""
 
-    def test_the_run_composes(self, scanned: Path) -> None:
-        result = compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+    def test_the_run_composes(self, scanned: Scanned) -> None:
+        result = _compose(scanned)
         assert result.synthetic_stand_in is False
         assert (result.config_echo["n_skipped"], result.config_echo["n_partial"]) == (5, 5)
 
@@ -540,86 +1234,131 @@ class TestTheCompositionRefuses:
             "no_partial_count",
         ],
     )
-    def test_a_chunk_record_that_is_not_this_runs(self, scanned: Path, change: Any) -> None:
-        _edit(_chunk_record(scanned, 2), change)
+    def test_a_chunk_record_that_is_not_this_runs(self, scanned: Scanned, change: Any) -> None:
+        _edit(_chunk_record(scanned.out, 2), change)
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
-    def test_a_chunk_with_scores_and_no_record(self, scanned: Path) -> None:
+    def test_a_chunk_with_scores_and_no_record(self, scanned: Scanned) -> None:
         """``ValueError``, not the ``FileNotFoundError`` reading the record would raise."""
-        _chunk_record(scanned, 1).unlink()
+        _chunk_record(scanned.out, 1).unlink()
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
-    def test_a_fit_made_at_another_commit(self, scanned: Path) -> None:
+    def test_a_fit_made_at_another_commit(self, scanned: Scanned) -> None:
         """The fit's record alone names another commit: the chunks' records all name ``HEAD``."""
-        _edit(run_dir(scanned) / FIT_RECORD, lambda d: d["provenance"].update(git_head="d" * 40))
+        _edit(
+            run_dir(scanned.out) / FIT_RECORD, lambda d: d["provenance"].update(git_head="d" * 40)
+        )
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
-    def test_a_composition_at_another_commit(self, scanned: Path) -> None:
+    def test_a_composition_at_another_commit(self, scanned: Scanned) -> None:
+        """The clone's verdict is moved to that commit too, so only the fit's record disagrees."""
+        clone = _mutated(scanned.clone, lambda d: d.update(git_commit="d" * 40))
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head="d" * 40)
+            _compose(scanned, git_head="d" * 40, clone=clone)
 
-    def test_events_that_are_not_the_fits(self, scanned: Path) -> None:
+    def test_events_that_are_not_the_fits(self, scanned: Scanned) -> None:
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, (), git_head=HEAD)
+            compose_run(scanned.out, EVENTS, (), git_head=HEAD, clone_verdict=scanned.clone)
 
     def test_a_calendar_registered_since_the_fit(
-        self, scanned: Path, monkeypatch: pytest.MonkeyPatch
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The fit read the calendar then registered; the pins have moved since. The fit's record
         and the chunks agree with the composition, so only the runner's composition, which checks
         its inputs again, can see it."""
         monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(EVENTS[:-1]))
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
     def test_a_span_moved_since_the_fit(
-        self, scanned: Path, monkeypatch: pytest.MonkeyPatch
+        self, scanned: Scanned, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(runner, "MAIN_SET", (FIRST, LAST + timedelta(days=1)))
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
-    def test_an_unplanned_chunk_file(self, scanned: Path) -> None:
-        (run_dir(scanned) / "chunk_009.parquet").write_bytes(
-            (run_dir(scanned) / "chunk_000.parquet").read_bytes()
+    def test_an_unplanned_chunk_file(self, scanned: Scanned) -> None:
+        (run_dir(scanned.out) / "chunk_009.parquet").write_bytes(
+            (run_dir(scanned.out) / "chunk_000.parquet").read_bytes()
         )
         with pytest.raises(ValueError):
-            compose_run(scanned, EVENTS, REJECTED, git_head=HEAD)
+            _compose(scanned)
 
     def test_an_unfitted_run(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):
             compose_run(tmp_path, EVENTS, REJECTED, git_head=HEAD)
 
 
-class TestTheRunnersCompositionRefusesAnotherSpansField:
-    def test_a_field_of_another_span(self, scanned: Path) -> None:
+class TestTheRunnersComposition:
+    def test_a_field_of_another_span(self, setup: Setup) -> None:
         """The runner's composition checks the field against the span it echoes. Oracle: the same
         scores on a span one day longer compose there and are refused here."""
-        frames = [pd.read_parquet(p) for p in sorted(run_dir(scanned).glob("chunk_*.parquet"))]
+        assert drv.main(setup.fit_args()) == 0
+        for index in range(3):
+            assert drv.main(setup.scan_args(index)) == 0
+        frames = [pd.read_parquet(p) for p in sorted(run_dir(setup.out).glob("chunk_*.parquet"))]
         scores = pd.concat(frames, ignore_index=True)
         start = datetime(FIRST.year, FIRST.month, FIRST.day, tzinfo=UTC)
         end = start + timedelta(days=DAYS)
-        kwargs: dict[str, Any] = {
-            "start_date": start,
-            "end_date": end,
-            "events": EVENTS,
-            "rejected_events": REJECTED,
-            "synthetic_stand_in": True,
-            "archive_dir": "/a",
-            "holdout_size": 0,
-            "n_skipped": 0,
-            "n_partial": 0,
-        }
         same = build_aggregate_score_field(scores, start_date=start, end_date=end)
         longer = build_aggregate_score_field(
             scores, start_date=start, end_date=end + timedelta(days=1)
         )
-        compose_phase4_anomaly_scan(same, **kwargs)
+        compose_phase4_anomaly_scan(same, **_runner_kwargs(synthetic_stand_in=True))
         with pytest.raises(ValueError):
-            compose_phase4_anomaly_scan(longer, **kwargs)
+            compose_phase4_anomaly_scan(longer, **_runner_kwargs(synthetic_stand_in=True))
+
+    def test_it_echoes_whether_the_scan_read_the_clone(self, setup: Setup) -> None:
+        """``False`` by default, the one-process runner's; ``True`` for the clone's run, which is
+        checked as a real run (here on the fixture's pins)."""
+        field = _a_field(setup)
+        plain = compose_phase4_anomaly_scan(field, **_runner_kwargs(synthetic_stand_in=False))
+        clone = compose_phase4_anomaly_scan(
+            field, **_runner_kwargs(synthetic_stand_in=False), pseudorandom_clone=True
+        )
+        assert plain.config_echo["pseudorandom_clone"] is False
+        assert clone.config_echo["pseudorandom_clone"] is True
+
+    def test_a_clone_flag_that_is_not_a_bool_is_refused(self, setup: Setup) -> None:
+        with pytest.raises(TypeError):
+            compose_phase4_anomaly_scan(
+                _a_field(setup),
+                **_runner_kwargs(synthetic_stand_in=False),
+                pseudorandom_clone=1,  # type: ignore[arg-type]
+            )
+
+    def test_a_clone_that_is_a_dry_run_is_refused(self, setup: Setup) -> None:
+        """Mirror: the same clone flag on a real run's inputs composes (above)."""
+        with pytest.raises(ValueError):
+            compose_phase4_anomaly_scan(
+                _a_field(setup), **_runner_kwargs(synthetic_stand_in=True), pseudorandom_clone=True
+            )
+
+
+def _runner_kwargs(*, synthetic_stand_in: bool) -> dict[str, Any]:
+    start = datetime(FIRST.year, FIRST.month, FIRST.day, tzinfo=UTC)
+    return {
+        "start_date": start,
+        "end_date": start + timedelta(days=DAYS),
+        "events": EVENTS,
+        "rejected_events": REJECTED,
+        "synthetic_stand_in": synthetic_stand_in,
+        "archive_dir": "/a",
+        "holdout_size": 0,
+        "n_skipped": 0,
+        "n_partial": 0,
+    }
+
+
+def _a_field(setup: Setup) -> Any:
+    """A dry run's field over the fixture's span, from the substituted scan."""
+    assert drv.main(setup.fit_args(kind="--synthetic-stand-in")) == 0
+    for index in range(3):
+        assert drv.main(setup.scan_args(index)) == 0
+    return _clone_field(setup.out)
 
 
 # ----------------------------------------------------------------------------- the reading
@@ -627,16 +1366,10 @@ class TestTheRunnersCompositionRefusesAnotherSpansField:
 
 @pytest.fixture
 def verdict(setup: Setup) -> dict[str, Any]:
-    """A real run's verdict, composed by the driver."""
+    """A real run's verdict, composed by the driver after the clone's run."""
     _run_all(setup)
     envelope: dict[str, Any] = json.loads((setup.out / VERDICT_FILE).read_text())
     return envelope
-
-
-def _mutated(envelope: dict[str, Any], change: Any) -> dict[str, Any]:
-    doc = copy.deepcopy(envelope)
-    change(doc)
-    return doc
 
 
 def _echo(doc: dict[str, Any]) -> dict[str, Any]:
@@ -657,6 +1390,8 @@ _ONE_CHANGE = {
     "a_stand_in": lambda d: d["result"].update(synthetic_stand_in=True),
     "a_stand_in_echo": lambda d: _echo(d).update(synthetic_stand_in=True),
     "the_string_False": lambda d: d["result"].update(synthetic_stand_in="False"),
+    "a_clone_echo": lambda d: _echo(d).update(pseudorandom_clone=True),
+    "no_clone_flag": lambda d: _echo(d).pop("pseudorandom_clone"),
     "another_k": lambda d: _echo(d).update(k_neighbors=15),
     "a_float_k": lambda d: _echo(d).update(k_neighbors=50.0),
     "another_band": lambda d: _echo(d).update(structure_q_band=38.94),
@@ -718,6 +1453,66 @@ class TestTheReading:
         assert read_phase4_verdict(_mutated(verdict, structured)).event_independent_anomalies
 
 
+class TestNeitherVerdictReadsAsTheOther:
+    """The identity's second half: the field and the control id in the verdict."""
+
+    def test_the_clones_verdict_is_not_read_as_the_real_one(
+        self, clone_envelope: dict[str, Any]
+    ) -> None:
+        """Under its own control id, or relabelled the real run's."""
+        for envelope in (
+            clone_envelope,
+            _mutated(clone_envelope, lambda d: d.update(control_id=CONTROL_ID)),
+        ):
+            assert phase4_verdict_failures(envelope)
+            with pytest.raises(ValueError):
+                read_phase4_verdict(envelope)
+
+    def test_the_real_verdict_is_not_read_as_the_clones(self, verdict: dict[str, Any]) -> None:
+        for envelope in (
+            verdict,
+            _mutated(verdict, lambda d: d.update(control_id=CLONE_CONTROL_ID)),
+        ):
+            assert clone_verdict_failures(envelope)
+            with pytest.raises(ValueError):
+                read_clone_verdict(envelope)
+
+
+class TestTheClonesReading:
+    def test_the_clones_verdict_reads(self, clone_envelope: dict[str, Any]) -> None:
+        """Q against §6.8 item 5 (a-iv)'s 18.42, re-derived; the rest as recorded."""
+        reading = read_clone_verdict(clone_envelope)
+        result = clone_envelope["result"]
+        scan, label = result["scan"], result["clone_label"]
+        assert reading.structure_q == scan["structure_q"]
+        assert reading.q_above_band is (scan["structure_q"] > 18.42)
+        assert reading.single_band == 18.42
+        assert reading.structure_empty_days == scan["structure_empty_days"]
+        assert (reading.acf_at_period, reading.tod_amplitude) == (
+            result["diurnality"]["acf_at_period"],
+            result["diurnality"]["tod_amplitude"],
+        )
+        assert (reading.n_skipped, reading.n_partial) == (5, 5)
+        assert (reading.clone_mean, reading.clone_chi2) == (label["mean"], label["chi2"])
+        assert reading.git_commit == HEAD
+
+    @pytest.mark.parametrize("name", sorted(_CLONE_ONE_CHANGE))
+    def test_one_change_is_refused(self, clone_envelope: dict[str, Any], name: str) -> None:
+        envelope = _mutated(clone_envelope, _CLONE_ONE_CHANGE[name])
+        assert len(clone_verdict_failures(envelope)) == 1, clone_verdict_failures(envelope)
+        with pytest.raises(ValueError):
+            read_clone_verdict(envelope)
+
+    def test_a_q_above_the_band_reads_above(self, clone_envelope: dict[str, Any]) -> None:
+        """The mirror of the flip: Q = 40 with the reading to match."""
+
+        def structured(d: dict[str, Any]) -> None:
+            _scan(d).update(structure_q=40.0)
+            d["result"].update(q_above_band=True)
+
+        assert read_clone_verdict(_mutated(clone_envelope, structured)).q_above_band is True
+
+
 class TestTheOtherSteps:
     def test_blocks_and_status(self, setup: Setup, capsys: pytest.CaptureFixture[str]) -> None:
         assert drv.main(["status", "--out", str(setup.out)]) == 0
@@ -730,6 +1525,19 @@ class TestTheOtherSteps:
         assert drv.main(["status", "--out", str(setup.out)]) == 0
         status = json.loads(capsys.readouterr().out)
         assert (status["chunks_done"], status["chunks"], status["verdict"]) == (2, 5, False)
+        assert status["kind"] == "real"
+
+    def test_a_clone_runs_status_reads_its_own_verdict(
+        self, setup: Setup, clone_envelope: dict[str, Any], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        capsys.readouterr()
+        assert drv.main(["status", "--out", str(setup.clone_out)]) == 0
+        status = json.loads(capsys.readouterr().out)
+        assert (status["kind"], status["verdict"], status["chunks_done"]) == (
+            "pseudorandom_clone",
+            True,
+            5,
+        )
 
 
 # ------------------------------------------------------------------------------------- job
@@ -744,6 +1552,73 @@ def _job_code() -> str:
     return "\n".join(lines)
 
 
+def _job_env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    return {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "REPO": str(tmp_path / "repo"),
+        "OUTDIR": str(tmp_path / "out"),
+        "ARCHIVE": str(tmp_path / "archive"),
+        "CALENDAR": str(tmp_path / "calendar.json"),
+        "CAL_VENV": str(tmp_path / "venv"),
+        **extra,
+    }
+
+
+@dataclass
+class PinnedJob:
+    """The job file at a stand-in R: a git repository holding the driver's path, the job's
+    ``PRECOMMIT_SHA`` set to its commit, and an interpreter that records each script call."""
+
+    job: Path
+    calls: Path
+    tmp: Path
+
+    def run(self, **env: str) -> tuple[int, list[list[str]]]:
+        done = subprocess.run(
+            ["bash", str(self.job)],
+            env=_job_env(self.tmp, **env),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        text = self.calls.read_text() if self.calls.exists() else ""
+        calls = [c.strip("\n").split("\n") for c in text.split("---\n") if c.strip()]
+        return done.returncode, [c for c in calls if c[1] != "status"]
+
+
+@pytest.fixture
+def pinned(tmp_path: Path) -> PinnedJob:
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / "__init__.py").write_text("")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "study1_phase4_run.py").write_text("# stand-in\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
+        subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
+    sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    text = _JOB.read_text(encoding="utf-8")
+    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
+    job = tmp_path / "job.pbs"
+    job.write_text(text.replace('PRECOMMIT_SHA="set-at-R"', f'PRECOMMIT_SHA="{sha}"'))
+    calls = tmp_path / "calls"
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then echo stand-in; exit 0; fi\n'
+        f"printf '%s\\n' \"$@\" >> {calls}\n"
+        f"echo --- >> {calls}\n"
+    )
+    (venv / "python").chmod(0o755)
+    return PinnedJob(job=job, calls=calls, tmp=tmp_path)
+
+
 class TestTheJob:
     def test_an_unpinned_job_runs_nothing(self, tmp_path: Path) -> None:
         """``PRECOMMIT_SHA`` is set by editing the file at R; until then the job exits 3 before it
@@ -754,19 +1629,14 @@ class TestTheJob:
         marker = tmp_path / "python_ran"
         (venv / "python").write_text(f"#!/bin/sh\ntouch {marker}\n")
         (venv / "python").chmod(0o755)
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "HOME": str(tmp_path),
-            "REPO": str(tmp_path / "repo"),
-            "OUTDIR": str(tmp_path / "out"),
-            "ARCHIVE": str(tmp_path / "archive"),
-            "CALENDAR": str(tmp_path / "calendar.json"),
-            "STEP": "fit",
-            "CAL_VENV": str(tmp_path / "venv"),
-        }
         (tmp_path / "repo").mkdir()
         done = subprocess.run(
-            ["bash", str(_JOB)], env=env, capture_output=True, text=True, check=False, timeout=60
+            ["bash", str(_JOB)],
+            env=_job_env(tmp_path, STEP="fit", KIND="real"),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
         )
         assert done.returncode == 3, done.stderr
         assert not marker.exists()
@@ -788,3 +1658,54 @@ class TestTheJob:
         assert "SCRIPT=scripts/study1_phase4_run.py" in code
         assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
         assert "--real" in code and "--synthetic-stand-in" not in code
+
+    @pytest.mark.parametrize(
+        ("kind", "flag"), [("real", "--real"), ("clone", "--pseudorandom-clone")]
+    )
+    def test_the_fit_states_the_kind(self, pinned: PinnedJob, kind: str, flag: str) -> None:
+        code, calls = pinned.run(STEP="fit", KIND=kind)
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1] == "fit" and flag in calls[0]
+        assert {"--real", "--pseudorandom-clone"} & set(calls[0]) == {flag}
+
+    def test_the_real_compose_reads_the_clones_run(self, pinned: PinnedJob) -> None:
+        """The real result is read after the clone's: the job passes the clone's run directory,
+        and refuses the step without one before the interpreter runs the driver."""
+        code, calls = pinned.run(STEP="compose", KIND="real")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="compose", KIND="real", CLONE_OUTDIR="/c")
+        assert code == 0 and calls[0][1] == "compose"
+        assert calls[0][calls[0].index("--clone-run") + 1] == "/c"
+
+    def test_the_clones_compose_reads_no_clone_run(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="compose", KIND="clone", CLONE_OUTDIR="/c")
+        assert code == 0 and calls[0][1] == "compose" and "--clone-run" not in calls[0]
+
+    def test_the_clone_step_builds_the_clones_archive(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="clone", KIND="clone", RAW="/r", CLONE_RAW="/cr")
+        assert code == 0 and calls[0][1:] == [
+            "clone",
+            "--raw",
+            "/r",
+            "--clone",
+            "/cr",
+            "--archive",
+            str(pinned.tmp / "archive"),
+        ]
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"STEP": "clone", "KIND": "real", "RAW": "/r", "CLONE_RAW": "/cr"},
+            {"STEP": "clone", "KIND": "clone", "CLONE_RAW": "/cr"},
+            {"STEP": "clone", "KIND": "clone", "RAW": "/r"},
+            {"STEP": "fit", "KIND": "dry"},
+            {"STEP": "fit"},
+        ],
+        ids=["a_real_kind", "no_raw", "no_clone_raw", "another_kind", "no_kind"],
+    )
+    def test_a_step_without_what_it_needs_runs_nothing(
+        self, pinned: PinnedJob, env: dict[str, str]
+    ) -> None:
+        code, calls = pinned.run(**env)
+        assert code != 0 and calls == []

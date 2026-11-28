@@ -5,19 +5,27 @@ the production defaults: by the one-process runner (``run_phase4_anomaly_scan``)
 driver's steps (``scripts/study1_phase4_run.py``: fit, three scan blocks of two two-day chunks,
 compose). Both run as real runs, the registered pins moved onto the fixture's span and calendar.
 
+Before the driver's real run, the main-set clone's run (§6.8 item 5 (a-iv), the Lock-in clause): the
+archive's days written back as GCP daily files, cloned and cleaned by the driver's ``clone`` step,
+and pushed through the same real scan with ``--pseudorandom-clone``; the real run's ``compose``
+reads its verdict.
+
 Oracles:
 
 - **The one-process runner** for the chunked verdict. That is self-consistency (both are this
   project's code; ``docs/testing_instructions.md`` §3): it shows the chunked path changes nothing,
   which is its claim, and leaves the runner's own correctness to its tests.
-- **The archive's damage**, for the two unscored counts: which windows lost which seconds is set by
-  the fixture, so the windows with no complete sub-path and the windows with some are known.
+- **The archive's damage**, for the two unscored counts, the real run's and the clone's: which
+  windows lost which seconds is set by the fixture, so the windows with no complete sub-path and the
+  windows with some are known. The clone keeps "each egg, second and missing sample in place"
+  (§6.8.1), so its damage is the archive's, which is what (a-iv) reads it for: "what the archive's
+  coverage gives with random values".
 - **The fixture's calendar**, for the arms; **§4.3 and §6.6's text**, for the main set's grid and
   the registered constants.
 
-The real scan takes minutes, so the guards of the composition and of the post-lock reading are
-driven on a substituted scan, in ``tests/controls/test_phase4_run_driver.py``; this file reads the
-real verdict through the reading once.
+The real scan takes minutes, so the guards of the composition, of the clone's run and of the
+post-lock reading are driven on a substituted scan, in ``tests/controls/test_phase4_run_driver.py``;
+this file reads the real verdict and the clone's through their readings once.
 """
 
 from __future__ import annotations
@@ -39,11 +47,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
-from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.anomaly.enrichment import AggregateScoreField, EventWindow, cross_day_structure
 from gcpsig.anomaly.scan import build_window_starts
+from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_run as run
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_run import (
+    CLONE_VERDICT_FILE,
     END_POSITIONS,
     FIT_PICKLE,
     RUN_REPLICATE,
@@ -53,10 +63,17 @@ from gcpsig.controls.phase4_run import (
     phase4_verdict_failures,
     plan_from_record,
     plan_record,
+    read_clone_verdict,
     read_phase4_verdict,
     run_dir,
 )
-from gcpsig.controls.phase4_scan_run import FIT_RECORD, chunk_record_path, load_fit
+from gcpsig.controls.phase4_scan_run import (
+    FIT_RECORD,
+    chunk_record_path,
+    load_fit,
+    load_replicate_field,
+)
+from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.phase4_anomaly_scan import (
@@ -64,8 +81,9 @@ from gcpsig.controls.runners.phase4_anomaly_scan import (
     run_phase4_anomaly_scan,
     write_phase4_anomaly_scan_verdict,
 )
-from gcpsig.controls.runners.phase4_enrichment_control import events_digest
+from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
+from tests.controls.gcp_days import raw_days_from_parquet
 
 pytestmark = pytest.mark.slow
 
@@ -211,19 +229,41 @@ class Built:
     out: Path
     runner_verdict: dict[str, Any]
     driver_verdict: dict[str, Any]
+    clone_raw: Path
+    clone_archive: Path
+    clone_out: Path
+    clone_verdict: dict[str, Any]
+
+
+def _steps(archive: Path, out: Path, calendar: Path, kind: str, **compose: str) -> None:
+    """The driver's fit, three scan blocks (two through the fork pool) and compose."""
+    common = ["--archive", str(archive), "--out", str(out)]
+    fit = ["fit", *common, "--calendar", str(calendar), kind, "--first", FIRST.isoformat()]
+    fit += ["--last", LAST.isoformat(), "--chunk-days", str(CHUNK_DAYS)]
+    assert drv.main([*fit, "--per-block", str(PER_BLOCK)]) == 0
+    for index, workers in ((0, 2), (1, 2), (2, 1)):
+        assert drv.main(["scan", "--index", str(index), *common, "--workers", str(workers)]) == 0
+    extra = [a for k, v in compose.items() for a in (f"--{k.replace('_', '-')}", v)]
+    assert drv.main(["compose", "--calendar", str(calendar), "--out", str(out), *extra]) == 0
 
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
-    """The archive run both ways, as real runs; the driver's steps through its command line."""
+    """The archive run both ways, as real runs; the driver's steps through its command line, after
+    the main-set clone's run through the same real scan."""
     root = tmp_path_factory.mktemp("phase4_run")
     archive = _emit(root / "archive").resolve()
     calendar = write_calendar(root / "calendar.json", EVENTS, REJECTED)
     out = root / "out"
+    raw_days_from_parquet(archive, root / "raw")
+    clone_raw, clone_archive, clone_out = root / "clone_raw", root / "clone_archive", root / "cout"
     with pytest.MonkeyPatch.context() as mp:
         register(mp, calendar)
         mp.setattr(drv, "start_state", lambda _driver: HEAD)
         mp.setattr(drv, "unmoved", lambda _commit, _driver: None)
+        clone = ["clone", "--raw", str(root / "raw"), "--clone", str(clone_raw)]
+        assert drv.main([*clone, "--archive", str(clone_archive)]) == 0
+        _steps(clone_archive, clone_out, calendar, "--pseudorandom-clone")
         one = run_phase4_anomaly_scan(
             archive_dir=archive,
             start_date=START,
@@ -236,38 +276,17 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
         write_phase4_anomaly_scan_verdict(
             one, root / "runner.json", git_commit=HEAD, timestamp=_FIXED
         )
-        common = ["--archive", str(archive), "--out", str(out)]
-        assert (
-            drv.main(
-                [
-                    "fit",
-                    *common,
-                    "--calendar",
-                    str(calendar),
-                    "--real",
-                    "--first",
-                    FIRST.isoformat(),
-                    "--last",
-                    LAST.isoformat(),
-                    "--chunk-days",
-                    str(CHUNK_DAYS),
-                    "--per-block",
-                    str(PER_BLOCK),
-                ]
-            )
-            == 0
-        )
-        for index, workers in ((0, 2), (1, 2), (2, 1)):
-            assert (
-                drv.main(["scan", "--index", str(index), *common, "--workers", str(workers)]) == 0
-            )
-        assert drv.main(["compose", "--calendar", str(calendar), "--out", str(out)]) == 0
+        _steps(archive, out, calendar, "--real", clone_run=str(clone_out))
     return Built(
         archive=archive,
         calendar=calendar,
         out=out,
         runner_verdict=json.loads((root / "runner.json").read_text()),
         driver_verdict=json.loads((out / VERDICT_FILE).read_text()),
+        clone_raw=clone_raw,
+        clone_archive=clone_archive,
+        clone_out=clone_out,
+        clone_verdict=json.loads((clone_out / CLONE_VERDICT_FILE).read_text()),
     )
 
 
@@ -375,6 +394,82 @@ class TestTheRealVerdictReads:
         assert len(failures) == 3, failures  # the span, the calendar, the rejected events
         with pytest.raises(ValueError):
             read_phase4_verdict(built.driver_verdict)
+
+
+# --------------------------------------------------------------------- the main-set clone's run
+
+
+def _field(out: Path) -> AggregateScoreField:
+    plan = plan_from_record(json.loads((run_dir(out) / FIT_RECORD).read_text()))
+    return load_replicate_field(out, RUN_REPLICATE, plan.grid, chunk_days=plan.chunk_days)
+
+
+def _scores(out: Path) -> pd.Series:
+    plan = plan_from_record(json.loads((run_dir(out) / FIT_RECORD).read_text()))
+    frames = [pd.read_parquet(run_dir(out) / f"chunk_{c.index:03d}.parquet") for c in plan.chunks()]
+    frame = pd.concat(frames)
+    return pd.Series(frame["score"].to_numpy(), index=[_key(t) for t in frame["window_start"]])
+
+
+class TestTheClonesRunOnTheRealScan:
+    """§6.8 item 5 (a-iv): the clone "is pushed through the real scan", and its Q is "what the
+    archive's coverage gives with random values: its outages, its changes in which eggs report, its
+    partial windows"."""
+
+    def test_the_clones_unscored_counts_are_the_archives_damage(self, built: Built) -> None:
+        """Oracle: the damage cut into the archive, which the clone keeps."""
+        echo = built.clone_verdict["result"]["scan"]["config_echo"]
+        holdout = _holdout(built.clone_out)
+        assert echo["n_skipped"] == len(NO_FEATURE - holdout) > 0
+        assert echo["n_partial"] == len(PARTIAL - holdout) > 0
+        assert echo["archive_dir"] == str(built.clone_archive.resolve())
+
+    def test_it_scores_the_archives_windows_with_other_values(self, built: Built) -> None:
+        """Every window the archive's coverage leaves scorable is scored, and none holds the
+        archive's score: the values are the clone's draws."""
+        every = {_key(t) for t in build_window_starts(START, END)}
+        clone, real = _scores(built.clone_out), _scores(built.out)
+        assert set(clone.index) == every - _holdout(built.clone_out) - NO_FEATURE - PARTIAL
+        both = sorted(set(clone.index) & set(real.index))
+        assert len(both) > len(every) // 2  # a comparison over most of the grid
+        assert (clone.loc[both].to_numpy() != real.loc[both].to_numpy()).all()
+
+    def test_its_q_and_diurnality_are_its_fields(self, built: Built) -> None:
+        """(a-iv)'s single-replicate Q and (c)'s measurement on the field formed here from the
+        clone's chunks, against the real field's, which differ."""
+        result = built.clone_verdict["result"]
+        clone, real = _field(built.clone_out), _field(built.out)
+        q = cross_day_structure(clone)
+        assert q is not None and result["scan"]["structure_q"] == q
+        assert result["q_above_band"] is (q > 18.42)
+        ours = diurnality_from_field(clone)
+        assert result["diurnality"] == {
+            "acf_at_period": ours.acf_at_period,
+            "tod_amplitude": ours.tod_amplitude,
+        }
+        assert cross_day_structure(real) != cross_day_structure(clone)
+        assert diurnality_from_field(real) != ours
+
+    def test_its_label_names_the_one_main_set_clone(self, built: Built) -> None:
+        label = built.clone_verdict["result"]["clone_label"]
+        raw = json.loads((built.clone_raw / CLONE_MARKER_NAME).read_text())
+        assert (label["seed"], label["replicate"]) == (RNG_SEED, 0)
+        assert (label["first_day"], label["last_day"]) == (FIRST.isoformat(), LAST.isoformat())
+        assert (label["mean"], label["chi2"], label["n_values"]) == (
+            raw["mean"],
+            raw["chi2"],
+            raw["n_values"],
+        )
+        assert label["n_values"] == DAYS * 86_400 * 3 - 3 * (1 + 2_400 + 1)
+
+    def test_both_verdicts_read_and_the_clones_came_first(self, registered: Built) -> None:
+        """The clone's reading, and the order the real compose enforced, in the two timestamps."""
+        reading = read_clone_verdict(registered.clone_verdict)
+        assert reading.structure_q == registered.clone_verdict["result"]["scan"]["structure_q"]
+        assert reading.git_commit == registered.driver_verdict["git_commit"] == HEAD
+        clone_at = datetime.fromisoformat(registered.clone_verdict["timestamp"])
+        real_at = datetime.fromisoformat(registered.driver_verdict["timestamp"])
+        assert clone_at < real_at
 
 
 # ------------------------------------------------------------------------------- the plan

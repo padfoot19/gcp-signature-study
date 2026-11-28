@@ -11,37 +11,56 @@ composes the chunks' field through the runner's own composition. The orchestrati
 :mod:`gcpsig.controls.phase4_run` and is tested there; this is its command line, with the provenance
 a cluster record needs.
 
+The order (the Lock-in clause, §6.8 item 5 (a-iv)): "The first read of the main set's files after K
+builds a pseudorandom clone of the main set and pushes it through the Phase-4 scan. The real scan's
+result is read after it." The clone's run is this driver's steps on the clone's cleaned archive
+(``--pseudorandom-clone``), and the real run's ``compose`` refuses until the clone's verdict is
+recorded, at this commit, on the main set and the registered calendar
+(``s1-phase4-pseudorandom-arms``).
+
 Steps
 -----
-- ``fit``: check the run's inputs as the runner does — a real run (``--real``) reads the main set
-  and the pinned main-set calendar, and is refused before the fit otherwise — then fit the scorer
-  on the 10% holdout and write the fit and its record. ``--synthetic-stand-in`` makes a dry run on a
-  synthetic archive, any span and calendar; one of the two is required.
+- ``clone``: clone the main set's daily files from ``--raw`` into ``--clone`` (§6.8.1's
+  construction, replicate 0), clean the clone into ``--archive`` as the archive is cleaned, and
+  label that directory (:func:`gcpsig.controls.phase4_run.build_main_set_clone`).
+- ``fit``: check the run's inputs as the runner does — a real run (``--real``) and the clone's
+  (``--pseudorandom-clone``) read the main set and the pinned main-set calendar, and are refused
+  before the fit otherwise; a real run refuses an archive labelled a clone, and the clone's run
+  refuses one that is not the main-set clone's — then fit the scorer on the 10% holdout and write
+  the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
+  and calendar; one of the three is required.
 - ``blocks``: print the scan array's table.
 - ``scan --index K``: one block of chunks, each saved with its record as it finishes; a resubmitted
   block scans only what is missing.
 - ``compose``: the fit's and every chunk's record must name this commit and the fit's archive; the
   §6.6 test, its three sensitivity arms, Outcome 5's Q and the seasonal amplitude are run on the
-  chunks' field, and the verdict is written once. A real verdict is then read back as the post-lock
-  assembly reads it (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`), and a verdict that
-  does not read exits 1.
+  chunks' field, and the verdict is written once. A real run's ``compose`` takes the clone's run
+  directory (``--clone-run``) and refuses before reading a score unless its verdict admits it. A
+  clone run's verdict also carries its Q against 18.42 and (c)'s diurnality. A real or a clone
+  verdict is then read back as its reader reads it
+  (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, :func:`~gcpsig.controls.phase4_run.
+  read_clone_verdict`), and a verdict that does not read exits 1.
 - ``status``: the run's progress.
 
 The span defaults to the main set, :data:`gcpsig.config.MAIN_SET` (2000–2015 since amendment
-2026-11-15); ``--first`` and ``--last`` set another for a dry run, which a real run refuses.
+2026-11-15); ``--first`` and ``--last`` set another for a dry run, which a real or clone run refuses.
 
 Usage::
 
+    python scripts/study1_phase4_run.py clone --raw RAW --clone CR --archive CA
+    python scripts/study1_phase4_run.py fit --archive CA --calendar C --out COUT --pseudorandom-clone
+    python scripts/study1_phase4_run.py scan --index K --archive CA --out COUT --workers 12
+    python scripts/study1_phase4_run.py compose --calendar C --out COUT
     python scripts/study1_phase4_run.py fit --archive A --calendar C --out OUT --real
     python scripts/study1_phase4_run.py blocks --out OUT
     python scripts/study1_phase4_run.py scan --index K --archive A --out OUT --workers 12
-    python scripts/study1_phase4_run.py compose --calendar C --out OUT
+    python scripts/study1_phase4_run.py compose --calendar C --out OUT --clone-run COUT
     python scripts/study1_phase4_run.py status --out OUT
 
 What this does not do: it cannot tell which archive it read (the archive is a path, recorded and
-compared between steps), and it does not enforce the Lock-in clause's order, the main-set clone's
-scan before the real scan's result is read, since that scan has no record yet
-(``s1-phase4-pseudorandom-arms``).
+compared between steps). A real run refuses an archive the clone step labelled, but a clone cleaned
+by hand, unlabelled, would pass it. Nor does it check that the clone's build was the first read of
+the main set's files after K: only that the clone's scan was recorded before the real one's result.
 """
 
 from __future__ import annotations
@@ -52,19 +71,25 @@ from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_run import (
+    CLONE_VERDICT_FILE,
     VERDICT_FILE,
     Phase4RunPlan,
+    build_main_set_clone,
+    compose_clone_run,
     compose_run,
     fit_run,
     load_run_calendar,
     plan_from_record,
+    read_clone_verdict,
     read_fit_record,
     read_phase4_verdict,
     run_status,
     scan_block,
+    write_clone_verdict,
     write_run_verdict,
 )
 from gcpsig.controls.phase4_scan_run import CHUNKS_PER_BLOCK, SCAN_CHUNK_DAYS
@@ -92,6 +117,25 @@ def _grid(first: str, last: str) -> ControlGrid:
     return ControlGrid(datetime(a.year, a.month, a.day, tzinfo=timezone.utc), (b - a).days + 1)
 
 
+def cmd_clone(args: argparse.Namespace) -> int:
+    """Clone the main set's daily files, clean the clone, and label its cleaned directory."""
+    commit = _start()
+    doc = build_main_set_clone(
+        Path(args.raw),
+        Path(args.clone),
+        Path(args.archive),
+        git_head=commit,
+        before_record=lambda: _end_check(commit),
+    )
+    print(
+        f"cloned {doc['n_files']} daily files of {doc['first_day']} to {doc['last_day']} "
+        f"(replicate {doc['replicate']}): mean {doc['mean']}, chi2 {doc['chi2']} on "
+        f"{doc['n_values']} values; cleaned into {args.archive}, {len(doc['parquet_sha256'])} "
+        "parquet files"
+    )
+    return 0
+
+
 def cmd_fit(args: argparse.Namespace) -> int:
     """Check the inputs, fit the scorer once, and write the fit and its record."""
     commit = _start()
@@ -101,6 +145,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         synthetic_stand_in=stand_in,
         chunk_days=args.chunk_days,
         per_block=args.per_block,
+        pseudorandom_clone=bool(args.pseudorandom_clone),
     )
     events, rejected = load_run_calendar(Path(args.calendar), synthetic_stand_in=stand_in)
     out = Path(args.out)
@@ -145,15 +190,48 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compose_clone(args: argparse.Namespace, commit: str, out: Path) -> int:
+    """Compose the clone run: its verdict, with Q against 18.42 and (c), written and read back."""
+    if args.clone_run is not None:
+        raise ValueError("the clone's own run is composed without --clone-run")
+    events, rejected = load_run_calendar(Path(args.calendar), synthetic_stand_in=False)
+    result = compose_clone_run(out, events, rejected, git_head=commit)
+    _end_check(commit)
+    write_clone_verdict(result, out, git_commit=commit, notes=args.notes)
+    try:
+        reading = read_clone_verdict(read_verdict_envelope(out / CLONE_VERDICT_FILE))
+    except ValueError as exc:
+        raise SystemExit(f"the clone's verdict was written and does not read: {exc}") from None
+    print(
+        f"wrote {out / CLONE_VERDICT_FILE}: the main-set clone's Q = {reading.structure_q} "
+        f"against {reading.single_band} (above: {reading.q_above_band}), "
+        f"{reading.structure_empty_days} days unscored; (c) 24-h ACF {reading.acf_at_period:.4g}, "
+        f"time-of-day amplitude {reading.tod_amplitude:.4g}; unscored {reading.n_skipped} with no "
+        f"feature and {reading.n_partial} partial"
+    )
+    return 0
+
+
 def cmd_compose(args: argparse.Namespace) -> int:
-    """Compose the chunks into the §6.6 verdict, write it once, and read a real one back."""
+    """Compose the chunks into the verdict, write it once, and read a real or clone one back.
+
+    A real run's composition reads the clone's verdict from ``--clone-run`` first, and is refused
+    without one that admits it (:func:`gcpsig.controls.phase4_run.require_clone_verdict`).
+    """
     commit = _start()
     out = Path(args.out)
     plan = plan_from_record(read_fit_record(out))
+    if plan.pseudorandom_clone:
+        return _compose_clone(args, commit, out)
     events, rejected = load_run_calendar(
         Path(args.calendar), synthetic_stand_in=plan.synthetic_stand_in
     )
-    result = compose_run(out, events, rejected, git_head=commit)
+    clone_verdict = (
+        None
+        if args.clone_run is None
+        else read_verdict_envelope(Path(args.clone_run) / CLONE_VERDICT_FILE)
+    )
+    result = compose_run(out, events, rejected, git_head=commit, clone_verdict=clone_verdict)
     _end_check(commit)
     write_run_verdict(result, out, git_commit=commit, notes=args.notes)
     headline = result.aggregate["headline"]
@@ -174,6 +252,12 @@ def cmd_compose(args: argparse.Namespace) -> int:
         f"reads: enrichment={reading.enrichment}, "
         f"event_independent_anomalies={reading.event_independent_anomalies}"
     )
+    if clone_verdict is not None:  # a real run's, admitted by compose_run
+        clone = read_clone_verdict(clone_verdict)
+        print(
+            f"Outcome 5's Q = {reading.structure_q:.6g} against {STRUCTURE_Q_BAND}; beside it the "
+            f"main-set clone's Q = {clone.structure_q} (above the band: {clone.q_above_band})"
+        )
     return 0
 
 
@@ -186,12 +270,22 @@ def cmd_status(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("clone")
+    k.add_argument("--raw", required=True, help="the main set's raw daily files")
+    k.add_argument("--clone", required=True, help="a new directory for the clone's daily files")
+    k.add_argument("--archive", required=True, help="a new directory for the cleaned clone")
+    k.set_defaults(fn=cmd_clone)
     f = sub.add_parser("fit")
     f.add_argument("--archive", required=True)
     f.add_argument("--calendar", required=True)
     f.add_argument("--out", required=True)
     kind = f.add_mutually_exclusive_group(required=True)
     kind.add_argument("--real", action="store_true", help="the real archive, after lock-in")
+    kind.add_argument(
+        "--pseudorandom-clone",
+        action="store_true",
+        help="the main set's clone, after K and before the real result is read",
+    )
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
     f.add_argument("--first", default=MAIN_SET[0].isoformat())
     f.add_argument("--last", default=MAIN_SET[1].isoformat())
@@ -210,6 +304,9 @@ def _parser() -> argparse.ArgumentParser:
     c = sub.add_parser("compose")
     c.add_argument("--calendar", required=True)
     c.add_argument("--out", required=True)
+    c.add_argument(
+        "--clone-run", default=None, help="a real run's: the main-set clone's run directory"
+    )
     c.add_argument("--notes", default="")
     c.set_defaults(fn=cmd_compose)
     t = sub.add_parser("status")
