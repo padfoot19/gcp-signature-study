@@ -24,6 +24,13 @@ Pipeline (executed by :func:`run_phase4_anomaly_scan`)
    :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The three
    sensitivity arms are reported and decide nothing.
 
+Step 1's input checks are :func:`check_phase4_inputs`, and steps 4 and 5 are
+:func:`compose_phase4_anomaly_scan`. The real run does not call this runner: a full-archive scan is
+about 560 core-hours, so it fits once and scans in date-range chunks
+(:mod:`gcpsig.controls.phase4_run`, ``scripts/study1_phase4_run.py``), and composes its chunks'
+field through the same two functions, so its verdict is the one this runner would write (tested on
+a small archive; split out 2026-11-28 for ``s1-phase4-run-driver``).
+
 What changed on 2026-09-25
 --------------------------
 The runner computed the top-``k`` enrichment verdict against a block bootstrap, and required the
@@ -48,9 +55,9 @@ surfaces in ``config_echo``, and the lock-in aggregator refuses it on a dry run'
 docstring said from chunk 6 that the aggregator consumed this table, and it had no row). The real
 run's verdict comes after lock-in, and the gate refuses one present at lock-in (amendment
 2026-10-02). A real run (``synthetic_stand_in=False``) is refused before the fit unless it reads
-Phase 4's registered inputs, the main set and the registered calendar; auditing its verdict's echo
-is owed by the post-lock outcome assembly (``docs/commitment_registry.yaml``,
-``s1-phase4-run-driver``).
+Phase 4's registered inputs, the main set and the registered calendar. The post-lock assembly's
+audit of a real verdict's echo is :func:`gcpsig.controls.phase4_run.read_phase4_verdict`
+(``docs/commitment_registry.yaml``, ``s1-phase4-run-driver``).
 
 References
 ----------
@@ -70,6 +77,8 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final
 
+import pandas as pd
+
 # The scan module itself, not its functions: the runner calls ``fit_holdout_scorer`` and
 # ``run_scan`` through it, so a test can substitute the scan and run the §6.6 test for real.
 from gcpsig.anomaly import scan as scan_module
@@ -83,6 +92,8 @@ from gcpsig.anomaly.enrichment import (
     TROPICAL_YEAR_DAYS,
     WINDOW_LAG_CORRELATIONS,
     AggregateEnrichment,
+    AggregateEventArms,
+    AggregateScoreField,
     EventWindow,
     aggregate_enrichment,
     aggregate_event_arms,
@@ -125,6 +136,34 @@ ARMS: Final[tuple[str, ...]] = (
     "headline_minus_peace_day",
     "include_ignored",
 )
+
+#: The registered values of the audited constants a Phase-4 verdict's ``config_echo`` carries: the
+#: scan's, the §6.6 aggregate's and Outcome 5's, each read from its one owner and written as the echo
+#: writes it. One list for the two audits that read it: the lock-in gate's Phase-4 row
+#: (``aggregator.PREREGISTERED_DEFAULTS``, on a dry run) and the post-lock reading of the real verdict
+#: (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`). It was the aggregator's own row until
+#: 2026-11-28, when the post-lock reading needed it from a module that does not reach the calibration
+#: anchor (§7.8-D3), as the aggregator does. The values the pre-registration states are pinned apart
+#: from this table, in ``TestConfigEchoAuditTable``.
+PREREGISTERED_ECHO: Final[dict[str, Any]] = {
+    "seed": int(RNG_SEED),
+    "zero_tolerance": float(ZERO_TOLERANCE),
+    "subspace_threshold": float(SUBSPACE_THRESHOLD),
+    "svd_rcond_factor": float(SVD_RCOND_FACTOR),
+    "k_neighbors": int(K_NEIGHBORS),
+    "window_seconds": int(WINDOW_SECONDS),
+    "stride_seconds": int(STRIDE_SECONDS),
+    "holdout_fraction": float(HOLDOUT_FRACTION),
+    "aggregate_p_threshold": float(AGGREGATE_P_THRESHOLD),
+    "seasonal_harmonics": [int(h) for h in SEASONAL_HARMONICS],
+    "tropical_year_days": float(TROPICAL_YEAR_DAYS),
+    "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
+    "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
+    "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
+    # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
+    "structure_max_lag_days": int(STRUCTURE_MAX_LAG_DAYS),
+    "structure_q_band": float(STRUCTURE_Q_BAND),
+}
 
 #: Maps the verdict zone to the lock-in aggregator's severity tier. ``None`` means "clean — emit no
 #: finding". Both zones are clean outcomes of a calibrated test: the retired zones that carried a
@@ -267,6 +306,84 @@ def run_phase4_anomaly_scan(
         with a scored window at its own times; or if a kwarg violates the Phase 4 library's
         validation.
     """
+    check_phase4_inputs(
+        start_date=start_date,
+        end_date=end_date,
+        events=events,
+        rejected_events=rejected_events,
+        synthetic_stand_in=synthetic_stand_in,
+    )
+    archive_path = Path(archive_dir)
+    if not archive_path.is_dir():
+        raise FileNotFoundError(
+            f"archive_dir does not exist: {archive_path}; pass a path to "
+            f"a directory containing {{YYYY}}.parquet files"
+        )
+
+    fit = scan_module.fit_holdout_scorer(
+        archive_path,
+        start_date,
+        end_date,
+        holdout_cache_dir=holdout_cache_dir,
+        seed=seed,
+        window_seconds=WINDOW_SECONDS,
+        stride_seconds=STRIDE_SECONDS,
+        holdout_fraction=holdout_fraction,
+        k_neighbors=k_neighbors,
+    )
+    scan = scan_module.run_scan(
+        archive_path,
+        start_date,
+        end_date,
+        fit.scorer,
+        holdout_window_starts=fit.holdout_window_starts,
+        window_seconds=WINDOW_SECONDS,
+        stride_seconds=STRIDE_SECONDS,
+    )
+    score_field = build_aggregate_score_field(scan.scores, start_date=start_date, end_date=end_date)
+    return compose_phase4_anomaly_scan(
+        score_field,
+        start_date=start_date,
+        end_date=end_date,
+        events=events,
+        rejected_events=rejected_events,
+        synthetic_stand_in=synthetic_stand_in,
+        archive_dir=str(archive_path),
+        holdout_size=len(fit.holdout_window_starts),
+        n_skipped=scan.n_skipped_windows,
+        n_partial=scan.n_partial_windows,
+        holdout_fraction=holdout_fraction,
+        k_neighbors=k_neighbors,
+        seed=seed,
+    )
+
+
+def check_phase4_inputs(
+    *,
+    start_date: datetime,
+    end_date: datetime,
+    events: Sequence[EventWindow],
+    rejected_events: Sequence[EventWindow],
+    synthetic_stand_in: bool,
+) -> AggregateEventArms:
+    """Refuse a Phase-4 run's inputs before anything is computed from them; return its event arms.
+
+    The runner's entry checks, applied by :func:`run_phase4_anomaly_scan` before the fit and by
+    :func:`compose_phase4_anomaly_scan` before the verdict, so the chunked run
+    (:mod:`gcpsig.controls.phase4_run`) applies them at its fit and again at its composition. A real
+    run (``synthetic_stand_in=False``) reads Phase 4's registered inputs: the main set (§4.3,
+    amendment 2026-10-02), the registered calendar (``PHASE4_CALENDAR_SHA256``) and its three
+    Include-rejected events (``PHASE4_REJECTED_SHA256``). A dry run reads any span and calendar.
+
+    Raises
+    ------
+    TypeError
+        If ``synthetic_stand_in`` is not a ``bool``.
+    ValueError
+        If the two event lists share an event id; the span is not a UTC-midnight start of two or
+        more whole days; a real run's span is not the main set, or its accepted or rejected events
+        are not the registered ones; or the headline set is empty.
+    """
     if type(synthetic_stand_in) is not bool:
         raise TypeError(
             f"synthetic_stand_in must be a bool; got {type(synthetic_stand_in).__name__} "
@@ -305,35 +422,75 @@ def run_phase4_anomaly_scan(
     arms = aggregate_event_arms(events)
     if not arms.headline:
         raise ValueError("the headline set is empty: every event touches 29 December - 4 January")
+    return arms
 
-    archive_path = Path(archive_dir)
-    if not archive_path.is_dir():
-        raise FileNotFoundError(
-            f"archive_dir does not exist: {archive_path}; pass a path to "
-            f"a directory containing {{YYYY}}.parquet files"
+
+def compose_phase4_anomaly_scan(
+    score_field: AggregateScoreField,
+    *,
+    start_date: datetime,
+    end_date: datetime,
+    events: Sequence[EventWindow],
+    rejected_events: Sequence[EventWindow],
+    synthetic_stand_in: bool,
+    archive_dir: str,
+    holdout_size: int,
+    n_skipped: int,
+    n_partial: int,
+    holdout_fraction: float = HOLDOUT_FRACTION,
+    k_neighbors: int = K_NEIGHBORS,
+    seed: int = RNG_SEED,
+) -> Phase4AnomalyScanResult:
+    r"""Run the §6.6 test on a scan's score field and pack the Phase-4 result.
+
+    Steps 4 and 5 of :func:`run_phase4_anomaly_scan`, which calls this on its one-process scan; the
+    chunked run (:func:`gcpsig.controls.phase4_run.compose_run`) calls it on the field it forms from
+    its chunks, so the two paths share every step after the field. The inputs are checked again
+    (:func:`check_phase4_inputs`), so no path composes a real verdict off the main set or on another
+    calendar, and the field must be the span's.
+
+    Parameters
+    ----------
+    score_field
+        :func:`~gcpsig.anomaly.enrichment.build_aggregate_score_field` of the scan's scores over
+        ``[start_date, end_date)``.
+    start_date, end_date, events, rejected_events, synthetic_stand_in
+        As for :func:`run_phase4_anomaly_scan`.
+    archive_dir
+        The archive the scan read, as echoed.
+    holdout_size
+        Windows the variance-norm holdout drew (fit-only, never scored).
+    n_skipped, n_partial
+        The scan's two unscored counts: windows with no feature, and windows with some complete
+        sub-paths but not all (amendment 2026-11-27, second entry).
+    holdout_fraction, k_neighbors, seed
+        The values the fit used, echoed.
+
+    Returns
+    -------
+    Phase4AnomalyScanResult
+
+    Raises
+    ------
+    TypeError, ValueError
+        As :func:`check_phase4_inputs`; ``ValueError`` too if the field is not the span's, or the
+        headline has no event with a scored window at its own times.
+    """
+    arms = check_phase4_inputs(
+        start_date=start_date,
+        end_date=end_date,
+        events=events,
+        rejected_events=rejected_events,
+        synthetic_stand_in=synthetic_stand_in,
+    )
+    days = aggregate_span_days(start_date, end_date)
+    if score_field.start != pd.Timestamp(start_date).tz_convert("UTC") or (
+        score_field.n_days != days
+    ):
+        raise ValueError(
+            f"the score field covers {score_field.n_days} days from {score_field.start}, not the "
+            f"span's {days} from {start_date.isoformat()}"
         )
-
-    fit = scan_module.fit_holdout_scorer(
-        archive_path,
-        start_date,
-        end_date,
-        holdout_cache_dir=holdout_cache_dir,
-        seed=seed,
-        window_seconds=WINDOW_SECONDS,
-        stride_seconds=STRIDE_SECONDS,
-        holdout_fraction=holdout_fraction,
-        k_neighbors=k_neighbors,
-    )
-    scan = scan_module.run_scan(
-        archive_path,
-        start_date,
-        end_date,
-        fit.scorer,
-        holdout_window_starts=fit.holdout_window_starts,
-        window_seconds=WINDOW_SECONDS,
-        stride_seconds=STRIDE_SECONDS,
-    )
-    score_field = build_aggregate_score_field(scan.scores, start_date=start_date, end_date=end_date)
     # The headline is computed first, so a headline with no scored event raises before anything
     # else. The all-events arm contains it, so only the Peace-Day arm can lack a scored event while
     # the headline has one; an arm that decides nothing must not be able to block the verdict, so it
@@ -364,17 +521,17 @@ def run_phase4_anomaly_scan(
     )
 
     config_echo = _build_config_echo(
-        archive_dir=str(archive_path),
+        archive_dir=archive_dir,
         start_date=start_date,
         end_date=end_date,
         synthetic_stand_in=synthetic_stand_in,
         holdout_fraction=holdout_fraction,
         k_neighbors=k_neighbors,
         seed=seed,
-        holdout_size=len(fit.holdout_window_starts),
-        n_scored=len(scan.scores),
-        n_skipped=scan.n_skipped_windows,
-        n_partial=scan.n_partial_windows,
+        holdout_size=holdout_size,
+        n_scored=score_field.n_windows_scored,
+        n_skipped=n_skipped,
+        n_partial=n_partial,
         calendar_sha256=events_digest(events),
         rejected_sha256=events_digest(rejected_events),
     )
