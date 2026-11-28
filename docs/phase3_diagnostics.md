@@ -1676,6 +1676,8 @@ Generator (v) at 9ρ_w is all but invisible to every procedure. Test A is clean 
 2. A per-day unpack cache in the matcher, byte-identical by construction. A window's candidates fall on about 195 days, so the unpack runs once a day, not once a candidate. It saves about 100 core-hours, a dollar, which the ledger's pricing rule calls not worth any risk to exactness. It is worth it only for wall time.
 3. Have `record` load the contrasts `prepare` saved rather than preparing again, which saves about 31 h of wall time. Test C's blocks are already checked against them by fingerprint.
 
+*(Decided 2026-11-28 by the owner: option 1, a walltime of about 168 h, with `record` unchanged. Option 3 proved larger than stated here: `prepare` saves only Test C's contrasts, so `record` reading its state would mean saving every contrast, the matched headline windows, §8's arms and the period rule's blocks, and proving the record byte-identical either way, to save about 31 h of one job's wall time. The job file's submit lines carry the walltime.)*
+
 **Caveats.**
 - The per-candidate cost is one synthetic week's. The archive's day files differ in size and in reporting gaps.
 - The candidate count reads criteria 1, 2 and 4 only. Criteria 3 and 5 and the sub-path check are part of the measured per-candidate cost, not of the count.
