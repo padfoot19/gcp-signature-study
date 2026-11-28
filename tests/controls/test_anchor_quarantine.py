@@ -20,8 +20,9 @@ The assertions:
 1. ``test_inference_path_modules_do_not_reach_anchor`` — for every code
    file in the project outside the calibration code, the tests and
    ``scripts/`` (assertion 4's): every ``.py`` under ``src/gcpsig/``
-   *outside* ``src/gcpsig/controls/``, the two modules inside it that run
-   on the main set (:data:`_MAIN_SET_MODULES_IN_CONTROLS`), ``notebooks/``,
+   *outside* ``src/gcpsig/controls/``, the modules inside it that run
+   on the main set (:data:`_MAIN_SET_MODULES_IN_CONTROLS`; three since 2026-11-28, when the §6.6
+   run's chunked driver joined, and the code it reuses was moved off the anchor), ``notebooks/``,
    and any directory added later (:func:`_quarantined_roots`), walk the transitive
    import graph and assert ``gcpsig.controls.anchor`` is
    unreachable. The transitive walk is
@@ -123,6 +124,7 @@ _GCPSIG_PREFIX = "gcpsig."
 #: the subtree is (§7.8-D3 as amended 2026-10-30).
 _MAIN_SET_MODULES_IN_CONTROLS = (
     _CONTROLS_DIR / "runners" / "phase4_anomaly_scan.py",  # Phase 4's main-set run
+    _CONTROLS_DIR / "phase4_run.py",  # its chunked driver and the verdict's post-lock reading
     _CONTROLS_DIR / "genuineness.py",  # §6.8.6's gate, read on the main-set rejection
 )
 

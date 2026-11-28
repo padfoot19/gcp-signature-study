@@ -36,8 +36,11 @@ from typing import Any
 
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import (
+    check_scan_emissions,
     load_main_set_calendar,
     production_plan,
+    recall_overlays,
+    recall_plant_record,
     run_provenance,
     start_state,
     unmoved,
@@ -49,14 +52,11 @@ from gcpsig.controls.phase4_scan_run import (
     FIT_RECORD,
     RECALL_REPLICATE,
     block_record_name,
-    check_scan_emissions,
     chunk_path,
     emit_replicate,
     fit_replicate,
     load_fit,
     read_record,
-    recall_overlays,
-    recall_plant_record,
     recorded_chunks,
     replicate_dir,
     replicate_seed,

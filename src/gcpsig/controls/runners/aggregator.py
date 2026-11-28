@@ -126,19 +126,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
-from gcpsig.anomaly.enrichment import (
-    AGGREGATE_P_THRESHOLD,
-    NEW_YEAR_EXCLUSION_DATES,
-    PEACE_DAY_EXCLUSION_DATES,
-    SEASONAL_HARMONICS,
-    STRUCTURE_MAX_LAG_DAYS,
-    STRUCTURE_Q_BAND,
-    TROPICAL_YEAR_DAYS,
-    WINDOW_LAG_CORRELATIONS,
-)
-from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
-from gcpsig.anomaly.score import K_NEIGHBORS
-from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
+from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.audit.post_lock_freeze import registration_commit as _registration_in_header
 from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
@@ -201,6 +189,9 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.phase4_anomaly_scan import (
+    PREREGISTERED_ECHO as PHASE4_PREREGISTERED_ECHO,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_BAND,
     FIDELITY_REPLICATES,
@@ -487,25 +478,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # chunk 6 that this table consumed its echo; it had no row, so a Phase-4 verdict run at any k,
     # holdout or seed passed. A verdict of the retired top-k test carries none of the aggregate's
     # keys and is refused here too.
-    PHASE4_ANOMALY_SCAN_CONTROL_ID: {
-        "seed": int(RNG_SEED),
-        "zero_tolerance": float(ZERO_TOLERANCE),
-        "subspace_threshold": float(SUBSPACE_THRESHOLD),
-        "svd_rcond_factor": float(SVD_RCOND_FACTOR),
-        "k_neighbors": int(K_NEIGHBORS),
-        "window_seconds": int(WINDOW_SECONDS),
-        "stride_seconds": int(STRIDE_SECONDS),
-        "holdout_fraction": float(HOLDOUT_FRACTION),
-        "aggregate_p_threshold": float(AGGREGATE_P_THRESHOLD),
-        "seasonal_harmonics": [int(h) for h in SEASONAL_HARMONICS],
-        "tropical_year_days": float(TROPICAL_YEAR_DAYS),
-        "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
-        "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
-        "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
-        # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
-        "structure_max_lag_days": int(STRUCTURE_MAX_LAG_DAYS),
-        "structure_q_band": float(STRUCTURE_Q_BAND),
-    },
+    # One list with the post-lock reading of the real verdict, which reads it from the runner, a
+    # module that does not reach the calibration anchor (2026-11-28, s1-phase4-run-driver).
+    PHASE4_ANOMALY_SCAN_CONTROL_ID: dict(PHASE4_PREREGISTERED_ECHO),
     # The legacy per-small-set sweep (POWER_SWEEP_CONTROL_ID) and the per-window Outcome-8
     # construction check (OUTCOME8_CONTROL_ID) are no longer audited here: neither gates anything,
     # and their "pre-registered" defaults were retired or never registered (review findings C6,

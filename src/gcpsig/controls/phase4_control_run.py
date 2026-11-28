@@ -29,20 +29,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import multiprocessing as mp
-import os
 import re
-import resource
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
-import pandas as pd
+import numpy as np
 
 from gcpsig.anomaly.enrichment import EventWindow, aggregate_event_arms
+from gcpsig.anomaly.scan import WINDOW_SECONDS
 from gcpsig.config import MAIN_SET, RNG_SEED
+from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import (
     KNN_STREAMS,
@@ -53,20 +54,29 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
-from gcpsig.controls.phase4_scan_run import check_scan_emissions, scan_commits, write_exclusive
-from gcpsig.controls.runners._verdict import (
-    GIT_COMMIT_UNAVAILABLE,
-    code_commit,
-    driver_repository_mismatch,
-    source_state,
+from gcpsig.controls.phase4_scan_run import (
+    EMIT_RECORD,
+    N_EGGS,
+    RECALL_REPLICATE,
+    SCAN_PART_REPLICATES,
+    plant_overlays,
+    read_record,
+    replicate_dir,
+    replicate_seed,
+    scan_commits,
+    write_exclusive,
 )
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
+from gcpsig.controls.runners._verdict import run_provenance as run_provenance
+from gcpsig.controls.runners._verdict import start_state as start_state
+from gcpsig.controls.runners._verdict import unmoved as unmoved
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CENTRAL_MAGNITUDES,
     KNN_CROSSCHECK_REPLICATES,
-    PHASE4_CALENDAR_SHA256,
     POSITIVE_REPLICATES,
     POSITIVE_STREAMS,
     RUN_MAGNITUDES,
+    SCAN_ARCHIVE_STREAM,
     TYPE_I_REPLICATES,
     TYPE_I_STREAMS,
     DiurnalityResult,
@@ -79,8 +89,22 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     phase4_positive_block,
     phase4_type_i_block,
     positive_control,
+    recall_placements,
     type_i_arm,
 )
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    MAIN_SET_CALENDAR_SHA256 as MAIN_SET_CALENDAR_SHA256,
+)
+from gcpsig.controls.runners.phase4_enrichment_control import load_calendar as load_calendar
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    load_main_set_calendar as load_main_set_calendar,
+)
+from gcpsig.controls.synthetic import SecondOverlay, SharedCoinInterEggGenerator
+
+# ``start_state``, ``unmoved`` and ``run_provenance`` (from ``_verdict``) and the main-set calendar's
+# pin and loaders (from ``phase4_enrichment_control``) are re-exported: they lived here until
+# 2026-11-28, and moved so that the §6.6 run can use them without reaching the calibration anchor,
+# which this module reaches through the recall plant's strength (§7.8-D3).
 
 #: The main set (§4.3), the span every production task runs on, read from its one owner
 #: (``gcpsig.config.MAIN_SET``): 2000-01-01 for 5,844 days (5,479, to the end of 2014, until
@@ -312,58 +336,6 @@ def _check_streams(records: list[dict[str, Any]], attested: Mapping[str, str]) -
             )
 
 
-def start_state(driver: Path, *, code_root: Path | None = None) -> str:
-    """Return the commit a §6.8.5 driver's records will name, refusing one that cannot vouch for a run.
-
-    The verdict drivers' start check (``scripts/study1_generator_battery.py``): the driver and the
-    ``gcpsig`` it imported must be one checkout, and ``src/`` and the driver clean, untracked files
-    included, which ``git diff`` (the PBS guard) does not see and which can shadow a tracked module.
-    The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1). A record names
-    this commit, after :func:`unmoved` confirms nothing moved while it was computed.
-
-    ``code_root`` is the imported code's location, by default this package's.
-
-    Raises
-    ------
-    RuntimeError
-        If the driver's repository is not the imported code's, the commit is unknown, or
-        ``src/`` or the driver is dirty or cannot be read.
-    """
-    root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
-    mismatch = driver_repository_mismatch(driver.resolve().parents[1], **root)
-    if mismatch is not None:
-        raise RuntimeError(mismatch)
-    commit, dirty = source_state(also=(driver,), **root)
-    if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
-        raise RuntimeError(
-            f"the code to run is at {commit} with src/ or {driver.name} dirty={dirty}; a record "
-            "must name a clean commit"
-        )
-    return commit
-
-
-def unmoved(commit: str, driver: Path, *, code_root: Path | None = None) -> None:
-    """Refuse a record whose code moved since :func:`start_state` named ``commit``.
-
-    The verdict drivers' end check (the ``controls/runners/`` chunk-4 I7 rule): a commit landing
-    while a task ran was stamped on records the old code computed, since the record took its commit
-    when it was written. The §6.8.5 drivers checked at start only and stamped the write-time commit
-    (the ``scripts/`` round, chunk 3, lens 5, R1).
-
-    Raises
-    ------
-    RuntimeError
-        If the commit, or the cleanliness of ``src/`` and the driver, is not what it was at start.
-    """
-    root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
-    now = source_state(also=(driver,), **root)
-    if now != (commit, False):
-        raise RuntimeError(
-            f"HEAD or src/ moved while the task ran ({commit} -> {now}); the record would not name "
-            "the code that ran"
-        )
-
-
 def plan_record(plan: RunPlan) -> dict[str, Any]:
     """Return the plan as the JSON-able form a record carries (tuples as lists, as JSON reads)."""
     record = asdict(plan)
@@ -386,6 +358,158 @@ def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
     # skipped and compose could not parse (the scripts/ round, lens 5, R5).
     write_exclusive(path, json.dumps(record).encode("utf-8"))
     return path
+
+
+# ------------------------------------------------------------------- the recall replicate's plant
+# The plant's strength is a multiple of ρ_w, the calibration anchor's (§7.8-D3), so this is the
+# §6.8.5 code that reaches the anchor. It lived in ``phase4_scan_run`` until 2026-11-28, which
+# made the chunked scan reach it too; the §6.6 run reuses that scan on the main set, which the
+# anchor's quarantine forbids (``tests/controls/test_anchor_quarantine.py``).
+
+#: The recall plant's strength, a multiple of ρ_w at the replicate's 30 eggs and 900-s windows:
+#: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
+#: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
+RECALL_PLANT_MULTIPLE: Final[float] = 10.0
+
+
+def recall_rho() -> float:
+    """Return the recall plant's pairwise correlation, :data:`RECALL_PLANT_MULTIPLE` × ρ_w(30, 900 s)."""
+    return RECALL_PLANT_MULTIPLE * rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
+
+
+def recall_overlays(
+    grid: ControlGrid, events: Sequence[EventWindow], *, seed: int = RNG_SEED
+) -> tuple[SecondOverlay, ...]:
+    """Return the recall replicate's plants: generator (ii) in integer form at both placements.
+
+    :class:`~gcpsig.controls.synthetic.SharedCoinInterEggGenerator` differs from the null only in
+    its correlation, so what the scan sees in a planted window is the plant, not its marginal.
+    """
+    aligned, independent = recall_placements(grid, events, seed=seed)
+    rho = recall_rho()
+    return plant_overlays(
+        grid, [(aligned, rho), (independent, rho)], plant=SharedCoinInterEggGenerator
+    )
+
+
+def recall_plant_record(
+    overlays: Sequence[SecondOverlay], events: Sequence[EventWindow]
+) -> dict[str, Any]:
+    """Return what the recall replicate's emission records of its plant, and the composition checks.
+
+    ``events_sha256`` is :func:`~gcpsig.controls.runners.phase4_enrichment_control.events_digest`
+    of the calendar the plants were placed on (:func:`check_scan_emissions`). The generator and its
+    strength are read from the overlays themselves. They were typed constants, so the check compared
+    a constant with itself, and an archive planted by a superseded generator would compose (the
+    ``scripts/`` round, lens 5, R3). ``seconds_sha256`` digests the planted seconds, so that the
+    record shows what stream 34 drew: the counts are equal on any stream, and the verdict's echo of
+    it was a constant nothing could contradict (the ``controls/`` round, chunk 3, lens 1).
+
+    Raises
+    ------
+    ValueError
+        If the overlays do not share one generator and one strength.
+    """
+    kinds = {type(o.generator).__name__ for o in overlays}
+    rhos = {getattr(o.generator, "rho", None) for o in overlays}
+    if len(kinds) != 1 or len(rhos) != 1:
+        raise ValueError(f"the overlays carry generators {sorted(kinds)} at strengths {rhos}")
+    rho = rhos.pop()
+    rho_w = rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
+    seconds = hashlib.sha256()
+    for overlay in overlays:
+        for day in sorted(overlay.seconds):
+            seconds.update(day.isoformat().encode())
+            seconds.update(np.packbits(overlay.seconds[day]).tobytes())
+    return {
+        "generator": kinds.pop(),
+        "rho_over_rho_w": None if rho is None else float(rho) / rho_w,
+        "rho": None if rho is None else float(rho),
+        "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
+        "seconds_sha256": seconds.hexdigest(),
+        "events_sha256": events_digest(events),
+    }
+
+
+def check_scan_emissions(
+    scan_dir: Path,
+    parts: Sequence[str],
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    seed: int = RNG_SEED,
+) -> None:
+    """Check each composed scan part's archives were emitted for this composition.
+
+    Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so a record
+    written on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
+    refused. The seed is the one the driver states it passed, not one read back from the archive,
+    so this detects code on another stream table and not a draw that ignored its seed (the
+    ``controls/`` round, chunk 2, lens 3). The
+    driver has recorded it since the record was introduced (2026-09-26); nothing read it until
+    2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
+
+    (a-iv)'s replicates must carry no plant. The recall replicate's plant must be the one
+    :func:`recall_overlays` gives on ``events``, the calendar being composed: the emission record's
+    ``events_sha256`` must be that calendar's digest, and its generator, plant strength and planted
+    seconds must equal :func:`recall_plant_record`'s. Until 2026-10-21 nothing tied the two: the
+    emit step skipped a replicate already emitted, whatever its calendar, and the composition read
+    the plants at its own (the ``scripts/`` round, lens 3, I1: a recall replicate planted on the
+    pre-repair calendar reads 1.201 aligned against 0.661 independent on the registered one, and
+    fails (b)). A record from before the digest was recorded is checked on the rest, and the rest
+    cannot place a plant: the planted seconds are a total per placement, so a calendar that moves a
+    window and keeps its length plants the same totals. #96's repair (2026-10-08) is such a move, and
+    the registered calendar with it undone passes (the ``scripts/`` round, lens 8, L1). The
+    pre-repair calendar fails on the totals only because three other repairs changed lengths. What
+    places a digest-less record's calendar is its emit commit's pin, ``MAIN_SET_CALENDAR_SHA256``.
+
+    Raises
+    ------
+    ValueError
+        If a part is not a scan part, an emission record is missing or not an object, its seed is
+        not its replicate's, or a replicate's plant is not the one this composition expects.
+    """
+    unknown = sorted(set(parts) - set(SCAN_PART_REPLICATES))
+    if unknown:
+        raise ValueError(f"not scan parts: {unknown}")
+    for part in parts:
+        for r in SCAN_PART_REPLICATES[part]:
+            path = replicate_dir(scan_dir, r) / EMIT_RECORD
+            if not path.exists():
+                raise ValueError(f"replicate {r}: no emission record in {path.parent}")
+            emitted = read_record(path)
+            if emitted.get("seed") != replicate_seed(r, seed=seed):
+                raise ValueError(
+                    f"replicate {r} was emitted with seed {emitted.get('seed')!r}, not stream "
+                    f"{SCAN_ARCHIVE_STREAM}'s {replicate_seed(r, seed=seed)}"
+                )
+            plant = emitted.get("plant")
+            if r != RECALL_REPLICATE:
+                if plant is not None:
+                    raise ValueError(f"(a-iv) replicate {r} was emitted with a plant")
+                continue
+            expected = recall_plant_record(recall_overlays(grid, events, seed=seed), events)
+            if not isinstance(plant, dict):
+                raise ValueError(f"the recall replicate was emitted without its plant: {path}")
+            digest = plant.get("events_sha256")
+            if digest is not None and digest != expected["events_sha256"]:
+                raise ValueError(f"the recall replicate was planted on calendar {digest}")
+            drawn = plant.get("seconds_sha256")  # absent from a record before 2026-10-30
+            if drawn is not None and drawn != expected["seconds_sha256"]:
+                raise ValueError(f"the recall replicate planted other seconds: {drawn}")
+            mismatched = [
+                k for k in ("generator", "seconds_planted") if plant.get(k) != expected[k]
+            ]
+            for k in ("rho", "rho_over_rho_w"):  # a ratio of floats: compared to the last ulps
+                value = plant.get(k)
+                if not isinstance(value, float) or not isinstance(expected[k], float):
+                    mismatched.append(k)
+                elif not math.isclose(value, expected[k], rel_tol=1e-12):
+                    mismatched.append(k)
+            if mismatched:
+                raise ValueError(
+                    f"the recall replicate's plant differs from this calendar's in {mismatched}"
+                )
 
 
 # ------------------------------------------------------------------------------------ assembly
@@ -727,83 +851,3 @@ def compose(
         part_commits=part_commits,
         seed=plan.seed,
     )
-
-
-def run_provenance(
-    *, started: datetime, wall_s: float, workers: int, git_head: str | None = None
-) -> dict[str, Any]:
-    """Return the provenance a cluster record carries: code, host, timing, and peak memory.
-
-    ``git_head`` is the commit :func:`start_state` named, which the §6.8.5 drivers pass after
-    :func:`unmoved`. Left out, the commit is resolved now, where the verdict writer resolves it
-    (:func:`code_commit`), and a built copy reads unknown; that names the code that ran only if
-    nothing moved while it ran (the ``scripts/`` round, chunk 3, lens 5, R1). It had a copy of the
-    bare resolver, which named the repository's HEAD for a built copy (the ``scripts/`` round, lens
-    5, R1). Peak memory is the process's own and its largest finished child's (the fork pool's
-    workers).
-    """
-    gib = 1024**2  # ru_maxrss is in KiB on Linux
-    return {
-        "git_head": code_commit() if git_head is None else git_head,
-        "host": os.uname().nodename,
-        "started": started.isoformat(),
-        "wall_s": wall_s,
-        "workers": workers,
-        "peak_rss_self_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / gib,
-        "peak_rss_worker_gb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / gib,
-    }
-
-
-#: The main-set calendar of the 2026-09-26 snapshot (465 events, 3 Include-rejected), as
-#: ``scripts/study1_phase4_control_sizing.py calendar`` writes it on the main set 2000–2015 with the
-#: 2026-10-08 window repairs and the 2026-11-13 dates: the file's bytes (amendment 2026-11-15; it
-#: was ``0a387eb8…``, 444 events, then ``8eda165f…``, 445 events on 2000–2014).
-MAIN_SET_CALENDAR_SHA256: Final[str] = (
-    "6fac79fc6905ddc86fc46cc46b1da501b11071826edb7ab3ca9c11bba78fcbb7"
-)
-
-
-def load_main_set_calendar(path: Path) -> list[EventWindow]:
-    """Read the main-set calendar's accepted events, refusing any file but the pinned one.
-
-    The file's bytes are pinned (:data:`MAIN_SET_CALENDAR_SHA256`), and its accepted events must be
-    Phase 4's registered calendar (``PHASE4_CALENDAR_SHA256``), the digest the lock-in gate checks:
-    a one-sided edit of either pin now fails here, at task start, rather than at lock-in after the
-    whole control has run (review, controls/runners chunk 6, R1).
-
-    Raises
-    ------
-    ValueError
-        If the file's sha256 is not :data:`MAIN_SET_CALENDAR_SHA256`, or its accepted events'
-        digest is not the registered calendar's.
-    """
-    sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    if sha != MAIN_SET_CALENDAR_SHA256:
-        raise ValueError(f"calendar sha256 {sha} is not the pinned {MAIN_SET_CALENDAR_SHA256}")
-    events, _rejected = load_calendar(path)
-    digest = events_digest(events)
-    if digest != PHASE4_CALENDAR_SHA256:
-        raise ValueError(
-            f"calendar events {digest} are not the registered {PHASE4_CALENDAR_SHA256}"
-        )
-    return events
-
-
-def load_calendar(
-    path: Path, *, expect_sha: str | None = None
-) -> tuple[list[EventWindow], list[EventWindow]]:
-    """Read a calendar JSON written by the control's calendar step as ``(events, rejected)``.
-
-    Raises
-    ------
-    ValueError
-        If ``expect_sha`` is given and the calendar's registry snapshot is not it.
-    """
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    if expect_sha is not None and doc.get("registry_html_sha256") != expect_sha:
-        raise ValueError("the calendar is not from the pinned registry snapshot")
-
-    def windows(rows: list[list[Any]]) -> list[EventWindow]:
-        return [EventWindow(int(i), pd.Timestamp(s), pd.Timestamp(t)) for i, s, t in rows]
-
-    return windows(doc["events"]), windows(doc["rejected"])

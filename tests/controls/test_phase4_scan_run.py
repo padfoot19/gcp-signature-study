@@ -28,6 +28,12 @@ from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
 from gcpsig.config import RNG_SEED
 from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.phase4_control_run import (
+    check_scan_emissions,
+    recall_overlays,
+    recall_plant_record,
+    recall_rho,
+)
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
 from gcpsig.controls.phase4_scan_run import (
     EMIT_RECORD,
@@ -37,7 +43,6 @@ from gcpsig.controls.phase4_scan_run import (
     RECALL_REPLICATE,
     ScanChunk,
     block_record_name,
-    check_scan_emissions,
     chunk_path,
     chunk_record_path,
     emit_replicate,
@@ -50,9 +55,6 @@ from gcpsig.controls.phase4_scan_run import (
     planted_runs,
     planted_scores,
     recall_from_field,
-    recall_overlays,
-    recall_plant_record,
-    recall_rho,
     recorded_chunks,
     replicate_dir,
     replicate_field,

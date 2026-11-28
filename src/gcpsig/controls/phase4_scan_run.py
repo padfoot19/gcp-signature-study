@@ -35,10 +35,8 @@ References
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
-import math
 import multiprocessing as mp
 import os
 import pickle
@@ -65,7 +63,6 @@ from gcpsig.anomaly.scan import (
     run_scan,
 )
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
 from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE, code_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -75,7 +72,6 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     ScanFidelity,
     ScanRecall,
     diurnality_from_field,
-    events_digest,
     recall_placements,
     scan_fidelity,
     scan_recall,
@@ -85,7 +81,6 @@ from gcpsig.controls.synthetic import (
     EmittedArchive,
     PseudoArchiveEmitter,
     SecondOverlay,
-    SharedCoinInterEggGenerator,
     TrialSumGenerator,
 )
 
@@ -98,10 +93,6 @@ CHUNKS_PER_BLOCK: Final[int] = 12
 #: (a-iv)'s null replicates are 0, 1 and 2; the recall replicate is the next.
 FIDELITY_REPLICATE_IDS: Final[tuple[int, ...]] = tuple(range(FIDELITY_REPLICATES))
 RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
-#: The recall plant's strength, a multiple of ρ_w at the replicate's 30 eggs and 900-s windows:
-#: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
-#: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
-RECALL_PLANT_MULTIPLE: Final[float] = 10.0
 # The replicates' archives draw seed stream ``SCAN_ARCHIVE_STREAM`` (70), apart from the
 # control's (30-34, 101, 110-116), the design measurements' (1, 10-16; amendment 2026-10-21), the
 # kNN archives' (40-46) and the response archives' (60-62). It is the control module's, which the
@@ -681,87 +672,6 @@ def scan_commits(
     return out
 
 
-def check_scan_emissions(
-    scan_dir: Path,
-    parts: Sequence[str],
-    grid: ControlGrid,
-    events: Sequence[EventWindow],
-    *,
-    seed: int = RNG_SEED,
-) -> None:
-    """Check each composed scan part's archives were emitted for this composition.
-
-    Each emission record's ``seed`` must be :func:`replicate_seed`'s for its replicate, so a record
-    written on another stream than :data:`SCAN_ARCHIVE_STREAM`, the one the verdict echoes, is
-    refused. The seed is the one the driver states it passed, not one read back from the archive,
-    so this detects code on another stream table and not a draw that ignored its seed (the
-    ``controls/`` round, chunk 2, lens 3). The
-    driver has recorded it since the record was introduced (2026-09-26); nothing read it until
-    2026-10-30 (the ``controls/`` round, chunk 2, lens 1, K2).
-
-    (a-iv)'s replicates must carry no plant. The recall replicate's plant must be the one
-    :func:`recall_overlays` gives on ``events``, the calendar being composed: the emission record's
-    ``events_sha256`` must be that calendar's digest, and its generator, plant strength and planted
-    seconds must equal :func:`recall_plant_record`'s. Until 2026-10-21 nothing tied the two: the
-    emit step skipped a replicate already emitted, whatever its calendar, and the composition read
-    the plants at its own (the ``scripts/`` round, lens 3, I1: a recall replicate planted on the
-    pre-repair calendar reads 1.201 aligned against 0.661 independent on the registered one, and
-    fails (b)). A record from before the digest was recorded is checked on the rest, and the rest
-    cannot place a plant: the planted seconds are a total per placement, so a calendar that moves a
-    window and keeps its length plants the same totals. #96's repair (2026-10-08) is such a move, and
-    the registered calendar with it undone passes (the ``scripts/`` round, lens 8, L1). The
-    pre-repair calendar fails on the totals only because three other repairs changed lengths. What
-    places a digest-less record's calendar is its emit commit's pin, ``MAIN_SET_CALENDAR_SHA256``.
-
-    Raises
-    ------
-    ValueError
-        If a part is not a scan part, an emission record is missing or not an object, its seed is
-        not its replicate's, or a replicate's plant is not the one this composition expects.
-    """
-    unknown = sorted(set(parts) - set(SCAN_PART_REPLICATES))
-    if unknown:
-        raise ValueError(f"not scan parts: {unknown}")
-    for part in parts:
-        for r in SCAN_PART_REPLICATES[part]:
-            path = replicate_dir(scan_dir, r) / EMIT_RECORD
-            if not path.exists():
-                raise ValueError(f"replicate {r}: no emission record in {path.parent}")
-            emitted = read_record(path)
-            if emitted.get("seed") != replicate_seed(r, seed=seed):
-                raise ValueError(
-                    f"replicate {r} was emitted with seed {emitted.get('seed')!r}, not stream "
-                    f"{SCAN_ARCHIVE_STREAM}'s {replicate_seed(r, seed=seed)}"
-                )
-            plant = emitted.get("plant")
-            if r != RECALL_REPLICATE:
-                if plant is not None:
-                    raise ValueError(f"(a-iv) replicate {r} was emitted with a plant")
-                continue
-            expected = recall_plant_record(recall_overlays(grid, events, seed=seed), events)
-            if not isinstance(plant, dict):
-                raise ValueError(f"the recall replicate was emitted without its plant: {path}")
-            digest = plant.get("events_sha256")
-            if digest is not None and digest != expected["events_sha256"]:
-                raise ValueError(f"the recall replicate was planted on calendar {digest}")
-            drawn = plant.get("seconds_sha256")  # absent from a record before 2026-10-30
-            if drawn is not None and drawn != expected["seconds_sha256"]:
-                raise ValueError(f"the recall replicate planted other seconds: {drawn}")
-            mismatched = [
-                k for k in ("generator", "seconds_planted") if plant.get(k) != expected[k]
-            ]
-            for k in ("rho", "rho_over_rho_w"):  # a ratio of floats: compared to the last ulps
-                value = plant.get(k)
-                if not isinstance(value, float) or not isinstance(expected[k], float):
-                    mismatched.append(k)
-                elif not math.isclose(value, expected[k], rel_tol=1e-12):
-                    mismatched.append(k)
-            if mismatched:
-                raise ValueError(
-                    f"the recall replicate's plant differs from this calendar's in {mismatched}"
-                )
-
-
 def chunk_path(scan_dir: Path, replicate: int, chunk: ScanChunk) -> Path:
     """Return where a replicate's chunk scores are kept."""
     return replicate_dir(scan_dir, replicate) / f"chunk_{chunk.index:03d}.parquet"
@@ -860,65 +770,6 @@ def fidelity_and_diurnality(
         for r in FIDELITY_REPLICATE_IDS
     ]
     return scan_fidelity(fields, events), diurnality_from_field(fields[0])
-
-
-def recall_rho() -> float:
-    """Return the recall plant's pairwise correlation, :data:`RECALL_PLANT_MULTIPLE` × ρ_w(30, 900 s)."""
-    return RECALL_PLANT_MULTIPLE * rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
-
-
-def recall_overlays(
-    grid: ControlGrid, events: Sequence[EventWindow], *, seed: int = RNG_SEED
-) -> tuple[SecondOverlay, ...]:
-    """Return the recall replicate's plants: generator (ii) in integer form at both placements.
-
-    :class:`~gcpsig.controls.synthetic.SharedCoinInterEggGenerator` differs from the null only in
-    its correlation, so what the scan sees in a planted window is the plant, not its marginal.
-    """
-    aligned, independent = recall_placements(grid, events, seed=seed)
-    rho = recall_rho()
-    return plant_overlays(
-        grid, [(aligned, rho), (independent, rho)], plant=SharedCoinInterEggGenerator
-    )
-
-
-def recall_plant_record(
-    overlays: Sequence[SecondOverlay], events: Sequence[EventWindow]
-) -> dict[str, Any]:
-    """Return what the recall replicate's emission records of its plant, and the composition checks.
-
-    ``events_sha256`` is :func:`~gcpsig.controls.runners.phase4_enrichment_control.events_digest`
-    of the calendar the plants were placed on (:func:`check_scan_emissions`). The generator and its
-    strength are read from the overlays themselves. They were typed constants, so the check compared
-    a constant with itself, and an archive planted by a superseded generator would compose (the
-    ``scripts/`` round, lens 5, R3). ``seconds_sha256`` digests the planted seconds, so that the
-    record shows what stream 34 drew: the counts are equal on any stream, and the verdict's echo of
-    it was a constant nothing could contradict (the ``controls/`` round, chunk 3, lens 1).
-
-    Raises
-    ------
-    ValueError
-        If the overlays do not share one generator and one strength.
-    """
-    kinds = {type(o.generator).__name__ for o in overlays}
-    rhos = {getattr(o.generator, "rho", None) for o in overlays}
-    if len(kinds) != 1 or len(rhos) != 1:
-        raise ValueError(f"the overlays carry generators {sorted(kinds)} at strengths {rhos}")
-    rho = rhos.pop()
-    rho_w = rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
-    seconds = hashlib.sha256()
-    for overlay in overlays:
-        for day in sorted(overlay.seconds):
-            seconds.update(day.isoformat().encode())
-            seconds.update(np.packbits(overlay.seconds[day]).tobytes())
-    return {
-        "generator": kinds.pop(),
-        "rho_over_rho_w": None if rho is None else float(rho) / rho_w,
-        "rho": None if rho is None else float(rho),
-        "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
-        "seconds_sha256": seconds.hexdigest(),
-        "events_sha256": events_digest(events),
-    }
 
 
 def planted_runs(
