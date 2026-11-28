@@ -11745,3 +11745,128 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. No dated diagnostics entry reads how a demotion is reported.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-29 — Study 2's RNG scorable-bin rule: a reported second has one egg, N_min counts the eggs complete over the bin, and a masked egg does not count
+
+**Status of analysis at time of amendment:** none on the RNG archive. The project holds no RNG data from Study 2's span.
+- **Found by:** the rule's build (`src/gcpsig/study2/gdelt/sweep/scorable.py`, registry `s2-l2-07`, merged `5bbd9db`), which left three readings of `sec:data-binning` as required arguments with no default.
+- **Decided:** by the owner on 2026-11-29, the recommended reading of each.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:data-binning`: one sentence is added after the rule, stating its three readings. The rule's own sentence is unchanged.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade. Nothing here reaches a Study 1 window.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **A complete grid** is one in which every second has at least one reporting egg, the meaning a reported second already has in the per-bin object (amendment 2026-11-11, fourth entry). The alternative, every egg reporting every second, is not taken.
+2. **N_min counts the eggs that report in all 900 seconds**, which are the eggs `ArchiveCorrelationProvider` retains. Counted instead as the fewest eggs reporting in any one second, a bin with rotating dropouts would be scorable while the correlation arm kept none of its eggs. Under this count the grid clause adds nothing the floor does not already require, since N_min ≥ 1.
+3. **An egg the data-quality rule masks is not counted.** The scorable bins this leaves are the universe of both the headline reading and the sensitivity reading, so no headline bin is scored below N_min and the two readings still differ only in the eggs they read (amendment 2026-11-11).
+
+**What does not move.** N_min itself waits on Study 1's δ (`sec:power-param`), and the rule stays unwired until a driver reads the archive bin by bin.
+
+**Measurements affected:** none. No dated diagnostics entry applies the rule.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (second entry) — Study 2's native-versus-translated check: all forty-eight configurations of each axis, the matched readings alone, each feed's own reference
+
+**Status of analysis at time of amendment:** none on the RNG archive. The check is built (registry `s2-r10`, merged `10e40a0`) and has never run.
+- **Found by:** the check's build, which implemented the plainest reading of six points `sec:boundary-translation` leaves open.
+- **Decided:** by the owner on 2026-11-29, the reading built for each.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:boundary-translation`: two sentences are added after "over every configuration that primary is swept over", stating the six readings.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **Every configuration is all forty-eight of each axis:** both τ_s rungs, both data-quality readings, the six values of c, and both baselines.
+2. **Only the matched readings are read**, under the matched strata and again with them crossed with the calendar blocks. Neither the unmatched diagnostic nor the RBF companion is read: detection is defined under the matched strata, and the RBF reading has no sup-envelope.
+3. **The match is the L2's 48 strata.** The roster-epoch crossing joins when its data exist.
+4. **Each feed's stratified reference is drawn from that feed's own universe**, as the text's "as if that feed were the corpus" requires.
+5. **Content novelty is read at its primary 90-day baseline.** The 60- and 120-day series are stability arms, not configurations of the sweep.
+6. **Each feed and each reading has its own permutation draws**, shared across that feed's configurations, as the full-corpus sweep shares its draws.
+
+**Measurements affected:** none. The stream calibration that made this read-out detection-only measured its classification, not its configuration set, and is not disturbed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (third entry) — Study 2's families: logged siblings are exploratory columns, not swept claims; their readings fixed; human impact's two arms reported over the span and each half
+
+**Status of analysis at time of amendment:** none on the RNG archive. The siblings are built (registries `s2-01b`, `s2-r7d`, merged `78ade50`) and human impact's two-arm read-out is built (`s2-01d`, merged `988ca39`); none has run at full span.
+- **Found by:** those builds, which left seven readings as parameters.
+- **Decided:** by the owner on 2026-11-29, the recommended reading of each.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:families-six`: one sentence is added, that a logged sibling is a labelled exploratory reading, attached to the analysis table but not swept as a claim.
+- `proposal_study2.tex` `app:fam-emotion`: one sentence is added, that each tone channel is read from GDELT's own fields under GDELT's definitions.
+- `proposal_study2.tex` `app:fam-impact`: one sentence is added after "Both arms are reported for every window", and one after the siblings paragraph on year-valued tolls.
+- `proposal_study2.tex` `app:fam-novelty`: one sentence is added, defining the two-token collapse and the raw set's cap.
+- `docs/study2_translation_b_measure_spec.md` §6: the raw-code and intermediate rows state the cap and the collapse.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **A logged sibling is a labelled exploratory column**, attached to the L2 table and reported, and not swept as a claim. The arms the appendix names as arms of the sweep are unchanged.
+2. **Human impact's "every window" is the whole span and each half of the time split**, the windows a claim is read over. The two scalars and the unresolved-between-arms reading are reported for each.
+3. **The two-token collapse keeps a code's first two underscore-separated tokens**; a code of one or two tokens is its own collapse. `WB_` codes come out unchanged, and `TAX_`'s first token is a meta-prefix; both are disclosed, not special-cased.
+4. **The raw-code set is capped at measure time** to its most frequent codes covering 99 % of theme mentions over the full span. The ranking reads theme frequency only, never salience or RNG. The cap shrinks the raw sibling's dense baseline from the 53–180 GB measured at full width; its article side, about 375–415 GB for the union, runs on one of Vanda's 1 TB nodes, so the primary's accumulation is not rewritten.
+5. **The tone channels read GDELT's own fields.** |tone| is |Positive Score − Negative Score|, as `app:fam-emotion` writes it, which is the magnitude of GDELT's Tone by GDELT's definition (GKG 2.1 codebook, V1.5TONE: "This is calculated as Positive Score minus Negative Score"). Negativity and positivity are the Negative and Positive Scores. The stored Tone is checked against Positive minus Negative on real records; if the two agree to stored precision, the two alternative channels built beside them (`abs_tone_field`, `minus_tone`) are removed, and if they do not, that is reported to the owner.
+6. **The dedup-sum is log1p of the sum of a bin's distinct `KILL` tolls**, as built, mirroring the primary's deduplication and scale.
+7. **Year-valued tolls are dropped from `AFFECT` and `WOUND`** as from `KILL`: a year read as a count is a parsing artefact whatever the count type.
+
+**Not decided here.** The six siblings registry `s2-01f` names without a definition are drafted for the owner separately.
+
+**Measurements affected:**
+- `docs/study2_translation_b_measure_diagnostics.md` 2026-11-28 — **basis**. The raw level's width at full span, which item 4's cap answers; the primary's byte identity there is unaffected.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (fourth entry) — Study 2's market family: the crypto arm's floor, a leg's vendor gap, triple witching's instants and the FX ranking's survey fixed; coherence's floor is measured before it moves; volatility joins the complement
+
+**Status of analysis at time of amendment:** none on the RNG archive, and no market data acquired. The family is built on synthetic panels (registries `s2-r8`, `s2-08f`, merged `1a13331`).
+- **Found by:** the family's build and its diagnostics entry, which found coherence undefinable on the frozen panel and left further readings as parameters.
+- **Decided:** by the owner on 2026-11-29. Item 4 was first decided as the 2016 survey; checked against BIS's own table, that survey replaces USD/CHF with AUD/USD in the frozen panel, and the owner then chose the 2001 survey, which leaves the panel as written.
+
+**Sections affected:**
+- `proposal_study2.tex` `sec:data-market` and `app:fam-market`: no text change; neither states any value moved here.
+- `docs/study2_market_arm_measure_spec.md`: §2d's vendor-gap row; §3's `M_MIN` and `T_MIN` rows; §4's rule 3; §4a's triple-witching paragraph.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **The crypto arm takes `M_MIN = 2`.** Its panel holds two legs, BTC and ETH, so the family's floor of four would leave it undefined; its purpose is a 24/7 control, not a global reading.
+2. **A leg's vendor gap removes only that leg**, as a closed session does. The bin is `MISSING` only when the legs left are fewer than `M_MIN`, and the gap removes the leg's returns from coherence's window.
+3. **Triple witching is filtered at both instants**: the 09:30 New York open, at whose prices quarterly index futures settle, and the 16:00 close, when the expiring options stop trading.
+4. **"The three most-traded USD pairs" are ranked by the BIS Triennial Survey of 2001**, the earliest in BIS's own table (Table 3 of its 2016 report, net-net daily averages): USD/JPY 20.2 %, GBP/USD 10.4 %, USD/CHF 4.8 %, above USD/CAD 4.3 % and AUD/USD 4.1 %; EUR/USD fails the continuity rule. The frozen panel is unchanged. Every later survey in that table ranks AUD/USD above USD/CHF (2016: 5.2 % against 3.6 %).
+5. **Coherence's floor is measured before any value moves.** At `W_C = 96` no equity cash session supplies `T_MIN = 48` returns, so at most six legs qualify against `N_MIN = 8` and coherence is never defined on the frozen panel; the Tokyo and New York cash sessions also never overlap, so their pairwise correlation has no observations. The candidates (a 48-hour window, a lower `T_MIN`, `N_MIN = 6` on the near-24-hour legs, or volatility alone) are measured on synthetic panels with real session calendars, and the choice is a later dated amendment.
+6. **The market axis's member of the complement roster is `mkt_volatility`**, the anchor. It joins the roster when its column exists in the L2.
+7. **Kept as built:** returns on adjacent bins only, so an overnight gap is never one return; pairwise correlation within qualifying legs, pending item 5.
+
+**Not decided here.** The implied-volatility, safe-haven and turnover arms, named in the spec with no estimator, are drafted for the owner separately. Acquisition is deferred until a source for fifteen-minute bars from 2015 is named.
+
+**Measurements affected:**
+- `docs/study2_market_arm_diagnostics.md` 2026-11-28 — **basis**. The build's finding that coherence is undefinable on the frozen panel, which item 5 measures before acting on.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (fifth entry) — Content novelty's volume-orthogonality and diurnal-flatness certifications take pass bands
+
+**Status of analysis at time of amendment:** none on the RNG archive. The certifications have not run; the full-span series they read is being built.
+- **Found by:** the full-span driver's build (`scripts/study2_novelty_fullspan.py`, `0bf3906`), which left the certifications out because the spec states their conditions as "≈ 0" and "≈ 0.5" with no rule.
+- **Decided:** by the owner on 2026-11-29.
+
+**Sections affected:**
+- `docs/study2_translation_b_measure_spec.md` §5, items 2 and 3: the pass bands are added.
+- `proposal_study2.tex` `app:fam-novelty`: no text change.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **Volume orthogonality passes** when the within-stratum Spearman(S, log n) has |ρ| ≤ 0.05 and the leak AUC of S against the top-volume decile lies in [0.45, 0.55], on the full span.
+2. **Diurnal flatness passes** when the spread of per-stratum mean S is at most 0.05 and the spiked-bin leak AUC lies in [0.45, 0.55]. The spread replaces Kruskal–Wallis non-significance, which at this size rejects any difference.
+3. **The bands bound an effect, not its significance**: at about 380,000 bins the sampling error on ρ is about 0.002, so a significance test would fail on departures too small to matter.
+
+**Measurements affected:** none. No certification has run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
