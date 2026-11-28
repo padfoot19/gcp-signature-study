@@ -1574,6 +1574,7 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.anomaly.enrichment.cross_axis_reading
       - gcpsig.study2.gdelt.anomaly.enrichment.COMPLEMENT_ROSTER
+      - gcpsig.study2.gdelt.anomaly.enrichment.MARKET_COMPLEMENT_MEMBER
     exercised_by:
       - tests/study2/gdelt/anomaly/test_enrichment.py
     wired_into: []
@@ -1585,6 +1586,11 @@ commitments:
       lens, finding I6): a NaN p counted as a Holm rejection, a verdict decided at another alpha
       was read at this one, and an empty roster read no association; each is now refused, and the
       reading names any axis that ran exploratory.
+      2026-11-29 (amendments.md 2026-11-29, fourth entry, item 6): the market axis's member is
+      `mkt_volatility`, the anchor, named as `MARKET_COMPLEMENT_MEMBER` (spelled in enrichment.py,
+      which takes no market-family import on the blinding boundary; a test pins it equal to
+      `families.market.VOLATILITY_SERIES_ID`). It joins COMPLEMENT_ROSTER when its column exists in
+      the L2, which needs market data; the roster is unchanged at seven, and a test pins that too.
 
   - id: s2-r10-native-translated-check
     study: 2
@@ -1636,7 +1642,8 @@ commitments:
       skeleton `scripts/study2_native_translated_check.py`, tested on synthetic fixtures (emitted
       archive) and never run at scale or on RNG data; the full-corpus sweep has no production
       driver either. Retire to `implemented` when a production run composes it.
-      READINGS TAKEN, NOT SETTLED (owner questions, raised 2026-11-28): (1) "every configuration"
+      READINGS TAKEN 2026-11-28 and DECIDED as built 2026-11-29 (the last paragraph): (1) "every
+      configuration"
       is read as the full factorial the primary's sweep carries, 2 tau_s rungs x 2 data-quality
       readings x 6 c x 2 baselines = 48 per axis; each axis is a driver flag. (2) The unmatched
       diagnostic and the RBF companion are left out: detection is read "under the matched
@@ -1647,6 +1654,27 @@ commitments:
       the {60, 90, 120}-day band. (6) Each feed and reading has its own permutation stream; the
       configurations of one feed and reading share their relabellings. The GKG anniversary
       filter is article-level, so applying it within a feed leaves nothing to choose.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, second entry; sec:boundary-translation now
+      states the six readings), each as built. The driver's `sweep` runs the decided set by
+      default: all 48 configurations of each axis (`CONFIGURATIONS_PER_AXIS`; `archive_providers`
+      now defaults to both rungs under both readings; `stream_check_configurations` already
+      defaulted to every c and both baselines). `--tau`/`--quality`/`--c`/`--baseline`/`--series`
+      remain for tests and sharding but each says in its help that leaving a value out departs from
+      the amendment (`--series`, from sec:boundary-translation's all three axes);
+      `configuration_set` returns each departure as a typed `Departure`, the output records them
+      under `departures` beside `configuration_set`, and the command prints them to stderr. The
+      other five are fixed behaviour with no option: matched + block-crossed readings only (no
+      unmatched or RBF path exists), the 48 strata (`feed_universes(match=None)`, the driver passes
+      none; the roster-epoch crossing enters there when its data exist), each feed's reference from
+      its own universe, its own permutation streams. Item 5 is now enforced: `assemble` refuses a
+      `--novelty-salience` file not named `novelty.parquet`, the primary's file as
+      scripts/study2_novelty_fullspan.py names it (a stability arm's or the JS sibling's is
+      refused, exit 2). Tests: the 48 labels enumerated by hand, each narrowing a departure, a
+      reordered full axis none, the novelty refusal with its mirror; the guard's call site, the
+      departure record, the output field and the providers' default were each mutated and a test
+      failed. Still unwired: the driver has never run at scale or on RNG data.
 
   - id: s2-r11-anniversary-filter-reach-reported
     study: 2
@@ -2214,6 +2242,11 @@ commitments:
       - gcpsig.study2.gdelt.families.novelty.subsample_positions
       - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.novelty_column.attach_novelty_column
+      - gcpsig.study2.gdelt.families.novelty_validation.volume_orthogonality_verdict
+      - gcpsig.study2.gdelt.families.novelty_validation.flatness_verdict
+      - gcpsig.study2.gdelt.families.novelty_validation.VOLUME_RHO_BOUND
+      - gcpsig.study2.gdelt.families.novelty_validation.LEAK_AUC_BAND
+      - gcpsig.study2.gdelt.families.novelty_validation.STRATUM_SPREAD_BOUND
     exercised_by:
       - tests/study2/gdelt/families/test_novelty.py
       - tests/study2/gdelt/families/test_novelty_validation.py
@@ -2232,6 +2265,22 @@ commitments:
       S(b) measure is built, tested and UNCOMPOSED — a third instance of the failure mode
       that motivated this registry. Retire to `implemented` when a production path computes
       S(b) rather than consuming an artifact someone computed elsewhere.
+      2026-11-29 (amendments.md 2026-11-29, fifth entry; spec §5 items 2 and 3 now carry the
+      bands): the pre-RNG validation's two certifications take pass rules. BUILT the same day in
+      `families/novelty_validation.py`: `volume_orthogonality_verdict` (|rho| <= VOLUME_RHO_BOUND =
+      0.05 on `mean_within_stratum_rho`, the whole-span statistic whose sampling error the
+      amendment gives as ~0.002, and the top-volume-decile leakAUC in LEAK_AUC_BAND = [0.45, 0.55];
+      the largest single-stratum |rho| is reported beside it) and `flatness_verdict` (per-stratum
+      mean-S spread <= STRATUM_SPREAD_BOUND = 0.05 and the spiked-bin leakAUC in LEAK_AUC_BAND; the
+      Kruskal p it replaces is reported and decides nothing). Each returns a CertificationVerdict
+      with every value against its band. Bounds inclusive; a NaN fails. Tests: each bound passes
+      and the next float outside fails, through the verdict functions fed by the real report
+      functions; every bound, the inclusivity, the NaN rule and the conjunction were mutated and a
+      test failed. UNWIRED: no driver runs the certifications (scripts/study2_novelty_fullspan.py
+      leaves them out). MEASURED, not acted on: on the harness's own 90-day dual-structure null
+      (831 defined bins, ~17 per stratum) the flatness spread is 0.347 (Kruskal p 0.69) and the
+      volume leakAUC 0.4496, so both certifications fail there on sampling noise; the bands are
+      sized for the full span (~7,900 bins per stratum).
 
   - id: s2-02d-family-v1-parameters
     study: 2
@@ -2359,7 +2408,9 @@ commitments:
       needs one: MARKET_SESSION_SCHEMA is its contract and the artifact is an acquisition item.
       NOT BUILT: the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto, the
       spec §5 validation battery, the two market contrasts (s2-r3), and a market series in the
-      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins is not stated).
+      complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins was not stated
+      until 2026-11-29: amendment 2026-11-29, fourth entry, item 6, names `mkt_volatility`, held as
+      `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i).
       Retire to `implemented` when a production driver reads real bars into it. History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
@@ -8608,6 +8659,8 @@ commitments:
       - gcpsig.study2.gdelt.sweep.scorable.exclusion_counts
       - gcpsig.study2.gdelt.sweep.scorable.restrict_to_scorable
       - gcpsig.study2.gdelt.sweep.scorable.ScorableUniverse
+      - gcpsig.study2.gdelt.sweep.scorable.REGISTERED_READING
+      - gcpsig.study2.gdelt.sweep.scorable.registered_scorable_universe
     exercised_by:
       - tests/study2/gdelt/sweep/test_scorable.py
     wired_into: []
@@ -8683,7 +8736,8 @@ commitments:
       delta. No src/ driver calls it.
 
 
-      THREE READINGS ARE OPEN, for the owner, and none is a default: each is a required argument.
+      THREE READINGS WERE OPEN until 2026-11-29 (DECIDED, the last paragraph), each a required
+      argument with no default.
       (1) The grid clause when the network reports every second but an egg does not:
       `GridReading.NETWORK` (a second is reported when one egg reports, amendment 2026-11-11
       fourth entry) or `GridReading.EVERY_EGG` (every egg read reports every second).
@@ -8708,6 +8762,24 @@ commitments:
 
       NOT DONE HERE: the era grain (s2-l2-06, still absent: `exclusion_counts` takes the labelling
       as an argument, `utc_year_of_bins` offered, not chosen) and the GDELT side's time axis.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, first entry; sec:data-binning now states the
+      readings). (1) The grid is NETWORK: a second is reported when one egg reports in it. (2) The
+      floor counts WHOLE_BIN, the eggs complete over all 900 seconds, which ArchiveCorrelationProvider
+      retains; EVERY_SECOND is not taken (the author's plainest reading above is superseded). (3) A
+      masked egg does not count, and the bins this leaves are the universe of BOTH the headline and
+      the sensitivity reading, which resolves the quality_runs conflict recorded above: one universe,
+      no headline bin below N_min. BUILT the same day: `REGISTERED_READING` =
+      ScorableReading(NETWORK, WHOLE_BIN), and `registered_scorable_universe(universe, table,
+      condition=)`, which applies it once to a table counted with the mask and refuses one counted
+      with the rule off (ValueError); its `.universe` is what both arms of
+      `run_sweep_under_both_rules` / `run_time_split_under_both_rules` take. The parameterised API
+      stays, no defaults, for tests and alternatives. Tests: the truth table's registered row, masks
+      counted by hand with and without the mask (each kept bin clears the floor under both
+      readings' counts), and the grid clause implied by the floor on random masks; the guard's call
+      site and the constant were each mutated and a test failed. STILL UNWIRED: N_min waits on
+      Study 1's delta (sec:power-param), and no driver reads the archive bin by bin.
 
   - id: s2-l2-08-two-feed-bin-file
     study: 2
@@ -8875,6 +8947,9 @@ commitments:
       - gcpsig.study2.gdelt.sweep.impact_arms.two_arm_reading
       - gcpsig.study2.gdelt.sweep.impact_arms.ArmDivergence
       - gcpsig.study2.gdelt.sweep.impact_arms.TwoArmReport
+      - gcpsig.study2.gdelt.sweep.impact_arms.two_arm_windows
+      - gcpsig.study2.gdelt.sweep.impact_arms.TwoArmWindow
+      - gcpsig.study2.gdelt.sweep.impact_arms.IMPACT_WINDOWS
     exercised_by:
       - tests/study2/gdelt/sweep/test_impact_arms.py
     wired_into: []
@@ -8895,10 +8970,27 @@ commitments:
       `unresolved_between_arms` when exactly one claims. UNWIRED: no sweep driver exists, and the
       reading needs both arms' curves, which need RNG data. The full-corpus scalars need the raw
       arms recomputed on the two-feed L1 (`detrend=False`; a cluster run, owed) beside the two-feed
-      L2's detrended columns. OPEN WITH THE OWNER: the binding sentence "Both arms are reported for
+      L2's detrended columns. OPEN WITH THE OWNER until 2026-11-29 (DECIDED, the last paragraph):
+      the binding sentence "Both arms are reported for
       every window" names no unit; in Study 2 a window could be each sweep configuration (curve),
       each threshold set E_k, each time-split half, or the whole span, as the gap was measured. The
       code computes over the bins and the curves it is given and does not choose.
+
+
+      DECIDED 2026-11-29 (amendments.md 2026-11-29, third entry, item 2; app:fam-impact now reads
+      "A window here is the whole span and each half of the time split"). BUILT the same day:
+      `two_arm_windows(primary, arm, primary_report=, arm_report=, primary_raw=, arm_raw=)` returns
+      one `TwoArmWindow` per `IMPACT_WINDOWS` entry (whole_span, first_half, second_half), each with
+      the two scalars and the reading. The whole span is each arm's universe as its time split ran
+      on it, read by `two_arm_reading` (the claim); each half is `split.split_by_time`'s half of
+      that universe (the cut is reused, never re-derived), read as each curve's detection in that
+      half under both readings, re-read from its p-values at DETECTION_ALPHA. The scalars over a
+      window are taken on the bins both universes hold in it, the bins its claim reads, with the
+      raw arms given one value per grid bin. Refused (ValueError): universes not (primary, arm) in
+      order; a report whose n_first/n_second are not its universe's halves; a half's flags read at
+      another level; a raw arm not one value per grid bin. Each guard's call site, the halves, the
+      half readings and the whole-span reading were mutated and a test failed. Still unwired: no
+      sweep driver exists.
 
   - id: s2-05e-sweep-detection-level
     study: 2
