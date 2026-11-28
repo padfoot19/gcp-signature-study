@@ -1581,14 +1581,49 @@ commitments:
       function-dependence contrast; its curves are not axes of the complement; reported for all
       three axes whatever the full-corpus verdict; not crossed with the time split, and the
       translated feed not split by translation engine.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.l2.corpus.read_one_feed_l1
+      - gcpsig.study2.gdelt.l2.feed_alone.assemble_feed_alone_l2
+      - gcpsig.study2.gdelt.l2.feed_alone.feed_alone_specs
+      - gcpsig.study2.gdelt.l2.feed_alone.require_feed_l2
+      - gcpsig.study2.gdelt.sweep.stream_check.feed_universes
+      - gcpsig.study2.gdelt.sweep.stream_check.run_feed_sweep
+      - gcpsig.study2.gdelt.sweep.stream_check.classify_feeds
+      - gcpsig.study2.gdelt.sweep.stream_check.StreamOutcome
+      - gcpsig.study2.gdelt.sweep.stream_check.stream_check_configurations
+      - gcpsig.study2.gdelt.sweep.stream_check.run_stream_check
+    exercised_by:
+      - tests/study2/gdelt/l2/test_feed_alone.py
+      - tests/study2/gdelt/sweep/test_stream_check.py
+      - tests/study2/gdelt/sweep/test_native_translated_check_script.py
     wired_into: []
     note: >
       FILED 2026-10-11 with the amendment. `docs/study2_sweep_diagnostics.md` 2026-09-15 names this
       check by its draft id `s2-r9-native-translated-check`; s2-r9a-i were filed for the
-      complement on 2026-10-08, so it is s2-r10. Not built.
+      complement on 2026-10-08, so it is s2-r10.
+      BUILT 2026-11-28, UNWIRED. Each feed's L2 of the emotion and human-impact primaries is the
+      chunked producer on that feed's root and its own bin status (`l2/feed_alone.py`), with the
+      feed's content-novelty salience attached as a column-add gated on the feed's own GKG status;
+      the novelty salience itself (a* and the pooled baseline from the feed's own history) is an
+      input, built by the per-feed novelty driver, not here. `sweep/stream_check.py` sweeps each
+      feed's universe through `run_sweep` on its matched strata and on them crossed with 13-week
+      blocks, whole span, and classifies; Z-peak, shape (`n_prominent_regions`) and the
+      defined-bin count are reported beside and read by nothing. The only caller is the driver
+      skeleton `scripts/study2_native_translated_check.py`, tested on synthetic fixtures (emitted
+      archive) and never run at scale or on RNG data; the full-corpus sweep has no production
+      driver either. Retire to `implemented` when a production run composes it.
+      READINGS TAKEN, NOT SETTLED (owner questions, raised 2026-11-28): (1) "every configuration"
+      is read as the full factorial the primary's sweep carries, 2 tau_s rungs x 2 data-quality
+      readings x 6 c x 2 baselines = 48 per axis; each axis is a driver flag. (2) The unmatched
+      diagnostic and the RBF companion are left out: detection is read "under the matched
+      strata", and RBF has no sup-envelope. (3) The matched strata are the L2's 48 cells; the
+      roster-epoch crossing (s2-07b/s2-07c, data-gated) enters through `feed_universes(match=)`
+      once the full-corpus sweep applies it. (4) The stratified reference is drawn from each
+      feed's own universe. (5) Content novelty is read at its primary baseline only, not across
+      the {60, 90, 120}-day band. (6) Each feed and reading has its own permutation stream; the
+      configurations of one feed and reading share their relabellings. The GKG anniversary
+      filter is article-level, so applying it within a feed leaves nothing to choose.
 
   - id: s2-r11-anniversary-filter-reach-reported
     study: 2
