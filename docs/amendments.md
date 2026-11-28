@@ -11287,7 +11287,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - **Decided:** by the owner, 2026-11-26, the recommended one of three options put.
 
 **Sections affected:**
-- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row). *(Added 2026-11-27: §6.8.1's closing note, the Test-A arm's measured rate disclosed.)*
+- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row). *(Added 2026-11-27: §6.8.1's closing note, the Test-A arm's measured rate disclosed; 2026-11-28, the Phase-5 arm's.)*
 - `pre_registration.md` §7.8-D2 is not affected (below).
 - **Cascade into `proposal_v2.tex`:** §7.5, the contingency on Phase 3's calibration, which read "if Test A's permutation $p$-values are non-uniform under the null on the tuning set". The PDF is rebuilt in the same commit.
 - `proposal_study2.tex` is not affected; this is Study 1.
@@ -11305,7 +11305,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **What is given up, stated.**
 - **Power against one miscalibrated rule** is lower at α/3 than the single stream's at α: the conjunct fails at 18 of 200 rather than 16.
-- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built. *(Measured 2026-11-27 on synthetic nulls at the tuning set's geometry, and decided. Over 4,000 replicates the Test-A arm fails a calibrated pipeline in 0.097 of arms, where independent, exactly calibrated streams read 0.082 ± 0.016 from a pool that size: within the measurement's resolution, about ±0.02, it meets the target. The owner's decision, 2026-11-27: the rate stands, disclosed. The Phase-5 arm failed every arm under the registered triple, its central p conservative under varying rosters, and is measured again under amendment 2026-11-27's construction. The measurements are in the field below.)*
+- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built. *(Measured 2026-11-27 on synthetic nulls at the tuning set's geometry, and decided. Over 4,000 replicates the Test-A arm fails a calibrated pipeline in 0.097 of arms, where independent, exactly calibrated streams read 0.082 ± 0.016 from a pool that size: within the measurement's resolution, about ±0.02, it meets the target. The owner's decision, 2026-11-27: the rate stands, disclosed. The Phase-5 arm failed every arm under the registered triple, its central p conservative under varying rosters, and is measured again under amendment 2026-11-27's construction. The measurements are in the field below.)* *(Measured 2026-11-28 under that construction, on 2,000 fresh replicates: the Phase-5 arm fails a calibrated pipeline in 0.093 of arms, where independent, exactly calibrated streams read 0.092 ± 0.026 from a pool that size. The owner's decision, 2026-11-28: the rate stands, disclosed.)*
 - **The combined decision p is reported, not tested** for uniformity, which it cannot have.
 
 **Measurements affected:**
@@ -11313,6 +11313,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase6_diagnostics.md` 2026-09-27 — **superseded**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size is the 2026-11-27 measurement's. *(Updated 2026-11-27: this line read that the split-level arm's size had not been measured.)*
 - `docs/phase6_diagnostics.md` 2026-11-27 — **re-measured**. The split-level arms' false-block rate on 2,000 synthetic null replicates at the tuning set's geometry: the Test-A arm 0.100, the Phase-5 arm 1.000 under the registered triple.
 - `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. 2,000 fresh replicates and a reference for a pool's own error: the Test-A arm 0.097 over all 4,000 against 0.082 ± 0.016 for independent calibrated streams; the flip half's excess does not replicate.
+- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **re-measured**. The Phase-5 arm under amendment 2026-11-27's construction: 0.093 on 2,000 fresh replicates, against 0.092 ± 0.026 for independent calibrated streams.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
 
@@ -11347,7 +11348,8 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase5_diagnostics.md` 2026-11-26 — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
-- `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. Its Phase-5 arm read the registered construction, and failed in every arm; the arm under the standardised construction has not been measured.
+- `docs/phase6_diagnostics.md` 2026-11-27 — **superseded**. Its Phase-5 arm read the registered construction, and failed in every arm. *(Updated 2026-11-28: this line read **unmeasured**.)*
+- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **re-measured**. The Phase-5 arm under the standardised construction, on 2,000 fresh replicates: it fails a calibrated pipeline in 0.093 of arms, on the 0.092 ± 0.026 of independent calibrated streams; the central stream is calibrated (5.4% below 0.05).
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
 - `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. The construction's cost, which this entry estimated: 47 to 95 core-hours a run on the main set; the estimates hold.
 
