@@ -75,6 +75,8 @@ from gcpsig.mmd import (
     rbf_mmd_squared,
     require_prereg_permutations,
 )
+from gcpsig.mmd.bootstrap import rbf_event_bootstrap_interval
+from gcpsig.mmd.kernels import median_heuristic_sigma
 from gcpsig.network.matrix import PHASE5_DEPTH
 from gcpsig.network.statistics import (
     correlation_matrix,
@@ -193,6 +195,10 @@ class Phase5Result:
     #: The baselines whose active eggs are not their own event's, where the caller said which
     #: event each baseline was matched to (``baseline_events``); ``None`` where it did not.
     baselines_off_event_set: int | None = None
+    #: The joint headline's event-bootstrap 95% interval (§7.1, the §6.9.5 convention), where the
+    #: caller asked for one (``bootstrap_resamples``); ``(None, None)`` where too few events allow
+    #: one; ``None`` where not asked.
+    joint_interval: tuple[float | None, float | None] | None = None
 
     __test__ = False
 
@@ -630,6 +636,8 @@ def run_phase5(
     null_draws: int | None = NULL_DRAWS,
     baseline_events: Sequence[int] | None = None,
     null_table: NullTable | None = None,
+    bootstrap_resamples: int | None = None,
+    bootstrap_seed: int | None = None,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -721,6 +729,11 @@ def run_phase5(
         A :class:`NullTable` the windows' null moments are read from in place of each window's
         own draws: a calibration's limit for windows with every second valid, which needs
         ``exploratory_reason`` (:func:`require_null_table`). The result records its draws.
+    bootstrap_resamples, bootstrap_seed
+        Given, the joint headline's event-bootstrap 95% interval is computed on the same
+        standardised triples at the observed test's own median-heuristic bandwidth
+        (:func:`gcpsig.mmd.bootstrap.rbf_event_bootstrap_interval`), which §7.1 reads at p ≥ 0.20
+        to separate a clean null from tension. A real run passes Appendix A's 10,000.
 
     Returns
     -------
@@ -880,6 +893,17 @@ def run_phase5(
     # --- joint triple test on coordinate-standardised M_b triples ---
     event_std, baseline_std = _standardise_pooled(event_triples, baseline_triples)
     joint_headline = permutation_test(event_std, baseline_std, _rbf_statistic, B, seed=seeds[3])
+    joint_interval = None
+    if bootstrap_resamples is not None:
+        if bootstrap_seed is None:
+            raise ValueError("a bootstrap interval needs its seed")
+        joint_interval = rbf_event_bootstrap_interval(
+            event_std,
+            baseline_std,
+            sigma=median_heuristic_sigma(event_std, baseline_std),
+            n_boot=bootstrap_resamples,
+            seed=bootstrap_seed,
+        )
     joint_robustness = permutation_test(
         event_std, baseline_std, linear_mmd_squared, B, seed=seeds[3]
     )
@@ -922,4 +946,5 @@ def run_phase5(
         active_set_shortfall=active_set_shortfall_reason,
         null_draws=null_draws,
         baselines_off_event_set=off_event_set,
+        joint_interval=joint_interval,
     )

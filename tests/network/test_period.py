@@ -127,7 +127,9 @@ def test_too_few_permutations_one_block_or_a_nan_is_refused() -> None:
 def test_the_combination_reads_the_smaller_p_reading_against_its_own_floor(
     central_p: float, period_p: float, carrier: str, statistic: float, floor: float
 ) -> None:
-    period = np5.PeriodPhase5Result(statistic=2e-3, p=period_p, n_blocks=400, n_permutations=10_000)
+    period = np5.PeriodPhase5Result(
+        statistic=2e-3, p=period_p, n_blocks=400, n_permutations=10_000, interval=(-1e-3, 5e-3)
+    )
     reading = np5.phase5_two_rules(central_p, 3e-3, 2.239e-3, period, 1.437e-3)
     assert reading.p == min(1.0, 2 * min(central_p, period_p))
     assert (reading.carrier, reading.statistic, reading.floor) == (carrier, statistic, floor)
@@ -141,3 +143,57 @@ def test_a_draw_tying_the_statistic_counts_against_it() -> None:
     raw = [np.repeat(np.asarray(r, dtype=np.float64).reshape(1, 1, 3), 6, axis=0) for r in rows]
     result = np5.period_phase5_test(raw, n_permutations=99, seed=1, exploratory_reason=REASON)
     assert result.p == 1.0
+
+
+class TestTheIntervals:
+    """§7.1's interval under the two window rules (amendment 2026-11-29, sixth entry)."""
+
+    def test_the_period_interval_is_the_permutation_shift_on_its_own_draws(self) -> None:
+        """Oracle: the same draws taken again through the rule's own helpers, at the same seed."""
+        raw = _blocks([6] * 30, seed=4)
+        r = np5.period_phase5_test(raw, n_permutations=499, seed=17, exploratory_reason=REASON)
+        block = pr.block_sums(np5.standardised_blocks(raw), np5._ALL)
+        draws = pr.draw_choices(block.sums.shape[0], 499, np.random.default_rng(17))
+        permuted = pr.group_statistics(block, np5._ALL, draws)[:, 0]
+        q_lo, q_hi = np.percentile(permuted, [2.5, 97.5])
+        assert r.interval == (r.statistic - q_hi, r.statistic - q_lo)
+
+    def test_a_strong_effect_lies_wholly_above_zero_and_a_null_does_not(self) -> None:
+        strong = np5.period_phase5_test(
+            _blocks([6] * 30, seed=5, shift=0.05),
+            n_permutations=499,
+            seed=1,
+            exploratory_reason=REASON,
+        )
+        null = np5.period_phase5_test(
+            _blocks([6] * 30, seed=6), n_permutations=499, seed=1, exploratory_reason=REASON
+        )
+        assert strong.p < 0.025 and strong.interval[0] > 0.0
+        assert null.interval[0] <= 0.0 <= null.interval[1]
+
+    @pytest.mark.parametrize(
+        ("central_p", "period_p", "expected"),
+        [(0.3, 0.5, (0.001, 0.009)), (0.5, 0.3, (-2e-3, 6e-3))],
+    )
+    def test_the_reading_carries_its_carrying_readings_interval(
+        self, central_p: float, period_p: float, expected: tuple[float, float]
+    ) -> None:
+        period = np5.PeriodPhase5Result(
+            statistic=2e-3, p=period_p, n_blocks=400, n_permutations=10_000, interval=(-2e-3, 6e-3)
+        )
+        reading = np5.phase5_two_rules(
+            central_p, 3e-3, 2.239e-3, period, 1.437e-3, central_interval=(0.001, 0.009)
+        )
+        assert reading.interval == expected
+        assert reading.interval_excludes_null == (expected[0] > 0.0)
+
+    def test_an_interval_that_is_missing_cannot_be_read(self) -> None:
+        period = np5.PeriodPhase5Result(
+            statistic=2e-3, p=0.9, n_blocks=400, n_permutations=10_000, interval=(-1e-3, 5e-3)
+        )
+        for central_interval in (None, (None, None)):
+            reading = np5.phase5_two_rules(
+                0.3, 3e-3, 2.239e-3, period, 1.437e-3, central_interval=central_interval
+            )
+            with pytest.raises(ValueError):
+                _ = reading.interval_excludes_null

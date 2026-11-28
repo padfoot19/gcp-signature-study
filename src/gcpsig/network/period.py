@@ -119,6 +119,9 @@ class PeriodPhase5Result:
     p: float
     n_blocks: int
     n_permutations: int
+    #: §7.1's interval for this reading, the permutation shift on its own block permutations,
+    #: [S − q₉₇.₅, S − q₂.₅] (amendment 2026-11-29, sixth entry).
+    interval: tuple[float, float]
 
 
 def period_phase5_test(
@@ -162,7 +165,10 @@ def period_phase5_test(
     if not (np.isfinite(observed) and np.isfinite(permuted).all()):
         raise ValueError("non-finite period Phase 5 statistic: check the tile triples")
     p = float((1 + int(np.sum(permuted >= observed))) / (n_permutations + 1))
-    return PeriodPhase5Result(observed, p, n_blocks, n_permutations)
+    q_lo, q_hi = np.percentile(permuted, [2.5, 97.5])
+    return PeriodPhase5Result(
+        observed, p, n_blocks, n_permutations, (float(observed - q_hi), float(observed - q_lo))
+    )
 
 
 @dataclass(frozen=True)
@@ -173,6 +179,23 @@ class Phase5Reading:
     carrier: pr.Rule
     statistic: float
     floor: float
+    #: The carrying reading's §7.1 interval: the central joint test's event bootstrap, or the
+    #: period reading's permutation shift (amendment 2026-11-29, sixth entry); ``None`` where the
+    #: central reading carries and no interval was computed.
+    interval: tuple[float | None, float | None] | None = None
+
+    @property
+    def interval_excludes_null(self) -> bool:
+        """Whether the interval lies wholly above 0, read on the side the p tests (§7.1).
+
+        Raises
+        ------
+        ValueError
+            If there is no interval to read.
+        """
+        if self.interval is None or self.interval[0] is None:
+            raise ValueError("the carrying reading has no interval to read")
+        return bool(self.interval[0] > 0.0)
 
 
 def phase5_two_rules(
@@ -181,14 +204,18 @@ def phase5_two_rules(
     central_floor: float,
     period: PeriodPhase5Result,
     period_floor: float,
+    central_interval: tuple[float | None, float | None] | None = None,
 ) -> Phase5Reading:
     """Return Phase 5's decision p and the reading carrying it (§6.7 as amended 2026-11-25).
 
     Twice the smaller of the central joint-RBF p and the period p, at most 1; the reading with the
     smaller p carries, the central one on a tie, and its statistic is read against its own floor:
-    the joint-RBF MMD² against §6.7's floor, or the period statistic against its own (§9.2).
+    the joint-RBF MMD² against §6.7's floor, or the period statistic against its own (§9.2). The
+    reading carries its interval: ``central_interval`` (the joint test's event bootstrap,
+    :attr:`gcpsig.network.phase5.Phase5Result.joint_interval`) or the period reading's permutation
+    shift.
     """
     p, carrier = pr.combined_p(central_p, period.p)
     if carrier == "central":
-        return Phase5Reading(p, carrier, central_statistic, central_floor)
-    return Phase5Reading(p, carrier, period.statistic, period_floor)
+        return Phase5Reading(p, carrier, central_statistic, central_floor, central_interval)
+    return Phase5Reading(p, carrier, period.statistic, period_floor, period.interval)

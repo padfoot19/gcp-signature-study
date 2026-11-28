@@ -1207,3 +1207,63 @@ def test_a_null_tables_fallback_reads_a_partial_windows_own_draws() -> None:
     np.testing.assert_array_equal(
         p5.standardised_triple(full, table=table), (p5.registered_triple(full) - m[0]) / m[1]
     )
+
+
+class TestTheJointInterval:
+    """The joint headline's event bootstrap, which §7.1 reads at p ≥ 0.20."""
+
+    REASON = "unit test of the joint interval"
+
+    def _w(self, seed: int, rho: float = 0.0) -> Window:
+        rng = np.random.default_rng(seed)
+        common = rng.standard_normal((300, 1))
+        z = np.sqrt(rho) * common + np.sqrt(1 - rho) * rng.standard_normal((300, 6))
+        trial_sums = np.clip(np.round(100 + z * np.sqrt(50)), 0, 200).astype(np.float32)
+        return Window(
+            t_start=_DT + timedelta(seconds=seed),
+            duration_seconds=300,
+            egg_ids=tuple(range(1, 7)),
+            trial_sums=trial_sums,
+            valid_mask=np.ones((300, 6), dtype=bool),
+        )
+
+    def _run(self, rho: float, **kw: object) -> Phase5Result:
+        events = [self._w(s, rho) for s in range(30)]
+        baselines = [self._w(100 + s) for s in range(60)]
+        return run_phase5(
+            events,
+            baselines,
+            B=200,
+            seed=0,
+            exploratory_reason=self.REASON,
+            null_draws=None,
+            **kw,  # type: ignore[arg-type]
+        )
+
+    def test_it_is_the_rbf_event_bootstrap_on_the_tests_own_standardised_triples(self) -> None:
+        import gcpsig.network.phase5 as p5
+        from gcpsig.mmd.bootstrap import rbf_event_bootstrap_interval
+        from gcpsig.mmd.kernels import median_heuristic_sigma
+
+        r = self._run(0.0, bootstrap_resamples=300, bootstrap_seed=5)
+        events = [self._w(s) for s in range(30)]
+        baselines = [self._w(100 + s) for s in range(60)]
+        ev = np.vstack([p5._summarise_window(w, None).primary_triple for w in events])
+        bl = np.vstack([p5._summarise_window(w, None).primary_triple for w in baselines])
+        ev_std, bl_std = p5._standardise_pooled(ev, bl)
+        want = rbf_event_bootstrap_interval(
+            ev_std, bl_std, sigma=median_heuristic_sigma(ev_std, bl_std), n_boot=300, seed=5
+        )
+        assert r.joint_interval == want
+
+    def test_a_correlated_set_lies_above_zero_and_a_null_covers_it(self) -> None:
+        strong = self._run(0.3, bootstrap_resamples=300, bootstrap_seed=6)
+        null = self._run(0.0, bootstrap_resamples=300, bootstrap_seed=6)
+        assert strong.joint_interval is not None and null.joint_interval is not None
+        assert strong.joint_interval[0] is not None and strong.joint_interval[0] > 0.0
+        assert null.joint_interval[0] is not None and null.joint_interval[0] <= 0.0
+
+    def test_no_interval_unless_asked_and_none_without_its_seed(self) -> None:
+        assert self._run(0.0).joint_interval is None
+        with pytest.raises(ValueError):
+            self._run(0.0, bootstrap_resamples=300)
