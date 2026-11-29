@@ -7407,7 +7407,9 @@ commitments:
       - scripts/study1_phase4_run.py
     note: >
       2026-11-29 (second build): THE CONSEQUENCE IS BUILT FOR PHASES 3 AND 4, not yet for Phase 5,
-      and the trigger still refuses on the archive, so the status stays implemented_unwired.
+      so the status stays implemented_unwired. The trigger's timing is settled (amendment
+      2026-11-29, eighth entry, below), and the hold built here is what that entry reads: "its
+      failure holds the real-archive Phases 3-5".
       phase1_run.require_reproduced is the hold: a real run is released only by a Phase-1 verdict
       file that phase1_verdict_failures finds nothing wrong with, that reads reproduced, that was
       written at the run's own commit, and whose cleaned archive covers config.MAIN_SET (the
@@ -7421,16 +7423,14 @@ commitments:
       Phase-4 fit, controls.phase4_run.fit_run (phase1_verdict=, the script's --phase1-verdict),
       right after the inputs are checked and before the archive is touched; the record carries
       phase1_verdict_seen. The main-set clone's run and a dry run take none and refuse one, since
-      the owner put check 2 after the clone (2026-11-29). Both drivers exit 3 on the hold, 1 on
+      check 2 runs after the clone (amendment 2026-11-29, eighth entry). Both drivers exit 3 on the hold, 1 on
       any other refusal. The job files pass PHASE1_VERDICT and refuse it unset or empty before the
       interpreter runs (scripts/hpc/phase3/study1_phase3_run.pbs, now KIND=real|dry, a real run
       on K's file only; scripts/hpc/phase4/study1_phase4_run.pbs, the real fit only). 28 call-site
-      and predicate mutants each fail a test. STILL OWED: (1) Phase 5's real-run driver is on the
+      and predicate mutants each fail a test. STILL OWED: Phase 5's real-run driver is on the
       unmerged s1-fold-2015 branch and calls nothing yet; it is to call
-      phase1_run.require_reproduced before its first archive read, as the other two do. (2)
-      phase1_run.reproduce refuses on the archive until SECTION_11_TIMING_SETTLED is set by the
-      owner's amendment (drafted, not applied: check 2 after K and the main-set clone, its failure
-      holding Phases 3-5). The earlier record follows.
+      phase1_run.require_reproduced before its first archive read, as the other two do. The
+      earlier record follows.
 
 
       2026-11-29: THE TRIGGER IS COMPOSED; THE CONSEQUENCE IS STILL ABSENT, so the status stays

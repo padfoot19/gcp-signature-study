@@ -765,7 +765,7 @@ class TestTheRealFitWaitsForPhase1:
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, kind: str
     ) -> None:
         """The main-set clone's run does not wait: the protocol scans it before §11's check 2
-        (the owner's decision, 2026-11-29); nor does a dry run. Given a verdict, either is refused
+        (amendment 2026-11-29, eighth entry); nor does a dry run. Given a verdict, either is refused
         as a misuse (exit 1, not the hold); without one, each reaches the fit."""
         setup.built()
         _stop_at_the_fit(monkeypatch)

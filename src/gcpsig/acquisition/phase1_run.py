@@ -73,8 +73,9 @@ Steps
 
 The Phase-1 hold
 ----------------
-``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". :func:`require_reproduced` is the hold
-as the real-archive drivers of Phases 3-5 call it, before their first read of an archive file: it
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold"; §11's check 2 failing "holds the
+real-archive Phases 3-5" (amendment 2026-11-29, eighth entry). :func:`require_reproduced` is the
+hold as the real-archive drivers of Phases 3-5 call it, before their first read of an archive file: it
 admits a verdict file only when :func:`phase1_verdict_failures` finds nothing wrong with it, it
 reads ``reproduced``, it was written at the caller's own commit, and the archive it read covers the
 main set (:data:`gcpsig.config.MAIN_SET`), and refuses anything else with :class:`Phase1HoldError`,

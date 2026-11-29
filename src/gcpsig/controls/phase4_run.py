@@ -73,8 +73,8 @@ first read of the archive, refuses before it touches the archive unless it is gi
 verdict that releases it (:func:`gcpsig.acquisition.phase1_run.require_reproduced`: reproduced, at
 the same commit, on an archive covering the main set), and records the verdict it saw. Only the
 real run waits: the main-set clone's run takes no verdict, since the protocol builds the clone and
-pushes it through the scan before §11's check 2 reads the archive (the owner's decision of
-2026-11-29), and neither does a dry run.
+pushes it through the scan before §11's check 2 reads the archive (amendment 2026-11-29, eighth
+entry), and neither does a dry run.
 
 What this does not check
 ------------------------
@@ -655,8 +655,8 @@ def fit_run(
     covering the main set). It is read after the inputs are checked and before the archive is
     touched, so the fit is the real run's first read of the archive and it waits (the Phase-1
     hold, ``proposal_v2.tex``, Phase 1). A dry run and the main-set clone's run take none: the
-    protocol runs the clone through the scan before §11's check 2 (the owner's decision of
-    2026-11-29). The record names the verdict it was released on, by path and sha256.
+    protocol runs the clone through the scan before §11's check 2 (amendment 2026-11-29, eighth
+    entry). The record names the verdict it was released on, by path and sha256.
 
     A real run is fitted only once the main-set clone is built: ``clone_archive`` is its cleaned
     archive, read as the clone run's fit reads it (:func:`read_clone_label`: complete, built at
