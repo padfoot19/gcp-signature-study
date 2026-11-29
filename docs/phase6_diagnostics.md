@@ -5611,3 +5611,59 @@ D averages 1.68e-6 with SD 1.36e-6 across archives.
 ### What follows
 
 The remedy, or a replication first, is the owner's decision.
+
+## 2026-11-29 (third entry) — §6.8.2's archive effect does not replicate: on 100 fresh archives Test A's central stream carries none, and overlap stands for it
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic archives only; no archive
+file read. **This entry measures; it moves no registered value.** The owner chose on 2026-11-29 to
+replicate the central stream before choosing a remedy, the replication's design and line fixed before
+any replicate (`docs/preregistration_design_notes.md` 2026-11-29).
+
+**What was run.** `scripts/study1_shuffled_event_study.py` with `plan --replication` (plan md5
+`182dd09b…`, seed 2026112801, archive seeds (2026112801, 21, archive), placement seeds on cell code
+21, none of the first study's). 100 fresh synthetic archives, 200 placements each, Test A's central
+stream alone at B = 1,000 through production's contrast and test. Vanda `1645580` and `1645581`, two
+packs of 50 workers, from a clone at `f609106` (the job pinned `197bdeb`, re-pinned `9d64b06` after the
+rebase onto main), charged to CFP05-SF-180: exit 0 both, 360 CPU-hours, 387 core-hours allocated (the
+~540 quoted at submission was high). Composed on the workstation with the script's own `compose`
+(`rep.json`, SHA-256 `26dcb885…`). Records: `results/study1_shuffled_event_replication_2026-11-29/`.
+
+**The line, fixed before any replicate:** the central stream's one-way ANOVA of its probit p-values
+across the 100 archives, at 0.01. It replicates if it rejects.
+
+| | archives | F | p | ρ̂ | 95% interval |
+|---|---|---|---|---|---|
+| first study (this file, 2026-11-29) | 100 | 1.435 | 0.0031 | 0.0022 | [0.0005, 0.0047] |
+| **replication** | 100 | 0.867 | **0.82** | −0.0007 | [−0.0017, 0.0009] |
+| pooled | 200 | 1.145 | 0.080 | 0.0007 | [−0.0003, 0.0020] |
+
+Beside it, the replication's central stream: dispersion of the per-archive rejection counts χ² 108.5
+(p 0.26), K–S of the per-archive K–S p 0.81, share of placements at p < 0.05 0.051 (first study
+0.047). Redraws per placement: 1.10 on a registered window, 0.67 on another placement, 0.33
+unadmitted, 0.002 unmatched; 0.066 of a placement's 41 events read on the central rule only.
+
+The pooled row is the script's `anova` on the two studies' central probits (`probit`) stacked as 200
+archives × 200 placements, computed inline with the script's own functions (`pooled.json`, SHA-256
+`b320aa32…`, in the results folder).
+
+### What it establishes
+
+- **The effect does not replicate.** On the design's reading the first study's rejection is the
+  line's own false alarm, which the sizing model put at about 0.035 of studies, and overlap stands
+  for the central stream as it does for the keep and flip halves and Phase 5's two readings.
+
+### What it does not establish
+
+- **That the central stream carries no archive effect at all.** The pooled interval's upper end,
+  0.0020, lies a little above the 0.0018 at which the sizing model raises the arms' false-block
+  rate by 0.05 (this file, 2026-11-28, second entry). The two studies together neither
+  find an effect nor exclude one of that size.
+- **The first study's Test-A arm false-block rate of 0.13.** It was read on archives this
+  replication does not touch, and the replication reads the central stream alone, so it gives no
+  arm rate of its own.
+
+### What follows
+
+§6.8.2's replicate scheme, overlap for every stream, goes into the amendment fixing §6.8.2's
+specification, with the scheme's open question recorded there: the pooled interval above.
+

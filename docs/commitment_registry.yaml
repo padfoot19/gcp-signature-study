@@ -3796,9 +3796,13 @@ commitments:
       (gcpsig.controls.runners.shuffled_event.draw_placement: whole-day shifts with the time of
       day kept; a redraw on a collision with a real or placed registered window, an unadmitted
       T-window or no baseline; fewer than five shadow weeks read on the central rule only; Phase
-      5's own exact-set baselines). The replicate scheme is under study
+      5's own exact-set baselines). The replicate scheme was studied
       (scripts/study1_shuffled_event_study.py, docs/preregistration_design_notes.md 2026-11-28,
-      second to fourth entries). Still absent: the runner that reads placements on the real
+      second to fourth entries, and 2026-11-29): overlap fails on Test A's central stream alone
+      (docs/phase6_diagnostics.md 2026-11-29), its mechanism undiagnosed (second entry), and the
+      failure does not replicate on 100 fresh archives (third entry), so overlap stands for
+      every stream; pooled, the central stream's intra-archive correlation is 0.0007 [-0.0003,
+      0.0020]. Still absent: the runner that reads placements on the real
       tuning archive and writes the verdict, and the amendment fixing §6.8.2's specification.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K2). Archive-gated and
       correctly unbuildable now; what was owed is the record. run_shuffled_event_control draws
