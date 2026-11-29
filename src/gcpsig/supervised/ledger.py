@@ -36,7 +36,7 @@ interpretive discussion, and the calibration streams of §6.8 and §9.
 
 What a built entry carries
 --------------------------
-Four producers are built, and only one of them computes a p:
+Nine producers are built, and only one of them computes a p:
 
 - **D²** (:class:`gcpsig.network.phase5.SecondMomentTest`): its MMD² and its permutation p, the
   one entry whose section names a test.
@@ -45,6 +45,10 @@ Four producers are built, and only one of them computes a p:
 - **§6.9.5 and §6.9.6** (:mod:`gcpsig.alternatives.day_of_week`,
   :mod:`gcpsig.alternatives.spectral_band`): their effect sizes, and no p: each states "no
   pre-committed sharp null" (:data:`NO_P_EXPLORATORY_BATTERY`).
+- **§7.8's five supplementaries** (:mod:`gcpsig.network.lagged` for A1,
+  :mod:`gcpsig.supervised.supplementary` for A2, C2, C1 and B1): the statistics each bullet
+  names, and no p: they are "all exploratory; descriptive" and name no test
+  (:data:`NO_P_SUPPLEMENTARY`).
 
 Where an entry has no p the record says why, in a constant citing the rule, and no p is invented.
 A demoted outcome's entry names the outcome and its controls and carries no statistic of its own
@@ -81,8 +85,15 @@ from typing import Final
 
 from gcpsig.alternatives.day_of_week import DayOfWeekResult
 from gcpsig.alternatives.spectral_band import SpectralBandResult
+from gcpsig.network.lagged import LaggedCorrelationResult
 from gcpsig.network.phase5 import Phase5Result
 from gcpsig.supervised.outcome import LockInStanding, ReportedOutcome
+from gcpsig.supervised.supplementary import (
+    CategoryLevel1,
+    OriginStratification,
+    PerEventContributions,
+    SubWindowScanResult,
+)
 
 
 class Category(str, Enum):
@@ -122,8 +133,8 @@ class LedgerItem:
     producer: str | None
 
 
-def _supplementary(key: str, label: str) -> LedgerItem:
-    return LedgerItem(key, "7.8", label, Category.SUPPLEMENTARY, None)
+def _supplementary(key: str, label: str, producer: str) -> LedgerItem:
+    return LedgerItem(key, "7.8", label, Category.SUPPLEMENTARY, producer)
 
 
 def _battery(key: str, section: str, label: str, producer: str | None) -> LedgerItem:
@@ -147,11 +158,31 @@ LEDGER_ITEMS: Final[tuple[LedgerItem, ...]] = (
         Category.INVERSE_IPR,
         "gcpsig.network.phase5.Phase5Diagnostics",
     ),
-    _supplementary("lagged_correlation", "Lagged correlation (probes A1)"),
-    _supplementary("sub_window_scan", "Sub-window scan (probes A2)"),
-    _supplementary("per_category_level1", "Per-category level-1 MMD (probes C2)"),
-    _supplementary("per_event_distribution", "Per-event effect-size distribution (probes C1)"),
-    _supplementary("origin_type_stratification", "Event-origin-type stratification (probes B1)"),
+    _supplementary(
+        "lagged_correlation",
+        "Lagged correlation (probes A1)",
+        "gcpsig.network.lagged.run_lagged_correlation",
+    ),
+    _supplementary(
+        "sub_window_scan",
+        "Sub-window scan (probes A2)",
+        "gcpsig.supervised.supplementary.run_sub_window_scan",
+    ),
+    _supplementary(
+        "per_category_level1",
+        "Per-category level-1 MMD (probes C2)",
+        "gcpsig.supervised.supplementary.per_category_level1",
+    ),
+    _supplementary(
+        "per_event_distribution",
+        "Per-event effect-size distribution (probes C1)",
+        "gcpsig.supervised.supplementary.per_event_contributions",
+    ),
+    _supplementary(
+        "origin_type_stratification",
+        "Event-origin-type stratification (probes B1)",
+        "gcpsig.supervised.supplementary.origin_type_stratification",
+    ),
     _battery(
         "day_of_week",
         "6.9.5",
@@ -184,6 +215,12 @@ NO_P_INVERSE_IPR: Final[str] = (
     "No test named: §7.8-B1 logs 1/IPR as an exploratory diagnostic read from M_b (§6.7 step 2) and "
     "names no test of it, so it enters the ledger with its statistic only (§12.1, amendment "
     "2026-11-28, sixth entry)."
+)
+#: §7.8's supplementaries carry no p: the section names no test of any of them.
+NO_P_SUPPLEMENTARY: Final[str] = (
+    "No test named: §7.8's supplementary analyses are 'all exploratory; descriptive; do not gate "
+    "any §7.4 outcome', and each enters the ledger with the statistics its bullet names and no p "
+    "(§12.1, amendment 2026-11-28, sixth entry)."
 )
 #: A demoted outcome carries no statistic of its own.
 NO_P_DEMOTED_OUTCOME: Final[str] = (
@@ -332,11 +369,76 @@ def _listed(item: LedgerItem, state: EntryState) -> LedgerEntry:
     return LedgerEntry(item.key, item.section, item.label, item.category, state)
 
 
+#: A §7.8 supplementary's result.
+Supplementary = (
+    LaggedCorrelationResult
+    | SubWindowScanResult
+    | CategoryLevel1
+    | PerEventContributions
+    | OriginStratification
+)
+
+#: Each §7.8 supplementary's ledger key and the result type its producer returns, in the bullets'
+#: order (A1, A2, C2, C1, B1).
+_SUPPLEMENTARY_TYPES: Final[dict[str, type]] = {
+    "lagged_correlation": LaggedCorrelationResult,
+    "sub_window_scan": SubWindowScanResult,
+    "per_category_level1": CategoryLevel1,
+    "per_event_distribution": PerEventContributions,
+    "origin_type_stratification": OriginStratification,
+}
+
+
+def _supplementary_statistics(result: Supplementary) -> tuple[LedgerStatistic, ...]:
+    """Return the statistics each §7.8 bullet names, read off its producer's result."""
+    if isinstance(result, LaggedCorrelationResult):
+        return tuple(
+            stat
+            for s in result.summaries
+            for stat in (
+                _stat(f"lag-augmented {s.name}: event mean", s.event_mean),
+                _stat(f"lag-augmented {s.name}: baseline mean", s.baseline_mean),
+                _stat(f"lag-augmented {s.name}: event less baseline", s.difference),
+            )
+        )
+    if isinstance(result, SubWindowScanResult):
+        return (
+            _stat("mean event maximum sub-window MMD²", result.event_mean_maximum),
+            _stat("mean matched-baseline maximum", result.matched_baseline_mean_maximum),
+            _stat("event less matched-baseline maximum", result.difference),
+            _stat("difference over the baseline maxima's SD", result.standardised_difference),
+        )
+    if isinstance(result, CategoryLevel1):
+        return (
+            _stat("pooled level-1 MMD²", result.pooled),
+            *(_stat(f"level-1 MMD², {s.name}", s.statistic) for s in result.categories),
+            *(_stat(f"level-1 MMD², {s.name} valence", s.statistic) for s in result.valence),
+        )
+    if isinstance(result, PerEventContributions):
+        return (
+            _stat("headline MMD², the contributions' sum", result.statistic),
+            _stat("median per-event contribution", result.median),
+            _stat("largest per-event contribution", result.largest),
+            _stat("smallest per-event contribution", result.smallest),
+        )
+    return (
+        _stat("pooled headline MMD²", result.pooled),
+        _stat("localised-origin MMD²", result.localised.statistic),
+        _stat("diffuse-origin MMD²", result.diffuse.statistic),
+        _stat("localised less diffuse", result.difference),
+    )
+
+
 def assemble_ledger(
     *,
     phase5: Phase5Result | None,
     day_of_week: DayOfWeekResult | None,
     spectral_band: SpectralBandResult | None,
+    lagged_correlation: LaggedCorrelationResult | None,
+    sub_window_scan: SubWindowScanResult | None,
+    per_category_level1: CategoryLevel1 | None,
+    per_event_distribution: PerEventContributions | None,
+    origin_type_stratification: OriginStratification | None,
     reported: ReportedOutcome,
 ) -> MultipleComparisonLedger:
     """Assemble the §12.1 multiple-comparison ledger.
@@ -351,6 +453,14 @@ def assemble_ledger(
         and 1/IPR diagnostics are two entries; ``None`` if Phase 5 was not run.
     day_of_week, spectral_band
         §6.9.5's and §6.9.6's results; ``None`` if not run.
+    lagged_correlation, sub_window_scan, per_category_level1, per_event_distribution
+        §7.8's A1, A2, C2 and C1 (:func:`gcpsig.network.lagged.run_lagged_correlation`,
+        :func:`gcpsig.supervised.supplementary.run_sub_window_scan`,
+        :func:`~gcpsig.supervised.supplementary.per_category_level1` and
+        :func:`~gcpsig.supervised.supplementary.per_event_contributions`); ``None`` if not run.
+    origin_type_stratification
+        §7.8's B1 (:func:`gcpsig.supervised.supplementary.origin_type_stratification`); ``None``
+        if not run.
     reported
         The lock-in join's reading of the outcome
         (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`). An outcome it reports as
@@ -365,9 +475,27 @@ def assemble_ledger(
 
     References
     ----------
-    - ``docs/pre_registration.md`` §12.1, §10, §7.5.
+    - ``docs/pre_registration.md`` §12.1, §10, §7.5, §7.8 (the supplementaries).
     - ``docs/amendments.md`` 2026-11-28, sixth and seventh entries.
+
+    Raises
+    ------
+    TypeError
+        If a supplementary's result is not its producer's type: an argument given another's
+        result would be read under the wrong bullet.
     """
+    supplementaries: dict[str, Supplementary | None] = {
+        "lagged_correlation": lagged_correlation,
+        "sub_window_scan": sub_window_scan,
+        "per_category_level1": per_category_level1,
+        "per_event_distribution": per_event_distribution,
+        "origin_type_stratification": origin_type_stratification,
+    }
+    for key, value in supplementaries.items():
+        if value is not None and not isinstance(value, _SUPPLEMENTARY_TYPES[key]):
+            raise TypeError(
+                f"{key}: expected {_SUPPLEMENTARY_TYPES[key].__name__}, got {type(value).__name__}"
+            )
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
         if item.producer is None:
@@ -404,6 +532,15 @@ def assemble_ledger(
                         for band in spectral_band.bands
                     ),
                     no_p_value=NO_P_EXPLORATORY_BATTERY,
+                )
+            )
+        elif item.category is Category.SUPPLEMENTARY and item.key in supplementaries:
+            result = supplementaries[item.key]
+            entries.append(
+                _listed(item, EntryState.NOT_RUN)
+                if result is None
+                else _reported(
+                    item, _supplementary_statistics(result), no_p_value=NO_P_SUPPLEMENTARY
                 )
             )
         else:

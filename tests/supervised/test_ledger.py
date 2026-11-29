@@ -28,7 +28,7 @@ import sys
 from dataclasses import fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -41,6 +41,7 @@ from gcpsig.controls.runners.aggregator import OUTCOME8_SET_CONTROL_ID
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.mmd import PermutationResult
+from gcpsig.network.lagged import LaggedCorrelationResult, SummaryComparison
 from gcpsig.network.phase5 import Phase5Diagnostics, Phase5Result, SecondMomentTest, run_phase5
 from gcpsig.paths.window import Window
 from gcpsig.supervised import ledger as ledger_module
@@ -49,6 +50,7 @@ from gcpsig.supervised.ledger import (
     NO_P_DEMOTED_OUTCOME,
     NO_P_EXPLORATORY_BATTERY,
     NO_P_INVERSE_IPR,
+    NO_P_SUPPLEMENTARY,
     UNREAD_BATTERY_DEMOTIONS,
     UNREAD_UNDETERMINED_STANDING,
     Category,
@@ -65,10 +67,27 @@ from gcpsig.supervised.outcome import (
     ReportedOutcome,
     assemble_reported_outcome,
 )
+from gcpsig.supervised.supplementary import (
+    CategoryLevel1,
+    EventScan,
+    OriginStratification,
+    PerEventContributions,
+    StratumStatistic,
+    SubWindowScanResult,
+)
 
 from .test_outcome_lock_in import _EIGHT_AND_THIRTEEN, _inputs, _pattern, _record
 
 _PREREG = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
+
+#: The five §7.8 supplementaries, none of them run; a test supplying one overrides its key.
+_NO_SUPPLEMENTARIES: dict[str, Any] = {
+    "lagged_correlation": None,
+    "sub_window_scan": None,
+    "per_category_level1": None,
+    "per_event_distribution": None,
+    "origin_type_stratification": None,
+}
 
 
 def _prereg() -> str:
@@ -297,6 +316,103 @@ def _confirmatory() -> ReportedOutcome:
     return reported
 
 
+#: The five §7.8 supplementaries' real result types, with distinct, recognisable values planted,
+#: so that reading a neighbouring field gives a different number and fails.
+_SUPPLEMENTARIES: dict[str, Any] = {
+    "lagged_correlation": LaggedCorrelationResult(
+        lags_seconds=(-15, 0, 15),
+        summaries=(
+            SummaryComparison("offdiagonal_mean", 1.5, 0.5, 1.0),
+            SummaryComparison("spectral_radius", 2.25, 0.25, 2.0),
+            SummaryComparison("participation_ratio", -1.0, 2.0, -3.0),
+        ),
+        n_event_windows=4,
+        n_baseline_windows=8,
+        null_draws=1_000,
+        maximum="signed",
+    ),
+    "sub_window_scan": SubWindowScanResult(
+        events=(EventScan(1, 3.25, 6, (1.0, 2.0)),),
+        events_left_out=(2,),
+        n_baselines_left_out=1,
+        event_mean_maximum=3.25,
+        matched_baseline_mean_maximum=1.5,
+        difference=1.75,
+        baseline_maximum_sd=0.5,
+        standardised_difference=3.5,
+    ),
+    "per_category_level1": CategoryLevel1(
+        reading="central rule",
+        pooled=0.125,
+        categories=(
+            StratumStatistic("broadcast_synchronous", 10, 30, 0.375),
+            StratumStatistic("diffuse_onset", 9, 27, -0.0625),
+            StratumStatistic("scheduled_low_broadcast", 1, 3, None),
+        ),
+        n_unclassifiable=2,
+        valence=(
+            StratumStatistic("positive", 11, 33, 0.5),
+            StratumStatistic("negative", 8, 24, 0.625),
+        ),
+        n_valence_unassigned=3,
+    ),
+    "per_event_distribution": PerEventContributions(
+        reading="central rule",
+        event_ids=(3, 1, 2),
+        contributions=(0.5, 0.25, -0.125),
+        statistic=0.625,
+    ),
+    "origin_type_stratification": OriginStratification(
+        reading="central rule",
+        pooled=0.875,
+        localised=StratumStatistic("localised", 12, 36, 1.25),
+        diffuse=StratumStatistic("diffuse", 13, 39, 0.25),
+        difference=1.0,
+    ),
+}
+
+#: What each supplementary's entry carries, read off the planted values above.
+_SUPPLEMENTARY_STATISTICS: dict[str, dict[str, float | None]] = {
+    "lagged_correlation": {
+        "lag-augmented offdiagonal_mean: event mean": 1.5,
+        "lag-augmented offdiagonal_mean: baseline mean": 0.5,
+        "lag-augmented offdiagonal_mean: event less baseline": 1.0,
+        "lag-augmented spectral_radius: event mean": 2.25,
+        "lag-augmented spectral_radius: baseline mean": 0.25,
+        "lag-augmented spectral_radius: event less baseline": 2.0,
+        "lag-augmented participation_ratio: event mean": -1.0,
+        "lag-augmented participation_ratio: baseline mean": 2.0,
+        "lag-augmented participation_ratio: event less baseline": -3.0,
+    },
+    "sub_window_scan": {
+        "mean event maximum sub-window MMD²": 3.25,
+        "mean matched-baseline maximum": 1.5,
+        "event less matched-baseline maximum": 1.75,
+        "difference over the baseline maxima's SD": 3.5,
+    },
+    "per_category_level1": {
+        "pooled level-1 MMD²": 0.125,
+        "level-1 MMD², broadcast_synchronous": 0.375,
+        "level-1 MMD², diffuse_onset": -0.0625,
+        "level-1 MMD², scheduled_low_broadcast": None,
+        "level-1 MMD², positive valence": 0.5,
+        "level-1 MMD², negative valence": 0.625,
+    },
+    "per_event_distribution": {
+        "headline MMD², the contributions' sum": 0.625,
+        "median per-event contribution": 0.25,
+        "largest per-event contribution": 0.5,
+        "smallest per-event contribution": -0.125,
+    },
+    "origin_type_stratification": {
+        "pooled headline MMD²": 0.875,
+        "localised-origin MMD²": 1.25,
+        "diffuse-origin MMD²": 0.25,
+        "localised less diffuse": 1.0,
+    },
+}
+
+
 def _entry(ledger: MultipleComparisonLedger, key: str) -> LedgerEntry:
     (entry,) = [e for e in ledger.entries if e.key == key]
     return entry
@@ -306,6 +422,59 @@ def _stats(entry: LedgerEntry) -> dict[str, float | None]:
     return {s.name: s.value for s in entry.statistics}
 
 
+class TestTheSupplementaries:
+    """§7.8's five supplementaries, "all exploratory; descriptive", name no test: each entry
+    carries the statistics its bullet names, read from its producer's fields, and no p (§12.1,
+    as amended 2026-11-28, sixth entry)."""
+
+    @pytest.mark.parametrize("key", list(_SUPPLEMENTARY_STATISTICS))
+    def test_each_carries_its_statistics_and_no_p(self, key: str) -> None:
+        ledger = assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **(_NO_SUPPLEMENTARIES | {key: _SUPPLEMENTARIES[key]}),
+            reported=_confirmatory(),
+        )
+        entry = _entry(ledger, key)
+        assert entry.state is EntryState.REPORTED
+        assert entry.category is Category.SUPPLEMENTARY and entry.section == "7.8"
+        assert entry.p_value is None and entry.no_p_value == NO_P_SUPPLEMENTARY
+        assert _stats(entry) == _SUPPLEMENTARY_STATISTICS[key]
+        others = set(_SUPPLEMENTARY_STATISTICS) - {key}
+        assert {e.key for e in ledger.entries if e.state is EntryState.NOT_RUN} >= others
+
+    def test_a_result_under_another_bullets_argument_is_refused(self) -> None:
+        """A result given to the wrong argument would be read under the wrong bullet."""
+        swapped = _NO_SUPPLEMENTARIES | {
+            "sub_window_scan": _SUPPLEMENTARIES["per_event_distribution"]
+        }
+        with pytest.raises(TypeError):
+            assemble_ledger(
+                phase5=None,
+                day_of_week=None,
+                spectral_band=None,
+                **swapped,
+                reported=_confirmatory(),
+            )
+
+    def test_the_reason_quotes_section_7_8(self) -> None:
+        """The quoted words in :data:`NO_P_SUPPLEMENTARY` are §7.8's own."""
+        quoted = re.search(r"'(all exploratory[^']*)'", NO_P_SUPPLEMENTARY)
+        assert quoted
+        assert f"**Supplementary analyses ({quoted.group(1)}).**" in _sections()["7.8"]
+
+    def test_every_named_producer_resolves(self) -> None:
+        """Each item's producer is a real callable or class: a typo would list an entry as built."""
+        import importlib
+
+        for item in LEDGER_ITEMS:
+            if item.producer is None:
+                continue
+            module, _, name = item.producer.rpartition(".")
+            assert callable(getattr(importlib.import_module(module), name)), item.producer
+
+
 class TestWhatAnEntryCarries:
     def test_d2_carries_its_statistic_and_its_uncorrected_p(self, phase5: Phase5Result) -> None:
         """§12.1, as amended 2026-11-28 (sixth entry): "An entry whose section names a test (the
@@ -313,7 +482,11 @@ class TestWhatAnEntryCarries:
         test (``SecondMomentTest``), so it carries both, read from that test and not from the joint
         test or a summary beside it."""
         ledger = assemble_ledger(
-            phase5=phase5, day_of_week=None, spectral_band=None, reported=_confirmatory()
+            phase5=phase5,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED
@@ -330,7 +503,11 @@ class TestWhatAnEntryCarries:
         """Phase 5 logs 1/IPR's event and baseline means and runs no test of it: §7.8-B1 names
         none, so it enters with its statistic only (§12.1, amendment 2026-11-28, sixth entry)."""
         ledger = assemble_ledger(
-            phase5=phase5, day_of_week=None, spectral_band=None, reported=_confirmatory()
+            phase5=phase5,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         entry = _entry(ledger, "inverse_ipr")
         assert entry.state is EntryState.REPORTED
@@ -342,7 +519,11 @@ class TestWhatAnEntryCarries:
         """§6.9.5: "The weekday/weekend contrast is the headline descriptive comparison", with "no
         pre-committed sharp null". No p, and the entry says no test is named."""
         ledger = assemble_ledger(
-            phase5=None, day_of_week=_day_of_week(), spectral_band=None, reported=_confirmatory()
+            phase5=None,
+            day_of_week=_day_of_week(),
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         entry = _entry(ledger, "day_of_week")
         assert entry.state is EntryState.REPORTED
@@ -356,7 +537,11 @@ class TestWhatAnEntryCarries:
     def test_spectral_band_carries_each_bands_share_difference_and_no_p(self) -> None:
         """§6.9.6: "The reported per-band quantity is the **band share**"; one statistic per band."""
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=_spectral_band(), reported=_confirmatory()
+            phase5=None,
+            day_of_week=None,
+            spectral_band=_spectral_band(),
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         entry = _entry(ledger, "spectral_band")
         assert entry.state is EntryState.REPORTED
@@ -376,7 +561,11 @@ class TestWhatAnEntryCarries:
             ),
         )
         ledger = assemble_ledger(
-            phase5=null, day_of_week=None, spectral_band=None, reported=_confirmatory()
+            phase5=null,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         entry = _entry(ledger, "d2")
         assert entry.state is EntryState.REPORTED and entry.p_value == 1.0
@@ -387,12 +576,26 @@ class TestEveryEntryIsListed:
         """An entry is "reported whatever their result" and an unbuilt one is owed, not dropped:
         with no producer's result supplied the ledger still lists all eleven and counts them."""
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=_confirmatory()
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         assert [e.key for e in ledger.entries] == [item.key for item in LEDGER_ITEMS]
         assert ledger.total_entry_count == 11
         states = {e.key: e.state for e in ledger.entries}
-        built = {"d2", "inverse_ipr", "day_of_week", "spectral_band"}
+        built = {
+            "d2",
+            "inverse_ipr",
+            "day_of_week",
+            "spectral_band",
+            "lagged_correlation",
+            "sub_window_scan",
+            "per_category_level1",
+            "per_event_distribution",
+            "origin_type_stratification",
+        }
         assert {k for k, s in states.items() if s is EntryState.NOT_RUN} == built
         assert {k for k, s in states.items() if s is EntryState.OWED} == set(states) - built
         for entry in ledger.entries:
@@ -406,7 +609,11 @@ class TestEveryEntryIsListed:
         monkeypatch.setattr(ledger_module, "LEDGER_ITEMS", (*LEDGER_ITEMS, new))
         with pytest.raises(RuntimeError):
             assemble_ledger(
-                phase5=None, day_of_week=None, spectral_band=None, reported=_confirmatory()
+                phase5=None,
+                day_of_week=None,
+                spectral_band=None,
+                **_NO_SUPPLEMENTARIES,
+                reported=_confirmatory(),
             )
 
     def test_an_unbuilt_entry_stays_owed_whatever_is_supplied(self, phase5: Phase5Result) -> None:
@@ -414,11 +621,12 @@ class TestEveryEntryIsListed:
             phase5=phase5,
             day_of_week=_day_of_week(),
             spectral_band=_spectral_band(),
+            **_SUPPLEMENTARIES,
             reported=_confirmatory(),
         )
         owed = [e.key for e in ledger.entries if e.state is EntryState.OWED]
         assert owed == [item.key for item in LEDGER_ITEMS if item.producer is None]
-        assert len(owed) == 7
+        assert owed == ["local_time", "distance_decay"]
         assert ledger.total_entry_count == 11
 
 
@@ -431,7 +639,11 @@ class TestTheJoinsDemotions:
         )
         assert reported.standing is LockInStanding.EXPLORATORY
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
         )
         assert ledger.total_entry_count == 12
         entry = ledger.entries[-1]
@@ -456,7 +668,11 @@ class TestTheJoinsDemotions:
         reported = assemble_reported_outcome(pattern, _record())
         assert reported.standing is standing
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
         )
         assert ledger.total_entry_count == 11
         assert all(e.category is not Category.LOCK_IN_DEMOTION for e in ledger.entries)
@@ -472,7 +688,13 @@ class TestASection75ResultsDemotions:
             _inputs(**_EIGHT_AND_THIRTEEN), _record(demoted=demoted)
         )
         assert reported.standing is LockInStanding.NO_NAMED_OUTCOME
-        return assemble_ledger(phase5=None, day_of_week=None, spectral_band=None, reported=reported)
+        return assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
+        )
 
     def test_neither_demoted_adds_no_entry(self) -> None:
         assert self._ledger({}).total_entry_count == 11
@@ -503,7 +725,11 @@ class TestASection75ResultsDemotions:
         (reading,) = reported.section_7_5_readings
         assert reading.demoted and not reading.satisfied
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
         )
         assert ledger.total_entry_count == 11
 
@@ -528,8 +754,10 @@ class TestTheAmendedRuleIsTheDocuments:
             phase5=phase5,
             day_of_week=_day_of_week(),
             spectral_band=_spectral_band(),
+            **_SUPPLEMENTARIES,
             reported=_confirmatory(),
         )
+        assert not any(e.state is EntryState.NOT_RUN for e in ledger.entries)
         with_p = {e.category for e in ledger.entries if e.p_value is not None}
         assert with_p == {Category.D2}
 
@@ -555,7 +783,11 @@ class TestTheCountSaysWhenItIsIncomplete:
 
     def test_the_batterys_lock_in_demotions_are_unread(self) -> None:
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=_confirmatory()
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
         )
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
         assert ledger.count_is_complete is False
@@ -570,7 +802,11 @@ class TestTheCountSaysWhenItIsIncomplete:
         assert reported.standing is LockInStanding.CONFIRMATORY
         assert reported.failed_controls == (XOR_ABLATION_CONTROL_ID,)
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
         )
         assert ledger.total_entry_count == 11
         assert ledger.unread_sources == (UNREAD_BATTERY_DEMOTIONS,)
@@ -578,7 +814,11 @@ class TestTheCountSaysWhenItIsIncomplete:
     def test_an_undetermined_standing_is_unread(self) -> None:
         reported = assemble_reported_outcome(_pattern(7), _record())
         ledger = assemble_ledger(
-            phase5=None, day_of_week=None, spectral_band=None, reported=reported
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=reported,
         )
         assert UNREAD_UNDETERMINED_STANDING in ledger.unread_sources
 
