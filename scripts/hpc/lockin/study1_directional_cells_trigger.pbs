@@ -1,0 +1,111 @@
+#!/bin/bash
+# ===========================================================================
+# §10's Test B trigger: §7.6's directional cells re-run at lock-in (NUS Atlas, PBS Pro)
+#
+# WHY: docs/commitment_registry.yaml, s1-test-b-trigger-cells-lock-in. §10's Test B row reads its
+#   trigger on the event-set curve and on "each directional cell of §7.6's verification" (amendment
+#   2026-11-14, third entry), and K registers Test B's family-wise control from both. The cells were
+#   recorded only by the dated verification (seed 2026091703), so the owner decided on 2026-11-29
+#   that their lock-in re-run writes a verdict the gate audits and K's writer reads.
+# WHAT: scripts/study1_directional_cells_trigger.py (gcpsig.controls.runners.directional_cells_trigger),
+#   one step per submission, chosen by STEP:
+#   STEP=run (array -J 0-5, one directional cell a subjob): 200 replicates at the verification's
+#     construction (30 eggs, 900-s windows, 450 event / 4,500 baseline windows, tau_s = 3, L = 5,
+#     c = 0.5), each drawn on RNG_SEED and stream 7_601, Test B's p-values at B = 10,000, appended to
+#     OUTDIR/<label>.jsonl as it finishes; a resubmitted subjob draws only what is missing.
+#   STEP=compose (one job, light): every cell's records at this commit composed, each cell's trigger
+#     read, the verdict OUTDIR/directional_cells_trigger.json written once and read back. It goes
+#     into the verdict directory K is composed from (scripts/study1_lock_k.py).
+# ORDER: after the registration commit R, with the §9 calibration, before K. It reads no archive file.
+# COST: priced from recorded runs at this geometry, not measured for this runner; owed a pilot
+#   (STEP=run with N_SIM_PILOT=5 on one cell). A replicate is the verification's draw plus one level
+#   permutation at B = 10,000, with no production Test B call:
+#   - the verification's harness, production Test B at B = 100 on the same draws: 411 and 503
+#     core-seconds a replicate (job 991982, 200 replicates on 12 cores in 6,848 s and 8,382 s, peak
+#     16.26 GB; docs/phase6_diagnostics.md 2026-08-26), and its recorded run, 14 cells of 200 on
+#     12-core subjobs, all finished within 4 h 51 min of the first start (array 1008732[]; 2026-09-18),
+#     so at most 1,047 core-seconds a replicate;
+#   - the event-set replicate at the same geometry, which runs this level permutation at B = 10,000
+#     and Test A, Phase 5 and more besides: 313 core-seconds (2026-08-24) and 95 (2026-09-28).
+#   So 1,200 replicates cost about 32 to 105 core-hours (95 to 313 s a replicate), and at most about
+#   450 (1,047 + 313 s), the bound to budget at. A subjob of 200 on 12 cores takes about 0.5 to 6.3 h.
+# MEMORY: 32 GB for 12 workers: the heavier harness peaked at 16.26 GB on 12 at this geometry.
+# WALLTIME: 24 h, over-requested; a walltime kill loses nothing recorded, and a resubmitted subjob
+#   resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   J=$HOME/gcpsig-cells/scripts/hpc/lockin/study1_directional_cells_trigger.pbs
+#   OUT=$HOME/s1_directional_cells && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-cells,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -J 0-5 -v STEP=run,$V "$J"
+#   ... once every cell holds 200 records (STEP=compose prints each cell's status first) ...
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1cells
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (run or compose)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_directional_cells_trigger.py
+WORKERS="${WORKERS:-12}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/cells_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §7.6 directional cells for §10's trigger, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is an array subjob: qsub -J 0-5}"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --cell-index "$PBS_ARRAY_INDEX" --workers "$WORKERS" \
+      --out "$OUTDIR" ${N_SIM_PILOT:+--n-sim "$N_SIM_PILOT"} 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" \
+      --notes "§7.6 directional cells for §10's trigger, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"

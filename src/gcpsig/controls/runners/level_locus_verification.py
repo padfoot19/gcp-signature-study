@@ -218,14 +218,18 @@ def verification_plan() -> tuple[Cell, ...]:
     )  # fmt: skip
 
 
-def replicate_seed_sequence(cell: Cell, replicate: int) -> np.random.SeedSequence:
-    """Return the seed of one replicate: the verification seed, the cell label, the index.
+def label_word(cell: Cell) -> int:
+    """Return the 32-bit word a cell's label enters a seed as: ``blake2b`` of the label.
 
-    The label enters through ``blake2b``, never ``hash()``, which Python salts per process
-    (the defect that made the 2026-08-25 §7.6 re-measurement necessary).
+    Never ``hash()``, which Python salts per process (the defect that made the 2026-08-25 §7.6
+    re-measurement necessary).
     """
-    label = int.from_bytes(hashlib.blake2b(cell.label.encode(), digest_size=4).digest(), "big")
-    return np.random.SeedSequence([SEED, label, replicate])
+    return int.from_bytes(hashlib.blake2b(cell.label.encode(), digest_size=4).digest(), "big")
+
+
+def replicate_seed_sequence(cell: Cell, replicate: int) -> np.random.SeedSequence:
+    """Return the seed of one replicate: the verification seed, the cell label, the index."""
+    return np.random.SeedSequence([SEED, label_word(cell), replicate])
 
 
 #: The generators :func:`trial_sums_for` draws. The persistence verification draws its cells of
@@ -386,8 +390,65 @@ def retired_region_2026_08_24(level_share: Mapping[int, float], total: float) ->
     return "neither"
 
 
+def directional_level_test(
+    ev: npt.NDArray[np.float64],
+    bl: npt.NDArray[np.float64],
+    replicate_seq: np.random.SeedSequence,
+) -> tuple[npt.NDArray[np.float64], dict[str, Any]]:
+    """Run a directional replicate's level permutation at B = 10,000 on its fourth child seed.
+
+    ``replicate_seq`` is the replicate's seed after its three children (event, baseline, Test B)
+    are spawned; its fourth child seeds :func:`~gcpsig.controls.runners.event_set_calibration.
+    fast_linear_level_permutation_test`. Returns the observed per-level MMD² at c = 0.5 (the
+    statistic the p-values are computed on) and the three fields §10's fallback trigger reads:
+    Test A's p and Test B's per-level unadjusted and standardised-maxT p-values (amendment
+    2026-11-14, third entry).
+    """
+    (fallback_seq,) = replicate_seq.spawn(1)
+    depth = LEVEL_LOCUS_DEPTH
+    level = fast_linear_level_permutation_test(
+        ev,
+        bl,
+        offsets=_level_offsets(_N_CHANNELS, depth),
+        B=B_PREREG,
+        seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
+    )
+    w = _c_weights(LEVEL_LOCUS_C, depth)
+    unadjusted, adjusted = level_permutation_p_values(
+        level.level_observed * w, level.level_permuted * w
+    )
+    return level.level_observed * w, {
+        "test_a_p": level.as_permutation_result(LEVEL_LOCUS_C).p_value,
+        "test_b_p_unadjusted": [unadjusted[n] for n in range(1, depth + 1)],
+        "test_b_p_fwer": [adjusted[n] for n in range(1, depth + 1)],
+    }
+
+
+def replicate_features(
+    cell: Cell,
+    replicate_seq: np.random.SeedSequence,
+    *,
+    n_event: int = N_EVENT,
+    n_baseline: int = N_BASELINE,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], np.random.SeedSequence]:
+    """Draw one replicate's event and baseline features; return them and Test B's own child seed.
+
+    The replicate's first three children, in order: the event windows, the baselines, and Test B's
+    permutation draw.
+    """
+    event_seq, baseline_seq, test_seq = replicate_seq.spawn(3)
+    ev = window_features(event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq))
+    bl = window_features(baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq))
+    return ev, bl, test_seq
+
+
 def measure_replicate(
-    cell: Cell, replicate: int, *, n_event: int = N_EVENT, n_baseline: int = N_BASELINE
+    cell: Cell,
+    replicate: int,
+    *,
+    n_event: int = N_EVENT,
+    n_baseline: int = N_BASELINE,
+    seed_sequence: np.random.SeedSequence | None = None,
 ) -> dict[str, Any]:
     """Run one replicate of ``cell`` through Test B and the §7.6 rule; return its record.
 
@@ -397,11 +458,16 @@ def measure_replicate(
     amendment 2026-11-14, third entry). The fourth child leaves the first three, and so every
     other field, as they were. They equal production Test B's on the same seed up to exact ties
     (amendment 2026-09-28, correction C7), which a geometry this size does not meet.
+
+    ``seed_sequence`` replaces the replicate's seed (:func:`replicate_seed_sequence`), so another
+    run can draw this construction on its own streams; the recorded run passed none.
     """
-    replicate_seq = replicate_seed_sequence(cell, replicate)
-    event_seq, baseline_seq, test_seq = replicate_seq.spawn(3)
-    ev = window_features(event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq))
-    bl = window_features(baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq))
+    replicate_seq = (
+        replicate_seed_sequence(cell, replicate) if seed_sequence is None else seed_sequence
+    )
+    ev, bl, test_seq = replicate_features(
+        cell, replicate_seq, n_event=n_event, n_baseline=n_baseline
+    )
     res = run_test_b_on_features(
         ev,
         bl,
@@ -440,21 +506,8 @@ def measure_replicate(
         "directional_region": directional_region,
     }
     if cell.role is Role.DIRECTIONAL:
-        (fallback_seq,) = replicate_seq.spawn(1)
-        level = fast_linear_level_permutation_test(
-            ev,
-            bl,
-            offsets=_level_offsets(_N_CHANNELS, depth),
-            B=B_PREREG,
-            seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
-        )
-        w = _c_weights(LEVEL_LOCUS_C, depth)
-        unadjusted, adjusted = level_permutation_p_values(
-            level.level_observed * w, level.level_permuted * w
-        )
-        record["test_a_p"] = level.as_permutation_result(LEVEL_LOCUS_C).p_value
-        record["test_b_p_unadjusted"] = [unadjusted[n] for n in range(1, depth + 1)]
-        record["test_b_p_fwer"] = [adjusted[n] for n in range(1, depth + 1)]
+        _, fallback = directional_level_test(ev, bl, replicate_seq)
+        record.update(fallback)
     return record
 
 

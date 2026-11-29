@@ -35,6 +35,7 @@ from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.registered import load_registered
 from tests.controls.runners import test_aggregator as _aggregator_suite
+from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
 
 verdict_dir = _aggregator_suite.verdict_dir
@@ -277,11 +278,35 @@ class TestTheWholeStep:
         assert list(out.iterdir()) == []
         for registry_id in (
             "s1-period-rule-floors",
-            "s1-test-b-fwer-fallback",
             "s1-battery-joint-fp-fallback",
             "s1-battery-power-calibration",
         ):
             assert registry_id in printed
+
+    def test_without_the_cells_verdict_it_refuses_and_writes_nothing(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§10's trigger reads §7.6's directional cells beside the curve: with every other value
+        stood in, the step still refuses without their verdict, at the composition (status 1).
+        Mirror: ``test_k_is_staged_and_printed``, the same directory with the verdict."""
+        stand_in_unbuilt_producers(monkeypatch)
+        (verdict_dir / "directional_cells_trigger.json").unlink()
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1 and list(out.iterdir()) == []
+
+    def test_the_staged_file_registers_the_cells_reading(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cell that fires (2⁻⁵ < 0.05) registers Bonferroni in K's file, through the step."""
+        stand_in_unbuilt_producers(monkeypatch)
+        path = verdict_dir / "directional_cells_trigger.json"
+        manifest = json.loads(path.read_text())["import_manifest"]
+        firing = passing_cells_envelope(firing={"push_0.1": 5})
+        firing["import_manifest"] = manifest
+        path.write_text(json.dumps(firing))
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0
+        assert load_registered(out / "registered.yaml").test_b_family_wise == "bonferroni"
 
     def test_a_gate_that_blocks_refuses_and_writes_nothing(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

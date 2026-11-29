@@ -21,14 +21,19 @@ the gate's to read, and the K step runs the gate on what this writes (``scripts/
 The writer refuses a field that is absent, null or outside its domain. Test B's family-wise
 control is the one value computed here, by §10's own reader
 (:func:`gcpsig.controls.runners.test_b_fallback.fallback_control`, amendment 2026-11-14, third
-entry) on the final curve's first point reaching the target.
+entry) on its two inputs: the final curve's first point reaching the target, and each of §7.6's
+directional cells, read from their lock-in verdict
+(:mod:`gcpsig.controls.runners.directional_cells_trigger`, control
+``§7.6 directional cells (§10 Test B trigger)``) through
+:func:`~gcpsig.controls.runners.directional_cells_trigger.read_directional_cells_verdict`, which
+re-derives each cell's reading from its records (:func:`~gcpsig.controls.runners.test_b_fallback.
+read_cell_trigger`). Without that verdict the value is ``"missing"``, and with one that does not
+read, ``"failing"``. Until 2026-11-29 the cells had no lock-in verdict (the verification records
+them as a dated measurement under its own seed) and the value was refused as not built.
 
 **Producers not built** (each refuses, naming the registry entry that owns it):
 
 - §9.2's period floors (amendment 2026-11-25): ``s1-period-rule-floors``.
-- §7.6's directional cells' Test B readings, which §10's trigger reads beside the curve. The
-  verification records them, but as a dated measurement under its own seed, not a lock-in verdict
-  in the directory: ``s1-test-b-fwer-fallback``.
 - §9.4's battery outcome, the fallback, the joint false-positive rate, the surviving tests and the
   minimums: ``s1-battery-joint-fp-fallback`` and ``s1-battery-power-calibration``.
 
@@ -52,6 +57,10 @@ from typing import Any, Final, Literal
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
 from gcpsig.controls.runners._verdict import read_verdict_directory
+from gcpsig.controls.runners.directional_cells_trigger import (
+    CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
+)
+from gcpsig.controls.runners.directional_cells_trigger import read_directional_cells_verdict
 from gcpsig.controls.runners.event_set_calibration import (
     CONTROL_ID as EVENT_SET_CONTROL_ID,
 )
@@ -274,13 +283,30 @@ def _curve_trigger_reading(verdicts: Verdicts) -> TriggerReading:
 
 
 def _directional_cell_readings(verdicts: Verdicts) -> list[TriggerReading]:
-    """§10's trigger on each of §7.6's directional cells: no lock-in verdict carries them yet."""
-    raise _not_built(
-        "test_b_family_wise",
-        "s1-test-b-fwer-fallback",
-        "§7.6's directional cells record Test B's p-values in a dated verification under its own "
-        "seed, which writes no lock-in verdict to the directory",
-    )
+    """§10's trigger on each of §7.6's directional cells, read from their lock-in verdict."""
+    key = "test_b_family_wise"
+    envelope = verdicts.get(DIRECTIONAL_CELLS_CONTROL_ID)
+    if envelope is None:
+        raise _Unproduced(
+            ProducerProblem(
+                key,
+                DIRECTIONAL_CELLS_CONTROL_ID,
+                "missing",
+                "the directory holds no verdict of §7.6's directional cells, the trigger's second "
+                "input",
+            )
+        )
+    try:
+        return list(read_directional_cells_verdict(envelope))
+    except ValueError as unreadable:
+        raise _Unproduced(
+            ProducerProblem(
+                key,
+                DIRECTIONAL_CELLS_CONTROL_ID,
+                "failing",
+                f"§10's trigger cannot be read on its cells ({unreadable})",
+            )
+        ) from None
 
 
 def _test_b_family_wise(verdicts: Verdicts) -> Any:
