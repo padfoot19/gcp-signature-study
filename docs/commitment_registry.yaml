@@ -386,7 +386,7 @@ coverage:
                  #                                                       s1-era-block-restricted-null
                  #   D3: anchor quarantine, CI-enforced                  s1-anchor-quarantine
                  #   D4: positive outcomes reported with GO               s1-go-scope-reporting (absent)
-                 #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (absent)
+                 #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (built, unwired)
                  "7.8",
                  # Reconciled 2026-10-08: the lock-in table was checked row by row against the
                  # aggregator during §6.8's reconciliation, and again here with the §7.6 lock-check
@@ -5500,8 +5500,9 @@ commitments:
       so an entry cannot leave the ledger while the document labels it, nor a new label go unlisted
       (§12.1's promotion-only-by-amendment, held by the document). The entry the join demotes is
       added: an outcome reported exploratory (§10) is an entry naming its controls. An unbuilt
-      producer is listed OWED (7: §6.9.7, §6.9.8 and the five supplementaries) and a built one not
-      run NOT_RUN; neither is dropped or uncounted. Its three protocol questions were DECIDED by
+      producer is listed OWED (2 since 2026-11-29: §6.9.7 and §6.9.8; it was 7 until the five §7.8
+      supplementaries were built, s1-section-7-8-supplementaries) and a built one not run NOT_RUN;
+      neither is dropped or uncounted. Its three protocol questions were DECIDED by
       the owner on 2026-11-28 and applied (amendment 2026-11-28, sixth and seventh entries): an
       entry carries a p only where its section names a test, so D2 does and 1/IPR and
       §6.9.5-§6.9.8 do not (NO_P_INVERSE_IPR, NO_P_EXPLORATORY_BATTERY, each citing the rule); a
@@ -5630,11 +5631,62 @@ commitments:
       sliding 120 s sub-window scan against matched maxima (A2); per-category and valence-split
       level-1 MMD (C2); the per-event ranked effect-size figure, read descriptively with no flag
       (C1); and the localised- versus diffuse-origin stratification (B1).
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.network.lagged.run_lagged_correlation
+      - gcpsig.network.lagged.lag_augmented_matrix
+      - gcpsig.network.lagged.lag_augmented_triple
+      - gcpsig.supervised.supplementary.run_sub_window_scan
+      - gcpsig.supervised.supplementary.sub_window_profile
+      - gcpsig.supervised.supplementary.per_event_contributions
+      - gcpsig.supervised.supplementary.per_category_level1
+      - gcpsig.supervised.supplementary.origin_type_stratification
+      - gcpsig.supervised.supplementary.headline_contrast
+      - gcpsig.supervised.supplementary.PeriodContrast
+    exercised_by:
+      - tests/network/test_lagged.py
+      - tests/supervised/test_supplementary.py
+      - tests/supervised/test_ledger.py
     wired_into: []
     note: >
+      BUILT 2026-11-29, unwired, with its forks OPEN. A1 is gcpsig.network.lagged (M_b with each
+      egg pair at its best lag among §7.8's nine, egg j's series shifted by tau on the seconds both
+      lie in the window; the lag-augmented matrix's three §6.7 summaries read against the window's
+      own null as amendment 2026-11-27 reads M_b's, 1,000 draws from a stream of their own; event
+      and baseline means and their difference). A2, C1, C2 and B1 are
+      gcpsig.supervised.supplementary: the sliding 120-s sub-window's unbiased linear MMD² against
+      the rest of its window, each event's maximum set against its own matched baselines' maxima,
+      a window with an incomplete sub-path not scanned (§6.6's floor); each event's row of the
+      unbiased estimator, ranked, summing to the reading's statistic; Test B's level-1 statistic
+      pooled, within §6.9.3's categories and in each half of a valence split; the headline
+      statistic within localised- and diffuse-origin events. C1, C2 and B1 read either window rule
+      (StratumContrast for the central window, PeriodContrast for the period rule's blocks and
+      carrying half), headline_contrast choosing by HEADLINE_READING. None carries a p (§12.1 as
+      amended 2026-11-28, sixth entry), and each is a ledger producer (s1-multiple-comparison-
+      ledger). Oracles: Phase 5's M_b and registered_triple; numpy.corrcoef on shifted slices;
+      Test A's, Test B's and the period rule's own statistics; the battery's stratum_mmd2 and
+      category_contrasts; Gretton eq. 3 and §5.3's weighted estimator written out; §5.1's
+      window_feature. 30 hand-rolled mutants over the analyses and the ledger wiring: 30 killed
+      after one test was added (the period rule's baseline-term share).
+      OPEN FORKS (module constants, each with its recommended value and reason, for the owner):
+      A1 LAG_MAXIMUM (signed max), LAG_OVERLAP (within the window), LAGGED_STANDARDISED (yes),
+      LAGGED_COMPARISON (mean difference); A2 SCAN_TAU (3 s), SCAN_STRIDE_SECONDS (3 s),
+      SCAN_REFERENCE (rest of window), SCAN_COMPLETE_SHARE (1), SCAN_COMPARISON (matched mean
+      difference); C1 CONTRIBUTION (row decomposition), BASELINE_TERM_SHARE (event weight); C1, C2
+      and B1 HEADLINE_READING (the carrying reading); C2 and B1 MIN_STRATUM_EVENTS (2); C2's
+      valence source (VALENCE_LABELS: coded per event apart from the categories); B1's origin
+      source (ORIGIN_TYPES: §6.9.8's point-origin coding). Two findings the tests pin: the unbiased
+      MMD² leaves out each event's product with itself, so one shifted event alone does not carry
+      the statistic, and C1's "carried by a few" needs a shift two or more share; and the
+      rest-of-window scan is not specific to concentration (a window-long rho = 0.3 raised it), so
+      it is read beside Test A. B1's "direction finite-propagation predicts" is not stated in
+      §7.8, so no reading of the difference's sign is built.
+      OWED to run them on the main set: a driver composing them after lock-in, beside the Phase-3
+      and Phase-5 runs (Phase 5's central windows for A1; Test A's central windows at T = 900 and
+      their matched baselines for A2; the Phase-3 run's StratumContrast and PeriodBlocks with the
+      carrying rule for C1, C2 and B1); §6.9.3's locked category coding; a valence coding, unbuilt;
+      §6.9.8's origin coding, unbuilt (s1-battery-local-time-and-distance); C1's figure, a
+      rendering in the report; and the ledger's own composition (s1-multiple-comparison-ledger).
       FILED by the §7.8 reconciliation (2026-10-07). None is built, and none had an entry. They are
       §12.1 ledger entries and promote to confirmatory only by amendment. C1's heteroscedasticity
       flag was withdrawn the same day (sixth entry); the figure is read descriptively.
