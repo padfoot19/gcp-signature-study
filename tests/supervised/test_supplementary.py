@@ -190,6 +190,43 @@ class TestPerEventContributions:
         assert sum(result.contributions) == pytest.approx(expected, rel=1e-9)
         assert result.reading == f"period rule, {half} half"
 
+    @pytest.mark.parametrize("half", ["keep", "flip"])
+    def test_at_the_period_rule_each_is_the_events_tiles_rows(self, half: Any) -> None:
+        """Oracle: §5.3's weighted estimator written out on the tiles themselves, not their sums.
+        A tile of block b weighs aᵢ = n_b^(−½) / Σ_b √n_b among the event tiles and a fifth of
+        that among the shadow tiles. Tile i's row is ``aᵢ Σ_{i'≠i} aᵢ'⟨xᵢ, xᵢ'⟩ / (1 − Σa²)
+        − 2aᵢ⟨xᵢ, Σ bⱼyⱼ⟩ + aᵢ T_YY``, with ``T_YY = Σ_{j≠j'} bⱼbⱼ'⟨yⱼ, yⱼ'⟩ / (1 − Σb²)``; an
+        event's contribution is its tiles' rows. Blocks of one to four tiles, so the event weight
+        each block takes of ``T_YY`` is not one share each."""
+        features = _period_features(n_blocks=6, seed=21)
+        contrast = PeriodContrast(tuple(range(6)), block_sums(features, feature_groups(5)), half)
+        columns = np.concatenate(feature_groups(5)[(0 if half == "keep" else 1) :: 2])
+        x_rows, y_rows, a, b, owner = [], [], [], [], []
+        total = sum(np.sqrt(f.shape[1]) for f in features)
+        for block, f in enumerate(features):
+            w = f.shape[1] ** -0.5
+            weighted = phi_weight(f.reshape(-1, D), c=C, depth=5).reshape(f.shape)[:, :, columns]
+            for t in range(f.shape[1]):
+                x_rows.append(weighted[0, t])
+                a.append(w / total)
+                owner.append(block)
+                for j in range(1, 6):
+                    y_rows.append(weighted[j, t])
+                    b.append(w / (5 * total))
+        x, y = np.asarray(x_rows), np.asarray(y_rows)
+        aw, bw = np.asarray(a), np.asarray(b)
+        kxx, kyy = x @ x.T, y @ y.T
+        t_yy = (bw @ kyy @ bw - np.sum(bw**2 * np.diag(kyy))) / (1 - np.sum(bw**2))
+        rows = (
+            aw * (kxx @ aw - aw * np.diag(kxx)) / (1 - np.sum(aw**2))
+            - 2 * aw * (x @ (y.T @ bw))
+            + aw * t_yy
+        )
+        expected = {e: float(rows[np.asarray(owner) == e].sum()) for e in range(6)}
+        result = per_event_contributions(contrast, c_phi=C)
+        for event, value in zip(result.event_ids, result.contributions, strict=True):
+            assert value == pytest.approx(expected[event], rel=1e-9, abs=1e-15)
+
     def test_one_tile_a_block_is_the_central_rule_on_the_same_rows(self) -> None:
         """With one tile a block every tile weighs the same, so the period rule's two halves
         together are the central rule's unweighted statistic on the event tiles against the
