@@ -1,0 +1,421 @@
+"""Tests for :mod:`gcpsig.controls.runners.registered_writer` — K's values from the verdicts.
+
+The verdict directory is the lock-in gate's all-pass fixture (``test_aggregator.py``'s
+``verdict_dir``), whose event-set verdict is the real producer's shape.
+
+Oracles, by part:
+
+- **Each composed value**: the fixture file's own field, read back from disk here, not through the
+  module; ξ₀ = 4.26×10⁻⁵ and ρ_w(30, 900 s) = 0.334/(29·√450) as Appendix A states them.
+- **What is not built**: the task's and the registry's record of the absent producers, written out
+  by hand: §9.2's period floors (``s1-period-rule-floors``), §7.6's directional cells' Test B
+  readings (``s1-test-b-fwer-fallback``) and §9.4's battery (``s1-battery-joint-fp-fallback``,
+  ``s1-battery-power-calibration``).
+- **Test B's control**: §10's paired reading (amendment 2026-11-14, third entry) with the exact
+  one-sided McNemar p computed by hand, 2⁻ᵏ for k discordant replicates all on Bonferroni's side,
+  on each side of 0.05 (k = 5 fires at 1/32, k = 4 does not at 1/16).
+
+**Standing in for the producers not built.** The ``built`` fixture replaces each unbuilt producer
+by its provisional value and §7.6's cells by no reading, through the mapping the gate and the
+writer both read. Every test that composes a whole file uses it; the refusal tests do not.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners.registered_writer import (
+    RegisteredCompositionError,
+    check_registered,
+    compose_registered,
+    compose_registered_from,
+)
+from gcpsig.controls.runners.test_b_fallback import TriggerReading
+from gcpsig.registered import (
+    REGISTERED_KEYS,
+    RegisteredValues,
+    load_registered,
+    write_registered,
+)
+from tests.controls.runners import test_aggregator as _aggregator_suite
+from tests.controls.runners.test_aggregator import STAND_INS, stand_in_unbuilt_producers
+
+verdict_dir = _aggregator_suite.verdict_dir
+
+R = "0123456789abcdef0123456789abcdef01234567"
+EVENT_SET_ID = "§6.8.7+§9.1+§9.2 (event-set)"
+XI0 = 4.26e-5
+RHO_W = 0.334 / (29 * math.sqrt(450))
+
+#: The producers not built, as the registry records them.
+UNBUILT: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("floors.period_keep", "s1-period-rule-floors"),
+        ("floors.period_flip", "s1-period-rule-floors"),
+        ("floors.period_test_c_auc", "s1-period-rule-floors"),
+        ("floors.period_phase5", "s1-period-rule-floors"),
+        ("test_b_family_wise", "s1-test-b-fwer-fallback"),
+        ("battery.fallback_adopted", "s1-battery-joint-fp-fallback"),
+        ("battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback"),
+        ("battery.surviving_tests", "s1-battery-power-calibration"),
+        ("battery.minimums", "s1-battery-power-calibration"),
+    }
+)
+
+#: The keys the event-set verdict produces.
+EVENT_SET_KEYS: frozenset[str] = frozenset(
+    {
+        "c_phi",
+        "effect_threshold",
+        "rho_star",
+        "floors.test_c_auc",
+        "floors.phase5_joint_rbf",
+        "test_b_family_wise",
+        "deliverables.power_curve",
+        "deliverables.power_at_xi0",
+        "deliverables.power_at_rho_w",
+        "deliverables.level_mmds_per_replicate",
+        "geometry.n_cal",
+        "geometry.m_events",
+    }
+)
+
+
+@pytest.fixture
+def built(monkeypatch: pytest.MonkeyPatch) -> None:
+    stand_in_unbuilt_producers(monkeypatch)
+
+
+def _event_set_doc(directory: Path) -> dict[str, Any]:
+    doc: dict[str, Any] = json.loads((directory / "event_set.json").read_text())
+    return doc
+
+
+def _rewrite_event_set(directory: Path, change: Any) -> None:
+    doc = _event_set_doc(directory)
+    change(doc["result"])
+    (directory / "event_set.json").write_text(json.dumps(doc))
+
+
+def _problems(directory: Path) -> set[tuple[str, str, str]]:
+    with pytest.raises(RegisteredCompositionError) as refused:
+        compose_registered(directory, registration=R)
+    return {(p.key, p.kind, p.producer) for p in refused.value.problems}
+
+
+def _verdicts(directory: Path) -> dict[str, dict[str, Any]]:
+    envelopes = (json.loads(p.read_text()) for p in sorted(directory.glob("*.json")))
+    return {e["control_id"]: e for e in envelopes}
+
+
+class TestTheWriterRefusesWhileProducersAreUnbuilt:
+    def test_the_all_pass_directory_is_refused_naming_every_unbuilt_producer(
+        self, verdict_dir: Path
+    ) -> None:
+        """No directory composes today: nine values have no producer, and each is named."""
+        assert _problems(verdict_dir) == {(key, "not_built", rid) for key, rid in UNBUILT}
+
+    def test_the_table_names_the_same_producers_as_unbuilt(self, verdict_dir: Path) -> None:
+        in_table = {k.key for k in REGISTERED_KEYS if "not built" in k.producer}
+        assert in_table == {key for key, _ in UNBUILT}
+
+    def test_test_b_names_the_cells_even_when_the_curve_reads(self, verdict_dir: Path) -> None:
+        """Both inputs are read: the curve reads, the cells do not, and the refusal says which."""
+        problems = {
+            (k, kind, p) for k, kind, p in _problems(verdict_dir) if k == "test_b_family_wise"
+        }
+        assert problems == {("test_b_family_wise", "not_built", "s1-test-b-fwer-fallback")}
+
+    def test_a_failing_producer_is_listed_beside_the_unbuilt_ones(self, verdict_dir: Path) -> None:
+        """Every problem, not those of one kind: an off-grid c is named while nine are unbuilt.
+
+        With every other producer built, the whole document's parse would catch the c too, so only
+        this cell shows that each value's own check runs (the 2026-11-29 mutant that survived).
+        """
+        _rewrite_event_set(verdict_dir, lambda r: r["selection"].update(selected_c=0.75))
+        problems = _problems(verdict_dir)
+        assert ("c_phi", "failing", EVENT_SET_ID) in problems
+        assert {(k, kind, p) for k, kind, p in problems if kind == "not_built"} == {
+            (key, "not_built", rid) for key, rid in UNBUILT
+        }
+
+
+@pytest.mark.usefixtures("built")
+class TestComposition:
+    def test_each_value_is_its_producer_s_field(self, verdict_dir: Path) -> None:
+        values = compose_registered(verdict_dir, registration=R)
+        event = _event_set_doc(verdict_dir)["result"]
+        assert values.registration_commit == R
+        assert values.c_phi == event["selection"]["selected_c"] == 0.5
+        assert values.effect_threshold == event["threshold"]["median_mmd"]
+        assert values.rho_star == event["rho_star_final"]
+        assert values.floors.test_c_auc == event["testc_floor"]["median_auc"]
+        assert (
+            values.floors.phase5_joint_rbf
+            == event["phase5_floor"]["points"][0]["median_phase5_joint_mmd"]
+        )
+        points = event["final_curve"]["points"]
+        assert [
+            (p.rho, p.power, list(p.ci), p.n_replicates) for p in values.deliverables.power_curve
+        ] == [
+            (q["rho"], q["test_a_power"], q["test_a_power_ci"], q["n_replicates"]) for q in points
+        ]
+        (xi0,) = [q for q in points if abs(q["rho"] - XI0) <= 1e-12 * XI0]
+        (rho_w,) = [q for q in points if abs(q["rho"] - RHO_W) <= 1e-9 * RHO_W]
+        assert values.deliverables.power_at_xi0.rho == xi0["rho"]
+        assert values.deliverables.power_at_rho_w.rho == rho_w["rho"]
+        assert values.deliverables.power_at_rho_w.power == rho_w["test_a_power"]
+        assert [list(r) for r in values.deliverables.level_mmds_per_replicate] == event[
+            "threshold"
+        ]["level_mmds_per_replicate"]
+        assert (values.geometry.n_cal, values.geometry.m_events) == (
+            event["config_echo"]["n_eggs"],
+            event["config_echo"]["m_events"],
+        )
+        assert (
+            values.fixed.B,
+            values.fixed.bootstrap_resamples,
+            values.fixed.phase5_null_draws,
+        ) == (
+            10_000,
+            10_000,
+            1_000,
+        )
+        assert values.fixed.seed == RNG_SEED
+        assert values.fixed.c_grid == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+        assert values.floors.period_flip == STAND_INS["floors.period_flip"]
+
+    def test_test_b_is_the_max_statistic_when_nothing_fires(self, verdict_dir: Path) -> None:
+        """The fixture's crossing point has no discordant replicate at its level: McNemar p = 1."""
+        assert compose_registered(verdict_dir, registration=R).test_b_family_wise == "max_statistic"
+
+    def test_the_composed_values_write_and_load_as_themselves(
+        self, verdict_dir: Path, tmp_path: Path
+    ) -> None:
+        values = compose_registered(verdict_dir, registration=R)
+        path = tmp_path / "registered.yaml"
+        write_registered(values, path)
+        assert load_registered(path) == values
+
+    @pytest.mark.parametrize("registration", ["abc1234", R.upper(), ""])
+    def test_a_registration_that_is_not_a_full_commit_is_refused(
+        self, verdict_dir: Path, registration: str
+    ) -> None:
+        with pytest.raises(ValueError) as refused:
+            compose_registered(verdict_dir, registration=registration)
+        assert not isinstance(refused.value, RegisteredCompositionError)
+
+
+@pytest.mark.usefixtures("built")
+class TestMissingAndFailingProducers:
+    def test_without_the_event_set_verdict_its_every_value_is_missing(
+        self, verdict_dir: Path
+    ) -> None:
+        (verdict_dir / "event_set.json").unlink()
+        assert _problems(verdict_dir) == {(key, "missing", EVENT_SET_ID) for key in EVENT_SET_KEYS}
+
+    @pytest.mark.parametrize(
+        ("change", "keys"),
+        [
+            (lambda r: r["selection"].update(selection_failed=True), {"c_phi"}),
+            (lambda r: r["selection"].update(selected_c=None), {"c_phi"}),
+            # In the verdict, outside the grid: the writer's own domain check, not the gate's.
+            (lambda r: r["selection"].update(selected_c=0.75), {"c_phi"}),
+            (
+                lambda r: r.update(threshold=None),
+                {"effect_threshold", "deliverables.level_mmds_per_replicate"},
+            ),
+            (lambda r: r["threshold"].update(median_mmd=-1e-4), {"effect_threshold"}),
+            (lambda r: r.update(testc_floor=None), {"floors.test_c_auc"}),
+            (lambda r: r.update(rho_star_final=None), {"rho_star"}),
+            (lambda r: r.update(phase5_floor=None), {"floors.phase5_joint_rbf"}),
+            (
+                lambda r: r["final_curve"]["points"][2].update(rho=4.3e-5),  # still ascending
+                {"deliverables.power_at_xi0"},
+            ),
+            (
+                lambda r: [
+                    p.update(test_b_level_rejections=None) for p in r["final_curve"]["points"]
+                ],
+                {"test_b_family_wise"},
+            ),
+        ],
+    )
+    def test_a_failing_producer_is_named(
+        self, verdict_dir: Path, change: Any, keys: set[str]
+    ) -> None:
+        _rewrite_event_set(verdict_dir, change)
+        problems = _problems(verdict_dir)
+        assert {key for key, _, _ in problems} == keys
+        assert {kind for _, kind, _ in problems} == {"failing"}
+
+    def test_every_problem_is_listed_not_only_the_first(self, verdict_dir: Path) -> None:
+        _rewrite_event_set(verdict_dir, lambda r: r.update(testc_floor=None, rho_star_final=None))
+        assert {key for key, _, _ in _problems(verdict_dir)} == {"floors.test_c_auc", "rho_star"}
+
+    def test_an_undefined_phase5_crossing_gives_a_null_floor(self, verdict_dir: Path) -> None:
+        """Undefined is not missing: no ρ*_P5, no floor, and the file holds null (the gate's
+        reading, amendment 2026-09-28, fourth entry)."""
+        _rewrite_event_set(
+            verdict_dir,
+            lambda r: (r.update(phase5_floor=None), r["final_curve"].update(phase5_rho_star=None)),
+        )
+        assert compose_registered(verdict_dir, registration=R).floors.phase5_joint_rbf is None
+
+
+def _set_level_rejections(result: dict[str, Any], counts: list[int]) -> None:
+    """Put ``counts`` at the fixture's mechanism level (4, its largest median share) at every point."""
+    for point in result["final_curve"]["points"]:
+        shares = point["median_level_shares"]
+        level = shares.index(max(shares))
+        point["test_b_level_rejections"][level] = counts
+
+
+class TestTheTestBControl:
+    @pytest.mark.parametrize(
+        ("bonferroni_only", "control"), [(5, "bonferroni"), (4, "max_statistic")]
+    )
+    def test_the_curve_s_reading_decides_at_mcnemar_s_level(
+        self,
+        verdict_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        bonferroni_only: int,
+        control: str,
+    ) -> None:
+        """k discordant replicates, all Bonferroni's: p = 2⁻ᵏ, 1/32 fires and 1/16 does not."""
+        stand_in_unbuilt_producers(monkeypatch)
+        _rewrite_event_set(
+            verdict_dir,
+            lambda r: _set_level_rejections(r, [10, 10 + bonferroni_only, bonferroni_only, 0]),
+        )
+        assert compose_registered(verdict_dir, registration=R).test_b_family_wise == control
+
+    @pytest.mark.parametrize(("fired", "control"), [(True, "bonferroni"), (False, "max_statistic")])
+    def test_a_directional_cell_that_fires_registers_bonferroni(
+        self, verdict_dir: Path, monkeypatch: pytest.MonkeyPatch, fired: bool, control: str
+    ) -> None:
+        """§10: "if any injection fires". The curve does not fire; one cell does, or does not."""
+        cell = TriggerReading(
+            injection="push_0.1", rho=None, level=2, n_replicates=200, max_statistic_rejections=50,
+            bonferroni_rejections=70, bonferroni_only=20, max_statistic_only=0,
+            mcnemar_p=2.0**-20, fired=fired,
+        )  # fmt: skip
+        stand_in_unbuilt_producers(monkeypatch, cells=[cell])
+        assert compose_registered(verdict_dir, registration=R).test_b_family_wise == control
+
+
+@pytest.mark.usefixtures("built")
+class TestCheckingAWrittenFile:
+    @pytest.fixture
+    def composed(self, verdict_dir: Path) -> tuple[RegisteredValues, dict[str, dict[str, Any]]]:
+        verdicts = _verdicts(verdict_dir)
+        return compose_registered_from(verdicts, registration=R), verdicts
+
+    def test_a_faithful_file_has_no_mismatch(
+        self, composed: tuple[RegisteredValues, dict[str, Any]]
+    ) -> None:
+        values, verdicts = composed
+        assert check_registered(values, verdicts, registration=R, record_registration=R) == []
+
+    @pytest.mark.parametrize(
+        ("key", "change"),
+        [
+            ("c_phi", lambda v: dataclasses.replace(v, c_phi=1.0)),
+            (
+                "effect_threshold",
+                lambda v: dataclasses.replace(
+                    v, effect_threshold=v.effect_threshold * (1 + 2**-40)
+                ),
+            ),
+            (
+                "test_b_family_wise",
+                lambda v: dataclasses.replace(v, test_b_family_wise="bonferroni"),
+            ),
+            (
+                "floors.phase5_joint_rbf",
+                lambda v: dataclasses.replace(
+                    v, floors=dataclasses.replace(v.floors, phase5_joint_rbf=None)
+                ),
+            ),
+            (
+                "deliverables.level_mmds_per_replicate",
+                lambda v: dataclasses.replace(
+                    v,
+                    deliverables=dataclasses.replace(
+                        v.deliverables,
+                        level_mmds_per_replicate=(
+                            (0.0, 0.0, 0.0, 0.0, 1.0),
+                            *v.deliverables.level_mmds_per_replicate[1:],
+                        ),
+                    ),
+                ),
+            ),
+            (
+                "geometry.m_events",
+                lambda v: dataclasses.replace(
+                    v, geometry=dataclasses.replace(v.geometry, m_events=465)
+                ),
+            ),
+            (
+                "floors.period_keep",
+                lambda v: dataclasses.replace(
+                    v, floors=dataclasses.replace(v.floors, period_keep=5e-6)
+                ),
+            ),
+        ],
+    )
+    def test_one_value_changed_is_the_one_mismatch(
+        self, composed: tuple[RegisteredValues, dict[str, Any]], key: str, change: Any
+    ) -> None:
+        values, verdicts = composed
+        assert [m.key for m in check_registered(change(values), verdicts)] == [key]
+
+    def test_a_value_whose_producer_is_gone_is_a_mismatch(
+        self, composed: tuple[RegisteredValues, dict[str, Any]]
+    ) -> None:
+        values, verdicts = composed
+        without = {k: v for k, v in verdicts.items() if k != EVENT_SET_ID}
+        assert {m.key for m in check_registered(values, without)} == set(EVENT_SET_KEYS)
+
+    @pytest.mark.parametrize(
+        ("registration", "record", "mismatched"),
+        [
+            (R, R, False),
+            (R[:12], R, False),  # the header's R, abbreviated
+            ("f" * 40, R, True),
+            ("f" * 12, R, True),
+            (R, "f" * 40, True),
+            (None, None, False),
+        ],
+    )
+    def test_the_file_is_tied_to_r_and_to_the_record(
+        self,
+        composed: tuple[RegisteredValues, dict[str, Any]],
+        registration: str | None,
+        record: str | None,
+        mismatched: bool,
+    ) -> None:
+        values, verdicts = composed
+        keys = [
+            m.key
+            for m in check_registered(
+                values, verdicts, registration=registration, record_registration=record
+            )
+        ]
+        assert keys == (["registration_commit"] if mismatched else [])
+
+
+def test_without_stand_ins_the_check_names_exactly_the_unbuilt_values(verdict_dir: Path) -> None:
+    """With the real producers a faithful file still mismatches on every value no producer gives."""
+    verdicts = _verdicts(verdict_dir)
+    with pytest.MonkeyPatch.context() as patch:
+        stand_in_unbuilt_producers(patch)
+        values = compose_registered_from(verdicts, registration=R)
+    assert {m.key for m in check_registered(values, verdicts)} == {key for key, _ in UNBUILT}

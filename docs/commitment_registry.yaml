@@ -5073,6 +5073,9 @@ commitments:
       FILED 2026-11-25 with the amendment. The provisional values were composed by
       scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
       entry); no production calibration computes them, and nothing locks them yet.
+      2026-11-29 (s1-registered-values): registered.yaml's keys floors.period_keep, period_flip,
+      period_test_c_auc and period_phase5 hold them, read by Phase3Config and Phase 5's config;
+      the writer refuses while this producer is absent, naming this entry.
 
   - id: s1-period-rule-arms
     study: 1
@@ -5188,6 +5191,12 @@ commitments:
       seed. test_b_fallback reads the trigger and returns the control K registers. Seven mutants
       each fail a test. UNWIRED: K's registered.yaml writer, which would call fallback_control, is
       not built, and nothing has run the readings.
+      2026-11-29 (s1-registered-values): the writer is built and calls fallback_control on the
+      event-set final curve's first point reaching the target; Phase3Config's
+      test_b_family_wise is read from the file. §7.6's directional cells, the trigger's second
+      input, have no lock-in verdict: the verification records them under its own dated seed, so
+      the writer refuses test_b_family_wise naming this entry. Owed: the cells' lock-in re-run as
+      a verdict the gate recognises (owner question).
       FILED by the §6.2 reconciliation (2026-10-07). It was recorded only inside
       s1-level-decomposition-fwer's note. Nothing measures the trigger: the §9 stages record
       Test A's per-level statistics, not Test B's adjusted and unadjusted p-values under
@@ -6552,7 +6561,10 @@ commitments:
       reads (s1-phase5-reading-in-the-outcomes). UNWIRED on two counts: nothing in production
       calls it, and the floor reaches it as an argument that no code supplies. The value is §9's,
       provisional until lock, and configs/registered.yaml is absent pre-lock by design; it is not
-      a constant in src/ and should not become one. What follows is the record as filed, whose
+      a constant in src/ and should not become one. 2026-11-29 (s1-registered-values): K's
+      writer copies it into registered.yaml as floors.phase5_joint_rbf, null where rho*_P5 is
+      undefined, and the gate checks it against the event-set verdict; Phase 5's config reads it
+      on the s1-fold-2015 branch. What follows is the record as filed, whose
       "absent" statements were true until this date.
 
 
@@ -10438,10 +10450,69 @@ commitments:
       difference. Mutants dropping the digest comparison or the gate's refusal each fail tests.
       UNWIRED: no lock-time driver writes it, and nothing passes lock_record to the gate yet. The
       registered.yaml writer is a separate absence (this entry's first sentence).
+      REGISTERED.YAML BUILT 2026-11-29: this entry's first sentence is s1-registered-values, the
+      file's schema, writer, loader and the gate's content check of it, read with this record
+      after K. The gate's check of the record now runs with the file's: a record and a file tied
+      to different R's refuse.
       The aggregator read registered.yaml's mtime only, refusing any verdict older than it, which
       inverted §9's order (verdicts first, then registered.yaml written from them) and was decided
       by filesystem granularity (chunk-2 K8, 2026-09-25); the import tie replaced it on 2026-11-13
-      (s1-lock-in-verdict-commit-tie). A content cross-check needs this entry's schema.
+      (s1-lock-in-verdict-commit-tie). The content cross-check is s1-registered-values (2026-11-29).
+
+  - id: s1-registered-values
+    study: 1
+    source: >
+      docs/pre_registration.md §9's preamble ("The selected values are written into
+      configs/registered.yaml and committed to the repository as the calibration commit K"), §9.2
+      ("Deliverables, locked in configs/registered.yaml at calibration", (a) to (e); the period
+      readings' floors, amendment 2026-11-25), §9.4 ("All selected values and verifications are
+      written to configs/registered.yaml"), §10's Test B row ("K registers Bonferroni", amendment
+      2026-11-14, third entry) and the Lock-in clause (K, amendment 2026-11-13, third entry)
+    statement: >
+      configs/registered.yaml holds every value §9 calibrates and K locks, each taken from the
+      lock-in verdict that produced it and the file tied to R; the analysis reads its registered
+      values from it; and after K the lock-in gate refuses a file holding a value its producer does
+      not give.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.registered.RegisteredValues
+      - gcpsig.registered.REGISTERED_KEYS
+      - gcpsig.registered.NOT_REGISTERED
+      - gcpsig.registered.load_registered
+      - gcpsig.registered.write_registered
+      - gcpsig.controls.runners.registered_writer.compose_registered
+      - gcpsig.controls.runners.registered_writer.check_registered
+      - gcpsig.controls.runners.registered_writer.PRODUCERS
+    exercised_by:
+      - tests/test_registered.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      BUILT 2026-11-29 (the registered.yaml build). gcpsig.registered is the file's schema, its
+      table of every value (key, clause, domain, producer, reader; REGISTERED_KEYS, whose phrases
+      a test finds in the real pre-registration, and NOT_REGISTERED, which with it places every
+      Appendix A row tied to §9), its text and its loader. It imports nothing that reaches the
+      calibration anchor, since the real-data drivers read it (§7.8-D3). The loader refuses an
+      unknown or missing key, a duplicate key, a bool or string where a number belongs, and each
+      value outside its domain, and the writer quotes every string and refuses to overwrite.
+      controls.runners.registered_writer composes the file from the verdict directory as the gate
+      reads it, each value copied from the event-set verdict's field, and Test B's control by
+      test_b_fallback.fallback_control on the final curve. It refuses with every missing, failing
+      or unbuilt producer listed. aggregate_verdicts(lock_record=) reads config_path as K's
+      registered.yaml and refuses each value its producer does not give, each value no producer
+      gives, and a file tied to another R than the header's or the record's. Before K the file is
+      not read. Mutants deleting the gate's call, its refusals, its two R arguments, the header's R,
+      the writer's per-value check and its Test B inputs each fail a test.
+      UNWIRED, because no verdict directory composes: three producers are not built.
+      §9.2's period floors (s1-period-rule-floors), §7.6's directional cells' Test B readings,
+      which the verification records under its own seed and no lock-in verdict carries
+      (s1-test-b-fwer-fallback), and §9.4's battery outcome (s1-battery-joint-fp-fallback,
+      s1-battery-power-calibration). Until they are, the writer refuses every directory, naming
+      them, and the gate refuses every registered.yaml. Open with the owner: whether §9.2's (a),
+      (d) and (e) are still to be in the file now that the lock record hashes the verdict that
+      holds them (built: they are, verbatim), and what K holds of §9.4.
 
   - id: s1-lock-in-gate
     study: 1
@@ -11030,6 +11101,11 @@ commitments:
       exists. The §6.9.4 bullet of §9.4 lacked the whole-egg-outage arm amendment 2026-09-02 had
       added to §6.9.4, and was brought into line the same day. The joint false-positive half is
       s1-battery-joint-fp-fallback, and the κ gate is s1-battery-event-category.
+      2026-11-29 (s1-registered-values): registered.yaml's battery.surviving_tests and
+      battery.minimums are where K locks this half (a minimum only raised, never lowered, the
+      loader refuses). The writer refuses while this producer is absent, naming it. A raised
+      minimum cannot reach the battery as built: its minimums are module constants, and code is
+      frozen between R and K, so the battery's run must read them from the file (owner question).
 
   - id: s1-structural-blinding
     study: 1
@@ -11150,6 +11226,9 @@ commitments:
       "materially exceeds"), and added the power re-check at 0.010. Amendment 2026-11-20 (second
       entry) took the divisor for a base Outcome 8 away, §6.9.9 being the one test engaged for it,
       and moved the re-check to 0.0125.
+      2026-11-29 (s1-registered-values): registered.yaml's battery.fallback_adopted and
+      battery.joint_false_positive_rate are where K locks the outcome; the loader refuses a rate
+      above 0.10 with no fallback. The writer refuses while this producer is absent, naming it.
 
   - id: s1-auxiliary-dataset-contingency
     study: 1

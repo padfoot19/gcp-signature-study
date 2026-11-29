@@ -15,7 +15,9 @@ whole-window construction, which the audit refuses. The gate is a function of th
 and the registration commit R. Each verdict's import manifest must name R's blobs (amendment
 2026-11-13, third entry). That replaced a rule on the locked config's mtime, which depended on
 filesystem granularity and inverted §9's order (verdicts first, then ``registered.yaml``; review
-finding K8). A content cross-check of ``registered.yaml`` waits on its lock-time schema.
+finding K8). After K the gate reads ``registered.yaml`` with the lock record, and every value in it
+must be what its producer's verdict gives
+(:func:`~gcpsig.controls.runners.registered_writer.check_registered`; ``s1-registered-values``).
 
 Since 2026-09-25 the gate implements §10's map (amendment 2026-09-25, fourth entry): a Phase-3
 calibration failure blocks lock-in, the other §6.8 failures make the dependent §7.4 outcomes
@@ -77,7 +79,10 @@ outcome WARNING entries the operator must reckon with.
      c, or under its count or median rule (amendment 2026-09-25, ninth entry);
    - once the registration commit R is recorded, a verdict whose import manifest is missing, was
      written from a dirty tree, or names a blob other than R's for a module it imported or for its
-     driver (amendment 2026-11-13, third entry).
+     driver (amendment 2026-11-13, third entry);
+   - after K (``lock_record`` given), a verdict directory that is not the record's, and a
+     ``registered.yaml`` value that is not what its producer's verdict gives, that no producer
+     gives, or a file tied to another R than the gate's or the record's.
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
@@ -225,6 +230,7 @@ from gcpsig.controls.runners.power_sweep import (
     OUTCOME8_CONTROL_ID,
     _select_c_with_tie_break,
 )
+from gcpsig.controls.runners.registered_writer import RegisteredMismatch, check_registered
 from gcpsig.controls.runners.uniformity import (
     DEFAULT_KS_ALPHA,
     NULL_CONTROL_REPLICATE_FLOOR,
@@ -254,6 +260,7 @@ from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import SUMMARY_NAMES
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.registered import load_registered
 from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
@@ -960,6 +967,13 @@ class LockInVerdict:
     #: reachability loop skipped them before reading the gates, so 7 never had one.
     #: :attr:`unreachable_outcomes` holds every unreachable outcome.
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    #: ``True`` iff ``configs/registered.yaml`` holds exactly what each value's producer gives and
+    #: is tied to R and to the lock record's R; ``None`` before K, when no lock record is given and
+    #: the file is not read (``s1-registered-values``).
+    registered_audit_passed: bool | None = None
+    #: Every difference that check found, by key
+    #: (:func:`gcpsig.controls.runners.registered_writer.check_registered`); each refuses lock-in.
+    registered_mismatches: tuple[RegisteredMismatch, ...] = ()
 
 
 def aggregate_verdicts(
@@ -981,8 +995,14 @@ def aggregate_verdicts(
         read it, and a failed verdict under an unrecognised id was once
         silently ignored (review finding K6, 2026-09-25).
     config_path
-        Path to ``configs/registered.yaml`` (or any locked-config
-        equivalent). It must exist; its mtime is no longer read.
+        Path to ``configs/registered.yaml``, or a stand-in for it before K. It must exist. Before
+        K (``lock_record`` is ``None``) its content is not read: the file does not exist yet, and
+        the gate's verdict is what it is written from. After K it is loaded and validated
+        (:func:`gcpsig.registered.load_registered`), and each value is compared with what its
+        producer's verdict gives (:func:`gcpsig.controls.runners.registered_writer.
+        check_registered`); a difference, a value no built producer gives, or a file tied to
+        another registration commit refuses lock-in. (Its mtime was read until amendment
+        2026-11-13, third entry.)
     registration
         The registration commit R the verdicts are tied to. ``None`` reads it from the
         pre-registration's header (:func:`gcpsig.audit.post_lock_freeze.registration_commit`);
@@ -1012,7 +1032,9 @@ def aggregate_verdicts(
         or a ``*.json`` entry is not a file, is not valid JSON, is not an object, lacks a
         required field, or has a ``control_id`` that is not a string
         (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`); or ``lock_record`` is
-        not a valid record (:func:`gcpsig.controls.runners.lock_record.load_lock_record`).
+        not a valid record (:func:`gcpsig.controls.runners.lock_record.load_lock_record`); or,
+        with ``lock_record``, ``config_path`` is not a valid registered.yaml
+        (:class:`gcpsig.registered.RegisteredValuesError`).
     """
     verdict_dir = Path(verdict_dir)
     config_path = Path(config_path)
@@ -1025,10 +1047,33 @@ def aggregate_verdicts(
     files = [file_path for file_path, _ in read]
     verdicts: dict[str, dict[str, Any]] = {envelope["control_id"]: envelope for _, envelope in read}
 
+    if registration is None:
+        registration = _registration_in_header(_PREREG_PATH.read_text(encoding="utf-8"))
+
     findings: list[str] = []
+    registered_audit_passed: bool | None = None
+    registered_mismatches: tuple[RegisteredMismatch, ...] = ()
     if lock_record is not None:
-        record_failures = check_lock_record(load_lock_record(lock_record), verdict_dir)
+        record = load_lock_record(lock_record)
+        record_failures = check_lock_record(record, verdict_dir)
         findings.extend(_prefix(_prefix(record_failures, "lock record"), SEVERITY_REFUSAL))
+        # After K: K's other file, every value against the verdict that produced it, the file tied
+        # to R and to the record's R (s1-registered-values).
+        registered_mismatches = tuple(
+            check_registered(
+                load_registered(config_path),
+                verdicts,
+                registration=registration,
+                record_registration=record.registration_commit,
+            )
+        )
+        registered_audit_passed = not registered_mismatches
+        findings.extend(
+            _prefix(
+                _prefix([f"{m.key}: {m.reason}" for m in registered_mismatches], "registered.yaml"),
+                SEVERITY_REFUSAL,
+            )
+        )
 
     git_commit_audit_passed, git_failures = _audit_git_commits(verdicts)
     findings.extend(_prefix(git_failures, SEVERITY_REFUSAL))
@@ -1043,8 +1088,6 @@ def aggregate_verdicts(
     findings.extend(_prefix(_audit_unknown_control_ids(verdicts), SEVERITY_REFUSAL))
     findings.extend(_prefix(_audit_run_integrity(verdicts), SEVERITY_REFUSAL))
 
-    if registration is None:
-        registration = _registration_in_header(_PREREG_PATH.read_text(encoding="utf-8"))
     import_tie_passed, tie_failures = _audit_import_tie(verdicts, registration)
     if import_tie_passed is None:
         findings.append(
@@ -1083,6 +1126,8 @@ def aggregate_verdicts(
         git_commit_audit_passed=git_commit_audit_passed,
         import_tie_passed=import_tie_passed,
         demoted_by=demoted_by,
+        registered_audit_passed=registered_audit_passed,
+        registered_mismatches=registered_mismatches,
     )
 
 

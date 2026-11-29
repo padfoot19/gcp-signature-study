@@ -8,6 +8,7 @@ import functools
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -22,7 +23,7 @@ import pytest
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid
 from gcpsig.controls.calibration_utils import replicates_for_cut
-from gcpsig.controls.runners import aggregator
+from gcpsig.controls.runners import aggregator, registered_writer
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -57,11 +58,13 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
 )
 from gcpsig.controls.runners.power_sweep import CONTROL_ID as POWER_SWEEP_CONTROL_ID
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID, OUTCOME8_CONTROL_ID
+from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
+from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
 
 _REFUSAL_PREFIX = f"{SEVERITY_REFUSAL}:"
 #: Stands for "delete the field" in a parametrize table.
@@ -519,13 +522,20 @@ def _registered_points(
 ) -> list[dict[str, Any]]:
     """A curve's points on the registered 11-point grid, each power set by where it sits.
 
-    ``test_a`` and ``phase5`` give the power below, at and above ρ_w.
+    ``test_a`` and ``phase5`` give the power below, at and above ρ_w. Each power carries the
+    Wilson interval of its own count, as the producer records it; the template's were the tiny
+    run's, which held no power below 0.44, and K's writer refuses a curve whose interval does not
+    hold its power (``registered.yaml``, §9.2 (a) and (d)). The gate reads no interval.
     """
+    from gcpsig.controls.runners.event_set_calibration import wilson_ci
 
     def region(rho: float, powers: tuple[float, float, float]) -> float:
         if abs(rho - _RHO_W) <= 1e-12 * _RHO_W:
             return powers[1]
         return powers[0] if rho < _RHO_W else powers[2]
+
+    def interval(power: float) -> list[float]:
+        return list(wilson_ci(round(power * _CURVE_N), _CURVE_N))
 
     return [
         {
@@ -533,7 +543,9 @@ def _registered_points(
             "rho": rho,
             "n_replicates": _CURVE_N,
             "test_a_power": region(rho, test_a),
+            "test_a_power_ci": interval(region(rho, test_a)),
             "phase5_joint_power": region(rho, phase5),
+            "phase5_joint_power_ci": interval(region(rho, phase5)),
         }
         for rho in _EVENT_SET_GRID
     ]
@@ -1307,6 +1319,54 @@ def config_path(tmp_path: Path) -> Path:
     past = time.time() - 3600.0
     os.utime(p, (past, past))
     return p
+
+
+#: Stand-ins for the producers of registered.yaml that are not built (§9.2's period floors, §9.4's
+#: battery, §7.6's cells' Test B readings): the pre-registration's provisional values. With them the
+#: all-pass directory composes a whole file, so the gate's after-K reading can be driven end to end.
+STAND_INS: dict[str, Any] = {
+    "floors.period_keep": 4.528e-6,
+    "floors.period_flip": 7.403e-6,
+    "floors.period_test_c_auc": 0.5241,
+    "floors.period_phase5": 1.437e-3,
+    "battery.fallback_adopted": False,
+    "battery.joint_false_positive_rate": 0.078,
+    "battery.surviving_tests": ["§6.9.1", "§6.9.3"],
+    "battery.minimums": dict(PROVISIONAL_MINIMUMS),
+}
+
+
+def stand_in_unbuilt_producers(
+    monkeypatch: pytest.MonkeyPatch, cells: list[Any] | None = None
+) -> None:
+    """Replace each unbuilt producer by its stand-in, and §7.6's cells by ``cells`` (none).
+
+    The writer and the gate both read ``registered_writer.PRODUCERS`` at call time, so the two see
+    the same stand-ins.
+    """
+
+    def giving(value: Any) -> Any:
+        return lambda verdicts: copy.deepcopy(value)
+
+    for key, value in STAND_INS.items():
+        monkeypatch.setitem(registered_writer.PRODUCERS, key, giving(value))
+    readings = [] if cells is None else cells
+    monkeypatch.setattr(registered_writer, "_directional_cell_readings", lambda verdicts: readings)
+
+
+def _k_files(
+    verdict_dir: Path, directory: Path, *, registration: str = "a" * 40, record: str | None = None
+) -> tuple[Path, Path]:
+    """K's two files for ``verdict_dir``: registered.yaml tied to ``registration``, the lock record
+    to ``record`` (the same R unless given), in a ``k/`` of their own beside ``config_path``'s
+    stand-in. The unbuilt producers must be stood in."""
+    directory = directory / "k"
+    directory.mkdir()
+    registered = directory / "registered.yaml"
+    write_registered(compose_registered(verdict_dir, registration=registration), registered)
+    lock = directory / "calibration_lock_record.yaml"
+    write_lock_record(build_lock_record(verdict_dir, registration=record or registration), lock)
+    return registered, lock
 
 
 # ---------------------------------------------------------------------------
@@ -5944,20 +6004,23 @@ class TestTheLockRecord:
     directory, then the directory is changed under it."""
 
     def test_the_recorded_directory_adds_no_refusal(
-        self, verdict_dir: Path, config_path: Path, tmp_path: Path
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        record = tmp_path / "calibration_lock_record.yaml"
-        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
-        verdict = aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+        """With the record the gate reads K's registered.yaml too (s1-registered-values), so K's
+        real file is given, its unbuilt producers stood in; the comment stand-in was enough until
+        2026-11-29, when the record's file was the only one read."""
+        stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _k_files(verdict_dir, tmp_path)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
         assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)
         assert verdict.lock_in_permitted
 
     @pytest.mark.parametrize("change", ["edited", "added", "removed"])
     def test_a_directory_that_differs_from_the_record_is_refused(
-        self, verdict_dir: Path, config_path: Path, tmp_path: Path, change: str
+        self, verdict_dir: Path, tmp_path: Path, change: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        record = tmp_path / "calibration_lock_record.yaml"
-        write_lock_record(build_lock_record(verdict_dir, registration="a" * 40), record)
+        stand_in_unbuilt_producers(monkeypatch)
+        config_path, record = _k_files(verdict_dir, tmp_path)
         target = verdict_dir / "xor_ablation.json"
         if change == "edited":
             doc = json.loads(target.read_text())
@@ -5977,3 +6040,147 @@ class TestTheLockRecord:
         """Before K there is none, and the gate's verdict is what it is written from."""
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not any("lock record" in r for r in verdict.lock_in_failure_reasons)
+
+
+def _registered_refusals(verdict: LockInVerdict) -> list[str]:
+    return [r for r in _refusals(verdict) if r.startswith("REFUSAL: registered.yaml:")]
+
+
+class TestTheRegisteredValues:
+    """Oracle: the Lock-in clause and §9's preamble ("The selected values are written into
+    configs/registered.yaml"): after K every value in the file is what its producer's verdict gives.
+    The file is written by the real writer from the fixture directory, then changed by editing its
+    text, as a hand edit would, and the gate is run on it through ``aggregate_verdicts``."""
+
+    @pytest.fixture
+    def k_files(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[Path, Path]:
+        stand_in_unbuilt_producers(monkeypatch)
+        return _k_files(verdict_dir, tmp_path)
+
+    def test_k_s_own_file_adds_no_refusal(
+        self, verdict_dir: Path, k_files: tuple[Path, Path]
+    ) -> None:
+        registered, record = k_files
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert verdict.registered_audit_passed is True
+        assert verdict.registered_mismatches == ()
+        assert _registered_refusals(verdict) == []
+        assert verdict.lock_in_permitted
+
+    @pytest.mark.parametrize(
+        ("pattern", "replacement", "key"),
+        [
+            (r"(?m)^c_phi: .*$", "c_phi: 1.0", "c_phi"),
+            (r"(?m)^effect_threshold: .*$", "effect_threshold: 0.0003", "effect_threshold"),
+            (
+                r"(?m)^test_b_family_wise: .*$",
+                "test_b_family_wise: 'bonferroni'",
+                "test_b_family_wise",
+            ),
+            (r"(?m)^  m_events: .*$", "  m_events: 465", "geometry.m_events"),
+            (r"(?m)^  test_c_auc: .*$", "  test_c_auc: 0.6", "floors.test_c_auc"),
+        ],
+    )
+    def test_a_value_its_producer_does_not_give_refuses(
+        self,
+        verdict_dir: Path,
+        k_files: tuple[Path, Path],
+        pattern: str,
+        replacement: str,
+        key: str,
+    ) -> None:
+        registered, record = k_files
+        text = registered.read_text(encoding="utf-8")
+        edited = re.sub(pattern, replacement, text)
+        assert edited != text
+        registered.write_text(edited, encoding="utf-8")
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert [m.key for m in verdict.registered_mismatches] == [key]
+        assert verdict.registered_audit_passed is False
+        assert len(_registered_refusals(verdict)) == 1
+        assert not verdict.lock_in_permitted
+
+    def test_a_verdict_changed_after_k_refuses_through_both_files(
+        self, verdict_dir: Path, k_files: tuple[Path, Path]
+    ) -> None:
+        """A re-run's threshold: the record's digest differs, and the file no longer matches it."""
+        registered, record = k_files
+        path = verdict_dir / "event_set.json"
+        doc = json.loads(path.read_text())
+        doc["result"]["threshold"]["median_mmd"] = 3.1e-4
+        path.write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
+        assert [m.key for m in verdict.registered_mismatches] == ["effect_threshold"]
+
+    def test_with_the_real_producers_every_unbuilt_value_refuses(
+        self, verdict_dir: Path, tmp_path: Path
+    ) -> None:
+        """No producer gives the period floors, the battery or §7.6's cells yet, so a file holding
+        them cannot pass the gate: nine refusals, one a key."""
+        with pytest.MonkeyPatch.context() as patch:
+            stand_in_unbuilt_producers(patch)
+            registered, record = _k_files(verdict_dir, tmp_path)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert {m.key for m in verdict.registered_mismatches} == set(STAND_INS) | {
+            "test_b_family_wise"
+        }
+        assert len(_registered_refusals(verdict)) == 9
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize(
+        ("registration", "record", "gate"),
+        [("b" * 40, "a" * 40, None), ("a" * 40, "a" * 40, "c" * 40)],
+        ids=["file-and-record-differ", "file-and-gate-differ"],
+    )
+    def test_a_file_tied_to_another_r_refuses(
+        self,
+        verdict_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        registration: str,
+        record: str,
+        gate: str | None,
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        registered, lock = _k_files(verdict_dir, tmp_path, registration=registration, record=record)
+        verdict = aggregate_verdicts(verdict_dir, registered, registration=gate, lock_record=lock)
+        assert "registration_commit" in {m.key for m in verdict.registered_mismatches}
+        assert not verdict.lock_in_permitted
+
+    def test_once_registered_the_header_s_r_ties_the_file(
+        self,
+        verdict_dir: Path,
+        k_files: tuple[Path, Path],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """With no ``registration`` given the gate reads R from the header, for the import tie and
+        for the file alike. Every other test runs on the draft, which records none, so a gate that
+        never read the header passed them all (the 2026-11-29 mutant)."""
+        registered, record = k_files  # both tied to "a" * 40
+        prereg = tmp_path / "pre_registration.md"
+        prereg.write_text(
+            f"# P\n\n**Companion code:** the registration commit R `{'c' * 40}`\n\n---\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(aggregator, "_PREREG_PATH", prereg)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert "registration_commit" in {m.key for m in verdict.registered_mismatches}
+        assert verdict.import_tie_passed is False
+        assert not verdict.lock_in_permitted
+
+    def test_before_k_the_file_is_not_read(self, verdict_dir: Path, config_path: Path) -> None:
+        """Without a record the stand-in is not a registered.yaml, and the gate does not read it."""
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.registered_audit_passed is None
+        assert verdict.lock_in_permitted
+
+    def test_after_k_a_file_that_is_not_registered_yaml_raises(
+        self, verdict_dir: Path, config_path: Path, k_files: tuple[Path, Path]
+    ) -> None:
+        _, record = k_files
+        with pytest.raises(RegisteredValuesError):
+            aggregate_verdicts(verdict_dir, config_path, lock_record=record)

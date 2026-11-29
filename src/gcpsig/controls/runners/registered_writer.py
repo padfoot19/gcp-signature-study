@@ -1,0 +1,530 @@
+r"""K's registered values, composed from the lock-in verdicts and checked against them.
+
+The calibration commit K adds ``configs/registered.yaml`` beside the calibration lock record (the
+pre-registration's Lock-in clause, amendment 2026-11-13, third entry). Its schema, text and loader
+are :mod:`gcpsig.registered`, whose docstring holds the table of every value: its clause, domain,
+producer and reader. This module is the producers' half:
+
+- :func:`compose_registered` reads the verdict directory as the lock-in gate reads it
+  (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`) and takes each value from its
+  producer's verdict. It refuses, with every missing, failing or unbuilt producer listed
+  (:class:`RegisteredCompositionError`), rather than return part of a file; it never writes one.
+  :func:`gcpsig.registered.write_registered` writes the result once.
+- :func:`check_registered` composes the values again from a verdict mapping and compares a written
+  file's with them, key by key. The lock-in gate runs it after K
+  (:func:`gcpsig.controls.runners.aggregator.aggregate_verdicts`, ``lock_record=``) and refuses on
+  any difference, including a value whose producer the directory does not hold.
+
+**What a producer is.** Most values are fields of the event-set verdict (control
+``§6.8.7+§9.1+§9.2 (event-set)``), copied, with nothing re-derived: whether that verdict passes is
+the gate's to read, and the K step runs the gate on what this writes (``scripts/study1_lock_k.py``).
+The writer refuses a field that is absent, null or outside its domain. Test B's family-wise
+control is the one value computed here, by §10's own reader
+(:func:`gcpsig.controls.runners.test_b_fallback.fallback_control`, amendment 2026-11-14, third
+entry) on the final curve's first point reaching the target.
+
+**Producers not built** (each refuses, naming the registry entry that owns it):
+
+- §9.2's period floors (amendment 2026-11-25): ``s1-period-rule-floors``.
+- §7.6's directional cells' Test B readings, which §10's trigger reads beside the curve. The
+  verification records them, but as a dated measurement under its own seed, not a lock-in verdict
+  in the directory: ``s1-test-b-fwer-fallback``.
+- §9.4's battery outcome, the fallback, the joint false-positive rate, the surviving tests and the
+  minimums: ``s1-battery-joint-fp-fallback`` and ``s1-battery-power-calibration``.
+
+So no verdict directory composes today, and the gate refuses every registered.yaml it reads.
+
+References
+----------
+- ``docs/pre_registration.md`` §9, §10, Appendix A, the Lock-in clause.
+- ``docs/amendments.md`` 2026-11-13 (third entry), 2026-11-14 (third entry), 2026-11-25.
+- The registry entries ``s1-registered-values`` and ``s1-calibration-lock-record``.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
+from gcpsig.controls.runners._verdict import read_verdict_directory
+from gcpsig.controls.runners.event_set_calibration import (
+    CONTROL_ID as EVENT_SET_CONTROL_ID,
+)
+from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_N_CAL,
+    DEFAULT_T_SECONDS,
+    BracketCurveResult,
+    rebuild_result,
+)
+from gcpsig.controls.runners.test_b_fallback import (
+    TriggerReading,
+    fallback_control,
+    read_curve_trigger,
+)
+from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.phase5 import NULL_DRAWS
+from gcpsig.paths.signature import LOCKED_PHI_C_GRID
+from gcpsig.registered import (
+    REGISTERED_KEYS,
+    REGISTERED_SCHEMA_VERSION,
+    RegisteredValues,
+    RegisteredValuesError,
+    leaf_problems,
+    parse_registered,
+    registered_document,
+    value_at,
+)
+from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES
+
+ProblemKind = Literal["missing", "failing", "not_built"]
+
+#: The injection §10's trigger reads on the event-set final curve (amendment 2026-11-14, third
+#: entry): generator (ii)'s bracket curve at the selected c.
+CURVE_INJECTION: Final[str] = "generator (ii), the §9 bracket curve at the selected c"
+
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True)
+class ProducerProblem:
+    """Why one registered value could not be composed."""
+
+    #: The table key (:data:`gcpsig.registered.REGISTERED_KEYS`).
+    key: str
+    #: The verdict's control id, or the registry entry of a producer not built.
+    producer: str
+    #: ``"missing"``: the directory holds no verdict from the producer. ``"failing"``: it does,
+    #: and the value is absent, null or outside its domain. ``"not_built"``: nothing produces it.
+    kind: ProblemKind
+    reason: str
+
+
+class RegisteredCompositionError(ValueError):
+    """The verdict directory cannot compose a whole registered.yaml; every problem is listed."""
+
+    def __init__(self, problems: tuple[ProducerProblem, ...]) -> None:
+        #: Every problem, in the table's key order.
+        self.problems = problems
+        listed = "; ".join(f"{p.key} ({p.kind}, {p.producer}): {p.reason}" for p in problems)
+        super().__init__(f"registered.yaml cannot be composed: {listed}")
+
+
+@dataclass(frozen=True)
+class RegisteredMismatch:
+    """One way a written registered.yaml differs from what its producers give."""
+
+    #: The table key, or ``"registration_commit"``.
+    key: str
+    reason: str
+
+
+class _Unproduced(Exception):  # noqa: N818 -- internal control flow, never escapes this module
+    def __init__(self, *problems: ProducerProblem) -> None:
+        super().__init__(problems)
+        self.problems = problems
+
+
+Verdicts = Mapping[str, Mapping[str, Any]]
+
+
+def _missing(key: str, producer: str, reason: str) -> _Unproduced:
+    return _Unproduced(ProducerProblem(key, producer, "missing", reason))
+
+
+def _failing(key: str, producer: str, reason: str) -> _Unproduced:
+    return _Unproduced(ProducerProblem(key, producer, "failing", reason))
+
+
+def _not_built(key: str, registry_id: str, reason: str) -> _Unproduced:
+    return _Unproduced(ProducerProblem(key, registry_id, "not_built", reason))
+
+
+def _event_set(key: str, verdicts: Verdicts) -> Mapping[str, Any]:
+    envelope = verdicts.get(EVENT_SET_CONTROL_ID)
+    if envelope is None:
+        raise _missing(key, EVENT_SET_CONTROL_ID, "the directory holds no event-set verdict")
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        raise _failing(key, EVENT_SET_CONTROL_ID, "the verdict's result is not an object")
+    return result
+
+
+def _field(key: str, container: Any, *path: str) -> Any:
+    """``container[path[0]][path[1]]...``, refusing an absent or null step as a failing producer."""
+    value = container
+    walked: list[str] = []
+    for step in path:
+        walked.append(step)
+        if not isinstance(value, Mapping) or value.get(step) is None:
+            raise _failing(key, EVENT_SET_CONTROL_ID, f"it records no {'.'.join(walked)}")
+        value = value[step]
+    return value
+
+
+def _c_phi(verdicts: Verdicts) -> Any:
+    key = "c_phi"
+    selection = _field(key, _event_set(key, verdicts), "selection")
+    if selection.get("selection_failed") is not False:
+        raise _failing(
+            key,
+            EVENT_SET_CONTROL_ID,
+            f"its §9.1 selection did not succeed (selection_failed="
+            f"{selection.get('selection_failed')!r})",
+        )
+    return _field(key, selection, "selected_c")
+
+
+def _scalar(key: str, *path: str) -> Callable[[Verdicts], Any]:
+    def compose(verdicts: Verdicts) -> Any:
+        return _field(key, _event_set(key, verdicts), *path)
+
+    return compose
+
+
+def _phase5_floor(verdicts: Verdicts) -> Any:
+    """§6.7's floor, or ``None`` where ρ*_P5 is undefined: no floor and no Phase-5 crossing.
+
+    The gate re-derives the stored ρ*_P5 from the final curve's points (``_rho_star_failures``), so
+    "undefined" here is the curve's own reading, not a field the writer trusts alone.
+    """
+    key = "floors.phase5_joint_rbf"
+    result = _event_set(key, verdicts)
+    floor = result.get("phase5_floor")
+    if floor is None:
+        final = _field(key, result, "final_curve")
+        if final.get("phase5_rho_star") is None:
+            return None
+        raise _failing(
+            key,
+            EVENT_SET_CONTROL_ID,
+            "it records a Phase-5 crossing rho*_P5 and no §6.7 floor measured there",
+        )
+    points = _field(key, floor, "points")
+    if not isinstance(points, list) or len(points) != 1:
+        raise _failing(key, EVENT_SET_CONTROL_ID, "its Phase-5 floor is not a one-point curve")
+    return _field(key, points[0], "median_phase5_joint_mmd")
+
+
+def _point_document(key: str, point: Any) -> dict[str, Any]:
+    ci = _field(key, point, "test_a_power_ci")
+    return {
+        "rho": _field(key, point, "rho"),
+        "power": _field(key, point, "test_a_power"),
+        "ci": list(ci) if isinstance(ci, list | tuple) else ci,
+        "n_replicates": _field(key, point, "n_replicates"),
+    }
+
+
+def _final_points(key: str, verdicts: Verdicts) -> list[Any]:
+    points = _field(key, _event_set(key, verdicts), "final_curve", "points")
+    if not isinstance(points, list):
+        raise _failing(key, EVENT_SET_CONTROL_ID, "its final curve's points are not a list")
+    return points
+
+
+def _power_curve(verdicts: Verdicts) -> Any:
+    key = "deliverables.power_curve"
+    return [_point_document(key, point) for point in _final_points(key, verdicts)]
+
+
+def _point_at(key: str, rho: float, what: str) -> Callable[[Verdicts], Any]:
+    """Compose the final curve's point at ``rho``, matched as ``BracketCurveResult.power_at`` does."""
+
+    def compose(verdicts: Verdicts) -> Any:
+        for point in _final_points(key, verdicts):
+            at = point.get("rho") if isinstance(point, Mapping) else None
+            if isinstance(at, int | float) and abs(at - rho) <= 1e-12 * max(abs(rho), 1e-300):
+                return _point_document(key, point)
+        raise _failing(key, EVENT_SET_CONTROL_ID, f"its final curve has no point at {what}")
+
+    return compose
+
+
+def _level_rows(verdicts: Verdicts) -> Any:
+    key = "deliverables.level_mmds_per_replicate"
+    rows = _field(key, _event_set(key, verdicts), "threshold", "level_mmds_per_replicate")
+    if not isinstance(rows, list):
+        raise _failing(key, EVENT_SET_CONTROL_ID, "its per-replicate level MMD² is not a list")
+    return [list(row) if isinstance(row, list | tuple) else row for row in rows]
+
+
+def _curve_trigger_reading(verdicts: Verdicts) -> TriggerReading:
+    """§10's trigger on the event-set final curve, at its first point reaching the target."""
+    key = "test_b_family_wise"
+    final = _field(key, _event_set(key, verdicts), "final_curve")
+    try:
+        curve = rebuild_result(BracketCurveResult, final)
+        reading = read_curve_trigger(curve, injection=CURVE_INJECTION)
+    except (TypeError, ValueError) as unreadable:
+        raise _failing(
+            key,
+            EVENT_SET_CONTROL_ID,
+            f"§10's trigger cannot be read on its final curve ({unreadable})",
+        ) from None
+    if reading is None:
+        raise _failing(
+            key, EVENT_SET_CONTROL_ID, "its final curve has no point reaching the target power"
+        )
+    return reading
+
+
+def _directional_cell_readings(verdicts: Verdicts) -> list[TriggerReading]:
+    """§10's trigger on each of §7.6's directional cells: no lock-in verdict carries them yet."""
+    raise _not_built(
+        "test_b_family_wise",
+        "s1-test-b-fwer-fallback",
+        "§7.6's directional cells record Test B's p-values in a dated verification under its own "
+        "seed, which writes no lock-in verdict to the directory",
+    )
+
+
+def _test_b_family_wise(verdicts: Verdicts) -> Any:
+    readings: list[TriggerReading] = []
+    problems: list[ProducerProblem] = []
+    # Both inputs are read, so a refusal names every one that is missing.
+    try:
+        readings.append(_curve_trigger_reading(verdicts))
+    except _Unproduced as unproduced:
+        problems.extend(unproduced.problems)
+    try:
+        readings.extend(_directional_cell_readings(verdicts))
+    except _Unproduced as unproduced:
+        problems.extend(unproduced.problems)
+    if problems:
+        raise _Unproduced(*problems)
+    return fallback_control(readings)
+
+
+def _unbuilt(key: str, registry_id: str, reason: str) -> Callable[[Verdicts], Any]:
+    def compose(verdicts: Verdicts) -> Any:
+        raise _not_built(key, registry_id, reason)
+
+    return compose
+
+
+def _constant(value: Any) -> Callable[[Verdicts], Any]:
+    def compose(verdicts: Verdicts) -> Any:
+        return value
+
+    return compose
+
+
+_PERIOD_FLOORS: Final[str] = (
+    "no calibration measures §9.2's period floors; the provisional values were composed by a "
+    "design measurement (scripts/study1_parity_tree.py's floors stage)"
+)
+_BATTERY_FP: Final[str] = (
+    "no lock-in verdict records §9.4's joint false-positive rate or the fallback it decides"
+)
+_BATTERY_POWER: Final[str] = (
+    "no lock-in verdict records §9.4's per-test power, §6.9.3's κ, or the minimums it verifies"
+)
+
+#: Each table key's producer, in the table's order. A test stands in an unbuilt producer by
+#: replacing its entry; the gate and the writer both read this mapping at call time.
+PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
+    "c_phi": _c_phi,
+    "effect_threshold": _scalar("effect_threshold", "threshold", "median_mmd"),
+    "rho_star": _scalar("rho_star", "rho_star_final"),
+    "floors.test_c_auc": _scalar("floors.test_c_auc", "testc_floor", "median_auc"),
+    "floors.phase5_joint_rbf": _phase5_floor,
+    "floors.period_keep": _unbuilt("floors.period_keep", "s1-period-rule-floors", _PERIOD_FLOORS),
+    "floors.period_flip": _unbuilt("floors.period_flip", "s1-period-rule-floors", _PERIOD_FLOORS),
+    "floors.period_test_c_auc": _unbuilt(
+        "floors.period_test_c_auc", "s1-period-rule-floors", _PERIOD_FLOORS
+    ),
+    "floors.period_phase5": _unbuilt(
+        "floors.period_phase5", "s1-period-rule-floors", _PERIOD_FLOORS
+    ),
+    "test_b_family_wise": _test_b_family_wise,
+    "deliverables.power_curve": _power_curve,
+    "deliverables.power_at_xi0": _point_at("deliverables.power_at_xi0", GCP_ANCHOR_XI0, "xi0"),
+    "deliverables.power_at_rho_w": _point_at(
+        "deliverables.power_at_rho_w",
+        rho_window_equivalent(DEFAULT_N_CAL, float(DEFAULT_T_SECONDS)),
+        "rho_w(N_cal, 900 s)",
+    ),
+    "deliverables.level_mmds_per_replicate": _level_rows,
+    "battery.fallback_adopted": _unbuilt(
+        "battery.fallback_adopted", "s1-battery-joint-fp-fallback", _BATTERY_FP
+    ),
+    "battery.joint_false_positive_rate": _unbuilt(
+        "battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback", _BATTERY_FP
+    ),
+    "battery.surviving_tests": _unbuilt(
+        "battery.surviving_tests", "s1-battery-power-calibration", _BATTERY_POWER
+    ),
+    "battery.minimums": _unbuilt(
+        "battery.minimums", "s1-battery-power-calibration", _BATTERY_POWER
+    ),
+    "fixed.B": _constant(int(B_PREREG)),
+    "fixed.bootstrap_resamples": _constant(int(BOOTSTRAP_RESAMPLES)),
+    "fixed.phase5_null_draws": _constant(int(NULL_DRAWS)),
+    "fixed.seed": _constant(int(RNG_SEED)),
+    "fixed.c_grid": _constant([float(c) for c in LOCKED_PHI_C_GRID]),
+    "geometry.n_cal": _scalar("geometry.n_cal", "config_echo", "n_eggs"),
+    "geometry.m_events": _scalar("geometry.m_events", "config_echo", "m_events"),
+}
+
+
+def _producer_of(key: str) -> str:
+    """Return the table's producer for ``key``, for a failure that names no verdict of its own."""
+    producer = next(k.producer for k in REGISTERED_KEYS if k.key == key)
+    return EVENT_SET_CONTROL_ID if producer.startswith("the event-set verdict") else producer
+
+
+def _compose_leaves(verdicts: Verdicts) -> tuple[dict[str, Any], list[ProducerProblem]]:
+    """Every value its producer gives, by key, with every problem; ``registration_commit`` aside."""
+    values: dict[str, Any] = {}
+    problems: list[ProducerProblem] = []
+    for entry in REGISTERED_KEYS:
+        if entry.key == "registration_commit":
+            continue
+        try:
+            value = PRODUCERS[entry.key](verdicts)
+        except _Unproduced as unproduced:
+            problems.extend(unproduced.problems)
+            continue
+        out_of_domain = leaf_problems(entry.key, value)
+        if out_of_domain:
+            problems.append(
+                ProducerProblem(
+                    entry.key, _producer_of(entry.key), "failing", "; ".join(out_of_domain)
+                )
+            )
+            continue
+        values[entry.key] = value
+    return values, problems
+
+
+def _nest(registration: str, leaves: Mapping[str, Any]) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        "schema_version": REGISTERED_SCHEMA_VERSION,
+        "registration_commit": registration,
+    }
+    for key, value in leaves.items():
+        head, _, rest = key.partition(".")
+        if rest:
+            document.setdefault(head, {})[rest] = value
+        else:
+            document[head] = value
+    return document
+
+
+def compose_registered_from(verdicts: Verdicts, *, registration: str) -> RegisteredValues:
+    """Compose the registered values from verdict envelopes keyed by control id.
+
+    Raises
+    ------
+    ValueError
+        If ``registration`` is not a full 40-character commit hash.
+    RegisteredCompositionError
+        If any producer is missing, failing or not built, with every one listed; or if the values,
+        each in its domain, fail a check that reads two of them (a ``"failing"`` problem on the
+        key it names).
+    """
+    if not _COMMIT.fullmatch(registration):
+        raise ValueError(f"registration {registration!r} is not a full 40-character commit hash")
+    leaves, problems = _compose_leaves(verdicts)
+    if problems:
+        raise RegisteredCompositionError(tuple(problems))
+    try:
+        return parse_registered(_nest(registration, leaves), source="the composed values")
+    except RegisteredValuesError as inconsistent:
+        raise RegisteredCompositionError(
+            tuple(
+                ProducerProblem(key, _producer_of(key), "failing", reason)
+                for key, reason in inconsistent.problems
+            )
+        ) from None
+
+
+def compose_registered(verdict_dir: Path, *, registration: str) -> RegisteredValues:
+    """Compose the registered values from the verdict directory, read as the lock-in gate reads it.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``verdict_dir`` is not a directory.
+    ValueError
+        If ``registration`` is not a full commit hash, or the directory is not a verdict directory
+        (:func:`gcpsig.controls.runners._verdict.read_verdict_directory`).
+    RegisteredCompositionError
+        As :func:`compose_registered_from`.
+    """
+    read = read_verdict_directory(Path(verdict_dir))
+    return compose_registered_from(
+        {envelope["control_id"]: envelope for _, envelope in read}, registration=registration
+    )
+
+
+def _short(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 120 else f"{text[:117]}..."
+
+
+def _registration_matches(recorded: str, expected: str) -> bool:
+    """Compare a full hash with a full or abbreviated one (the header's R may be abbreviated)."""
+    return recorded == expected if len(expected) == 40 else recorded.startswith(expected)
+
+
+def check_registered(
+    values: RegisteredValues,
+    verdicts: Verdicts,
+    *,
+    registration: str | None = None,
+    record_registration: str | None = None,
+) -> list[RegisteredMismatch]:
+    """Return every way ``values`` differs from what the verdicts' producers give; ``[]`` if none.
+
+    Each key is composed again (:data:`PRODUCERS`) and compared exactly: the writer copied each
+    value from the same verdict file, and both JSON and the writer's YAML keep a float's every bit.
+    A key whose producer is missing, failing or not built is a mismatch too: the file holds a value
+    no verdict gave. With ``registration``, the file must be tied to it, and with
+    ``record_registration``, to the lock record's R.
+    """
+    mismatches: list[RegisteredMismatch] = []
+    if registration is not None and not _registration_matches(
+        values.registration_commit, registration
+    ):
+        mismatches.append(
+            RegisteredMismatch(
+                "registration_commit",
+                f"the file is tied to {values.registration_commit[:12]}, the registration commit "
+                f"is {registration[:12]}",
+            )
+        )
+    if record_registration is not None and values.registration_commit != record_registration:
+        mismatches.append(
+            RegisteredMismatch(
+                "registration_commit",
+                f"the file is tied to {values.registration_commit[:12]}, the lock record to "
+                f"{record_registration[:12]}",
+            )
+        )
+    leaves, problems = _compose_leaves(verdicts)
+    for problem in problems:
+        mismatches.append(
+            RegisteredMismatch(
+                problem.key,
+                f"the file holds a value its producer does not give: {problem.producer} is "
+                f"{problem.kind.replace('_', ' ')} ({problem.reason})",
+            )
+        )
+    document = registered_document(values)
+    for key, produced in leaves.items():
+        held = value_at(document, key)
+        if held != produced:
+            mismatches.append(
+                RegisteredMismatch(
+                    key,
+                    f"the file holds {_short(held)}, its producer {_producer_of(key)} gives "
+                    f"{_short(produced)}",
+                )
+            )
+    return mismatches
