@@ -11911,3 +11911,151 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. The clone has never run, and no dated diagnostics entry reads it.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28.
+
+## 2026-11-29 (eighth entry) — §11's check 2 runs after K, once the main-set clone is built, and its failure holds the real-archive Phases 3–5; §3.3 lists check 1 alone before registration
+
+**Status of analysis at time of amendment:** none on the real archive. §11's check 1 ran on 2026-11-13 on GCP's published table, which holds no RNG data. Check 2 has never run.
+- **Found by:** the Phase-1 driver's build (`999dd4d`, 2026-11-29). It found the timing of check 2 unstated and held its reproduce step on the real archive (`SECTION_11_TIMING_SETTLED = False`).
+- **Decided:** by the owner on 2026-11-29 (option A, "recommended choice for all").
+
+**The conflict.**
+- **The Lock-in clause** lets no main-set file be read before K, and its first read after K builds the main-set clone. Check 2 reads the event windows of 465 of its 499 events from main-set days.
+- **`proposal_v2.tex` §5.1's Phase-1 gate** says "On failure: a Phase 1 hold --- no later phase proceeds". Phase 6's tuning-set controls, whose verdicts K records, are a later phase. Read literally, the gate would have to pass between R and K, before any main-set file may be read.
+- **§3.3** lists "Stouffer Z reproduction" among the work done before registration, and only check 1 can run then.
+- **Amendment 2026-11-13 (fourth entry)** places check 1 before registration and check 2 nowhere.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2: when it runs, and what its failure holds.
+- `pre_registration.md` §3.3, its first bullet.
+- `pre_registration.md` the Lock-in clause, its paragraph on the first main-set read.
+- **Cascade into `proposal_v2.tex`:** §5.1, the Phase-1 gate's "On failure" sentence. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-29):
+1. **When check 2 runs:** after K, once the main-set clone is built (the Lock-in clause's first main-set read), on the cleaned archive.
+2. **What its failure holds:** no real-archive analysis of Phases 3–5 runs until the failure is resolved by amendment. That covers the Phase-3 run, the real Phase-4 scan and the Phase-5 run.
+   - Not held: Phase 6's controls and §9's calibration, which run before K.
+   - Not held either: the main-set clone's scan, which reads random values on the archive's coverage.
+3. **The cost, stated:** a check-2 failure traced to the pipeline's code (its cleaning or its parsing) is a code change after R. The lock-in verdicts are then re-run at the new code, about 10,000 core-hours, and K is made again, all before any main-set analysis.
+4. **Unchanged:** check 1, its band and its timing (before registration, no RNG data).
+
+**Chosen over:**
+- **(B)** Check 2 between R and K on the tuning set's ~34 events: a different test, whose 0.05 band was never measured at that size.
+- **(C)** The whole-archive check between R and K: main-set RNG data would be read before calibration is frozen.
+- **(D)** A, with B as an early warning: B's band would first have to be measured.
+
+**The new text** (§11, check 2, replacing its sentence "No event enters or leaves …"):
+> No event enters or leaves the comparison on its value, and a failure is diagnosed event by event before anything is changed. It reads main-set days, so it runs after the calibration commit K, once the main-set clone is built (the Lock-in clause). If it fails, no real-archive analysis of Phases 3–5 runs until the failure is resolved by amendment (the Phase-1 hold); a failure traced to the pipeline's code is a code change after R, so the lock-in verdicts are re-run at the new code and K is made again. *(Amendment 2026-11-29, eighth entry: when check 2 ran was unstated.)*
+
+**The new text** (§3.3, the first bullet):
+> - Phase 1 (data acquisition, validation, and §11's check 1, which reads GCP's published table and no RNG data; check 2 runs after K, §11). *(Amendment 2026-11-29, eighth entry: this read "Stouffer Z reproduction".)*
+
+**The new text** (the Lock-in clause):
+> The first read of the main set's files after K builds a pseudorandom clone of the main set and pushes it through the Phase-4 scan (§6.8 item 5 (a-iv)). The real scan's result is read after it. *(Amendment 2026-11-13, fourth entry.)* §11's check 2 reads the main set's files once the clone is built, and the real-archive Phases 3–5 run only after it passes *(amendment 2026-11-29, eighth entry)*.
+
+**The new text** (`proposal_v2.tex` §5.1, the Phase-1 gate):
+> The second check reads main-set days, so it runs after the calibration commit and the main-set clone's build (the pre-registration's Lock-in clause; amendment 2026-11-29). \emph{On failure:} a \textbf{Phase 1 hold} --- no real-archive analysis of Phases 3--5 proceeds --- and an amendment recording the discrepancy; a failure traced to the pipeline's code is a code change after registration, so the lock-in calibration is re-run at the new code before any main-set analysis.
+
+**The original text** (§11, check 2):
+> No event enters or leaves the comparison on its value, and a failure is diagnosed event by event before anything is changed.
+
+**The original text** (§3.3):
+> - Phase 1 (data acquisition, validation, Stouffer Z reproduction).
+
+**The original text** (the Lock-in clause):
+> The first read of the main set's files after K builds a pseudorandom clone of the main set and pushes it through the Phase-4 scan (§6.8 item 5 (a-iv)). The real scan's result is read after it. *(Amendment 2026-11-13, fourth entry.)*
+
+**The original text** (`proposal_v2.tex` §5.1):
+> \emph{On failure:} a \textbf{Phase 1 hold} --- no later phase proceeds --- and an amendment recording the discrepancy.
+
+**In the same commit:**
+- **The code.** `gcpsig.acquisition.phase1_run.SECTION_11_TIMING_SETTLED` becomes `True`, citing this entry. The reproduce step then runs only where main-set contact is allowed and the clone is built.
+- **The Phase-1 hold** in the real Phase-3 and Phase-4 drivers (each refuses a real run without a reproduced Phase-1 verdict) is a build that follows. Phase 5's is the s1-fold-2015 session's, on its driver's merge.
+- **The registry.** `s1-phase1-integrity-gate` and `s1-phase1-reproduction-tolerance`.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-11-13 — **unaffected**. It is check 1, which reads no RNG data, and its timing is unchanged.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. Check 2's band was modelled on synthetic data, and when the check runs does not change it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (ninth entry) — K's values: a joint false-positive rate above 0.10 under the fallback is a calibration failure; the spectral bands are not §9.4's; "another N" is N_cal; Phase 5's event bootstrap joins Appendix A's row
+
+**Status of analysis at time of amendment:** none on the real archive. Nothing has been locked into `configs/registered.yaml`.
+- **Found by:** the `registered.yaml` build (`567cbfa`, 2026-11-29), questions 5 to 8 of its eight.
+- **Decided:** by the owner on 2026-11-29 ("recommended choice for all").
+- **Questions 1 to 4 change no protocol text:**
+  1. §9.2's (a), (d) and (e) are held in `registered.yaml` verbatim, as §9.2 says.
+  2. §7.6's directional cells for §10's Test B trigger are written by their lock-in re-run as a verdict the gate audits.
+  3. K holds §9.4's fallback, joint rate, surviving tests and minimums; the rest is reported in the battery's verdict, which the lock record hashes.
+  4. The battery's run reads §9.4's minimums from `registered.yaml`.
+  The builds for (2) and (4) are owed before R.
+
+**The gaps.**
+- **(Q5)** §10 adopts the Bonferroni fallback when §7.7's joint rate exceeds 0.10. It does not say what follows if the rate still exceeds 0.10 under the fallback.
+- **(Q6)** Appendix A's spectral-bands row cites "§9.4" as where the bands are settled. §9.4 calibrates only the primary battery tests and exempts the exploratory ones. The bands are provisional because §6.9.6 lets the partition be revised during analysis.
+- **(Q7)** §6.1 and §9.2 re-measure when "§9 locks another c or another N". §9 selects c, but N is N_cal, §6.8.7's 30 eggs (Appendix A), which §9 does not select.
+- **(Q8)** §7.1 gives Phase 5's joint-RBF MMD² the same event bootstrap as Tests A and B. Appendix A's row names Tests A and B alone, so Phase 5's 10,000 resamples have no locked row.
+
+**Sections affected:**
+- `pre_registration.md` §10, the bullet on the joint false-positive rate.
+- `pre_registration.md` §6.1, the sentence on re-measuring the rates.
+- `pre_registration.md` §9.2, the sentence on re-measuring the period floors.
+- `pre_registration.md` Appendix A: the rows "Spectral bands (exploratory)", "Tests A and B's MMD² event bootstrap" and the Test-A grid reading's.
+- **No cascade into `proposal_v2.tex`.** Its §7.5 says only that "family-wise correction is applied instead". This entry adds what follows if that too fails, which the proposal never addressed. The proposal names neither the bands' status nor N_cal's re-measurement rule nor the bootstrap's rows.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-29):
+1. **(Q5)** A joint rate still above 0.10 under the fallback is "any other calibration failure" (§10's last bullet). Lock-in is refused until an amendment, dated and justified, resolves it, before any main-set analysis.
+2. **(Q6)** The bands stay provisional under §6.9.6's own rule. They are not calibrated by §9.4 and not held in K.
+3. **(Q7)** N is N_cal. It changes only by amendment, and §6.1's rates and §9.2's floors are measured again when §9 locks another c, or when an amendment changes N_cal.
+4. **(Q8)** Appendix A's row names Phase 5's joint-RBF bootstrap beside Tests A and B's.
+   - The row states only what §7.1 and §6.7 fix: 10,000 resamples of the event rows against fixed baselines, on the standardised triples, and the 95% percentile interval read one-sided.
+   - The RBF kernel's σ and its tie correction are the build's.
+   - The interval's coverage on the RBF kernel is unmeasured; the linear one's was measured (amendment 2026-09-07).
+
+**The new text** (§10, the joint false-positive bullet, replacing its last clause):
+> both schemes are pre-specified, so this does not require an amendment. If the rate still exceeds 0.10 under the fallback, that is "any other calibration failure" (the last bullet): lock-in is refused until an amendment, dated and justified, resolves it, before any main-set analysis *(amendment 2026-11-29, ninth entry: what followed was unstated)*.
+> - **§6.9.3 inter-rater κ
+
+**The new text** (Appendix A, the spectral-bands row):
+> | Spectral bands (exploratory) | — | 0.0011–0.01 / 0.01–0.1 / 0.1–0.5 Hz _(provisional: §6.9.6 lets the partition be revised during analysis, and reports it; not calibrated by §9.4 and not held in K, amendment 2026-11-29, ninth entry)_ | §6.9.6 |
+
+**The new text** (§6.1):
+> If §9 locks another c, or an amendment changes N_cal (30 eggs, §6.8.7), they are measured again at the locked values before a main-set file is read, and this table is replaced by a dated amendment *(amendment 2026-11-29, ninth entry: this read "another c or another N")*.
+
+**The new text** (§9.2):
+> If §9 locks a c other than these, or an amendment changes N_cal (30 eggs, §6.8.7), they are measured again at the locked values before a main-set file is read, as §6.1's rates are *(amendment 2026-11-29, ninth entry: this read "a c or an N other than these")*.
+
+**The new text** (Appendix A, the Test-A grid reading's row):
+> the rates measured again if §9 locks another c or an amendment changes N_cal _(added 2026-11-19, third entry; N_cal 2026-11-29, ninth entry)_
+
+**The new text** (Appendix A, the bootstrap row):
+> | Tests A and B's, and Phase 5's joint-RBF, MMD² event bootstrap | — | 10,000 resamples of the event rows against fixed baselines; the 95% percentile interval, read one-sided (wholly above 0). Tests A and B: each less its own tr(Σ̂)/n, at T = 900 s, L = 5, the selected c, the linear kernel. Phase 5: on the window-standardised M_b triples (§6.7), at the RBF kernel _(added 2026-11-14, second entry; Phase 5's 2026-11-29, ninth entry)_ | §7.1 |
+
+**The original text** (§10):
+> both schemes are pre-specified, so this does not require an amendment.
+> - **§6.9.3 inter-rater κ
+
+**The original text** (Appendix A, the spectral-bands row):
+> | Spectral bands (exploratory) | — | 0.0011–0.01 / 0.01–0.1 / 0.1–0.5 Hz _(provisional; §9.4)_ | §6.9.6 |
+
+**The original text** (§6.1):
+> If §9 locks another c or another N, they are measured again at the locked values before a main-set file is read, and this table is replaced by a dated amendment.
+
+**The original text** (§9.2):
+> If §9 locks a c or an N other than these, they are measured again at the locked values before a main-set file is read, as §6.1's rates are.
+
+**The original text** (Appendix A, the Test-A grid reading's row):
+> the rates measured again if §9 locks another c or N _(added 2026-11-19, third entry)_
+
+**The original text** (Appendix A, the bootstrap row):
+> | Tests A and B's MMD² event bootstrap | — | 10,000 resamples of the event rows against fixed baselines, each less its own tr(Σ̂)/n; the 95% percentile interval, read one-sided (wholly above 0) at T = 900 s, L = 5, the selected c, the linear kernel _(added 2026-11-14, second entry)_ | §7.1 |
+
+**In the same commit:**
+- **The code (Q5) is owed with the joint rate's producer** (`s1-battery-joint-fp-fallback`, absent). Nothing produces the value yet, so a refusal at the gate could not be reached, and a guard nothing calls is not built (`docs/testing_instructions.md` §2.5). The registry records it against that entry.
+- **The registry:** `s1-registered-values`, `s1-battery-joint-fp-fallback`, `s1-test-a-grid-reading`, `s1-period-rule-floors`, and the Phase-5 interval's entry.
+
+**Measurements affected:** none. No dated diagnostics entry reads which N re-measures, the bands' status, the bootstrap's row, or a fallback that fails.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.

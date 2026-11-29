@@ -98,7 +98,8 @@ other value. They are the ones a driver's config takes as a field (B, the event 
 resamples, Phase 5's null draws, the seed), so each config field reads this file and nothing
 else, and the c grid, which is ``c_phi``'s domain. ``geometry`` records the egg count and event
 count the calibration ran at, read from the event-set verdict: §9.2's period floors and §6.1's
-rates are re-measured "if §9 locks a c or an N other than these". The other fixed values (the
+rates are re-measured if §9 locks another c, or an amendment changes N_cal (amendment 2026-11-29,
+ninth entry: "another N" is N_cal, which §9 does not select). The other fixed values (the
 depths, the windows, τ_s) are read by every consumer from the code, fixed at R, and are not echoed:
 a copy here would have no reader.
 
@@ -515,7 +516,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "== 10,000",
         "the code: gcpsig.supervised.phase3.run.BOOTSTRAP_RESAMPLES",
         f"{_P3}.bootstrap_resamples, {_P5}.bootstrap_resamples",
-        ("Tests A and B's MMD² event bootstrap",),
+        ("Tests A and B's, and Phase 5's joint-RBF, MMD² event bootstrap",),
     ),
     RegisteredKey(
         "fixed.phase5_null_draws",
@@ -584,10 +585,6 @@ NOT_REGISTERED: Final[dict[str, str]] = {
     "Inter-rater κ floor": (
         "fixed at 0.6; the κ itself is reported, and a §6.9.3 below it after one recode leaves "
         "battery.surviving_tests"
-    ),
-    "Spectral bands (exploratory)": (
-        "QUESTION: marked provisional for §9.4, which verifies only the five battery minimums and "
-        "gives exploratory tests no gate"
     ),
     "Battery injection sizing": (
         "QUESTION: the sizing rule; whether the sized magnitudes are among §9.4's 'selected values' "

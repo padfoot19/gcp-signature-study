@@ -17,8 +17,8 @@ The order (the Lock-in clause), refused by machine before a step reads a byte:
 - the main set's first read after K is its pseudorandom clone's build (the Phase-4 driver's
   ``clone`` step), so the whole span's cleaning (``clean --span archive``) refuses until that
   clone's cleaned archive is labelled built at this commit (``--clone-archive``);
-- §11's reproduction (``reproduce``) refuses while the protocol does not settle when it may run
-  (:data:`gcpsig.acquisition.phase1_run.SECTION_11_TIMING_SETTLED`).
+- §11's reproduction (``reproduce``) runs after K, on the whole span's cleaning, which waits for
+  the clone (amendment 2026-11-29, eighth entry; its failure holds the real-archive Phases 3–5).
 
 A refusal by the order exits 3; any other refusal exits 1.
 

@@ -38,19 +38,15 @@ protocol does not yet allow:
   (:func:`gcpsig.controls.phase4_run.read_clone_label`), the check the Phase-4 real fit makes. The
   Phase-4 driver's own docstring records that the real archive's cleaning "outside this driver, is
   not made to wait"; this step is that cleaning, and it waits.
-- **§11's whole-archive reproduction has no settled time**, and :func:`reproduce` refuses on that
-  ground (:data:`SECTION_11_TIMING_SETTLED`). Check 2 reads the event windows of GCP's published
-  events, 465 of whose 499 analysed events lie in the main set, so under the Lock-in clause it runs
-  after K and after the main-set clone's build. But the binding proposal makes the reproduction
-  the Phase-1 gate, "On failure: a Phase 1 hold --- no later phase proceeds" (``proposal_v2.tex``,
-  Phase 1), and Phase 6's tuning-set controls, whose verdicts K records, are a later phase; §3.3
-  lists "Stouffer Z reproduction" among the work done before registration, when the Lock-in clause
-  lets no archive file be read; and amendment 2026-11-13 (third entry) gives check 2, beside the
-  tuning-set clone, as a read that follows registration ("registration has to come before the
-  archive is read: §11's check 2 and the pseudorandom clone read the archive"), placing it nowhere
-  against K. Which reading governs is the owner's to decide. The step is built and tested on synthetic data, and runs
-  on the archive only once the question is settled and :data:`SECTION_11_TIMING_SETTLED` is set,
-  by amendment.
+- **§11's whole-archive reproduction runs after K, once the main-set clone is built**
+  (amendment 2026-11-29, eighth entry; the owner's decision on this build's first question).
+  Check 2 reads the event windows of GCP's published events, 465 of whose 499 analysed events lie
+  in the main set, so :func:`reproduce` requires the main set's contact and reads an archive
+  cleaned by :func:`clean_span` over the whole span, which waits for the clone. Its failure is the
+  Phase-1 hold on the real-archive Phases 3–5. Until that amendment the protocol did not settle
+  when check 2 ran (the binding proposal's hold read "no later phase proceeds", and §3.3 listed
+  "Stouffer Z reproduction" before registration), and :data:`SECTION_11_TIMING_SETTLED` held the
+  step.
 
 Steps
 -----
@@ -193,12 +189,11 @@ REGISTRY_SNAPSHOT_SHA256: Final[str] = (
 #: the results page.
 CORRESPONDENCE_PATH: Final[Path] = DEFAULT_CORRESPONDENCE_PATH
 
-#: Whether the protocol settles when §11's whole-archive reproduction may run. It does not (the
-#: module docstring), so :func:`reproduce` refuses. Setting it is the owner's decision, by
-#: amendment. Set, the step reads an archive cleaned by :func:`clean_span` over the whole span,
-#: which needs K and the main-set clone; an option that runs check 2 earlier changes the cleaning's
-#: gate too.
-SECTION_11_TIMING_SETTLED: Final[bool] = False
+#: Whether the protocol settles when §11's whole-archive reproduction may run. It does since
+#: amendment 2026-11-29 (eighth entry): after K, once the main-set clone is built, so the step reads
+#: an archive cleaned by :func:`clean_span` over the whole span, which needs both. Until then it was
+#: ``False`` and :func:`reproduce` refused.
+SECTION_11_TIMING_SETTLED: Final[bool] = True
 
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 _COMMIT_HEX = re.compile(r"[0-9a-f]{40}")
@@ -1112,10 +1107,9 @@ def reproduce(
     require_contact(state, Contact.MAIN)
     if not SECTION_11_TIMING_SETTLED:
         raise ContactOrderError(
-            "the protocol does not settle when §11's whole-archive reproduction may run: under the "
-            "Lock-in clause its check 2 reads main-set files only after K and the main-set clone, "
-            "while the binding proposal's Phase-1 hold has it pass before any later phase, and "
-            "§3.3 lists it before registration. The owner's decision, by amendment"
+            "§11's whole-archive reproduction is held: SECTION_11_TIMING_SETTLED is false, which "
+            "amendment 2026-11-29 (eighth entry) set true: check 2 runs after K, once the main-set "
+            "clone is built"
         )
     archive = Path(archive_dir)
     clean_record = read_clean_record(archive, span="archive", git_head=git_head)
