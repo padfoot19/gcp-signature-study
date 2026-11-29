@@ -17,7 +17,7 @@
 # holds diagnosis.json, written on the workstation and copied here, and takes records/ and logs/.
 set -euo pipefail
 
-PRECOMMIT_SHA="6405dea"
+PRECOMMIT_SHA="d25c813"
 REPO="${REPO:-$HOME/gcpsig-popdx}"
 OUT="${OUT:-$HOME/s1_population_diagnosis}"
 PACK="${PACK:?set PACK}"

@@ -5623,8 +5623,8 @@ any replicate (`docs/preregistration_design_notes.md` 2026-11-29).
 `182dd09b…`, seed 2026112801, archive seeds (2026112801, 21, archive), placement seeds on cell code
 21, none of the first study's). 100 fresh synthetic archives, 200 placements each, Test A's central
 stream alone at B = 1,000 through production's contrast and test. Vanda `1645580` and `1645581`, two
-packs of 50 workers, from a clone at `f609106` (the job pinned `197bdeb`, re-pinned `9d64b06` after the
-rebase onto main), charged to CFP05-SF-180: exit 0 both, 360 CPU-hours, 387 core-hours allocated (the
+packs of 50 workers, from a clone at `f609106` (the job pinned `197bdeb`, re-pinned to its rebased
+equivalent since), charged to CFP05-SF-180: exit 0 both, 360 CPU-hours, 387 core-hours allocated (the
 ~540 quoted at submission was high). Composed on the workstation with the script's own `compose`
 (`rep.json`, SHA-256 `26dcb885…`). Records: `results/study1_shuffled_event_replication_2026-11-29/`.
 
