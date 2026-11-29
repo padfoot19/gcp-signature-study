@@ -35,7 +35,8 @@ it on the reading :data:`HEADLINE_READING` names, through one contrast type for 
   one on the carrying half's coordinates (Test B's levels read both halves).
 
 **Choices the text leaves open** are the module constants below, each with the value
-recommended and why; the build's report lists them as questions for the owner. A choice made
+recommended and why. The owner chose every recommended value on 2026-11-29, and that A2's
+"matched-maxima null" names no test, so no supplementary carries a p (§12.1). A choice made
 after the data are seen is analytical flexibility even for an exploratory analysis, so each is
 fixed here, in code, first.
 
@@ -86,12 +87,13 @@ F64 = npt.NDArray[np.float64]
 #: The depth every analysis here reads: §6.1's headline L = 5. Fixed by §6.1, not a choice.
 SUPPLEMENTARY_DEPTH: Final[int] = HEADLINE_DEPTH
 
-#: Which reading of Test A C1, C2 and B1 decompose or stratify. FORK (open), recommended
-#: ``"carrying"``: the reading that carries Test A's result (§5.3, item 6), the central window or
-#: the period rule's carrying half. C1 exists to expose "outlier-driven rejections", and the
-#: rejection is the carrying reading's; the battery stratifies the carrying reading for the same
-#: reason (amendment 2026-11-26, second entry). ``"central"`` reads the central window always:
-#: §6.1's "Headline result: L = 5, T = 900 s, linear kernel", which the period rule may not carry.
+#: Which reading of Test A C1, C2 and B1 decompose or stratify. DECIDED 2026-11-29 by the owner, at
+#: the recommended ``"carrying"``: the reading that carries Test A's result (§5.3, item 6), the
+#: central window or the period rule's carrying half. C1 exists to expose "outlier-driven
+#: rejections", and the rejection is the carrying reading's; the battery stratifies the carrying
+#: reading for the same reason (amendment 2026-11-26, second entry). ``"central"`` reads the central
+#: window always: §6.1's "Headline result: L = 5, T = 900 s, linear kernel", which the period rule
+#: may not carry.
 HEADLINE_READING: Final[str] = "carrying"
 
 # --- A2: the sub-window scan -------------------------------------------------------------------
@@ -99,87 +101,91 @@ HEADLINE_READING: Final[str] = "carrying"
 #: The sub-window, seconds. Fixed by §7.8 ("a sliding 120 s sub-window").
 SCAN_SUB_WINDOW_SECONDS: Final[int] = 120
 
-#: The sub-path scale the scan reads. FORK (open) with :data:`SCAN_REFERENCE`, recommended §5.1's
-#: headline τ_s* = 3 s: the scan's MMD is Test A's, the linear kernel on the φ-weighted (locked c)
-#: sub-path signature at L = 5, so a 120-s sub-window is 40 of the sub-paths Test A averages.
+#: The sub-path scale the scan reads. DECIDED 2026-11-29 by the owner with :data:`SCAN_REFERENCE`,
+#: at the recommended §5.1's headline τ_s* = 3 s: the scan's MMD is Test A's, the linear kernel on
+#: the φ-weighted (locked c) sub-path signature at L = 5, so a 120-s sub-window is 40 of the
+#: sub-paths Test A averages.
 SCAN_TAU: Final[int] = SUBPATH_TAU_HEADLINE
 
-#: How far the sub-window slides, seconds. FORK (open), recommended 3 s, one sub-path: the finest
-#: stride on §5.1's partition, which a finer one would have to redraw. The matched maxima control
-#: the look-elsewhere effect whatever the number of positions, so a finer stride costs no validity
-#: and misses no burst straddling two coarser positions. Alternatives: 60 s (half overlap), 120 s
-#: (disjoint).
+#: How far the sub-window slides, seconds. DECIDED 2026-11-29 by the owner, at the recommended 3 s,
+#: one sub-path: the finest stride on §5.1's partition, which a finer one would have to redraw. The
+#: matched maxima control the look-elsewhere effect whatever the number of positions, so a finer
+#: stride costs no validity and misses no burst straddling two coarser positions. Alternatives: 60 s
+#: (half overlap), 120 s (disjoint).
 SCAN_STRIDE_SECONDS: Final[int] = SUBPATH_TAU_HEADLINE
 
-#: What a sub-window's MMD is taken against. FORK (open), recommended ``"rest_of_window"``: the
-#: unbiased linear MMD² between the sub-window's 40 sub-path signatures and the window's other
-#: sub-paths. It is computed identically for an event and a baseline by construction, and it
-#: reads A2's assumption, an effect "concentrated in a brief sub-window moment against an
-#: otherwise-flat window". It is not specific to that: an effect spread over the whole window
-#: that widens the sub-path features' spread raises every position's noise and so the maximum
+#: What a sub-window's MMD is taken against. DECIDED 2026-11-29 by the owner, at the recommended
+#: ``"rest_of_window"``: the unbiased linear MMD² between the sub-window's 40 sub-path signatures
+#: and the window's other sub-paths. It is computed identically for an event and a baseline by
+#: construction, and it reads A2's assumption, an effect "concentrated in a brief sub-window moment
+#: against an otherwise-flat window". It is not specific to that: an effect spread over the whole
+#: window that widens the sub-path features' spread raises every position's noise and so the maximum
 #: (measured in ``tests/supervised/test_supplementary.py``: ρ = 0.3 throughout, a standardised
 #: difference of 374), so the scan is read beside Test A, as A2 reads it. Alternatives: the
-#: sub-window against its matched baselines' sub-paths at the same position, which a baseline
-#: cannot compute identically (it has one baseline fewer) and which any window-long effect
-#: raises; or each window's maximum read against its own null with the sub-path order shuffled,
-#: which is specific to concentration but replaces the matched-maxima null §7.8 names. Only
-#: ``"rest_of_window"`` is built.
+#: sub-window against its matched baselines' sub-paths at the same position, which a baseline cannot
+#: compute identically (it has one baseline fewer) and which any window-long effect raises; or each
+#: window's maximum read against its own null with the sub-path order shuffled, which is specific to
+#: concentration but replaces the matched-maxima null §7.8 names. Only ``"rest_of_window"`` is
+#: built.
 SCAN_REFERENCE: Final[str] = "rest_of_window"
 
-#: The share of a window's sub-paths that must be complete for it to be scanned. FORK (open),
-#: recommended 1, every sub-path: a maximum over positions selects the noisiest, and a sub-window
-#: of fewer complete sub-paths is noisier. §6.6 scores a window only when every sub-path is
-#: complete for that reason (amendment 2026-11-27, second entry: with no floor a partial window's
-#: score rose to +3.5). Only 1 is built; a window below it leaves the scan and is counted.
+#: The share of a window's sub-paths that must be complete for it to be scanned. DECIDED 2026-11-29
+#: by the owner, at the recommended 1, every sub-path: a maximum over positions selects the
+#: noisiest, and a sub-window of fewer complete sub-paths is noisier. §6.6 scores a window only when
+#: every sub-path is complete for that reason (amendment 2026-11-27, second entry: with no floor a
+#: partial window's score rose to +3.5). Only 1 is built; a window below it leaves the scan and is
+#: counted.
 SCAN_COMPLETE_SHARE: Final[float] = 1.0
 
-#: How an event's maximum is set against its baselines' maxima. FORK (open), recommended
-#: ``"matched_mean_difference"``: the mean over events of the event's maximum less the mean of its
-#: own matched baselines' maxima, reported with both means and over the SD of the baseline
-#: maxima. No p: §12.1 as amended. The alternative of each event's maximum's mid-rank among its
-#: own baselines' maxima, averaged, is a per-event p in all but name, so it is not built.
+#: How an event's maximum is set against its baselines' maxima. DECIDED 2026-11-29 by the owner, at
+#: the recommended ``"matched_mean_difference"``: the mean over events of the event's maximum less
+#: the mean of its own matched baselines' maxima, reported with both means and over the SD of the
+#: baseline maxima. No p: §12.1 as amended. The alternative of each event's maximum's mid-rank among
+#: its own baselines' maxima, averaged, is a per-event p in all but name, so it is not built.
 SCAN_COMPARISON: Final[str] = "matched_mean_difference"
 
 # --- C1: the per-event contributions -----------------------------------------------------------
 
-#: How a per-event contribution to the unbiased MMD² is defined. FORK (open), recommended
-#: ``"row_decomposition"``: the estimator's own terms shared by event. An event's contribution is
-#: its row of the event-event sum and of the event-baseline sum, with its share of the
-#: baseline-baseline term (:data:`BASELINE_TERM_SHARE`), so the contributions sum to the
-#: statistic exactly and no event's is refitted. Alternatives: jackknife pseudo-values over n,
-#: which also sum to it but mix each event's effect on the others' terms in at a factor of n − 1;
-#: the leave-one-out drop, whose values sum to zero; and the event's distance from the baseline
-#: mean, which does not sum to the statistic.
+#: How a per-event contribution to the unbiased MMD² is defined. DECIDED 2026-11-29 by the owner, at
+#: the recommended ``"row_decomposition"``: the estimator's own terms shared by event. An event's
+#: contribution is its row of the event-event sum and of the event-baseline sum, with its share of
+#: the baseline-baseline term (:data:`BASELINE_TERM_SHARE`), so the contributions sum to the
+#: statistic exactly and no event's is refitted. Alternatives: jackknife pseudo-values over n, which
+#: also sum to it but mix each event's effect on the others' terms in at a factor of n − 1; the
+#: leave-one-out drop, whose values sum to zero; and the event's distance from the baseline mean,
+#: which does not sum to the statistic.
 CONTRIBUTION: Final[str] = "row_decomposition"
 
-#: How the baseline-baseline term, which carries no event, is shared out. FORK (open), recommended
-#: ``"event_weight"``: in proportion to each event's weight in the event sample, equally under the
-#: central rule. It shifts every contribution by one constant at the central rule, so the ranking
-#: the figure shows does not depend on it.
+#: How the baseline-baseline term, which carries no event, is shared out. DECIDED 2026-11-29 by the
+#: owner, at the recommended ``"event_weight"``: in proportion to each event's weight in the event
+#: sample, equally under the central rule. It shifts every contribution by one constant at the
+#: central rule, so the ranking the figure shows does not depend on it.
 BASELINE_TERM_SHARE: Final[str] = "event_weight"
 
 # --- C2 and B1: the strata ---------------------------------------------------------------------
 
-#: The fewest events a stratum's statistic is computed on. FORK (open), recommended 2, the
-#: unbiased estimator's minimum, the counts reported beside it: nothing is decided, and §12.1
-#: reports an entry "whatever their result". §6.9.3's 30 is a decision rule's power floor, which
-#: a descriptive analysis has no use for; A7's ≈ 48 is where the estimator's variance was measured
-#: to grow.
+#: The fewest events a stratum's statistic is computed on. DECIDED 2026-11-29 by the owner, at the
+#: recommended 2, the unbiased estimator's minimum, the counts reported beside it: nothing is
+#: decided, and §12.1 reports an entry "whatever their result". §6.9.3's 30 is a decision rule's
+#: power floor, which a descriptive analysis has no use for; A7's ≈ 48 is where the estimator's
+#: variance was measured to grow.
 MIN_STRATUM_EVENTS: Final[int] = 2
 
-#: C2's coarse valence split. FORK (open), recommended a valence coded per event apart from
-#: §6.9.3's categories, by §6.9.3's procedure (two raters from registry metadata, disagreement to
-#: :data:`VALENCE_UNASSIGNED`, frozen before the main set is read). Deriving it from the categories
-#: would read broadcast timing as valence: a New Year's broadcast and a state funeral are both
-#: ``broadcast_synchronous``. The coding is unbuilt and archive-free; the analysis takes it as input.
+#: C2's coarse valence split. DECIDED 2026-11-29 by the owner, at the recommended a valence coded
+#: per event apart from §6.9.3's categories, by §6.9.3's procedure (two raters from registry
+#: metadata, disagreement to :data:`VALENCE_UNASSIGNED`, frozen before the main set is read).
+#: Deriving it from the categories would read broadcast timing as valence: a New Year's broadcast
+#: and a state funeral are both ``broadcast_synchronous``. The coding is unbuilt and archive-free;
+#: the analysis takes it as input.
 VALENCE_LABELS: Final[tuple[str, ...]] = ("positive", "negative")
 #: An event the valence coding does not place: in neither half of the split.
 VALENCE_UNASSIGNED: Final[str] = "unassigned"
 
-#: B1's strata. Their source is §6.9.8's origin coding, as recommended (FORK, open): an event with
-#: a coded point origin is ``"localised"``, every other ``"diffuse"`` ("diffuse/global events …
-#: have no single origin"). §6.9.3's ``diffuse_onset`` is a different axis, timing, and its
-#: sudden disasters are §6.9.8's point-origin events. The coding is unbuilt; it is an input.
+#: B1's strata. Their source is §6.9.8's origin coding, as recommended (DECIDED 2026-11-29 by the
+#: owner): an event with a coded point origin is ``"localised"``, every other ``"diffuse"``
+#: ("diffuse/global events … have no single origin"). §6.9.3's ``diffuse_onset`` is a different
+#: axis, timing, and its sudden disasters are §6.9.8's point-origin events. The coding is unbuilt;
+#: it is an input.
 ORIGIN_TYPES: Final[tuple[str, ...]] = ("localised", "diffuse")
 
 

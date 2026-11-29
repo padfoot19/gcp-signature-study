@@ -29,7 +29,8 @@ beside the zero-lag Phase 5 result as robustness against finite-propagation coup
    the pooled samples, as §6.7 contrasts them (:data:`LAGGED_COMPARISON`).
 
 **Choices the text leaves open** are the module constants below, each with the value
-recommended and why; the build's report lists them as questions for the owner. A choice made
+recommended and why. The owner chose every recommended value on 2026-11-29, and that A2's
+"matched-maxima null" names no test, so no supplementary carries a p (§12.1). A choice made
 after the data are seen is analytical flexibility, so each is fixed here, in code, first.
 
 References
@@ -61,26 +62,28 @@ F64 = npt.NDArray[np.float64]
 #: §7.8's lags, in seconds, as the text lists them. Fixed by the protocol, not a choice.
 LAGS_SECONDS: Final[tuple[int, ...]] = (-300, -150, -60, -15, 0, 15, 60, 150, 300)
 
-#: How each pair's maximum over the lags is read. FORK (open), recommended ``"signed"``: the
-#: text's word is "maximum", and the largest correlation is the one a coupling of either egg
-#: leading the other raises. ``"absolute"`` (the largest |r|) would read a negative lagged
-#: coupling but folds sign, so sign-balanced structure, which M_b's spectral summaries resolve
-#: (Outcome 8), would read as positive coupling; ``"largest_magnitude"`` keeps the sign of the
-#: lag with the largest |r|. Both depart from the word without an argument the text gives.
+#: How each pair's maximum over the lags is read. DECIDED 2026-11-29 by the owner, at the
+#: recommended ``"signed"``: the text's word is "maximum", and the largest correlation is the one a
+#: coupling of either egg leading the other raises. ``"absolute"`` (the largest |r|) would read a
+#: negative lagged coupling but folds sign, so sign-balanced structure, which M_b's spectral
+#: summaries resolve (Outcome 8), would read as positive coupling; ``"largest_magnitude"`` keeps the
+#: sign of the lag with the largest |r|. Both depart from the word without an argument the text
+#: gives.
 LAG_MAXIMUM: Final[str] = "signed"
 
-#: Where a shifted series is read. FORK (open), recommended ``"within_window"``: on the
-#: ``T − |τ|`` seconds both series lie in the window. Reading egg j's series beyond the window
-#: would admit seconds before and after the registered window, which is §7.8-A3's time
-#: displacement, "exactly the analytical flexibility the protocol exists to eliminate". It
-#: costs the 300-s lag a third of a 900-s window. Only ``"within_window"`` is built.
+#: Where a shifted series is read. DECIDED 2026-11-29 by the owner, at the recommended
+#: ``"within_window"``: on the ``T − |τ|`` seconds both series lie in the window. Reading egg j's
+#: series beyond the window would admit seconds before and after the registered window, which is
+#: §7.8-A3's time displacement, "exactly the analytical flexibility the protocol exists to
+#: eliminate". It costs the 300-s lag a third of a 900-s window. Only ``"within_window"`` is built.
 LAG_OVERLAP: Final[str] = "within_window"
 
-#: Whether each window's lag-augmented triple is read against its own null. FORK (open),
-#: recommended ``True``: "three summaries (§6.7)" are, since amendment 2026-11-27, read against
-#: the window's own null, and the reason that amendment gives, a window's coverage and egg count
-#: moving the summaries' null law, applies more strongly to a maximum over nine correlations,
-#: whose null mean grows as the window's effective sample shrinks. ``False`` reads the raw triple.
+#: Whether each window's lag-augmented triple is read against its own null. DECIDED 2026-11-29 by
+#: the owner, at the recommended ``True``: "three summaries (§6.7)" are, since amendment 2026-11-27,
+#: read against the window's own null, and the reason that amendment gives, a window's coverage and
+#: egg count moving the summaries' null law, applies more strongly to a maximum over nine
+#: correlations, whose null mean grows as the window's effective sample shrinks. ``False`` reads the
+#: raw triple.
 LAGGED_STANDARDISED: Final[bool] = True
 
 #: The null draws a window's lag-augmented triple is read against: §6.7's count for M_b's.
@@ -90,11 +93,11 @@ LAGGED_NULL_DRAWS: Final[int] = NULL_DRAWS
 #: so the draws are not Phase 5's (:data:`gcpsig.network.phase5.NULL_STREAM`).
 LAGGED_NULL_STREAM: Final[int] = 7_801
 
-#: How event is set against baseline. FORK (open), recommended ``"mean_difference"``: each
-#: summary's event mean less its baseline mean over the pooled samples, the direction §6.7's
-#: per-summary tests read through ``event_mean`` and ``baseline_mean``. The alternatives are
-#: each summary's unbiased linear MMD² (§6.7's per-summary statistic without its permutation),
-#: which drops the sign, or the joint RBF MMD² on the triple. None of them is a p.
+#: How event is set against baseline. DECIDED 2026-11-29 by the owner, at the recommended
+#: ``"mean_difference"``: each summary's event mean less its baseline mean over the pooled samples,
+#: the direction §6.7's per-summary tests read through ``event_mean`` and ``baseline_mean``. The
+#: alternatives are each summary's unbiased linear MMD² (§6.7's per-summary statistic without its
+#: permutation), which drops the sign, or the joint RBF MMD² on the triple. None of them is a p.
 LAGGED_COMPARISON: Final[str] = "mean_difference"
 
 #: Draws computed at once: memory holds this many ``(T, N)`` arrays.
