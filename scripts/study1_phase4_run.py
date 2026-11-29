@@ -26,8 +26,10 @@ Steps
 - ``fit``: check the run's inputs as the runner does — a real run (``--real``) and the clone's
   (``--pseudorandom-clone``) read the main set and the pinned main-set calendar, and are refused
   before the fit otherwise; a real run refuses an archive labelled a clone, and the clone's run
-  refuses one that is not the main-set clone's — then fit the scorer on the 10% holdout and write
-  the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
+  refuses one that is not the main-set clone's; a real run is held until it is given a Phase-1
+  verdict that reads reproduced at this commit on an archive covering the main set
+  (``--phase1-verdict``, the Phase-1 hold) — then fit the scorer on the 10% holdout and write the
+  fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
   and calendar; one of the three is required.
 - ``blocks``: print the scan array's table.
 - ``scan --index K``: one block of chunks, each saved with its record as it finishes; a resubmitted
@@ -51,7 +53,8 @@ Usage::
     python scripts/study1_phase4_run.py fit --archive CA --calendar C --out COUT --pseudorandom-clone
     python scripts/study1_phase4_run.py scan --index K --archive CA --out COUT --workers 12
     python scripts/study1_phase4_run.py compose --calendar C --out COUT
-    python scripts/study1_phase4_run.py fit --archive A --calendar C --out OUT --real
+    python scripts/study1_phase4_run.py fit --archive A --calendar C --out OUT --real \
+        --clone-archive CA --phase1-verdict P1OUT/phase1_reproduction.json
     python scripts/study1_phase4_run.py blocks --out OUT
     python scripts/study1_phase4_run.py scan --index K --archive A --out OUT --workers 12
     python scripts/study1_phase4_run.py compose --calendar C --out OUT --clone-run COUT
@@ -67,10 +70,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.phase4_fields import ControlGrid
@@ -97,6 +102,8 @@ from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state,
 
 #: The refusals the library raises; each exits with its message and status 1.
 _REFUSED = (ValueError, TypeError, FileExistsError, FileNotFoundError, RuntimeError)
+#: The exit status of a step the Phase-1 hold refuses (the Phase-1 driver's for an order refusal).
+ORDER_REFUSED = 3
 
 
 def _start() -> str:
@@ -158,6 +165,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         rejected,
         git_head=commit,
         clone_archive=Path(args.clone_archive) if args.clone_archive else None,
+        phase1_verdict=Path(args.phase1_verdict) if args.phase1_verdict else None,
         before_record=lambda: _end_check(commit),
     )
     print(
@@ -294,6 +302,11 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="a real run's: the main-set clone's cleaned archive, which must be built first",
     )
+    f.add_argument(
+        "--phase1-verdict",
+        default=None,
+        help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+    )
     f.add_argument("--first", default=MAIN_SET[0].isoformat())
     f.add_argument("--last", default=MAIN_SET[1].isoformat())
     f.add_argument("--chunk-days", type=int, default=SCAN_CHUNK_DAYS)
@@ -323,10 +336,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and run one step; a refusal exits 1 with its reason."""
+    """Parse arguments and run one step; the Phase-1 hold's refusal exits 3, any other 1."""
     args = _parser().parse_args(argv)
     try:
         return int(args.fn(args))
+    except Phase1HoldError as held:
+        print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
     except _REFUSED as exc:
         raise SystemExit(f"refused: {type(exc).__name__}: {exc}") from None
 

@@ -75,12 +75,27 @@ Steps
    once (:data:`VERDICT_FILE`) and read back (:func:`read_phase1_verdict`).
 4. :func:`run_status` — what is recorded, reading no trial value.
 
+The Phase-1 hold
+----------------
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". :func:`require_reproduced` is the hold
+as the real-archive drivers of Phases 3-5 call it, before their first read of an archive file: it
+admits a verdict file only when :func:`phase1_verdict_failures` finds nothing wrong with it, it
+reads ``reproduced``, it was written at the caller's own commit, and the archive it read covers the
+main set (:data:`gcpsig.config.MAIN_SET`), and refuses anything else with :class:`Phase1HoldError`,
+every reason listed (:func:`phase1_hold_failures`). Its callers: the real Phase-3 run
+(``scripts/study1_phase3_run.py``, through :func:`gcpsig.supervised.phase3.driver.
+admit_archive_run`) and the real Phase-4 fit (:func:`gcpsig.controls.phase4_run.fit_run`). Phase
+5's real-run driver is on another branch and calls it when it lands. A dry run on a synthetic
+archive, and the main-set clone's Phase-4 run, which the protocol puts before check 2, take no
+verdict.
+
 What this does not check
 ------------------------
 That K's hash was filed on OSF (an attestation, recorded); which bytes GCP analysed
 (``docs/phase1_diagnostics.md`` 2026-11-07); and that nothing outside these steps read a file
-(the order checked is these steps'). The Phase-1 hold itself, Phases 3-5 refusing without a
-reproduced verdict, is not built (``s1-phase1-integrity-gate``).
+(the order checked is these steps'). The hold reads a verdict file its caller names: that the file
+is the one this driver wrote for the archive the caller reads is not checked beyond its commit and
+its span, and a run that names no file is refused, not traced.
 
 References
 ----------
@@ -139,7 +154,7 @@ from gcpsig.audit.post_lock_freeze import (
 from gcpsig.config import MAIN_SET, TUNING_SET
 from gcpsig.controls.phase4_run import read_clone_label
 from gcpsig.controls.phase4_scan_run import read_record, write_exclusive
-from gcpsig.controls.runners._verdict import write_verdict
+from gcpsig.controls.runners._verdict import read_verdict_envelope, write_verdict
 
 # ------------------------------------------------------------------------------------- constants
 
@@ -208,6 +223,14 @@ _GIT_TIMEOUT_SECONDS: Final[float] = 60.0
 
 class ContactOrderError(RuntimeError):
     """A step asked to touch a part of the archive the protocol does not yet let it touch."""
+
+
+class Phase1HoldError(ContactOrderError):
+    """A real run of Phases 3-5 asked to read the archive without a reproduced Phase-1 verdict.
+
+    The Phase-1 hold (``proposal_v2.tex``, Phase 1; §11): a contact the protocol does not yet
+    allow, so it is a :class:`ContactOrderError`. Raised by :func:`require_reproduced`.
+    """
 
 
 class Contact(Enum):
@@ -1151,6 +1174,9 @@ def reproduce(
             "correspondence_sha256": _sha256(CORRESPONDENCE_PATH),
             "clean_record_sha256": _sha256(archive / CLEAN_RECORD),
             "archive": str(archive.resolve()),
+            # The days the cleaned archive spans, as its record says: what the Phase-1 hold reads
+            # against the main set (:func:`phase1_hold_failures`).
+            "span": {"first_day": clean_record["first_day"], "last_day": clean_record["last_day"]},
             "out_of_bound_trials": clean_record["counts"]["out_of_bound_trials"],
             "lock_state": state.as_record(),
         },
@@ -1178,6 +1204,9 @@ class Phase1Reading:
     partly_covered_compared: tuple[int, ...]
     registry_sha256: str
     published_sha256: str
+    #: The first and last days of the cleaned archive the checks read.
+    first_day: date
+    last_day: date
 
 
 def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
@@ -1214,13 +1243,29 @@ def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
     return failures
 
 
+def _span_of(inputs: Mapping[str, Any]) -> tuple[date, date] | None:
+    """Return the verdict's span, ``(first_day, last_day)``, or ``None`` unless two ordered dates."""
+    span = inputs.get("span")
+    if not isinstance(span, dict):
+        return None
+    first, last = span.get("first_day"), span.get("last_day")
+    if not isinstance(first, str) or not isinstance(last, str):
+        return None
+    try:
+        days = date.fromisoformat(first), date.fromisoformat(last)
+    except ValueError:
+        return None
+    return days if days[0] <= days[1] else None
+
+
 def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     """Return every way ``envelope`` is not a Phase-1 verdict this module wrote; empty if it is.
 
     Its control id is :data:`CONTROL_ID` and its commit a full hash; its inputs are the pinned
-    snapshots; ``reproduced`` is the two checks' passes combined; and every coverage row counts
-    whole seconds, reads the coverage its counts give, and agrees with check 2 on whether the event
-    was compared, with a row for every compared event.
+    snapshots and the cleaned archive's span, two ordered ISO dates; ``reproduced`` is the two
+    checks' passes combined; and every coverage row counts whole seconds, reads the coverage its
+    counts give, and agrees with check 2 on whether the event was compared, with a row for every
+    compared event.
     """
     failures: list[str] = []
     if envelope.get("control_id") != CONTROL_ID:
@@ -1238,6 +1283,8 @@ def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
     pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
     if pin is None or inputs.get("published_sha256") != pin:
         failures.append("its results page is not the snapshot the correspondence is pinned to")
+    if _span_of(inputs) is None:
+        failures.append(f"its span {inputs.get('span')!r} is not two ordered ISO dates")
     report = result.get("reproduction")
     if not isinstance(report, dict) or not isinstance(report.get("published_record"), dict):
         return [*failures, "it carries no reproduction report"]
@@ -1276,6 +1323,9 @@ def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
     report = result["reproduction"]
     pipeline = report["pipeline"]
     coverage = result["window_coverage"]
+    span = _span_of(result["inputs"])
+    if span is None:  # pragma: no cover -- phase1_verdict_failures refused it above
+        raise ValueError("not a Phase-1 verdict: it records no span")
     return Phase1Reading(
         reproduced=bool(report["reproduced"]),
         published_record_passed=bool(report["published_record"]["passed"]),
@@ -1289,7 +1339,96 @@ def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
         ),
         registry_sha256=str(result["inputs"]["registry_sha256"]),
         published_sha256=str(result["inputs"]["published_sha256"]),
+        first_day=span[0],
+        last_day=span[1],
     )
+
+
+# ---------------------------------------------------------------------------- the Phase-1 hold
+
+
+def phase1_hold_failures(envelope: Mapping[str, Any] | None, *, git_head: str) -> list[str]:
+    """Return each reason the Phase-1 hold does not release a real run at ``git_head``.
+
+    The hold releases on a verdict :func:`phase1_verdict_failures` finds nothing wrong with, that
+    reads ``reproduced`` (§11: "Reproduced means that two checks both pass"), that was written at
+    ``git_head``, the commit of the run asking, and whose archive covers the main set,
+    :data:`gcpsig.config.MAIN_SET`, the span the real runs of Phases 3-5 read (§4.3). A verdict
+    over a shorter span is a dry run's, on a synthetic archive. ``None`` is no verdict, and is
+    refused. Empty if the hold releases.
+    """
+    if envelope is None:
+        return [
+            "no Phase-1 verdict was given: a real run reads the archive only after §11's two "
+            "checks have passed (the Phase-1 hold)"
+        ]
+    failures = phase1_verdict_failures(envelope)
+    if failures:
+        return [f"it is not a Phase-1 verdict: {failure}" for failure in failures]
+    reading = read_phase1_verdict(envelope)
+    if not reading.reproduced:
+        failures.append(
+            f"it reads reproduced=False (check 1 {reading.published_record_passed}, check 2 "
+            f"{reading.pipeline_passed}): §11's failure is a Phase 1 hold"
+        )
+    if envelope.get("git_commit") != git_head:
+        failures.append(
+            f"it was written at {envelope.get('git_commit')!r}, not at this run's commit "
+            f"{git_head!r}"
+        )
+    first, last = MAIN_SET
+    if reading.first_day > first or reading.last_day < last:
+        failures.append(
+            f"its archive spans {reading.first_day} to {reading.last_day}, which does not cover "
+            f"the main set, {first} to {last}: a dry run's verdict releases no real run"
+        )
+    return failures
+
+
+def require_reproduced(verdict: Path | None, *, git_head: str) -> dict[str, Any]:
+    """Hold a real run of Phases 3-5 unless ``verdict`` is a reproduced Phase-1 verdict for it.
+
+    Called by a real-archive driver before its first read of an archive file, with the path of the
+    Phase-1 verdict (:data:`VERDICT_FILE`, as ``scripts/study1_phase1_run.py reproduce`` writes it)
+    and the commit the run's records will name. The file is read as the verdict directory reads
+    one (:func:`gcpsig.controls.runners._verdict.read_verdict_envelope`) and judged by
+    :func:`phase1_hold_failures`.
+
+    Returns
+    -------
+    dict
+        What the run's record carries of the verdict it was released on: its resolved path and
+        sha256, its commit and its archive's span.
+
+    Raises
+    ------
+    Phase1HoldError
+        If ``verdict`` is ``None``, is not a readable verdict file, or the hold does not release
+        on it, with every reason listed. Nothing else is raised for a verdict, so a caller can
+        tell the hold from its own refusals by type.
+    """
+    if verdict is None:
+        raise Phase1HoldError(
+            "the Phase-1 hold: " + "; ".join(phase1_hold_failures(None, git_head=git_head))
+        )
+    path = Path(verdict)
+    try:
+        envelope = read_verdict_envelope(path)
+    except (OSError, ValueError) as unreadable:
+        raise Phase1HoldError(
+            f"the Phase-1 hold: {path} is not a readable verdict file ({unreadable})"
+        ) from None
+    failures = phase1_hold_failures(envelope, git_head=git_head)
+    if failures:
+        raise Phase1HoldError(f"the Phase-1 hold: {path}: " + "; ".join(failures))
+    reading = read_phase1_verdict(envelope)
+    return {
+        "verdict": str(path.resolve()),
+        "sha256": _sha256(path),
+        "git_commit": str(envelope["git_commit"]),
+        "first_day": reading.first_day.isoformat(),
+        "last_day": reading.last_day.isoformat(),
+    }
 
 
 # ------------------------------------------------------------------------------------ the status
@@ -1349,12 +1488,14 @@ __all__ = [
     "ContactOrderError",
     "DayRecord",
     "LockState",
+    "Phase1HoldError",
     "Phase1Reading",
     "Phase1RunResult",
     "clean_span",
     "completeness_report",
     "contact_failures",
     "fetch_span",
+    "phase1_hold_failures",
     "phase1_verdict_failures",
     "read_clean_record",
     "read_lock_state",
@@ -1362,6 +1503,7 @@ __all__ = [
     "read_phase1_verdict",
     "reproduce",
     "require_contact",
+    "require_reproduced",
     "run_status",
     "span_days",
     "window_coverage",

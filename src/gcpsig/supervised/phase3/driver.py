@@ -22,6 +22,11 @@ between them:
 
 Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
 (amendment 2026-11-19; :func:`gcpsig.supervised.phase3.record.compose_label_permutation`).
+
+Before either call reads an archive file, a real run passes the Phase-1 hold
+(:func:`admit_archive_run`, ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold"): it is
+released only by a Phase-1 verdict that reads ``reproduced`` at the run's own commit, on an
+archive covering the main set. A dry run on a synthetic archive takes none.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Final
 
+from gcpsig.acquisition.phase1_run import require_reproduced
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.index import ArchiveIndex
@@ -151,6 +157,44 @@ def _with_baselines(
     """Keep the windows with at least one baseline; the rest leave the contrast (§4.5, step 5)."""
     unmatched.extend((w, tau) for w, m in pairs if not m.baselines)
     return [(w, m) for w, m in pairs if m.baselines]
+
+
+def admit_archive_run(
+    phase1_verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None
+) -> dict[str, Any] | None:
+    """Hold a real Phase-3 run until Phase 1 has reproduced; let a dry run through without a verdict.
+
+    ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". The driver calls this before it
+    reads any archive file (the index is the first read): a real run is released only by a
+    Phase-1 verdict that reads ``reproduced``, written at ``git_head``, the commit the run's
+    records name, on an archive covering the main set
+    (:func:`gcpsig.acquisition.phase1_run.require_reproduced`). A dry run, on a synthetic archive,
+    takes none.
+
+    Returns
+    -------
+    dict or None
+        For a real run, what its record carries of the verdict it was released on; ``None`` for a
+        dry run.
+
+    Raises
+    ------
+    Phase1HoldError
+        For a real run whose verdict is missing or does not release it.
+    TypeError
+        If ``synthetic_stand_in`` is not a ``bool``.
+    ValueError
+        If a dry run is given a verdict, or a real run names no commit.
+    """
+    if type(synthetic_stand_in) is not bool:
+        raise TypeError(f"synthetic_stand_in must be a bool; got {synthetic_stand_in!r}")
+    if synthetic_stand_in:
+        if phase1_verdict is not None:
+            raise ValueError("a dry run reads a synthetic archive and takes no Phase-1 verdict")
+        return None
+    if git_head is None:
+        raise ValueError("a real run names the commit its records carry, which the hold reads")
+    return require_reproduced(phase1_verdict, git_head=git_head)
 
 
 def prepare_phase3(

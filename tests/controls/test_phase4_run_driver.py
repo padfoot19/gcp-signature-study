@@ -49,7 +49,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import gcpsig.anomaly.scan as scan_module
-from gcpsig.acquisition import clean_archive
+from gcpsig.acquisition import clean_archive, phase1_run
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
 from gcpsig.config import RNG_SEED
@@ -83,6 +83,7 @@ from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, aggregate_verdicts
 from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
+from tests.acquisition.phase1_days import write_phase1_verdict
 from tests.controls.gcp_days import write_gcp_day
 
 UTC = timezone.utc
@@ -166,6 +167,8 @@ class Setup:
     clone_archive: Path
     clone_out: Path
     fits: list[int]
+    #: A Phase-1 verdict that releases a real run at ``HEAD`` (the Phase-1 hold).
+    phase1_verdict: Path
 
     def built(self) -> Setup:
         """Build the main-set clone's archive, which a real fit waits for (the Lock-in clause; the
@@ -194,8 +197,10 @@ class Setup:
         out: Path | None = None,
         clone_archive: Path | None = None,
         with_clone_archive: bool = True,
+        with_phase1_verdict: bool = True,
     ) -> list[str]:
         waits = kind == "--real" and with_clone_archive
+        held = kind == "--real" and with_phase1_verdict
         where = self.clone_archive if clone_archive is None else clone_archive
         return [
             "fit",
@@ -215,6 +220,7 @@ class Setup:
             "--per-block",
             "2",
             *(["--clone-archive", str(where)] if waits else []),
+            *(["--phase1-verdict", str(self.phase1_verdict)] if held else []),
             *extra,
         ]
 
@@ -327,6 +333,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
         clone_archive=tmp_path / "clone_archive",
         clone_out=tmp_path / "clone_out",
         fits=fits,
+        phase1_verdict=write_phase1_verdict(tmp_path / "phase1" / "phase1_reproduction.json", HEAD),
     )
 
 
@@ -690,6 +697,120 @@ class TestTheRealFitWaitsForTheBuiltClone:
             "archive": str(setup.clone_archive.resolve()),
             "label_sha256": _sha256(setup.clone_archive / CLONE_MARKER_NAME),
         }
+
+
+#: The exit status the driver gives a step the Phase-1 hold refuses; every other refusal exits 1.
+HOLD_REFUSED = 3
+
+
+def _exit_code(args: list[str]) -> int:
+    with pytest.raises(SystemExit) as stop:
+        drv.main(args)
+    return stop.value.code if isinstance(stop.value.code, int) else 1
+
+
+class TestTheRealFitWaitsForPhase1:
+    """``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". The real fit, the real run's first
+    read of the archive, refuses before it fits unless its Phase-1 verdict reads reproduced, at this
+    commit, on an archive covering the main set. Mirror: with the fixture's releasing verdict the
+    real fit reaches the fit (``TestTheFitStep``). The hold's refusal exits 3 and the driver's other
+    refusals 1, so a test reads which guard refused by type."""
+
+    def test_a_reproduced_verdict_releases_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(_ReachedError):
+            drv.main(setup.fit_args())
+
+    @pytest.mark.parametrize(
+        "verdict",
+        ["none", "absent", "not_reproduced", "another_commit", "a_dry_runs_span"],
+    )
+    def test_a_verdict_that_does_not_release_is_refused_before_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: str
+    ) -> None:
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        where = tmp_path / "held" / "phase1_reproduction.json"
+        if verdict == "none":
+            args = setup.fit_args(with_phase1_verdict=False)
+        else:
+            if verdict == "not_reproduced":
+                write_phase1_verdict(where, HEAD, reproduced=False)
+            elif verdict == "another_commit":
+                write_phase1_verdict(where, "d" * 40)
+            elif verdict == "a_dry_runs_span":
+                write_phase1_verdict(where, HEAD, first_day=FIRST, last_day=LAST)
+            args = [*setup.fit_args(with_phase1_verdict=False), "--phase1-verdict", str(where)]
+        assert _exit_code(args) == HOLD_REFUSED
+        assert setup.fits == []
+        assert not (run_dir(setup.out) / FIT_RECORD).exists()
+
+    def test_the_hold_comes_before_the_archive_is_touched(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Ordering as the discriminator (``docs/testing_instructions.md`` §2.6): on an archive
+        that does not exist, the held run exits 3, before the archive is looked for; released, the
+        same call reaches the archive and is refused there, exit 1."""
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        missing = tmp_path / "no_archive"
+        assert _exit_code(setup.fit_args(archive=missing, with_phase1_verdict=False)) == 3
+        assert _exit_code(setup.fit_args(archive=missing)) == 1
+
+    @pytest.mark.parametrize("kind", ["--pseudorandom-clone", "--synthetic-stand-in"])
+    def test_the_clone_and_a_dry_run_take_no_verdict(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        """The main-set clone's run does not wait: the protocol scans it before §11's check 2
+        (the owner's decision, 2026-11-29); nor does a dry run. Given a verdict, either is refused
+        as a misuse (exit 1, not the hold); without one, each reaches the fit."""
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        archive = setup.clone_archive if kind == "--pseudorandom-clone" else setup.archive
+        out = setup.clone_out if kind == "--pseudorandom-clone" else setup.out
+        base = setup.fit_args(kind=kind, archive=archive, out=out)
+        assert "--phase1-verdict" not in base
+        assert _exit_code([*base, "--phase1-verdict", str(setup.phase1_verdict)]) == 1
+        with pytest.raises(_ReachedError):
+            drv.main(base)
+
+    def test_the_record_names_the_verdict_it_was_released_on(self, setup: Setup) -> None:
+        """Oracle: the verdict file, hashed here."""
+        setup.built()
+        assert drv.main(setup.fit_args()) == 0
+        doc = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        assert doc["phase1_verdict_seen"] == {
+            "verdict": str(setup.phase1_verdict.resolve()),
+            "sha256": _sha256(setup.phase1_verdict),
+            "git_commit": HEAD,
+            "first_day": "1998-08-01",
+            "last_day": "2015-12-31",
+        }
+
+    def test_the_clones_record_names_no_verdict(self, setup: Setup) -> None:
+        assert drv.main(setup.clone_args()) == 0
+        assert drv.main(setup.clone_fit_args()) == 0
+        doc = json.loads((run_dir(setup.clone_out) / FIT_RECORD).read_text())
+        assert doc["phase1_verdict_seen"] is None
+
+    def test_the_library_holds_a_real_fit_given_no_verdict(self, setup: Setup) -> None:
+        """``fit_run`` itself, not only the command line, holds the real fit."""
+        setup.built()
+        plan = run.Phase4RunPlan(grid=run.main_set_grid(), synthetic_stand_in=False)
+        with pytest.raises(phase1_run.Phase1HoldError):
+            run.fit_run(
+                setup.archive,
+                setup.out,
+                plan,
+                EVENTS,
+                REJECTED,
+                git_head=HEAD,
+                clone_archive=setup.clone_archive,
+            )
+        assert setup.fits == []
 
 
 class TestTheFitReadsTheArchivesKind:
@@ -1795,7 +1916,7 @@ class TestTheJob:
         ("kind", "flag"), [("real", "--real"), ("clone", "--pseudorandom-clone")]
     )
     def test_the_fit_states_the_kind(self, pinned: PinnedJob, kind: str, flag: str) -> None:
-        code, calls = pinned.run(STEP="fit", KIND=kind, CLONE_ARCHIVE="/ca")
+        code, calls = pinned.run(STEP="fit", KIND=kind, CLONE_ARCHIVE="/ca", PHASE1_VERDICT="/p1")
         assert code == 0 and len(calls) == 1
         assert calls[0][1] == "fit" and flag in calls[0]
         assert {"--real", "--pseudorandom-clone"} & set(calls[0]) == {flag}
@@ -1803,18 +1924,38 @@ class TestTheJob:
     def test_the_real_fit_waits_for_the_clones_archive(self, pinned: PinnedJob) -> None:
         """The real fit waits for the built clone (the owner's decision, 2026-11-28): the job passes
         the clone's archive, and refuses the step without one before the driver runs."""
-        code, calls = pinned.run(STEP="fit", KIND="real")
+        code, calls = pinned.run(STEP="fit", KIND="real", PHASE1_VERDICT="/p1")
         assert code != 0 and calls == []
         # Set but empty: `set -u` passes it, and the job's own check refuses it.
-        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="")
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="", PHASE1_VERDICT="/p1")
         assert code != 0 and calls == []
-        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca")
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca", PHASE1_VERDICT="/p1")
         assert code == 0 and calls[0][1] == "fit"
         assert calls[0][calls[0].index("--clone-archive") + 1] == "/ca"
 
+    def test_the_real_fit_waits_for_the_phase1_verdict(self, pinned: PinnedJob) -> None:
+        """The Phase-1 hold (``proposal_v2.tex``, Phase 1): the job passes the verdict, and refuses
+        the step without one, unset or set but empty, before the driver runs."""
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca", PHASE1_VERDICT="")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="fit", KIND="real", CLONE_ARCHIVE="/ca", PHASE1_VERDICT="/p1")
+        assert code == 0 and calls[0][1] == "fit"
+        assert calls[0][calls[0].index("--phase1-verdict") + 1] == "/p1"
+
     def test_the_clones_fit_passes_no_clone_archive(self, pinned: PinnedJob) -> None:
-        code, calls = pinned.run(STEP="fit", KIND="clone", CLONE_ARCHIVE="/ca")
+        code, calls = pinned.run(
+            STEP="fit", KIND="clone", CLONE_ARCHIVE="/ca", PHASE1_VERDICT="/p1"
+        )
         assert code == 0 and calls[0][1] == "fit" and "--clone-archive" not in calls[0]
+        assert "--phase1-verdict" not in calls[0]
+
+    def test_the_clones_fit_waits_for_no_phase1_verdict(self, pinned: PinnedJob) -> None:
+        """The main-set clone's run comes before §11's check 2 (the owner's decision,
+        2026-11-29), so its fit runs with no verdict set."""
+        code, calls = pinned.run(STEP="fit", KIND="clone")
+        assert code == 0 and calls[0][1] == "fit" and "--phase1-verdict" not in calls[0]
 
     def test_the_real_compose_reads_the_clones_run(self, pinned: PinnedJob) -> None:
         """The real result is read after the clone's: the job passes the clone's run directory,

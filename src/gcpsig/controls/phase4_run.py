@@ -15,8 +15,9 @@ Steps (``scripts/study1_phase4_run.py``)
 -----------------------------------------
 1. :func:`fit_run` — the inputs checked as the runner checks them
    (:func:`~gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs`), before the fit: a real
-   run off the main set, or on another calendar, is refused there. Then the scorer is fitted once on
-   the uniform 10% holdout at the production defaults, and the fit and its record are written once.
+   run off the main set, or on another calendar, is refused there, and so is a real run without a
+   reproduced Phase-1 verdict (the Phase-1 hold, below). Then the scorer is fitted once on the
+   uniform 10% holdout at the production defaults, and the fit and its record are written once.
 2. :func:`scan_block` — one array task: a block of the plan's date-range chunks scored on that one
    fit, each chunk saved with its own record as it finishes
    (:func:`~gcpsig.controls.phase4_scan_run.scan_and_save_chunks`), so a resubmitted block scans only
@@ -64,6 +65,16 @@ it (:func:`require_clone_verdict`): the clone's, at the same commit, on the main
 registered calendar, of another archive, and the clone the fit saw. So a clone verdict cannot pass for the real one (its control
 id, its echo and its archive's label are each refused there) and the real one cannot pass for the
 clone's.
+
+The Phase-1 hold
+----------------
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". The real run's :func:`fit_run`, its
+first read of the archive, refuses before it touches the archive unless it is given a Phase-1
+verdict that releases it (:func:`gcpsig.acquisition.phase1_run.require_reproduced`: reproduced, at
+the same commit, on an archive covering the main set), and records the verdict it saw. Only the
+real run waits: the main-set clone's run takes no verdict, since the protocol builds the clone and
+pushes it through the scan before §11's check 2 reads the archive (the owner's decision of
+2026-11-29), and neither does a dry run.
 
 What this does not check
 ------------------------
@@ -595,6 +606,35 @@ def _clone_archive_seen(
     }
 
 
+def _phase1_verdict_seen(
+    phase1_verdict: Path | None, plan: Phase4RunPlan, *, git_head: str
+) -> dict[str, Any] | None:
+    """Hold a real run's fit on the Phase-1 verdict; ``None`` for a dry run or the clone's run.
+
+    The Phase-1 hold (``proposal_v2.tex``, Phase 1; §11), by
+    :func:`gcpsig.acquisition.phase1_run.require_reproduced`. The main-set clone's run takes no
+    verdict: the protocol builds and scans the clone before §11's check 2 reads the archive.
+
+    Raises
+    ------
+    Phase1HoldError
+        For a real run, if the verdict is missing or does not release it.
+    ValueError
+        If a dry run or the clone's own run is given one.
+    """
+    # Imported here: phase1_run imports this module (the whole span's cleaning waits for the clone's
+    # label, read_clone_label), so a module-level import would be a cycle.
+    from gcpsig.acquisition.phase1_run import require_reproduced
+
+    if plan.synthetic_stand_in or plan.pseudorandom_clone:
+        if phase1_verdict is not None:
+            raise ValueError(
+                f"a {plan.kind} run is fitted without a Phase-1 verdict; a real run waits for one"
+            )
+        return None
+    return require_reproduced(phase1_verdict, git_head=git_head)
+
+
 def fit_run(
     archive_dir: Path,
     out_dir: Path,
@@ -604,9 +644,19 @@ def fit_run(
     *,
     git_head: str,
     clone_archive: Path | None = None,
+    phase1_verdict: Path | None = None,
     before_record: Callable[[], None] = _no_check,
 ) -> dict[str, Any]:
     """Check the run's inputs, fit the scorer once on the holdout, and write the fit and its record.
+
+    A real run is fitted only once Phase 1 has reproduced: ``phase1_verdict`` is the Phase-1
+    verdict file, which must release the run (:func:`gcpsig.acquisition.phase1_run.
+    require_reproduced`: a Phase-1 verdict, ``reproduced``, written at ``git_head``, on an archive
+    covering the main set). It is read after the inputs are checked and before the archive is
+    touched, so the fit is the real run's first read of the archive and it waits (the Phase-1
+    hold, ``proposal_v2.tex``, Phase 1). A dry run and the main-set clone's run take none: the
+    protocol runs the clone through the scan before §11's check 2 (the owner's decision of
+    2026-11-29). The record names the verdict it was released on, by path and sha256.
 
     A real run is fitted only once the main-set clone is built: ``clone_archive`` is its cleaned
     archive, read as the clone run's fit reads it (:func:`read_clone_label`: complete, built at
@@ -632,7 +682,10 @@ def fit_run(
     TypeError, ValueError
         As :func:`check_phase4_inputs`, before the fit; ``ValueError`` too for an archive of another
         kind than the run's, a real run given no clone archive or one that is not the main-set
-        clone's built archive, and a dry or clone run given one.
+        clone's built archive, and a dry or clone run given a clone archive or a Phase-1 verdict.
+    Phase1HoldError
+        For a real run whose Phase-1 verdict is missing or does not release it
+        (:class:`gcpsig.acquisition.phase1_run.Phase1HoldError`), before the archive is touched.
     FileNotFoundError
         If ``archive_dir`` is not a directory.
     FileExistsError
@@ -645,6 +698,7 @@ def fit_run(
         rejected_events=rejected_events,
         synthetic_stand_in=plan.synthetic_stand_in,
     )
+    phase1_seen = _phase1_verdict_seen(phase1_verdict, plan, git_head=git_head)
     archive = Path(archive_dir)
     if not archive.is_dir():
         raise FileNotFoundError(f"archive_dir does not exist: {archive}")
@@ -676,6 +730,7 @@ def fit_run(
         "rejected_sha256": events_digest(rejected_events),
         "clone_label": clone_label,
         "clone_archive_seen": clone_seen,
+        "phase1_verdict_seen": phase1_seen,
         "seed": int(RNG_SEED),
         "holdout_fraction": float(HOLDOUT_FRACTION),
         "k_neighbors": int(fit.scorer.k),
