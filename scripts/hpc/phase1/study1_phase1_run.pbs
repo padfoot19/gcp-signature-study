@@ -1,0 +1,141 @@
+#!/bin/bash
+# ===========================================================================
+# Study 1's Phase 1 on NUS Atlas (PBS Pro): clean the fetched archive, and run §11's two checks
+#
+# WHY: docs/commitment_registry.yaml, s1-archive-span ("Phase 1 has no driver"), with
+# s1-phase1-integrity-gate, s1-phase1-reproduction-tolerance and s1-phase1-window-coverage-disclosure.
+# WHAT: scripts/study1_phase1_run.py, one step per submission, chosen by STEP
+#   (gcpsig.acquisition.phase1_run):
+#   STEP=clean SPAN=tuning: the tuning set's fetched files (RAW) cleaned into ARCHIVE, a new
+#     directory, after R.
+#   STEP=clean SPAN=archive: the whole §4.1 span cleaned into ARCHIVE after K, once the main set's
+#     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone).
+#   STEP=reproduce: §11's two checks on ARCHIVE, the pinned registry snapshot (REGISTRY) and
+#     results-page snapshot (PUBLISHED), each event's window coverage reported; the verdict
+#     written once under OUTDIR and read back. It REFUSES (exit 3) while the protocol does not
+#     settle when §11 may run (phase1_run.SECTION_11_TIMING_SETTLED; the owner's question).
+#   The fetch is not a step of this job: compute nodes have no internet.
+# ORDER: the Lock-in clause, refused by the driver before a step reads a byte: the tuning set's
+#   files after R; the main set's after K; the main set's first read after K is its clone's build,
+#   so the whole span's cleaning waits for the clone; an order refusal exits 3.
+#
+# THE FETCH runs on a login node (atlas9), resumable, before this job. Study 1's span (§4.1,
+#   1998-08-01 to 2015-12-31) is 6,362 days, 6,331 of them served on 2026-11-07, about 26.6 GB; the
+#   whole archive GCP serves, both studies' span, is 9,679 files and about 33.3 GB
+#   (docs/phase1_diagnostics.md 2026-11-07). At GCP's documented polite rate, 125 KB/s, the
+#   driver's default, Study 1's span takes about 2.4 days; the login node's link was measured at
+#   about 28 MB/s on the GDELT pull, about 16 minutes for 26.6 GB with no limit, which GCP's wget
+#   page does not ask for (its example is --limit-rate=125k). Run it under nohup and rerun it after
+#   any interruption: a fetched day is never asked for again.
+#     cd $HOME/gcpsig-p1run && export PYTHONPATH=$PWD/src
+#     nohup $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py fetch --raw $RAW --span tuning \
+#       > $HOME/s1_phase1_fetch_tuning.log 2>&1 &
+#     ... after K, with K's OSF update filed ...
+#     nohup $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py fetch --raw $RAW --span main \
+#       --k-osf-update '<the OSF update filing K>' > $HOME/s1_phase1_fetch_main.log 2>&1 &
+#     $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py status --raw $RAW
+# MEMORY: 16 GB, a placeholder: the cleaning streams a day at a time, and the reproduction reads
+#   one event's window at a time and the timestamp column a row group at a time. Unmeasured on the
+#   real archive; /usr/bin/time -v below records the peak.
+# WALLTIME: over-requested; the cleaning of 6,331 days is unmeasured (a few seconds a day, single
+#   threaded), and a killed step leaves no record, so it is rerun into a new directory.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+#
+# SUBMIT (from a clone pinned at R; the tuning set after R, the rest after K)
+#   J=$HOME/gcpsig-p1run/scripts/hpc/phase1/study1_phase1_run.pbs
+#   OUT=$HOME/s1_phase1_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p1run,OUTDIR=$OUT,RAW=<the raw directory>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -v STEP=clean,SPAN=tuning,ARCHIVE=$HOME/s1_phase1_tuning_archive,$V "$J"
+#   ... after K, the main set fetched, and the Phase-4 job's STEP=clone done at this commit ...
+#   qsub -v STEP=clean,SPAN=archive,ARCHIVE=$HOME/s1_phase1_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
+#   ... once the owner settles when §11 may run ...
+#   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=1:mem=16gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N s1p1run
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${ARCHIVE:?ARCHIVE not set (the cleaned archive: a new directory to clean into, or the one to read)}"
+: "${STEP:?STEP not set (clean or reproduce)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_phase1_run.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/phase1_${STEP}_${SPAN:-none}.log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== Study 1 Phase 1, step $STEP ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff`
+# sees only tracked paths (the scripts/ round, chunk 3, lens 3, I4).
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass (the
+# scripts/ round, chunk 3, lens 4, S4).
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  clean)
+    : "${RAW:?RAW not set (the fetched raw directory)}"
+    : "${SPAN:?SPAN not set (tuning or archive)}"
+    case "$SPAN" in
+      tuning)
+        /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span tuning \
+          2>&1 | tee -a "$LOG"
+        ;;
+      archive)
+        # The whole span waits for the built main-set clone: the driver refuses without it.
+        : "${CLONE_ARCHIVE:?CLONE_ARCHIVE not set (the main-set clone cleaned archive)}"
+        /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span archive \
+          --clone-archive "$CLONE_ARCHIVE" 2>&1 | tee -a "$LOG"
+        ;;
+      *)
+        echo "FATAL: SPAN must be tuning or archive; got $SPAN" | tee -a "$LOG"; exit 2
+        ;;
+    esac
+    ;;
+  reproduce)
+    : "${REGISTRY:?REGISTRY not set (the pinned pred_formal.html snapshot)}"
+    : "${PUBLISHED:?PUBLISHED not set (the pinned results.html snapshot)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" reproduce --archive "$ARCHIVE" --registry "$REGISTRY" \
+      --published "$PUBLISHED" --out "$OUTDIR" --notes "Phase-1 reproduction, job ${PBS_JOBID:-none}" \
+      2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be clean or reproduce (the fetch runs on a login node); got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+"$PY" "$SCRIPT" status --raw "${RAW:-}" --archive "$ARCHIVE" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

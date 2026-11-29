@@ -3436,11 +3436,50 @@ commitments:
       §4.3 partitions this interval
     statement: >
       The analysed span of the GCP archive, and the completeness of a fetch over it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.phase1_run.SPANS
+      - gcpsig.acquisition.phase1_run.span_days
+      - gcpsig.acquisition.phase1_run.fetch_span
+      - gcpsig.acquisition.phase1_run.completeness_report
+      - gcpsig.acquisition.phase1_run.KNOWN_ABSENT_DAYS
+      - gcpsig.acquisition.phase1_run.KNOWN_UNDERSIZED_DAYS
+      - gcpsig.acquisition.phase1_run.clean_span
+      - gcpsig.acquisition.phase1_run.read_lock_state
+      - gcpsig.acquisition.phase1_run.require_contact
+      - gcpsig.acquisition.phase1_run.ContactOrderError
+    exercised_by:
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - scripts/study1_phase1_run.py
     note: >
+      BUILT 2026-11-29, and not run: Phase 1 has its driver (gcpsig.acquisition.phase1_run,
+      scripts/study1_phase1_run.py; the clean and reproduce steps' job is
+      scripts/hpc/phase1/study1_phase1_run.pbs, which refuses until PRECOMMIT_SHA is set at R; the
+      fetch runs on a login node). SPANS holds §4.1's span and §4.3's two sets, pinned to the
+      pre-registration's text. fetch: every day of the tuning set, or the main set, requested by
+      download_archive's date walk, one day a call, resumable, each outcome appended to the raw
+      directory's manifest, a fetched day with the sha256 and size of the file the server sent.
+      completeness_report says which days of the span are missing and why (not requested, absent,
+      failed), against the 31 days the server did not serve on 2026-11-07 and 2014-01-01's 46-byte
+      file (KNOWN_ABSENT_DAYS, KNOWN_UNDERSIZED_DAYS, pinned to docs/phase1_diagnostics.md
+      2026-11-07 as written). clean: the tuning set, or the whole span, from exactly the manifest's
+      files for it, each checked against its sha256, into a new, empty directory; a day unrequested,
+      failed, or absent other than as a measured gap stops it. THE CONTACT ORDER IS ENFORCED
+      (require_contact, read_lock_state): the tuning set's files after R (read from the
+      pre-registration's header, the step's commit containing it, src/ and the driver R's); the main
+      set's after K (the commit first adding configs/registered.yaml, descending from R), the main
+      fetch naming the OSF update that filed K (recorded, not verified); and the whole span's
+      cleaning only once the main-set clone is labelled built at the same commit (the Lock-in
+      clause's "first read of the main set's files after K"). An order refusal is
+      ContactOrderError and exits 3. Each guard is driven through the driver with a mirror, and 31
+      call-site mutants of the driver, the library and the job are each killed. NOT CHECKED: that K
+      was filed on OSF, and any read outside these steps. The span fetched is Study 1's (6,362
+      days, 6,331 served on 2026-11-07, about 26.6 GB); the whole archive's 9,679 files are both
+      studies'. The history follows.
+
+
       PARTIALLY CLOSED 2026-09-09 (review findings K1 and K5, chunk 2); registered `absent`
       because the binding half — that an analysis actually runs over this span — has no
       driver at all.
@@ -3470,8 +3509,8 @@ commitments:
       server as it stands.
 
 
-      STILL ABSENT: Phase 1 has no driver. `download_archive` has no production caller
-      anywhere (`grep` over src/, scripts/, notebooks/), so nothing composes span + fetch +
+      STILL ABSENT (until 2026-11-29): Phase 1 has no driver. `download_archive` has no production
+      caller anywhere (`grep` over src/, scripts/, notebooks/), so nothing composes span + fetch +
       clean + §11 gate. Consequence axis: E2 · verdict · latent.
 
   - id: s1-archive-acquisition-endpoint
@@ -3486,14 +3525,24 @@ commitments:
       bulk and extract streams need not carry the same bytes, the out-of-bound count over the
       analysed span is reported, and a count of zero is reported as the retention rule and the
       §8 out-of-bound arm having had nothing to act on.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.download.download_archive
       - gcpsig.acquisition.download.DAILY_URL_TEMPLATE
     exercised_by:
       - tests/acquisition/test_download.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      WIRED 2026-11-29 (s1-archive-span): gcpsig.acquisition.phase1_run.fetch_span calls
+      download_archive one day at a time over the tuning set or the main set, and its manifest
+      keeps a 404 (absent) apart from a failure, as DownloadReport does. The disclosure the note
+      below calls not yet built is built in the cleaning's record (phase1_run.clean_span): the
+      out-of-bound count over the cleaned span, and, if it is zero, that the stream may have been
+      cleaned upstream and the retention rule and §8's arm had nothing to act on. Not run: the fetch
+      refuses until R. The history follows.
+
+
       RECONCILED WITH §4.1, 2026-11-20 (amendment of that date). §4.1 and `proposal_v2.tex` now
       say what `download_archive` does: each day of the span is requested at
       `DAILY_URL_TEMPLATE`, and a 404 puts the day in `DownloadReport.absent_dates`, apart from
@@ -3990,6 +4039,12 @@ commitments:
       behaviour is now written into `clean_archive`'s docstring so a reader cannot mistake
       the directory for the invocation's output. Consequence axis: E1 · number · latent —
       it moves the archive the §11 Z is computed over, and no Phase-1 run exists.
+      2026-11-29, STILL OPEN, NOT DECIDED: the Phase-1 driver (gcpsig.acquisition.phase1_run.
+      clean_span) cleans into a new, empty directory only, and its reproduce step reads only a
+      directory whose record lists every parquet file in it by sha256, so the archive §11 reads
+      there is exactly one invocation's. That keeps the question from changing a number the driver
+      reports, and the verdict says so (its disclosures); clean_archive's own semantics stay as
+      disclosed above.
   - id: s1-outcome-13-label-free-enrichment
     study: 1
     source: >
@@ -7277,8 +7332,25 @@ commitments:
     exercised_by:
       - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_validate.py
-    wired_into: []
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      2026-11-29: THE TRIGGER IS COMPOSED; THE CONSEQUENCE IS STILL ABSENT, so the status stays
+      implemented_unwired. gcpsig.acquisition.phase1_run.reproduce runs reproduce_published_result on
+      the whole span's cleaned archive (cleaned by the same driver at the same commit, after K and
+      the main-set clone), the pinned registry snapshot and the results page the committed
+      correspondence is pinned to, and writes Phase1Reproduction.reproduced into a verdict read back
+      by read_phase1_verdict, which re-derives it from the two checks' passes
+      (scripts/study1_phase1_run.py reproduce; scripts/hpc/phase1/study1_phase1_run.pbs). The step
+      REFUSES on the archive while phase1_run.SECTION_11_TIMING_SETTLED is False: the protocol does
+      not settle when §11's whole-archive check may run (the Lock-in clause puts main-set reads after
+      K and the main-set clone; proposal_v2.tex's Phase-1 hold, "no later phase proceeds", puts the
+      gate before Phase 6's tuning-set controls, which K records; §3.3 lists the reproduction
+      before registration). An owner question, reported 2026-11-29, not decided. Nothing holds
+      Phases 3-5 on a failed or absent verdict. The earlier record follows.
+
+
       2026-11-11: THE TRIGGER IS REBUILT, at the owner's instruction.
       gcpsig.acquisition.reproduction.reproduce_published_result runs §11's two checks and
       Phase1Reproduction.reproduced is the verdict (s1-phase1-reproduction-tolerance).
@@ -7327,7 +7399,7 @@ commitments:
       composite lies within 0.05 of the composite of GCP's published values for the same events,
       by the composition check 1 identifies; the events left out, each with its reason, and every
       computed event's difference from its published value are reported whatever the result.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.reproduction.check_published_record
       - gcpsig.acquisition.reproduction.check_pipeline_against_published
@@ -7341,8 +7413,22 @@ commitments:
       - gcpsig.acquisition.reproduction.DEFAULT_CORRESPONDENCE_PATH
     exercised_by:
       - tests/acquisition/test_reproduction.py
-    wired_into: []
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      WIRED 2026-11-29, NOT RUN, AND HELD: gcpsig.acquisition.phase1_run.reproduce composes both
+      checks (reproduce_published_result) on the pinned snapshots, loading the results page with
+      the committed correspondence's snapshot_sha256 as its pin and the registry against
+      phase1_run.REGISTRY_SNAPSHOT_SHA256 (ee5479c1..., the Phase-4 calendar's snapshot, kept equal
+      to scripts/study1_phase4_control_sizing.py's copy by a test), and records reproduction_report
+      unchanged in a verdict written once and read back; on a synthetic archive the recorded report
+      equals the module's on the same inputs. The step refuses on the real archive until the owner
+      settles when §11's whole-archive check may run (phase1_run.SECTION_11_TIMING_SETTLED; see
+      s1-phase1-integrity-gate). (b) below is closed for the trigger: the driver calls both checks.
+      (c) stands: the snapshots' sha256 are code pins, not a lock record. The record follows.
+
+
       CHECK 1 RUN 2026-11-13 at the owner's go-ahead (docs/phase1_diagnostics.md 2026-11-13;
       amendment 2026-11-13, fourth entry). Snapshot sha256 e13d7abe...; the reader first read 315
       of 513 rows (a tilde on every number from 317, and '-.064') and now reads all 513. GCP's 500
@@ -7545,11 +7631,35 @@ commitments:
     statement: >
       an event scored on only part of its registered window must be distinguishable, in the
       report, from one scored on all of it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.phase1_run.window_coverage
+      - gcpsig.acquisition.phase1_run.window_seconds_present
+      - gcpsig.acquisition.phase1_run.phase1_verdict_failures
+      - gcpsig.acquisition.phase1_run.Phase1Reading.partly_covered_compared
+    exercised_by:
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
     note: >
+      BUILT 2026-11-29 in the Phase-1 driver's reproduce step, which refuses on the real archive
+      until §11's timing is settled (s1-phase1-integrity-gate). For each event of check 1 the verdict
+      carries a row: the seconds registered (each window's, both ends included, summed as the recipe
+      concatenates windows), the seconds the cleaned archive holds a row at
+      (window_seconds_present, the timestamp column read one row group at a time, a second split
+      between two groups counted once), coverage "full", "partial" or "none", and whether check 2
+      compared the event or why it left it out. read_phase1_verdict refuses a row whose coverage does
+      not follow from its counts, that disagrees with check 2 on the comparison, or a compared event
+      with no row, and reports the compared events scored on part of their window
+      (partly_covered_compared), which the driver prints. Disclosure only: the verdict's §11 report
+      equals reproduce_published_result's on the same inputs (tested), so no Z moves. A held second
+      is a row, whatever its value: null trials inside held rows are §4.2's reading, not this one,
+      as the filing below says. Oracle: set arithmetic on the seconds the synthetic days were written
+      with. The filing follows.
+
+
       FILED 2026-09-09, `acquisition/` chunk 1, agent 3. `reproduce_stouffer_z` skips a year
       whose `{YYYY}.parquet` does not exist (`if not path.exists(): continue`) and scores the
       event on whatever remains. Demonstrated on an identical 20-second window straddling
@@ -11836,7 +11946,9 @@ commitments:
       gating nothing, and a clone verdict whose headline p is not a probability is refused. NOT
       CHECKED, and disclosed in the module: a clone cleaned by hand, unlabelled, would pass a real
       fit; "after K" is the pinned clone's, as for the real run; the real archive's own cleaning,
-      outside this driver, is not made to wait. The report "beside Outcome 5's" is the real
+      outside this driver, is not made to wait (2026-11-29: the Phase-1 driver's whole-span cleaning,
+      phase1_run.clean_span, now waits for the clone's label, s1-archive-span). The report "beside
+      Outcome 5's" is the real
       compose's printout and the two verdicts; the outcome assembly that would report them
       together is s1-base-outcome-assembly's and unwired. Earlier history follows.
       FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). It was

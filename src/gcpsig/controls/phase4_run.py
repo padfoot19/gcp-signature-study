@@ -72,9 +72,11 @@ to the cleaned GCP archive, as nothing does for the runner (its ``synthetic_stan
 self-declared). The clone's label is the clone step's: a clone cleaned by hand, unlabelled, would
 pass a real run's fit. And the order checked is this driver's: the clone built before the real fit,
 and its scan recorded before the real scan's result is read (the owner's decision on the clone-arm
-build's second question, 2026-11-28). The real archive's own cleaning, outside this driver, is not
-made to wait, so that the clone's build was the very first read of the main set's files after K is
-not checked.
+build's second question, 2026-11-28). The real archive's own cleaning is outside this driver; since
+2026-11-29 the Phase-1 driver's whole-span cleaning (:func:`gcpsig.acquisition.phase1_run.
+clean_span`) refuses until :func:`read_clone_label` admits the clone at the same commit. That the
+clone's build was the very first read of the main set's files after K is checked only so far as
+these two drivers go: a read outside them is not seen.
 
 References
 ----------
