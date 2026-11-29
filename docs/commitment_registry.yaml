@@ -4898,8 +4898,9 @@ commitments:
       Beside a rejecting headline a silent window is not called fragility and a rejecting one is
       not called replication; the table is printed with §6.1's measured rates. A window that
       rejects beside a silent headline is not a rejection and is reported with the §7.8
-      limitation it bears on. If §9 locks another c or N, the rates are measured again before a
-      main-set file is read.
+      limitation it bears on. If §9 locks another c, or an amendment changes N_cal (30 eggs;
+      amendment 2026-11-29, ninth entry), the rates are measured again before a main-set file is
+      read.
     status: absent
     symbols: []
     exercised_by: []
@@ -5119,7 +5120,8 @@ commitments:
       claimed per-event total spread over the registered seconds, the sign-flipping half on a
       consistent mean shift spread over them, Test C's and Phase 5's period floors at the first
       point. Provisional at c = 0.5 and N = 30: 4.528e-6, 7.403e-6, AUC 0.5241 and 1.437e-3;
-      measured again before a main-set file is read if §9 locks another c or N.
+      measured again before a main-set file is read if §9 locks another c or an amendment changes
+      N_cal (amendment 2026-11-29, ninth entry).
     status: absent
     symbols: []
     exercised_by: []
@@ -7438,11 +7440,12 @@ commitments:
       correspondence is pinned to, and writes Phase1Reproduction.reproduced into a verdict read back
       by read_phase1_verdict, which re-derives it from the two checks' passes
       (scripts/study1_phase1_run.py reproduce; scripts/hpc/phase1/study1_phase1_run.pbs). The step
-      REFUSES on the archive while phase1_run.SECTION_11_TIMING_SETTLED is False: the protocol does
-      not settle when §11's whole-archive check may run (the Lock-in clause puts main-set reads after
-      K and the main-set clone; proposal_v2.tex's Phase-1 hold, "no later phase proceeds", puts the
-      gate before Phase 6's tuning-set controls, which K records; §3.3 lists the reproduction
-      before registration). An owner question, reported 2026-11-29, not decided. Nothing holds
+      SETTLED 2026-11-29 (amendment 2026-11-29, eighth entry; the owner's option A):
+      phase1_run.SECTION_11_TIMING_SETTLED is True, and check 2 runs after K once the main-set clone
+      is built; its failure holds the real-archive Phases 3-5, and proposal_v2.tex §5.1's hold reads
+      so. Until then the step refused: the Lock-in clause put main-set reads after K and the clone,
+      the proposal's hold read "no later phase proceeds", and §3.3 listed the reproduction before
+      registration. Nothing holds
       Phases 3-5 on a failed or absent verdict. The earlier record follows.
 
 
@@ -10750,6 +10753,10 @@ commitments:
       the s1-fold-2015 session's area); (5) to (8) are amendment text drafted for the owner: a
       joint rate above 0.10 under the fallback refuses lock-in until amended, the spectral bands are
       not §9.4's, "another N" is N_cal, and Phase 5's event bootstrap joins Appendix A's row.
+      APPLIED 2026-11-29: questions 5 to 8 are amendment 2026-11-29 (ninth entry). The spectral
+      bands left NOT_REGISTERED (no longer a §9 row) and the "provisional; §9.4" marker left the
+      row test; the bootstrap key names the amended row. Q5's refusal (a joint rate above 0.10 under
+      the fallback refuses lock-in) is owed with its producer, s1-battery-joint-fp-fallback.
 
   - id: s1-lock-in-gate
     study: 1
@@ -11470,6 +11477,10 @@ commitments:
       2026-11-29 (s1-registered-values): registered.yaml's battery.fallback_adopted and
       battery.joint_false_positive_rate are where K locks the outcome; the loader refuses a rate
       above 0.10 with no fallback. The writer refuses while this producer is absent, naming it.
+      2026-11-29 (amendment 2026-11-29, ninth entry): a joint rate still above 0.10 under the
+      fallback is "any other calibration failure" and refuses lock-in until an amendment resolves
+      it. OWED WITH THIS PRODUCER: the gate's refusal of it (s1-registered-values' battery keys); it
+      is not built before the value has a producer, since nothing could reach it.
 
   - id: s1-auxiliary-dataset-contingency
     study: 1

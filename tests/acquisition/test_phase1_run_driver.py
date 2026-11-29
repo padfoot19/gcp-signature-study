@@ -576,16 +576,16 @@ def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
 
 @pytest.fixture
 def settled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """§11's timing taken as settled: what the owner's decision would set, by amendment."""
+    """§11's timing settled, as amendment 2026-11-29 (eighth entry) ships it."""
     monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", True)
 
 
 class TestTheReproductionsOrder:
-    def test_the_shipped_code_leaves_section_11s_timing_open(self) -> None:
-        """A change-detector, labelled: the protocol does not settle when §11's whole-archive
-        reproduction may run (``phase1_run``'s docstring), so the shipped value refuses. Setting it
-        is the owner's decision and an amendment, and this test is then updated with it."""
-        assert phase1_run.SECTION_11_TIMING_SETTLED is False
+    def test_the_shipped_code_settles_section_11s_timing(self) -> None:
+        """A change-detector, labelled: amendment 2026-11-29 (eighth entry) settles when §11's
+        whole-archive reproduction runs, after K once the main-set clone is built, so the shipped
+        value is ``True``. Changing it back is an amendment, and this test is updated with it."""
+        assert phase1_run.SECTION_11_TIMING_SETTLED is True
 
     def test_before_k_the_reproduction_reads_nothing(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
@@ -601,11 +601,12 @@ class TestTheReproductionsOrder:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """With the timing unsettled the step stops before reading the archive: given no archive at
-        all, it exits 3. Taken as settled, the same call passes the order and is refused by the
-        next guard, the archive's record (exit 1)."""
+        all, it exits 3. Settled, as amendment 2026-11-29 (eighth entry) ships it, the same call
+        passes the order and is refused by the next guard, the archive's record (exit 1)."""
         _stub(monkeypatch, "reproduce_published_result")
         _at(monkeypatch, AFTER_K)
         argv = Prepared(tmp_path / "none", tmp_path / "r", tmp_path / "p", tmp_path / "o").argv()
+        monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", False)
         assert run(*argv) == 3
         monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", True)
         assert run(*argv) == 1
