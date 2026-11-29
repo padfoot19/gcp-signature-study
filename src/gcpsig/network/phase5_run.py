@@ -36,7 +36,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
@@ -61,12 +61,13 @@ from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.outcome import Phase5Reading as Phase5Zone
 from gcpsig.supervised.outcome import read_phase5
 from gcpsig.supervised.phase3.period import PeriodBlocks
-from gcpsig.supervised.phase3.run import HEADLINE_T
+from gcpsig.supervised.phase3.run import BOOTSTRAP_RESAMPLES, HEADLINE_T
+
+if TYPE_CHECKING:
+    from gcpsig.registered import RegisteredValues
 
 #: §8's arms, as Phase 3 names them.
 ARMS: Final[tuple[str, ...]] = ("out_of_bound_excluded", "error_list")
-#: Appendix A's event-bootstrap resamples (Tests A and B's MMD², and Phase 5's joint-RBF, §7.1).
-BOOTSTRAP_RESAMPLES: Final[int] = 10_000
 #: §7.1 reads the interval at p ≥ 0.20, where it separates a clean null from tension.
 INTERVAL_P: Final[float] = 0.20
 #: Phase 5's matching stream and its run's seed streams, apart from Phase 3's (7,201).
@@ -90,6 +91,31 @@ class Phase5Config:
     root_seed: int = RNG_SEED
     #: Why a run reads fewer than B permutations or null draws; passed to the tests' own guards.
     exploratory_reason: str | None = None
+
+    @classmethod
+    def from_registered(cls, values: RegisteredValues) -> Phase5Config:
+        """Return the config K registered, every field from ``configs/registered.yaml``.
+
+        §6.7's floor (``None`` where ρ*_P5 is undefined) and the period reading's (§9.2), and the
+        fixed values the file echoes: B, the event bootstrap's resamples (Appendix A's row for
+        Tests A and B's, and Phase 5's joint-RBF, MMD² event bootstrap, amendment 2026-11-29, ninth
+        entry), the null draws (§6.7) and the seed. A registered run has no exploratory reason.
+        Read the file with :func:`gcpsig.registered.load_registered`, which validates each value's
+        domain.
+
+        References
+        ----------
+        - ``docs/pre_registration.md`` §6.7, §9.2, Appendix A; the registry entry
+          ``s1-registered-values``.
+        """
+        return cls(
+            effect_floor=values.floors.phase5_joint_rbf,
+            period_floor=values.floors.period_phase5,
+            B=values.fixed.B,
+            bootstrap_resamples=values.fixed.bootstrap_resamples,
+            null_draws=values.fixed.phase5_null_draws,
+            root_seed=values.fixed.seed,
+        )
 
 
 @dataclass(frozen=True)

@@ -11107,16 +11107,19 @@ commitments:
       - gcpsig.controls.runners.registered_writer.check_registered
       - gcpsig.controls.runners.registered_writer.PRODUCERS
       - gcpsig.supervised.phase3.run.Phase3Config.from_registered
+      - gcpsig.network.phase5_run.Phase5Config.from_registered
     exercised_by:
       - tests/test_registered.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_lock_k_driver.py
       - tests/supervised/phase3/test_registered_config.py
+      - tests/network/test_phase5_run.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_lock_k.py
       - scripts/study1_phase3_run.py
+      - scripts/study1_phase5_run.py
     note: >
       BUILT 2026-11-29 (the registered.yaml build). gcpsig.registered is the file's schema, its
       table of every value (key, clause, domain, producer, reader; REGISTERED_KEYS, whose phrases
@@ -11144,9 +11147,11 @@ commitments:
       echoed B, resamples and seed); scripts/study1_phase3_run.py reads configs/registered.yaml
       (--registered for a dry run's file) where it read a hand-typed JSON, and its job requires
       the clone's file to be K's, committed and unmodified. Phase 4's driver reads no §9 value.
-      Phase 5's real-run driver (s1-fold-2015, unmerged) reads a JSON of Phase5Config's fields;
-      the file's keys for it are floors.phase5_joint_rbf, floors.period_phase5 and fixed.B,
-      .bootstrap_resamples, .phase5_null_draws and .seed.
+      Phase5Config.from_registered builds Phase 5's config the same way (2026-11-29, branch
+      s1-fold-2015): floors.phase5_joint_rbf (None where rho*_P5 is undefined),
+      floors.period_phase5 and fixed.B, .bootstrap_resamples, .phase5_null_draws and .seed;
+      scripts/study1_phase5_run.py reads configs/registered.yaml (--registered for a dry run's),
+      where it read a JSON of the config's fields, and its job requires K's committed file.
       UNWIRED, because no verdict directory composes: two producers are not built.
       §9.2's period floors (s1-period-rule-floors) and §9.4's battery outcome
       (s1-battery-joint-fp-fallback, s1-battery-power-calibration). Until they are, the writer

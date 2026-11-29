@@ -294,18 +294,29 @@ class TestTheRecord:
 def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
     setup: dict[str, Any], archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The script end to end on the pseudo-archive, its registry given at the loader."""
-    import importlib.util
+    """The script end to end on the pseudo-archive, its registry given at the loader.
+
+    The registered file is a valid one of K's form, read through the loader; the config built from
+    it is then swapped for the fixture's exploratory one at the constructor, since K's fixed
+    B = 10,000 is too slow for a unit test. The constructor itself is tested below.
+    """
     import json
     import sys
-    from dataclasses import asdict
 
-    script = Path(__file__).parents[2] / "scripts" / "study1_phase5_run.py"
-    spec = importlib.util.spec_from_file_location("study1_phase5_run", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    from gcpsig.registered import RegisteredValues
+    from tests.test_registered import _document, _written
+
+    module = _job()
     monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
+    registered = _written(_document(), tmp_path)
+    loaded: list[RegisteredValues] = []
+
+    def constructor(values: RegisteredValues) -> run.Phase5Config:
+        loaded.append(values)
+        config: run.Phase5Config = setup["config"]
+        return config
+
+    monkeypatch.setattr(run.Phase5Config, "from_registered", staticmethod(constructor))
     read: list[Any] = []
     real = run.prepare_phase5
 
@@ -314,13 +325,12 @@ def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
         return real(registry, blocks, **kw)
 
     monkeypatch.setattr(run, "prepare_phase5", recording)
-    config = tmp_path / "phase5.json"
-    config.write_text(json.dumps(asdict(setup["config"])), encoding="utf-8")
     out = tmp_path / "out"
-    argv = ["x", "--processed", str(archive), "--registry", "r", "--config", str(config)]
+    argv = ["x", "--processed", str(archive), "--registry", "r", "--registered", str(registered)]
     argv += ["--out", str(out), "--first", FIRST.isoformat(), "--last", LAST.isoformat()]
     monkeypatch.setattr(sys, "argv", argv)
     assert module.main() == 0
+    assert [v.floors.period_phase5 for v in loaded] == [1.437e-3]  # the file named, loaded
     doc = json.loads((out / "phase5_record.json").read_text(encoding="utf-8"))
     assert (
         doc["primary"]["reading"]["p"]
@@ -330,6 +340,69 @@ def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
     assert read[0].event_ids == setup["prepared"].period.event_ids
     with pytest.raises(SystemExit):
         module.main()  # a second run refuses before reading
+
+
+def _job() -> Any:
+    import importlib.util
+
+    script = Path(__file__).parents[2] / "scripts" / "study1_phase5_run.py"
+    spec = importlib.util.spec_from_file_location("study1_phase5_run", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestFromRegistered:
+    """Oracle: a registered file whose every Phase-5 value is distinct from every other."""
+
+    def test_every_field_is_the_file_s(self, tmp_path: Path) -> None:
+        from gcpsig.config import RNG_SEED
+        from gcpsig.registered import load_registered
+        from tests.test_registered import _document, _set, _written
+
+        document = _set(
+            _set(_document(), "floors.phase5_joint_rbf", 3.3e-3), "floors.period_phase5", 2.2e-3
+        )
+        config = run.Phase5Config.from_registered(load_registered(_written(document, tmp_path)))
+        assert (config.effect_floor, config.period_floor) == (3.3e-3, 2.2e-3)
+        assert (config.B, config.bootstrap_resamples, config.null_draws) == (10_000, 10_000, 1_000)
+        assert config.root_seed == RNG_SEED and config.exploratory_reason is None
+
+    def test_an_undefined_phase5_floor_reads_as_none(self, tmp_path: Path) -> None:
+        from gcpsig.registered import load_registered
+        from tests.test_registered import _document, _set, _written
+
+        document = _set(_document(), "floors.phase5_joint_rbf", None)
+        config = run.Phase5Config.from_registered(load_registered(_written(document, tmp_path)))
+        assert config.effect_floor is None
+
+    @pytest.mark.parametrize("kind", ["missing", "json", "off_grid"])
+    def test_a_file_that_is_not_k_s_form_refuses_before_any_read(
+        self, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+        import sys
+
+        from tests.test_registered import _document, _set, _written
+
+        module = _job()
+        monkeypatch.setattr(
+            module, "load_event_registry", lambda _: (_ for _ in ()).throw(AssertionError("read"))
+        )
+        path = tmp_path / "absent.yaml"
+        if kind == "json":
+            path = tmp_path / "phase5.json"
+            path.write_text(
+                json.dumps({"effect_floor": 1e-3, "period_floor": 1e-3}), encoding="utf-8"
+            )
+        elif kind == "off_grid":
+            path = _written(_set(_document(), "c_phi", 0.7), tmp_path)
+        argv = ["x", "--processed", str(tmp_path), "--registry", "r", "--registered", str(path)]
+        monkeypatch.setattr(sys, "argv", [*argv, "--out", str(tmp_path / "out")])
+        with pytest.raises(SystemExit) as refused:
+            module.main()
+        assert refused.value.code not in (0, None)
 
 
 @pytest.fixture(scope="module")
@@ -395,6 +468,10 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
     assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"' in code
     assert 'git diff --quiet HEAD -- src "$DRIVER"' in code
+    assert 'REGISTERED="${REGISTERED:-configs/registered.yaml}"' in code
+    assert "git ls-files --error-unmatch configs/registered.yaml" in code
+    assert "git diff --quiet HEAD -- configs/registered.yaml" in code
+    assert '--registered "$REGISTERED"' in code and "CONFIG" not in code
 
 
 def test_below_the_floor_without_a_reason_the_run_refuses_before_reading(
