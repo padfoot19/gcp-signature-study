@@ -1,0 +1,604 @@
+"""The Phase-1 run's parts: its spans, the lock state, the contact rules, coverage, the verdict reader.
+
+The steps themselves are driven through the driver's command line in
+``tests/acquisition/test_phase1_run_driver.py``; this file pins what those steps read.
+
+Oracles, by part:
+
+- **The spans** against the pre-registration's own text: §4.1's span and §4.3's table, read from
+  ``docs/pre_registration.md``.
+- **The measured gaps** against the dated record they come from, ``docs/phase1_diagnostics.md``
+  2026-11-07, read from the document as it is written (``docs/testing_instructions.md`` §2.8).
+- **The registry pin** against the copy the Phase-4 calendar script holds.
+- **The lock state** against git itself, on repositories built here: a draft, R recorded, K added,
+  the code moved, K older than R, an R git cannot read.
+- **The contact rules** against the Lock-in clause, quoted where a cell turns on it.
+- **Coverage** against set arithmetic on the seconds a test wrote, including a second split
+  between two row groups.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import subprocess
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.phase1_run import (
+    CONTROL_ID,
+    FETCH_MANIFEST,
+    KNOWN_ABSENT_DAYS,
+    KNOWN_UNDERSIZED_DAYS,
+    REGISTRY_SNAPSHOT_SHA256,
+    SPANS,
+    Contact,
+    ContactOrderError,
+    completeness_report,
+    contact_failures,
+    phase1_verdict_failures,
+    read_lock_state,
+    read_manifest,
+    read_phase1_verdict,
+    require_contact,
+    window_seconds_present,
+)
+from gcpsig.audit.post_lock_freeze import registration_commit
+from gcpsig.config import MAIN_SET, TUNING_SET
+from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT
+
+UTC = timezone.utc
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+# ------------------------------------------------------------------------------------- the spans
+
+
+class TestTheSpans:
+    def test_the_spans_are_section_4s(self) -> None:
+        """§4.1: "The full GCP raw archive (1998-08-01 through 2015-12-31)"; §4.3's table: Tuning
+        "1998-08-01 to 1999-12-31", Main "2000-01-01 to 2015-12-31". Read from the document."""
+        text = (_ROOT / "docs" / "pre_registration.md").read_text(encoding="utf-8")
+        span = re.search(r"\((\d{4}-\d{2}-\d{2}) through (\d{4}-\d{2}-\d{2})\)", text)
+        tuning = re.search(r"\| \*\*Tuning\*\* \| (\S+) to (\S+) \|", text)
+        main = re.search(r"\| \*\*Main\*\* \| (\S+) to (\S+) \|", text)
+        assert span and tuning and main
+        as_dates = [tuple(date.fromisoformat(g) for g in m.groups()) for m in (span, tuning, main)]
+        assert SPANS["archive"] == as_dates[0] == (ARCHIVE_START, ARCHIVE_END)
+        assert SPANS["tuning"] == as_dates[1] == TUNING_SET
+        assert SPANS["main"] == as_dates[2] == MAIN_SET
+
+    def test_the_two_sets_tile_the_span(self) -> None:
+        """§4.3: "The archive is partitioned into two disjoint sets"; so the whole span's cleaning
+        reads every day of both and no other."""
+        tuning, main, whole = SPANS["tuning"], SPANS["main"], SPANS["archive"]
+        assert tuning[1] + timedelta(days=1) == main[0]
+        assert (tuning[0], main[1]) == whole
+        assert len(phase1_run.span_days("archive")) == 6_362  # the 2026-11-07 table's count
+
+    def test_an_unknown_span_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            phase1_run.span_days("replication")
+
+
+# -------------------------------------------------------------------------- the measured gaps
+
+
+def _diagnostics_entry() -> str:
+    text = (_ROOT / "docs" / "phase1_diagnostics.md").read_text(encoding="utf-8")
+    start = text.index("## 2026-11-07 — The daily files are served again")
+    return text[start : text.index("\n## ", start + 1)]
+
+
+class TestTheMeasuredGaps:
+    def test_the_absent_days_are_the_ones_the_record_lists(self) -> None:
+        """``docs/phase1_diagnostics.md`` 2026-11-07, "Study 1's missing days": read from the
+        bullet as written, ranges ("1998-08-01 to 04") expanded, wrapped across its two lines."""
+        entry = _diagnostics_entry()
+        bullet = entry[entry.index("**Study 1's missing days.**") :]
+        bullet = bullet[: bullet.index("\n- None of them")]
+        days: set[date] = set()
+        for year, month, day, to in re.findall(r"(\d{4})-(\d{2})-(\d{2})(?: to (\d{2}))?", bullet):
+            first = date(int(year), int(month), int(day))
+            last = first.replace(day=int(to)) if to else first
+            days.update(first + timedelta(days=i) for i in range((last - first).days + 1))
+        assert days == KNOWN_ABSENT_DAYS
+        assert len(KNOWN_ABSENT_DAYS) == 31  # the table's "31 (0.5%)"
+        assert "| Study 1, 1998-08-01 to 2015-12-31 | 6,362 | 6,331 | 31 (0.5%) |" in entry
+
+    def test_the_undersized_day_is_the_one_the_record_names(self) -> None:
+        entry = _diagnostics_entry()
+        assert "`basketdata-2014-01-01.csv.gz` is served at 46 bytes" in entry
+        assert {date(2014, 1, 1)} == KNOWN_UNDERSIZED_DAYS
+        assert not KNOWN_UNDERSIZED_DAYS & KNOWN_ABSENT_DAYS
+
+    def test_every_measured_gap_lies_in_the_span(self) -> None:
+        assert all(ARCHIVE_START <= d <= ARCHIVE_END for d in KNOWN_ABSENT_DAYS)
+
+
+class TestTheRegistryPin:
+    def test_the_pin_is_the_phase4_calendars(self) -> None:
+        """One snapshot read by both runs: the Phase-4 calendar's builder holds the same digest."""
+        source = (_ROOT / "scripts" / "study1_phase4_control_sizing.py").read_text(encoding="utf-8")
+        match = re.search(r'REGISTRY_SHA256 = "([0-9a-f]{64})"', source)
+        assert match is not None
+        assert match.group(1) == REGISTRY_SNAPSHOT_SHA256
+
+    def test_the_pin_is_the_snapshot_check_1_ran_on(self) -> None:
+        """``docs/phase1_diagnostics.md`` 2026-11-13: "sha256 `ee5479c1…`"."""
+        text = (_ROOT / "docs" / "phase1_diagnostics.md").read_text(encoding="utf-8")
+        entry = text[text.index("## 2026-11-13 — §11's check 1") :]
+        assert "`data/registry/pred_formal_2026-09-26.html`, sha256 `ee5479c1…`" in entry
+        assert REGISTRY_SNAPSHOT_SHA256.startswith("ee5479c1")
+
+
+# ----------------------------------------------------------------------------- the lock state
+
+
+class _Repo:
+    """A git repository standing in for the project, with the files the lock state reads."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.driver = root / "scripts" / "study1_phase1_run.py"
+        (root / "docs").mkdir(parents=True)
+        (root / "src" / "gcpsig").mkdir(parents=True)
+        (root / "scripts").mkdir()
+        (root / "src" / "gcpsig" / "__init__.py").write_text("")
+        self.driver.write_text("# stand-in\n")
+        self.header("_the registration commit R to be recorded at registration_")
+        self._git("init", "-q")
+
+    def _git(self, *args: str) -> str:
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "GIT_CONFIG_NOSYSTEM": "1"}
+        done = subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=self.root,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return done.stdout.strip()
+
+    def header(self, companion: str) -> None:
+        (self.root / "docs" / "pre_registration.md").write_text(
+            f"# Pre-Registration\n\n**Companion code:** {companion}\n\n---\n\n## Lock-in clause\n"
+        )
+
+    def commit(self, message: str) -> str:
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", message)
+        return self._git("rev-parse", "HEAD")
+
+    def state(self) -> phase1_run.LockState:
+        return read_lock_state(self.root, driver=self.driver)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> _Repo:
+    return _Repo(tmp_path / "repo")
+
+
+def _record_r(repo: _Repo, r: str) -> str:
+    """Record R in the header, as the commit after registration does."""
+    repo.header(f"the registration commit R `{r}`, filed on OSF")
+    return repo.commit("record R")
+
+
+class TestTheLockState:
+    def test_a_draft_records_no_r(self, repo: _Repo) -> None:
+        head = repo.commit("draft")
+        state = repo.state()
+        assert state.head == head
+        assert state.registration_commit is None and not state.registration_unreadable
+        assert state.calibration_commit is None
+        assert contact_failures(state, Contact.TUNING)
+
+    def test_r_recorded_lets_the_tuning_set_in_and_not_the_main_set(self, repo: _Repo) -> None:
+        r = repo.commit("R")
+        _record_r(repo, r)
+        state = repo.state()
+        assert state.registration_commit == r
+        assert state.head_contains_r and state.code_at_r
+        assert contact_failures(state, Contact.TUNING) == []
+        assert contact_failures(state, Contact.MAIN)
+
+    def test_an_abbreviated_r_resolves(self, repo: _Repo) -> None:
+        r = repo.commit("R")
+        _record_r(repo, r[:12])
+        assert repo.state().registration_commit == r
+
+    def test_k_after_r_lets_the_main_set_in(self, repo: _Repo) -> None:
+        r = repo.commit("R")
+        _record_r(repo, r)
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        k = repo.commit("K")
+        state = repo.state()
+        assert state.calibration_commit == k and state.k_descends_from_r
+        assert contact_failures(state, Contact.MAIN) == []
+
+    def test_code_moved_since_r_closes_both(self, repo: _Repo) -> None:
+        r = repo.commit("R")
+        _record_r(repo, r)
+        (repo.root / "src" / "gcpsig" / "moved.py").write_text("x = 1\n")
+        repo.commit("a change to src/ after R")
+        state = repo.state()
+        assert not state.code_at_r
+        assert contact_failures(state, Contact.TUNING)
+
+    def test_a_driver_moved_since_r_closes_both(self, repo: _Repo) -> None:
+        r = repo.commit("R")
+        _record_r(repo, r)
+        repo.driver.write_text("# edited after R\n")
+        repo.commit("the driver edited after R")
+        assert not repo.state().code_at_r
+
+    def test_a_k_older_than_r_does_not_count(self, repo: _Repo) -> None:
+        (repo.root / "configs").mkdir()
+        (repo.root / "configs" / "registered.yaml").write_text("schema_version: 1\n")
+        k = repo.commit("registered.yaml before R")
+        (repo.root / "src" / "gcpsig" / "later.py").write_text("y = 2\n")
+        r = repo.commit("R")
+        _record_r(repo, r)
+        state = repo.state()
+        assert state.calibration_commit == k and not state.k_descends_from_r
+        assert contact_failures(state, Contact.MAIN)
+        assert contact_failures(state, Contact.TUNING) == []
+
+    def test_an_r_git_cannot_read_closes_both(self, repo: _Repo) -> None:
+        repo.commit("R")
+        _record_r(repo, "1234567890abcdef1234567890abcdef12345678")
+        state = repo.state()
+        assert state.registration_unreadable and state.registration_commit is None
+        assert contact_failures(state, Contact.TUNING)
+
+    def test_the_real_repository_reads_as_its_header_says(self) -> None:
+        """The project's own pre-registration, read as the driver reads it: while it records no R,
+        no step may touch the archive."""
+        driver = _ROOT / "scripts" / "study1_phase1_run.py"
+        state = read_lock_state(_ROOT, driver=driver)
+        header_r = registration_commit(
+            (_ROOT / "docs" / "pre_registration.md").read_text(encoding="utf-8")
+        )
+        if header_r is not None:
+            pytest.skip("the pre-registration records R; this case is the draft's")
+        assert state.registration_commit is None
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+
+
+class TestTheContactRules:
+    """Each cell of the rule, against the Lock-in clause: "Registration comes first because the
+    archive is read only after it (§11)"; "Before any main-set file is read: K's hash and the
+    manifest are filed on OSF"."""
+
+    def test_the_tuning_set_needs_r(self) -> None:
+        assert contact_failures(DRAFT, Contact.TUNING)
+        assert contact_failures(AFTER_R, Contact.TUNING) == []
+
+    def test_the_main_set_needs_k(self) -> None:
+        assert contact_failures(AFTER_R, Contact.MAIN)
+        assert contact_failures(AFTER_K, Contact.MAIN) == []
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"head_contains_r": False},
+            {"code_at_r": False},
+            {"registration_unreadable": True},
+            {"registration_commit": None},
+        ],
+        ids=["head_without_r", "code_moved", "r_unreadable", "no_r"],
+    )
+    def test_each_r_condition_closes_both(self, change: dict[str, Any]) -> None:
+        state = replace(AFTER_K, **change)
+        assert contact_failures(state, Contact.TUNING)
+        assert contact_failures(state, Contact.MAIN)
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"calibration_commit": None}, {"k_descends_from_r": False}],
+        ids=["no_k", "k_not_after_r"],
+    )
+    def test_each_k_condition_closes_the_main_set_only(self, change: dict[str, Any]) -> None:
+        state = replace(AFTER_K, **change)
+        assert contact_failures(state, Contact.TUNING) == []
+        assert contact_failures(state, Contact.MAIN)
+
+    def test_a_refusal_is_its_own_type(self) -> None:
+        """Typed, so the driver tells an order refusal (exit 3) from a bad input (exit 1)."""
+        with pytest.raises(ContactOrderError):
+            require_contact(DRAFT, Contact.TUNING)
+        require_contact(AFTER_R, Contact.TUNING)
+        assert issubclass(ContactOrderError, RuntimeError)
+        assert not issubclass(ContactOrderError, ValueError)
+
+
+# --------------------------------------------------------------------------- the manifest
+
+
+class TestTheManifest:
+    def _write(self, raw: Path, lines: list[str]) -> None:
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / FETCH_MANIFEST).write_text("".join(lines))
+
+    def test_a_later_line_replaces_an_earlier_one(self, tmp_path: Path) -> None:
+        day = {"kind": "day", "day": "1999-01-02"}
+        self._write(
+            tmp_path,
+            [
+                json.dumps({**day, "status": "absent"}) + "\n",
+                json.dumps({**day, "status": "fetched", "sha256": "0" * 64, "size": 5}) + "\n",
+            ],
+        )
+        (rec,) = read_manifest(tmp_path).values()
+        assert (rec.status, rec.sha256, rec.size) == ("fetched", "0" * 64, 5)
+
+    def test_an_unfinished_last_line_is_not_read(self, tmp_path: Path) -> None:
+        self._write(
+            tmp_path,
+            [json.dumps({"kind": "day", "day": "1999-01-02", "status": "absent"}) + "\n", '{"kin'],
+        )
+        assert list(read_manifest(tmp_path)) == [date(1999, 1, 2)]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "not json",
+            json.dumps({"kind": "other"}),
+            json.dumps({"kind": "day", "day": "1999-01-02", "status": "maybe"}),
+            json.dumps({"kind": "day", "day": "1999-01-02", "status": "fetched", "size": 1}),
+            json.dumps({"kind": "day", "day": "nope", "status": "absent"}),
+        ],
+        ids=["not_json", "unknown_kind", "unknown_status", "fetched_without_sha", "no_day"],
+    )
+    def test_a_malformed_line_is_refused(self, tmp_path: Path, line: str) -> None:
+        self._write(tmp_path, [line + "\n"])
+        with pytest.raises(ValueError):
+            read_manifest(tmp_path)
+
+    def test_the_completeness_says_why_each_day_is_missing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Over 1998-08-03 to 08-07: 08-03 and 08-04 are among the 2026-11-07 gaps, so their 404
+        passes; 08-05's 404 does not; 08-06 failed; 08-07 was never asked for."""
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(1998, 8, 3), date(1998, 8, 7)))
+        lines = [
+            {"kind": "day", "day": "1998-08-03", "status": "absent"},
+            {"kind": "day", "day": "1998-08-04", "status": "absent"},
+            {"kind": "day", "day": "1998-08-05", "status": "absent"},
+            {"kind": "day", "day": "1998-08-06", "status": "failed"},
+        ]
+        self._write(tmp_path, [json.dumps(line) + "\n" for line in lines])
+        report = completeness_report(tmp_path, "archive")
+        by_day = {m["day"]: m for m in report["missing"]}
+        assert {d: (m["status"], m["passable"]) for d, m in by_day.items()} == {
+            "1998-08-03": ("absent", True),
+            "1998-08-04": ("absent", True),
+            "1998-08-05": ("absent", False),
+            "1998-08-06": ("failed", False),
+            "1998-08-07": ("not_requested", False),
+        }
+        assert report["counts"] == {"fetched": 0, "absent": 3, "failed": 1, "not_requested": 1}
+        assert not report["complete"] and not report["cleanable"]
+
+    def test_the_undersized_day_failing_passes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(2014, 1, 1), date(2014, 1, 1)))
+        self._write(
+            tmp_path, [json.dumps({"kind": "day", "day": "2014-01-01", "status": "failed"}) + "\n"]
+        )
+        report = completeness_report(tmp_path, "archive")
+        assert report["cleanable"] and report["missing"][0]["known_2026_11_07"]
+
+    def test_a_measured_gap_now_served_is_named(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(phase1_run.SPANS, "archive", (date(1998, 8, 4), date(1998, 8, 4)))
+        line = {"kind": "day", "day": "1998-08-04", "status": "fetched", "sha256": "1" * 64}
+        self._write(tmp_path, [json.dumps({**line, "size": 9}) + "\n"])
+        report = completeness_report(tmp_path, "archive")
+        assert report["complete"] and report["known_gaps_now_served"] == ["1998-08-04"]
+
+
+# -------------------------------------------------------------------------------- coverage
+
+
+def _archive(
+    directory: Path, seconds: list[int], *, eggs: int = 3, group_rows: int | None = None
+) -> None:
+    """Write a cleaned year file holding rows at ``seconds`` (epoch), ``eggs`` a second."""
+    directory.mkdir(parents=True, exist_ok=True)
+    by_year: dict[int, list[int]] = {}
+    for s in seconds:
+        by_year.setdefault(datetime.fromtimestamp(s, UTC).year, []).append(s)
+    for year, secs in by_year.items():
+        ts = np.repeat(np.asarray(sorted(secs), dtype=np.int64), eggs)
+        table = pa.Table.from_pandas(
+            pd.DataFrame(
+                {
+                    "timestamp": pd.to_datetime(ts, unit="s", utc=True),
+                    "egg_id": np.tile(np.arange(1, eggs + 1, dtype=np.int32), len(secs)),
+                    "trial_sum": np.full(ts.size, np.nan, dtype=np.float32),
+                    "out_of_bound": np.zeros(ts.size, dtype=bool),
+                    "rotten": np.zeros(ts.size, dtype=bool),
+                }
+            ),
+            schema=PARQUET_SCHEMA,
+            preserve_index=False,
+        )
+        pq.write_table(table, directory / f"{year}.parquet", row_group_size=group_rows)
+
+
+def _epoch(text: str) -> int:
+    return int(datetime.fromisoformat(text).replace(tzinfo=UTC).timestamp())
+
+
+def _moment(epoch: int) -> datetime:
+    return datetime.fromtimestamp(epoch, UTC)
+
+
+class TestWindowSecondsPresent:
+    """Oracle: the size of the set of written seconds inside each window, both ends included."""
+
+    def test_a_split_second_is_counted_once(self, tmp_path: Path) -> None:
+        """Three eggs a second and seven rows a group, so most seconds straddle two groups."""
+        base = _epoch("2001-03-01T00:00:00")
+        written = [base + s for s in range(0, 40) if s not in {10, 11, 25}]
+        _archive(tmp_path, written, group_rows=7)
+        assert pq.ParquetFile(tmp_path / "2001.parquet").num_row_groups > 10  # the premise
+        windows = [
+            (base + 5, base + 30),
+            (base, base + 39),
+            (base + 10, base + 11),
+            (base + 39, base + 45),
+        ]
+        got = window_seconds_present(tmp_path, [(_moment(a), _moment(b)) for a, b in windows])
+        expected = [len([s for s in written if a <= s <= b]) for a, b in windows]
+        assert got == expected == [23, 37, 0, 1]
+
+    def test_a_window_across_the_new_year_reads_both_files(self, tmp_path: Path) -> None:
+        base = _epoch("2001-12-31T23:59:50")
+        written = list(range(base, base + 20))
+        _archive(tmp_path, written)
+        assert {p.name for p in tmp_path.glob("*.parquet")} == {"2001.parquet", "2002.parquet"}
+        got = window_seconds_present(tmp_path, [(_moment(base + 2), _moment(base + 17))])
+        assert got == [16]
+
+    def test_a_missing_year_holds_nothing(self, tmp_path: Path) -> None:
+        tmp_path.mkdir(exist_ok=True)
+        got = window_seconds_present(
+            tmp_path, [(datetime(2003, 1, 1, tzinfo=UTC), datetime(2003, 1, 1, 0, 1, tzinfo=UTC))]
+        )
+        assert got == [0]
+
+    def test_a_row_of_null_trials_is_a_held_second(self, tmp_path: Path) -> None:
+        """Every trial written here is NaN: the second is held, as a row; §4.2's null fraction is
+        another reading."""
+        base = _epoch("2001-05-05T00:00:00")
+        _archive(tmp_path, [base, base + 1])
+        assert window_seconds_present(tmp_path, [(_moment(base), _moment(base + 1))]) == [2]
+
+
+# -------------------------------------------------------------------------- the verdict reader
+
+
+def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+    """A verdict of the form :func:`phase1_run.reproduce` writes, with the pins moved onto it."""
+    corr = tmp_path / "corr.json"
+    corr.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_sha256": "e" * 64,
+                "renumbered": [],
+                "published_without_registry_row": [],
+                "accepted_without_published_value": [],
+            }
+        )
+    )
+    monkeypatch.setattr(phase1_run, "CORRESPONDENCE_PATH", corr)
+    compared = [{"event_id": 1}, {"event_id": 2}]
+    return {
+        "control_id": CONTROL_ID,
+        "git_commit": "d" * 40,
+        "result": {
+            "inputs": {"registry_sha256": REGISTRY_SNAPSHOT_SHA256, "published_sha256": "e" * 64},
+            "reproduction": {
+                "reproduced": False,
+                "published_record": {"passed": False},
+                "pipeline": {
+                    "passed": True,
+                    "compared": compared,
+                    "left_out": [{"event_id": 3, "reason": "why"}],
+                },
+            },
+            "window_coverage": [
+                {
+                    "event_id": 1,
+                    "seconds_registered": 60,
+                    "seconds_present": 60,
+                    "coverage": "full",
+                    "compared": True,
+                },
+                {
+                    "event_id": 2,
+                    "seconds_registered": 60,
+                    "seconds_present": 30,
+                    "coverage": "partial",
+                    "compared": True,
+                },
+                {
+                    "event_id": 3,
+                    "seconds_registered": 60,
+                    "seconds_present": 0,
+                    "coverage": "none",
+                    "compared": False,
+                },
+            ],
+        },
+    }
+
+
+class TestTheVerdictReader:
+    def test_a_well_formed_verdict_reads(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        reading = read_phase1_verdict(_envelope(monkeypatch, tmp_path))
+        assert reading.reproduced is False and reading.pipeline_passed is True
+        assert (reading.n_compared, reading.n_left_out) == (2, 1)
+        assert reading.partly_covered_compared == (2,)
+
+    @pytest.mark.parametrize(
+        "tamper",
+        [
+            lambda e: e.update(control_id="phase4_anomaly_scan"),
+            lambda e: e.update(git_commit="unknown"),
+            lambda e: e["result"]["inputs"].update(registry_sha256="0" * 64),
+            lambda e: e["result"]["inputs"].update(published_sha256="0" * 64),
+            lambda e: e["result"]["reproduction"].update(reproduced=True),
+            lambda e: e["result"]["window_coverage"][1].update(coverage="full"),
+            lambda e: e["result"]["window_coverage"][0].update(seconds_present=61),
+            lambda e: e["result"]["window_coverage"][2].update(compared=True),
+            lambda e: e["result"]["window_coverage"].pop(1),
+            lambda e: e["result"]["window_coverage"][0].update(seconds_present=60.0),
+        ],
+        ids=[
+            "control_id",
+            "commit",
+            "registry",
+            "published",
+            "reproduced_flipped",
+            "coverage_misread",
+            "more_held_than_registered",
+            "comparison_disagrees",
+            "compared_without_row",
+            "not_whole_seconds",
+        ],
+    )
+    def test_a_tampered_verdict_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tamper: Any
+    ) -> None:
+        envelope = _envelope(monkeypatch, tmp_path)
+        assert phase1_verdict_failures(envelope) == []  # the mirror: untampered, it reads
+        bad = copy.deepcopy(envelope)
+        tamper(bad)
+        assert phase1_verdict_failures(bad)
+        with pytest.raises(ValueError):
+            read_phase1_verdict(bad)

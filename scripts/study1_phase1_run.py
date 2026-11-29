@@ -1,0 +1,237 @@
+r"""Run Study 1's Phase 1 after registration: fetch the §4.1 span, clean it, and run §11's checks.
+
+Why this exists
+---------------
+The registry's ``s1-archive-span``: "Phase 1 has no driver. ``download_archive`` has no production
+caller anywhere." This is the driver, one step per call. The steps and the order in which the
+protocol lets each touch the archive are :mod:`gcpsig.acquisition.phase1_run`, tested there and in
+``tests/acquisition/test_phase1_run_driver.py``; this is its command line, with the commit each
+record names.
+
+The order (the Lock-in clause), refused by machine before a step reads a byte:
+
+- the tuning set's files after the registration commit R (``fetch --span tuning``,
+  ``clean --span tuning``);
+- the main set's files after the calibration commit K (``fetch --span main``, with the OSF update
+  that filed K named);
+- the main set's first read after K is its pseudorandom clone's build (the Phase-4 driver's
+  ``clone`` step), so the whole span's cleaning (``clean --span archive``) refuses until that
+  clone's cleaned archive is labelled built at this commit (``--clone-archive``);
+- §11's reproduction (``reproduce``) refuses while the protocol does not settle when it may run
+  (:data:`gcpsig.acquisition.phase1_run.SECTION_11_TIMING_SETTLED`).
+
+A refusal by the order exits 3; any other refusal exits 1.
+
+Steps
+-----
+- ``fetch``: every day of the span not yet fetched, one request a day, each outcome appended to
+  the raw directory's manifest (a fetched day with its sha256); resumable. Prints the span's
+  completeness: which days are missing, and why. Runs on a login node (Atlas's compute nodes have
+  no internet).
+- ``clean``: the span's fetched files, each checked against its sha256, cleaned into a new, empty
+  directory, with a record listing what was read and written.
+- ``reproduce``: §11's two checks on the whole span's cleaned archive, the pinned registry and
+  results-page snapshots, each event's window coverage reported; the verdict written once and
+  read back. A verdict that does not read exits 1.
+- ``status``: the lock state, the fetch's completeness, the cleaning, the verdict. Reads no trial
+  value.
+
+Usage::
+
+    python scripts/study1_phase1_run.py fetch --raw RAW --span tuning
+    python scripts/study1_phase1_run.py clean --raw RAW --out TUNING_ARCHIVE --span tuning
+    python scripts/study1_phase1_run.py fetch --raw RAW --span main --k-osf-update OSF_REF
+    python scripts/study1_phase1_run.py clean --raw RAW --out ARCHIVE --span archive \
+        --clone-archive CLONE_ARCHIVE
+    python scripts/study1_phase1_run.py reproduce --archive ARCHIVE --registry REG.html \
+        --published RESULTS.html --out OUT
+    python scripts/study1_phase1_run.py status --raw RAW --archive ARCHIVE --out OUT
+
+The cluster job is ``scripts/hpc/phase1/study1_phase1_run.pbs`` (``clean`` and ``reproduce``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS
+from gcpsig.acquisition.phase1_run import (
+    CLEAN_SPANS,
+    FETCH_SPANS,
+    VERDICT_FILE,
+    ContactOrderError,
+    LockState,
+    clean_span,
+    fetch_span,
+    read_lock_state,
+    read_phase1_verdict,
+    reproduce,
+    run_status,
+)
+from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, unmoved
+
+#: The repository this driver sits in, whose lock state each step reads.
+_REPO = Path(__file__).resolve().parents[1]
+#: The refusals the library raises other than by the order; each exits 1 with its message.
+_REFUSED = (ValueError, TypeError, FileExistsError, FileNotFoundError, RuntimeError)
+#: The exit status of a step the contact order refuses.
+ORDER_REFUSED = 3
+
+
+def _start() -> tuple[str, LockState]:
+    """Return the commit the records will name and the lock state, or exit if they cannot be read."""
+    try:
+        commit = start_state(Path(__file__))
+        return commit, read_lock_state(_REPO, driver=Path(__file__))
+    except RuntimeError as exc:
+        raise SystemExit(f"FATAL: {exc}") from None
+
+
+def _end_check(commit: str) -> None:
+    """Refuse a record whose code moved since the step started (:func:`unmoved`)."""
+    unmoved(commit, Path(__file__))
+
+
+def _print_completeness(report: dict[str, Any]) -> None:
+    print(json.dumps({k: v for k, v in report.items() if k != "missing"}, indent=1))
+    for row in report["missing"]:
+        print(f"  missing {row['day']}: {row['status']} -- {row['why']}")
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    """Fetch the span's days not yet fetched, and print its completeness."""
+    commit, state = _start()
+    report = fetch_span(
+        Path(args.raw),
+        args.span,
+        state=state,
+        git_head=commit,
+        osf_k_update=args.k_osf_update,
+        rate_limit_bps=args.rate_limit_bps,
+        before_record=lambda: _end_check(commit),
+    )
+    _print_completeness(report)
+    return 0
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    """Clean the span's fetched files into a new directory, with its record."""
+    commit, state = _start()
+    record = clean_span(
+        Path(args.raw),
+        Path(args.out),
+        args.span,
+        state=state,
+        git_head=commit,
+        clone_archive=Path(args.clone_archive) if args.clone_archive else None,
+        before_record=lambda: _end_check(commit),
+    )
+    print(
+        f"cleaned {len(record['raw_sha256'])} daily files of the {record['span']} span "
+        f"({record['first_day']} to {record['last_day']}) into {args.out}: "
+        f"{len(record['parquet_sha256'])} parquet files; {record['out_of_bound_disclosure']}; "
+        f"{record['counts']['leap_seconds_dropped']} leap-second records dropped"
+    )
+    return 0
+
+
+def cmd_reproduce(args: argparse.Namespace) -> int:
+    """Run §11's two checks, write the verdict once, and read it back."""
+    commit, state = _start()
+    out = Path(args.out)
+    reproduce(
+        Path(args.archive),
+        Path(args.registry),
+        Path(args.published),
+        out,
+        state=state,
+        git_head=commit,
+        notes=args.notes,
+        before_record=lambda: _end_check(commit),
+    )
+    try:
+        reading = read_phase1_verdict(read_verdict_envelope(out / VERDICT_FILE))
+    except ValueError as exc:
+        raise SystemExit(f"the verdict was written and does not read: {exc}") from None
+    print(
+        f"wrote {out / VERDICT_FILE}: reproduced={reading.reproduced} (check 1 "
+        f"{reading.published_record_passed}, check 2 {reading.pipeline_passed}); "
+        f"{reading.n_compared} events compared, {reading.n_left_out} left out; compared on part "
+        f"of their registered window: {list(reading.partly_covered_compared)}"
+    )
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Print what is recorded."""
+    try:
+        state: LockState | None = read_lock_state(_REPO, driver=Path(__file__))
+    except RuntimeError:
+        state = None
+    status = run_status(
+        raw_dir=Path(args.raw) if args.raw else None,
+        archive_dir=Path(args.archive) if args.archive else None,
+        out_dir=Path(args.out) if args.out else None,
+        state=state,
+    )
+    print(json.dumps(status, indent=1, default=str))
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fetch")
+    f.add_argument("--raw", required=True, help="the raw directory: daily files and the manifest")
+    f.add_argument("--span", required=True, choices=FETCH_SPANS)
+    f.add_argument(
+        "--k-osf-update",
+        default=None,
+        help="the main set's: the OSF update that filed K's hash (recorded, not verified)",
+    )
+    f.add_argument("--rate-limit-bps", type=int, default=DEFAULT_RATE_LIMIT_BPS)
+    f.set_defaults(fn=cmd_fetch)
+    c = sub.add_parser("clean")
+    c.add_argument("--raw", required=True)
+    c.add_argument("--out", required=True, help="a new or empty directory")
+    c.add_argument("--span", required=True, choices=CLEAN_SPANS)
+    c.add_argument(
+        "--clone-archive",
+        default=None,
+        help="the whole span's: the main-set clone's cleaned archive, built at this commit",
+    )
+    c.set_defaults(fn=cmd_clean)
+    r = sub.add_parser("reproduce")
+    r.add_argument("--archive", required=True, help="the whole span's cleaned archive")
+    r.add_argument("--registry", required=True, help="the pinned pred_formal.html snapshot")
+    r.add_argument("--published", required=True, help="the pinned results.html snapshot")
+    r.add_argument("--out", required=True)
+    r.add_argument("--notes", default="")
+    r.set_defaults(fn=cmd_reproduce)
+    s = sub.add_parser("status")
+    s.add_argument("--raw", default=None)
+    s.add_argument("--archive", default=None)
+    s.add_argument("--out", default=None)
+    s.set_defaults(fn=cmd_status)
+    return ap
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse arguments and run one step: an order refusal exits 3, any other refusal 1."""
+    args = _parser().parse_args(argv)
+    try:
+        return int(args.fn(args))
+    except ContactOrderError as exc:
+        print(f"refused by the contact order: {exc}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    except _REFUSED as exc:
+        raise SystemExit(f"refused: {type(exc).__name__}: {exc}") from None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

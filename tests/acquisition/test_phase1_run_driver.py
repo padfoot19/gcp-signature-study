@@ -1,0 +1,933 @@
+"""The Phase-1 run's steps, through the driver's command line, and its job file.
+
+Every step is driven through ``scripts/study1_phase1_run.py``'s ``main``, with three things
+substituted: the commit checks (``start_state``, ``unmoved``), the lock state (``read_lock_state``,
+which ``tests/acquisition/test_phase1_run.py`` checks against git), and the server
+(``phase1_run.download_archive``, by :class:`~tests.acquisition.phase1_days.FakeServer`). An
+autouse fixture puts a raiser where the server goes, so no test reaches the network by forgetting.
+
+A guard is shown to fire by **where** the step stopped (``docs/testing_instructions.md`` §2.5 and
+§2.6): the server, the cleaning (``phase1_run.clean_archive``) or the reproduction
+(``phase1_run.reproduce_published_result``) is replaced by a stub that raises
+:class:`~tests.acquisition.phase1_days.ReachedError`, so a refusal is an exit before it, and every
+refusal has a mirror that reaches the stub. An order refusal exits 3, any other refusal 1, so the
+two kinds of guard are told apart by type, not by wording.
+
+Oracles: the Lock-in clause for the order, quoted where a test turns on it; the bytes the
+substituted server sent, hashed here, for the manifest; ``clean_archive`` run directly on the same
+files for the cleaning; the seconds each synthetic day was written with, by set arithmetic, for the
+coverage; and ``reproduce_published_result`` run directly on the same inputs for the reproduction's
+report, which is self-consistency (§3): it shows the driver records the module's report unchanged
+and that coverage changes no Z, and leaves §11's arithmetic to ``test_reproduction.py``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pandas as pd
+import pyarrow.parquet as pq
+import pytest
+import requests
+
+from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition.clean import clean_archive
+from gcpsig.acquisition.phase1_run import (
+    CLEAN_RECORD,
+    FETCH_COMPLETENESS,
+    FETCH_MANIFEST,
+    VERDICT_FILE,
+    LockState,
+    read_manifest,
+)
+from gcpsig.acquisition.registry import load_event_registry
+from gcpsig.acquisition.reproduction import (
+    load_published_correspondence,
+    load_published_results,
+    reproduce_published_result,
+    reproduction_report,
+)
+from gcpsig.controls.phase4_run import build_main_set_clone
+from gcpsig.controls.runners._verdict import read_verdict_envelope
+from tests.acquisition.phase1_days import (
+    AFTER_K,
+    AFTER_R,
+    DRAFT,
+    HEAD,
+    FakeServer,
+    ReachedError,
+)
+
+UTC = timezone.utc
+_ROOT = Path(__file__).resolve().parents[2]
+_DRIVER = _ROOT / "scripts" / "study1_phase1_run.py"
+_JOB = _ROOT / "scripts" / "hpc" / "phase1" / "study1_phase1_run.pbs"
+
+#: The spans, shrunk to four days around the sets' boundary, the sets still tiling the span.
+TUNING = (date(1999, 12, 30), date(1999, 12, 31))
+MAIN = (date(2000, 1, 1), date(2000, 1, 2))
+#: Each day's seconds from midnight: the second main-set day has a 300-second hole.
+SECONDS: dict[date, list[int]] = {
+    date(1999, 12, 30): list(range(1200)),
+    date(1999, 12, 31): list(range(1200)),
+    date(2000, 1, 1): list(range(2000)),
+    date(2000, 1, 2): [*range(600), *range(900, 1200)],
+}
+OSF = "osf.io/abcde, the update filing K"
+
+
+def _load_driver() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("study1_phase1_run", _DRIVER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+drv = _load_driver()
+
+
+def _refuse_network(*_args: object, **_kwargs: object) -> Any:
+    raise AssertionError("a Phase-1 test reached the network or a fetcher it did not substitute")
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phase1_run, "download_archive", _refuse_network)
+    monkeypatch.setattr(requests.Session, "request", _refuse_network)
+    monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
+    monkeypatch.setattr(drv, "unmoved", lambda _commit, _driver: None)
+    monkeypatch.setitem(phase1_run.SPANS, "tuning", TUNING)
+    monkeypatch.setitem(phase1_run.SPANS, "main", MAIN)
+    monkeypatch.setitem(phase1_run.SPANS, "archive", (TUNING[0], MAIN[1]))
+
+
+def _at(monkeypatch: pytest.MonkeyPatch, state: LockState) -> None:
+    monkeypatch.setattr(drv, "read_lock_state", lambda _repo, driver: state)
+
+
+def run(*argv: str) -> int:
+    """Run the driver; a refusal's exit status (an order refusal 3, any other 1)."""
+    try:
+        return int(drv.main(list(argv)))
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> FakeServer:
+    fake = FakeServer()
+    for day, seconds in SECONDS.items():
+        fake.serve([day], seconds)
+    monkeypatch.setattr(phase1_run, "download_archive", fake)
+    return fake
+
+
+def _stub(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    def reached(*_args: object, **_kwargs: object) -> Any:
+        raise ReachedError(name)
+
+    monkeypatch.setattr(phase1_run, name, reached)
+
+
+def _days(span: tuple[date, date]) -> list[date]:
+    return [span[0] + timedelta(days=i) for i in range((span[1] - span[0]).days + 1)]
+
+
+def _fetch_all(monkeypatch: pytest.MonkeyPatch, raw: Path) -> None:
+    _at(monkeypatch, AFTER_R)
+    assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+    _at(monkeypatch, AFTER_K)
+    assert run("fetch", "--raw", str(raw), "--span", "main", "--k-osf-update", OSF) == 0
+
+
+def _build_clone(raw: Path, tmp: Path, git_head: str = HEAD) -> Path:
+    """The main-set clone, built by the Phase-4 driver's construction at ``git_head``."""
+    clone_archive = tmp / "clone_archive"
+    build_main_set_clone(raw, tmp / "clone_raw", clone_archive, git_head=git_head)
+    return clone_archive
+
+
+# -------------------------------------------------------------------------------------- the fetch
+
+
+class TestTheFetch:
+    def test_before_r_the_fetch_requests_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The Lock-in clause: "the tuning set's files, which are read only after registration"."""
+        _at(monkeypatch, DRAFT)
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 3
+        assert server.calls == []
+        assert not (tmp_path / "raw").exists()
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(tmp_path / "raw"), "--span", "tuning") == 0
+        assert server.calls == _days(TUNING)
+
+    def test_the_main_set_waits_for_k(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """ "Before any main-set file is read: K's hash and the manifest are filed on OSF"."""
+        raw = str(tmp_path / "raw")
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", raw, "--span", "main", "--k-osf-update", OSF) == 3
+        assert server.calls == []
+        _at(monkeypatch, AFTER_K)
+        assert run("fetch", "--raw", raw, "--span", "main", "--k-osf-update", OSF) == 0
+        assert server.calls == _days(MAIN)
+
+    @pytest.mark.parametrize("osf", [None, "", "   "], ids=["unnamed", "empty", "blank"])
+    def test_the_main_set_needs_the_osf_update_named(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer, osf: str | None
+    ) -> None:
+        _at(monkeypatch, AFTER_K)
+        argv = ["fetch", "--raw", str(tmp_path / "raw"), "--span", "main"]
+        assert run(*argv, *([] if osf is None else ["--k-osf-update", osf])) == 3
+        assert server.calls == []
+
+    def test_each_day_is_recorded_with_the_bytes_the_server_sent(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        manifest = read_manifest(raw)
+        assert set(manifest) == set(SECONDS)
+        for day, rec in manifest.items():
+            assert rec.status == "fetched"
+            assert rec.sha256 == hashlib.sha256(server.served[day]).hexdigest()
+            assert rec.size == len(server.served[day])
+        runs = [json.loads(line) for line in (raw / FETCH_MANIFEST).read_text().splitlines()]
+        runs = [doc for doc in runs if doc["kind"] == "run"]
+        assert [(doc["span"], doc["osf_k_update"]) for doc in runs] == [
+            ("tuning", None),
+            ("main", OSF),
+        ]
+        assert runs[1]["lock_state"]["calibration_commit"] == AFTER_K.calibration_commit
+
+    def test_a_second_fetch_asks_only_for_what_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = str(tmp_path / "raw")
+        late = TUNING[1]
+        served = server.served.pop(late)
+        server.failing.add(late)
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", raw, "--span", "tuning") == 0
+        assert read_manifest(Path(raw))[late].status == "failed"
+        server.failing.clear()
+        server.served[late] = served
+        server.calls.clear()
+        assert run("fetch", "--raw", raw, "--span", "tuning") == 0
+        assert server.calls == [late]
+        assert read_manifest(Path(raw))[late].status == "fetched"
+        server.calls.clear()
+        assert run("fetch", "--raw", raw, "--span", "tuning") == 0
+        assert server.calls == []
+
+    def test_an_absent_day_is_asked_for_again(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = str(tmp_path / "raw")
+        server.served.pop(TUNING[0])
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", raw, "--span", "tuning") == 0
+        assert read_manifest(Path(raw))[TUNING[0]].status == "absent"
+        server.calls.clear()
+        assert run("fetch", "--raw", raw, "--span", "tuning") == 0
+        assert server.calls == [TUNING[0]]
+
+    def test_a_recorded_file_that_is_gone_stops_the_fetch(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        (raw / f"basketdata-{TUNING[0].isoformat()}.csv.gz").unlink()
+        server.calls.clear()
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 1
+        assert server.calls == []
+
+    def test_a_killed_write_is_cut_before_the_next_line(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """A run killed mid-line leaves an unfinished last line; the next run cuts it, so its own
+        first line is not glued to the fragment and the manifest reads whole."""
+        raw = tmp_path / "raw"
+        server.failing.add(TUNING[1])
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        manifest = raw / FETCH_MANIFEST
+        whole = manifest.read_text()
+        manifest.write_text(whole + '{"kind": "day", "day": "1999-12-31", "sta')
+        server.failing.clear()
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        text = manifest.read_text()
+        assert text.startswith(whole) and '"sta{' not in text and text.endswith("\n")
+        assert read_manifest(raw)[TUNING[1]].status == "fetched"
+
+    def test_the_completeness_report_covers_the_whole_span(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        report = json.loads((raw / FETCH_COMPLETENESS).read_text())
+        assert report["span"] == "archive"
+        assert report["counts"] == {"fetched": 2, "absent": 0, "failed": 0, "not_requested": 2}
+        assert [m["day"] for m in report["missing"]] == [d.isoformat() for d in _days(MAIN)]
+
+
+# ----------------------------------------------------------------------------------- the cleaning
+
+
+class TestTheCleaning:
+    def test_before_r_the_cleaning_reads_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        _at(monkeypatch, DRAFT)
+        assert run(*argv) == 3
+        assert not (tmp_path / "out").exists()
+        _at(monkeypatch, AFTER_R)
+        with pytest.raises(ReachedError):
+            run(*argv)
+
+    def test_the_whole_span_waits_for_k(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        _at(monkeypatch, AFTER_R)
+        assert run(*argv, "--clone-archive", str(clone)) == 3
+        _at(monkeypatch, AFTER_K)
+        with pytest.raises(ReachedError):
+            run(*argv, "--clone-archive", str(clone))
+
+    def test_the_whole_span_waits_for_the_main_set_clone(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The Lock-in clause: "The first read of the main set's files after K builds a
+        pseudorandom clone of the main set". A clone built at another commit, or a directory that
+        is not one, is not that build."""
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        elsewhere = _build_clone(raw, tmp_path / "other", git_head="e" * 40)
+        unlabelled = tmp_path / "unlabelled"
+        unlabelled.mkdir()
+        _stub(monkeypatch, "clean_archive")
+        _at(monkeypatch, AFTER_K)
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "archive"]
+        assert run(*argv) == 3
+        assert run(*argv, "--clone-archive", str(unlabelled)) == 3
+        assert run(*argv, "--clone-archive", str(elsewhere)) == 3
+        here = _build_clone(raw, tmp_path / "here")
+        with pytest.raises(ReachedError):
+            run(*argv, "--clone-archive", str(here))
+
+    def test_the_tuning_set_takes_no_clone(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        assert run(*argv, "--clone-archive", str(tmp_path)) == 1
+
+    def test_a_used_directory_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        out.mkdir()
+        (out / "2001.parquet").write_bytes(b"a previous run's")
+        argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "tuning"]
+        assert run(*argv) == 1
+        (out / "2001.parquet").unlink()
+        with pytest.raises(ReachedError):
+            run(*argv)
+
+    def test_an_unfinished_fetch_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """A day failed, or never asked for, is not cleaned around: the fetch is run again."""
+        raw = tmp_path / "raw"
+        server.failing.add(TUNING[1])
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        assert run(*argv) == 1
+        server.failing.clear()
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        with pytest.raises(ReachedError):
+            run(*argv)
+
+    def test_an_absent_day_is_cleaned_around_only_if_it_is_a_measured_gap(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """1998-08-04 is among the days GCP's server did not serve on 2026-11-07; 1998-08-05 is
+        not, so its 404 stops the cleaning and 08-04's does not."""
+        _stub(monkeypatch, "clean_archive")
+        _at(monkeypatch, AFTER_R)
+        monkeypatch.setitem(phase1_run.SPANS, "tuning", (date(1998, 8, 4), date(1998, 8, 6)))
+        out = str(tmp_path / "out")
+        unmeasured = FakeServer()
+        unmeasured.serve([date(1998, 8, 6)], range(60))  # 08-04 and 08-05 answer 404
+        monkeypatch.setattr(phase1_run, "download_archive", unmeasured)
+        assert run("fetch", "--raw", str(tmp_path / "a"), "--span", "tuning") == 0
+        assert run("clean", "--raw", str(tmp_path / "a"), "--out", out, "--span", "tuning") == 1
+        measured = FakeServer()
+        measured.serve([date(1998, 8, 5), date(1998, 8, 6)], range(60))  # 08-04 answers 404
+        monkeypatch.setattr(phase1_run, "download_archive", measured)
+        assert run("fetch", "--raw", str(tmp_path / "b"), "--span", "tuning") == 0
+        with pytest.raises(ReachedError):
+            run("clean", "--raw", str(tmp_path / "b"), "--out", out, "--span", "tuning")
+
+    def test_a_file_changed_since_the_fetch_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        target = raw / f"basketdata-{TUNING[0].isoformat()}.csv.gz"
+        data = bytearray(target.read_bytes())
+        data[-9] ^= 0xFF  # inside the gzip trailer's CRC: the same size, other bytes
+        target.write_bytes(bytes(data))
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        assert run(*argv) == 1
+        data[-9] ^= 0xFF
+        target.write_bytes(bytes(data))
+        with pytest.raises(ReachedError):
+            run(*argv)
+
+    def test_the_cleaning_reads_exactly_the_spans_fetched_files(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """A tuning-set cleaning beside main-set files in the raw directory reads the tuning set's
+        files alone: its parquet is ``clean_archive``'s of a directory holding only them."""
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _fetch_all(monkeypatch, raw)
+        _at(monkeypatch, AFTER_R)
+        assert run("clean", "--raw", str(raw), "--out", str(out), "--span", "tuning") == 0
+        alone = tmp_path / "alone"
+        alone.mkdir()
+        for day in _days(TUNING):
+            name = f"basketdata-{day.isoformat()}.csv.gz"
+            shutil.copy(raw / name, alone / name)
+        expected = tmp_path / "expected"
+        clean_archive(alone, expected)
+        assert sorted(p.name for p in out.glob("*.parquet")) == ["1999.parquet"]
+        pd.testing.assert_frame_equal(
+            pq.read_table(out / "1999.parquet").to_pandas(),
+            pq.read_table(expected / "1999.parquet").to_pandas(),
+        )
+        record = json.loads((out / CLEAN_RECORD).read_text())
+        assert record["span"] == "tuning" and record["complete"] is True
+        assert record["raw_sha256"] == {d.isoformat(): server.sha256(d) for d in _days(TUNING)}
+        assert record["parquet_sha256"] == {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.glob("*.parquet")
+        }
+        assert record["main_set_clone"] is None
+        assert record["counts"]["total_seconds"] == sum(len(SECONDS[d]) for d in _days(TUNING))
+
+    def test_the_whole_span_records_the_clone_it_waited_for(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _at(monkeypatch, AFTER_K)
+        argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "archive"]
+        assert run(*argv, "--clone-archive", str(clone)) == 0
+        record = json.loads((out / CLEAN_RECORD).read_text())
+        label = (clone / "PSEUDORANDOM_CLONE.json").read_bytes()
+        assert record["main_set_clone"]["label_sha256"] == hashlib.sha256(label).hexdigest()
+        assert sorted(p.name for p in out.glob("*.parquet")) == ["1999.parquet", "2000.parquet"]
+        assert record["lock_state"]["calibration_commit"] == AFTER_K.calibration_commit
+
+
+# ------------------------------------------------------------------------------ the reproduction
+
+
+def _registry_html(rows: list[list[str]]) -> str:
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
+    return f'<html><body><table id="registry"><tbody>{body}</tbody></table></body></html>'
+
+
+def _results_html(z: dict[int, float]) -> str:
+    rows = "".join(f"<tr><td>{i}</td><td>{v:.3f}</td></tr>" for i, v in z.items())
+    return f"<html><body><table><tr><th>Event</th><th>Z-score</th></tr>{rows}</table></body></html>"
+
+
+#: (id, begin, end, recipe, include). Ids above the registry's, so no committed override applies.
+EVENTS: list[tuple[int, str, str, str, str]] = [
+    (901, "1999-12-30 00:00:00", "1999-12-30 00:09:59", "Stouffer Z Meanshift", "Yes"),
+    (902, "1999-12-31 00:05:00", "1999-12-31 00:24:59", "Stouffer Z Meanshift", "Yes?"),
+    (903, "2000-01-01 00:00:00", "2000-01-01 00:29:59", "Sum Variance", "Yes"),
+    (904, "2000-01-02 00:00:00", "2000-01-02 00:19:59", "Stouffer Z Meanshift", "Yes"),
+    (905, "2000-01-03 00:00:00", "2000-01-03 00:09:59", "Stouffer Z Meanshift", "Yes"),
+    (906, "1999-12-30 00:10:00", "1999-12-30 00:14:59", "Device Variance", "Yes"),
+    (907, "1999-12-30 00:20:00", "1999-12-30 00:24:59", "Stouffer Z Meanshift", "No"),
+]
+#: The accepted events' published values: ΣZ/√6 = 17.906/√6 = 7.3101, within check 1's 0.002 of
+#: 7.310, so check 1 names a composition and check 2 is computed. Six values are not 500, so check 1
+#: fails on its count, and the verdict reads not reproduced.
+PUBLISHED_Z: dict[int, float] = {901: 3.0, 902: 3.0, 903: 3.0, 904: 3.0, 905: 3.0, 906: 2.906}
+
+
+def _expected_seconds(begin: str, end: str) -> tuple[int, int]:
+    """Registered and held seconds of a window, from the seconds each day was written with."""
+    start = datetime.fromisoformat(begin).replace(tzinfo=UTC)
+    stop = datetime.fromisoformat(end).replace(tzinfo=UTC)
+    registered = int((stop - start).total_seconds()) + 1
+    held: set[int] = set()
+    for day, seconds in SECONDS.items():
+        midnight = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        held.update(int((midnight + timedelta(seconds=s)).timestamp()) for s in seconds)
+    window = range(int(start.timestamp()), int(stop.timestamp()) + 1)
+    return registered, len(held.intersection(window))
+
+
+@dataclass
+class Prepared:
+    archive: Path
+    registry: Path
+    published: Path
+    out: Path
+
+    def argv(self) -> list[str]:
+        return [
+            "reproduce",
+            "--archive",
+            str(self.archive),
+            "--registry",
+            str(self.registry),
+            "--published",
+            str(self.published),
+            "--out",
+            str(self.out),
+        ]
+
+
+def _snapshots(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """The two snapshots, written here, with the pins moved onto them."""
+    registry = tmp / "pred_formal.html"
+    rows = [
+        [str(i), f"synthetic {i}", b, e, "1-sec", rec, "Chisquare", inc]
+        for i, b, e, rec, inc in EVENTS
+    ]
+    registry.write_text(_registry_html(rows))
+    published = tmp / "results.html"
+    published.write_text(_results_html(PUBLISHED_Z))
+    corr = tmp / "correspondence.json"
+    corr.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_sha256": hashlib.sha256(published.read_bytes()).hexdigest(),
+                "renumbered": [],
+                "published_without_registry_row": [],
+                "accepted_without_published_value": [],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        phase1_run, "REGISTRY_SNAPSHOT_SHA256", hashlib.sha256(registry.read_bytes()).hexdigest()
+    )
+    monkeypatch.setattr(phase1_run, "CORRESPONDENCE_PATH", corr)
+    return registry, published
+
+
+@pytest.fixture
+def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Prepared:
+    """The whole span fetched, its clone built, cleaned after K; the snapshots pinned."""
+    raw, archive = tmp_path / "raw", tmp_path / "archive"
+    _fetch_all(monkeypatch, raw)
+    clone = _build_clone(raw, tmp_path)
+    _at(monkeypatch, AFTER_K)
+    argv = ["clean", "--raw", str(raw), "--out", str(archive), "--span", "archive"]
+    assert run(*argv, "--clone-archive", str(clone)) == 0
+    registry, published = _snapshots(tmp_path, monkeypatch)
+    return Prepared(archive, registry, published, tmp_path / "out")
+
+
+@pytest.fixture
+def settled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§11's timing taken as settled: what the owner's decision would set, by amendment."""
+    monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", True)
+
+
+class TestTheReproductionsOrder:
+    def test_the_shipped_code_leaves_section_11s_timing_open(self) -> None:
+        """A change-detector, labelled: the protocol does not settle when §11's whole-archive
+        reproduction may run (``phase1_run``'s docstring), so the shipped value refuses. Setting it
+        is the owner's decision and an amendment, and this test is then updated with it."""
+        assert phase1_run.SECTION_11_TIMING_SETTLED is False
+
+    def test_before_k_the_reproduction_reads_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        _stub(monkeypatch, "reproduce_published_result")
+        _at(monkeypatch, AFTER_R)
+        assert run(*prepared.argv()) == 3
+        _at(monkeypatch, AFTER_K)
+        with pytest.raises(ReachedError):
+            run(*prepared.argv())
+
+    def test_an_unsettled_timing_refuses_before_any_read(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """With the timing unsettled the step stops before reading the archive: given no archive at
+        all, it exits 3. Taken as settled, the same call passes the order and is refused by the
+        next guard, the archive's record (exit 1)."""
+        _stub(monkeypatch, "reproduce_published_result")
+        _at(monkeypatch, AFTER_K)
+        argv = Prepared(tmp_path / "none", tmp_path / "r", tmp_path / "p", tmp_path / "o").argv()
+        assert run(*argv) == 3
+        monkeypatch.setattr(phase1_run, "SECTION_11_TIMING_SETTLED", True)
+        assert run(*argv) == 1
+
+
+class TestTheReproduction:
+    def test_the_archive_must_be_this_runs_whole_span(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None, tmp_path: Path
+    ) -> None:
+        _stub(monkeypatch, "reproduce_published_result")
+        record = prepared.archive / CLEAN_RECORD
+        original = record.read_text()
+        for change in ({"span": "tuning"}, {"git_head": "f" * 40}, {"complete": False}):
+            record.write_text(json.dumps({**json.loads(original), **change}))
+            assert run(*prepared.argv()) == 1, change
+        record.write_text(original)
+        parquet = prepared.archive / "2000.parquet"
+        kept = parquet.read_bytes()
+        parquet.write_bytes(kept + b"\0")
+        assert run(*prepared.argv()) == 1
+        parquet.write_bytes(kept)
+        with pytest.raises(ReachedError):
+            run(*prepared.argv())
+
+    def test_the_snapshots_must_be_the_pinned_ones(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        _stub(monkeypatch, "reproduce_published_result")
+        for path in (prepared.registry, prepared.published):
+            kept = path.read_bytes()
+            path.write_bytes(kept + b"\n")
+            assert run(*prepared.argv()) == 1, path.name
+            path.write_bytes(kept)
+        with pytest.raises(ReachedError):
+            run(*prepared.argv())
+
+    def test_a_verdict_is_written_once(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """Refused before §11 is computed again, not after: the reproduction is not reached."""
+        assert run(*prepared.argv()) == 0
+        _stub(monkeypatch, "reproduce_published_result")
+        assert run(*prepared.argv()) == 1
+
+    def test_the_verdict_reports_each_events_coverage(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        reads: list[object] = []
+        real_reader = drv.read_phase1_verdict
+
+        def spy(envelope: dict[str, Any]) -> Any:
+            reads.append(envelope)
+            return real_reader(envelope)
+
+        monkeypatch.setattr(drv, "read_phase1_verdict", spy)
+        assert run(*prepared.argv()) == 0
+        assert len(reads) == 1  # the driver read its verdict back
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        result = envelope["result"]
+        rows = {row["event_id"]: row for row in result["window_coverage"]}
+        assert sorted(rows) == [901, 902, 903, 904, 905, 906]  # check 1's: 907 is rejected
+        for event_id, begin, end, _recipe, include in EVENTS:
+            if include == "No":
+                continue
+            registered, held = _expected_seconds(begin, end)
+            assert (rows[event_id]["seconds_registered"], rows[event_id]["seconds_present"]) == (
+                registered,
+                held,
+            )
+        assert {i: rows[i]["coverage"] for i in rows} == {
+            901: "full",
+            902: "partial",
+            903: "full",
+            904: "partial",
+            905: "none",
+            906: "full",
+        }
+        assert {i for i in rows if rows[i]["compared"]} == {901, 902, 903, 904}
+        reading = real_reader(envelope)
+        assert reading.partly_covered_compared == (902, 904)
+        assert reading.reproduced is False and reading.published_record_passed is False
+
+    def test_coverage_changes_no_z(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """The verdict's §11 report is the module's report on the same inputs, unchanged."""
+        assert run(*prepared.argv()) == 0
+        written = read_verdict_envelope(prepared.out / VERDICT_FILE)["result"]["reproduction"]
+        correspondence = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH)
+        direct = reproduction_report(
+            reproduce_published_result(
+                prepared.archive,
+                load_event_registry(prepared.registry),
+                load_published_results(
+                    prepared.published, expected_sha256=correspondence.snapshot_sha256
+                ),
+                correspondence,
+            )
+        )
+        assert written == json.loads(json.dumps(direct))
+        assert written["pipeline"]["n_compared"] == 4
+
+    def test_the_open_items_are_disclosed(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        assert run(*prepared.argv()) == 0
+        disclosures = read_verdict_envelope(prepared.out / VERDICT_FILE)["result"]["disclosures"]
+        assert disclosures["s1-hedged-include-verdict"]["events"] == [902]
+        assert disclosures["s1-recipe2-coverage-bias"]["compared_recipe_2_events"] == [903]
+        assert disclosures["s1-recipe2-coverage-bias"]["partly_covered"] == []
+        assert "s1-clean-archive-output-scope" in disclosures
+
+    def test_a_verdict_that_does_not_read_exits_1(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """A coverage report missing its compared events is written, and the read-back refuses it."""
+        monkeypatch.setattr(phase1_run, "window_coverage", lambda *_a, **_k: [])
+        assert run(*prepared.argv()) == 1
+        assert (prepared.out / VERDICT_FILE).is_file()
+
+
+class TestTheStatus:
+    def test_the_status_reads_no_trial_value_and_runs_before_r(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        capsys.readouterr()
+        _stub(monkeypatch, "clean_archive")
+        _stub(monkeypatch, "reproduce_published_result")
+        _at(monkeypatch, DRAFT)
+        assert run("status", "--raw", str(raw), "--archive", str(tmp_path / "a")) == 0
+        status = json.loads(capsys.readouterr().out)
+        assert status["allowed"] == {"tuning": False, "main": False}
+        assert status["fetch"]["counts"]["fetched"] == 2
+        assert status["clean"] is None
+
+
+# ------------------------------------------------------------------------------------ the job file
+
+
+def _job_code() -> str:
+    return "\n".join(
+        line for line in _JOB.read_text(encoding="utf-8").splitlines() if not line.startswith("#")
+    )
+
+
+def _job_env(tmp: Path, **extra: str) -> dict[str, str]:
+    return {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp),
+        "REPO": str(tmp / "repo"),
+        "OUTDIR": str(tmp / "out"),
+        "RAW": str(tmp / "raw"),
+        "ARCHIVE": str(tmp / "archive"),
+        "CAL_VENV": str(tmp / "venv"),
+        **extra,
+    }
+
+
+@dataclass
+class PinnedJob:
+    """The job at a stand-in R: a repository holding the driver's path, ``PRECOMMIT_SHA`` set to
+    its commit, and an interpreter that records each script call."""
+
+    job: Path
+    calls: Path
+    tmp: Path
+
+    def run(self, **env: str) -> tuple[int, list[list[str]]]:
+        done = subprocess.run(
+            ["bash", str(self.job)],
+            env=_job_env(self.tmp, **env),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        text = self.calls.read_text() if self.calls.exists() else ""
+        calls = [c.strip("\n").split("\n") for c in text.split("---\n") if c.strip()]
+        return done.returncode, [c for c in calls if c[1] != "status"]
+
+
+@pytest.fixture
+def pinned(tmp_path: Path) -> Iterator[PinnedJob]:
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / "__init__.py").write_text("")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "study1_phase1_run.py").write_text("# stand-in\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
+        subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
+    sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    text = _JOB.read_text(encoding="utf-8")
+    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
+    job = tmp_path / "job.pbs"
+    job.write_text(text.replace('PRECOMMIT_SHA="set-at-R"', f'PRECOMMIT_SHA="{sha}"'))
+    calls = tmp_path / "calls"
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then echo stand-in; exit 0; fi\n'
+        f"printf '%s\\n' \"$@\" >> {calls}\n"
+        f"echo --- >> {calls}\n"
+    )
+    (venv / "python").chmod(0o755)
+    yield PinnedJob(job=job, calls=calls, tmp=tmp_path)
+
+
+class TestTheJob:
+    def test_an_unpinned_job_runs_nothing(self, tmp_path: Path) -> None:
+        """``PRECOMMIT_SHA`` is set by editing the file at R; until then the job exits 3 before it
+        starts the interpreter. Oracle: a stand-in interpreter that records any call."""
+        venv = tmp_path / "venv" / "bin"
+        venv.mkdir(parents=True)
+        marker = tmp_path / "python_ran"
+        (venv / "python").write_text(f"#!/bin/sh\ntouch {marker}\n")
+        (venv / "python").chmod(0o755)
+        (tmp_path / "repo").mkdir()
+        done = subprocess.run(
+            ["bash", str(_JOB)],
+            env=_job_env(tmp_path, STEP="clean", SPAN="tuning"),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert done.returncode == 3, done.stderr
+        assert not marker.exists()
+
+    def test_the_job_carries_the_guards(self) -> None:
+        """The post-lock jobs' pattern (``scripts/hpc/phase4/study1_phase4_run.pbs``)."""
+        code = _job_code()
+        assert "set -euo pipefail" in code
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            assert f"export {var}=1" in code
+        assert 'export PYTHONPATH="$REPO/src"' in code
+        assert 'PRECOMMIT_SHA="set-at-R"' in code
+        assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+        assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT"' in code
+        assert 'git diff --quiet HEAD -- src "$SCRIPT"' in code
+        assert 'git status --porcelain --untracked-files=all -- src "$SCRIPT"' in code
+        assert "realpath('$REPO/src') + os.sep" in code
+        assert "SCRIPT=scripts/study1_phase1_run.py" in code
+        assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
+
+    def test_the_job_does_not_fetch(self, pinned: PinnedJob) -> None:
+        """A compute node has no internet: the fetch runs on a login node, and the job refuses it."""
+        code, calls = pinned.run(STEP="fetch", SPAN="tuning")
+        assert code != 0 and calls == []
+
+    def test_the_tuning_cleaning(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="clean", SPAN="tuning")
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:] == [
+            "clean",
+            "--raw",
+            str(pinned.tmp / "raw"),
+            "--out",
+            str(pinned.tmp / "archive"),
+            "--span",
+            "tuning",
+        ]
+
+    def test_the_whole_span_cleaning_names_the_clone(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="clean", SPAN="archive")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="clean", SPAN="archive", CLONE_ARCHIVE="")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP="clean", SPAN="archive", CLONE_ARCHIVE="/ca")
+        assert code == 0 and calls[0][calls[0].index("--clone-archive") + 1] == "/ca"
+
+    def test_the_reproduction(self, pinned: PinnedJob) -> None:
+        code, calls = pinned.run(STEP="reproduce", REGISTRY="/reg.html", PUBLISHED="/res.html")
+        assert code == 0 and calls[0][1] == "reproduce"
+        args = calls[0]
+        assert args[args.index("--archive") + 1] == str(pinned.tmp / "archive")
+        assert args[args.index("--registry") + 1] == "/reg.html"
+        assert args[args.index("--published") + 1] == "/res.html"
+        assert args[args.index("--out") + 1] == str(pinned.tmp / "out")
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"STEP": "reproduce", "PUBLISHED": "/p"},
+            {"STEP": "reproduce", "REGISTRY": "/r"},
+            # Set but empty: `set -u` passes them, and only the job's own checks refuse them.
+            {"STEP": "reproduce", "REGISTRY": "", "PUBLISHED": "/p"},
+            {"STEP": "reproduce", "REGISTRY": "/r", "PUBLISHED": ""},
+            {"STEP": "clean", "SPAN": ""},
+            {"STEP": "clean"},
+            {"STEP": "clean", "SPAN": "main"},
+            {"STEP": "scan"},
+        ],
+        ids=[
+            "no_registry",
+            "no_published",
+            "empty_registry",
+            "empty_published",
+            "empty_span",
+            "no_span",
+            "main_is_not_a_cleaning",
+            "another_step",
+        ],
+    )
+    def test_a_step_without_what_it_needs_runs_nothing(
+        self, pinned: PinnedJob, env: dict[str, str]
+    ) -> None:
+        code, calls = pinned.run(**env)
+        assert code != 0 and calls == []
+
+    def test_the_mirror_of_each_missing_input_runs(self, pinned: PinnedJob) -> None:
+        """Without the mirror, a job refusing every submission would pass the case above."""
+        assert pinned.run(STEP="reproduce", REGISTRY="/r", PUBLISHED="/p")[0] == 0
+        assert pinned.run(STEP="clean", SPAN="tuning")[0] == 0

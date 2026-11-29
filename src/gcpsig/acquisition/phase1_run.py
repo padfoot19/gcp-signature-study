@@ -1,0 +1,1365 @@
+r"""Study 1's Phase-1 run, in steps: fetch the §4.1 span, clean it, and run §11's two checks.
+
+Why this exists
+---------------
+Every part of Phase 1 was built and nothing chained them (the registry's ``s1-archive-span``):
+:func:`~gcpsig.acquisition.download.download_archive` had no production caller,
+:func:`~gcpsig.acquisition.clean.clean_archive` ran only under test, and
+:func:`~gcpsig.acquisition.reproduction.reproduce_published_result`, §11's "reproduced", was read
+by nothing. This module is the chain, one step per call (``scripts/study1_phase1_run.py``), with
+the order in which the protocol lets each step touch the archive checked by machine before the
+step reads a byte.
+
+The contact order
+-----------------
+Fetching a day is RNG contact (``CLAUDE.md``). The protocol fixes when each part of the archive
+may be touched, and every step here refuses, with :class:`ContactOrderError`, a contact the
+protocol does not yet allow:
+
+- **The tuning set** (§4.3, 1998-08-01 to 1999-12-31) after the registration commit R. The
+  Lock-in clause: "Registration comes first because the archive is read only after it (§11). The
+  calibration then runs: the pseudorandom clone is built from the tuning set's files, which are
+  read only after registration." R is read from the pre-registration's header, as the post-lock
+  freeze reads it (:func:`gcpsig.audit.post_lock_freeze.registration_commit`); the step's commit
+  must contain R, and ``src/`` and the driver must be R's.
+- **The main set** (2000-01-01 to 2015-12-31) after the calibration commit K. The Lock-in clause:
+  "Before any main-set file is read:", whose first item is "K's hash and the manifest are filed on
+  OSF as an update to the registration". K is the commit that first added ``configs/registered.yaml``
+  (:func:`gcpsig.audit.post_lock_freeze.calibration_commit`), and must descend from R. The OSF
+  filing cannot be checked from the repository, so the main-set fetch takes the filing's
+  reference as a stated attestation and records it; it does not verify it.
+- **The main set's first read after K is its pseudorandom clone.** The Lock-in clause: "The first
+  read of the main set's files after K builds a pseudorandom clone of the main set and pushes it
+  through the Phase-4 scan (§6.8 item 5 (a-iv))." The clone is built by the Phase-4 driver's
+  ``clone`` step from the fetched raw files (:func:`gcpsig.controls.phase4_run.build_main_set_clone`),
+  so the fetch comes before it and is not a read in the clause's sense: it stores and hashes the
+  bytes and parses no value. Cleaning parses every value, so cleaning the whole span refuses until
+  the main-set clone's cleaned archive is labelled built at the same commit
+  (:func:`gcpsig.controls.phase4_run.read_clone_label`), the check the Phase-4 real fit makes. The
+  Phase-4 driver's own docstring records that the real archive's cleaning "outside this driver, is
+  not made to wait"; this step is that cleaning, and it waits.
+- **§11's whole-archive reproduction has no settled time**, and :func:`reproduce` refuses on that
+  ground (:data:`SECTION_11_TIMING_SETTLED`). Check 2 reads the event windows of GCP's published
+  events, 465 of whose 499 analysed events lie in the main set, so under the Lock-in clause it runs
+  after K and after the main-set clone's build. But the binding proposal makes the reproduction
+  the Phase-1 gate, "On failure: a Phase 1 hold --- no later phase proceeds" (``proposal_v2.tex``,
+  Phase 1), and Phase 6's tuning-set controls, whose verdicts K records, are a later phase; §3.3
+  lists "Stouffer Z reproduction" among the work done before registration, when the Lock-in clause
+  lets no archive file be read; and amendment 2026-11-13 (third entry) gives check 2, beside the
+  tuning-set clone, as a read that follows registration ("registration has to come before the
+  archive is read: §11's check 2 and the pseudorandom clone read the archive"), placing it nowhere
+  against K. Which reading governs is the owner's to decide. The step is built and tested on synthetic data, and runs
+  on the archive only once the question is settled and :data:`SECTION_11_TIMING_SETTLED` is set,
+  by amendment.
+
+Steps
+-----
+1. :func:`fetch_span` — every day of the tuning or the main set requested by the date walk
+   (:func:`~gcpsig.acquisition.download.download_archive`, one day a call), resumable: a day the
+   manifest records as fetched is not asked for again, and every outcome is appended to the
+   manifest (:data:`FETCH_MANIFEST`), a fetched day with its sha256 and size. The completeness
+   report (:func:`completeness_report`) says which days of the span are missing and why: absent (a
+   404) or failed, and whether the day is one of those GCP's server did not serve on 2026-11-07
+   (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`).
+2. :func:`clean_span` — the tuning set, or the whole §4.1 span, cleaned by
+   :func:`~gcpsig.acquisition.clean.clean_archive` (§4.2, GCP's error list) into a new, empty
+   directory, from exactly the manifest's files for the span, each checked against its recorded
+   sha256 first; the record (:data:`CLEAN_RECORD`) says what was cleaned, and lists the parquet it
+   wrote by sha256. The directory is therefore exactly this invocation's
+   (``s1-clean-archive-output-scope`` stays open for ``clean_archive`` itself).
+3. :func:`reproduce` — §11's two checks on the whole span's cleaned archive, the pinned registry
+   snapshot (:data:`REGISTRY_SNAPSHOT_SHA256`) and the results-page snapshot the committed
+   correspondence is pinned to, with each event's window coverage (:func:`window_coverage`): the
+   seconds of its registered window the cleaned archive holds against the seconds registered,
+   partly covered events marked. Coverage is disclosure and changes no Z. The verdict is written
+   once (:data:`VERDICT_FILE`) and read back (:func:`read_phase1_verdict`).
+4. :func:`run_status` — what is recorded, reading no trial value.
+
+What this does not check
+------------------------
+That K's hash was filed on OSF (an attestation, recorded); which bytes GCP analysed
+(``docs/phase1_diagnostics.md`` 2026-11-07); and that nothing outside these steps read a file
+(the order checked is these steps'). The Phase-1 hold itself, Phases 3-5 refusing without a
+reproduced verdict, is not built (``s1-phase1-integrity-gate``).
+
+References
+----------
+- ``docs/pre_registration.md``: the Lock-in clause; §3.3; §4.1-§4.3; §11 (the Phase 1 data
+  integrity check, amendment 2026-11-10, seventh entry); §1.3.
+- ``docs/proposal_v2.tex``, Phase 1 (the gate and the hold).
+- ``docs/amendments.md`` 2026-11-10 (seventh entry), 2026-11-13 (third and fourth entries),
+  2026-11-20 (the date walk).
+- ``docs/phase1_diagnostics.md`` 2026-11-07 (what the server holds), 2026-11-13 (check 1's run).
+- ``docs/freeze_provenance.md`` §2.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from enum import Enum
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from gcpsig.acquisition._gcp_format import (
+    ARCHIVE_END,
+    ARCHIVE_START,
+    DAILY_FILENAME_TEMPLATE,
+)
+from gcpsig.acquisition.clean import clean_archive
+from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS, download_archive
+from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
+from gcpsig.acquisition.reproduction import (
+    DEFAULT_CORRESPONDENCE_PATH,
+    Phase1Reproduction,
+    load_published_correspondence,
+    load_published_results,
+    reproduce_published_result,
+    reproduction_report,
+)
+from gcpsig.acquisition.validate import RecipeKind, route_recipe
+from gcpsig.audit.post_lock_freeze import (
+    PREREG_REL,
+    calibration_commit,
+    registration_commit,
+)
+from gcpsig.config import MAIN_SET, TUNING_SET
+from gcpsig.controls.phase4_run import read_clone_label
+from gcpsig.controls.phase4_scan_run import read_record, write_exclusive
+from gcpsig.controls.runners._verdict import write_verdict
+
+# ------------------------------------------------------------------------------------- constants
+
+#: The days each step reads, by name: §4.3's two sets, and §4.1's whole span. The fetch reads the
+#: tuning set or the main set; the cleaning, the tuning set or the whole span.
+SPANS: Final[dict[str, tuple[date, date]]] = {
+    "tuning": TUNING_SET,
+    "main": MAIN_SET,
+    "archive": (ARCHIVE_START, ARCHIVE_END),
+}
+FETCH_SPANS: Final[tuple[str, ...]] = ("tuning", "main")
+CLEAN_SPANS: Final[tuple[str, ...]] = ("tuning", "archive")
+
+#: The fetch's append-only record, in the raw directory: one JSON object a line.
+FETCH_MANIFEST: Final[str] = "phase1_fetch_manifest.jsonl"
+#: The completeness report over the whole span, rewritten by each fetch.
+FETCH_COMPLETENESS: Final[str] = "phase1_fetch_completeness.json"
+#: The cleaning's record, in the cleaned directory beside the parquet.
+CLEAN_RECORD: Final[str] = "phase1_clean_record.json"
+#: The reproduction's verdict, under its output directory.
+CONTROL_ID: Final[str] = "phase1_reproduction"
+VERDICT_FILE: Final[str] = f"{CONTROL_ID}.json"
+
+#: The days of §4.1's span GCP's server did not serve on 2026-11-07: a HEAD of every day its
+#: listings omit answered 404 (``docs/phase1_diagnostics.md`` 2026-11-07, "Study 1's missing
+#: days"; 31 of the span's 6,362). A fetch that finds one absent finds the gap that was measured.
+KNOWN_ABSENT_DAYS: Final[frozenset[date]] = frozenset(
+    [date(1998, 8, d) for d in range(1, 5)]
+    + [date(2005, 9, 28), date(2008, 7, 19), date(2008, 12, 29), date(2010, 5, 1)]
+    + [date(2011, 8, d) for d in range(20, 24)]
+    + [date(2012, 8, 12)]
+    + [date(2015, 12, d) for d in range(14, 32)]
+)
+#: Days served on 2026-11-07 with a body too small to hold a day: ``basketdata-2014-01-01.csv.gz``
+#: at 46 bytes, which the fetch's size floor refuses, so it lands among the failed days (the same
+#: entry).
+KNOWN_UNDERSIZED_DAYS: Final[frozenset[date]] = frozenset({date(2014, 1, 1)})
+
+#: The registry snapshot the analysis reads, ``pred_formal.html`` as saved on 2026-09-26: the
+#: snapshot the Phase-4 calendar was built from and §11's check 1 was run on
+#: (``docs/phase1_diagnostics.md`` 2026-11-13). Held in ``scripts/study1_phase4_control_sizing.py``
+#: as ``REGISTRY_SHA256`` too; a test keeps the two equal. §4.1 has it "fixed at lock-in by its
+#: sha256, recorded in the lock record", which is not built (``s1-registry-representation-
+#: independence``).
+REGISTRY_SNAPSHOT_SHA256: Final[str] = (
+    "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
+)
+#: The correspondence between GCP's two pages (§11, check 1). Its ``snapshot_sha256`` is the pin of
+#: the results page.
+CORRESPONDENCE_PATH: Final[Path] = DEFAULT_CORRESPONDENCE_PATH
+
+#: Whether the protocol settles when §11's whole-archive reproduction may run. It does not (the
+#: module docstring), so :func:`reproduce` refuses. Setting it is the owner's decision, by
+#: amendment. Set, the step reads an archive cleaned by :func:`clean_span` over the whole span,
+#: which needs K and the main-set clone; an option that runs check 2 earlier changes the cleaning's
+#: gate too.
+SECTION_11_TIMING_SETTLED: Final[bool] = False
+
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+_COMMIT_HEX = re.compile(r"[0-9a-f]{40}")
+_GIT_TIMEOUT_SECONDS: Final[float] = 60.0
+
+
+class ContactOrderError(RuntimeError):
+    """A step asked to touch a part of the archive the protocol does not yet let it touch."""
+
+
+class Contact(Enum):
+    """What a step reads, as the Lock-in clause orders it."""
+
+    #: The tuning set's files: after R.
+    TUNING = "tuning"
+    #: The main set's files: after K.
+    MAIN = "main"
+
+
+#: The contact each span is.
+_CONTACT: Final[dict[str, Contact]] = {
+    "tuning": Contact.TUNING,
+    "main": Contact.MAIN,
+    "archive": Contact.MAIN,
+}
+
+
+def _no_check() -> None:
+    return None
+
+
+def span_days(span: str) -> list[date]:
+    """Return every day of the named span, in order.
+
+    Raises
+    ------
+    ValueError
+        If ``span`` is not one of :data:`SPANS`.
+    """
+    if span not in SPANS:
+        raise ValueError(f"no span {span!r}; the spans are {sorted(SPANS)}")
+    first, last = SPANS[span]
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+# ------------------------------------------------------------------------------- the lock state
+
+
+@dataclass(frozen=True)
+class LockState:
+    """Where the repository stands against the two commits the Lock-in clause names.
+
+    Read by :func:`read_lock_state`; :func:`contact_failures` reads what it allows.
+    """
+
+    #: The commit the step runs at.
+    head: str
+    #: R as the pre-registration's header records it, resolved to a full hash; ``None`` while the
+    #: document is a draft.
+    registration_commit: str | None
+    #: The header names R but git cannot resolve it to a commit.
+    registration_unreadable: bool
+    #: R is an ancestor of the step's commit (or is it).
+    head_contains_r: bool
+    #: ``src/`` and the driver are byte-identical to R's.
+    code_at_r: bool
+    #: K, the commit that first added ``configs/registered.yaml`` in the step's history; ``None``
+    #: before calibration.
+    calibration_commit: str | None
+    #: R is an ancestor of K.
+    k_descends_from_r: bool
+
+    def as_record(self) -> dict[str, Any]:
+        """Return the state as a record carries it."""
+        return {
+            "head": self.head,
+            "registration_commit": self.registration_commit,
+            "registration_unreadable": self.registration_unreadable,
+            "head_contains_r": self.head_contains_r,
+            "code_at_r": self.code_at_r,
+            "calibration_commit": self.calibration_commit,
+            "k_descends_from_r": self.k_descends_from_r,
+        }
+
+
+def _git(args: Sequence[str], repo: Path) -> subprocess.CompletedProcess[str] | None:
+    """Run git in ``repo`` (no ``-C``: Atlas's login nodes have git 1.8.3); ``None`` if it cannot."""
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _is_ancestor(older: str, newer: str, repo: Path) -> bool:
+    done = _git(["merge-base", "--is-ancestor", older, newer], repo)
+    return done is not None and done.returncode == 0
+
+
+def read_lock_state(repo: Path, *, driver: Path) -> LockState:
+    """Read R, K and the step's commit from the repository ``repo``.
+
+    Parameters
+    ----------
+    repo
+        The repository's top level.
+    driver
+        The driver script, whose bytes must be R's as ``src/``'s must.
+
+    Raises
+    ------
+    RuntimeError
+        If git cannot name the step's commit.
+    """
+    repo = Path(repo).resolve()
+    done = _git(["rev-parse", "HEAD"], repo)
+    if done is None or done.returncode != 0 or not _COMMIT_HEX.fullmatch(done.stdout.strip()):
+        raise RuntimeError(f"git cannot name the commit of {repo}")
+    head = done.stdout.strip()
+    header_r = registration_commit((repo / PREREG_REL).read_text(encoding="utf-8"))
+    r: str | None = None
+    unreadable = False
+    head_contains_r = False
+    code_at_r = False
+    if header_r is not None:
+        resolved = _git(["rev-parse", "--verify", "--quiet", f"{header_r}^{{commit}}"], repo)
+        if resolved is None or resolved.returncode != 0:
+            unreadable = True
+        else:
+            r = resolved.stdout.strip()
+            head_contains_r = _is_ancestor(r, head, repo)
+            driver_rel = Path(driver).resolve().relative_to(repo).as_posix()
+            same = _git(["diff", "--quiet", r, head, "--", "src", driver_rel], repo)
+            code_at_r = same is not None and same.returncode == 0
+    k = calibration_commit(repo)
+    return LockState(
+        head=head,
+        registration_commit=r,
+        registration_unreadable=unreadable,
+        head_contains_r=head_contains_r,
+        code_at_r=code_at_r,
+        calibration_commit=k,
+        k_descends_from_r=bool(k and r and _is_ancestor(r, k, repo)),
+    )
+
+
+def contact_failures(state: LockState, contact: Contact) -> list[str]:
+    """Return each reason the Lock-in clause does not yet allow ``contact``; empty if it does.
+
+    The tuning set needs R recorded, readable and in the step's history, with ``src/`` and the
+    driver R's; the main set needs that and K, descending from R.
+    """
+    failures: list[str] = []
+    if state.registration_unreadable:
+        failures.append("the header names a registration commit R that git cannot read")
+    elif state.registration_commit is None:
+        failures.append(
+            "the pre-registration records no registration commit R: it is a draft, and the "
+            "archive is read only after registration (the Lock-in clause)"
+        )
+    else:
+        if not state.head_contains_r:
+            failures.append(f"this commit {state.head[:12]} does not contain R")
+        if not state.code_at_r:
+            failures.append("src/ or the driver differs from R's")
+    if contact is Contact.MAIN:
+        if state.calibration_commit is None:
+            failures.append(
+                "no calibration commit K has added configs/registered.yaml: no main-set file is "
+                "read before K (the Lock-in clause)"
+            )
+        elif not state.k_descends_from_r:
+            failures.append("the calibration commit K does not descend from R")
+    return failures
+
+
+def require_contact(state: LockState, contact: Contact) -> None:
+    """Refuse ``contact`` unless the Lock-in clause allows it.
+
+    Raises
+    ------
+    ContactOrderError
+        Listing every reason (:func:`contact_failures`).
+    """
+    failures = contact_failures(state, contact)
+    if failures:
+        raise ContactOrderError(
+            f"the {contact.value} set's files may not be touched yet: " + "; ".join(failures)
+        )
+
+
+# -------------------------------------------------------------------------------------- the fetch
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True)
+class DayRecord:
+    """A day's latest outcome in the fetch manifest."""
+
+    day: date
+    #: ``"fetched"``, ``"absent"`` (the server answered 404) or ``"failed"``.
+    status: str
+    sha256: str | None
+    size: int | None
+
+
+_DAY_STATUSES: Final[frozenset[str]] = frozenset({"fetched", "absent", "failed"})
+
+
+def read_manifest(raw_dir: Path) -> dict[date, DayRecord]:
+    """Return each day's latest outcome in the raw directory's fetch manifest.
+
+    A later line for a day replaces an earlier one: an absent or failed day asked for again. A
+    final line with no newline is a write the process did not finish, and is not read.
+
+    Raises
+    ------
+    ValueError
+        If a line is not a run or day record of the manifest's form.
+    """
+    path = Path(raw_dir) / FETCH_MANIFEST
+    if not path.exists():
+        return {}
+    days: dict[date, DayRecord] = {}
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    complete = lines[:-1]  # the last element is "" after a final newline, or an unfinished write
+    for number, line in enumerate(complete, start=1):
+        try:
+            doc = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}: line {number} is not JSON") from exc
+        if not isinstance(doc, dict) or doc.get("kind") not in {"run", "day"}:
+            raise ValueError(f"{path}: line {number} is neither a run nor a day record")
+        if doc["kind"] == "run":
+            continue
+        status = doc.get("status")
+        if status not in _DAY_STATUSES:
+            raise ValueError(f"{path}: line {number} has status {status!r}")
+        sha, size = doc.get("sha256"), doc.get("size")
+        if status == "fetched" and not (
+            isinstance(sha, str) and _SHA256_HEX.fullmatch(sha) and type(size) is int and size >= 0
+        ):
+            raise ValueError(f"{path}: line {number} records a fetch without a sha256 and size")
+        try:
+            day = date.fromisoformat(str(doc.get("day")))
+        except ValueError as exc:
+            raise ValueError(f"{path}: line {number} names no day") from exc
+        days[day] = DayRecord(
+            day=day,
+            status=str(status),
+            sha256=sha if status == "fetched" else None,
+            size=size if status == "fetched" else None,
+        )
+    return days
+
+
+def _append(path: Path, doc: Mapping[str, Any]) -> None:
+    """Append one line to the manifest, durably, after cutting any unfinished final write.
+
+    The last byte is read on every append, the whole file only when a final write is unfinished,
+    so a 6,362-day fetch does not reread its manifest once a day.
+    """
+    if path.exists() and path.stat().st_size:
+        with path.open("rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            unfinished = handle.read(1) != b"\n"
+        if unfinished:
+            data = path.read_bytes()
+            with path.open("r+b") as handle:
+                handle.truncate(data.rfind(b"\n") + 1)
+    line = json.dumps(doc, sort_keys=True, default=str) + "\n"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(line)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _day_file(raw_dir: Path, day: date) -> Path:
+    return Path(raw_dir) / DAILY_FILENAME_TEMPLATE.format(day=day.isoformat())
+
+
+def fetch_span(
+    raw_dir: Path,
+    span: str,
+    *,
+    state: LockState,
+    git_head: str,
+    osf_k_update: str | None = None,
+    rate_limit_bps: int = DEFAULT_RATE_LIMIT_BPS,
+    before_record: Callable[[], None] = _no_check,
+) -> dict[str, Any]:
+    """Fetch every day of the tuning or the main set not yet fetched, recording each outcome.
+
+    One request a day, by :func:`~gcpsig.acquisition.download.download_archive` (§4.1, amendment
+    2026-11-20). A day the manifest records as fetched is not asked for again; an absent or failed
+    one is. Each outcome is appended to :data:`FETCH_MANIFEST` as it lands, a fetched day with the
+    sha256 and size of the file the server sent, so a killed run loses at most the day in flight.
+    The whole span's :func:`completeness_report` is rewritten at the end.
+
+    Parameters
+    ----------
+    raw_dir
+        Where the daily files and the manifest live; created if missing.
+    span
+        ``"tuning"`` (after R) or ``"main"`` (after K).
+    state
+        The repository's :class:`LockState`.
+    git_head
+        The commit each line names.
+    osf_k_update
+        For the main set: the reference of the OSF update that filed K's hash and the calibration
+        manifest, which the Lock-in clause puts before any main-set read. Recorded, not verified.
+    rate_limit_bps
+        The download rate; GCP's documented 125 KB/s by default.
+    before_record
+        Called before each line is written: the driver's check that its code has not moved.
+
+    Returns
+    -------
+    dict
+        The span's completeness report.
+
+    Raises
+    ------
+    ContactOrderError
+        If the Lock-in clause does not yet allow the span (:func:`require_contact`), or the main
+        set is asked for with no OSF reference. Raised before any request.
+    ValueError
+        If ``span`` is not ``"tuning"`` or ``"main"``; the manifest is malformed; a day it records
+        as fetched has no file of the recorded size; or the fetcher's report is not one day's.
+    """
+    if span not in FETCH_SPANS:
+        raise ValueError(f"the fetch reads the tuning set or the main set, not {span!r}")
+    contact = _CONTACT[span]
+    require_contact(state, contact)
+    if contact is Contact.MAIN and not (osf_k_update and osf_k_update.strip()):
+        raise ContactOrderError(
+            "the main set's files are read only after K's hash and the calibration manifest are "
+            "filed on OSF (the Lock-in clause); name that update (--k-osf-update)"
+        )
+    raw = Path(raw_dir)
+    raw.mkdir(parents=True, exist_ok=True)
+    manifest = read_manifest(raw)
+    days = span_days(span)
+    moved = [
+        day.isoformat()
+        for day in days
+        if (rec := manifest.get(day)) is not None
+        and rec.status == "fetched"
+        and (not _day_file(raw, day).is_file() or _day_file(raw, day).stat().st_size != rec.size)
+    ]
+    if moved:
+        raise ValueError(
+            f"days recorded as fetched have no file of the recorded size in {raw}: {moved[:10]}"
+            + (f" and {len(moved) - 10} more" if len(moved) > 10 else "")
+        )
+    path = raw / FETCH_MANIFEST
+    before_record()
+    _append(
+        path,
+        {
+            "kind": "run",
+            "span": span,
+            "started": _now(),
+            "git_head": git_head,
+            "lock_state": state.as_record(),
+            "osf_k_update": osf_k_update,
+            "rate_limit_bps": rate_limit_bps,
+        },
+    )
+    for day in days:
+        rec = manifest.get(day)
+        if rec is not None and rec.status == "fetched":
+            continue
+        # Looked up at call time, so the tests substitute the fetcher; resume is off, so every
+        # file the manifest records is one this call fetched.
+        report = download_archive(day, day, raw, resume=False, rate_limit_bps=rate_limit_bps)
+        line: dict[str, Any] = {"kind": "day", "day": day.isoformat(), "at": _now()}
+        if report.n_requested != 1 or (report.start_date, report.end_date) != (day, day):
+            raise ValueError(f"the fetcher's report for {day} is not one day's: {report!r}")
+        if report.n_downloaded == 1:
+            target = _day_file(raw, day)
+            if not target.is_file():
+                raise ValueError(f"the fetcher reported {day} fetched and wrote no {target.name}")
+            line.update(status="fetched", sha256=_sha256(target), size=target.stat().st_size)
+        elif report.absent_dates == (day,):
+            line["status"] = "absent"
+        elif report.failed_dates == (day,):
+            line["status"] = "failed"
+        else:
+            raise ValueError(f"the fetcher's report for {day} names no outcome: {report!r}")
+        line["git_head"] = git_head
+        before_record()
+        _append(path, line)
+    archive_report = completeness_report(raw, "archive")
+    _write_json_replacing(raw / FETCH_COMPLETENESS, archive_report)
+    return completeness_report(raw, span)
+
+
+def _write_json_replacing(path: Path, doc: Mapping[str, Any]) -> None:
+    """Write a report whole, replacing the one there: a status, not a verdict."""
+    staged = path.with_name(f".{path.name}.partial")
+    staged.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    staged.replace(path)
+
+
+def _missing_why(day: date, rec: DayRecord | None) -> tuple[str, str, bool]:
+    """Return a missing day's status, why it is missing, and whether a cleaning may pass it."""
+    if rec is None:
+        return "not_requested", "not requested yet", False
+    if rec.status == "absent":
+        if day in KNOWN_ABSENT_DAYS:
+            return (
+                "absent",
+                "the server answered 404; one of the days it did not serve on 2026-11-07",
+                True,
+            )
+        return (
+            "absent",
+            "the server answered 404, and it served this day on 2026-11-07: ask again, and if it "
+            "stays absent, a change in the archive to record",
+            False,
+        )
+    if day in KNOWN_UNDERSIZED_DAYS:
+        return (
+            "failed",
+            "the request failed; on 2026-11-07 this day was served at 46 bytes, below the size floor",
+            True,
+        )
+    return (
+        "failed",
+        "the request failed (an exhausted retry, a client error other than 404, or a body that is "
+        "not a gzip stream above the size floor): ask again",
+        False,
+    )
+
+
+def completeness_report(raw_dir: Path, span: str = "archive") -> dict[str, Any]:
+    """Report a span's fetch against its days: which are held, which are missing, and why.
+
+    A missing day is ``not_requested``, ``absent`` (the server answered 404) or ``failed``, each
+    with the reason, and ``passable`` when it is a day the server did not hold on 2026-11-07
+    (:data:`KNOWN_ABSENT_DAYS`, :data:`KNOWN_UNDERSIZED_DAYS`), which the cleaning accepts as the
+    archive's own gap. Reads the manifest and nothing else.
+
+    Raises
+    ------
+    ValueError
+        If ``span`` is not one of :data:`SPANS`, or the manifest is malformed.
+    """
+    days = span_days(span)
+    manifest = read_manifest(Path(raw_dir))
+    missing: list[dict[str, Any]] = []
+    served_gaps: list[str] = []
+    counts = {"fetched": 0, "absent": 0, "failed": 0, "not_requested": 0}
+    total_bytes = 0
+    for day in days:
+        rec = manifest.get(day)
+        if rec is not None and rec.status == "fetched":
+            counts["fetched"] += 1
+            total_bytes += rec.size or 0
+            if day in KNOWN_ABSENT_DAYS | KNOWN_UNDERSIZED_DAYS:
+                served_gaps.append(day.isoformat())
+            continue
+        status, why, passable = _missing_why(day, rec)
+        counts[status] += 1
+        missing.append(
+            {
+                "day": day.isoformat(),
+                "status": status,
+                "why": why,
+                "known_2026_11_07": day in KNOWN_ABSENT_DAYS | KNOWN_UNDERSIZED_DAYS,
+                "passable": passable,
+            }
+        )
+    first, last = SPANS[span]
+    return {
+        "span": span,
+        "first_day": first.isoformat(),
+        "last_day": last.isoformat(),
+        "n_days": len(days),
+        "counts": counts,
+        "bytes": total_bytes,
+        "complete": counts["fetched"] == len(days),
+        "cleanable": all(m["passable"] for m in missing),
+        "missing": missing,
+        "known_gaps_now_served": served_gaps,
+    }
+
+
+# ----------------------------------------------------------------------------------- the cleaning
+
+
+def _main_set_clone_seen(clone_archive: Path | None, *, git_head: str) -> dict[str, Any]:
+    """Read the built main-set clone the whole span's cleaning waits for.
+
+    Raises
+    ------
+    ContactOrderError
+        With no clone archive, or one :func:`~gcpsig.controls.phase4_run.read_clone_label`
+        refuses: the main set's first read after K is its clone's build.
+    """
+    if clone_archive is None:
+        raise ContactOrderError(
+            "the first read of the main set's files after K builds its pseudorandom clone (the "
+            "Lock-in clause, §6.8 item 5 (a-iv)); name the clone's cleaned archive (--clone-archive)"
+        )
+    try:
+        label = read_clone_label(Path(clone_archive), git_head=git_head)
+    except ValueError as exc:
+        raise ContactOrderError(
+            f"the main-set clone is not shown built at this commit: {exc}"
+        ) from exc
+    return {
+        "archive": str(Path(clone_archive).resolve()),
+        "label_sha256": label["label_sha256"],
+        "git_head": label["git_head"],
+    }
+
+
+def _parquet_digests(directory: Path) -> dict[str, str]:
+    return {p.name: _sha256(p) for p in sorted(Path(directory).glob("*.parquet"))}
+
+
+def clean_span(
+    raw_dir: Path,
+    out_dir: Path,
+    span: str,
+    *,
+    state: LockState,
+    git_head: str,
+    clone_archive: Path | None = None,
+    before_record: Callable[[], None] = _no_check,
+) -> dict[str, Any]:
+    """Clean the tuning set, or the whole span, into a new directory, from the fetched files.
+
+    The files cleaned are exactly the manifest's fetched files for the span, each checked against
+    its recorded sha256 first, and staged by link so that :func:`~gcpsig.acquisition.clean.
+    clean_archive` (§4.2, GCP's error list by default) reads no other file of the raw directory.
+    ``out_dir`` must be new or empty, so the directory is exactly this invocation's output.
+
+    The record (:data:`CLEAN_RECORD`) carries the span, the commits, each cleaned file's sha256,
+    the days the archive did not hold, the cleaning's counts (§4.1 reports the out-of-bound trials
+    over the analysed span, and the leap seconds dropped), each year's sidecar, the main-set clone
+    the cleaning waited for, and the sha256 of every parquet file written. It is written last, and
+    once.
+
+    Parameters
+    ----------
+    raw_dir
+        The fetch's raw directory.
+    out_dir
+        A new or empty directory for the cleaned archive.
+    span
+        ``"tuning"`` (after R) or ``"archive"``, the whole §4.1 span (after K and the main-set
+        clone's build).
+    state, git_head, before_record
+        As :func:`fetch_span`.
+    clone_archive
+        For the whole span: the main-set clone's cleaned archive, labelled built at ``git_head``.
+
+    Raises
+    ------
+    ContactOrderError
+        If the Lock-in clause does not yet allow the span, or the whole span is asked for before
+        the main-set clone is shown built. Raised before any file is read.
+    ValueError
+        If ``span`` is not ``"tuning"`` or ``"archive"``; a clone archive is given for the tuning
+        set; ``out_dir`` holds anything; a day of the span is unrequested, failed or absent other
+        than as the archive's measured gaps (:func:`completeness_report`); or a file's sha256 is
+        not the recorded one.
+    """
+    if span not in CLEAN_SPANS:
+        raise ValueError(f"the cleaning reads the tuning set or the whole span, not {span!r}")
+    contact = _CONTACT[span]
+    require_contact(state, contact)
+    clone: dict[str, Any] | None = None
+    if span == "archive":
+        clone = _main_set_clone_seen(clone_archive, git_head=git_head)
+    elif clone_archive is not None:
+        raise ValueError("the tuning set's cleaning waits for no clone; pass no clone archive")
+    out = Path(out_dir)
+    if out.exists() and any(out.iterdir()):
+        raise ValueError(f"{out} holds files already; the archive is cleaned into a new directory")
+    raw = Path(raw_dir)
+    report = completeness_report(raw, span)
+    blocking = [m for m in report["missing"] if not m["passable"]]
+    if blocking:
+        shown = ", ".join(f"{m['day']} ({m['status']})" for m in blocking[:10])
+        raise ValueError(
+            f"the fetch of the {span} span is not cleanable: {shown}"
+            + (f" and {len(blocking) - 10} more" if len(blocking) > 10 else "")
+        )
+    manifest = read_manifest(raw)
+    fetched = {day: rec for day in span_days(span) if (rec := manifest.get(day)) and rec.sha256}
+    wrong = [
+        day.isoformat()
+        for day, rec in fetched.items()
+        if _sha256(_day_file(raw, day)) != rec.sha256
+    ]
+    if wrong:
+        raise ValueError(f"files whose sha256 is not the fetch's record: {wrong[:10]}")
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}.raw-", dir=out.parent) as staging:
+        for day in fetched:
+            source = _day_file(raw, day).resolve()
+            (Path(staging) / source.name).symlink_to(source)
+        cleaned = clean_archive(Path(staging), out)
+    before_record()
+    record: dict[str, Any] = {
+        "what": (
+            "Study 1's cleaned archive (pre-registration §4.1, §4.2), written by one invocation "
+            "into a new directory from the fetch's files for the span"
+        ),
+        "complete": True,
+        "span": span,
+        "first_day": SPANS[span][0].isoformat(),
+        "last_day": SPANS[span][1].isoformat(),
+        "git_head": git_head,
+        "lock_state": state.as_record(),
+        "main_set_clone": clone,
+        "fetch_manifest_sha256": _sha256(raw / FETCH_MANIFEST),
+        "raw_sha256": {day.isoformat(): rec.sha256 for day, rec in fetched.items()},
+        "missing_days": report["missing"],
+        "counts": {
+            "days_processed": cleaned.days_processed,
+            "days_removed": cleaned.days_removed,
+            "days_short": cleaned.days_short,
+            "total_seconds": cleaned.total_seconds,
+            "total_egg_seconds": cleaned.total_egg_seconds,
+            "null_trials": cleaned.null_trials,
+            "out_of_bound_trials": cleaned.out_of_bound_trials,
+            "rotten_egg_seconds": cleaned.rotten_egg_seconds,
+            "out_of_support_trials": cleaned.out_of_support_trials,
+            "leap_seconds_dropped": cleaned.leap_seconds_dropped,
+            "unsynchronised_egg_seconds": cleaned.unsynchronised_egg_seconds,
+        },
+        "out_of_bound_disclosure": (
+            "§4.1: no out-of-bound trial over the span, so the stream may have been cleaned "
+            "upstream, and the retention rule and §8's out-of-bound arm had nothing to act on"
+            if cleaned.out_of_bound_trials == 0
+            else f"§4.1: {cleaned.out_of_bound_trials} out-of-bound trials over the span"
+        ),
+        "years": [summary.to_metadata_dict() for summary in cleaned.years],
+        "parquet_sha256": _parquet_digests(out),
+    }
+    write_exclusive(out / CLEAN_RECORD, (json.dumps(record, indent=1) + "\n").encode("utf-8"))
+    return record
+
+
+def read_clean_record(archive_dir: Path, *, span: str, git_head: str) -> dict[str, Any]:
+    """Return the cleaning's record, refusing it unless it is this span's, at this commit, intact.
+
+    Raises
+    ------
+    ValueError
+        Listing every failure: no record, a record that is not complete, of another span or
+        commit, or whose parquet list is not the parquet beside it, by name and sha256.
+    """
+    path = Path(archive_dir) / CLEAN_RECORD
+    if not path.is_file():
+        raise ValueError(
+            f"{archive_dir} holds no {CLEAN_RECORD}: it was not cleaned by this driver"
+        )
+    doc = read_record(path)
+    failures = []
+    if doc.get("complete") is not True:
+        failures.append("the record is not complete")
+    if doc.get("span") != span:
+        failures.append(f"the record is of the {doc.get('span')!r} span, not {span!r}")
+    if doc.get("git_head") != git_head:
+        failures.append(f"it was cleaned at {doc.get('git_head')!r}, not at {git_head!r}")
+    listed = doc.get("parquet_sha256")
+    if not isinstance(listed, dict) or not listed:
+        failures.append("it lists no parquet")
+    elif listed != _parquet_digests(Path(archive_dir)):
+        failures.append("the parquet beside it is not the parquet it lists, by name and sha256")
+    if failures:
+        raise ValueError(f"{path} is not this run's cleaned archive: " + "; ".join(failures))
+    return doc
+
+
+# ---------------------------------------------------------------------------- window coverage
+
+
+def _seconds(value: Any) -> int:
+    """Whole seconds since the epoch of a timestamp a row group's statistics give."""
+    stamp = pd.Timestamp(value)
+    if stamp.tzinfo is None:
+        stamp = stamp.tz_localize("UTC")
+    return int(stamp.value // 1_000_000_000)
+
+
+def _epoch(moment: datetime) -> int:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return math.floor(moment.timestamp())
+
+
+def window_seconds_present(
+    processed_dir: Path, windows: Sequence[tuple[datetime, datetime]]
+) -> list[int]:
+    """Return, for each window ``[start, end]``, the whole seconds at which the archive holds a row.
+
+    A second is held when the cleaned archive has a row stamped with it, for any egg, whatever its
+    value: a null trial is a held second (§4.2's null fraction is another reading), an absent
+    second is not. Both ends are included, as the registry writes them and the event loader reads
+    them. Only the ``timestamp`` column is read, one row group at a time, and only the row groups
+    whose statistics overlap a window.
+    """
+    spans = [(_epoch(start), _epoch(end)) for start, end in windows]
+    counts = [0] * len(spans)
+    last = [-(2**62)] * len(spans)
+    if not spans:
+        return counts
+    years = sorted(
+        {
+            year
+            for lo, hi in spans
+            for year in range(
+                datetime.fromtimestamp(lo, timezone.utc).year,
+                datetime.fromtimestamp(hi, timezone.utc).year + 1,
+            )
+        }
+    )
+    for year in years:
+        path = Path(processed_dir) / f"{year}.parquet"
+        if not path.exists():
+            continue
+        parquet = pq.ParquetFile(path)
+        column = parquet.schema_arrow.get_field_index("timestamp")
+        for group in range(parquet.num_row_groups):
+            stats = parquet.metadata.row_group(group).column(column).statistics
+            if stats is not None and stats.has_min_max:
+                g_lo, g_hi = _seconds(stats.min), _seconds(stats.max)
+                hits = [i for i, (lo, hi) in enumerate(spans) if lo <= g_hi and hi >= g_lo]
+            else:
+                hits = list(range(len(spans)))
+            if not hits:
+                continue
+            stamps = parquet.read_row_group(group, columns=["timestamp"]).column("timestamp")
+            seconds = np.unique(
+                np.asarray(
+                    stamps.cast(pa.timestamp("s", tz=stamps.type.tz), safe=False).cast(pa.int64())
+                )
+            )
+            for i in hits:
+                lo, hi = spans[i]
+                # Rows are in time order across groups, so a second split between two groups is
+                # counted in the first and skipped in the second.
+                lo = max(lo, last[i] + 1)
+                left = int(np.searchsorted(seconds, lo, side="left"))
+                right = int(np.searchsorted(seconds, hi, side="right"))
+                if right > left:
+                    counts[i] += right - left
+                    last[i] = int(seconds[right - 1])
+    return counts
+
+
+def _registered_seconds(start: datetime, end: datetime) -> int:
+    return _epoch(end) - _epoch(start) + 1
+
+
+def window_coverage(
+    processed_dir: Path, events: Sequence[EventRecord], reproduction: Phase1Reproduction
+) -> list[dict[str, Any]]:
+    """Report each event's registered seconds against the seconds the cleaned archive holds.
+
+    The commitment ``s1-phase1-window-coverage-disclosure``: an event scored on only part of its
+    registered window must be distinguishable from one scored on all of it. Each row gives the
+    event's registered seconds (each window's, both ends included, summed as the recipe
+    concatenates its windows), the seconds held (:func:`window_seconds_present`), ``coverage``
+    (``"full"``, ``"partial"`` or ``"none"``), and whether check 2 compared it, or why it left it
+    out. Disclosure only: it changes no Z.
+    """
+    pipeline = reproduction.pipeline
+    compared = {c.event_id for c in pipeline.compared} if pipeline is not None else set()
+    left_out = dict(pipeline.left_out) if pipeline is not None else {}
+    windows = [(event.id, start, end) for event in events for start, end in event.windows]
+    present = window_seconds_present(processed_dir, [(s, e) for _, s, e in windows])
+    registered: dict[int, int] = {}
+    held: dict[int, int] = {}
+    for (event_id, start, end), n in zip(windows, present, strict=True):
+        registered[event_id] = registered.get(event_id, 0) + _registered_seconds(start, end)
+        held[event_id] = held.get(event_id, 0) + n
+    rows = []
+    for event in events:
+        n_reg, n_held = registered.get(event.id, 0), held.get(event.id, 0)
+        coverage = "none" if n_held == 0 else ("full" if n_held == n_reg else "partial")
+        rows.append(
+            {
+                "event_id": event.id,
+                "recipe_kind": route_recipe(event.recipe).value,
+                "seconds_registered": n_reg,
+                "seconds_present": n_held,
+                "coverage": coverage,
+                "compared": event.id in compared,
+                "left_out_reason": left_out.get(event.id),
+            }
+        )
+    return rows
+
+
+# ------------------------------------------------------------------------------ the reproduction
+
+
+@dataclass(frozen=True)
+class Phase1RunResult:
+    """What the reproduction's verdict records: §11's report, the coverage, the disclosures."""
+
+    #: :func:`~gcpsig.acquisition.reproduction.reproduction_report`, unchanged.
+    reproduction: dict[str, Any]
+    #: :func:`window_coverage`'s rows, one per event of check 1, ascending.
+    window_coverage: list[dict[str, Any]]
+    #: The open questions that bear on a reported number, each with what it touches here.
+    disclosures: dict[str, Any]
+    #: The inputs, by sha256, and the lock state the step ran under.
+    inputs: dict[str, Any]
+
+
+def _disclosures(
+    events: Sequence[EventRecord], coverage: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Return the open registry items that change a number this step reports, stated, not fixed."""
+    recipe_2 = [
+        row["event_id"]
+        for row in coverage
+        if row["compared"] and row["recipe_kind"] == RecipeKind.RECIPE_2.value
+    ]
+    recipe_2_partial = [
+        row["event_id"]
+        for row in coverage
+        if row["event_id"] in recipe_2 and row["coverage"] != "full"
+    ]
+    hedged = sorted(event.id for event in events if event.include_hedged)
+    return {
+        "s1-recipe2-coverage-bias": {
+            "status": "open: the owner's decision on Recipe #2 under missing data",
+            "compared_recipe_2_events": recipe_2,
+            "partly_covered": recipe_2_partial,
+            "what_it_touches": (
+                "Recipe #2 divides each 900-second block's sum by the nominal 900, so a block "
+                "with an absent or a null second scores low; these events' pipeline Z are "
+                "reported as the code computes them"
+            ),
+        },
+        "s1-hedged-include-verdict": {
+            "status": "open: how a hedged 'Yes?' in the Include column routes",
+            "events": hedged,
+            "what_it_touches": "these events are read as accepted, as the registry parser reads them",
+        },
+        "s1-clean-archive-output-scope": {
+            "status": "open: whether clean_archive is incremental or whole-archive",
+            "what_it_touches": (
+                "nothing in this run: the archive read was cleaned by one invocation into a new "
+                "directory, and its record lists every parquet file in it"
+            ),
+        },
+    }
+
+
+def reproduce(
+    archive_dir: Path,
+    registry_path: Path,
+    published_path: Path,
+    out_dir: Path,
+    *,
+    state: LockState,
+    git_head: str,
+    notes: str = "",
+    before_record: Callable[[], None] = _no_check,
+) -> Phase1RunResult:
+    """Run §11's two checks on the whole span's cleaned archive and write the verdict once.
+
+    The registry snapshot must be the pinned one (:data:`REGISTRY_SNAPSHOT_SHA256`), read with the
+    committed window overrides; the results page must be the snapshot the committed correspondence
+    is pinned to. Each event of check 1 has its window coverage reported (:func:`window_coverage`).
+    Every open item that bears on a number reported is disclosed (:func:`_disclosures`).
+
+    Raises
+    ------
+    ContactOrderError
+        If the Lock-in clause does not allow the main set, or while
+        :data:`SECTION_11_TIMING_SETTLED` is false: both before any file is read.
+    ValueError
+        If the archive is not this driver's whole-span cleaning at this commit
+        (:func:`read_clean_record`), or a snapshot is not the pinned one.
+    FileExistsError
+        If the verdict is already written.
+    """
+    require_contact(state, Contact.MAIN)
+    if not SECTION_11_TIMING_SETTLED:
+        raise ContactOrderError(
+            "the protocol does not settle when §11's whole-archive reproduction may run: under the "
+            "Lock-in clause its check 2 reads main-set files only after K and the main-set clone, "
+            "while the binding proposal's Phase-1 hold has it pass before any later phase, and "
+            "§3.3 lists it before registration. The owner's decision, by amendment"
+        )
+    archive = Path(archive_dir)
+    clean_record = read_clean_record(archive, span="archive", git_head=git_head)
+    registry_sha = _sha256(Path(registry_path))
+    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
+        raise ValueError(
+            f"{registry_path}: sha256 {registry_sha} is not the pinned registry snapshot "
+            f"{REGISTRY_SNAPSHOT_SHA256}"
+        )
+    correspondence = load_published_correspondence(CORRESPONDENCE_PATH)
+    if correspondence.snapshot_sha256 is None:
+        raise ValueError(f"{CORRESPONDENCE_PATH} pins no results-page snapshot")
+    published = load_published_results(
+        Path(published_path), expected_sha256=correspondence.snapshot_sha256
+    )
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    verdict = out / VERDICT_FILE
+    if verdict.exists():
+        raise FileExistsError(f"{verdict} is written already; a verdict is written once")
+    registry: EventRegistry = load_event_registry(Path(registry_path))
+    reproduction = reproduce_published_result(archive, registry, published, correspondence)
+    by_id = {event.id: event for event in registry.events if event.include_status != "rejected"}
+    events = [by_id[i] for i in reproduction.published_record.event_ids]
+    coverage = window_coverage(archive, events, reproduction)
+    result = Phase1RunResult(
+        reproduction=reproduction_report(reproduction),
+        window_coverage=coverage,
+        disclosures=_disclosures(events, coverage),
+        inputs={
+            "registry_sha256": registry_sha,
+            "published_sha256": published.sha256,
+            "correspondence_sha256": _sha256(CORRESPONDENCE_PATH),
+            "clean_record_sha256": _sha256(archive / CLEAN_RECORD),
+            "archive": str(archive.resolve()),
+            "out_of_bound_trials": clean_record["counts"]["out_of_bound_trials"],
+            "lock_state": state.as_record(),
+        },
+    )
+    before_record()
+    write_verdict(result, verdict, control_id=CONTROL_ID, notes=notes, git_commit=git_head)
+    return result
+
+
+# ---------------------------------------------------------------------------- reading it back
+
+
+@dataclass(frozen=True)
+class Phase1Reading:
+    """A Phase-1 verdict as its reader reads it."""
+
+    #: §11's verdict, re-derived from the two checks' own passes.
+    reproduced: bool
+    published_record_passed: bool
+    #: ``None`` when check 1 identified no composition, so check 2 was not computed.
+    pipeline_passed: bool | None
+    n_compared: int
+    n_left_out: int
+    #: Compared events scored on part of their registered window, ascending.
+    partly_covered_compared: tuple[int, ...]
+    registry_sha256: str
+    published_sha256: str
+
+
+def _coverage_failures(rows: object, compared: set[int]) -> list[str]:
+    if not isinstance(rows, list):
+        return ["its window coverage is not a list"]
+    failures = []
+    seen: set[int] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            failures.append("a coverage row is not an object")
+            continue
+        event, reg, held = (
+            row.get("event_id"),
+            row.get("seconds_registered"),
+            row.get("seconds_present"),
+        )
+        if type(event) is not int or type(reg) is not int or type(held) is not int:
+            failures.append(f"coverage row {row!r} does not count in whole seconds")
+            continue
+        seen.add(event)
+        if not 0 <= held <= reg:
+            failures.append(f"event {event} holds {held} of {reg} registered seconds")
+        expected = "none" if held == 0 else ("full" if held == reg else "partial")
+        if row.get("coverage") != expected:
+            failures.append(
+                f"event {event} reads coverage {row.get('coverage')!r}, not {expected!r}"
+            )
+        if row.get("compared") is not (event in compared):
+            failures.append(
+                f"event {event}'s coverage row disagrees with check 2 on its comparison"
+            )
+    if not compared <= seen:
+        failures.append(f"compared events with no coverage row: {sorted(compared - seen)}")
+    return failures
+
+
+def phase1_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
+    """Return every way ``envelope`` is not a Phase-1 verdict this module wrote; empty if it is.
+
+    Its control id is :data:`CONTROL_ID` and its commit a full hash; its inputs are the pinned
+    snapshots; ``reproduced`` is the two checks' passes combined; and every coverage row counts
+    whole seconds, reads the coverage its counts give, and agrees with check 2 on whether the event
+    was compared, with a row for every compared event.
+    """
+    failures: list[str] = []
+    if envelope.get("control_id") != CONTROL_ID:
+        failures.append(f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}")
+    if not _COMMIT_HEX.fullmatch(str(envelope.get("git_commit"))):
+        failures.append(f"its commit {envelope.get('git_commit')!r} is not a full hash")
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        return [*failures, "it has no result"]
+    inputs = result.get("inputs")
+    if not isinstance(inputs, dict):
+        return [*failures, "it records no inputs"]
+    if inputs.get("registry_sha256") != REGISTRY_SNAPSHOT_SHA256:
+        failures.append("its registry is not the pinned snapshot")
+    pin = load_published_correspondence(CORRESPONDENCE_PATH).snapshot_sha256
+    if pin is None or inputs.get("published_sha256") != pin:
+        failures.append("its results page is not the snapshot the correspondence is pinned to")
+    report = result.get("reproduction")
+    if not isinstance(report, dict) or not isinstance(report.get("published_record"), dict):
+        return [*failures, "it carries no reproduction report"]
+    record = report["published_record"]
+    pipeline = report.get("pipeline")
+    if pipeline is not None and not isinstance(pipeline, dict):
+        return [*failures, "its check 2 is not an object"]
+    derived = (
+        record.get("passed") is True and pipeline is not None and pipeline.get("passed") is True
+    )
+    if report.get("reproduced") is not derived:
+        failures.append(
+            f"it reads reproduced={report.get('reproduced')!r} where its two checks give {derived}"
+        )
+    compared = {
+        c.get("event_id") for c in (pipeline or {}).get("compared", []) if isinstance(c, dict)
+    }
+    failures.extend(
+        _coverage_failures(result.get("window_coverage"), {c for c in compared if type(c) is int})
+    )
+    return failures
+
+
+def read_phase1_verdict(envelope: Mapping[str, Any]) -> Phase1Reading:
+    """Read a Phase-1 verdict, refusing one :func:`phase1_verdict_failures` faults.
+
+    Raises
+    ------
+    ValueError
+        Listing every failure.
+    """
+    failures = phase1_verdict_failures(envelope)
+    if failures:
+        raise ValueError("not a Phase-1 verdict: " + "; ".join(failures))
+    result = envelope["result"]
+    report = result["reproduction"]
+    pipeline = report["pipeline"]
+    coverage = result["window_coverage"]
+    return Phase1Reading(
+        reproduced=bool(report["reproduced"]),
+        published_record_passed=bool(report["published_record"]["passed"]),
+        pipeline_passed=None if pipeline is None else bool(pipeline["passed"]),
+        n_compared=0 if pipeline is None else len(pipeline["compared"]),
+        n_left_out=0 if pipeline is None else len(pipeline["left_out"]),
+        partly_covered_compared=tuple(
+            sorted(
+                row["event_id"] for row in coverage if row["compared"] and row["coverage"] != "full"
+            )
+        ),
+        registry_sha256=str(result["inputs"]["registry_sha256"]),
+        published_sha256=str(result["inputs"]["published_sha256"]),
+    )
+
+
+# ------------------------------------------------------------------------------------ the status
+
+
+def run_status(
+    *,
+    raw_dir: Path | None = None,
+    archive_dir: Path | None = None,
+    out_dir: Path | None = None,
+    state: LockState | None = None,
+) -> dict[str, Any]:
+    """Return what is recorded: the lock state, the fetch's completeness, the cleaning, the verdict.
+
+    Reads the manifest, the records and the verdict, and no trial value.
+    """
+    status: dict[str, Any] = {}
+    if state is not None:
+        status["lock_state"] = state.as_record()
+        status["allowed"] = {c.value: not contact_failures(state, c) for c in Contact}
+        status["section_11_timing_settled"] = SECTION_11_TIMING_SETTLED
+    if raw_dir is not None:
+        whole = completeness_report(Path(raw_dir), "archive")
+        status["fetch"] = {key: value for key, value in whole.items() if key != "missing"}
+        status["fetch"]["missing"] = whole["missing"][:50]
+    if archive_dir is not None:
+        path = Path(archive_dir) / CLEAN_RECORD
+        if path.is_file():
+            doc = read_record(path)
+            status["clean"] = {
+                key: doc.get(key)
+                for key in ("span", "complete", "git_head", "counts", "out_of_bound_disclosure")
+            }
+        else:
+            status["clean"] = None
+    if out_dir is not None:
+        verdict = Path(out_dir) / VERDICT_FILE
+        status["verdict"] = str(verdict) if verdict.is_file() else None
+    return status
+
+
+__all__ = [
+    "CLEAN_RECORD",
+    "CLEAN_SPANS",
+    "CONTROL_ID",
+    "CORRESPONDENCE_PATH",
+    "FETCH_COMPLETENESS",
+    "FETCH_MANIFEST",
+    "FETCH_SPANS",
+    "KNOWN_ABSENT_DAYS",
+    "KNOWN_UNDERSIZED_DAYS",
+    "REGISTRY_SNAPSHOT_SHA256",
+    "SECTION_11_TIMING_SETTLED",
+    "SPANS",
+    "VERDICT_FILE",
+    "Contact",
+    "ContactOrderError",
+    "DayRecord",
+    "LockState",
+    "Phase1Reading",
+    "Phase1RunResult",
+    "clean_span",
+    "completeness_report",
+    "contact_failures",
+    "fetch_span",
+    "phase1_verdict_failures",
+    "read_clean_record",
+    "read_lock_state",
+    "read_manifest",
+    "read_phase1_verdict",
+    "reproduce",
+    "require_contact",
+    "run_status",
+    "span_days",
+    "window_coverage",
+    "window_seconds_present",
+]
