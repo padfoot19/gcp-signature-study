@@ -242,7 +242,7 @@ coverage:
                  #   §6.8.1/§6.8.2 K-S >= 200 and the rate conjunct     s1-null-control-ks-criterion
                  #   a synthetic stand-in certifies nothing             s1-lock-in-gate
                  #   their Phase-5 arm; D2 reported                     s1-null-control-phase5-arm
-                 #   §6.8.2 permuted dates within tuning                s1-shuffled-event-control (absent),
+                 #   §6.8.2 placements at new dates within tuning       s1-shuffled-event-control (absent),
                  #                                                      s1-null-control-real-substrate-replicates (absent)
                  #   the five generators (i)-(v)                        s1-injection-generators
                  #   monotone in each magnitude, 0.05                   s1-synthetic-injection-monotone-each-generator
@@ -3779,14 +3779,16 @@ commitments:
   - id: s1-shuffled-event-control
     study: 1
     source: >
-      docs/pre_registration.md §6.8 item 2 ("Apply the tuning-set event windows to randomly
-      permuted dates within tuning"), §10 (its Test-A arm blocks lock-in), §7.8 D2 (it is the
+      docs/pre_registration.md §6.8 item 2 ("Apply the tuning-set event windows to new dates
+      within tuning, each event's time of day kept", as amended by docs/amendments.md 2026-11-29,
+      tenth entry), §10 (its Test-A arm blocks lock-in), §7.8 D2 (it is the
       within-era exchangeability check) and D3 (one of the two real-archive pre-lock inputs)
     statement: >
-      The shuffled-event control applies the tuning-set event windows to randomly permuted
-      dates within the tuning set, builds their §4.5 matched baselines from the real archive,
-      runs Test A (and the Phase-5 arm) on each permutation, and K-S-tests the resulting null
-      p-values for uniformity over at least 200 replicates.
+      The shuffled-event control applies the tuning-set event windows to new dates within the
+      tuning set, time of day kept, each replicate one placement of the set's events under §6.8
+      item 2's rules on the one tuning archive; builds their §4.5 matched baselines from the
+      real archive, runs Test A (and the Phase-5 arm) on each placement, and K-S-tests the
+      resulting null p-values for uniformity over at least 200 replicates.
     status: absent
     symbols: []
     exercised_by: []
@@ -3802,7 +3804,7 @@ commitments:
       (docs/phase6_diagnostics.md 2026-11-29), its mechanism undiagnosed (second entry), and the
       failure does not replicate on 100 fresh archives (third entry), so overlap stands for
       every stream; pooled, the central stream's intra-archive correlation is 0.0007 [-0.0003,
-      0.0020]. Still absent: the runner that reads placements on the real
+      0.0020]. §6.8.2's specification is amendment 2026-11-29 (tenth entry). Still absent: the runner that reads placements on the real
       tuning archive and writes the verdict, and the amendment fixing §6.8.2's specification.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K2). Archive-gated and
       correctly unbuildable now; what was owed is the record. run_shuffled_event_control draws
@@ -3947,11 +3949,25 @@ commitments:
       what a replicate is, how dates are permuted and collisions with real event windows
       handled, how §4.5 baselines are re-matched, and how the K-S verdict accounts for
       replicates that re-read one finite span.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.shuffled_event.draw_placement
+    exercised_by:
+      - tests/controls/runners/test_shuffled_event.py
     wired_into: []
     note: >
+      §6.8.2'S HALF IS SPECIFIED by amendment 2026-11-29 (tenth entry): a replicate is one
+      placement of the tuning set's events at new dates, time of day kept, under the owner's
+      rules of 2026-11-28 (redraws on a collision, an unadmitted T-window or no baseline; the
+      central rule only below five shadow weeks; Phase 5's own exact-set baselines; each
+      placement its own permutation seeds), and the 200 replicates overlap on the one tuning
+      archive. The K-S verdict takes no correction for the overlap: the study's line found no
+      dependence (docs/phase6_diagnostics.md 2026-11-29, first to third entries), pooled
+      intra-archive correlation 0.0007 [-0.0003, 0.0020] on Test A's central stream, disclosed.
+      draw_placement is the rules' code; UNWIRED until §6.8.2's runner reads placements on the
+      real tuning archive (s1-shuffled-event-control).
+
+
       §6.8.1'S HALF IS SETTLED (amendment 2026-11-10, fifth entry): each replicate draws a
       pseudorandom clone of its own and reads the tuning set's registered event windows, so its
       replicates are independent by construction and the study the owner asked for is not needed

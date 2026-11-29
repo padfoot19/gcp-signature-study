@@ -1,7 +1,8 @@
 r"""§6.8.2's placement: the tuning events moved to new dates, with their baselines and shadows.
 
-§6.8.2 applies the tuning set's event windows to randomly permuted dates within the tuning span.
-The owner's rules of 2026-11-28 (``docs/preregistration_design_notes.md`` 2026-11-28, both
+§6.8.2 applies the tuning set's event windows to new dates within the tuning span, each event's
+time of day kept, a replicate being one placement (amendment 2026-11-29, tenth entry). The owner's
+rules of 2026-11-28 (``docs/preregistration_design_notes.md`` 2026-11-28, both
 entries) make that a placement:
 
 - **New dates, time of day kept.** Each event's whole schedule, its registered windows and its §5.3

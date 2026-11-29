@@ -452,7 +452,6 @@ newly changed; the values are unchanged):
 the Phase-4 enrichment control runner (null-path + positive + diurnality diagnostic), the aggregator
 marker, and the tests — follows as a separate commit; no real-archive analysis is run.
 
-
 ---
 
 ## 2026-07-08 — §6.8.6 Phase-6 genuineness gate specified (the Outcome-6/Outcome-7 boundary)
@@ -3993,7 +3992,6 @@ reporting that branch from missing data.
 than moving a threshold, needs no number, and is byte-identical wherever the data are complete.
 Pre-lock, DRAFT.
 
-
 ## 2026-09-08 — the Bonferroni divisor was made unconditional against its own definition, and the 2026-09-01 cascade stopped three sections short
 
 **Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
@@ -4945,7 +4943,6 @@ master-list read, the authorised fetch of the 12 files and their parse;
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, approved by the protocol owner on 2026-09-23.
 
-
 ---
 
 ## 2026-09-24 — §9.1's Type-I gate is "at or below 0.05" and its tie band the paired SE; §6.8(v)(b)'s Test-A bar is the 0.10 the control uses
@@ -5323,7 +5320,6 @@ No recorded number moves.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
 
-
 ## 2026-09-25 (fifth entry) — Phase 4's enrichment test becomes an aggregate over every event window, with the recurring New-Year registrations excluded: the top-500 count had no power at the reported size
 
 **Status of analysis at time of amendment:** none on the real archive; every number below is from
@@ -5427,7 +5423,6 @@ the test through the production pipeline.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-21, 2026-09-23 and 2026-09-25.
 
-
 ## 2026-09-25 (sixth entry) — a missing control verdict never scores better than a failed one: a missing or dead §6.8(v) set-level verdict demotes Outcome 8, and a missing §6.8.5 verdict demotes Phase 4's consumers
 
 **Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
@@ -5484,7 +5479,6 @@ must be re-run, before that result can speak at lock-in.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
-
 
 ## 2026-09-25 (seventh entry) — §6.6's holdout windows are never scored, and the aggregate's rule for unscored windows is stated; the normal-score formula is named
 
@@ -5553,7 +5547,6 @@ construction on the real calendar to 2.7e-15.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
-
 
 ## 2026-09-25 (eighth entry) — the lock-in gate reads what it gates on: replicate counts from a resolution rule, §6.8.3's Phase-5 arm at ρ_w, M audited against 450, and §6.8.4 named c-invariant
 
@@ -5636,7 +5629,6 @@ the exact M before lock, already required, must meet the floors.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
-
 
 ## 2026-09-25 (ninth entry) — the grids ρ\* is read on are registered, and the §9 effect-size floors reach the lock-in gate
 
@@ -6044,7 +6036,6 @@ enrichment.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
 
-
 ## 2026-09-26 (fifth entry) — §6.8.4 is run at a measured detection edge, at a registered geometry; §6.8.1/§6.8.2's Phase-5 arm is §6.7's primary; §6.8 item 4's record is provisional
 
 **Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 1). Its probes were re-run against a fresh `dea0f57` before the findings went to the owner. The owner decided all three on 2026-09-26.
@@ -6089,7 +6080,6 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
 
-
 ## 2026-09-26 (sixth entry) — §6.8 item 4: two recorded mechanisms corrected; substrate (ii)'s level-1 rate is reported
 
 **Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 claims lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 2). I re-ran its probes against a fresh `73d4acc` before the findings went to the owner, who decided both on 2026-09-26.
@@ -6123,7 +6113,6 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (third entry) — **basis**. It measured the level-1 identity, the level-1 rates on (ii), and the B11 correction found in the same round.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
-
 
 ## 2026-09-26 (seventh entry) — §6.8.1/§6.8.2 add a Type-I rate conjunct; §6.8.4 registers its per-simulation α
 
@@ -6171,7 +6160,6 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
 
-
 ## 2026-09-26 (eighth entry) — the §6.8.1/§6.8.2 Phase-5 arm carries the same Type-I rate conjunct
 
 **Status of analysis at time of amendment:** none on the real archive. This is the question the seventh entry recorded as open. It was put to the owner the same day, after the `controls/runners/` chunk-3 invariants round (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 3).
@@ -6192,7 +6180,6 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. Its §1 measures the p-value law, which this arm shares.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
-
 
 ## 2026-09-27 — the XOR mask erases substrate (ii) and a "slow" shared modulation; level 1 at unequal sizes; the family false-block rate
 
@@ -7633,7 +7620,6 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
 
-
 ## 2026-10-08 (sixth entry) — §4.1, §4.2 and §4.4: four events' windows repaired or excluded, the 30% rule and out-of-support values defined, leap seconds dropped, the bulk route and the HTML registry named
 
 **Status of analysis at time of amendment:** none on the real archive, whose host has returned 404 since 2026-05-06. Everything measured here reads the GCP Hypothesis Registry, which is public metadata: the snapshot of 2026-09-26, whose sha256 `ee5479c1…` matches the one recorded that day.
@@ -7711,7 +7697,6 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - **Why they are unmeasured.** In each, #72 was absent, and #223 and #274 spanned 42 and 6 days instead of 14 and 7 short windows. That is one event added and two reshaped, out of about 445. The runs on the old calendar, including any in progress, were not touched, and none was re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
-
 
 ## 2026-10-08 (seventh entry) — §5.2 reads a bare time on the most recent date and rolls it past midnight; §5.3 centres a multi-window event on its median registered second
 
@@ -8135,7 +8120,6 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.
-
 
 ## 2026-10-10 — §6.6 reads two window rules under the exact whole-week-shift null and decides on their min-p; Outcome 13's week-shift diagnostic is retired
 
@@ -8759,7 +8743,6 @@ K2's detection level is the value every reading function already used as its def
 - `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include the arm.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-20.
-
 
 ## 2026-10-21 — the §6.8.5 control's Type-I arms draw streams no design measurement read, and §11 says when a measurement may share a control's streams; §6.6's power sentence names its calendar and grid
 
@@ -12078,6 +12061,61 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. No dated diagnostics entry reads which N re-measures, the bands' status, the bootstrap's row, or a fallback that fails.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (tenth entry) — §6.8.2's shuffled-event control specified: a replicate is one placement of the tuning events at new dates, time of day kept, and the 200 replicates re-read the one tuning archive
+
+**Status of analysis at time of amendment:** none on the real archive. No archive file has been read for §6.8.2, and its runner on the tuning files is not built. The replicate scheme was studied on synthetic archives only.
+- **Found by:** the `controls/runners/` review, chunk 3, finding K5 (2026-09-26). §6.8.2 did not say how dates are permuted, what happens when a window lands on a real event window, how baselines are re-matched, or what a replicate is when every replicate re-reads one finite span. The owner registered the question as open, to be studied before it was specified (`docs/preregistration_design_notes.md` 2026-09-26).
+- **Decided:** by the owner. The placement's rules on 2026-11-28 (`docs/preregistration_design_notes.md` 2026-11-28, first and second entries). The study, its line and the replication's reading, each before any replicate (2026-11-28, fourth entry; 2026-11-29). The scheme follows from that reading.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 2.
+- `proposal_v2.tex` §5.1 (Phase 6's second control): "randomly permuted dates" becomes new dates drawn at random within the tuning span, time of day kept as it was. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- Appendix A is unchanged: its "Phase-6 null-control replicates" row, at least 200, counts placements.
+
+**The decision.** §6.8.2 now states its replicate:
+- **Dates.** Each of the tuning set's planned events at the headline T, in registry order, moves its whole schedule by a whole number of days, uniform among the shifts that keep it inside the tuning span. Its windows keep their times of day and durations, and the period rule's tiles move with them.
+- **Redraws.** An event is drawn again if a window overlaps a real registered window or another event of the placement, or if its T-window is not admitted or gets no §4.5 baseline. Every placement keeps all the set's events, as §7.8-D2's era check needs. A redraw reads metadata only, and redraws are counted by cause.
+- **Short shadows.** An event with fewer than five admissible shadow weeks is read on the central rule only, as the headline reads one.
+- **Baselines.** Test A's are §4.5's draw for the placement. Phase 5's are its own, preferring the exact active-egg set (§6.7).
+- **Permutations.** Every one, central and period, is drawn from the placement's own seed. Production keys the period reading's on the block count alone, which on one archive would give every placement the same permutations.
+- **Overlap.** The 200 replicates are placements of the one tuning archive, which holds about ten disjointly (`docs/preregistration_design_notes.md` 2026-11-28). The arms read them as §6.8.1's read independent replicates: the same K–S test, conjunct and split levels.
+
+**What the study measured** (`docs/phase6_diagnostics.md` 2026-11-29, first to third entries; sized 2026-11-28, second entry). 100 synthetic archives at the tuning set's geometry, 200 placements each, B = 1,000, through production's placement step and tests. The line, fixed before any replicate: for each of the five streams, a one-way ANOVA of the probit p-values across archives at 0.01.
+
+| stream | ANOVA p | intra-archive correlation (95%) |
+|---|---|---|
+| Test A central, first study | 0.0031 | 0.0022 (0.0005 to 0.0047) |
+| Test A central, replication on 100 fresh archives | 0.82 | −0.0007 (−0.0017 to 0.0009) |
+| Test A central, both | 0.080 | 0.0007 (−0.0003 to 0.0020) |
+| Test A keep | 0.63 | −0.0003 (−0.0014 to 0.0014) |
+| Test A flip | 0.13 | 0.0008 (−0.0005 to 0.0029) |
+| Phase 5 central | 0.20 | 0.0006 (−0.0007 to 0.0026) |
+| Phase 5 period | 0.84 | −0.0007 (−0.0017 to 0.0008) |
+
+The central stream's rejection did not replicate, so it is read as the line's own false alarm, which the sizing put at about 0.035 of studies. No mechanism was found for it (2026-11-29, second entry). Over the first study's 100 archives the arms' false-block rates were 0.13 for Test A and 0.10 for Phase 5, against 0.097 and 0.093 for independent replicates (`docs/phase6_diagnostics.md` 2026-11-27, second entry; 2026-11-28, third entry), each ±0.03 at 100 archives.
+
+**Chosen over:**
+- **Disjoint replicates.** About ten fit the span, against the 200 §6.8 requires.
+- **Overlap with a band recalibrated for its dependence.** The study's line found no dependence to correct for.
+- **Swapping the events' own dates.** Placements would re-read the same 41 dates rather than spread over the span's 518 days.
+- **Dropping an event with no match,** as the headline drops one. §7.8-D2's era check fixes each set at its epoch's registered count and refuses a short one.
+
+**What it does not settle.**
+- **A small dependence.** The pooled interval reaches 0.0020, a little above the 0.0018 at which the sizing model raises the arms' false-block rate by 0.05. Such a dependence would fail the control spuriously more often. Its effect on the control's power against a miscalibrated Test A was not measured: on one archive it adds variance to the arms' reading in either direction.
+- **The real archive.** The study's archives are stationary binomial nulls; the tuning archive has structure of its own.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unmeasured**. Its power for 200 replicates against a Test A at 4.5× nominal was measured on independent replicates. Under overlap the arms' size was studied, and their power was not.
+- `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **unaffected**. The Test-A arm's false-block rate on independent replicates, the reference the study read against. This entry does not change it.
+- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **unaffected**. The Phase-5 arm's, likewise.
+- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **basis**. The study's sizing.
+- `docs/phase6_diagnostics.md` 2026-11-29 — **basis**. The study read.
+- `docs/phase6_diagnostics.md` 2026-11-29 (second entry) — **basis**. The mechanism, not supported.
+- `docs/phase6_diagnostics.md` 2026-11-29 (third entry) — **basis**. The replication.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-28 and 2026-11-29.
 
 ## 2026-11-29 (eleventh entry) — Study 2's six undefined family siblings take definitions: volume's share of the trailing window, raw-theme breadth, the GKG locations cross-check, severity's unweighted event share, rise-time and the forecast residual
 

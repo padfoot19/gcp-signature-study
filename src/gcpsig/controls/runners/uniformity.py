@@ -357,7 +357,8 @@ def run_shuffled_event_control(
     """§6.8.2: K-S uniformity test on null p-values with shuffled events.
 
     The pre-registered procedure applies tuning-set event windows to
-    randomly permuted dates within tuning. While the real GCP archive
+    new dates within tuning, time of day kept, one placement a replicate
+    (amendment 2026-11-29, tenth entry). While the real GCP archive
     is unavailable, this runner uses
     :class:`gcpsig.controls.synthetic.BinomialNullGenerator` for both
     event and baseline samples, identical to
