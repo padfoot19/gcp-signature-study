@@ -12059,3 +12059,61 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 **Measurements affected:** none. No dated diagnostics entry reads which N re-measures, the bands' status, the bootstrap's row, or a fallback that fails.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (eleventh entry) — Study 2's six undefined family siblings take definitions: volume's share of the trailing window, raw-theme breadth, the GKG locations cross-check, severity's unweighted event share, rise-time and the forecast residual
+
+**Status of analysis at time of amendment:** none on the RNG archive. None of the six is built (registry `s2-01f`, absent), and no GDELT record was read to draft them.
+- **Found by:** the build of `s2-01b` (`docs/study2_families_diagnostics.md` 2026-11-28), which left six siblings `app:families` names without a computable definition; drafted for the owner in `docs/study2_definition_drafts_2026-11-29.md` Part 2, as the third entry of this date said would happen.
+- **Decided:** by the owner on 2026-11-29, each at the draft's recommended reading.
+
+**Sections affected:**
+- `proposal_study2.tex` `app:fam-attention`: one sentence in the Volume paragraph and two in the GKG-breadth paragraph.
+- `proposal_study2.tex` `app:fam-geography`: one sentence in the Siblings paragraph.
+- `proposal_study2.tex` `app:fam-severity`: one sentence in the Siblings and caveats paragraph.
+- `proposal_study2.tex` `app:fam-surprise`: two sentences in the Siblings and caveats paragraph.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29). Each is a logged sibling, an exploratory column outside the claim roster (this date's third entry, item 1), and reads GDELT's fields under the codebooks' own definitions.
+
+1. **Volume's share-of-total** is `v(b)` over the mean per bin of `v` across the strictly prior ninety days, with at least twelve bins, and no z-score and no de-diurnalisation. The total is the trailing window, the reading `sec:families-layers` names ("a share of a trailing window"). The span's total is rank-equivalent to the raw count; a day's total looks ahead; a stratum's total de-diurnalises, which volume deliberately is not. The mean, not the sum, so that missing trailing files do not raise a bin's share.
+2. **The V1THEMES breadth sibling** is GKG breadth's `B(b)` with the unit a raw `V1THEMES` code (no collapse, no cap), at the maximum-share aggregation only. Before it is built, the codes whose first bin falls after the span's first ninety days, and their share of theme mentions, are counted on GDELT records alone: a code that debuts mid-span has a zero baseline and reads as a pure surge across every source, which is a change in GDELT's taxonomy, not in the news. Whether a code then enters only ninety days after its first bin is decided by a dated entry with that count beside it.
+3. **Geography's V1LOCATIONS cross-check** is the primary's `N_eff` with the corpus swapped. Each contemporaneous, anniversary-filtered web article counts once for each distinct country code among its `V1LOCATIONS`, which are FIPS 10-4 codes like `ActionGeo_CountryCode`; the stratum-relative trailing-ninety-day z is taken as for the primary. Its six states follow the GKG's presence, not the mentions stream its primary reads. Records before 2015-03-01 16:00 UTC are excluded: the GKG 2.1 codebook records an error in this field's country codes "from 2/19/2015 through midday 3/1/2015", measured at 43.92 % with the first clean slice at 16:00 (`docs/study2_acquisition_diagnostics.md` 2026-09-13). That is 1,024 bins, 0.26 % of the grid.
+4. **Severity's surge-relative variant** is the share of a bin's distinct real-world events, after the `GlobalEventID` declustering under the frozen key, that have `QuadClass = 4`, each event counted once whatever its mentions; then a trailing-ninety-day robust z, growth-detrended only, as the primary's share is. It differs from the primary in the one thing the text names, the coverage weighting. Unbridged mentions are skipped and counted.
+5. **Surprise's rise-time** is read on persistence's elevated episodes of `a(b)` (`a > 2`, dips of one bin bridged): the episode's peak height `a(p)`, the earliest bin on a tie, over the number of bins from the last bin with `a ≤ 0` before the episode to the peak. Every bin of the episode takes that value; a bin outside an episode with finite `a` scores 0; a bin whose `a(b)` has no baseline, or an episode with no such starting bin, is `NO_BASELINE`. It looks ahead within an episode, as persistence does, and that is disclosed.
+6. **Surprise's forecast residual** is `a(b)` minus an ordinary-least-squares line fitted to the finite values of `a` in the twenty-four preceding bins (the family's six-hour pre-window, no gap) and extrapolated one bin. It needs at least twelve finite points in the window and is `NO_BASELINE` otherwise. It is signed and causal. The forecast is linear, not autoregressive: an AR(1) forecast scores a sustained ramp by its slope, which is velocity's construct.
+
+**Not decided here.**
+- Whether attention's primary is the raw count, as built, or the trailing z the text names (the open owner decision found while drafting). Item 1's definition stands under either; only the description of what it is a sibling *to* changes.
+- Item 2's debut rule, which waits on its count.
+- Persistence scoring a bin with no baseline as 0 rather than `NO_BASELINE` (the drafts' finding F3), and the market spec's claim that a UTC-hour stratum holds a constant set of open sessions across daylight-saving changes (F2): each goes to the owner separately.
+
+**Measurements affected:**
+- `docs/study2_families_diagnostics.md` 2026-11-28 — **basis**. The build that left these six for a definition; its seventeen built siblings are unaffected.
+- `docs/study2_acquisition_diagnostics.md` 2026-09-13 — **basis**. The location error window item 3 excludes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-29 (twelfth entry) — Study 2's market family: the implied-volatility and safe-haven arms take definitions, and the turnover arm is dropped
+
+**Status of analysis at time of amendment:** none on the RNG archive, and no market data acquired. None of the three arms is built (registry `s2-r8`, "NOT BUILT").
+- **Found by:** spec §6, which names the three arms in one table row each with no estimator; drafted for the owner in `docs/study2_definition_drafts_2026-11-29.md` Part 1, as this date's fourth entry said would happen.
+- **Decided:** by the owner on 2026-11-29, each at the draft's recommended reading.
+
+**Sections affected:**
+- `docs/study2_market_arm_measure_spec.md`: §1's input table gains the VIX bars and their session calendar; §6's table rows for the three arms; a new §6a defining the two kept arms and recording why turnover is dropped; §7's acquisition paragraph.
+- `proposal_study2.tex` `sec:data-market` and `app:fam-market`: no text change; neither names the three arms.
+- `pre_registration.md` and `proposal_v2.tex`: no cascade.
+
+**Decision** (the owner, 2026-11-29):
+
+1. **`mkt_vol_implied` is the Cboe Volatility Index level at each bin's close**, as Cboe defines and publishes it, in regular trading hours only (09:31–16:15 ET). A bar with no range gives no value. One series, so no per-leg scaling, no median and no leg floor; §2c's announcement filter applies; then the stratum z and the rank. Its outcome pair, for "expectation against outcome", is `mkt_volatility` as built. Overnight values are not read: Cboe began overnight dissemination on 15 April 2016 (Cboe's announcement of 13 April 2016), inside the span, and admitting it would change the arm's universe partway through.
+2. **The VIX bars are a §1 input**, at `data/market/vix/<date>.parquet` with a session calendar of regular hours. Cboe's free history is daily. Fifteen-minute bars for the span are sold, by Cboe DataShop as tick data of every disseminated value and by at least one third-party vendor as one-minute bars from 2008 (licence not checked). If the source named at acquisition cannot supply them, the arm is dropped by amendment.
+3. **`mkt_safe_haven` is a signed flow into the havens**: each of gold, USD/JPY, USD/CHF and the US 10-year yield gives its adjacent-bin log return times its haven sign (+1, −1, −1, −1), divided by its own trailing-ninety-day median absolute return; the composite is the median across legs with at least three; then the stratum z and the rank. The signs are confirmed against the vendor's quotation at acquisition. Disclosed: the composite is USD-denominated, so a flight into the dollar can read as risk-on, and the frozen panel cannot correct it.
+4. **`mkt_turnover` is dropped.** The panel's bars carry no volume field, and for most legs no traded volume exists: six legs are indices, four trade over the counter, and one is a yield; only Brent has exchange volume. A composite over the legs that could carry volume would be a panel assembled after the freeze, which spec §4 closes. The family loses its direct volume analogue, and volatility keeps that role.
+5. **Both kept arms are swept arms**, labelled "arm" in every table, as spec §6 labels them. Spec §5's validation battery names volatility and coherence only, so neither has a validation of its own.
+
+**Not decided here.** Coherence (drop it or redefine it) and the market data source remain with the owner; neither definition above depends on them.
+
+**Measurements affected:** none. No dated diagnostics entry reads the three arms.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.

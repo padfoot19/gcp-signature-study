@@ -2398,6 +2398,15 @@ commitments:
       - tests/study2/gdelt/l2/test_market_column.py
     wired_into: []
     note: >
+      DEFINED 2026-11-29 (amendments.md 2026-11-29, twelfth entry; spec §1, §6, §6a, §7), NOT
+      BUILT: `mkt_vol_implied` is the VIX close in regular hours, a no-range bar giving no value,
+      one series under the stratum z, with its own §1 input (`data/market/vix/`) and session
+      calendar, dropped by amendment if no source supplies 900 s VIX bars; `mkt_safe_haven` is
+      the median, over at least three of gold, USD/JPY, USD/CHF and the 10-year yield, of each
+      leg's signed adjacent-bin log return over its trailing-90d median absolute return, under
+      the stratum z. Both are swept arms. `mkt_turnover` is DROPPED (no volume field; none exists
+      for most legs). The NOT BUILT list below therefore reads mkt_vol_implied and
+      mkt_safe_haven only.
       BUILT 2026-11-28, on synthetic panels only (`docs/study2_market_arm_diagnostics.md`
       2026-11-28): both estimators and the two coherence arms (`families/market.py`), the frozen
       panel's loader and its admission checks, the bar and session contracts and the bin aligner
@@ -9372,6 +9381,18 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      DEFINED 2026-11-29 (amendments.md 2026-11-29, eleventh entry; app:fam-attention,
+      app:fam-geography, app:fam-severity, app:fam-surprise), NOT BUILT. Share-of-total: v(b)
+      over the strictly prior 90-day mean per bin, at least 12 bins, no z, not de-diurnalised.
+      V1THEMES breadth: B(b) on raw codes, max_share only, after a GDELT-only count of codes
+      that debut mid-span (whether a debut rule applies is a later dated entry); needs a (bin,
+      theme, source) reach pass. V1LOCATIONS: presence-mode N_eff (each article once per
+      distinct country), stratum z, GKG presence stream (not the primary's), records before
+      2015-03-01 16:00 UTC excluded. Severity surge-relative: unweighted QuadClass-4 share of
+      declustered events, growth-only z. Rise-time: a(peak) / (peak - last bin with a <= 0
+      before the episode) on persistence's episodes, NaN where a(b) has no baseline. Forecast
+      residual: a(b) minus a one-step OLS line over the 24 prior bins, at least 12 points. The
+      readings below record why each was unbuilt before that amendment.
       FILED 2026-11-28 when s2-01b's buildable set landed. Each is unbuilt for a stated reason
       (docs/study2_families_diagnostics.md 2026-11-28). NEEDS AN ARTIFACT: the V1THEMES breadth
       sibling (reach = distinct sources per theme per bin; no existing artifact carries a theme
