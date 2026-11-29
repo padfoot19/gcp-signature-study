@@ -21,7 +21,9 @@
 # to replace from prepare's peak.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
-# lesson). Until then the job refuses to run.
+# lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the
+# clone, which must be committed and unmodified there; REGISTERED names another file only for a dry
+# run (it read a hand-typed JSON, CONFIG, until 2026-11-29).
 set -euo pipefail
 
 PRECOMMIT_SHA="set-at-R"
@@ -31,7 +33,7 @@ STEP="${STEP:?set STEP to prepare, test-c-block or record}"
 DRIVER=scripts/study1_phase3_run.py
 PROCESSED="${PROCESSED:?set PROCESSED to the cleaned archive}"
 REGISTRY="${REGISTRY:?set REGISTRY to the registry snapshot}"
-CONFIG="${CONFIG:?set CONFIG to the Phase-3 values K registered}"
+REGISTERED="${REGISTERED:-configs/registered.yaml}"
 
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
@@ -52,6 +54,12 @@ if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --qui
    || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
   echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA"; exit 3
 fi
+if [ "$REGISTERED" = "configs/registered.yaml" ]; then
+  if ! git ls-files --error-unmatch configs/registered.yaml >/dev/null 2>&1 \
+     || ! git diff --quiet HEAD -- configs/registered.yaml; then
+    echo "FATAL: configs/registered.yaml is not K's committed file"; exit 3
+  fi
+fi
 if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
   echo "FATAL: gcpsig does not resolve to this clone"; exit 3
 fi
@@ -61,11 +69,11 @@ case "$STEP" in
   prepare|record)
     # The span is the script's default, config.MAIN_SET (2000-2015, amendment 2026-11-15).
     /usr/bin/time -v "$PY" "$DRIVER" "$STEP" --processed "$PROCESSED" --registry "$REGISTRY" \
-      --config "$CONFIG" --out "$OUT" \
+      --registered "$REGISTERED" --out "$OUT" \
       ${ERROR_LIST:+--error-list "$ERROR_LIST"} ;;
   test-c-block)
     /usr/bin/time -v "$PY" "$DRIVER" test-c-block --contrast "${CONTRAST:?set CONTRAST}" \
-      --index "${PBS_ARRAY_INDEX:?submit as an array}" --config "$CONFIG" --out "$OUT" ;;
+      --index "${PBS_ARRAY_INDEX:?submit as an array}" --registered "$REGISTERED" --out "$OUT" ;;
   *) echo "FATAL: unknown STEP $STEP"; exit 3 ;;
 esac
 echo "phase 3 $STEP: done $(date -u +%FT%TZ)"

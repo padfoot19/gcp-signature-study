@@ -10487,14 +10487,17 @@ commitments:
       - gcpsig.controls.runners.registered_writer.compose_registered
       - gcpsig.controls.runners.registered_writer.check_registered
       - gcpsig.controls.runners.registered_writer.PRODUCERS
+      - gcpsig.supervised.phase3.run.Phase3Config.from_registered
     exercised_by:
       - tests/test_registered.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_lock_k_driver.py
+      - tests/supervised/phase3/test_registered_config.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_lock_k.py
+      - scripts/study1_phase3_run.py
     note: >
       BUILT 2026-11-29 (the registered.yaml build). gcpsig.registered is the file's schema, its
       table of every value (key, clause, domain, producer, reader; REGISTERED_KEYS, whose phrases
@@ -10517,6 +10520,14 @@ commitments:
       with R and the record, and only if it permits, both copied into configs/ without replacing a
       file and the commit printed (git add and git commit of those two paths alone). It runs git
       read-only and never commits. 14 mutants on it, each a deleted call or check, fail tests.
+      THE READERS: Phase3Config.from_registered builds Phase 3's config from the file, every
+      field (c, threshold, the three period floors, Test C's floor, Test B's control, and the
+      echoed B, resamples and seed); scripts/study1_phase3_run.py reads configs/registered.yaml
+      (--registered for a dry run's file) where it read a hand-typed JSON, and its job requires
+      the clone's file to be K's, committed and unmodified. Phase 4's driver reads no §9 value.
+      Phase 5's real-run driver (s1-fold-2015, unmerged) reads a JSON of Phase5Config's fields;
+      the file's keys for it are floors.phase5_joint_rbf, floors.period_phase5 and fixed.B,
+      .bootstrap_resamples, .phase5_null_draws and .seed.
       UNWIRED, because no verdict directory composes: three producers are not built.
       §9.2's period floors (s1-period-rule-floors), §7.6's directional cells' Test B readings,
       which the verification records under its own seed and no lock-in verdict carries

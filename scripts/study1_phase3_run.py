@@ -3,9 +3,12 @@ r"""Run Study 1's Phase 3 on the cleaned archive: prepare, Test C's blocks, then
 Why this exists
 ---------------
 The Phase-3 driver's job entry (``docs/preregistration_design_notes.md`` 2026-11-14, step 9 and
-its cost section). It runs after K, from a clone pinned at the registration commit R, reading
-``configs/registered.yaml``'s Phase-3 values (passed here as a JSON of
-:class:`gcpsig.supervised.phase3.run.Phase3Config`'s fields until K's schema exists). Test C's
+its cost section). It runs after K, from a clone pinned at the registration commit R, reading K's
+``configs/registered.yaml`` (``--registered``, the repository's own by default) through
+:meth:`gcpsig.supervised.phase3.run.Phase3Config.from_registered`. Until 2026-11-29 it read a JSON
+of the config's fields, typed by hand, since the file had no schema. A dry run before K reads a
+file of the same form under a scratch path, holding the pre-registration's provisional values;
+the loader validates it as it validates K's (:func:`gcpsig.registered.load_registered`). Test C's
 label permutations, about 850–1,300 core-hours a contrast, run as blocks between two passes.
 §5.3's second window rule (amendment 2026-11-25) adds its tiles' features: about 23,000 positions
 an event set, six schedules each, built in each pass and again under each of Test D's twelve
@@ -27,9 +30,11 @@ Steps
 
 Usage::
 
-    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --config phase3.json --out OUT
-    python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --config phase3.json --out OUT
-    python scripts/study1_phase3_run.py record --processed DIR --registry FILE --config phase3.json --out OUT
+    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --out OUT
+    python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --out OUT
+    python scripts/study1_phase3_run.py record --processed DIR --registry FILE --out OUT
+
+each reading ``configs/registered.yaml`` unless ``--registered FILE`` names another.
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from typing import Any
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import PreparedPhase3, prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.features import ContrastFeatures
@@ -56,7 +62,11 @@ from gcpsig.supervised.phase3.run import (
 
 
 def _config(path: Path) -> Phase3Config:
-    return Phase3Config(**json.loads(path.read_text(encoding="utf-8")))
+    """Phase 3's registered values: K's file, validated, read through the config's constructor."""
+    try:
+        return Phase3Config.from_registered(load_registered(path))
+    except (FileNotFoundError, RegisteredValuesError) as refused:
+        sys.exit(f"refused: the registered values: {refused}")
 
 
 def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
@@ -92,7 +102,7 @@ def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
     ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Run one step."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     steps = parser.add_subparsers(dest="step", required=True)
@@ -103,17 +113,17 @@ def main() -> int:
         step.add_argument("--first", default=MAIN_SET[0].isoformat())
         step.add_argument("--last", default=MAIN_SET[1].isoformat())
         step.add_argument("--error-list", type=Path, default=None)
-        step.add_argument("--config", type=Path, required=True)
+        step.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
         step.add_argument("--out", type=Path, required=True)
     plan = steps.add_parser("test-c-plan")
-    plan.add_argument("--config", type=Path, required=True)
+    plan.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     block = steps.add_parser("test-c-block")
     block.add_argument("--contrast", required=True)
     block.add_argument("--index", type=int, required=True)
-    block.add_argument("--config", type=Path, required=True)
+    block.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     block.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
-    config = _config(args.config)
+    args = parser.parse_args(argv)
+    config = _config(args.registered)
 
     if args.step == "test-c-plan":
         print(
