@@ -148,6 +148,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_level_locus_persistence_verification.py",
         "study1_level_locus_verification.py",
         "study1_level_share_directional.py",
+        # The K step: through registered_writer and the gate, which read the calibration's own
+        # verdicts and their anchor grid; it reads no archive file (s1-registered-values).
+        "study1_lock_k.py",
         "study1_parity_rule.py",  # Z0, and stage 1's cells: its pushes are multiples of Z0
         "study1_parity_tree.py",  # Z0, and stage 2's cells: its pushes are multiples of Z0
         "study1_period_battery_calibration.py",  # through study1_battery_calibration and phase4_scan_run; reads no anchor value

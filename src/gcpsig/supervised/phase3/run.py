@@ -39,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 import numpy as np
 
@@ -73,6 +73,10 @@ from gcpsig.supervised.test_c import (
 )
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, TestDResult, run_test_d, window_robust
 
+if TYPE_CHECKING:
+    # The schema imports this module (for BOOTSTRAP_RESAMPLES), so the annotation alone is imported.
+    from gcpsig.registered import RegisteredValues
+
 HEADLINE_T: Final[int] = 900
 HEADLINE_DEPTH: Final[int] = 5
 HEADLINE_KERNEL: Final[KernelName] = "linear"
@@ -91,8 +95,10 @@ TestACell = tuple[int, int, KernelName]
 class Phase3Config:
     """The registered values Phase 3 reads.
 
-    They come from ``configs/registered.yaml`` after the calibration commit K. Before K the
-    protocol's values are read from Appendix A, and a test constructs this.
+    They come from ``configs/registered.yaml`` after the calibration commit K
+    (:meth:`from_registered`). Before K the protocol's provisional values are read from Appendix
+    A, written into a file of that form under a scratch path for a dry run, or a test constructs
+    this.
     """
 
     #: §9.1's selected c.
@@ -155,6 +161,36 @@ class Phase3Config:
         # as well as inside each test (``tests/audit/test_permutation_floor_wiring.py``).
         require_prereg_permutations(
             self.B, context="Phase 3 on the archive", exploratory_reason=self.exploratory_reason
+        )
+
+    @classmethod
+    def from_registered(cls, values: RegisteredValues) -> Phase3Config:
+        """Return the config K registered, every field from ``configs/registered.yaml``.
+
+        §9.1's c; §9.2's threshold and the period readings' floors; §6.3's AUC floor; §10's Test B
+        control; and the fixed values the file echoes: B, the event bootstrap's resamples and the
+        seed, which seeds Test C's cross-validation as well. A registered run has no exploratory
+        reason. Read the file with :func:`gcpsig.registered.load_registered`, which validates each
+        value's domain; this config's own guards run again.
+
+        References
+        ----------
+        - ``docs/pre_registration.md`` §9, §10, Appendix A; the registry entry
+          ``s1-registered-values``.
+        """
+        floors = values.floors
+        return cls(
+            c_phi=values.c_phi,
+            effect_threshold=values.effect_threshold,
+            auc_floor=floors.test_c_auc,
+            period_floor_keep=floors.period_keep,
+            period_floor_flip=floors.period_flip,
+            period_auc_floor=floors.period_test_c_auc,
+            B=values.fixed.B,
+            bootstrap_resamples=values.fixed.bootstrap_resamples,
+            test_c_seed=values.fixed.seed,
+            root_seed=values.fixed.seed,
+            test_b_family_wise=values.test_b_family_wise,
         )
 
     def period_floor(self, half: Half) -> float:
