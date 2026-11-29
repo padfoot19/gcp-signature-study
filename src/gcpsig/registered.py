@@ -61,8 +61,9 @@ producer; reader.
 
 - ``test_b_family_wise`` — §10's Test B row (amendment 2026-11-14, third entry). ``"max_statistic"``
   or ``"bonferroni"``. ``test_b_fallback.fallback_control`` on two readings: the event-set final
-  curve at its first point reaching the target, and each of §7.6's directional cells. **The cells
-  are not built as a lock-in verdict: s1-test-b-fwer-fallback.** ``Phase3Config.test_b_family_wise``.
+  curve at its first point reaching the target, and each of §7.6's directional cells, from their
+  lock-in verdict (``§7.6 directional cells (§10 Test B trigger)``, s1-test-b-trigger-cells-lock-in).
+  ``Phase3Config.test_b_family_wise``.
 
 **§9.4's battery** (every producer not built)
 
@@ -418,7 +419,8 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "If any injection fires, K registers Bonferroni as Test B's family-wise control",
         "'max_statistic' or 'bonferroni'",
         f"gcpsig.controls.runners.test_b_fallback.fallback_control on {_EVENT_SET}'s final curve "
-        "and §7.6's directional cells (the cells: not built: s1-test-b-fwer-fallback)",
+        "and the §7.6 directional cells verdict's cells (§7.6 directional cells (§10 Test B "
+        "trigger))",
         f"{_P3}.test_b_family_wise",
         (),
     ),

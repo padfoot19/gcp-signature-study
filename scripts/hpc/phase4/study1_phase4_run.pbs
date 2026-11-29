@@ -13,8 +13,9 @@
 #     §6.8.1's construction, and the clone cleaned into ARCHIVE and labelled. Single-threaded;
 #     unmeasured at the main set's 5,844 days.
 #   STEP=fit (one job): the inputs checked (the main set, the pinned calendar; a real run refuses
-#     an archive labelled a clone, and waits for the built clone's archive, CLONE_ARCHIVE; the
-#     clone's run refuses one that is not the main-set clone's), then the
+#     an archive labelled a clone, waits for the built clone's archive, CLONE_ARCHIVE, and is held
+#     until Phase 1 has reproduced, PHASE1_VERDICT; the clone's run refuses an archive that is not
+#     the main-set clone's and takes no Phase-1 verdict), then the
 #     10% holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg
 #     replicates, about 25 h, unmeasured on the real archive.
 #   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, each
@@ -29,7 +30,9 @@
 #   reads of the main set's files. The real fit refuses until the clone's archive (CLONE_ARCHIVE)
 #   is built at this commit, and the real compose reads the clone's verdict from CLONE_OUTDIR and
 #   refuses until it is recorded at this commit, on the main set and the pinned calendar, for the
-#   clone the fit waited for (s1-phase4-pseudorandom-arms).
+#   clone the fit waited for (s1-phase4-pseudorandom-arms). The real fit is also held until §11's
+#   Phase-1 check has reproduced at this commit (PHASE1_VERDICT, the Phase-1 hold of proposal_v2.tex,
+#   Phase 1); the clone's steps take no verdict, since check 2 runs after the clone is built.
 # MEMORY: 48 GB, §6.8.5's scan job's, a placeholder: the fit's peak at the full corpus and the real
 #   archive's per-worker read are unmeasured. The fit and the compose records carry their peak RSS
 #   (run_provenance); size later submissions from them.
@@ -49,7 +52,8 @@
 #   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$C "$J"
 #   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
 #   V=KIND=real,REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<the cleaned main-set archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
-#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
+#   ... once the Phase-1 verdict is written at this commit (scripts/hpc/phase1/study1_phase1_run.pbs) ...
+#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the Phase-1 run's phase1_reproduction.json>,$V "$J"
 #   ... once `status` shows the run fitted, and `blocks` prints six blocks ...
 #   qsub -J 0-5 -v STEP=scan,$V "$J"
 #   ... once `status` shows every chunk done, and the clone's verdict is written ...
@@ -128,9 +132,13 @@ case "$STEP" in
   fit)
     if [ "$KIND" = real ]; then
       # The real fit waits for the built main-set clone: the driver refuses without its archive.
+      # It waits for Phase 1 too (the Phase-1 hold): the driver refuses without a verdict that
+      # reads reproduced at this commit. `:?` refuses a set-but-empty value, which `set -u` passes.
       : "${CLONE_ARCHIVE:?CLONE_ARCHIVE not set (the cleaned main-set clone archive)}"
+      : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the Phase-1 verdict, phase1_reproduction.json)}"
       /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
-        --out "$OUTDIR" "$KIND_FLAG" --clone-archive "$CLONE_ARCHIVE" 2>&1 | tee -a "$LOG"
+        --out "$OUTDIR" "$KIND_FLAG" --clone-archive "$CLONE_ARCHIVE" \
+        --phase1-verdict "$PHASE1_VERDICT" 2>&1 | tee -a "$LOG"
     else
       /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
         --out "$OUTDIR" "$KIND_FLAG" 2>&1 | tee -a "$LOG"

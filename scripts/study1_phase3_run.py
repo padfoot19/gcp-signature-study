@@ -18,6 +18,17 @@ the archive; a tile took about 0.05 s on a synthetic one.
 The span is the main set's, :data:`gcpsig.config.MAIN_SET` (2000–2015 since amendment 2026-11-15);
 ``--first`` and ``--last`` override it for a test.
 
+The Phase-1 hold
+----------------
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". ``prepare`` and ``record`` read the
+archive, and each states its kind: ``--real``, the cleaned archive after lock-in, or
+``--synthetic-stand-in``, a dry run on a synthetic archive. A real run names the Phase-1 verdict
+(``--phase1-verdict``) and is refused, before it reads any archive file, unless that verdict reads
+``reproduced``, was written at this commit and covers the main set
+(:func:`gcpsig.supervised.phase3.driver.admit_archive_run`); the hold's refusal exits 3, any other
+refusal 1. A dry run takes no verdict. The record names the run's kind and the verdict it was
+released on.
+
 Steps
 -----
 - ``prepare``: build the archive index and every contrast, and save the Test C contrasts (the
@@ -30,9 +41,11 @@ Steps
 
 Usage::
 
-    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --out OUT
+    python scripts/study1_phase3_run.py prepare --processed DIR --registry FILE --out OUT \
+        --real --phase1-verdict P1OUT/phase1_reproduction.json
     python scripts/study1_phase3_run.py test-c-block --contrast primary --index 0 --out OUT
-    python scripts/study1_phase3_run.py record --processed DIR --registry FILE --out OUT
+    python scripts/study1_phase3_run.py record --processed DIR --registry FILE --out OUT \
+        --real --phase1-verdict P1OUT/phase1_reproduction.json
 
 each reading ``configs/registered.yaml`` unless ``--registered FILE`` names another.
 """
@@ -46,12 +59,19 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
 from gcpsig.supervised.phase3 import record as rec
-from gcpsig.supervised.phase3.driver import PreparedPhase3, prepare_phase3, run_phase3
+from gcpsig.supervised.phase3.driver import (
+    PreparedPhase3,
+    admit_archive_run,
+    prepare_phase3,
+    run_phase3,
+)
 from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.run import (
     HEADLINE_T,
@@ -59,6 +79,9 @@ from gcpsig.supervised.phase3.run import (
     headline_test_c,
     period_arm_name,
 )
+
+#: The exit status of a step the Phase-1 hold refuses (the Phase-1 driver's for an order refusal).
+ORDER_REFUSED = 3
 
 
 def _config(path: Path) -> Phase3Config:
@@ -79,7 +102,32 @@ def _test_c_contrasts(prepared: PreparedPhase3) -> dict[str, ContrastFeatures]:
     }
 
 
+def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
+    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``.
+
+    A real run names the commit its record carries (:func:`start_state`, which refuses a tree that
+    cannot vouch for a run) and must be released by its Phase-1 verdict
+    (:func:`admit_archive_run`); a dry run takes none.
+    """
+    stand_in = bool(args.synthetic_stand_in)
+    commit: str | None = None
+    if not stand_in:
+        try:
+            commit = start_state(Path(__file__))
+        except RuntimeError as exc:
+            raise SystemExit(f"FATAL: {exc}") from None
+    verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
+    try:
+        return admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+    except Phase1HoldError as held:
+        print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    except ValueError as refused:
+        raise SystemExit(f"refused: {refused}") from None
+
+
 def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:
+    hold = _admit(args)
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     index = build_archive_index(args.processed, first, last)
@@ -92,7 +140,7 @@ def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPh
         config=config,
         error_list_dir=args.error_list,
     )
-    return prepared, (registry, index, first, last)
+    return prepared, (registry, index, first, last, hold)
 
 
 def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
@@ -115,6 +163,14 @@ def main(argv: list[str] | None = None) -> int:
         step.add_argument("--error-list", type=Path, default=None)
         step.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
         step.add_argument("--out", type=Path, required=True)
+        kind = step.add_mutually_exclusive_group(required=True)
+        kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
+        kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
+        step.add_argument(
+            "--phase1-verdict",
+            default=None,
+            help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+        )
     plan = steps.add_parser("test-c-plan")
     plan.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     block = steps.add_parser("test-c-block")
@@ -158,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(doc, handle)
         print(f"wrote {path}")
         return 0
-    prepared, (registry, index, first, last) = _prepare(args, config)
+    prepared, (registry, index, first, last, hold) = _prepare(args, config)
     test_c_reads = {}
     for name, contrast in _test_c_contrasts(prepared).items():
         block_docs = _blocks(args.out, name)
@@ -184,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         last_day=last,
         test_c_reads=test_c_reads,
     )
+    body = {**body, "synthetic_stand_in": bool(args.synthetic_stand_in), "phase1_verdict": hold}
     path = args.out / "phase3_record.json"
     try:
         rec.write_phase3_record(body, path, config=config)

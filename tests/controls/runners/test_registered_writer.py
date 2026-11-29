@@ -8,16 +8,17 @@ Oracles, by part:
 - **Each composed value**: the fixture file's own field, read back from disk here, not through the
   module; ξ₀ = 4.26×10⁻⁵ and ρ_w(30, 900 s) = 0.334/(29·√450) as Appendix A states them.
 - **What is not built**: the task's and the registry's record of the absent producers, written out
-  by hand: §9.2's period floors (``s1-period-rule-floors``), §7.6's directional cells' Test B
-  readings (``s1-test-b-fwer-fallback``) and §9.4's battery (``s1-battery-joint-fp-fallback``,
-  ``s1-battery-power-calibration``).
+  by hand: §9.2's period floors (``s1-period-rule-floors``) and §9.4's battery
+  (``s1-battery-joint-fp-fallback``, ``s1-battery-power-calibration``). §7.6's directional cells'
+  Test B readings left this list on 2026-11-29: they are read from their lock-in verdict in the
+  directory (``directional_cells_trigger``), and a missing or failing one is named as such.
 - **Test B's control**: §10's paired reading (amendment 2026-11-14, third entry) with the exact
   one-sided McNemar p computed by hand, 2⁻ᵏ for k discordant replicates all on Bonferroni's side,
-  on each side of 0.05 (k = 5 fires at 1/32, k = 4 does not at 1/16).
+  on each side of 0.05 (k = 5 fires at 1/32, k = 4 does not at 1/16), on the curve and on a cell.
 
 **Standing in for the producers not built.** The ``built`` fixture replaces each unbuilt producer
-by its provisional value and §7.6's cells by no reading, through the mapping the gate and the
-writer both read. Every test that composes a whole file uses it; the refusal tests do not.
+by its provisional value, through the mapping the gate and the writer both read. Every test that
+composes a whole file uses it; the refusal tests do not.
 """
 
 from __future__ import annotations
@@ -31,13 +32,13 @@ from typing import Any
 import pytest
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners.directional_cells_trigger import CONTROL_ID as CELLS_ID
 from gcpsig.controls.runners.registered_writer import (
     RegisteredCompositionError,
     check_registered,
     compose_registered,
     compose_registered_from,
 )
-from gcpsig.controls.runners.test_b_fallback import TriggerReading
 from gcpsig.registered import (
     REGISTERED_KEYS,
     RegisteredValues,
@@ -45,6 +46,7 @@ from gcpsig.registered import (
     write_registered,
 )
 from tests.controls.runners import test_aggregator as _aggregator_suite
+from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.test_aggregator import STAND_INS, stand_in_unbuilt_producers
 
 verdict_dir = _aggregator_suite.verdict_dir
@@ -61,7 +63,6 @@ UNBUILT: frozenset[tuple[str, str]] = frozenset(
         ("floors.period_flip", "s1-period-rule-floors"),
         ("floors.period_test_c_auc", "s1-period-rule-floors"),
         ("floors.period_phase5", "s1-period-rule-floors"),
-        ("test_b_family_wise", "s1-test-b-fwer-fallback"),
         ("battery.fallback_adopted", "s1-battery-joint-fp-fallback"),
         ("battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback"),
         ("battery.surviving_tests", "s1-battery-power-calibration"),
@@ -119,7 +120,7 @@ class TestTheWriterRefusesWhileProducersAreUnbuilt:
     def test_the_all_pass_directory_is_refused_naming_every_unbuilt_producer(
         self, verdict_dir: Path
     ) -> None:
-        """No directory composes today: nine values have no producer, and each is named."""
+        """No directory composes today: eight values have no producer, and each is named."""
         assert _problems(verdict_dir) == {(key, "not_built", rid) for key, rid in UNBUILT}
 
     def test_the_table_names_the_same_producers_as_unbuilt(self, verdict_dir: Path) -> None:
@@ -127,11 +128,24 @@ class TestTheWriterRefusesWhileProducersAreUnbuilt:
         assert in_table == {key for key, _ in UNBUILT}
 
     def test_test_b_names_the_cells_even_when_the_curve_reads(self, verdict_dir: Path) -> None:
-        """Both inputs are read: the curve reads, the cells do not, and the refusal says which."""
+        """Both inputs are read: the curve reads, the cells' verdict is missing, and the refusal
+        names it. Mirror: with the verdict there, Test B's control has no problem."""
+        assert not [k for k, _, _ in _problems(verdict_dir) if k == "test_b_family_wise"]
+        (verdict_dir / "directional_cells_trigger.json").unlink()
         problems = {
             (k, kind, p) for k, kind, p in _problems(verdict_dir) if k == "test_b_family_wise"
         }
-        assert problems == {("test_b_family_wise", "not_built", "s1-test-b-fwer-fallback")}
+        assert problems == {("test_b_family_wise", "missing", CELLS_ID)}
+
+    def test_a_cells_verdict_that_does_not_read_is_named_failing(self, verdict_dir: Path) -> None:
+        path = verdict_dir / "directional_cells_trigger.json"
+        doc = json.loads(path.read_text())
+        doc["result"]["cells"][2]["reading"]["fired"] = True
+        path.write_text(json.dumps(doc))
+        problems = {
+            (k, kind, p) for k, kind, p in _problems(verdict_dir) if k == "test_b_family_wise"
+        }
+        assert problems == {("test_b_family_wise", "failing", CELLS_ID)}
 
     def test_a_failing_producer_is_listed_beside_the_unbuilt_ones(self, verdict_dir: Path) -> None:
         """Every problem, not those of one kind: an off-grid c is named while nine are unbuilt.
@@ -297,17 +311,22 @@ class TestTheTestBControl:
         )
         assert compose_registered(verdict_dir, registration=R).test_b_family_wise == control
 
-    @pytest.mark.parametrize(("fired", "control"), [(True, "bonferroni"), (False, "max_statistic")])
+    @pytest.mark.parametrize(
+        ("bonferroni_only", "control"), [(5, "bonferroni"), (4, "max_statistic")]
+    )
     def test_a_directional_cell_that_fires_registers_bonferroni(
-        self, verdict_dir: Path, monkeypatch: pytest.MonkeyPatch, fired: bool, control: str
+        self,
+        verdict_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        bonferroni_only: int,
+        control: str,
     ) -> None:
-        """§10: "if any injection fires". The curve does not fire; one cell does, or does not."""
-        cell = TriggerReading(
-            injection="push_0.1", rho=None, level=2, n_replicates=200, max_statistic_rejections=50,
-            bonferroni_rejections=70, bonferroni_only=20, max_statistic_only=0,
-            mcnemar_p=2.0**-20, fired=fired,
-        )  # fmt: skip
-        stand_in_unbuilt_producers(monkeypatch, cells=[cell])
+        """§10: "if any injection fires". The curve does not fire; one cell of the directory's
+        cells verdict does at 2⁻⁵, or does not at 2⁻⁴: read from the verdict's records."""
+        stand_in_unbuilt_producers(monkeypatch)
+        (verdict_dir / "directional_cells_trigger.json").write_text(
+            json.dumps(passing_cells_envelope(firing={"push_0.1": bonferroni_only}))
+        )
         assert compose_registered(verdict_dir, registration=R).test_b_family_wise == control
 
 

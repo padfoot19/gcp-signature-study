@@ -1,0 +1,359 @@
+"""The Phase-1 hold in Phase 3's real run: the driver's ``prepare`` and ``record``, and the job file.
+
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". A real Phase-3 run is refused, before it
+reads any archive file, unless its Phase-1 verdict reads reproduced, was written at the run's own
+commit, and covers the main set (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`, on
+:func:`gcpsig.acquisition.phase1_run.require_reproduced`). A dry run on a synthetic archive takes
+none.
+
+Every step is driven through ``scripts/study1_phase3_run.py``'s ``main``, its commit check
+(``start_state``) substituted. A guard is shown to fire by **where** the step stopped
+(``docs/testing_instructions.md`` §2.5 and §2.6): the archive's first read, the index
+(``build_archive_index``), is replaced by a stub that raises :class:`_ReachedError`, so a refusal is
+an exit before it, and every refusal has a mirror that reaches it. The hold's refusal exits 3 and
+the driver's other refusals 1, so the two kinds are told apart by status, not by wording.
+
+Oracles: the hold's four conditions as the protocol gives them (the verdicts are written by
+:func:`tests.acquisition.phase1_days.write_phase1_verdict`, each failing one condition), the verdict
+file hashed here for the record, and, for the job file, the arguments a stand-in interpreter
+records.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import pytest
+
+from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.supervised.phase3.driver import admit_archive_run
+from tests.acquisition.phase1_days import HEAD, write_phase1_verdict
+from tests.test_registered import _document, _written
+
+_ROOT = Path(__file__).resolve().parents[3]
+_SCRIPT = _ROOT / "scripts" / "study1_phase3_run.py"
+_JOB = _ROOT / "scripts" / "hpc" / "phase3" / "study1_phase3_run.pbs"
+#: The exit status of the hold's refusal; every other refusal of the driver exits 1.
+HOLD_REFUSED = 3
+
+
+def _driver() -> ModuleType:
+    sys.modules.pop("study1_phase3_run_hold", None)
+    spec = importlib.util.spec_from_file_location("study1_phase3_run_hold", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["study1_phase3_run_hold"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+drv = _driver()
+
+
+class _ReachedError(Exception):
+    """Raised by the stub standing at the archive's first read: every guard before it passed."""
+
+
+def _reached(*_args: object, **_kwargs: object) -> Any:
+    raise _ReachedError
+
+
+@dataclass
+class Run:
+    registered: Path
+    verdict: Path
+    tmp: Path
+
+    def argv(self, step: str, *extra: str, kind: str = "--real", verdict: bool = True) -> list[str]:
+        held = kind == "--real" and verdict
+        return [
+            step,
+            "--processed",
+            str(self.tmp / "processed"),
+            "--registry",
+            str(self.tmp / "registry.html"),
+            "--registered",
+            str(self.registered),
+            "--out",
+            str(self.tmp / "out"),
+            kind,
+            *(["--phase1-verdict", str(self.verdict)] if held else []),
+            *extra,
+        ]
+
+
+@pytest.fixture
+def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
+    """A dry run's registered values, a releasing verdict at ``HEAD``, and the archive stubbed."""
+    monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
+    monkeypatch.setattr(drv, "load_event_registry", lambda _path: SimpleNamespace())
+    monkeypatch.setattr(drv, "build_archive_index", _reached)
+    return Run(
+        registered=_written(_document(), tmp_path),
+        verdict=write_phase1_verdict(tmp_path / "p1" / "phase1_reproduction.json", HEAD),
+        tmp=tmp_path,
+    )
+
+
+def _exit_code(argv: list[str]) -> int:
+    with pytest.raises(SystemExit) as stop:
+        drv.main(argv)
+    return stop.value.code if isinstance(stop.value.code, int) else 1
+
+
+STEPS = ("prepare", "record")
+
+
+class TestTheRealRunIsHeld:
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_reproduced_verdict_releases_the_run(self, setup: Run, step: str) -> None:
+        with pytest.raises(_ReachedError):
+            drv.main(setup.argv(step))
+
+    @pytest.mark.parametrize("step", STEPS)
+    @pytest.mark.parametrize(
+        "verdict", ["none", "absent", "not_reproduced", "another_commit", "a_dry_runs_span"]
+    )
+    def test_a_verdict_that_does_not_release_is_refused_before_the_archive(
+        self, setup: Run, tmp_path: Path, step: str, verdict: str
+    ) -> None:
+        where = tmp_path / "held" / "phase1_reproduction.json"
+        if verdict == "not_reproduced":
+            write_phase1_verdict(where, HEAD, reproduced=False)
+        elif verdict == "another_commit":
+            write_phase1_verdict(where, "d" * 40)
+        elif verdict == "a_dry_runs_span":
+            write_phase1_verdict(where, HEAD, first_day=date(2000, 1, 1), last_day=date(2000, 1, 2))
+        extra = [] if verdict == "none" else ["--phase1-verdict", str(where)]
+        assert _exit_code([*setup.argv(step, verdict=False), *extra]) == HOLD_REFUSED
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_tree_that_cannot_vouch_for_a_run_is_refused(
+        self, setup: Run, monkeypatch: pytest.MonkeyPatch, step: str
+    ) -> None:
+        """The commit the hold reads is the one the record will carry: an unclean tree names none."""
+
+        def dirty(_driver: Path) -> str:
+            raise RuntimeError("dirty")
+
+        monkeypatch.setattr(drv, "start_state", dirty)
+        assert _exit_code(setup.argv(step)) == 1
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_the_commit_read_is_the_runs_own(
+        self, setup: Run, monkeypatch: pytest.MonkeyPatch, step: str
+    ) -> None:
+        """The driver's commit moves, and the same verdict no longer releases it."""
+        monkeypatch.setattr(drv, "start_state", lambda _driver: "e" * 40)
+        assert _exit_code(setup.argv(step)) == HOLD_REFUSED
+
+
+class TestADryRunTakesNoVerdict:
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_dry_run_reaches_the_archive_without_one(self, setup: Run, step: str) -> None:
+        with pytest.raises(_ReachedError):
+            drv.main(setup.argv(step, kind="--synthetic-stand-in"))
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_dry_run_given_one_is_refused(self, setup: Run, step: str) -> None:
+        argv = [
+            *setup.argv(step, kind="--synthetic-stand-in"),
+            "--phase1-verdict",
+            str(setup.verdict),
+        ]
+        assert _exit_code(argv) == 1
+
+    @pytest.mark.parametrize("step", STEPS)
+    @pytest.mark.parametrize(
+        "kinds", [(), ("--real", "--synthetic-stand-in")], ids=["neither", "both"]
+    )
+    def test_the_kind_is_stated_once(self, setup: Run, step: str, kinds: tuple[str, ...]) -> None:
+        argv = [a for a in setup.argv(step, verdict=False) if a != "--real"] + list(kinds)
+        assert _exit_code(argv) == 2  # argparse's usage error
+
+
+class TestTheLibrary:
+    def test_a_real_run_with_no_verdict_is_held(self) -> None:
+        with pytest.raises(Phase1HoldError):
+            admit_archive_run(None, synthetic_stand_in=False, git_head=HEAD)
+
+    def test_a_real_run_with_its_verdict_is_released(self, tmp_path: Path) -> None:
+        path = write_phase1_verdict(tmp_path / "v.json", HEAD)
+        seen = admit_archive_run(path, synthetic_stand_in=False, git_head=HEAD)
+        assert seen is not None and seen["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_a_real_run_naming_no_commit_is_refused(self, tmp_path: Path) -> None:
+        path = write_phase1_verdict(tmp_path / "v.json", HEAD)
+        with pytest.raises(ValueError):
+            admit_archive_run(path, synthetic_stand_in=False, git_head=None)
+
+    def test_a_dry_run_is_let_through(self) -> None:
+        assert admit_archive_run(None, synthetic_stand_in=True, git_head=None) is None
+
+    def test_the_kind_must_be_a_bool(self) -> None:
+        with pytest.raises(TypeError):
+            admit_archive_run(None, synthetic_stand_in=1, git_head=HEAD)  # type: ignore[arg-type]
+
+
+class TestTheRecordNamesTheVerdict:
+    def test_the_record_carries_the_kind_and_the_verdict_seen(
+        self, setup: Run, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The record step's body, as the writer is handed it, with the steps between the hold and
+        the write substituted: it names the run's kind and the verdict it was released on, hashed
+        here."""
+        written: list[dict[str, Any]] = []
+        contrast = SimpleNamespace()
+        monkeypatch.setattr(drv, "build_archive_index", lambda *_a, **_k: SimpleNamespace())
+        monkeypatch.setattr(drv, "prepare_phase3", lambda *_a, **_k: SimpleNamespace())
+        monkeypatch.setattr(drv, "_test_c_contrasts", lambda _p: {"primary": contrast})
+        monkeypatch.setattr(drv, "_blocks", lambda _out, _name: [{}])
+        monkeypatch.setattr(
+            drv, "headline_test_c", lambda *_a: SimpleNamespace(full_signature_auc=0.5)
+        )
+        monkeypatch.setattr(drv.rec, "compose_label_permutation", lambda *_a, **_k: object())
+        monkeypatch.setattr(drv, "run_phase3", lambda *_a, **_k: {"verdict": "inconclusive"})
+        monkeypatch.setattr(
+            drv.rec, "write_phase3_record", lambda body, _path, **_k: written.append(body)
+        )
+        assert drv.main(setup.argv("record")) == 0
+        (body,) = written
+        assert body["synthetic_stand_in"] is False
+        assert (
+            body["phase1_verdict"]["sha256"]
+            == hashlib.sha256(setup.verdict.read_bytes()).hexdigest()
+        )
+        assert body["phase1_verdict"]["git_commit"] == HEAD
+        written.clear()
+        assert drv.main(setup.argv("record", kind="--synthetic-stand-in")) == 0
+        assert written[0]["synthetic_stand_in"] is True and written[0]["phase1_verdict"] is None
+
+
+# ------------------------------------------------------------------------------------ the job file
+
+
+@dataclass
+class PinnedJob:
+    """The job file at a stand-in R: a git repository holding ``src/``, the driver and K's file,
+    ``PRECOMMIT_SHA`` set to its commit, and an interpreter that records each driver call."""
+
+    job: Path
+    calls: Path
+    tmp: Path
+
+    def run(self, **env: str) -> tuple[int, list[list[str]]]:
+        base = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.tmp),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "REPO": str(self.tmp / "repo"),
+            "OUT": str(self.tmp / "out"),
+            "PROCESSED": "/processed",
+            "REGISTRY": "/registry.html",
+        }
+        done = subprocess.run(
+            ["bash", str(self.job)],
+            env={**base, **env},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        text = self.calls.read_text() if self.calls.exists() else ""
+        return done.returncode, [
+            c.strip("\n").split("\n") for c in text.split("---\n") if c.strip()
+        ]
+
+
+@pytest.fixture
+def pinned(tmp_path: Path) -> PinnedJob:
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / "__init__.py").write_text("")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "study1_phase3_run.py").write_text("# stand-in\n")
+    (repo / "configs").mkdir()
+    (repo / "configs" / "registered.yaml").write_text("# K's file, a stand-in\n")
+    (repo / ".gitignore").write_text(".venv/\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "R"]):
+        subprocess.run([*git, *args], env=env, check=True, capture_output=True, timeout=60)
+    sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    text = _JOB.read_text(encoding="utf-8")
+    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
+    job = tmp_path / "job.pbs"
+    job.write_text(text.replace('PRECOMMIT_SHA="set-at-R"', f'PRECOMMIT_SHA="{sha}"'))
+    calls = tmp_path / "calls"
+    venv = repo / ".venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then exit 0; fi\n'
+        f"printf '%s\\n' \"$@\" >> {calls}\n"
+        f"echo --- >> {calls}\n"
+    )
+    (venv / "python").chmod(0o755)
+    return PinnedJob(job=job, calls=calls, tmp=tmp_path)
+
+
+class TestTheJob:
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_real_run_passes_the_verdict(self, pinned: PinnedJob, step: str) -> None:
+        code, calls = pinned.run(STEP=step, KIND="real", PHASE1_VERDICT="/p1.json")
+        assert code == 0 and len(calls) == 1 and calls[0][1] == step
+        assert "--real" in calls[0] and "--synthetic-stand-in" not in calls[0]
+        assert calls[0][calls[0].index("--phase1-verdict") + 1] == "/p1.json"
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_real_run_without_a_verdict_runs_nothing(self, pinned: PinnedJob, step: str) -> None:
+        """Unset, and set but empty: `set -u` passes the second, and the job's own check refuses
+        it."""
+        code, calls = pinned.run(STEP=step, KIND="real")
+        assert code != 0 and calls == []
+        code, calls = pinned.run(STEP=step, KIND="real", PHASE1_VERDICT="")
+        assert code != 0 and calls == []
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_real_run_reads_ks_file_only(self, pinned: PinnedJob, step: str) -> None:
+        code, calls = pinned.run(
+            STEP=step, KIND="real", PHASE1_VERDICT="/p1.json", REGISTERED="/scratch.yaml"
+        )
+        assert code != 0 and calls == []
+
+    @pytest.mark.parametrize("step", STEPS)
+    def test_a_dry_run_passes_no_verdict(self, pinned: PinnedJob, step: str) -> None:
+        code, calls = pinned.run(STEP=step, KIND="dry", REGISTERED="/scratch.yaml")
+        assert code == 0 and "--synthetic-stand-in" in calls[0]
+        assert "--real" not in calls[0] and "--phase1-verdict" not in calls[0]
+        code, calls = pinned.run(
+            STEP=step, KIND="dry", REGISTERED="/scratch2.yaml", PHASE1_VERDICT="/p1.json"
+        )
+        assert code != 0 and len(calls) == 1  # the earlier call only
+
+    @pytest.mark.parametrize("step", STEPS)
+    @pytest.mark.parametrize("kind", [None, "clone"], ids=["no_kind", "another_kind"])
+    def test_a_step_without_its_kind_runs_nothing(
+        self, pinned: PinnedJob, step: str, kind: str | None
+    ) -> None:
+        env = {"STEP": step, "PHASE1_VERDICT": "/p1.json"}
+        if kind is not None:
+            env["KIND"] = kind
+        code, calls = pinned.run(**env)
+        assert code != 0 and calls == []
+
+    def test_test_c_blocks_take_neither_kind_nor_verdict(self, pinned: PinnedJob) -> None:
+        """A block reads the saved contrasts, not the archive."""
+        code, calls = pinned.run(STEP="test-c-block", CONTRAST="primary", PBS_ARRAY_INDEX="0")
+        assert code == 0 and calls[0][1] == "test-c-block"
+        assert "--phase1-verdict" not in calls[0] and "--real" not in calls[0]

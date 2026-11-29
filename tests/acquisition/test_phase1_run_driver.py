@@ -719,6 +719,31 @@ class TestTheReproduction:
         assert disclosures["s1-recipe2-coverage-bias"]["partly_covered"] == []
         assert "s1-clean-archive-output-scope" in disclosures
 
+    def test_the_verdict_records_the_span_the_hold_reads(
+        self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
+    ) -> None:
+        """The verdict names the cleaned archive's span, and the Phase-1 hold reads it there.
+
+        Oracle: the span the fixture cleaned, (``TUNING[0]``, ``MAIN[1]``). This run's verdict does
+        not reproduce (check 1 counts six values, not 500), so it is made to reproduce here, the
+        two checks and their combination together, to isolate the span: against the real main set
+        it is a dry run's verdict and the hold refuses it on that alone; against a main set of the
+        fixture's own it releases.
+        """
+        assert run(*prepared.argv()) == 0
+        envelope = read_verdict_envelope(prepared.out / VERDICT_FILE)
+        assert envelope["result"]["inputs"]["span"] == {
+            "first_day": TUNING[0].isoformat(),
+            "last_day": MAIN[1].isoformat(),
+        }
+        report = envelope["result"]["reproduction"]
+        report["published_record"]["passed"] = report["pipeline"]["passed"] = True
+        report["reproduced"] = True
+        assert phase1_run.phase1_verdict_failures(envelope) == []
+        assert len(phase1_run.phase1_hold_failures(envelope, git_head=HEAD)) == 1
+        monkeypatch.setattr(phase1_run, "MAIN_SET", MAIN)
+        assert phase1_run.phase1_hold_failures(envelope, git_head=HEAD) == []
+
     def test_a_verdict_that_does_not_read_exits_1(
         self, monkeypatch: pytest.MonkeyPatch, prepared: Prepared, settled: None
     ) -> None:

@@ -135,6 +135,9 @@ _CALIBRATION_SCRIPTS = frozenset(
     {
         "study1_battery_calibration.py",  # through the engine's level permutation test (§9.4)
         "study1_burst_power.py",
+        # §10's Test B trigger: §7.6's directional cells at lock-in, the verification's pushes,
+        # whose GCP-scale sizes are multiples of Z0; it reads no archive file.
+        "study1_directional_cells_trigger.py",
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",
         "study1_gate_share.py",  # through study1_tree_stress and study1_tree_power, at rho_w(N)

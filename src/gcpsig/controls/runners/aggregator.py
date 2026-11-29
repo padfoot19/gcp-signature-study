@@ -152,6 +152,15 @@ from gcpsig.controls.runners._verdict import (
     code_repository,
     read_verdict_directory,
 )
+from gcpsig.controls.runners.directional_cells_trigger import (
+    CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
+)
+from gcpsig.controls.runners.directional_cells_trigger import (
+    REGISTERED_ECHO as DIRECTIONAL_CELLS_ECHO,
+)
+from gcpsig.controls.runners.directional_cells_trigger import (
+    directional_cells_verdict_failures,
+)
 from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
     DEFAULT_M_EVENTS,
@@ -416,6 +425,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
         # are deliberately absent — they emit no verdict and gate nothing.
         TIMING_ARCHIVE_CONTROL_ID,
+        # §7.6's directional cells re-run at lock-in for §10's Test B trigger (the owner's decision
+        # of 2026-11-29): blocks when missing or failing (_directional_cells_failures).
+        DIRECTIONAL_CELLS_CONTROL_ID,
     }
 )
 
@@ -634,6 +646,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # §6.8.6's gate-validation, a row of §10 since amendment 2026-10-30, seventh entry. c and the
     # floor are §9's, so they are read against the event-set verdict, not fixed here
     # (:func:`_genuineness_validation_failure`).
+    # §7.6's directional cells for §10's Test B trigger: the verification's construction (cells,
+    # geometry, c = 0.5, N_SIM, B) at the one seed and its own stream, as the runner registers it.
+    DIRECTIONAL_CELLS_CONTROL_ID: dict(DIRECTIONAL_CELLS_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "n_replicates": int(VALIDATION_REPLICATES),
@@ -2340,7 +2355,32 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         if rederived is not None:
             failures.append(rederived)
 
+    failures.extend(_directional_cells_failures(verdicts))
     return failures
+
+
+def _directional_cells_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """§10's Test B trigger needs §7.6's directional cells: a missing or failing verdict blocks.
+
+    The trigger reads the event-set curve and each directional cell (amendment 2026-11-14, third
+    entry), and K registers Test B's family-wise control from both, so without a verdict that reads
+    K cannot be composed: the writer refuses ``test_b_family_wise`` on the same verdict
+    (``registered_writer._directional_cell_readings``). §10 names no demotion for it, so it blocks
+    rather than demotes. The echo is audited against the registered construction by the config
+    audit (:data:`PREREGISTERED_DEFAULTS`); this reads the rest
+    (:func:`~gcpsig.controls.runners.directional_cells_trigger.directional_cells_verdict_failures`).
+    """
+    envelope = verdicts.get(DIRECTIONAL_CELLS_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{DIRECTIONAL_CELLS_CONTROL_ID} verdict missing: §10's Test B trigger reads §7.6's "
+            "directional cells beside the event-set curve, and K registers Test B's family-wise "
+            "control from both (s1-test-b-fwer-fallback)"
+        ]
+    return [
+        f"{DIRECTIONAL_CELLS_CONTROL_ID}: {failure}"
+        for failure in directional_cells_verdict_failures(envelope)
+    ]
 
 
 def _evaluate_outcome_reachability(

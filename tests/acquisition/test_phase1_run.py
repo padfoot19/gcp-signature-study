@@ -15,11 +15,16 @@ Oracles, by part:
 - **The contact rules** against the Lock-in clause, quoted where a cell turns on it.
 - **Coverage** against set arithmetic on the seconds a test wrote, including a second split
   between two row groups.
+- **The Phase-1 hold** against its four conditions as ``proposal_v2.tex`` (Phase 1: "On failure: a
+  Phase 1 hold") and §11 ("Reproduced means that two checks both pass") give them, with the main
+  set's span from :data:`gcpsig.config.MAIN_SET`, at its exact edges. Each refusal has its mirror,
+  the releasing verdict, and the file's sha256 is hashed here.
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import subprocess
@@ -46,18 +51,28 @@ from gcpsig.acquisition.phase1_run import (
     SPANS,
     Contact,
     ContactOrderError,
+    Phase1HoldError,
     completeness_report,
     contact_failures,
+    phase1_hold_failures,
     phase1_verdict_failures,
     read_lock_state,
     read_manifest,
     read_phase1_verdict,
     require_contact,
+    require_reproduced,
     window_seconds_present,
 )
 from gcpsig.audit.post_lock_freeze import registration_commit
 from gcpsig.config import MAIN_SET, TUNING_SET
-from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT
+from tests.acquisition.phase1_days import (
+    AFTER_K,
+    AFTER_R,
+    DRAFT,
+    HEAD,
+    phase1_envelope,
+    write_phase1_verdict,
+)
 
 UTC = timezone.utc
 _ROOT = Path(__file__).resolve().parents[2]
@@ -519,7 +534,11 @@ def _envelope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
         "control_id": CONTROL_ID,
         "git_commit": "d" * 40,
         "result": {
-            "inputs": {"registry_sha256": REGISTRY_SNAPSHOT_SHA256, "published_sha256": "e" * 64},
+            "inputs": {
+                "registry_sha256": REGISTRY_SNAPSHOT_SHA256,
+                "published_sha256": "e" * 64,
+                "span": {"first_day": "1998-08-01", "last_day": "2015-12-31"},
+            },
             "reproduction": {
                 "reproduced": False,
                 "published_record": {"passed": False},
@@ -564,6 +583,7 @@ class TestTheVerdictReader:
         assert reading.reproduced is False and reading.pipeline_passed is True
         assert (reading.n_compared, reading.n_left_out) == (2, 1)
         assert reading.partly_covered_compared == (2,)
+        assert (reading.first_day, reading.last_day) == (date(1998, 8, 1), date(2015, 12, 31))
 
     @pytest.mark.parametrize(
         "tamper",
@@ -578,6 +598,10 @@ class TestTheVerdictReader:
             lambda e: e["result"]["window_coverage"][2].update(compared=True),
             lambda e: e["result"]["window_coverage"].pop(1),
             lambda e: e["result"]["window_coverage"][0].update(seconds_present=60.0),
+            lambda e: e["result"]["inputs"].pop("span"),
+            lambda e: e["result"]["inputs"]["span"].update(first_day="2016-01-01"),
+            lambda e: e["result"]["inputs"]["span"].update(last_day="2015-12-32"),
+            lambda e: e["result"]["inputs"]["span"].update(first_day=None),
         ],
         ids=[
             "control_id",
@@ -590,6 +614,10 @@ class TestTheVerdictReader:
             "comparison_disagrees",
             "compared_without_row",
             "not_whole_seconds",
+            "no_span",
+            "span_backwards",
+            "span_not_a_date",
+            "span_not_a_string",
         ],
     )
     def test_a_tampered_verdict_is_refused(
@@ -602,3 +630,104 @@ class TestTheVerdictReader:
         assert phase1_verdict_failures(bad)
         with pytest.raises(ValueError):
             read_phase1_verdict(bad)
+
+
+# ---------------------------------------------------------------------------- the Phase-1 hold
+
+#: The main set's edges, the hold's oracle (§4.3, ``gcpsig.config.MAIN_SET``).
+MAIN_FIRST, MAIN_LAST = MAIN_SET
+ONE_DAY = timedelta(days=1)
+
+
+def _verdict(tmp_path: Path, **changes: Any) -> Path:
+    return write_phase1_verdict(tmp_path / "phase1_reproduction.json", HEAD, **changes)
+
+
+class TestThePhase1Hold:
+    """``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". A real run of Phases 3-5 is
+    released only by a Phase-1 verdict that reads reproduced, at its own commit, covering the main
+    set. Each refusal below is one condition failing on an otherwise releasing verdict."""
+
+    def test_a_reproduced_verdict_at_this_commit_releases_the_run(self, tmp_path: Path) -> None:
+        path = _verdict(tmp_path)
+        seen = require_reproduced(path, git_head=HEAD)
+        assert seen == {
+            "verdict": str(path.resolve()),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "git_commit": HEAD,
+            "first_day": ARCHIVE_START.isoformat(),
+            "last_day": ARCHIVE_END.isoformat(),
+        }
+
+    def test_the_main_set_exactly_releases(self, tmp_path: Path) -> None:
+        """The edge: a verdict on exactly the main set covers it (mirror of the next test)."""
+        path = _verdict(tmp_path, first_day=MAIN_FIRST, last_day=MAIN_LAST)
+        assert require_reproduced(path, git_head=HEAD)["first_day"] == MAIN_FIRST.isoformat()
+
+    @pytest.mark.parametrize(
+        "span",
+        [(MAIN_FIRST + ONE_DAY, MAIN_LAST), (MAIN_FIRST, MAIN_LAST - ONE_DAY)],
+        ids=["a_day_late", "a_day_short"],
+    )
+    def test_a_dry_runs_verdict_short_of_the_main_set_is_refused(
+        self, tmp_path: Path, span: tuple[date, date]
+    ) -> None:
+        """A Phase-1 run on a synthetic archive of a few days (the driver's own tests) covers no
+        main set, and releases no real run."""
+        path = _verdict(tmp_path, first_day=span[0], last_day=span[1])
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(path, git_head=HEAD)
+
+    def test_a_verdict_that_does_not_reproduce_is_refused(self, tmp_path: Path) -> None:
+        """§11: "failure to reproduce triggers a Phase 1 hold"."""
+        envelope = phase1_envelope(HEAD, reproduced=False)
+        assert phase1_verdict_failures(envelope) == []  # a well-formed verdict, read as failing
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(_verdict(tmp_path, reproduced=False), git_head=HEAD)
+
+    def test_another_commits_verdict_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(_verdict(tmp_path), git_head="f" * 40)
+
+    def test_no_verdict_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(None, git_head=HEAD)
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(tmp_path / "absent.json", git_head=HEAD)
+
+    @pytest.mark.parametrize("bad", ["not json", "[]", "{}"], ids=["not_json", "a_list", "empty"])
+    def test_a_file_that_is_no_verdict_is_refused_as_the_hold(
+        self, tmp_path: Path, bad: str
+    ) -> None:
+        """Every refusal for a verdict is the hold's type, so a caller can tell it by type."""
+        path = tmp_path / "phase1_reproduction.json"
+        path.write_text(bad)
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(path, git_head=HEAD)
+
+    def test_another_controls_verdict_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "phase1_reproduction.json"
+        envelope = phase1_envelope(HEAD)
+        envelope["control_id"] = "phase4_anomaly_scan"
+        path.write_text(json.dumps(envelope))
+        with pytest.raises(Phase1HoldError):
+            require_reproduced(path, git_head=HEAD)
+
+    def test_every_reason_is_listed(self) -> None:
+        """A verdict failing all three of the hold's own conditions names three reasons; each
+        condition alone names one; the releasing verdict none."""
+        short: dict[str, Any] = {"first_day": MAIN_FIRST + ONE_DAY, "last_day": MAIN_LAST}
+        other = "f" * 40
+        assert phase1_hold_failures(phase1_envelope(HEAD), git_head=HEAD) == []
+        assert (
+            len(phase1_hold_failures(phase1_envelope(HEAD, reproduced=False), git_head=HEAD)) == 1
+        )
+        assert len(phase1_hold_failures(phase1_envelope(HEAD), git_head=other)) == 1
+        assert len(phase1_hold_failures(phase1_envelope(HEAD, **short), git_head=HEAD)) == 1
+        everything = phase1_envelope(HEAD, reproduced=False, **short)
+        assert len(phase1_hold_failures(everything, git_head=other)) == 3
+        assert len(phase1_hold_failures(None, git_head=HEAD)) == 1
+
+    def test_the_hold_is_a_contact_order_refusal(self) -> None:
+        """A contact the protocol does not yet allow: the Phase-1 driver's exit 3 reads it so."""
+        assert issubclass(Phase1HoldError, ContactOrderError)

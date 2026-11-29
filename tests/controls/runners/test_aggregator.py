@@ -44,6 +44,14 @@ from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
     aggregate_verdicts,
 )
+from gcpsig.controls.runners.directional_cells_trigger import (
+    CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
+)
+from gcpsig.controls.runners.directional_cells_trigger import (
+    compose_directional_cells,
+    measure_trigger_replicate,
+    trigger_cells,
+)
 from gcpsig.controls.runners.event_set_calibration import (
     GENERATOR_III_CONTROL_ID,
     GENERATOR_IV_CONTROL_ID,
@@ -65,6 +73,8 @@ from gcpsig.controls.runners.uniformity import (
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
+from tests.controls.runners.cells_records import envelope_of
+from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 
 _REFUSAL_PREFIX = f"{SEVERITY_REFUSAL}:"
 #: Stands for "delete the field" in a parametrize table.
@@ -1307,6 +1317,8 @@ def verdict_dir(tmp_path: Path) -> Path:
         d / "phase4_enrichment_control.json",
         _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result()),
     )
+    # §7.6's directional cells for §10's Test B trigger: a missing verdict blocks (2026-11-29).
+    _write(d / "directional_cells_trigger.json", passing_cells_envelope())
     return d
 
 
@@ -1322,8 +1334,9 @@ def config_path(tmp_path: Path) -> Path:
 
 
 #: Stand-ins for the producers of registered.yaml that are not built (§9.2's period floors, §9.4's
-#: battery, §7.6's cells' Test B readings): the pre-registration's provisional values. With them the
-#: all-pass directory composes a whole file, so the gate's after-K reading can be driven end to end.
+#: battery): the pre-registration's provisional values. With them the all-pass directory composes a
+#: whole file, so the gate's after-K reading can be driven end to end. §7.6's cells' Test B readings
+#: were stood in too until 2026-11-29; they are read from the fixture's own cells verdict now.
 STAND_INS: dict[str, Any] = {
     "floors.period_keep": 4.528e-6,
     "floors.period_flip": 7.403e-6,
@@ -1336,13 +1349,12 @@ STAND_INS: dict[str, Any] = {
 }
 
 
-def stand_in_unbuilt_producers(
-    monkeypatch: pytest.MonkeyPatch, cells: list[Any] | None = None
-) -> None:
-    """Replace each unbuilt producer by its stand-in, and §7.6's cells by ``cells`` (none).
+def stand_in_unbuilt_producers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace each unbuilt producer by its stand-in.
 
     The writer and the gate both read ``registered_writer.PRODUCERS`` at call time, so the two see
-    the same stand-ins.
+    the same stand-ins. §7.6's cells are not stood in: Test B's control is read from the curve and
+    the directory's cells verdict, as the writer reads it.
     """
 
     def giving(value: Any) -> Any:
@@ -1350,8 +1362,6 @@ def stand_in_unbuilt_producers(
 
     for key, value in STAND_INS.items():
         monkeypatch.setitem(registered_writer.PRODUCERS, key, giving(value))
-    readings = [] if cells is None else cells
-    monkeypatch.setattr(registered_writer, "_directional_cell_readings", lambda verdicts: readings)
 
 
 def _k_files(
@@ -1415,7 +1425,7 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 9
+        assert len(verdict.verdict_files_read) == 10
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1429,6 +1439,7 @@ class TestAllPass:
             GENERATOR_III_CONTROL_ID,
             GENERATOR_IV_CONTROL_ID,
             GENUINENESS_VALIDATION_CONTROL_ID,
+            DIRECTIONAL_CELLS_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -4336,6 +4347,23 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "streams",
         "attenuation_cut",
     },
+    # §7.6's directional cells for §10's trigger: the verification's construction at the one seed.
+    DIRECTIONAL_CELLS_CONTROL_ID: {
+        "seed",
+        "stream",
+        "n_sim",
+        "n_event",
+        "n_baseline",
+        "n_eggs",
+        "T_seconds",
+        "depth",
+        "sub_window_tau",
+        "c_phi",
+        "B",
+        "alpha",
+        "mcnemar_level",
+        "cells",
+    },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
         "alpha",
@@ -6118,16 +6146,15 @@ class TestTheRegisteredValues:
     def test_with_the_real_producers_every_unbuilt_value_refuses(
         self, verdict_dir: Path, tmp_path: Path
     ) -> None:
-        """No producer gives the period floors, the battery or §7.6's cells yet, so a file holding
-        them cannot pass the gate: nine refusals, one a key."""
+        """No producer gives the period floors or the battery yet, so a file holding them cannot
+        pass the gate: eight refusals, one a key. Test B's control is not among them: its producer,
+        the curve and the cells verdict, is built (2026-11-29)."""
         with pytest.MonkeyPatch.context() as patch:
             stand_in_unbuilt_producers(patch)
             registered, record = _k_files(verdict_dir, tmp_path)
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
-        assert {m.key for m in verdict.registered_mismatches} == set(STAND_INS) | {
-            "test_b_family_wise"
-        }
-        assert len(_registered_refusals(verdict)) == 9
+        assert {m.key for m in verdict.registered_mismatches} == set(STAND_INS)
+        assert len(_registered_refusals(verdict)) == 8
         assert not verdict.lock_in_permitted
 
     @pytest.mark.parametrize(
@@ -6184,3 +6211,132 @@ class TestTheRegisteredValues:
         _, record = k_files
         with pytest.raises(RegisteredValuesError):
             aggregate_verdicts(verdict_dir, config_path, lock_record=record)
+
+
+# ---------------------------------------------------------------------------
+# §7.6's directional cells, for §10's Test B trigger
+# ---------------------------------------------------------------------------
+
+
+def _cells_path(verdict_dir: Path) -> Path:
+    return verdict_dir / "directional_cells_trigger.json"
+
+
+def _edit_cells(verdict_dir: Path, change: Any) -> None:
+    doc = json.loads(_cells_path(verdict_dir).read_text())
+    change(doc)
+    _cells_path(verdict_dir).write_text(json.dumps(doc))
+
+
+def _naming_cells(entries: list[str]) -> list[str]:
+    return [e for e in entries if DIRECTIONAL_CELLS_CONTROL_ID in e]
+
+
+class TestTheDirectionalCellsVerdict:
+    """The owner's decision of 2026-11-29: §7.6's directional cells re-run at lock-in write a verdict
+    the gate recognises and audits, and K's writer reads it. §10 names no demotion for it, so a
+    missing or failing verdict blocks lock-in (K cannot register Test B's control without it) and
+    demotes nothing. Oracle for what blocks: §10's Test B row as amendment 2026-11-14 (third entry)
+    reads it, "each directional cell of §7.6's verification"; the echo's values are the runner's
+    registered construction (``test_directional_cells_trigger.py`` pins them)."""
+
+    def test_the_verdict_is_recognised_and_lock_in_is_permitted(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert DIRECTIONAL_CELLS_CONTROL_ID in KNOWN_CONTROL_IDS
+        assert DIRECTIONAL_CELLS_CONTROL_ID in verdict.verdicts
+        assert _naming_cells(verdict.lock_in_failure_reasons) == []
+
+    def test_a_missing_verdict_blocks_and_demotes_nothing(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        _cells_path(verdict_dir).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_cells(_blockings(verdict))) == 1
+        assert _refusals(verdict) == []
+        assert verdict.unreachable_outcomes == clean.unreachable_outcomes
+        assert verdict.demoted_by == clean.demoted_by
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda d: d["result"]["cells"][0]["reading"].update(fired=True),
+            lambda d: d["result"]["cells"][3]["records"].pop(),
+            lambda d: d["result"]["cells"][3]["records"][0]["test_b_p_fwer"].__setitem__(0, 0.06),
+            lambda d: d["result"].update(any_fired=True),
+        ],
+        ids=["a_reading_off_its_records", "a_record_short", "a_p_value", "any_fired"],
+    )
+    def test_a_failing_verdict_blocks(
+        self, verdict_dir: Path, config_path: Path, change: Any
+    ) -> None:
+        _edit_cells(verdict_dir, change)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_cells(_blockings(verdict))) == 1
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("c_phi", 1.0),
+            ("B", 1_000),
+            ("alpha", 0.1),
+            ("mcnemar_level", 0.1),
+            ("depth", 4),
+            ("n_eggs", 10),
+            ("T_seconds", 60),
+            ("sub_window_tau", 15),
+            ("cells", {"push_1.0": {"generator": "push", "delta": 1.0}}),
+        ],
+    )
+    def test_an_echo_off_the_registered_construction_is_refused(
+        self, verdict_dir: Path, config_path: Path, key: str, value: Any
+    ) -> None:
+        """Keys the records do not carry: the config audit alone refuses them, and the verdict's
+        own audit, which reads the records against the echo, still passes."""
+        _edit_cells(verdict_dir, lambda d: d["result"]["config_echo"].update({key: value}))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_cells(_refusals(verdict))) == 1
+        assert _naming_cells(_blockings(verdict)) == []
+
+    def test_a_small_real_run_is_refused_on_its_echo(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The runner's own output at a test geometry: internally consistent, so nothing blocks,
+        and its replicate count and window counts are refused by the config audit."""
+        drawn = {
+            cell.label: [
+                measure_trigger_replicate(cell, i, n_event=8, n_baseline=12) for i in range(4)
+            ]
+            for cell in trigger_cells()
+        }
+        envelope = envelope_of(compose_directional_cells(drawn, n_sim=4))
+        _cells_path(verdict_dir).write_text(json.dumps(envelope))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        refused = _naming_cells(_refusals(verdict))
+        assert len(refused) == 3  # n_sim, n_event, n_baseline
+        assert _naming_cells(_blockings(verdict)) == []
+
+    def test_a_verdict_drawn_off_the_one_seed_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Every record's root and the echo moved together onto the dated verification's seed:
+        the verdict is internally consistent and the seed audit refuses it."""
+
+        def reseed(doc: dict[str, Any]) -> None:
+            doc["result"]["config_echo"]["seed"] = 2026091703
+            for cell in doc["result"]["cells"]:
+                for rec in cell["records"]:
+                    rec["entropy"][0] = 2026091703
+
+        _edit_cells(verdict_dir, reseed)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_cells(_refusals(verdict))) == 1
+        assert _naming_cells(_blockings(verdict)) == []

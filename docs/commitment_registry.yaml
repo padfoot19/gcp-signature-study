@@ -5229,7 +5229,7 @@ commitments:
       the trigger fires when Bonferroni rejects level n in significantly more replicates than the
       max-statistic (exact one-sided McNemar on the discordant replicates, at 0.05); any firing
       registers Bonferroni at K.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.test_b.level_permutation_p_values
       - gcpsig.supervised.test_b.bonferroni_level_p_values
@@ -5242,13 +5242,31 @@ commitments:
       - gcpsig.controls.runners.test_b_fallback.read_cell_trigger
       - gcpsig.controls.runners.test_b_fallback.fallback_control
       - gcpsig.controls.runners.test_b_fallback.mcnemar_one_sided_p
+      - gcpsig.controls.runners.directional_cells_trigger.read_directional_cells_verdict
     exercised_by:
       - tests/controls/runners/test_test_b_fallback.py
       - tests/supervised/test_test_b_family_wise.py
       - tests/supervised/phase3/test_run.py
       - tests/controls/runners/test_level_locus_verification.py
-    wired_into: []
+      - tests/controls/runners/test_directional_cells_trigger.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_lock_k_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/registered_writer.py
     note: >
+      2026-11-29 (the cells' verdict): BOTH INPUTS ARE COMPOSED, so the status is implemented. K's
+      writer reads test_b_family_wise as fallback_control on the event-set final curve's reading
+      (read_curve_trigger) and each directional cell's (read_cell_trigger, through
+      directional_cells_trigger.read_directional_cells_verdict, which re-derives each reading from
+      the verdict's records), and the K step (scripts/study1_lock_k.py) runs it. The cells' verdict
+      is s1-test-b-trigger-cells-lock-in: the verification's construction re-drawn on RNG_SEED and
+      stream 7_601, its records, its gate reading and its job. A missing cells verdict is
+      "missing", one that does not read "failing", and either blocks lock-in in the gate. Each
+      cell's level n is read at c = 0.5, the cells' own c (§7.6 is read at c = 0.5 whatever c §9.1
+      locks), and the curve's at the selected c, each in its own replicates as the amendment reads
+      it; Test B's p-vectors are c-invariant (amendment 2026-11-13). Put to the owner with the
+      build, as a confirmation, not decided. NOTHING HAS RUN: the curve's reading waits on the
+      event-set lock-in run, the cells' on their job. The earlier record follows.
       BUILT 2026-11-14 (lock-in reminder 2). TestBResult gained the Bonferroni p's and
       family_wise_p_value; Phase3Config.test_b_family_wise selects the control zone_test_b reads.
       The bracket's replicates record Test B's p-values off Test A's permutations (equal to
@@ -5284,6 +5302,83 @@ commitments:
       statistics, so no level's scale sets it; the fallback stays Bonferroni and its trigger is
       read at §9 as written (docs/phase3_diagnostics.md 2026-11-13: worst case 0.81 standardised,
       0.71 Bonferroni).
+
+  - id: s1-test-b-trigger-cells-lock-in
+    study: 1
+    source: >
+      docs/pre_registration.md §10's Test B row, its note of amendment 2026-11-14 (third entry):
+      the trigger is read on "each directional cell of §7.6's verification"; §11's seed rule
+      (amendment 2026-10-08) and amendment 2026-10-21 (a control that gates a design chosen on a
+      measurement draws streams that measurement did not read); the owner's decision of 2026-11-29
+      on the registered.yaml build's second question (s1-registered-values)
+    statement: >
+      §7.6's directional cells are re-run at lock-in at the verification's construction with their
+      randomness drawn from RNG_SEED on streams no dated measurement read, and write a verdict the
+      lock-in gate recognises and audits (its registered constants, its commit tie, its required
+      keys, its echo) and K's writer reads for test_b_family_wise; a missing or failing verdict
+      blocks K, and demotes nothing, since §10 names no demotion for it.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.directional_cells_trigger.trigger_cells
+      - gcpsig.controls.runners.directional_cells_trigger.trigger_seed_sequence
+      - gcpsig.controls.runners.directional_cells_trigger.measure_trigger_replicate
+      - gcpsig.controls.runners.directional_cells_trigger.compose_directional_cells
+      - gcpsig.controls.runners.directional_cells_trigger.write_directional_cells_verdict
+      - gcpsig.controls.runners.directional_cells_trigger.directional_cells_verdict_failures
+      - gcpsig.controls.runners.directional_cells_trigger.read_directional_cells_verdict
+      - gcpsig.controls.runners.directional_cells_trigger.REGISTERED_ECHO
+      - gcpsig.controls.runners.level_locus_verification.directional_level_test
+      - gcpsig.controls.runners.level_locus_verification.replicate_features
+    exercised_by:
+      - tests/controls/runners/test_directional_cells_trigger.py
+      - tests/controls/runners/test_directional_cells_trigger_driver.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_lock_k_driver.py
+      - tests/controls/runners/test_level_locus_verification.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - src/gcpsig/controls/runners/registered_writer.py
+      - scripts/study1_directional_cells_trigger.py
+    note: >
+      BUILT 2026-11-29, NOT RUN. THE RUNNER (controls.runners.directional_cells_trigger): the
+      verification's six Role.DIRECTIONAL cells (the push at the mean-z-matched and netvar-matched
+      GCP scales and at 0.1, 0.3, 0.5 and 1.0 sigma per egg: the verification gates five and reports
+      the first, and §10 reads "each directional cell"), at its geometry (30 eggs, 900 s, 450 event
+      and 4,500 baseline windows, tau_s 3, L 5, c 0.5) and N_SIM 200, each replicate the
+      verification's seed tree (event, baseline and Test B children, the fourth seeding the level
+      permutation at B = 10,000, through level_locus_verification.directional_level_test, which the
+      verification's own records now call too, byte-identical, checked on its records) on the root
+      [RNG_SEED, 7_601, the label's word, the replicate] where the verification's is [2026091703,
+      the label's word, the replicate]. A record holds what the trigger reads (the level MMD² at
+      c = 0.5, the total, the shares at c = 0.5 and c = 1, Test A's p, Test B's two p-vectors), the
+      geometry and the seed's entropy. The shares come off the B = 10,000 statistic, as the bracket
+      reads its own, not off production Test B at B = 100 as the verification read them: no
+      permutation test below 10,000 runs. On the same draws the p-values equal the verification's
+      exactly and the shares production Test B's to about 3e-15 (tested at 8 v 12 windows).
+      THE VERDICT (control "§7.6 directional cells (§10 Test B trigger)", the shared envelope): an
+      echo derived from the records, each cell's 200 records and reading, and any_fired.
+      directional_cells_verdict_failures re-derives everything a reader relies on: the cells in run
+      order, each exactly replicates 0..n_sim-1, each record's seed, total and shares from its own
+      levels and its p-values in (0, 1], every root and geometry the echo's, each reading and
+      any_fired from the records. THE GATE: KNOWN_CONTROL_IDS, a PREREGISTERED_DEFAULTS row (the
+      echo against REGISTERED_ECHO: seed, stream, n_sim, geometry, depth, tau, c, B, alpha, the
+      McNemar level and the cells), the import tie and git-commit audit every verdict has, and
+      _check_blocking_gates: a missing verdict or any failure is BLOCKING; no demotion row. THE
+      WRITER: registered_writer._directional_cell_readings reads it ("missing" / "failing"). THE
+      JOB: scripts/study1_directional_cells_trigger.py (run, resumable, every line naming its
+      commit; compose, once; status) and scripts/hpc/lockin/study1_directional_cells_trigger.pbs
+      (-J 0-5, one cell a subjob; PRECOMMIT_SHA set-at-R, refusing until set). COST, priced from
+      recorded runs at this geometry and owed a pilot (N_SIM_PILOT=5 on one cell): the
+      verification's harness at B = 100 cost 411-503 core-seconds a replicate (job 991982,
+      docs/phase6_diagnostics.md 2026-08-26) and its recorded run at most 1,047 (array 1008732[],
+      2026-09-18); the event-set replicate, which runs this permutation at B = 10,000 and more,
+      95-313. So 1,200 replicates cost about 32-105 core-hours, at most about 450; 32 GB for 12
+      workers. MUTANTS: 31 call-site and predicate mutants on the gate, the writer, the audit, the
+      runner, the script and the job; 29 fail a test, and 2 are equivalent (compose's explicit
+      refusals of a failing cell and of two roots, which a strict zip and a tuple unpack refuse with
+      the same ValueError). Each cell's level n is read at
+      c = 0.5; that reading is put to the owner as a confirmation (s1-test-b-fwer-fallback).
 
   - id: s1-test-b-zone-p
     study: 1
@@ -7397,13 +7492,51 @@ commitments:
       - gcpsig.acquisition.reproduction.Phase1Reproduction
       - gcpsig.acquisition.validate.composite_z
       - gcpsig.acquisition.validate.chi2_to_equivalent_chi2_600
+      - gcpsig.acquisition.phase1_run.require_reproduced
+      - gcpsig.acquisition.phase1_run.phase1_hold_failures
+      - gcpsig.acquisition.phase1_run.Phase1HoldError
+      - gcpsig.supervised.phase3.driver.admit_archive_run
     exercised_by:
       - tests/acquisition/test_reproduction.py
       - tests/acquisition/test_validate.py
+      - tests/acquisition/test_phase1_run.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/supervised/phase3/test_phase1_hold.py
+      - tests/controls/test_phase4_run_driver.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/controls/phase4_run.py
+      - scripts/study1_phase3_run.py
+      - scripts/study1_phase4_run.py
     note: >
+      2026-11-29 (second build): THE CONSEQUENCE IS BUILT FOR PHASES 3 AND 4, not yet for Phase 5,
+      so the status stays implemented_unwired. The trigger's timing is settled (amendment
+      2026-11-29, eighth entry, below), and the hold built here is what that entry reads: "its
+      failure holds the real-archive Phases 3-5".
+      phase1_run.require_reproduced is the hold: a real run is released only by a Phase-1 verdict
+      file that phase1_verdict_failures finds nothing wrong with, that reads reproduced, that was
+      written at the run's own commit, and whose cleaned archive covers config.MAIN_SET (the
+      verdict now records the clean record's span, inputs.span, which the reader audits as two
+      ordered ISO dates); anything else, a missing or unreadable file included, raises
+      Phase1HoldError (a ContactOrderError), every reason listed (phase1_hold_failures). CALLERS:
+      the real Phase-3 run, scripts/study1_phase3_run.py prepare and record, through
+      supervised.phase3.driver.admit_archive_run, before its first archive read (the index), with
+      the commit start_state names; each step now states --real or --synthetic-stand-in, a dry run
+      takes no verdict, and the record carries synthetic_stand_in and the verdict seen. The real
+      Phase-4 fit, controls.phase4_run.fit_run (phase1_verdict=, the script's --phase1-verdict),
+      right after the inputs are checked and before the archive is touched; the record carries
+      phase1_verdict_seen. The main-set clone's run and a dry run take none and refuse one, since
+      check 2 runs after the clone (amendment 2026-11-29, eighth entry). Both drivers exit 3 on
+      the hold, 1 on any other refusal. The job files pass PHASE1_VERDICT and refuse it unset or empty before the
+      interpreter runs (scripts/hpc/phase3/study1_phase3_run.pbs, now KIND=real|dry, a real run
+      on K's file only; scripts/hpc/phase4/study1_phase4_run.pbs, the real fit only). 28 call-site
+      and predicate mutants each fail a test. STILL OWED: Phase 5's real-run driver is on the
+      unmerged s1-fold-2015 branch and calls nothing yet; it is to call
+      phase1_run.require_reproduced before its first archive read, as the other two do. The
+      earlier record follows.
+
+
       2026-11-29: THE TRIGGER IS COMPOSED; THE CONSEQUENCE IS STILL ABSENT, so the status stays
       implemented_unwired. gcpsig.acquisition.phase1_run.reproduce runs reproduce_published_result on
       the whole span's cleaned archive (cleaned by the same driver at the same commit, after K and
@@ -10719,12 +10852,13 @@ commitments:
       Phase 5's real-run driver (s1-fold-2015, unmerged) reads a JSON of Phase5Config's fields;
       the file's keys for it are floors.phase5_joint_rbf, floors.period_phase5 and fixed.B,
       .bootstrap_resamples, .phase5_null_draws and .seed.
-      UNWIRED, because no verdict directory composes: three producers are not built.
-      §9.2's period floors (s1-period-rule-floors), §7.6's directional cells' Test B readings,
-      which the verification records under its own seed and no lock-in verdict carries
-      (s1-test-b-fwer-fallback), and §9.4's battery outcome (s1-battery-joint-fp-fallback,
-      s1-battery-power-calibration). Until they are, the writer refuses every directory, naming
-      them, and the gate refuses every registered.yaml. Open with the owner: whether §9.2's (a),
+      UNWIRED, because no verdict directory composes: two producers are not built.
+      §9.2's period floors (s1-period-rule-floors) and §9.4's battery outcome
+      (s1-battery-joint-fp-fallback, s1-battery-power-calibration). Until they are, the writer
+      refuses every directory, naming them, and the gate refuses every registered.yaml. (§7.6's
+      directional cells' Test B readings were the third until 2026-11-29, when their lock-in
+      verdict was built: s1-test-b-trigger-cells-lock-in. The writer reads test_b_family_wise from
+      the curve and that verdict, and names it missing or failing when it is.) Open with the owner: whether §9.2's (a),
       (d) and (e) are still to be in the file now that the lock record hashes the verdict that
       holds them (built: they are, verbatim), and what K holds of §9.4.
       DECIDED 2026-11-29 by the owner ("recommended choice for all"), the build's eight questions:
@@ -10740,6 +10874,9 @@ commitments:
       bands left NOT_REGISTERED (no longer a §9 row) and the "provisional; §9.4" marker left the
       row test; the bootstrap key names the amended row. Q5's refusal (a joint rate above 0.10 under
       the fallback refuses lock-in) is owed with its producer, s1-battery-joint-fp-fallback.
+      BUILT 2026-11-29 (Q2): §7.6's directional cells' lock-in verdict and its two readers
+      (s1-test-b-trigger-cells-lock-in); the stand-in the tests put where the cells' readings go is
+      gone, so every whole-file composition in the suites reads the cells from a verdict.
 
   - id: s1-lock-in-gate
     study: 1

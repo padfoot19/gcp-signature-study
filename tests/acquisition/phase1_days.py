@@ -1,4 +1,9 @@
-"""A substituted GCP server and lock states, for the Phase-1 run's tests.
+"""A substituted GCP server, lock states and Phase-1 verdicts, for the Phase-1 run's tests.
+
+:func:`phase1_envelope` writes a Phase-1 verdict of the form :func:`gcpsig.acquisition.phase1_run.
+reproduce` writes, read against the pins as they stand when it is called, for the tests of the
+Phase-1 hold in Phases 3 and 4 as well as this one's. Its default reproduces, at the commit given,
+on the §4.1 span, which covers the main set.
 
 No test of the Phase-1 run reaches the network. The fetcher the run calls,
 ``gcpsig.acquisition.phase1_run.download_archive``, is replaced by :class:`FakeServer`, which
@@ -12,16 +17,21 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
+from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.download import DownloadReport
 from gcpsig.acquisition.phase1_run import LockState
+from gcpsig.acquisition.reproduction import load_published_correspondence
 from tests.controls.gcp_days import write_gcp_day
 
 HEAD = "c0ffee" * 6 + "abcd"
@@ -125,3 +135,60 @@ class FakeServer:
             total_bytes=len(self.served.get(day, b"")) if downloaded else 0,
             elapsed_seconds=0.0,
         )
+
+
+def phase1_envelope(
+    git_commit: str,
+    *,
+    reproduced: bool = True,
+    first_day: date = ARCHIVE_START,
+    last_day: date = ARCHIVE_END,
+) -> dict[str, Any]:
+    """A Phase-1 verdict envelope in :func:`~gcpsig.acquisition.phase1_run.reproduce`'s form.
+
+    Check 1 passes; check 2 passes when ``reproduced``, so ``reproduced`` is the two checks'
+    passes combined, as the reader re-derives it. Two events are compared, each fully covered. The
+    pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
+    gets a verdict on its own.
+    """
+    pin = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH).snapshot_sha256
+    return {
+        "schema_version": "1",
+        "control_id": phase1_run.CONTROL_ID,
+        "timestamp": "2026-11-29T00:00:00+00:00",
+        "git_commit": git_commit,
+        "notes": "",
+        "result": {
+            "inputs": {
+                "registry_sha256": phase1_run.REGISTRY_SNAPSHOT_SHA256,
+                "published_sha256": pin,
+                "span": {"first_day": first_day.isoformat(), "last_day": last_day.isoformat()},
+            },
+            "reproduction": {
+                "reproduced": reproduced,
+                "published_record": {"passed": True},
+                "pipeline": {
+                    "passed": reproduced,
+                    "compared": [{"event_id": 1}, {"event_id": 2}],
+                    "left_out": [],
+                },
+            },
+            "window_coverage": [
+                {
+                    "event_id": event,
+                    "seconds_registered": 600,
+                    "seconds_present": 600,
+                    "coverage": "full",
+                    "compared": True,
+                }
+                for event in (1, 2)
+            ],
+        },
+    }
+
+
+def write_phase1_verdict(path: Path, git_commit: str, **changes: Any) -> Path:
+    """Write :func:`phase1_envelope` to ``path``, as the Phase-1 driver writes its verdict."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(phase1_envelope(git_commit, **changes), indent=2) + "\n")
+    return path
