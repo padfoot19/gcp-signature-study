@@ -5297,8 +5297,8 @@ commitments:
   - id: s1-test-b-trigger-cells-lock-in
     study: 1
     source: >
-      docs/pre_registration.md §10's Test B row as amendment 2026-11-14 (third entry) reads it
-      ("Each directional cell of §7.6's verification is read as a whole"); §11's seed rule
+      docs/pre_registration.md §10's Test B row, its note of amendment 2026-11-14 (third entry):
+      the trigger is read on "each directional cell of §7.6's verification"; §11's seed rule
       (amendment 2026-10-08) and amendment 2026-10-21 (a control that gates a design chosen on a
       measurement draws streams that measurement did not read); the owner's decision of 2026-11-29
       on the registered.yaml build's second question (s1-registered-values)

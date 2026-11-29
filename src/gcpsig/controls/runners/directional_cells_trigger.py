@@ -115,7 +115,7 @@ from gcpsig.controls.runners.test_b_fallback import (
     TriggerReading,
     read_cell_trigger,
 )
-from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LEVEL_LOCUS_DEPTH
 
@@ -213,6 +213,11 @@ def measure_trigger_replicate(
     ValueError
         If ``cell`` is not a directional cell, or ``replicate`` is not a non-negative int.
     """
+    # The verdict layer: §6.1's floor, B = 10,000, held here as at every lock-in verdict's entry
+    # (tests/audit/test_permutation_floor_wiring.py); the level test draws B_PREREG permutations.
+    require_prereg_permutations(
+        B_PREREG, context="§10's Test B trigger on §7.6's directional cells"
+    )
     if cell.role is not Role.DIRECTIONAL:
         raise ValueError(f"{cell.label} is not a directional cell; §10 reads only those")
     if type(replicate) is not int or replicate < 0:
