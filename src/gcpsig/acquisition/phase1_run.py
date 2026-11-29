@@ -143,14 +143,15 @@ from gcpsig.controls.runners._verdict import write_verdict
 
 # ------------------------------------------------------------------------------------- constants
 
-#: The days each step reads, by name: §4.3's two sets, and §4.1's whole span. The fetch reads the
-#: tuning set or the main set; the cleaning, the tuning set or the whole span.
+#: The days each step reads, by name: §4.3's two sets, and §4.1's whole span.
 SPANS: Final[dict[str, tuple[date, date]]] = {
     "tuning": TUNING_SET,
     "main": MAIN_SET,
     "archive": (ARCHIVE_START, ARCHIVE_END),
 }
+#: The spans the fetch reads: one set at a time, each when the Lock-in clause allows it.
 FETCH_SPANS: Final[tuple[str, ...]] = ("tuning", "main")
+#: The spans the cleaning reads: the tuning set, or the whole span the reproduction reads.
 CLEAN_SPANS: Final[tuple[str, ...]] = ("tuning", "archive")
 
 #: The fetch's append-only record, in the raw directory: one JSON object a line.
@@ -159,8 +160,9 @@ FETCH_MANIFEST: Final[str] = "phase1_fetch_manifest.jsonl"
 FETCH_COMPLETENESS: Final[str] = "phase1_fetch_completeness.json"
 #: The cleaning's record, in the cleaned directory beside the parquet.
 CLEAN_RECORD: Final[str] = "phase1_clean_record.json"
-#: The reproduction's verdict, under its output directory.
+#: The reproduction's verdict's control id: its own, so no other verdict reads as it.
 CONTROL_ID: Final[str] = "phase1_reproduction"
+#: The reproduction's verdict, under its output directory.
 VERDICT_FILE: Final[str] = f"{CONTROL_ID}.json"
 
 #: The days of §4.1's span GCP's server did not serve on 2026-11-07: a HEAD of every day its
@@ -200,6 +202,7 @@ SECTION_11_TIMING_SETTLED: Final[bool] = False
 
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 _COMMIT_HEX = re.compile(r"[0-9a-f]{40}")
+#: How long one git call may take, as the post-lock freeze allows its own.
 _GIT_TIMEOUT_SECONDS: Final[float] = 60.0
 
 
@@ -420,6 +423,7 @@ class DayRecord:
     size: int | None
 
 
+#: A day line's outcomes: the server's file, its 404, or a failed request.
 _DAY_STATUSES: Final[frozenset[str]] = frozenset({"fetched", "absent", "failed"})
 
 
