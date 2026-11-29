@@ -1,0 +1,397 @@
+"""The K step's driver (``scripts/study1_lock_k.py``): K's two files, the gate on them, the commit.
+
+Oracles, by part:
+
+- **R and the freeze**: the Lock-in clause and :mod:`gcpsig.audit.post_lock_freeze`'s rules, on a
+  scratch git repository built here one commit at a time (R; Study 1's code moved; Study 2's
+  moved; a K file committed; a branch off R), as ``tests/audit/test_post_lock_freeze.py`` builds
+  its own.
+- **The whole step**: this repository's HEAD as R, the lock-in gate's all-pass directory tied to
+  HEAD's blobs (``test_aggregator.py``'s import-tie helpers), and a pre-registration whose header
+  records that R, written under ``tmp_path``. The files K writes go under ``tmp_path`` too: the
+  repository's ``configs/`` is never written (CLAUDE.md: absent pre-lock). The values are read
+  back with the loader and compared with the writer's composition of the same directory.
+- **Never commits**: HEAD and ``git status`` of this repository before and after, and the source:
+  the one subprocess call sits behind the read-only allow-list.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, REGISTERED_REL
+from gcpsig.controls.runners.lock_record import load_lock_record
+from gcpsig.controls.runners.registered_writer import compose_registered
+from gcpsig.registered import load_registered
+from tests.controls.runners import test_aggregator as _aggregator_suite
+from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
+
+verdict_dir = _aggregator_suite.verdict_dir
+
+_ROOT = Path(__file__).resolve().parents[3]
+_PATH = _ROOT / "scripts" / "study1_lock_k.py"
+
+
+def _load() -> ModuleType:
+    sys.modules.pop("study1_lock_k", None)
+    spec = importlib.util.spec_from_file_location("study1_lock_k", _PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["study1_lock_k"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+driver = _load()
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _prereg(directory: Path, sha: str | None) -> Path:
+    """A pre-registration whose header records ``sha`` as R, or none (a draft)."""
+    code = f"the registration commit R `{sha}`" if sha else "_R to be recorded at registration_"
+    path = directory / "pre_registration.md"
+    path.write_text(f"# Pre-Registration\n\n**Companion code:** {code}\n\n---\n\n## 9.\n", "utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# R and the freeze, on a scratch repository
+# ---------------------------------------------------------------------------
+
+
+def _write(repo: Path, rel: str, text: str) -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _commit(repo: Path, message: str) -> str:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def scratch(tmp_path: Path) -> tuple[Path, str]:
+    """A scratch repository with Study 1 and Study 2 code and a config, committed as R."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "t@example.invalid")
+    _git(repo, "config", "user.name", "t")
+    _write(repo, "src/gcpsig/a.py", "x = 1\n")
+    _write(repo, "src/gcpsig/study2/b.py", "y = 1\n")
+    _write(repo, "configs/rotten.txt", "1\n")
+    _write(repo, "docs/notes.md", "n\n")
+    return repo, _commit(repo, "R")
+
+
+class TestRAndTheFreeze:
+    def test_r_itself_is_clean(self, scratch: tuple[Path, str]) -> None:
+        repo, r = scratch
+        assert driver.freeze_failures(repo, r) == []
+
+    @pytest.mark.parametrize(
+        ("rel", "fails"),
+        [
+            ("src/gcpsig/a.py", True),  # Study 1's code
+            ("configs/rotten.txt", True),  # its configuration
+            ("src/gcpsig/study2/b.py", False),  # Study 2 may move
+            ("docs/notes.md", False),  # a document is not frozen here
+        ],
+    )
+    def test_a_change_after_r_is_refused_only_in_study_1_s_code(
+        self, scratch: tuple[Path, str], rel: str, fails: bool
+    ) -> None:
+        repo, r = scratch
+        _write(repo, rel, "changed\n")
+        _commit(repo, "after R")
+        assert bool(driver.freeze_failures(repo, r)) is fails
+
+    @pytest.mark.parametrize("rel", sorted({REGISTERED_REL, CALIBRATION_RECORD_REL}))
+    def test_a_file_of_k_already_committed_is_refused(
+        self, scratch: tuple[Path, str], rel: str
+    ) -> None:
+        repo, r = scratch
+        _write(repo, rel, "x: 1\n")
+        _commit(repo, "a K file before K")
+        assert any(rel in f for f in driver.freeze_failures(repo, r))
+
+    def test_a_head_that_does_not_descend_from_r_is_refused(
+        self, scratch: tuple[Path, str]
+    ) -> None:
+        repo, r = scratch
+        _write(repo, "docs/notes.md", "m\n")
+        later = _commit(repo, "later")
+        _git(repo, "checkout", "-q", r)
+        assert driver.freeze_failures(repo, later) != []
+
+    def test_r_is_read_from_the_header_and_resolved_in_full(
+        self, scratch: tuple[Path, str], tmp_path: Path
+    ) -> None:
+        repo, r = scratch
+        text = _prereg(tmp_path, r[:12]).read_text(encoding="utf-8")
+        assert driver.resolve_registration(repo, text) == r
+        assert driver.resolve_registration(repo, text, given=r) == r
+
+    @pytest.mark.parametrize(
+        ("case", "cause"),
+        [
+            ("draft", "unregistered"),
+            ("disagrees", "registration-disagrees"),
+            ("not-a-commit", "registration-unresolved"),
+        ],
+    )
+    def test_r_is_refused(
+        self, scratch: tuple[Path, str], tmp_path: Path, case: str, cause: str
+    ) -> None:
+        """Each by its own guard: a draft would also fail to resolve, at the same status."""
+        repo, r = scratch
+        sha = {"draft": None, "disagrees": r, "not-a-commit": "f" * 40}[case]
+        text = _prereg(tmp_path, sha).read_text(encoding="utf-8")
+        given = "e" * 40 if case == "disagrees" else None
+        with pytest.raises(driver.KRefused) as refused:
+            driver.resolve_registration(repo, text, given=given)
+        assert (refused.value.code, refused.value.cause) == (2, cause)
+
+    def test_main_refuses_a_freeze_failure_before_composing(
+        self,
+        scratch: tuple[Path, str],
+        verdict_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Driven through ``main``: without the freeze check the step would go on to the gate,
+        which refuses this R for its own reason (it is not a commit of the code), at status 1."""
+        repo, r = scratch
+        _write(repo, "src/gcpsig/a.py", "x = 2\n")
+        _commit(repo, "Study 1's code moved after R")
+        stand_in_unbuilt_producers(monkeypatch)
+        out = tmp_path / "configs"
+        out.mkdir()
+        code = driver.main(
+            ["--verdicts", str(verdict_dir), "--repo", str(repo),
+             "--prereg", str(_prereg(tmp_path, r)), "--out-dir", str(out)]
+        )  # fmt: skip
+        assert code == 2 and list(out.iterdir()) == []
+
+
+class TestTheDriverRunsGitReadOnly:
+    def test_a_writing_subcommand_is_refused(self, scratch: tuple[Path, str]) -> None:
+        repo, _ = scratch
+        for sub in ("commit", "add", "reset", "checkout"):
+            with pytest.raises(ValueError):
+                driver._git(repo, sub)
+        assert not {"commit", "add"} & driver.READ_ONLY_GIT
+
+    def test_its_one_subprocess_call_is_behind_the_allow_list(self) -> None:
+        tree = ast.parse(_PATH.read_text(encoding="utf-8"))
+        calls = [
+            (node, fn.name)
+            for fn in ast.walk(tree)
+            if isinstance(fn, ast.FunctionDef)
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in ("subprocess", "os")
+        ]
+        assert [(c.func.attr, name) for c, name in calls] == [("run", "_git")]  # type: ignore[attr-defined]
+
+
+# ---------------------------------------------------------------------------
+# The whole step, on this repository's HEAD
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def tied(verdict_dir: Path) -> str:
+    """The all-pass directory tied to this repository's HEAD, which stands for R."""
+    head, blobs = _aggregator_suite._head_and_blobs(*_aggregator_suite._TIED)
+    _aggregator_suite._tie_every_verdict(
+        verdict_dir, {"files": blobs, "driver": None, "clean": True}
+    )
+    return head
+
+
+def _run(verdicts: Path, tmp_path: Path, head: str, *extra: str) -> tuple[int, Path]:
+    out = tmp_path / "configs"
+    out.mkdir(exist_ok=True)
+    prereg = _prereg(tmp_path, head)
+    code = driver.main(
+        ["--verdicts", str(verdicts), "--repo", str(_ROOT), "--prereg", str(prereg),
+         "--out-dir", str(out), *extra]
+    )  # fmt: skip
+    return code, out
+
+
+def _repo_state() -> tuple[str, str]:
+    return _git(_ROOT, "rev-parse", "HEAD"), _git(_ROOT, "status", "--porcelain")
+
+
+class TestTheWholeStep:
+    def test_k_is_staged_and_printed(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        before = _repo_state()
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 0, printed
+        registered, record = out / "registered.yaml", out / "calibration_lock_record.yaml"
+        assert load_registered(registered) == compose_registered(verdict_dir, registration=tied)
+        assert load_lock_record(record).registration_commit == tied
+        for path in (registered, record):
+            assert hashlib.sha256(path.read_bytes()).hexdigest() in printed
+        commits = [line for line in printed.splitlines() if "git commit" in line]
+        assert len(commits) == 1 and str(registered) in commits[0] and str(record) in commits[0]
+        assert _repo_state() == before  # nothing committed, nothing staged
+
+    def test_while_producers_are_unbuilt_it_refuses_and_names_them(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 1
+        assert list(out.iterdir()) == []
+        for registry_id in (
+            "s1-period-rule-floors",
+            "s1-test-b-fwer-fallback",
+            "s1-battery-joint-fp-fallback",
+            "s1-battery-power-calibration",
+        ):
+            assert registry_id in printed
+
+    def test_a_gate_that_blocks_refuses_and_writes_nothing(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§6.8.1's verdict missing blocks lock-in (§10); the values still compose."""
+        stand_in_unbuilt_producers(monkeypatch)
+        (verdict_dir / "pseudorandom.json").unlink()
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1
+        assert list(out.iterdir()) == []
+
+    def test_a_verdict_off_r_refuses(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The gate runs with R: a verdict whose manifest names other code is refused."""
+        stand_in_unbuilt_producers(monkeypatch)
+        path = verdict_dir / "xor_ablation.json"
+        doc = json.loads(path.read_text())
+        doc["import_manifest"]["clean"] = False
+        path.write_text(json.dumps(doc))
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1 and list(out.iterdir()) == []
+
+    def test_a_file_of_k_already_there_is_kept_and_refused(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        out = tmp_path / "configs"
+        out.mkdir()
+        (out / "calibration_lock_record.yaml").write_text("kept\n", encoding="utf-8")
+        code, _ = _run(verdict_dir, tmp_path, tied)
+        assert code == 2
+        assert (out / "calibration_lock_record.yaml").read_text(encoding="utf-8") == "kept\n"
+        assert not (out / "registered.yaml").exists()
+
+    def test_a_draft_pre_registration_refuses(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real one: until it records R, K cannot come."""
+        stand_in_unbuilt_producers(monkeypatch)
+        out = tmp_path / "configs"
+        out.mkdir()
+        code = driver.main(
+            ["--verdicts", str(verdict_dir), "--repo", str(_ROOT), "--out-dir", str(out)]
+        )
+        assert code == 2 and list(out.iterdir()) == []
+
+
+class TestTheGateReadsWhatIsStaged:
+    """``stage_k`` runs the gate on the two files it wrote, so a file that differs from what the
+    producers give, or a record that differs from the directory, is refused (cause ``"gate"``)."""
+
+    def test_a_staged_registered_yaml_off_its_producers_is_refused(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        real = driver.write_registered
+
+        def tampered(values: Any, path: Path) -> None:
+            real(dataclasses.replace(values, c_phi=1.0), path)
+
+        monkeypatch.setattr(driver, "write_registered", tampered)
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path, tied)
+        assert refused.value.cause == "gate"
+        assert list(tmp_path.glob("*.yaml")) == []
+
+    def test_a_staged_record_off_the_directory_is_refused(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        real = driver.build_lock_record
+
+        def short(directory: Path, *, registration: str) -> Any:
+            record = real(directory, registration=registration)
+            return dataclasses.replace(record, verdicts=record.verdicts[1:])
+
+        monkeypatch.setattr(driver, "build_lock_record", short)
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path, tied)
+        assert refused.value.cause == "gate"
+
+    def test_a_file_of_k_present_is_refused_before_the_gate_runs(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        (tmp_path / "registered.yaml").write_text("kept\n", encoding="utf-8")
+
+        def no_gate(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("the gate ran")
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", no_gate)
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path, tied)
+        assert refused.value.cause == "k-exists"
+        assert (tmp_path / "registered.yaml").read_text(encoding="utf-8") == "kept\n"
+
+    def test_a_file_that_appears_during_the_gate_is_kept_and_nothing_else_is_left(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        real = driver.aggregate_verdicts
+
+        def racing(*args: Any, **kwargs: Any) -> Any:
+            (tmp_path / "calibration_lock_record.yaml").write_text("raced\n", encoding="utf-8")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", racing)
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path, tied)
+        assert refused.value.cause == "k-appeared"
+        assert (tmp_path / "calibration_lock_record.yaml").read_text(encoding="utf-8") == "raced\n"
+        assert not (tmp_path / "registered.yaml").exists()
