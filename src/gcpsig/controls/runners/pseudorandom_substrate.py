@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -269,6 +269,25 @@ def pseudorandom_replicate(
     )
 
 
+class ArmStreams(Protocol):
+    """A replicate the arms read: §6.8.1's and §6.8.2's name their streams alike."""
+
+    @property
+    def central_p(self) -> float: ...
+    @property
+    def keep_p(self) -> float: ...
+    @property
+    def flip_p(self) -> float: ...
+    @property
+    def combined_p(self) -> float: ...
+    @property
+    def p5_central_p(self) -> float: ...
+    @property
+    def p5_period_p(self) -> float: ...
+    @property
+    def p5_combined_p(self) -> float: ...
+
+
 @dataclass(frozen=True)
 class ArmVerdict:
     """An arm read on its underlying streams at a split level (amendment 2026-11-26, fourth entry)."""
@@ -320,7 +339,7 @@ def split_level_arm(
     )
 
 
-def read_phase5_arm(replicates: Sequence[SubstrateReplicate]) -> ArmVerdict:
+def read_phase5_arm(replicates: Sequence[ArmStreams]) -> ArmVerdict:
     """Read §6.8.1's Phase-5 arm from its replicates, its two readings' p at α/2.
 
     The central M_b joint headline's p and the period reading's (amendment 2026-11-26, fourth
@@ -336,7 +355,7 @@ def read_phase5_arm(replicates: Sequence[SubstrateReplicate]) -> ArmVerdict:
     )
 
 
-def read_test_a_arm(replicates: Sequence[SubstrateReplicate]) -> ArmVerdict:
+def read_test_a_arm(replicates: Sequence[ArmStreams]) -> ArmVerdict:
     """Read §6.8.1's Test-A arm from its replicates (amendment 2026-11-26, fourth entry)."""
     return split_level_arm(
         {
