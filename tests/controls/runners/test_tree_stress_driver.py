@@ -923,9 +923,9 @@ def test_the_steps_refuse_another_run_s_plan(
 def test_the_plan_step_writes_this_run_s_table_and_a_pilot_of_one_block_a_cell(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Through the step itself, on a tree run of made-up rows on the plan's own 450 events: the
+    """Through the step itself, on a tree run of made-up rows on the plan's own 465 events: the
     full table is 1,660 tasks of 8,300 replicates, and a pilot of one is seventeen tasks."""
-    events = tree.event_profiles(_calendar(460), tree.REGISTERED)
+    events = tree.event_profiles(_calendar(465), tree.REGISTERED)
 
     def fake(cell: int, replicate: int, **_: Any) -> dict[str, Any]:
         return _hand(
@@ -941,7 +941,7 @@ def test_the_plan_step_writes_this_run_s_table_and_a_pilot_of_one_block_a_cell(
         (records / f"{task.name}.json").write_text(json.dumps(record), encoding="utf-8")
     tree_plan = tmp_path / "tree_plan.json"
     tree_plan.write_text(json.dumps(tree_design), encoding="utf-8")
-    monkeypatch.setattr(rule, "load_main_set_calendar", lambda _path: _calendar(460))
+    monkeypatch.setattr(rule, "load_main_set_calendar", lambda _path: _calendar(465))
     calendar = tmp_path / "calendar.json"
     calendar.write_text("{}", encoding="utf-8")
     args = (

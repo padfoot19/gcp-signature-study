@@ -43,7 +43,7 @@ Arms
 
 Fast paths (exact, not approximate)
 -----------------------------------
-At the production geometry (450 + 4,500 windows, 1,364 signature
+At the production geometry (465 + 4,650 windows, 1,364 signature
 features) the generic :func:`gcpsig.mmd.permutation_test` — which
 re-slices the pooled feature matrix and rebuilds Gram matrices per
 permutation — is infeasible. This module implements the identical
@@ -180,9 +180,15 @@ OUTCOME8_VERDICT_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
 #: §6.8.7 calibration egg count N_cal (era-typical active-egg count).
 DEFAULT_N_CAL: Final[int] = 30
 
-#: §6.8.7 nominal main-set event count M (of the 512-event registry
-#: scrape; re-run at the exact §4.2/§4.3-filtered M before lock).
-DEFAULT_M_EVENTS: Final[int] = 450
+#: §6.8.7's M: the main-set calendar's accepted events (the 2026-09-26 registry snapshot,
+#: §4.2/§4.3), which reads no RNG data and so is fixed before lock. It was the nominal 450 of the
+#: 512-event registry scrape "until Phase 1 fixes it" until amendment 2026-11-30 (third entry);
+#: Phase 1's data step now runs after K. The lock-in gate audits every §6.8.7-scale verdict's M
+#: against it (``aggregator._EVENT_SET_RUN``), so a verdict recorded at 450 is refused and the
+#: calibration runs again at 465 before lock, as §6.8.7 always required at the exact M
+#: (``s1-calibration-exact-m-rerun``). The pinned calendar's 465 accepted events are
+#: ``phase4_enrichment_control.PHASE4_CALENDAR_SHA256``'s.
+DEFAULT_M_EVENTS: Final[int] = 465
 
 #: §4.5 matched baselines per event.
 DEFAULT_N_BASELINE_PER_EVENT: Final[int] = 10

@@ -1105,7 +1105,10 @@ def test_the_design_is_the_one_the_owner_approved() -> None:
     )
     assert driver.REPLICATES == 400
     assert asdict(driver.REGISTERED) == {
-        "m_events": 450,
+        # §9.2's geometry is the registered M, 465 since amendment 2026-11-30 (third entry). The
+        # sizing of 2026-11-15 read the nominal 450, and the recorded runs drew at it at their own
+        # commits; a re-run draws every one of the calendar's 465 events.
+        "m_events": 465,
         "n_baseline_per_event": 10,
         "n_eggs": 30,
         "T_seconds": 900,

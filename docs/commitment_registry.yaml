@@ -260,10 +260,10 @@ coverage:
                  #                                                      s1-phase4-pseudorandom-arms,
                  #                                                      s1-outcome-5-criterion
                  #   replicate counts: the rules, every floor, refusal  s1-lock-in-gate
-                 #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
+                 #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun
                  # The absences are the real substrates (the pseudorandom clone of the tuning files,
-                 # permuted real dates), which are archive-gated, (i)'s power curve, and the exact-M
-                 # re-run, which waits on Phase 1.
+                 # permuted real dates), which are archive-gated, and (i)'s power curve. The exact-M
+                 # gate was built 2026-11-30 (M = 465); its re-run is a lock-in run.
                  # RESOLVED 2026-10-10 by amendment, decided by the owner: weekday
                  # profiles of other shapes than (a-ii)'s weekly model inflated the §6.6 headline past
                  # (a)'s line, since the whole-day shift null did not keep day of week
@@ -286,9 +286,9 @@ coverage:
                  #                                                      s1-phi-selection-rule
                  #   the rho* reading rule                              s1-rho-star-reading
                  #   N_cal = 30 (N = 65's rho_w stated beside it here)  s1-lock-in-gate (audited echo)
-                 #   M = 450 until Phase 1, N_baseline = 10, refused
-                 #     otherwise; re-run at the exact M                 s1-lock-in-gate,
-                 #                                                      s1-calibration-exact-m-rerun (absent)
+                 #   M = 465 (450 until 2026-11-30), N_baseline = 10,
+                 #     refused otherwise; re-run at M = 465             s1-lock-in-gate,
+                 #                                                      s1-calibration-exact-m-rerun
                  #   power at both endpoints with Wilson CIs           s1-bracket-endpoint-power-ci
                  #   the code-constant disposition                      s1-gcp-scale-anchor-bracket (note)
                  # The signal-accounting budget and the model-dependence scope are disclosures, and
@@ -11530,17 +11530,33 @@ commitments:
       "nominal 450 until Phase 1 fixes it"). Every §6.8.7-scale calibration verdict (the event-set
       §9.1/§9.2/§6.8.3 verdict, the set-level §6.8(v) control and generators (iii) and (iv)) is
       re-run at M = 465 before lock, and the lock-in gate audits M against 465.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.DEFAULT_M_EVENTS
+      - gcpsig.controls.runners.aggregator._EVENT_SET_RUN
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_event_set_calibration.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_event_set_calibration.py
     note: >
-      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4). Phase-1-gated.
-      The gate's M is the code constant event_set_calibration.DEFAULT_M_EVENTS (450), read into
-      aggregator._EVENT_SET_RUN and every event-set-scale audit row; nothing sources M from Phase
-      1's event set or configs/registered.yaml. Until the constant moves, the gate accepts the
-      nominal-450 verdicts §6.8.7 says must be re-run, and refuses the exact-M re-run. The
-      2026-08-24 checkpoints also carry no per-stage commit, so the writer refuses them anyway.
+      BUILT 2026-11-30 from amendment 2026-11-30 (third entry), which fixed M = 465 now that Phase
+      1's data step runs after K. event_set_calibration.DEFAULT_M_EVENTS moved 450 -> 465; the gate
+      reads it into aggregator._EVENT_SET_RUN, so every §6.8.7-scale audit row reads 465: the
+      event-set verdict and each of its sub-results, the set-level §6.8(v) control, generators
+      (iii) and (iv), and §6.8.6's central arm (§9.2's geometry). The lock-in drivers default to it
+      (scripts/study1_event_set_calibration.py --m-events). Exercised through aggregate_verdicts
+      (test_aggregator.py TestExactM): each of those five verdicts at 465 is admitted and at 450
+      refused, which kills the constant reverted to 450. The recorded 450 verdicts (the
+      2026-08-24 run and its kin) are now refused by the gate, as intended: the re-run at 465 is a
+      lock-in run, after R and before K, and is not yet made. The measurement scripts that import
+      the constant for their geometry (tree power and its drivers, the burst power run, the gate's
+      third arms, the robustness grid) draw at 465 on a re-run; their recorded runs drew at 450 at
+      their own commits, and their tests' planted calendars moved to 465 events.
+      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4), Phase-1-gated:
+      the gate accepted the nominal-450 verdicts §6.8.7 said must be re-run, and refused the
+      exact-M re-run.
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1

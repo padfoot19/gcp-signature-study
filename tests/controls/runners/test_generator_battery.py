@@ -322,7 +322,8 @@ class TestTheRunnerWiring:
         assert call["c_phi"] == 0.5
         assert call["sub_window_tau"] == SUBPATH_TAU_HEADLINE
         assert call["B"] == 10_000
-        assert (call["m_events"], call["n_baseline_per_event"], call["n_eggs"]) == (450, 10, 30)
+        # §6.8.7's M = 465 (amendment 2026-11-30, third entry; the nominal 450 until then).
+        assert (call["m_events"], call["n_baseline_per_event"], call["n_eggs"]) == (465, 10, 30)
         assert (call["T_seconds"], call["depth"]) == (900, 5)
         expected_grid = generator_iii_grid() if generator == "iii" else GENERATOR_IV_GRID
         assert tuple(call["grid"]) == expected_grid

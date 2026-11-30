@@ -424,6 +424,16 @@ class TestTheFamilyRunsAtProductionGeometry:
     that question decided or a disclosure. Change the expectation only with that record.
     """
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "OPEN, put to the owner 2026-11-30: §6.8.7's M moved 450 -> 465 (amendment 2026-11-30, "
+            "third entry) and these plans, and §10's directional cells re-run at 'the "
+            "verification's construction', keep their own 450 / 4,500. Whether M = 465 reaches them "
+            "is not in the amendment; the expectation is left as written until that record exists, "
+            "and strict, so the day they move this fails as a pass."
+        ),
+    )
     def test_every_plan_is_at_the_calibrations_geometry(self) -> None:
         from gcpsig.controls.runners import event_set_calibration as esc
         from gcpsig.controls.runners import lag_structure_verification as lag

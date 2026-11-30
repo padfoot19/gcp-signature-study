@@ -474,10 +474,13 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     **_HEADLINE_RUN,
     "n_eggs": int(N_CAL),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
-    # M, the main-set event count, is audited against the nominal 450 until Phase 1 fixes it; the
-    # registered value then replaces it. N_baseline = 10 is registered (§4.5, Appendix A). Neither
-    # was audited, and a calibration at M = 1 was accepted (review finding I4; amendment 2026-09-25,
-    # eighth entry, the owner's decision on M).
+    # M = 465, the main-set calendar's accepted events (§6.8.7 as amended 2026-11-30, third entry;
+    # it was audited against the nominal 450 "until Phase 1 fixes it" until then, so a verdict
+    # recorded at 450 is refused here and the calibration runs again at 465 before lock). It reaches
+    # every row built on this one: the event-set verdict, the set-level §6.8(v) control, generators
+    # (iii) and (iv), and §6.8.6's central arm. N_baseline = 10 is registered (§4.5, Appendix A).
+    # Neither was audited, and a calibration at M = 1 was accepted (review finding I4; amendment
+    # 2026-09-25, eighth entry, the owner's decision on M).
     "m_events": int(DEFAULT_M_EVENTS),
     "n_baseline_per_event": int(DEFAULT_N_BASELINE_PER_EVENT),
     "alpha": float(DEFAULT_ALPHA_REJECTION),

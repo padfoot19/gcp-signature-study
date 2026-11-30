@@ -299,7 +299,8 @@ def _genuineness_validation_result(
         "rho": 2.0 * aggregator.RHO_W,
         "carrier_delta_sigma": 0.1,
         "count": dict(_TWO_STAGE),
-        "m_events": 450,
+        # §9.2's geometry, M = 465 (§6.8.7 as amended 2026-11-30, third entry).
+        "m_events": 465,
         "n_baseline_per_event": 10,
         "T_seconds": 900,
         "n_eggs": 30,
@@ -452,7 +453,9 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     "B": 10_000,
     "seed": RNG_SEED,
     "sub_window_tau": 3,
-    "m_events": 450,
+    # M = 465, the main-set calendar's accepted events, typed from §6.8.7 as amended 2026-11-30
+    # (third entry); the nominal 450 until then, which the gate now refuses (TestExactM).
+    "m_events": 465,
     "n_baseline_per_event": 10,
 }
 
@@ -6813,3 +6816,73 @@ class TestThePeriodFloorsVerdict:
         assert not verdict.lock_in_permitted
         assert len(_naming_floors(_refusals(verdict))) == 1
         assert _naming_floors(_blockings(verdict)) == []
+
+
+# ---------------------------------------------------------------------------
+# §6.8.7's M = 465 (amendment 2026-11-30, third entry; s1-calibration-exact-m-rerun)
+# ---------------------------------------------------------------------------
+
+
+def _with_m(node: Any, m: int) -> int:
+    """Set every ``m_events`` in a verdict's result to ``m``, in every echo; return how many."""
+    count = 0
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "m_events" and isinstance(value, int):
+                node[key] = m
+                count += 1
+            else:
+                count += _with_m(value, m)
+    elif isinstance(node, list):
+        count += sum(_with_m(item, m) for item in node)
+    return count
+
+
+class TestExactM:
+    """The gate refuses a §6.8.7-scale verdict at the nominal 450 and admits one at 465.
+
+    Oracle: §6.8.7 as amended 2026-11-30 (third entry), "The lock-in gate refuses a calibration
+    verdict at any M but 465", typed here; and Appendix A's row "Calibration egg count / event
+    count", 30 / 465. The recorded 450 verdicts are refused by design: the protocol requires the
+    re-run at 465 before lock. Each file is one the all-pass directory holds at 465, which
+    ``TestAllPass`` admits; here every M it records moves to 450, through ``aggregate_verdicts``.
+    """
+
+    #: The all-pass directory's §6.8.7-scale verdicts, with their control ids.
+    FILES: tuple[tuple[str, str], ...] = (
+        ("event_set.json", EVENT_SET_CONTROL_ID),
+        ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID),
+        ("generator_iii.json", GENERATOR_III_CONTROL_ID),
+        ("generator_iv.json", GENERATOR_IV_CONTROL_ID),
+        ("genuineness_validation.json", GENUINENESS_VALIDATION_CONTROL_ID),
+    )
+
+    def test_the_registered_m_is_465(self) -> None:
+        assert aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["m_events"] == 465
+        assert (
+            aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["final_curve.m_events"] == 465
+        )
+
+    @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
+    def test_a_verdict_at_465_is_admitted(
+        self, verdict_dir: Path, config_path: Path, name: str, control_id: str
+    ) -> None:
+        doc = json.loads((verdict_dir / name).read_text())
+        assert _with_m(doc["result"], 465) >= 1
+        (verdict_dir / name).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert not any("m_events" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
+    def test_a_verdict_at_the_nominal_450_is_refused(
+        self, verdict_dir: Path, config_path: Path, name: str, control_id: str
+    ) -> None:
+        doc = json.loads((verdict_dir / name).read_text())
+        assert _with_m(doc["result"], 450) >= 1
+        (verdict_dir / name).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        # The refusal names the verdict and the audited key; the only change made is M.
+        named = [r for r in _refusals(verdict) if control_id in r and "m_events" in r]
+        assert named, _refusals(verdict)
