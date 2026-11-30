@@ -266,6 +266,7 @@ def _run(spec: pf.RunSpec, rate: float, seed: int) -> list[dict[str, Any]]:
     k = round(rate * spec.sets)
     return [
         {
+            "replicate": i,
             "injection": spec.injection,
             "multiple": spec.multiple,
             "p_pair": 0.01 if i < k else 0.5,
@@ -396,6 +397,7 @@ class TestTheGateReadsTheVerdict:
         assert failures(lambda r: r["floors"].__setitem__("period_keep", 1e-5))
         assert failures(lambda r: r["runs"].pop("search_push_+0"))
         assert failures(lambda r: r["runs"]["final_spread_+0"].pop())
+        assert failures(lambda r: r["runs"]["final_spread_+0"].reverse())  # replicates out of order
 
         def flip(r: Any) -> None:
             record = r["runs"]["search_spread_-3"][0]

@@ -1,0 +1,108 @@
+#!/bin/bash
+# ===========================================================================
+# §9.2's period floors at lock: the search, the crossing, the final runs (NUS Vanda, PBS Pro)
+#
+# WHY: docs/commitment_registry.yaml, s1-period-rule-floors. K's writer reads §9.2's four period
+#   floors from a lock-in verdict; the owner decided how each reading's 80%-power point is found
+#   (amendment 2026-11-30, first entry).
+# WHAT: scripts/study1_period_floors.py (gcpsig.controls.runners.period_floors), one step per
+#   submission, chosen by STEP:
+#   STEP=plan (one job, light): c and N from the event-set verdict (EVENT_SET_VERDICT), the pinned
+#     main-set calendar (CALENDAR), written once to OUTDIR/plan.json.
+#   STEP=run (array, one due run a subjob): the K-th run due by the rule; 200 sets a search or
+#     extension run, 400 a final run, each drawn on RNG_SEED and stream 9_201 and read through
+#     production's period readings at B = 10,000, appended to OUTDIR/<run>.jsonl as it finishes; a
+#     resubmitted subjob draws only what is missing. Submit the search first (-J 0-13); `due`
+#     prints what follows: the two final runs (-J 0-1), and at most one refinement each.
+#   STEP=compose (one job, light): the verdict OUTDIR/period_floors.json written once and read back
+#     as the gate reads it. It goes into the verdict directory K is composed from.
+# ORDER: after the registration commit R and the event-set calibration, before K. It reads no
+#   archive file.
+# COST: scaled from the design run at this geometry (docs/phase3_diagnostics.md 2026-11-23, third
+#   entry: 184 Vanda core-hours for 200 sets of both injections, so about 0.46 a set): the search,
+#   2,800 sets, about 1,300 core-hours; the finals, 800 sets, about 370; a refinement 200 to 400
+#   more. About 1,700 to 1,900 in all. Test C's nested cross-validation is most of a set's time.
+# MEMORY: a set holds its tiles' features, about 3 GB a worker at the main set's 23,291 tiles
+#   (the design run peaked at 2.79 GB a set); 160 GB for 36 workers.
+# WALLTIME: 48 h, over-requested; a walltime kill loses nothing recorded, and a resubmitted subjob
+#   resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   J=$HOME/gcpsig-floors/scripts/hpc/lockin/study1_period_floors.pbs
+#   OUT=$HOME/s1_period_floors && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-floors,OUTDIR=$OUT,CALENDAR=<calendar>,EVENT_SET_VERDICT=<verdict>
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
+#   qsub -J 0-13 -v STEP=run,$V "$J"
+#   ... then the runs `due` names, as an array of their count ...
+#   qsub -l select=1:ncpus=1:mem=16gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=36:mem=160gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -N s1floors
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_period_floors.py
+WORKERS="${WORKERS:-36}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/floors_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §9.2 period floors, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
+    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" \
+      --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is an array subjob: qsub -J 0-K}"
+    "$PY" "$SCRIPT" due --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --index "$PBS_ARRAY_INDEX" --workers "$WORKERS" \
+      --out "$OUTDIR" ${SETS_PILOT:+--sets "$SETS_PILOT"} 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" \
+      --notes "§9.2 period floors, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"

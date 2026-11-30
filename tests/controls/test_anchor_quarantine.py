@@ -140,6 +140,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_directional_cells_trigger.py",
         "study1_era_uniformity_validation.py",
         "study1_event_set_calibration.py",
+        # §9.2's period floors at lock (amendment 2026-11-30): the spread is a multiple of
+        # rho_w(N, S_e) and the push of Z0, on synthetic sets; it reads no archive file.
+        "study1_period_floors.py",
         "study1_gate_share.py",  # through study1_tree_stress and study1_tree_power, at rho_w(N)
         "study1_gate_third_arms.py",  # through study1_genuineness_sliver and study1_tree_power
         "study1_generator_battery.py",

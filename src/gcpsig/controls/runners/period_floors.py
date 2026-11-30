@@ -751,6 +751,8 @@ def period_floors_verdict_failures(
             continue
         if len({(r["injection"], float(r["multiple"])) for r in records}) != 1:
             failures.append(f"{name}: its sets are of more than one injection or multiple")
+        if [r.get("replicate") for r in records] != list(range(want)):
+            failures.append(f"{name}: its sets are not replicates 0 to {want - 1} in order")
     if failures:
         return failures
     try:
