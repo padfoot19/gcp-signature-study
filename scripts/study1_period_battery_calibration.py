@@ -107,10 +107,11 @@ import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.population_density as pd_
 from gcpsig.alternatives import period_battery as pb
 from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
-from gcpsig.alternatives.device_family import FAMILIES
+from gcpsig.alternatives.device_family import FAMILIES, MIN_FAMILY_EGGS
 from gcpsig.controls.phase4_control_run import load_main_set_calendar, run_provenance, start_state
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.paths.window import Window
+from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised import period_rule as pr
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -256,13 +257,21 @@ def _x100(geometry: PeriodGeometry, spec: cal.EventSpec) -> list[float]:
     return [x_map.get(u, 0.0) if u is not None else 0.0 for u in spec.units]
 
 
-def _reader(geometry: PeriodGeometry, *, battery: bool) -> Callable[[Window], pb.TileReading]:
+def _reader(
+    geometry: PeriodGeometry, *, battery: bool, min_eggs: int = MIN_FAMILY_EGGS
+) -> Callable[[Window], pb.TileReading]:
     family_of = geometry.geometry.family_of()
     families = FAMILIES if battery else ()
 
     def read(window: Window) -> pb.TileReading:
         return pb.read_tile(
-            window, family_of, tau=TAU, depth=DEPTH, families=families, battery=battery
+            window,
+            family_of,
+            tau=TAU,
+            depth=DEPTH,
+            families=families,
+            battery=battery,
+            min_eggs=min_eggs,
         )
 
     return read
@@ -281,9 +290,21 @@ def magnitude_of(cell: cal.Cell, magnitudes: Mapping[str, float]) -> float:
 
 
 def evaluate(
-    acc: pb.PeriodAccumulator, geometry: PeriodGeometry, seed_parts: Sequence[int]
+    acc: pb.PeriodAccumulator,
+    geometry: PeriodGeometry,
+    seed_parts: Sequence[int],
+    *,
+    minimums: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Run the period battery and §7.7's rules on one cell's accumulated replicate."""
+    """Run the period battery and §7.7's rules on one cell's accumulated replicate.
+
+    ``minimums`` are §9.4's, the provisional ones unless a ladder step raises them
+    (registered.yaml's names; ``eggs_per_family_per_event`` reaches the tiles' reading,
+    :func:`_reader`). ``levels`` records each primary test's verdict at each of the central
+    driver's :data:`study1_battery_calibration.LEVELS`, α and §7.7's α/4 (amendment 2026-11-30,
+    second entry).
+    """
+    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     timing_seed = int(_seed(*seed_parts, 2).generate_state(1)[0])
     network = acc.network(C_PHI)
@@ -292,21 +313,36 @@ def evaluate(
         pb.PeriodStratum("network", tuple(range(n)), network), HALF, depth=DEPTH
     )
     families, _ = acc.family_strata(C_PHI)
-    device = pb.run_period_stratified_test(
-        families, n, control_id="§6.9.1", half=HALF, c_phi=C_PHI, seed=boot_seed, n_boot=N_BOOT
-    )
     coding = {e.event_id: e.category for e in geometry.events}
-    category = pb.run_period_stratified_test(
-        pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES),
-        n,
-        control_id="§6.9.3",
-        half=HALF,
-        c_phi=C_PHI,
-        seed=boot_seed,
-        n_boot=N_BOOT,
-    )
+    categories = pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES)
     effects, unsited = acc.site_effects()
-    population = pd_.run_population_density_test(effects, geometry.geometry.log_population)
+
+    def stratified(strata: Any, control: str, minimum: str, alpha: float) -> Any:
+        return pb.run_period_stratified_test(
+            strata,
+            n,
+            control_id=control,
+            half=HALF,
+            c_phi=C_PHI,
+            seed=boot_seed,
+            n_boot=N_BOOT,
+            min_events=mins[minimum],
+            alpha=alpha,
+        )
+
+    def population_at(alpha: float) -> Any:
+        return pd_.run_population_density_test(
+            effects,
+            geometry.geometry.log_population,
+            min_events=mins["events_per_egg"],
+            min_eggs=mins["contributing_eggs"],
+            alpha=alpha,
+        )
+
+    alpha, fallback = cal.LEVELS
+    device = stratified(families, "§6.9.1", "events_per_family", alpha)
+    category = stratified(categories, "§6.9.3", "events_per_category", alpha)
+    population = population_at(alpha)
     timing = pb.run_period_timing_test(
         acc.timing_vectors(), n_permutations=B_TIMING, seed=timing_seed
     )
@@ -318,7 +354,25 @@ def evaluate(
         Coordinate.CONSISTENT if timing.rejected else Coordinate.NOT_SUPPORTED,
     )
     attribution = attribute(BaseOutcome.STRONG_CONFIRMATION, verdicts)
+    levels = {
+        str(alpha): {
+            "device_family": device.verdict,
+            "population_density": population.verdict,
+            "event_category": category.verdict,
+            "timing_archive": timing_verdict,
+        },
+        str(fallback): {
+            "device_family": stratified(families, "§6.9.1", "events_per_family", fallback).verdict,
+            "population_density": population_at(fallback).verdict,
+            "event_category": stratified(
+                categories, "§6.9.3", "events_per_category", fallback
+            ).verdict,
+            "timing_archive": "consistent" if timing.joint_p < fallback else "not_supported",
+        },
+    }
     return {
+        "minimums": mins,
+        "levels": levels,
         "blocks": n,
         "events_left": len(acc.left),
         "network_keep": keep,
@@ -339,10 +393,19 @@ def evaluate(
 
 
 def run_shared(
-    geometry: PeriodGeometry, magnitudes: Mapping[str, float], replicate: int
+    geometry: PeriodGeometry,
+    magnitudes: Mapping[str, float],
+    replicate: int,
+    *,
+    minimums: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Run one replicate of the power cells and the plain null, on one draw of shadows."""
-    read = _reader(geometry, battery=True)
+    """Run one replicate of the power cells and the plain null, on one draw of shadows.
+
+    ``minimums`` are a ladder step's (amendment 2026-11-30, second entry), the provisional ones
+    unless given.
+    """
+    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
+    read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     site_of = geometry.geometry.site_of()
     cells = (*POWER_CELLS, cal.Cell("null"))
     accs = {c.name: pb.PeriodAccumulator(site_of=site_of) for c in cells}
@@ -363,15 +426,24 @@ def run_shared(
                 for i in range(n)
             ]
             accs[cell.name].add_block(spec.event_id, [[events[i], *shadows[i]] for i in range(n)])
-    return {c.name: evaluate(accs[c.name], geometry, (slot(c), replicate)) for c in cells}
+    return {
+        c.name: evaluate(accs[c.name], geometry, (slot(c), replicate), minimums=mins) for c in cells
+    }
 
 
-def run_missing(geometry: PeriodGeometry, cell: cal.Cell, replicate: int) -> dict[str, Any]:
+def run_missing(
+    geometry: PeriodGeometry,
+    cell: cal.Cell,
+    replicate: int,
+    *,
+    minimums: Mapping[str, int] | None = None,
+) -> dict[str, Any]:
     """Run one replicate of a missing-data null: its arm at its rate on every tile alike.
 
     The shadows' trials are the shared shadows' draws, and their masks the cell's own.
     """
-    read = _reader(geometry, battery=True)
+    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
+    read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     acc = pb.PeriodAccumulator(site_of=geometry.geometry.site_of())
     rate = magnitude_of(cell, {})
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
@@ -394,7 +466,7 @@ def run_missing(geometry: PeriodGeometry, cell: cal.Cell, replicate: int) -> dic
             ]
             positions.append([event, *shadows])
         acc.add_block(spec.event_id, positions)
-    return {cell.name: evaluate(acc, geometry, (slot(cell), replicate))}
+    return {cell.name: evaluate(acc, geometry, (slot(cell), replicate), minimums=mins)}
 
 
 def grid(kind: str) -> list[float]:

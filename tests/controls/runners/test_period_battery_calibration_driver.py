@@ -136,6 +136,12 @@ class TestSizing:
 
 def _independent_null(geometry: Any, replicate: int) -> dict[str, Any]:
     """The plain null's record from the production primitives, by a loop of the test's own."""
+    null = cal.Cell("null")
+    return driver.evaluate(_null_acc(geometry, replicate), geometry, (driver.slot(null), replicate))  # type: ignore[no-any-return]
+
+
+def _null_acc(geometry: Any, replicate: int) -> Any:
+    """The plain null's accumulator, built by the test's own loop over production's primitives."""
     read = driver._reader(geometry, battery=True)
     acc = pb.PeriodAccumulator(site_of=geometry.geometry.site_of())
     null = cal.Cell("null")
@@ -158,7 +164,7 @@ def _independent_null(geometry: Any, replicate: int) -> dict[str, Any]:
             ]
             positions.append([event, *shadows])
         acc.add_block(spec.event_id, positions)
-    return driver.evaluate(acc, geometry, (driver.slot(null), replicate))  # type: ignore[no-any-return]
+    return acc
 
 
 class TestOneReplicate:
@@ -274,3 +280,117 @@ class TestTheTable:
         assert [e.event_id for e in got.events] == [101, 103] and got.tiles == (2, 4)
         with pytest.raises(ValueError):
             driver.period_geometry(central, {999: 1})
+
+
+class TestTheLevelsAndMinimums:
+    """Amendment 2026-11-30 (second entry), on the period reading. Oracles: production's period
+    tests at 0.0125 on the same accumulator; the provisional minimums from registered.yaml's table."""
+
+    def test_at_alpha_the_levels_are_the_record_s_own_verdicts(self) -> None:
+        record = _independent_null(_geometry(), 0)
+        assert record["levels"]["0.05"] == {
+            t: record[t]
+            for t in ("device_family", "population_density", "event_category", "timing_archive")
+        }
+        assert record["minimums"] == dict(driver.PROVISIONAL_MINIMUMS)
+
+    def test_at_the_fallback_level_each_test_is_production_s_at_0_0125(self) -> None:
+        geometry = _geometry()
+        acc = _null_acc(geometry, 0)
+        null = cal.Cell("null")
+        record = driver.evaluate(acc, geometry, (driver.slot(null), 0))
+        boot = int(driver._seed(driver.slot(null), 0, 1).generate_state(1)[0])
+        timing_seed = int(driver._seed(driver.slot(null), 0, 2).generate_state(1)[0])
+        families, _ = acc.family_strata(driver.C_PHI)
+        device = pb.run_period_stratified_test(
+            families,
+            len(acc.event_ids),
+            control_id="§6.9.1",
+            half=driver.HALF,
+            c_phi=driver.C_PHI,
+            seed=boot,
+            n_boot=driver.N_BOOT,
+            alpha=0.0125,
+        )
+        effects, _ = acc.site_effects()
+        population = driver.pd_.run_population_density_test(
+            effects, geometry.geometry.log_population, alpha=0.0125
+        )
+        timing = pb.run_period_timing_test(
+            acc.timing_vectors(), n_permutations=driver.B_TIMING, seed=timing_seed
+        )
+        at = record["levels"]["0.0125"]
+        assert at["device_family"] == device.verdict
+        assert at["population_density"] == population.verdict
+        assert at["timing_archive"] == (
+            "consistent" if timing.joint_p < 0.0125 else "not_supported"
+        )
+
+    def test_raised_minimums_reach_the_tests_and_the_tiles(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        geometry = _geometry()
+        seen: list[int] = []
+        real = driver._reader
+
+        def spy(*a: Any, **kw: Any) -> Any:
+            seen.append(kw.get("min_eggs", -1))
+            return real(*a, **kw)
+
+        monkeypatch.setattr(driver, "_reader", spy)
+        raised = {
+            **driver.PROVISIONAL_MINIMUMS,
+            "events_per_family": 7,
+            "eggs_per_family_per_event": 5,
+        }
+        out = driver.run_missing(
+            geometry, cal.Cell("missing_null_outage", rate=0.2), 0, minimums=raised
+        )
+        row = out["missing_null_outage~r0.2"]
+        assert seen == [5] and row["minimums"] == raised
+        # Six blocks at most, so every family is under a minimum of 7 events, at both levels.
+        assert row["device_family"] == "underpowered"
+        assert row["levels"]["0.0125"]["device_family"] == "underpowered"
+
+
+class TestTheLevelsAtTheCallSite:
+    """As the central driver's: tagged stand-ins, and a timing p of 0.03 between the levels."""
+
+    def test_each_level_s_verdict_is_read_at_that_level(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        def stratified(*a: Any, **kw: Any) -> Any:
+            verdict = f"a{kw['alpha']}e{kw['min_events']}"
+            return SimpleNamespace(verdict=verdict, contributing_events={})
+
+        def population(*a: Any, **kw: Any) -> Any:
+            verdict = f"a{kw['alpha']}e{kw['min_events']}g{kw['min_eggs']}"
+            return SimpleNamespace(verdict=verdict, contributing_eggs=())
+
+        def timing(*a: Any, **kw: Any) -> Any:
+            return SimpleNamespace(joint_p=0.03, rejected=True)
+
+        geometry = _geometry()
+        acc = _null_acc(geometry, 0)
+        monkeypatch.setattr(driver.pb, "run_period_stratified_test", stratified)
+        monkeypatch.setattr(driver.pd_, "run_population_density_test", population)
+        monkeypatch.setattr(driver.pb, "run_period_timing_test", timing)
+        monkeypatch.setattr(driver.cal, "_coordinate", lambda v: driver.Coordinate.NOT_SUPPORTED)
+        mins = {
+            **driver.PROVISIONAL_MINIMUMS,
+            "events_per_family": 31,
+            "events_per_category": 32,
+            "events_per_egg": 33,
+            "contributing_eggs": 21,
+        }
+        record = driver.evaluate(acc, geometry, (driver.slot(cal.Cell("null")), 0), minimums=mins)
+        assert record["levels"]["0.05"]["device_family"] == "a0.05e31"
+        assert record["levels"]["0.0125"] == {
+            "device_family": "a0.0125e31",
+            "population_density": "a0.0125e33g21",
+            "event_category": "a0.0125e32",
+            "timing_archive": "not_supported",
+        }
+        assert record["levels"]["0.05"]["timing_archive"] == "consistent"

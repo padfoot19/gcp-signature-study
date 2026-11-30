@@ -736,3 +736,126 @@ def test_the_replication_plan_holds_the_outage_nulls_only_at_4000() -> None:
     assert sum(t["first"] >= 2000 for t in got) == 3 * 200
     with pytest.raises(ValueError):
         bc.build_followup_plan(base, "abc", part="nulls", null_kinds=("missing_cell",))
+
+
+class TestTheLevelsAndMinimums:
+    """Amendment 2026-11-30 (second entry): a record reads every primary test at α and at §7.7's
+    α/4, and runs at the minimums a ladder step gives. Oracles: production's tests at 0.0125 on the
+    same replicate's strata; the provisional minimums from registered.yaml's table."""
+
+    def _record(
+        self, monkeypatch: pytest.MonkeyPatch, **kw: Any
+    ) -> tuple[Any, Any, dict[str, Any]]:
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        return g, data, bc.evaluate(data, g, (0, 1, 0), **kw)
+
+    def test_the_levels_are_alpha_and_its_quarter(self) -> None:
+        assert bc.LEVELS == (0.05, 0.0125)
+
+    def test_at_alpha_the_levels_are_the_record_s_own_verdicts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, _, record = self._record(monkeypatch)
+        assert record["levels"]["0.05"] == {
+            "device_family": record["device_family"]["matched"],
+            "population_density": record["population_density"],
+            "event_category": record["event_category"]["matched"],
+            "timing_archive": record["timing_archive"],
+        }
+        assert record["minimums"] == dict(bc.PROVISIONAL_MINIMUMS)
+
+    def test_at_the_fallback_level_each_test_is_production_s_at_0_0125(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        g, data, record = self._record(monkeypatch)
+        boot = int(bc._seed(0, 1, 0, 1).generate_state(1)[0])
+        want = bc.run_stratified_test(
+            bc.family_strata(data),
+            data.event_ids,
+            control_id="§6.9.1",
+            depth=bc.DEPTH,
+            c_phi=bc.C_PHI,
+            seed=boot,
+            n_boot=200,
+            alpha=0.0125,
+        )
+        assert record["levels"]["0.0125"]["device_family"] == want.verdict
+        effects, _ = bc.pd_.site_effects_from_squares(data.squares, g.site_of())
+        population = bc.pd_.run_population_density_test(effects, g.log_population, alpha=0.0125)
+        assert record["levels"]["0.0125"]["population_density"] == population.verdict
+        assert record["levels"]["0.0125"]["timing_archive"] == "not_supported"
+
+    def test_raised_minimums_reach_the_tests(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        raised = {**bc.PROVISIONAL_MINIMUMS, "events_per_family": 41}
+        _, _, record = self._record(monkeypatch, minimums=raised)
+        # Every family holds 40 events: at 41 each is under the minimum, at both levels.
+        assert record["device_family"]["matched"] == "underpowered"
+        assert record["levels"]["0.0125"]["device_family"] == "underpowered"
+        assert record["minimums"] == raised
+
+    def test_a_task_s_minimums_reach_the_draw_and_the_record(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(bc, "N_BOOT", 100)
+        seen: list[int] = []
+        real = bc.simulate
+
+        def spy(*a: Any, **kw: Any) -> Any:
+            seen.append(kw["min_family_eggs"])
+            return real(*a, **kw)
+
+        monkeypatch.setattr(bc, "simulate", spy)
+        raised = {**bc.PROVISIONAL_MINIMUMS, "eggs_per_family_per_event": 5}
+        task = {"geometry": "toy", "cell": "null", "first": 0, "last": 1, "minimums": raised}
+        record = bc.run_block(_toy_plan(4), {}, task)[0]
+        assert seen == [5] and record["minimums"] == raised
+
+
+class TestTheLevelsAtTheCallSite:
+    """The tests stood in by verdicts tagged with the level and minimum they were called at, and a
+    timing p of 0.03 between the levels: the small geometries read the same verdict at both levels,
+    so only this tells which level each record field was read at."""
+
+    def test_each_level_s_verdict_is_read_at_that_level(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        def stratified(*a: Any, **kw: Any) -> Any:
+            verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}"
+            return SimpleNamespace(verdict=verdict, mmd2={}, contributing_events={}, pairs=())
+
+        def population(*a: Any, **kw: Any) -> Any:
+            verdict = f"a{kw.get('alpha', 0.05)}e{kw['min_events']}g{kw['min_eggs']}"
+            return SimpleNamespace(verdict=verdict, slope=None, contributing_eggs=())
+
+        monkeypatch.setattr(bc, "N_BOOT", 50)
+        monkeypatch.setattr(bc, "run_stratified_test", stratified)
+        monkeypatch.setattr(bc.pd_, "run_population_density_test", population)
+        monkeypatch.setattr(bc, "artefact_free", lambda data: False)
+        monkeypatch.setattr(bc, "timing_joint_linear_p", lambda *a, **kw: 0.03)
+        monkeypatch.setattr(bc, "_coordinate", lambda v: bc.Coordinate.NOT_SUPPORTED)
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
+        mins = {
+            **bc.PROVISIONAL_MINIMUMS,
+            "events_per_family": 31,
+            "events_per_category": 32,
+            "events_per_egg": 33,
+            "contributing_eggs": 21,
+        }
+        record = bc.evaluate(data, g, (0, 1, 0), minimums=mins)
+        assert record["levels"]["0.05"] == {
+            "device_family": "a0.05e31",
+            "population_density": "a0.05e33g21",
+            "event_category": "a0.05e32",
+            "timing_archive": "consistent",
+        }
+        assert record["levels"]["0.0125"] == {
+            "device_family": "a0.0125e31",
+            "population_density": "a0.0125e33g21",
+            "event_category": "a0.0125e32",
+            "timing_archive": "not_supported",
+        }

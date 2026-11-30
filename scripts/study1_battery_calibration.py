@@ -149,7 +149,13 @@ import gcpsig.alternatives.device_family as df
 import gcpsig.alternatives.event_category as ec
 import gcpsig.alternatives.population_density as pd_
 import gcpsig.alternatives.timing_archive as ta
-from gcpsig.alternatives.attribution import BatteryVerdicts, Coordinate, attribute
+from gcpsig.alternatives.attribution import (
+    ALPHA,
+    FALLBACK_DIVISOR,
+    BatteryVerdicts,
+    Coordinate,
+    attribute,
+)
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.stratified import StratumContrast, run_stratified_test, stratum_mmd2
 from gcpsig.controls.runners.event_set_calibration import (
@@ -167,11 +173,16 @@ from gcpsig.paths.features import (
 )
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.window import Window
+from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
 F64 = npt.NDArray[np.float64]
 
 SEED: Final[int] = 2026112030
+#: The levels a record reads every primary test at: §9.4's α and §7.7's fallback α/4
+#: (amendment 2026-11-30, second entry), so the fallback's power and joint rate are read off the
+#: same replicates.
+LEVELS: Final[tuple[float, float]] = (ALPHA, ALPHA / FALLBACK_DIVISOR)
 T_SECONDS: Final[int] = 900
 TAU: Final[int] = SUBPATH_TAU_HEADLINE
 DEPTH: Final[int] = HEADLINE_DEPTH
@@ -500,8 +511,13 @@ def simulate(
     *,
     views: frozenset[str] = frozenset({"network", "families", "squares", "artefacts"}),
     t_seconds: int = T_SECONDS,
+    min_family_eggs: int = df.MIN_FAMILY_EGGS,
 ) -> ReplicateData:
-    """Draw one replicate and keep what ``views`` names, one event at a time."""
+    """Draw one replicate and keep what ``views`` names, one event at a time.
+
+    ``min_family_eggs`` is §6.9.1's eggs a family an event, raised by §9.4's ladder (amendment
+    2026-11-30, second entry).
+    """
     family_of = geometry.family_of()
     x_map = geometry.log_population.get(100.0, {})
     data = ReplicateData(
@@ -559,6 +575,7 @@ def simulate(
                 family_of,
                 tau=TAU,
                 depth=DEPTH,
+                min_eggs=min_family_eggs,
             )
             for c in contrasts:
                 held = data.families[c.name]
@@ -753,13 +770,18 @@ def evaluate(
     seed_parts: Sequence[int],
     *,
     target: tuple[str, str] | None = None,
+    minimums: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Run the whole primary battery and §7.7's rules on a replicate, and return its record.
 
     ``target`` (a test and a stratum) adds that stratum's own Test A to the record, the
     follow-up's diagnostic of whether a stratified test's shortfall is the stratum's or the
-    contrast's.
+    contrast's. ``minimums`` are §9.4's, the provisional ones unless a ladder step raises them
+    (registered.yaml's names; ``eggs_per_family_per_event`` reaches the draw, :func:`simulate`).
+    ``levels`` records each primary test's verdict at each of :data:`LEVELS` on the registered
+    reading, the matched baselines.
     """
+    mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     record: dict[str, Any] = {
         "network_mmd2": stratum_mmd2(network_stratum(data), depth=DEPTH, c_phi=C_PHI),
@@ -786,6 +808,9 @@ def evaluate(
                 n_boot=N_BOOT,
                 baselines=baselines,  # type: ignore[arg-type]
                 tie_corrected=corrected,
+                min_events=mins[
+                    "events_per_family" if name == "device_family" else "events_per_category"
+                ],
             )
             readings[f"{baselines}{'_corrected' if corrected else ''}"] = result.verdict
             if (baselines, corrected) == READINGS[0]:
@@ -803,7 +828,12 @@ def evaluate(
                 ]
         record[name] = readings
     effects, unsited = pd_.site_effects_from_squares(data.squares, geometry.site_of())
-    population = pd_.run_population_density_test(effects, geometry.log_population)
+    population = pd_.run_population_density_test(
+        effects,
+        geometry.log_population,
+        min_events=mins["events_per_egg"],
+        min_eggs=mins["contributing_eggs"],
+    )
     record["population_density"] = population.verdict
     record["population_slope"] = None if population.slope is None else population.slope.beta
     record["population_units"] = len(population.contributing_eggs)
@@ -820,6 +850,47 @@ def evaluate(
         )
         record["timing_archive"] = "consistent" if p < ta.DEFAULT_ALPHA else "not_supported"
         record["timing_p"] = p
+    record["minimums"] = mins
+    record["levels"] = {
+        str(LEVELS[0]): {
+            "device_family": record["device_family"]["matched"],
+            "population_density": record["population_density"],
+            "event_category": record["event_category"]["matched"],
+            "timing_archive": record["timing_archive"],
+        }
+    }
+    fallback = LEVELS[1]
+    at_fallback = {}
+    for name, strata in (
+        ("device_family", family_strata(data)),
+        ("event_category", category_strata(data, geometry)),
+    ):
+        at_fallback[name] = run_stratified_test(
+            strata,
+            data.event_ids,
+            control_id=df.CONTROL_ID if name == "device_family" else ec.CONTROL_ID,
+            depth=DEPTH,
+            c_phi=C_PHI,
+            seed=boot_seed,
+            n_boot=N_BOOT,
+            baselines=READINGS[0][0],  # type: ignore[arg-type]
+            tie_corrected=READINGS[0][1],
+            min_events=mins[
+                "events_per_family" if name == "device_family" else "events_per_category"
+            ],
+            alpha=fallback,
+        ).verdict
+    at_fallback["population_density"] = pd_.run_population_density_test(
+        effects,
+        geometry.log_population,
+        min_events=mins["events_per_egg"],
+        min_eggs=mins["contributing_eggs"],
+        alpha=fallback,
+    ).verdict
+    at_fallback["timing_archive"] = (
+        "consistent" if float(record["timing_p"]) < fallback else "not_supported"
+    )
+    record["levels"][str(fallback)] = at_fallback
     verdicts = BatteryVerdicts(
         _coordinate(record["device_family"]["matched"]),
         _coordinate(record["population_density"]),
@@ -1172,11 +1243,17 @@ def run_block(
     target = None
     if cell.multiple is not None and cell.stratum is not None:
         target = ("device_family" if cell.kind == "family" else "event_category", cell.stratum)
+    minimums = task.get("minimums")
+    min_family_eggs = (
+        df.MIN_FAMILY_EGGS if minimums is None else int(minimums["eggs_per_family_per_event"])
+    )
     out = []
     for r in range(task["first"], task["last"]):
         start = time.process_time()
-        data = simulate(geometry, slot, cell, magnitude, r)
-        record = evaluate(data, geometry, (slot, cell_slot(cell), r), target=target)
+        data = simulate(geometry, slot, cell, magnitude, r, min_family_eggs=min_family_eggs)
+        record = evaluate(
+            data, geometry, (slot, cell_slot(cell), r), target=target, minimums=minimums
+        )
         record |= {"replicate": r, "cpu_seconds": time.process_time() - start}
         out.append(record)
     return out
