@@ -67,6 +67,7 @@ def _planted(events: Any, injection: str, multiple: float, **kw: Any) -> dict[st
 def driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     module = _driver()
     monkeypatch.setattr(module, "load_main_set_calendar", lambda path: _calendar())
+    monkeypatch.setattr(module, "load_calendar", lambda path: (_calendar(), []))
     monkeypatch.setattr(module, "start_state", lambda driver: COMMIT)
     monkeypatch.setattr(module, "unmoved", lambda commit, driver: None)
     monkeypatch.setattr(pf, "run_set", _planted)
@@ -158,3 +159,46 @@ def test_an_index_runs_the_k_th_run_due_and_one_outside_is_refused(
     assert _main(driver, "run", "--index", "3", "--out", str(out)) == 0
     assert [p.stem for p in out.glob("*.jsonl")] == [due[3].name]
     assert _main(driver, "run", "--index", str(len(due)), "--out", str(out)) == 1
+
+
+def _with_223() -> list[EventWindow]:
+    """#223's shape, two sessions on seven consecutive Saturdays, beside the planted event."""
+    sessions = [
+        EventWindow(event_id=223, start=t, end=t + pd.Timedelta(hours=1))
+        for d in pd.date_range("2006-07-29", periods=7, freq="7D", tz="UTC")
+        for t in (d + pd.Timedelta(hours=10), d + pd.Timedelta(hours=15))
+    ]
+    return [*sessions, *_calendar()]
+
+
+def test_the_plan_records_the_event_the_rule_leaves_and_the_sets_read_without_it(
+    driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Oracle: the rule leaves #223's shape (``test_period_floors.TestTheAdmittedCalendar``)."""
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: _with_223())
+    monkeypatch.setattr(driver, "load_calendar", lambda path: (_with_223(), []))
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    assert plan["m_events"] == 1 and plan["left"] == {"223": pf.FEWER_THAN_FIVE_WEEKS}
+    assert [e.event_id for e in driver._events(plan)] == [1]
+
+
+def _two() -> list[EventWindow]:
+    """The planted event and one more, both admitted."""
+    t = pd.Timestamp("2011-05-04 09:00:00", tz="UTC")
+    return [*_calendar(), EventWindow(event_id=2, start=t, end=t + pd.Timedelta(seconds=1_800))]
+
+
+@pytest.mark.parametrize("later", [_with_223, _two], ids=["one-more-left", "one-more-kept"])
+def test_a_calendar_that_no_longer_gives_the_plans_events_is_refused(
+    driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, later: Any
+) -> None:
+    """Either half of the plan's record moving refuses: the events left, or the events kept."""
+    out, cal = tmp_path / "run", str(tmp_path / "calendar.csv")
+    assert _main(driver, "plan", "--provisional", "--calendar", cal, "--out", str(out)) == 0
+    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda path: later())
+    monkeypatch.setattr(driver, "load_calendar", lambda path: (later(), []))
+    with pytest.raises(ValueError):
+        driver._events(plan)

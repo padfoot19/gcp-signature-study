@@ -84,7 +84,12 @@ def envelope_of(verdict: pf.PeriodFloorsVerdict, *, git_commit: str = "deadbeef"
 @functools.cache
 def _composed(fail: bool, c_phi: float, n_eggs: int) -> str:
     verdict = pf.compose_period_floors(
-        runs(fail=fail), c_phi=c_phi, n_eggs=n_eggs, m_events=465, calendar_sha256="0" * 64
+        runs(fail=fail),
+        c_phi=c_phi,
+        n_eggs=n_eggs,
+        m_events=464,
+        calendar_sha256="0" * 64,
+        left={223: pf.FEWER_THAN_FIVE_WEEKS},
     )
     return json.dumps(envelope_of(verdict))
 

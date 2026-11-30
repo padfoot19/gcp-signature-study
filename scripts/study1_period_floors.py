@@ -14,7 +14,9 @@ Steps
 -----
 - ``plan --event-set-verdict FILE --calendar FILE --out DIR``: the run's c (the event-set
   verdict's §9.1 selection) and N (its ``config_echo.n_eggs``), and the pinned main-set calendar,
-  written once to ``DIR/plan.json``. ``--provisional`` in place of the verdict plans a dry run at
+  written once to ``DIR/plan.json``. The sets read the calendar's events the period rule admits
+  (:func:`gcpsig.controls.runners.period_floors.admitted_calendar`); the plan records the events
+  it leaves to the central rule, on the registered calendar #223. ``--provisional`` in place of the verdict plans a dry run at
   c = 0.5 and N = 30, whose verdict the gate refuses unless the event-set verdict selects them.
 - ``due --out DIR``: the runs now due by the rule, from the records so far.
 - ``run --name NAME --out DIR`` (or ``--index K``, the K-th run due): one due run's sets not yet recorded at this commit, each appended
@@ -64,7 +66,7 @@ from gcpsig.controls.runners._verdict import (
 )
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SET_CONTROL_ID
 from gcpsig.controls.runners.event_set_calibration import DEFAULT_N_CAL
-from gcpsig.controls.runners.phase4_enrichment_control import load_main_set_calendar
+from gcpsig.controls.runners.phase4_enrichment_control import load_calendar, load_main_set_calendar
 
 VERDICT_FILE = "period_floors.json"
 PLAN_FILE = "plan.json"
@@ -112,11 +114,22 @@ def _plan(out: Path) -> dict[str, Any]:
     return plan
 
 
+def _admitted(path: Path) -> tuple[tuple[pf.EventTiles, ...], dict[int, str]]:
+    """Return the pinned calendar's events the period rule admits, tiled, and those it leaves."""
+    calendar = load_main_set_calendar(path)
+    _events_again, rejected = load_calendar(path)
+    kept, left = pf.admitted_calendar(calendar, rejected=rejected)
+    return pf.event_tiles(kept), left
+
+
 def _events(plan: dict[str, Any]) -> tuple[pf.EventTiles, ...]:
     path = Path(plan["calendar"])
     if hashlib.sha256(path.read_bytes()).hexdigest() != plan["calendar_sha256"]:
         raise ValueError(f"{path} is not the calendar the plan was written on")
-    return pf.event_tiles(load_main_set_calendar(path))
+    events, left = _admitted(path)
+    if len(events) != plan["m_events"] or {str(k): v for k, v in left.items()} != plan["left"]:
+        raise ValueError(f"{path} no longer gives the plan's events")
+    return events
 
 
 def completed_runs(out: Path, commit: str) -> dict[str, list[dict[str, Any]]]:
@@ -150,7 +163,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     calendar = Path(args.calendar).resolve()
-    events = pf.event_tiles(load_main_set_calendar(calendar))
+    events, left = _admitted(calendar)
     if args.provisional:
         c_phi, n_eggs, basis = PROVISIONAL_C, DEFAULT_N_CAL, "provisional (a dry run)"
     else:
@@ -168,6 +181,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "c_phi": c_phi,
         "n_eggs": n_eggs,
         "m_events": len(events),
+        "left": {str(event_id): why for event_id, why in sorted(left.items())},
         "calendar": str(calendar),
         "calendar_sha256": hashlib.sha256(calendar.read_bytes()).hexdigest(),
         "basis": basis,
@@ -270,6 +284,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
         n_eggs=int(plan["n_eggs"]),
         m_events=int(plan["m_events"]),
         calendar_sha256=str(plan["calendar_sha256"]),
+        left={int(k): str(v) for k, v in plan["left"].items()},
     )
     unmoved(commit, Path(__file__))
     path = out / VERDICT_FILE

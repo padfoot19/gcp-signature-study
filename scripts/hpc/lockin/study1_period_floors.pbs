@@ -19,10 +19,17 @@
 # ORDER: after the registration commit R and the event-set calibration, before K. It reads no
 #   archive file.
 # COST: scaled from the design run at this geometry (docs/phase3_diagnostics.md 2026-11-23, third
-#   entry: 184 Vanda core-hours for 200 sets of both injections, so about 0.46 a set): the search,
-#   2,800 sets, about 1,300 core-hours; the finals, 800 sets, about 370; a refinement 200 to 400
-#   more. About 1,700 to 1,900 in all. Test C's nested cross-validation is most of a set's time.
-# MEMORY: a set holds its tiles' features, about 3 GB a worker at the main set's 23,291 tiles
+#   entry: 184 Vanda core-hours for 200 sets, each set both injections beside ONE draw of five
+#   shadows, seven schedules; so about 0.13 a schedule). A set here is one injection beside five
+#   shadows of its own null, six schedules: about 0.79 core-hours a set. The search, 2,800 sets,
+#   about 2,200; the finals, 800 sets, about 630: about 2,850 in all. A refinement adds a final run
+#   (400 sets, about 320) or, with no crossing, two more multiples and a final run (800 sets, about
+#   630) for each injection that needs one: at most about 4,100. Corrected 2026-11-30 from 0.46 a
+#   set and 1,700 to 1,900, which read the design run's sets as this run's; the 37 s a set behind
+#   that figure was a ten-event test calendar, where Test C dominated. At the main calendar the
+#   features do.
+# MEMORY: a set holds its tiles' features, about 3 GB a worker at the 23,235 tiles of the 464
+#   events the period rule admits (#223 leaves it, amendment 2026-11-25, item 2)
 #   (the design run peaked at 2.79 GB a set); 160 GB for 36 workers.
 # WALLTIME: 48 h, over-requested; a walltime kill loses nothing recorded, and a resubmitted subjob
 #   resumes.
