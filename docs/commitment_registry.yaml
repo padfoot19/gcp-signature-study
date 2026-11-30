@@ -2948,21 +2948,27 @@ commitments:
   - id: s1-genuineness-gate-validation-verdict
     study: 1
     source: >
-      docs/pre_registration.md §6.8.6 ("It writes a verdict the lock-in gate requires"), §10 (the
-      map's §6.8.6 row); docs/amendments.md 2026-10-30, seventh entry
+      docs/pre_registration.md §6.8.6 ("It writes a verdict the lock-in gate requires"; "Both arms
+      are counted in two stages"), §10 (the map's §6.8.6 row), Appendix A ("Genuineness-gate
+      validation"); docs/amendments.md 2026-10-30, seventh entry, and 2026-11-30, third entry
     statement: >
       At §9.2's geometry and the locked c, a uniform generator-(ii) injection at 2 rho_w survives the
-      gate in at least 190 of 200 replicates, and a 0.1-SD mean shift on one carrier egg triggers it
-      on that egg, no other egg's removal leaving under a third, in at least 190 of 200 (the gate's
-      rule since amendment 2026-11-19, second entry; both halves read against the floor until then). A verdict
-      records it on fresh
-      streams; the lock-in gate requires the verdict; a failure of either half or a missing verdict
-      demotes Outcomes 1, 4, 6, 7 and 12.
+      gate, and a 0.1-SD mean shift on one carrier egg triggers it on that egg, no other egg's
+      removal leaving under a third (the gate's rule since amendment 2026-11-19, second entry; both
+      halves read against the floor until then), each counted in two stages (amendment 2026-11-30,
+      third entry): 200 replicates a half, passing at 197 or more and failing at 181 or fewer,
+      otherwise run on to 1,900, the first 200 among them, and passing at 1,805 or more ("at least
+      190 of 200" until then). A verdict records it on fresh streams; the lock-in gate requires the
+      verdict; a failure of either half or a missing verdict demotes Outcomes 1, 4, 6, 7 and 12.
+      This is the central arm; the period arm is s1-genuineness-gate-validation-period.
     status: implemented
     symbols:
       - gcpsig.controls.runners.genuineness_validation.run_genuineness_validation
       - gcpsig.controls.runners.genuineness_validation.ValidationPlan
       - gcpsig.controls.runners.genuineness_validation.VALIDATION_STREAMS
+      - gcpsig.controls.runners.genuineness_validation.TwoStageCount
+      - gcpsig.controls.runners.genuineness_validation.two_stage_reading
+      - gcpsig.controls.runners.genuineness_validation.read_half
       - gcpsig.controls.runners.aggregator._genuineness_validation_failure
     exercised_by:
       - tests/controls/runners/test_genuineness_validation.py
@@ -2983,28 +2989,95 @@ commitments:
       The verdict echoes the cut (config_echo.attenuation_cut) and the lock-in gate's config audit
       requires it, so a verdict made under the floor reading is refused.
       2026-11-30: the gate's reading of the period rule is not validated here; that arm is
-      s1-genuineness-gate-validation-period, absent. Put to the owner with it: whether §6.8's
-      replicate-count rule binds this read, which asks 1,900 of a rate read against 0.95.
+      s1-genuineness-gate-validation-period. Put to the owner with it: whether §6.8's
+      replicate-count rule binds this read, which asks 1,900 of a rate read against 0.95; the owner
+      decided the two stages (amendment 2026-11-30, third entry).
+      AMENDED AND BUILT 2026-11-30 (third entry), the two-stage count: two_stage_reading and
+      read_half, one rule both arms and the gate read, tested on its boundaries (181/182, 196/197
+      at 200; 1,804/1,805 at 1,900; the first-stage cuts against the exact one-sided 99% binomial
+      bounds, 197 the least whose lower bound exceeds 0.95 at 0.9507, 181 the most whose upper
+      bound lies below it). The runner runs an arm between the cuts on to 1,900 itself, the
+      replicates 200 to 1,899 on the arm's stream. The verdict holds each replicate's reading in
+      order (uniform_verdicts, carrier_holds), and the gate re-derives every count, reading and
+      `passed` from them: an arm between the cuts not run on has its second stage due and demotes,
+      and an arm run on past a decided first stage (a failing half run on until it passes) is not
+      the registered run and demotes. The echo carries the count, so a verdict counted by 190 of
+      200 is refused by the config audit. The recorded design measurement (2026-10-30, 200 of 200)
+      would pass the first stage; it ran at M = 450 and is not this verdict. The job file
+      (scripts/hpc/calibration/study1_genuineness_validation.pbs) is re-pinned to the build and
+      budgets a run-on arm's ~200 more core-hours. NOT YET RUN.
   - id: s1-genuineness-gate-validation-period
     study: 1
     source: >
       docs/amendments.md 2026-11-25 (left open, item (e): the period rule wherever Test A is read in
       a control or a calibration, "§6.8.6's gate validation" among them, owed before a main-set file
-      is read); docs/pre_registration.md §6.8.6 ("A rejection the period rule carries"; "Gate-
-      validation (synthetic positive control; a recorded verdict)"), §10 (the map's §6.8.6 row)
+      is read), 2026-11-30, third entry (the arm's content, decided); docs/pre_registration.md
+      §6.8.6 ("A rejection the period rule carries"; "Gate-validation (synthetic positive control;
+      a recorded verdict)", its "The period arm" and "Both arms are counted in two stages"), §10
+      (the map's §6.8.6 row), Appendix A ("Genuineness-gate validation")
     statement: >
-      §6.8.6's gate-validation reads the gate on a rejection the second window rule carries, as the
-      gate reads one: the carrying half's statistic against that half's own §9.2 floor, subsets as
-      sets of events, an egg removed from every tile of every schedule, an event's §6.9.4 metrics
-      read over its tiles, and the active-egg-count tertiles over its kept tiles. Owed before a
-      main-set file is read. The protocol does not yet state this reading's cells, magnitudes,
-      replicate count or pass rule, nor whether §10's §6.8.6 row demotes on it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      §6.8.6's period arm reads the gate's two halves on a rejection the second window rule carries,
+      at the period floors' geometry (§9.2: the main calendar, the events the rule reads, five
+      shadow schedules, N_cal and the locked c): the uniform half generator (ii) at 2 rho_w(N, S_e)
+      a second over each event's registered seconds, which must survive; the carrier half a 0.1-SD
+      mean shift on one egg over every event tile, which must trigger on that egg, no other egg's
+      removal leaving under a third; the shadows null in both. Each replicate's gate is read as the
+      gate reads a period-carried rejection, on the half carrying §5.3's pair at B = 10,000, with no
+      combination against the central rule: that half's statistic against its own §9.2 floor,
+      subsets as sets of events, an egg removed from every tile of every schedule. Each half is
+      counted in two stages (200, passing at 197 and failing at 181, otherwise 1,900 and passing
+      at 1,805). It writes a verdict of its own; a failure of either half, or the verdict missing,
+      demotes Outcomes 1, 4, 6, 7 and 12.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.genuineness_validation_period.PeriodValidationPlan
+      - gcpsig.controls.runners.genuineness_validation_period.run_replicate
+      - gcpsig.controls.runners.genuineness_validation_period.draw_schedule
+      - gcpsig.controls.runners.genuineness_validation_period.event_block_sums
+      - gcpsig.controls.runners.genuineness_validation_period.due_tasks
+      - gcpsig.controls.runners.genuineness_validation_period.compose_period_validation
+      - gcpsig.controls.runners.genuineness_validation_period.period_validation_verdict_failures
+      - gcpsig.controls.runners.genuineness_validation_period.STREAM
+      - gcpsig.controls.runners.aggregator._genuineness_period_failure
+    exercised_by:
+      - tests/controls/runners/test_genuineness_validation_period.py
+      - tests/controls/runners/test_genuineness_validation_period_driver.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/supervised/test_outcome_lock_in.py
+    wired_into:
+      - scripts/study1_genuineness_validation_period.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
-      FILED 2026-11-30 when its build was attempted, and stopped before any code, for two reasons.
+      BUILT 2026-11-30 from amendment 2026-11-30 (third entry), on main at f17f364, which merged
+      period_floors.admitted_calendar (2b06c73), whose events it reads. NOT YET RUN. The
+      production pieces are reused, not copied: the floors' event_tiles, injection_profile,
+      draw_seconds and tile_readings for the draw and the §5.1 feature; period_rule.block_sums,
+      BlockSums.at_c and run_period_test for the rule; controls.period_gate.period_gate, what
+      phase3.gate.period_gate_on_archive composes on the archive, for the gate. The driver filters
+      the pinned calendar through period_floors.admitted_calendar (464 of 465 events, #223 left,
+      23,235 tiles), and the verdict's floors, c, N, event count, calendar and events left are read
+      by the gate against the period floors' and event-set verdicts. Every record holds the gate's
+      roster, and the gate's audit recomposes each record's verdict through genuineness_gate, its
+      carrying half from its halves' p, and the halves' readings by the two-stage count; it keys
+      its demotion GENUINENESS_PERIOD_CONTROL_ID beside the central arm's. Streams: RNG_SEED with
+      spawn key (6_861, half, replicate), a tag no other module or dated measurement uses (a test
+      reads src/, scripts/ and the diagnostics for it). The job is one replicate a task, packed on
+      Atlas's parallel queue (scripts/hpc/lockin/study1_genuineness_validation_period.pbs, pinned at
+      R, refusing until then): task k is replicate k mod 1,900 of half k // 1,900; the pilot is the
+      first stage's tasks 0, 1, 1,900 and 1,901, kept by it. COST, measured on the workstation
+      2026-11-30 at 13.9-14.4 ms a tile feature, 4.32 million a replicate: about 17 core-hours a
+      replicate (13 scoped on Vanda; budget 13-20), so stage 1 5,200-8,000 core-hours (about 65-100
+      h on 96 cores), and a half's stage 2 22,100-34,000. MEMORY: 1.33 GB measured for the largest
+      event's step, about 1.5 GB a task, sized at 2.5 GB. Stated departures: the carrier's draw is
+      generator (i)'s binomial at a shifted rate, the central arm's an additive z shift on a binomial
+      null (the same mean shift); the §6.9.4 metrics are drawn uniform and independent of the effect,
+      as in the central arm, since a synthetic tile's metrics all tie and would leave the sliver
+      empty; and the years are the calendar's own, where the central arm deals the events into equal
+      groups. On the registered calendar 2011 holds 47 of the 464 events, 0.101, so that year cannot
+      trigger in this arm, as in production's gate on the archive; the central arm's equal groups
+      never reach that share.
+      FILED 2026-11-30 when its build was first attempted, and stopped before any code, for two
+      reasons.
       (1) The protocol leaves the arm open: §6.8.6's validation paragraph registers the central
       reading's two arms (a uniform generator (ii) at 2 rho_w, a 0.1-SD shift on one egg, 190 of
       200 each), its period paragraph says how the gate reads a period-carried rejection but not
@@ -3024,6 +3097,8 @@ commitments:
       carrying half's floor from that branch's period-floors verdict. The central arms
       (s1-genuineness-gate-validation-verdict) are unchanged: their runner, verdict and gate read
       the central statistic only, and no code reads the period rule in the validation today.
+      Both reasons are closed: (1) by the owner's decision, amendment 2026-11-30 (third entry);
+      (2) by s1-fold-2015's merge to main (801aea1), which brought the period-set drawing.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >

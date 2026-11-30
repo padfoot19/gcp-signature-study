@@ -60,6 +60,9 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
+from gcpsig.controls.runners.genuineness_validation_period import (
+    CONTROL_ID as GENUINENESS_PERIOD_CONTROL_ID,
+)
 from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -74,7 +77,7 @@ from gcpsig.controls.runners.uniformity import (
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
-from tests.controls.runners import null_records
+from tests.controls.runners import null_records, period_arm_records
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
@@ -261,17 +264,41 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
     }
 
 
+#: §6.8.6's two-stage count, typed from Appendix A's row (amendment 2026-11-30, third entry).
+_TWO_STAGE = {"first": 200, "pass_at": 197, "fail_at": 181, "second": 1900, "second_pass_at": 1805}
+
+
+def _stage_holds(first: int, second: int | None) -> list[bool]:
+    """One arm's holds in replicate order: ``first`` of the first 200, then, if ``second`` is given,
+    run on to 1,900 holding in ``second`` of them in all."""
+    holds = [True] * first + [False] * (200 - first)
+    if second is None:
+        return holds
+    rest = second - first
+    return holds + [True] * rest + [False] * (1700 - rest)
+
+
 def _genuineness_validation_result(
-    *, survived: int = 198, held: int = 196, **config_overrides: Any
+    *,
+    survived: int = 198,
+    held: int = 199,
+    survived_on: int | None = None,
+    held_on: int | None = None,
+    **config_overrides: Any,
 ) -> dict[str, Any]:
-    """A passing §6.8.6 gate-validation, read at the event-set fixture's floor and c."""
+    """A §6.8.6 gate-validation, read at the event-set fixture's floor and c; passing by default.
+
+    ``survived`` and ``held`` are each arm's first-stage counts; ``survived_on`` and ``held_on``,
+    where given, run the arm on to 1,900 and are its count over all of them. A uniform replicate
+    that did not survive triggered. The counts and readings are what the replicates give, read by
+    hand from the two-stage rule, not by the module that reads them.
+    """
     config = {
         "es_floor": 2.5866e-4,
         "c_phi": 0.5,
         "rho": 2.0 * aggregator.RHO_W,
         "carrier_delta_sigma": 0.1,
-        "n_replicates": 200,
-        "pass_count": 190,
+        "count": dict(_TWO_STAGE),
         "m_events": 450,
         "n_baseline_per_event": 10,
         "T_seconds": 900,
@@ -284,16 +311,29 @@ def _genuineness_validation_result(
         "attenuation_cut": 1.0 / 3.0,
         **config_overrides,
     }
+
+    def reading(first: int, total: int | None) -> str:
+        if total is not None:
+            return "passed" if total >= 1805 else "failed"
+        return "passed" if first >= 197 else "failed" if first <= 181 else "run_on"
+
+    uniform = _stage_holds(survived, survived_on)
+    carrier = _stage_holds(held, held_on)
+    readings = (reading(survived, survived_on), reading(held, held_on))
     return {
-        "n_replicates": 200,
-        "pass_count": 190,
-        "uniform_survived": survived,
-        "uniform_triggered": 200 - survived,
+        "uniform_replicates": len(uniform),
+        "carrier_replicates": len(carrier),
+        "uniform_survived": sum(uniform),
+        "uniform_triggered": len(uniform) - sum(uniform),
         "uniform_not_applicable": 0,
-        "carrier_held": held,
-        "passed": survived >= 190 and held >= 190,
-        "uniform_es_full": [1.0e-3] * 200,
-        "carrier_es_full": [3.0e-3] * 200,
+        "carrier_held": sum(carrier),
+        "uniform_reading": readings[0],
+        "carrier_reading": readings[1],
+        "passed": readings == ("passed", "passed"),
+        "uniform_verdicts": ["survived" if h else "triggered" for h in uniform],
+        "carrier_holds": carrier,
+        "uniform_es_full": [1.0e-3] * len(uniform),
+        "carrier_es_full": [3.0e-3] * len(carrier),
         "config_echo": config,
     }
 
@@ -1300,6 +1340,9 @@ def verdict_dir(tmp_path: Path) -> Path:
     _write(d / "directional_cells_trigger.json", passing_cells_envelope())
     # §9.2's period floors found at lock: a missing verdict blocks (2026-11-30).
     _write(d / "period_floors.json", passing_floors_envelope())
+    # §6.8.6's period arm, read at those floors: a missing verdict demotes {1, 4, 6, 7, 12}
+    # (amendment 2026-11-30, third entry).
+    _write(d / "genuineness_validation_period.json", period_arm_records.envelope())
     return d
 
 
@@ -1403,7 +1446,8 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 11  # the period floors' joined on 2026-11-30
+        # The period floors' joined on 2026-11-30, and §6.8.6's period arm the same day.
+        assert len(verdict.verdict_files_read) == 12
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1417,6 +1461,7 @@ class TestAllPass:
             GENERATOR_III_CONTROL_ID,
             GENERATOR_IV_CONTROL_ID,
             GENUINENESS_VALIDATION_CONTROL_ID,
+            GENUINENESS_PERIOD_CONTROL_ID,
             DIRECTIONAL_CELLS_CONTROL_ID,
             PERIOD_FLOORS_CONTROL_ID,
         }
@@ -4360,8 +4405,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | {"alpha", "sub_window_tau", "stream", "phase5_null_draws"},
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed",
-        "n_replicates",
-        "pass_count",
+        "count",
         "rho",
         "carrier_delta_sigma",
         "m_events",
@@ -4405,6 +4449,20 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "depth",
         "sub_window_tau",
         "provisional_points",
+    },
+    # §6.8.6's period arm: its halves' magnitudes, the count, B, the construction and the cut
+    # (amendment 2026-11-30, third entry).
+    GENUINENESS_PERIOD_CONTROL_ID: {
+        "seed",
+        "stream",
+        "uniform_multiple",
+        "carrier_delta_sigma",
+        "carrier_egg",
+        "n_permutations",
+        "count",
+        "depth",
+        "sub_window_tau",
+        "attenuation_cut",
     },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
@@ -5453,6 +5511,10 @@ class TestAllCalibrationFail:
             _envelope(GENUINENESS_VALIDATION_CONTROL_ID, _genuineness_validation_result(held=0)),
         )
         _write(
+            verdict_dir / "genuineness_validation_period.json",
+            period_arm_records.envelope(carrier=period_arm_records.holds_of(0)),
+        )
+        _write(
             verdict_dir / "generator_iii.json",
             _envelope(GENERATOR_III_CONTROL_ID, _generator_result("iii", profile="all_fail")),
         )
@@ -5943,12 +6005,62 @@ class TestGenuinenessValidationRow:
             "§10's row demotes; it does not block lock-in"
         )
 
-    @pytest.mark.parametrize(("survived", "held"), [(189, 200), (200, 189), (0, 0)])
-    def test_a_count_below_the_rule_demotes(
-        self, verdict_dir: Path, config_path: Path, survived: int, held: int
+    @pytest.mark.parametrize(
+        ("counts", "reachable"),
+        [
+            ({"survived": 181, "held": 200}, False),
+            ({"survived": 200, "held": 181}, False),
+            ({"survived": 0, "held": 0}, False),
+            ({"survived": 182, "held": 200}, False),
+            ({"survived": 200, "held": 196}, False),
+            ({"survived": 197, "held": 200}, True),
+            ({"survived": 200, "held": 197}, True),
+            ({"survived": 182, "held": 200, "survived_on": 1805}, True),
+            ({"survived": 196, "held": 200, "survived_on": 1804}, False),
+            ({"survived": 200, "held": 190, "held_on": 1805}, True),
+            ({"survived": 200, "held": 190, "held_on": 1804}, False),
+        ],
+        ids=[
+            "uniform-fails-at-181",
+            "carrier-fails-at-181",
+            "both-fail",
+            "uniform-182-due-and-not-run",
+            "carrier-196-due-and-not-run",
+            "uniform-passes-at-197",
+            "carrier-passes-at-197",
+            "uniform-run-on-passes-at-1805",
+            "uniform-run-on-fails-at-1804",
+            "carrier-run-on-passes-at-1805",
+            "carrier-run-on-fails-at-1804",
+        ],
+    )
+    def test_the_two_stage_count_on_its_boundaries(
+        self, verdict_dir: Path, config_path: Path, counts: dict[str, int], reachable: bool
     ) -> None:
-        """Oracle: the registered rule, 190 of 200 each."""
-        self._rewrite(verdict_dir, _genuineness_validation_result(survived=survived, held=held))
+        """Oracle: the two-stage count, typed from §6.8.6 (amendment 2026-11-30, third entry): 200
+        a half, passing at 197 or more and failing at 181 or fewer, otherwise 1,900 and passing at
+        1,805 or more. A half between the cuts whose second stage was not run is not a pass, and
+        demotes as a failure does. Through the lock-in gate, each arm on each side of each cut."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(**counts))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert (6 in verdict.reachable_outcomes) is reachable
+        assert (GENUINENESS_VALIDATION_CONTROL_ID in verdict.demoted_by.get(6, ())) is not reachable
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            {"survived": 181, "held": 200, "survived_on": 1900},
+            {"survived": 197, "held": 200, "survived_on": 1900},
+            {"survived": 200, "held": 181, "held_on": 1900},
+        ],
+        ids=["uniform-failed-then-ran-on", "uniform-passed-then-ran-on", "carrier-failed-ran-on"],
+    )
+    def test_an_arm_run_on_past_a_decided_first_stage_demotes(
+        self, verdict_dir: Path, config_path: Path, counts: dict[str, int]
+    ) -> None:
+        """A first stage at 181 run on until it reads 1,900 of 1,900 is the forking path the
+        stages close: not the registered run, and not read as a pass."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(**counts))
         assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
     @pytest.mark.parametrize(
@@ -5956,7 +6068,8 @@ class TestGenuinenessValidationRow:
         [
             {"uniform_survived": 500, "uniform_triggered": 0},
             {"carrier_held": 500},
-            {"n_replicates": 5},
+            {"uniform_replicates": 5},
+            {"carrier_replicates": 1900},
             {"uniform_not_applicable": 7},
             {"uniform_survived": 200, "uniform_triggered": 1, "uniform_not_applicable": -1},
             {"uniform_triggered": None},
@@ -5964,11 +6077,19 @@ class TestGenuinenessValidationRow:
             {"uniform_es_full": [1.0e-3] * 5},
             {"carrier_es_full": [3.0e-3] * 5},
             {"uniform_es_full": None},
+            {"uniform_verdicts": ["survived"] * 199},
+            {"carrier_holds": [True] * 150},
+            {"uniform_verdicts": ["survived"] * 199 + ["held"]},
+            {"carrier_holds": [1] * 200},
+            {"carrier_holds": None},
+            {"uniform_reading": "failed"},
+            {"carrier_reading": "run_on"},
         ],
         ids=[
             "survived-500-of-200",
             "held-500-of-200",
             "five-replicates",
+            "carrier-1900-on-a-200-record",
             "verdicts-sum-past-200",
             "negative-count",
             "count-missing",
@@ -5976,13 +6097,20 @@ class TestGenuinenessValidationRow:
             "uniform-stream-of-5",
             "carrier-stream-of-5",
             "stream-missing",
+            "uniform-199-replicates",
+            "carrier-150-replicates",
+            "a-verdict-the-gate-has-not",
+            "a-hold-not-a-bool",
+            "holds-missing",
+            "uniform-reading-not-its-replicates",
+            "carrier-reading-not-its-replicates",
         ],
     )
     def test_counts_that_are_not_the_registered_run_demote(
         self, verdict_dir: Path, config_path: Path, edit: dict[str, Any]
     ) -> None:
-        """Oracle: the registered 200, read on the stream and not its echo (lens 3, I5). The
-        sibling rule: "a 150-value stream echoing 200 passed"."""
+        """Oracle: the registered stages, read on the replicates and not their echo (lens 3, I5).
+        The sibling rule: "a 150-value stream echoing 200 passed"."""
         self._rewrite(verdict_dir, {**_genuineness_validation_result(), **edit})
         assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
@@ -6000,9 +6128,15 @@ class TestGenuinenessValidationRow:
         assert 6 in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
     def test_exactly_the_rule_passes(self, verdict_dir: Path, config_path: Path) -> None:
-        """Oracle: "at least 190": the boundary is inclusive."""
-        self._rewrite(verdict_dir, _genuineness_validation_result(survived=190, held=190))
+        """Oracle: "passes at 197 or more": the boundary is inclusive, in both arms at once."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=197, held=197))
         assert 6 in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
+
+    def test_the_old_rule_s_pass_is_not_a_pass(self, verdict_dir: Path, config_path: Path) -> None:
+        """190 of 200 passed until amendment 2026-11-30 (third entry); it now lies between the
+        cuts, and with no second stage run it demotes."""
+        self._rewrite(verdict_dir, _genuineness_validation_result(survived=190, held=190))
+        assert 6 not in aggregate_verdicts(verdict_dir, config_path).reachable_outcomes
 
     def test_a_passed_flag_the_counts_do_not_give_demotes(
         self, verdict_dir: Path, config_path: Path
@@ -6053,8 +6187,9 @@ class TestGenuinenessValidationRow:
         [
             {"rho": 1.0},
             {"carrier_delta_sigma": 5.0},
-            {"n_replicates": 100},
-            {"pass_count": 10},
+            # The rule until amendment 2026-11-30 (third entry), written as a count.
+            {"count": {**_TWO_STAGE, "pass_at": 190, "fail_at": 189}},
+            {"count": {**_TWO_STAGE, "second": 1000, "second_pass_at": 950}},
             {"n_eggs": 12},
             {"seed": 1},
             {"streams": {"uniform": 1, "carrier": 2}},
@@ -6068,6 +6203,187 @@ class TestGenuinenessValidationRow:
         self._rewrite(verdict_dir, _genuineness_validation_result(**change))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any(GENUINENESS_VALIDATION_CONTROL_ID in r for r in _refusals(verdict))
+
+
+class TestGenuinenessPeriodArmRow:
+    """§10's §6.8.6 row on the period arm (amendment 2026-11-30, third entry): "a failure of either
+    half of either arm (central or period), or either verdict missing | demotes 1, 4, 6, 7, 12".
+
+    Driven through :func:`aggregate_verdicts` on the all-pass directory, whose period arm is planted
+    at the real counts (``period_arm_records``) on its period floors' verdict. Each demotion is
+    typed in ``demoted_by`` with the arm's own key, beside the central arm's; each case has a
+    mirror that does not demote. Outcome 6 carries the row's read where 7 is not yet evaluable.
+    """
+
+    _ROW = frozenset({1, 4, 6, 7, 12})
+
+    @staticmethod
+    def _rewrite(verdict_dir: Path, envelope: dict[str, Any] | None) -> None:
+        path = verdict_dir / "genuineness_validation_period.json"
+        if envelope is None:
+            path.unlink()
+        else:
+            _write(path, envelope)
+
+    @staticmethod
+    def _demoted(verdict: LockInVerdict, key: str) -> set[int]:
+        return {o for o, keys in verdict.demoted_by.items() if key in keys}
+
+    def test_the_row_is_the_central_arm_s(self) -> None:
+        """Oracle: §10's table, typed: the one row covers both arms."""
+        assert aggregator._OUTCOMES_DEPENDING_ON[GENUINENESS_PERIOD_CONTROL_ID] == self._ROW
+        assert aggregator._OUTCOMES_DEPENDING_ON[GENUINENESS_VALIDATION_CONTROL_ID] == self._ROW
+        assert GENUINENESS_PERIOD_CONTROL_ID in KNOWN_CONTROL_IDS
+
+    def test_a_passing_verdict_demotes_nothing(self, verdict_dir: Path, config_path: Path) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert {1, 4, 6, 12} <= set(verdict.reachable_outcomes)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == set()
+        assert not any(GENUINENESS_PERIOD_CONTROL_ID in r for r in _refusals(verdict))
+
+    def test_a_missing_verdict_demotes_the_row_and_does_not_block(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Oracle: "or either verdict missing"; a missing verdict never scores better than a
+        failed one, and §10's row demotes, it does not block."""
+        self._rewrite(verdict_dir, None)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == self._ROW
+        assert self._demoted(verdict, GENUINENESS_VALIDATION_CONTROL_ID) == set()
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert not {1, 4, 6, 12} & set(verdict.reachable_outcomes)
+
+    @pytest.mark.parametrize(
+        ("uniform", "carrier", "demotes"),
+        [
+            ((181, None), (200, None), True),
+            ((200, None), (181, None), True),
+            ((197, None), (197, None), False),
+            ((182, 1805), (200, None), False),
+            ((200, None), (190, 1804), True),
+        ],
+        ids=[
+            "uniform-fails-at-181",
+            "carrier-fails-at-181",
+            "both-pass-at-197",
+            "uniform-runs-on-and-passes-at-1805",
+            "carrier-runs-on-and-fails-at-1804",
+        ],
+    )
+    def test_either_half_failing_demotes_the_row(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        uniform: tuple[int, int | None],
+        carrier: tuple[int, int | None],
+        demotes: bool,
+    ) -> None:
+        """Oracle: the two-stage count typed from §6.8.6, on each half, at the real counts."""
+        envelope = period_arm_records.envelope(
+            uniform=period_arm_records.holds_of(*uniform),
+            carrier=period_arm_records.holds_of(*carrier),
+        )
+        self._rewrite(verdict_dir, envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == (
+            set(self._ROW) if demotes else set()
+        )
+        assert (6 in verdict.reachable_outcomes) is not demotes
+
+    def test_each_arm_is_named_apart_and_both_when_both_fail(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§10 reports a demoted outcome "naming the failed control": the central arm's failure
+        names the central arm only, and with both failed both are named."""
+        _write(
+            verdict_dir / "genuineness_validation.json",
+            _envelope(GENUINENESS_VALIDATION_CONTROL_ID, _genuineness_validation_result(held=0)),
+        )
+        central = aggregate_verdicts(verdict_dir, config_path)
+        assert central.demoted_by[6] == (GENUINENESS_VALIDATION_CONTROL_ID,)
+        self._rewrite(verdict_dir, None)
+        both = aggregate_verdicts(verdict_dir, config_path)
+        assert set(both.demoted_by[6]) == {
+            GENUINENESS_VALIDATION_CONTROL_ID,
+            GENUINENESS_PERIOD_CONTROL_ID,
+        }
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            "a-record-s-hold-flipped",
+            "a-half-s-reading-rewritten",
+            "passed-rewritten",
+            "a-record-dropped",
+            "read-at-another-c",
+            "read-at-other-floors",
+            "on-another-calendar",
+            "223-read",
+        ],
+    )
+    def test_a_verdict_that_does_not_read_demotes(
+        self, verdict_dir: Path, config_path: Path, edit: str
+    ) -> None:
+        """Unreadable demotes as missing does. Oracle: the records, re-read; and the floors, c, N,
+        calendar and events of the period floors' and event-set verdicts."""
+        envelope = period_arm_records.envelope()
+        result = envelope["result"]
+        if edit == "a-record-s-hold-flipped":
+            result["records"]["uniform"][10]["held"] = False
+        elif edit == "a-half-s-reading-rewritten":
+            result["halves"]["carrier"]["reading"] = "failed"
+        elif edit == "passed-rewritten":
+            result["passed"] = False
+        elif edit == "a-record-dropped":
+            result["records"]["carrier"].pop()
+        elif edit == "read-at-another-c":
+            result["config_echo"]["c_phi"] = 1.0
+        elif edit == "read-at-other-floors":
+            result["config_echo"]["floor_keep"] = 1.0e-3
+        elif edit == "on-another-calendar":
+            result["config_echo"]["calendar_sha256"] = "1" * 64
+        else:
+            result["config_echo"]["left"] = {}
+        self._rewrite(verdict_dir, envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == self._ROW
+
+    @pytest.mark.parametrize(("scale", "demotes"), [(2.0, True), (1.0, False)])
+    def test_a_verdict_read_at_floors_the_period_floors_do_not_give_demotes(
+        self, verdict_dir: Path, config_path: Path, scale: float, demotes: bool
+    ) -> None:
+        """A verdict that reads as itself, its records planted at twice the floors, validated a
+        gate at another floor than the one the archive's gate reads. Oracle: the period floors'
+        verdict's floors; the mirror at the floors themselves passes. (Editing only the echo's
+        floor is caught by the records' own floor, so it could not show the gate reads the floors'
+        verdict: that mutant survived.)"""
+        self._rewrite(verdict_dir, period_arm_records.envelope(floor_scale=scale))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == (
+            set(self._ROW) if demotes else set()
+        )
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"stream": 6_862},
+            {"uniform_multiple": 1.0},
+            {"carrier_delta_sigma": 0.2},
+            {"n_permutations": 1_000},
+            {"count": {**_TWO_STAGE, "pass_at": 190, "fail_at": 189}},
+            {"attenuation_cut": 0.5},
+            {"seed": 1},
+        ],
+    )
+    def test_a_registered_value_off_the_echo_is_refused(
+        self, verdict_dir: Path, config_path: Path, change: dict[str, Any]
+    ) -> None:
+        """Oracle: §6.8.6's period arm and Appendix A's row, through the config audit."""
+        envelope = period_arm_records.envelope()
+        envelope["result"]["config_echo"].update(change)
+        self._rewrite(verdict_dir, envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(GENUINENESS_PERIOD_CONTROL_ID in r for r in _refusals(verdict))
 
 
 class TestTheLockRecord:

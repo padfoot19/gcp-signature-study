@@ -6,16 +6,23 @@
 # missing verdict, demotes Outcomes 1, 4, 6, 7 and 12 (the ninth entry; this said 6 and 7 until
 # 2026-11-05). The lock-in gate reads one verdict.
 # WHAT: scripts/study1_genuineness_validation.py at the registered read, on RNG_SEED and streams 120
-# and 121: 200 replicates; uniform generator (ii) at 2 rho_w survives in >= 190; a 0.1-SD mean shift
-# on one egg triggers on that egg, no other below the floor, in >= 190. It reads the §9.2 floor and
-# the locked c from the event-set verdict, so it runs after §9. The driver refuses a dirty or unknown
-# tree, an existing verdict and a mid-run commit, and stamps the start commit.
-# COST: 4-7 core-minutes for one arm's replicate (`docs/phase6_diagnostics.md` 2026-10-30), 400 of
-# them: up to about 45 core-hours, about 4 h on 12 cores. Walltime is near-free and a kill loses the
-# run.
+# and 121: uniform generator (ii) at 2 rho_w must survive, and a 0.1-SD mean shift on one egg must
+# trigger on that egg, no other egg's removal leaving under a third; each arm counted in two stages
+# (amendment 2026-11-30, third entry): 200 replicates, passing at >= 197 and failing at <= 181, and
+# otherwise run on, in the same job, to 1,900 and passing at >= 1,805 (>= 190 of 200 until then).
+# This is the central arm; the period arm is scripts/hpc/lockin/study1_genuineness_validation_period.pbs.
+# It reads the §9.2 floor and the locked c from the event-set verdict, so it runs after §9. The
+# driver refuses a dirty or unknown tree, an existing verdict and a mid-run commit, and stamps the
+# start commit.
+# COST: 4-7 core-minutes for one arm's replicate (`docs/phase6_diagnostics.md` 2026-10-30): the first
+# stage's 400, up to about 45 core-hours, about 4 h on 12 cores; an arm that runs on, 1,700 more, up
+# to about 200 core-hours, 17 h on 12 cores; both, about 440 in all, 37 h. Walltime is near-free and
+# a kill loses the run.
 # MEMORY: about 440 MB peak a worker, so 5.3 GB on 12; 8 GB is ample.
 # BEFORE SUBMITTING: set PRECOMMIT_SHA below to the commit the run reads, which holds this file's
-# code. The job refuses to run if src/ or the driver differs from it.
+# code. The job refuses to run if src/ or the driver differs from it. Pinned at 62b9da0, the build
+# of the two-stage count (it was 3be88d0, whose runner read 190 of 200 and wrote a verdict the gate
+# now refuses); re-pin at R.
 #
 # SUBMIT (clone at the pinned commit; EVENT_SET is the §9 event-set verdict)
 #   OUT=/hpctmp/$USER/s1_genuineness && mkdir -p "$OUT" && cd "$OUT" && \
@@ -25,7 +32,7 @@
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
 #PBS -l select=1:ncpus=12:mem=8gb
-#PBS -l walltime=24:00:00
+#PBS -l walltime=72:00:00
 #PBS -j oe
 #PBS -N s1genuineness
 set -euo pipefail
@@ -33,7 +40,7 @@ set -euo pipefail
 : "${OUTDIR:?OUTDIR not set}"
 : "${EVENT_SET:?EVENT_SET not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="3be88d0"
+PRECOMMIT_SHA="62b9da0"
 SCRIPT=scripts/study1_genuineness_validation.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

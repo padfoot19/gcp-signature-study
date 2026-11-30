@@ -39,6 +39,9 @@ from gcpsig.controls.runners.event_set_calibration import GENERATOR_III_CONTROL_
 from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
+from gcpsig.controls.runners.genuineness_validation_period import (
+    CONTROL_ID as GENUINENESS_PERIOD_CONTROL_ID,
+)
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
@@ -150,10 +153,17 @@ class TestTheJoinOnTheRealGate:
         ("generator_iii.json", GENERATOR_III_CONTROL_ID, frozenset({1, 4, 6})),
         # "§6.8.4 | demotes 1, 4, 6, 12"
         ("xor_ablation.json", XOR_ABLATION_CONTROL_ID, frozenset({1, 4, 6, 12})),
-        # "§6.8.6 gate-validation, either half, or its verdict missing | demotes 1, 4, 6, 7, 12"
+        # "§6.8.6 gate-validation, either half of either arm (central or period), or either verdict
+        # missing | demotes 1, 4, 6, 7, 12" (amendment 2026-11-30, third entry): the central arm,
         (
             "genuineness_validation.json",
             GENUINENESS_VALIDATION_CONTROL_ID,
+            frozenset({1, 4, 6, 7, 12}),
+        ),
+        # and the period arm, named apart.
+        (
+            "genuineness_validation_period.json",
+            GENUINENESS_PERIOD_CONTROL_ID,
             frozenset({1, 4, 6, 7, 12}),
         ),
         # "§6.8.5(a), Type-I, or the §6.8.5 verdict missing | demotes 1, 4, 5, 13"
