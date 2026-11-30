@@ -1,0 +1,147 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.7's period reading at lock (NUS Atlas, PBS Pro): one replicate a task
+#
+# WHY: docs/commitment_registry.yaml, s1-calibration-period-reading. §6.8.7 as amended 2026-11-30
+#   (third entry) reports, gating nothing, the power of Test A's decision p (§5.3: twice the smaller
+#   of the central rule's p and the period rule's pair) at xi_0, rho* and rho_w on the window
+#   placement the central curve uses, and at xi_0 on a field placement, 800 replicates a point; it
+#   writes a verdict of its own, which the gate reports and which gates nothing.
+# WHAT: scripts/study1_period_reading.py (gcpsig.controls.runners.period_reading), one step per
+#   submission, by STEP:
+#   STEP=plan (one light job): c, N, rho* and M from the event-set verdict (EVENT_SET_VERDICT), the
+#     events from the pinned main-set calendar (CALENDAR: 465, the period rule's 464, #223 left);
+#     written once to OUTDIR/plan.json.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the task): one replicate, its record written once
+#     to OUTDIR/records/. Task k is replicate k mod 800 of point
+#     (window_xi0, window_rho_star, window_rho_w, field_xi0)[k // 800]: 3,200 tasks. Run packed
+#     (pack_parallel.pbs, below), never as a serial array. A recorded task exits 0 at once.
+#   STEP=compose (one light job): every record at this commit composed, the verdict
+#     OUTDIR/period_reading.json written once and read back. It goes into the verdict directory K
+#     is composed from (scripts/study1_lock_k.py), where the gate reports it.
+#   STEP=status (one light job): each point's records, and the tasks due.
+# ORDER: after the registration commit R and the event-set calibration's verdict (it reads its c,
+#   N, rho* and M), before K. It reads no archive file.
+# COST (not timed on Atlas; the pilot times it): a replicate draws each admitted event's tiles and
+#   its five shadows' (6 x 23,235 tiles) and computes their sec. 5.1 features once, then the
+#   engine's 465 event and 4,650 baseline windows and Test A, and both rules' permutations at
+#   B = 10,000. Measured on the workstation (2026-11-30, one core, 30 eggs, the production calls):
+#   15.9 ms a tile feature and 2.4 ms its draw, so about 0.7 core-hours of tiles a replicate,
+#   about 0.75 with the central rule; the period floors' set read 0.8 on Vanda. Budget at 0.7-0.8:
+#   - pilot: 8 replicates (2 a point), 6-7 core-hours of work on a 12-core pack (12 x 24 h
+#     reserved);
+#   - the run: 3,192 replicates, 2,240-2,560 core-hours; on 4 packs of 24 cores (Atlas's 96-core
+#     cap) each pack runs 798 tasks in 34 rounds of 0.7-0.8 h: about 24-27 h. At Atlas's $0.01 a
+#     core-hour, about $22-26. Atlas nodes have run the event-set engine 1-3x the workstation's
+#     time, so budget the allocation at up to about 7,700 core-hours, 3x.
+# MEMORY: per task, one event's six schedules at a time (#51's 892 tiles: 96 MB of trial sums a
+#   schedule, and the binomial draw's 0.4 GB of intermediates) beside the engine's baselines (its
+#   chunked draw, about 0.35 GB) and 464 events' block sums (30 MB): about 1.5 GB, sized at 3 GB a
+#   task. A 12-core pack 40gb, a 24-core pack 80gb. The pilot's `/usr/bin/time -v` lines (Maximum
+#   resident set size, in each task's log) set the run's request at measured + ~50% if they read
+#   above this.
+# WALLTIME: a task cannot be split; 24 h covers one many times over. A pack: 96 h for 34 rounds,
+#   over-requested. A walltime kill loses only the tasks running, and a resubmitted pack skips the
+#   rest.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R; S, OUT and V as below)
+#   R=$HOME/gcpsig-reading; S=$R/scripts/study1_period_reading.py
+#   J=$R/scripts/hpc/lockin/study1_period_reading.pbs
+#   OUT=/hpctmp/$USER/s1_period_reading && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   V=REPO=$R,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
+#   1. plan:
+#   qsub -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -v STEP=plan,$V,CALENDAR=<calendar>,EVENT_SET_VERDICT=<v> "$J"
+#   2. pilot, 2 replicates a point (tasks 0 1 800 801 1600 1601 2400 2401, the run's own, kept by
+#      it):
+#   PY $S packs --out $OUT --packs 1 --pilot > $OUT/packs_pilot.txt
+#   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at R
+#   qsub -q parallel -l select=1:ncpus=12:mem=40gb -l walltime=24:00:00 -N s1readP \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   3. the run, the other 3,192 tasks, four 24-core packs (memory from the pilot):
+#   PY $S packs --out $OUT --packs 4 > $OUT/packs_run.txt
+#   qsub -J 0-3 -q parallel -l select=1:ncpus=24:mem=80gb -l walltime=96:00:00 -N s1read \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_run.txt,LOGDIR=$OUT/packs_run,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   4. status (or PY $S status --out $OUT); a task that failed is due again: deal the due tasks
+#      with `PY $S packs --out $OUT --packs 1 > $OUT/packs_rest.txt` and submit as in 2.
+#   5. compose, once nothing is due:
+#   qsub -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1read
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run, compose or status)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_period_reading.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/read_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §6.8.7 period reading, step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
+    "$PY" "$SCRIPT" plan --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" \
+      --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" \
+      --notes "§6.8.7 period reading, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  status)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run, compose or status; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
