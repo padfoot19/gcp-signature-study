@@ -9685,9 +9685,9 @@ commitments:
       contemporaneous mentions only. Oracles: closed-form N_eff of hand-written count vectors
       (2^(2/3)·3^(1/2); 3/2^(2/3)), N_eff of k equal counts is k, the amendment's instant against
       records at it and one second before it, hand-listed clusters whose declustered,
-      raw-id and coverage-weighted shares differ (2/3, 3/4, 6/7), hand median/MAD baselines;
-      every guard and rule was mutated at its call site after an unmutated control (the
-      diagnostics entry lists them).
+      raw-id and coverage-weighted shares differ (2/3, 3/4, 6/7), hand median/MAD baselines.
+      27 call-site and rule mutations, each killed (pytest exit 1) between two unmutated controls
+      that passed (the diagnostics entry lists them).
 
   - id: s2-01g-surprise-other-substrate-deferred
     study: 2
