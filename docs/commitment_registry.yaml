@@ -2982,6 +2982,48 @@ commitments:
       run under it at this geometry, and the 2026-10-30 counts above were read against the floor.
       The verdict echoes the cut (config_echo.attenuation_cut) and the lock-in gate's config audit
       requires it, so a verdict made under the floor reading is refused.
+      2026-11-30: the gate's reading of the period rule is not validated here; that arm is
+      s1-genuineness-gate-validation-period, absent. Put to the owner with it: whether §6.8's
+      replicate-count rule binds this read, which asks 1,900 of a rate read against 0.95.
+  - id: s1-genuineness-gate-validation-period
+    study: 1
+    source: >
+      docs/amendments.md 2026-11-25 (left open, item (e): the period rule wherever Test A is read in
+      a control or a calibration, "§6.8.6's gate validation" among them, owed before a main-set file
+      is read); docs/pre_registration.md §6.8.6 ("A rejection the period rule carries"; "Gate-
+      validation (synthetic positive control; a recorded verdict)"), §10 (the map's §6.8.6 row)
+    statement: >
+      §6.8.6's gate-validation reads the gate on a rejection the second window rule carries, as the
+      gate reads one: the carrying half's statistic against that half's own §9.2 floor, subsets as
+      sets of events, an egg removed from every tile of every schedule, an event's §6.9.4 metrics
+      read over its tiles, and the active-egg-count tertiles over its kept tiles. Owed before a
+      main-set file is read. The protocol does not yet state this reading's cells, magnitudes,
+      replicate count or pass rule, nor whether §10's §6.8.6 row demotes on it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-11-30 when its build was attempted, and stopped before any code, for two reasons.
+      (1) The protocol leaves the arm open: §6.8.6's validation paragraph registers the central
+      reading's two arms (a uniform generator (ii) at 2 rho_w, a 0.1-SD shift on one egg, 190 of
+      200 each), its period paragraph says how the gate reads a period-carried rejection but not
+      how that reading is validated, and amendment 2026-11-25 lists the validation under item (e),
+      owed. Put to the owner the same day, with options: the geometry and the two arms' magnitudes
+      on the period rule; which half a replicate's gate reads, since the central rule carries Test A
+      on a tie and B = 10,000 puts the pair's least p (2/10,001) above the central rule's
+      (1/10,001), so a carrier in every window would never reach the period gate under production's
+      routing; the count, since §6.8's replicate-count rule asks 1,900 of a rate read against 0.95,
+      and the registered central arms' 200 are under it too (the derived-floor list of 2026-09-25
+      predates the validation's pass rule of 2026-10-30, seventh entry); and §10's consequence.
+      (2) Its synthetic drawing, sets on the main set's calendar with the tiles cut by production's
+      rule and generators (ii) and (i) at a per-second parameter, is built on branch s1-fold-2015
+      (controls/runners/period_floors.py: event_tiles, injection_profile, draw_seconds,
+      tile_readings) and is not on main; a copy here would be duplicate code that can silently
+      diverge, so the build waits for that branch, or is made on top of it. The arm also reads the
+      carrying half's floor from that branch's period-floors verdict. The central arms
+      (s1-genuineness-gate-validation-verdict) are unchanged: their runner, verdict and gate read
+      the central statistic only, and no code reads the period rule in the validation today.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -9628,9 +9670,12 @@ commitments:
       - gcpsig.study2.gdelt.l2.sibling_columns.EXPLORATORY_PREFIX
       - gcpsig.study2.gdelt.l2.sibling_columns.compute_l1_siblings
       - gcpsig.study2.gdelt.l2.sibling_columns.attach_sibling_columns
+      - gcpsig.study2.gdelt.l2.sibling_columns.SIBLING_STREAM_COLUMNS
+      - gcpsig.study2.gdelt.l2.load.l1_projection
     exercised_by:
       - tests/study2/gdelt/families/test_family_siblings.py
       - tests/study2/gdelt/l2/test_sibling_columns.py
+      - tests/study2/gdelt/l2/test_load.py
     wired_into: []
     note: >
       BUILT 2026-11-28 (seventeen constructs), UNWIRED: no `l2/series.py` or `l2/chunked.py`
@@ -9690,6 +9735,24 @@ commitments:
       `implemented_unwired`: no driver computes the siblings at full span (the chunked producer
       computes the roster only). OPEN, not changed here: scripts/study2_novelty_fullspan.py
       attaches the JS sibling as an unlabelled `novelty_js` column, which item 1 would label.
+
+
+      INPUTS LOADABLE 2026-11-30, on the whole-load path (docs/study2_l2_diagnostics.md
+      2026-11-30). Each LOGGED_SIBLINGS entry declares the L1 columns its compute reads
+      (`LoggedSibling.reads`), SIBLING_STREAM_COLUMNS is their union, and
+      `load_l1_tables(..., siblings=True)` adds it to the roster's projection (`l2/load.py`
+      `l1_projection`). It is off by default, so the roster's load is unchanged: 45 Arrow IPC
+      comparisons against the loader at 1e31926 were identical, one real English day among the
+      trees. Three of this entry's twelve L1 siblings read columns the roster does not, and until
+      then raised KeyError on the loader's tables: the two Goldstein siblings (`goldstein_scale`)
+      and the mass-violence share (`event_root_code`). The other nine read roster columns only.
+      All twelve now compute on what the loader returns, populated and zero-row
+      (test_load.py::test_every_logged_sibling_computes_on_what_load_l1_tables_returns; on main's
+      loader 5 of the 17 L1 siblings raised KeyError). test_sibling_columns.py holds each
+      declaration to its compute both ways: sufficient, giving the full-input result on the
+      declared columns alone, and necessary, KeyError without any one. STILL NOT LOADABLE at full
+      span: the chunked producer projects none of the extra columns and computes no sibling, and
+      no run-wide Goldstein or root-code map exists.
 
 
       CORRECTED 2026-11-28: this note said "the V1THEMES breadth sibling reads the theme fold, which
@@ -9800,6 +9863,7 @@ commitments:
       - tests/study2/gdelt/families/test_share_and_surprise_siblings.py
       - tests/study2/gdelt/families/test_base.py
       - tests/study2/gdelt/l2/test_sibling_columns.py
+      - tests/study2/gdelt/l2/test_load.py
     wired_into: []
     note: >
       BUILT 2026-11-30, UNWIRED, as s2-01b's siblings are: each is a LOGGED_SIBLINGS entry with a
@@ -9827,6 +9891,14 @@ commitments:
       and a quadratic (residual (k+1)(k+2)/6, 325/3 at a full window); every guard and rule was
       killed at its call site after an unmutated control (the diagnostics entry lists them).
       Persistence's own NaN-as-0 (the drafts' F3) is not changed here and not copied.
+
+
+      INPUTS DECLARED AND LOADABLE 2026-11-30 (docs/study2_l2_diagnostics.md 2026-11-30). All three
+      read the mentions' `mention_time_date` and `event_time_date` only. Both are in the roster's
+      projection, so these three were never short of a column on `load_l1_tables`' output. Their
+      `LoggedSibling.reads` now say so, and test_load.py computes them on the loader's own tables,
+      populated and zero-row, with `siblings=True`, the call a sibling driver makes. Full span is
+      unchanged: no driver computes them, and the chunked producer computes no sibling.
 
   - id: s2-01i-gkg-locations-and-surge-relative-siblings
     study: 2
@@ -9859,10 +9931,14 @@ commitments:
       - gcpsig.study2.gdelt.families.severity.surge_relative_salience
       - gcpsig.study2.gdelt.l2.sibling_columns.LoggedSibling
       - gcpsig.study2.gdelt.l2.sibling_columns.LOGGED_SIBLINGS
+      - gcpsig.study2.gdelt.l2.sibling_columns.SIBLING_STREAM_COLUMNS
+      - gcpsig.study2.gdelt.l2.load.l1_projection
+      - gcpsig.study2.gdelt.clustering.cluster.DEDUP_KEY_COLUMNS
     exercised_by:
       - tests/study2/gdelt/families/test_locations_and_surge_siblings.py
       - tests/study2/gdelt/families/test_empty_input.py
       - tests/study2/gdelt/l2/test_sibling_columns.py
+      - tests/study2/gdelt/l2/test_load.py
     wired_into: []
     note: >
       BUILT 2026-11-30 (the second sibling build that day), UNWIRED, as s2-01b's and s2-01h's
@@ -9885,7 +9961,8 @@ commitments:
       control differs. QUADCLASS WITHIN A CLUSTER: sec:families-layers' constancy is measured, not
       structural (0 of 32,198,837 clusters mixed on 44 windows, but the root `--` carries more
       than one QuadClass; docs/study2_clustering_diagnostics.md 2026-10-18), so a cluster of two
-      QuadClasses is refused (ValueError), not resolved. DATA PATH, not changed: l2/load.py's
+      QuadClasses is refused (ValueError), not resolved. DATA PATH, not changed by this build
+      (the projection half closed the same day, last paragraph): l2/load.py's
       STREAM_COLUMNS projects neither the GKG's v1_locations nor the dedup key's six event
       columns, so on load_l1_tables' output both computes raise KeyError (as the two Goldstein
       siblings and the mass-violence share already do); and no array-backed full-span
@@ -9899,6 +9976,25 @@ commitments:
       raw-id and coverage-weighted shares differ (2/3, 3/4, 6/7), hand median/MAD baselines.
       27 call-site and rule mutations, each killed (pytest exit 1) between two unmutated controls
       that passed (the diagnostics entry lists them).
+
+
+      PROJECTION CLOSED 2026-11-30, on the whole-load path (docs/study2_l2_diagnostics.md
+      2026-11-30). `LoggedSibling.reads` declares each sibling's L1 columns. The cross-check reads
+      the GKG's `v21_date`, `v21_enhanced_dates` and `v1_locations`. The variant reads the events'
+      `global_event_id`, `quad_class` and `clustering.cluster.DEDUP_KEY_COLUMNS`, made public from
+      `_KEY_COLUMNS` with no value changed so the declaration reads it, plus the mentions' three
+      join columns. `load_l1_tables(..., siblings=True)` loads the declarations' union
+      (`l1_projection`). Both computes now run on the loader's tables: populated and zero-row in
+      test_load.py, and on a real one-day English load (96 rows each). On the loader at 1e31926 both
+      raised KeyError (`v1_locations`, `actor1_code`). STILL NOT LOADABLE, exactly:
+      (1) FULL SPAN. The chunked producer, the only full-span path, reads `_CHUNK_COLUMNS`, with no
+      `v1_locations` and no key column, and computes no sibling.
+      (2) THE FULL-SPAN BRIDGE. geid_declustered_event_map holds a Python dict, one entry per
+      events row, and no array-backed map with integer cluster codes is built. Its inputs are L1
+      columns and now load: the gap is the map's representation, not the data path.
+      (3) THE TWO-FEED WHOLE-LOAD. `load_corpus_l1_tables` does not pass `siblings` through.
+      (4) THE WINDOWED HALO is unchanged: a mention whose event predates the window is unbridged and
+      counted.
 
   - id: s2-01g-surprise-other-substrate-deferred
     study: 2
