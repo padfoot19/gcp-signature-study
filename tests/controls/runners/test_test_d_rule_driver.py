@@ -798,9 +798,9 @@ def test_the_steps_refuse_a_foreign_plan(tmp_path: Path, monkeypatch: pytest.Mon
 def _registered_tree_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, geometry: Any
 ) -> tuple[Any, tuple[str, ...]]:
-    """A tree run on the plan's own 450 events, with made-up rows, and the plan step's arguments
+    """A tree run on the plan's own 465 events, with made-up rows, and the plan step's arguments
     for it. The calendar the step loads is the one the events were drawn from."""
-    events = tree.event_profiles(_calendar(460), tree.REGISTERED)
+    events = tree.event_profiles(_calendar(465), tree.REGISTERED)
 
     def fake(cell: int, replicate: int, **_: Any) -> dict[str, Any]:
         row = _hand(a_p=0.30 if cell == 0 else 0.001, replicate=replicate)
@@ -817,7 +817,7 @@ def _registered_tree_run(
         (records / f"{task.name}.json").write_text(json.dumps(record), encoding="utf-8")
     tree_plan = tmp_path / "tree_plan.json"
     tree_plan.write_text(json.dumps(tree_design), encoding="utf-8")
-    monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: _calendar(460))
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: _calendar(465))
     calendar = tmp_path / "calendar.json"
     calendar.write_text("{}", encoding="utf-8")
     args = (
@@ -842,7 +842,7 @@ def test_the_plan_step_writes_the_full_table_and_carries_the_tree_run_s_null(
     assert capsys.readouterr().out.startswith("960 tasks, 4800 replicates, 1 null AUCs")
     design = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
     profiles, geometry, replicates, aucs = driver.read_design(design)
-    events = tree.event_profiles(_calendar(460), tree.REGISTERED)
+    events = tree.event_profiles(_calendar(465), tree.REGISTERED)
     assert (profiles, geometry, aucs) == (events, tree.REGISTERED, [0.61])
     assert replicates == dict(driver.REPLICATES)
     assert design["null"]["design_sha256"] == tree.design_digest(tree_design)
@@ -854,7 +854,7 @@ def test_the_plan_step_writes_the_full_table_and_carries_the_tree_run_s_null(
 def test_the_plan_step_refuses_a_tree_run_on_its_events_at_another_geometry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same 450 events against three baselines an event, not ten: its null AUCs are another
+    """The same 465 events against three baselines an event, not ten: its null AUCs are another
     geometry's, and the plan is written at the registered one whatever the tree run used."""
     other = replace(tree.REGISTERED, n_baseline_per_event=3)
     _, args = _registered_tree_run(tmp_path, monkeypatch, other)
@@ -870,7 +870,7 @@ def test_the_plan_step_refuses_an_existing_output_and_a_tree_run_that_is_not_thi
     tree_design, records = _tree_run(tmp_path, monkeypatch)
     tree_plan = tmp_path / "tree_plan.json"
     tree_plan.write_text(json.dumps(tree_design), encoding="utf-8")
-    monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: _calendar(460))
+    monkeypatch.setattr(driver, "load_main_set_calendar", lambda _path: _calendar(465))
     calendar = tmp_path / "calendar.json"
     calendar.write_text("{}", encoding="utf-8")
     args = (

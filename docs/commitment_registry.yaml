@@ -260,10 +260,10 @@ coverage:
                  #                                                      s1-phase4-pseudorandom-arms,
                  #                                                      s1-outcome-5-criterion
                  #   replicate counts: the rules, every floor, refusal  s1-lock-in-gate
-                 #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun (absent)
+                 #   the §6.8.7 re-run at the exact M meets the floors  s1-calibration-exact-m-rerun
                  # The absences are the real substrates (the pseudorandom clone of the tuning files,
-                 # permuted real dates), which are archive-gated, (i)'s power curve, and the exact-M
-                 # re-run, which waits on Phase 1.
+                 # permuted real dates), which are archive-gated, and (i)'s power curve. The exact-M
+                 # gate was built 2026-11-30 (M = 465); its re-run is a lock-in run.
                  # RESOLVED 2026-10-10 by amendment, decided by the owner: weekday
                  # profiles of other shapes than (a-ii)'s weekly model inflated the §6.6 headline past
                  # (a)'s line, since the whole-day shift null did not keep day of week
@@ -286,11 +286,13 @@ coverage:
                  #                                                      s1-phi-selection-rule
                  #   the rho* reading rule                              s1-rho-star-reading
                  #   N_cal = 30 (N = 65's rho_w stated beside it here)  s1-lock-in-gate (audited echo)
-                 #   M = 450 until Phase 1, N_baseline = 10, refused
-                 #     otherwise; re-run at the exact M                 s1-lock-in-gate,
-                 #                                                      s1-calibration-exact-m-rerun (absent)
+                 #   M = 465 (450 until 2026-11-30), N_baseline = 10,
+                 #     refused otherwise; re-run at M = 465             s1-lock-in-gate,
+                 #                                                      s1-calibration-exact-m-rerun
                  #   power at both endpoints with Wilson CIs           s1-bracket-endpoint-power-ci
                  #   the code-constant disposition                      s1-gcp-scale-anchor-bracket (note)
+                 #   the period rule in the replication: Test A's
+                 #     decision power, reported (2026-11-30, third)    s1-calibration-period-reading
                  # The signal-accounting budget and the model-dependence scope are disclosures, and
                  # bind no code.
                  "6.8.7",
@@ -11530,17 +11532,111 @@ commitments:
       "nominal 450 until Phase 1 fixes it"). Every §6.8.7-scale calibration verdict (the event-set
       §9.1/§9.2/§6.8.3 verdict, the set-level §6.8(v) control and generators (iii) and (iv)) is
       re-run at M = 465 before lock, and the lock-in gate audits M against 465.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.DEFAULT_M_EVENTS
+      - gcpsig.controls.runners.aggregator._EVENT_SET_RUN
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_event_set_calibration.py
+      - tests/controls/runners/test_period_reading.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_event_set_calibration.py
     note: >
-      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4). Phase-1-gated.
-      The gate's M is the code constant event_set_calibration.DEFAULT_M_EVENTS (450), read into
-      aggregator._EVENT_SET_RUN and every event-set-scale audit row; nothing sources M from Phase
-      1's event set or configs/registered.yaml. Until the constant moves, the gate accepts the
-      nominal-450 verdicts §6.8.7 says must be re-run, and refuses the exact-M re-run. The
-      2026-08-24 checkpoints also carry no per-stage commit, so the writer refuses them anyway.
+      BUILT 2026-11-30 from amendment 2026-11-30 (third entry), which fixed M = 465 now that Phase
+      1's data step runs after K. event_set_calibration.DEFAULT_M_EVENTS moved 450 -> 465; the gate
+      reads it into aggregator._EVENT_SET_RUN, so every §6.8.7-scale audit row reads 465: the
+      event-set verdict and each of its sub-results, the set-level §6.8(v) control, generators
+      (iii) and (iv), and §6.8.6's central arm (§9.2's geometry). The lock-in drivers default to it
+      (scripts/study1_event_set_calibration.py --m-events). Exercised through aggregate_verdicts
+      (test_aggregator.py TestExactM): each of those five verdicts at 465 is admitted and at 450
+      refused, which kills the constant reverted to 450. The recorded 450 verdicts (the
+      2026-08-24 run and its kin) are now refused by the gate, as intended: the re-run at 465 is a
+      lock-in run, after R and before K, and is not yet made. The measurement scripts that import
+      the constant for their geometry (tree power and its drivers, the burst power run, the gate's
+      third arms, the robustness grid) draw at 465 on a re-run; their recorded runs drew at 450 at
+      their own commits, and their tests' planted calendars moved to 465 events.
+      test_period_reading.py counts the 465 on the calendar the pinned snapshot builds (skipped
+      where the snapshot is absent, as in CI). OPEN, put to the owner 2026-11-30: §7.6's three
+      dated verifications (level_locus_verification, its persistence and lag kin) keep their own
+      N_EVENT = 450 / 4,500, and §10's directional cells re-run them at "the verification's
+      construction" (s1-test-b-trigger-cells-lock-in); the amendment does not say whether M = 465
+      reaches them. Their tie to the calibration's geometry
+      (test_level_locus_verification.py::TestTheFamilyRunsAtProductionGeometry) is a strict xfail
+      until that record exists.
+      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4), Phase-1-gated:
+      the gate accepted the nominal-450 verdicts §6.8.7 said must be re-run, and refused the
+      exact-M re-run.
+
+  - id: s1-calibration-period-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.7 ("The period rule in the replication", its last paragraph;
+      the parameters sentence, M = 465), AS ADDED by docs/amendments.md 2026-11-30 (third entry,
+      the §6.8.7 decision, items 1-8), which closed amendment 2026-11-25's item (e) for the
+      replication; §5.3 items 5 and 6 (the pair and Test A's decision p)
+    statement: >
+      The replication reports, gating nothing, the power of Test A's decision p (§5.3: twice the
+      smaller of the central rule's p and the period rule's pair, at most 1) at xi0, rho* and rho_w
+      on the window placement the central curve uses, and at xi0 on a field placement (generator
+      (ii) at every registered second), 800 replicates a point. One draw serves both rules: each
+      event's central window is cut into its tile block at its §5.3 offset, and the other seconds
+      and the shadows are drawn from the binomial null. An event the period rule does not read is
+      read as the period floors read it. The reading writes a verdict of its own; §9.1's selection,
+      §9.2's curve, rho*, the threshold, §6.8.3's gate, Phase 5's §6.8.3 arm, rho*_P5 and its
+      floor, §10's Test-B trigger and §9.2(e)'s level shares stay on the central rule.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.period_reading.ReadingPlan
+      - gcpsig.controls.runners.period_reading.POINTS
+      - gcpsig.controls.runners.period_reading.event_layouts
+      - gcpsig.controls.runners.period_reading.locate_central
+      - gcpsig.controls.runners.period_reading.central_reading
+      - gcpsig.controls.runners.period_reading.block_schedules
+      - gcpsig.controls.runners.period_reading.run_replicate
+      - gcpsig.controls.runners.period_reading.compose_period_reading
+      - gcpsig.controls.runners.period_reading.period_reading_verdict_failures
+      - gcpsig.controls.runners.event_set_calibration._ARM_PERIOD_READING_WINDOW
+      - gcpsig.controls.runners.event_set_calibration._ARM_PERIOD_READING_FIELD
+      - gcpsig.controls.runners.aggregator._warning_entries_for_period_reading
+    exercised_by:
+      - tests/controls/runners/test_period_reading.py
+      - tests/controls/runners/test_period_reading_driver.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - scripts/study1_period_reading.py
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      BUILT 2026-11-30 from amendment 2026-11-30 (third entry). NOT YET RUN. A replicate is the
+      event-set engine's at an arm slot of its own (6_871 the window placement, 6_872 the field
+      placement, tags no other module, script or dated measurement uses; a test reads src/,
+      scripts/ and the diagnostics for them): the central rule reads the engine's M = 465 windows
+      and 4,650 baselines through its own replicate_outcome, byte for byte the engine's at the same
+      seed under the window placement (tested against simulate_replicate and _run_replicate); the
+      period rule's draws descend from the replicate seed's fifth child (ReplicateDraws.seed_seq's
+      extension point). The period side reuses the floors' event_tiles, admitted_calendar,
+      draw_seconds and tile_readings, and production's block_sums, BlockSums.at_c, run_period_test,
+      pair_p and combined_p; run_set is not called (it hard-wires Test C and Phase 5 and draws no
+      central window). locate_central puts §5.3's window in the block of the registered window it
+      is centred in, checked on the calendar the pinned snapshot builds: 464 events read (#223
+      left), 23,235 tiles, 425 windows across two tiles, 11 holding seconds outside registered time
+      (under the field placement those seconds are the binomial null), event 96's window in its own
+      block where its registered windows overlap. Under the field placement a fully registered
+      window is the engine's at xi0. The verdict's audit re-derives each point's power from every
+      replicate's (p_central, p_keep, p_flip) by production's pair_p and combined_p, and reads c,
+      N, rho* and M against the event-set verdict and the period events, calendar and #223 against
+      the period floors' verdict. The gate (aggregator._warning_entries_for_period_reading) reports
+      it as a WARNING when it reads and warns when it is missing or does not read; it refuses,
+      blocks and demotes nothing, since §10 has no row for it (asked of the owner 2026-11-30). The
+      job (scripts/hpc/lockin/study1_period_reading.pbs, pinned at R, refusing until then) is one
+      replicate a task, 3,200 tasks, packed on Atlas's parallel queue; the pilot is the run's own
+      first two replicates of each point. COST, measured on the workstation 2026-11-30 at 15.9 ms a
+      tile feature and 2.4 ms its draw: about 0.75 core-hours a replicate, 2,240-2,560 core-hours
+      in all (24-27 h on 96 cores), above the amendment's 1,200-1,900 estimate. MEMORY: about
+      1.5 GB a task, sized at 3 GB. Stated departures: generator (ii) is Gaussian and the null
+      binomial, as the engine draws events against baselines; a second two overlapping tiles share
+      is drawn once a tile, as in the floors.
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1

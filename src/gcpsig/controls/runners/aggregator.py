@@ -43,8 +43,9 @@ and the pass-through (outcome-demoting) gates, in that order. Each finding is em
 * ``"WARNING: ..."`` — does **not** block lock-in. Most name a demoted §7.4 outcome (a
   pass-through gate failed or is missing, or the outcome's infrastructure is not built); the
   rest record a reported finding (§6.8(v), §6.8.5(b)), §6.8(v)(a)'s per-summary breakdown,
-  §7.7's attribution caveat for a reachable Outcome 8, or a recognised verdict that gates
-  nothing.
+  §7.7's attribution caveat for a reachable Outcome 8, a recognised verdict that gates
+  nothing, or §6.8.7's period reading, which gates nothing and is reported when it reads and
+  warned of when it is missing or does not (amendment 2026-11-30, third entry).
 
 ``lock_in_permitted`` is the conjunction of "no ``REFUSAL:``" and
 "no ``BLOCKING:``" — ``WARNING:`` entries are informational only.
@@ -217,6 +218,11 @@ from gcpsig.controls.runners.null_control_verdict import null_control_verdict_fa
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.period_floors import REGISTERED_ECHO as PERIOD_FLOORS_ECHO
 from gcpsig.controls.runners.period_floors import period_floors_verdict_failures
+from gcpsig.controls.runners.period_reading import CONTROL_ID as PERIOD_READING_CONTROL_ID
+from gcpsig.controls.runners.period_reading import (
+    echo_deviations as period_reading_echo_deviations,
+)
+from gcpsig.controls.runners.period_reading import period_reading_verdict_failures
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     PREREGISTERED_ECHO as PHASE4_PREREGISTERED_ECHO,
 )
@@ -447,6 +453,10 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # §9.2's period floors found at lock (amendment 2026-11-30): blocks when missing, failing
         # or not passed (_period_floors_failures).
         PERIOD_FLOORS_CONTROL_ID,
+        # §6.8.7's period reading (amendment 2026-11-30, third entry): reported, gating nothing.
+        # Recognised and audited if present; missing or unreadable, it warns and demotes nothing
+        # (_warning_entries_for_period_reading).
+        PERIOD_READING_CONTROL_ID,
     }
 )
 
@@ -474,10 +484,13 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     **_HEADLINE_RUN,
     "n_eggs": int(N_CAL),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
-    # M, the main-set event count, is audited against the nominal 450 until Phase 1 fixes it; the
-    # registered value then replaces it. N_baseline = 10 is registered (§4.5, Appendix A). Neither
-    # was audited, and a calibration at M = 1 was accepted (review finding I4; amendment 2026-09-25,
-    # eighth entry, the owner's decision on M).
+    # M = 465, the main-set calendar's accepted events (§6.8.7 as amended 2026-11-30, third entry;
+    # it was audited against the nominal 450 "until Phase 1 fixes it" until then, so a verdict
+    # recorded at 450 is refused here and the calibration runs again at 465 before lock). It reaches
+    # every row built on this one: the event-set verdict, the set-level §6.8(v) control, generators
+    # (iii) and (iv), and §6.8.6's central arm. N_baseline = 10 is registered (§4.5, Appendix A).
+    # Neither was audited, and a calibration at M = 1 was accepted (review finding I4; amendment
+    # 2026-09-25, eighth entry, the owner's decision on M).
     "m_events": int(DEFAULT_M_EVENTS),
     "n_baseline_per_event": int(DEFAULT_N_BASELINE_PER_EVENT),
     "alpha": float(DEFAULT_ALPHA_REJECTION),
@@ -1158,6 +1171,7 @@ def aggregate_verdicts(
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
     findings.extend(_warning_entries_for_battery_attribution(reachable))
     findings.extend(_warning_entries_for_ignored_verdicts(verdicts))
+    findings.extend(_warning_entries_for_period_reading(verdicts))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -3551,6 +3565,80 @@ def _warning_entries_for_phase4_control(
             "detectability record"
         ]
     return []
+
+
+def _warning_entries_for_period_reading(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """§6.8.7's period reading: reported, gating nothing, so every entry is a ``WARNING``.
+
+    The replication "also reports, gating nothing, the power of Test A's decision p" at ξ₀, ρ* and
+    ρ_w on the window placement and at ξ₀ on the field placement, and "writes a verdict of its own"
+    (§6.8.7, amendment 2026-11-30, third entry). §10 has no row for it, so a missing verdict, one
+    that does not read, and one off the registered construction each warn and demote nothing; one
+    that reads is reported with each point's decision power. It is read again whole
+    (:func:`~gcpsig.controls.runners.period_reading.period_reading_verdict_failures`): every
+    point's power re-derived from each replicate's central p and two halves' p by production's
+    ``pair_p`` and ``combined_p``; its c, N, ρ* and M against the event-set verdict's selected c,
+    N_cal, final ρ* and M; its period events, calendar and the events left against the period
+    floors' verdict's; and its echo against the registered construction
+    (:data:`~gcpsig.controls.runners.period_reading.REGISTERED_ECHO`). A comparison whose verdict
+    is absent is skipped: that verdict's own gate reads its absence.
+    """
+    envelope = verdicts.get(PERIOD_READING_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{SEVERITY_WARNING}: {PERIOD_READING_CONTROL_ID} verdict missing: §6.8.7's report of "
+            "Test A's decision power beside the central curve is not read (amendment 2026-11-30, "
+            "third entry); it gates nothing"
+        ]
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    event_result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    c_phi = n_eggs = rho_star = m_events = None
+    if isinstance(event_result, Mapping):
+        selection, echo = event_result.get("selection"), event_result.get("config_echo")
+        c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+        if isinstance(echo, Mapping):
+            n_eggs, m_events = echo.get("n_eggs"), echo.get("m_events")
+        rho_star = event_result.get("rho_star_final")
+    floors = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
+    floors_result = floors.get("result") if isinstance(floors, Mapping) else None
+    floors_echo = floors_result.get("config_echo") if isinstance(floors_result, Mapping) else None
+    period_events = calendar = left = None
+    if isinstance(floors_echo, Mapping):
+        period_events, calendar = floors_echo.get("m_events"), floors_echo.get("calendar_sha256")
+        raw_left = floors_echo.get("left")
+        left = raw_left if isinstance(raw_left, Mapping) else None
+    failures = period_reading_verdict_failures(
+        envelope,
+        c_phi=c_phi,
+        n_eggs=n_eggs,
+        rho_star=rho_star,
+        m_events=m_events,
+        period_events=period_events,
+        calendar_sha256=calendar,
+        left=left,
+    )
+    result = envelope.get("result")
+    echo = result.get("config_echo") if isinstance(result, Mapping) else None
+    if isinstance(echo, Mapping):
+        failures.extend(
+            f"its echo is off the registered construction, {deviation}"
+            for deviation in period_reading_echo_deviations(echo)
+        )
+    if failures:
+        return [
+            f"{SEVERITY_WARNING}: {PERIOD_READING_CONTROL_ID} does not read, and is not reported "
+            f"(it gates nothing): {'; '.join(failures[:5])}"
+        ]
+    assert isinstance(result, Mapping)
+    points = result["points"]
+    read = "; ".join(
+        f"{name} {point['decision_rejections']}/{point['replicates']}"
+        for name, point in points.items()
+    )
+    return [
+        f"{SEVERITY_WARNING}: {PERIOD_READING_CONTROL_ID} reported, gating nothing (§6.8.7): "
+        f"Test A's decision p rejects at {read}"
+    ]
 
 
 def _warning_entries_for_ignored_verdicts(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:

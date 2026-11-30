@@ -248,7 +248,7 @@ def _document() -> dict[str, Any]:
             "seed": 20_260_506,
             "c_grid": [0.25, 0.5, 1.0, 1.5, 2.0, 3.0],
         },
-        "geometry": {"n_cal": 30, "m_events": 450},
+        "geometry": {"n_cal": 30, "m_events": 465},
     }
 
 

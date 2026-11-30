@@ -65,6 +65,7 @@ from gcpsig.controls.runners.genuineness_validation_period import (
 )
 from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
+from gcpsig.controls.runners.period_reading import CONTROL_ID as PERIOD_READING_CONTROL_ID
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -77,7 +78,7 @@ from gcpsig.controls.runners.uniformity import (
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
-from tests.controls.runners import null_records, period_arm_records
+from tests.controls.runners import null_records, period_arm_records, reading_records
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
@@ -299,7 +300,8 @@ def _genuineness_validation_result(
         "rho": 2.0 * aggregator.RHO_W,
         "carrier_delta_sigma": 0.1,
         "count": dict(_TWO_STAGE),
-        "m_events": 450,
+        # §9.2's geometry, M = 465 (§6.8.7 as amended 2026-11-30, third entry).
+        "m_events": 465,
         "n_baseline_per_event": 10,
         "T_seconds": 900,
         "n_eggs": 30,
@@ -452,7 +454,9 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     "B": 10_000,
     "seed": RNG_SEED,
     "sub_window_tau": 3,
-    "m_events": 450,
+    # M = 465, the main-set calendar's accepted events, typed from §6.8.7 as amended 2026-11-30
+    # (third entry); the nominal 450 until then, which the gate now refuses (TestExactM).
+    "m_events": 465,
     "n_baseline_per_event": 10,
 }
 
@@ -1309,7 +1313,8 @@ def verdict_dir(tmp_path: Path) -> Path:
     """Directory with one passing verdict per control."""
     d = tmp_path / "verdicts"
     d.mkdir()
-    _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, _event_set_result()))
+    event_set = _event_set_result()
+    _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
     _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
     for generator in ("iii", "iv"):
         _write(
@@ -1343,6 +1348,12 @@ def verdict_dir(tmp_path: Path) -> Path:
     # §6.8.6's period arm, read at those floors: a missing verdict demotes {1, 4, 6, 7, 12}
     # (amendment 2026-11-30, third entry).
     _write(d / "genuineness_validation_period.json", period_arm_records.envelope())
+    # §6.8.7's period reading, at the event-set verdict's c, N, ρ* and M and the period floors'
+    # events: reported, gating nothing; a missing one warns (amendment 2026-11-30, third entry).
+    _write(
+        d / "period_reading.json",
+        reading_records.envelope(rho_star=float(event_set["rho_star_final"])),
+    )
     return d
 
 
@@ -1422,9 +1433,12 @@ class TestAllPass:
         # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
         # 2026-10-07), and the import tie not read before registration (amendment 2026-11-13, third
         # entry). Otherwise the set-level §6.8(v), §6.8.5 and (iii) controls are present and
-        # passed, so they add nothing.
+        # passed, so they add nothing. The eighth is §6.8.7's period reading, which gates nothing
+        # and is reported whenever it reads (amendment 2026-11-30, third entry).
         warnings = _warnings(verdict)
-        assert len(warnings) == 7, warnings
+        assert len(warnings) == 8, warnings
+        (period_reading,) = [w for w in warnings if PERIOD_READING_CONTROL_ID in w]
+        assert "reported, gating nothing" in period_reading, period_reading
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
@@ -1446,8 +1460,9 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        # The period floors' joined on 2026-11-30, and §6.8.6's period arm the same day.
-        assert len(verdict.verdict_files_read) == 12
+        # The period floors' joined on 2026-11-30, and §6.8.6's period arm and §6.8.7's period
+        # reading the same day.
+        assert len(verdict.verdict_files_read) == 13
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1464,6 +1479,7 @@ class TestAllPass:
             GENUINENESS_PERIOD_CONTROL_ID,
             DIRECTIONAL_CELLS_CONTROL_ID,
             PERIOD_FLOORS_CONTROL_ID,
+            PERIOD_READING_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -6467,7 +6483,7 @@ class TestTheRegisteredValues:
                 "test_b_family_wise: 'bonferroni'",
                 "test_b_family_wise",
             ),
-            (r"(?m)^  m_events: .*$", "  m_events: 465", "geometry.m_events"),
+            (r"(?m)^  m_events: .*$", "  m_events: 450", "geometry.m_events"),
             (r"(?m)^  test_c_auc: .*$", "  test_c_auc: 0.6", "floors.test_c_auc"),
         ],
     )
@@ -6813,3 +6829,174 @@ class TestThePeriodFloorsVerdict:
         assert not verdict.lock_in_permitted
         assert len(_naming_floors(_refusals(verdict))) == 1
         assert _naming_floors(_blockings(verdict)) == []
+
+
+# ---------------------------------------------------------------------------
+# §6.8.7's M = 465 (amendment 2026-11-30, third entry; s1-calibration-exact-m-rerun)
+# ---------------------------------------------------------------------------
+
+
+def _with_m(node: Any, m: int) -> int:
+    """Set every ``m_events`` in a verdict's result to ``m``, in every echo; return how many."""
+    count = 0
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "m_events" and isinstance(value, int):
+                node[key] = m
+                count += 1
+            else:
+                count += _with_m(value, m)
+    elif isinstance(node, list):
+        count += sum(_with_m(item, m) for item in node)
+    return count
+
+
+class TestExactM:
+    """The gate refuses a §6.8.7-scale verdict at the nominal 450 and admits one at 465.
+
+    Oracle: §6.8.7 as amended 2026-11-30 (third entry), "The lock-in gate refuses a calibration
+    verdict at any M but 465", typed here; and Appendix A's row "Calibration egg count / event
+    count", 30 / 465. The recorded 450 verdicts are refused by design: the protocol requires the
+    re-run at 465 before lock. Each file is one the all-pass directory holds at 465, which
+    ``TestAllPass`` admits; here every M it records moves to 450, through ``aggregate_verdicts``.
+    """
+
+    #: The all-pass directory's §6.8.7-scale verdicts, with their control ids.
+    FILES: tuple[tuple[str, str], ...] = (
+        ("event_set.json", EVENT_SET_CONTROL_ID),
+        ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID),
+        ("generator_iii.json", GENERATOR_III_CONTROL_ID),
+        ("generator_iv.json", GENERATOR_IV_CONTROL_ID),
+        ("genuineness_validation.json", GENUINENESS_VALIDATION_CONTROL_ID),
+    )
+
+    def test_the_registered_m_is_465(self) -> None:
+        assert aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["m_events"] == 465
+        assert (
+            aggregator.PREREGISTERED_DEFAULTS[EVENT_SET_CONTROL_ID]["final_curve.m_events"] == 465
+        )
+
+    @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
+    def test_a_verdict_at_465_is_admitted(
+        self, verdict_dir: Path, config_path: Path, name: str, control_id: str
+    ) -> None:
+        doc = json.loads((verdict_dir / name).read_text())
+        assert _with_m(doc["result"], 465) >= 1
+        (verdict_dir / name).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert not any("m_events" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(("name", "control_id"), FILES, ids=[f for f, _ in FILES])
+    def test_a_verdict_at_the_nominal_450_is_refused(
+        self, verdict_dir: Path, config_path: Path, name: str, control_id: str
+    ) -> None:
+        doc = json.loads((verdict_dir / name).read_text())
+        assert _with_m(doc["result"], 450) >= 1
+        (verdict_dir / name).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        # The refusal names the verdict and the audited key; the only change made is M.
+        named = [r for r in _refusals(verdict) if control_id in r and "m_events" in r]
+        assert named, _refusals(verdict)
+
+
+# ---------------------------------------------------------------------------
+# §6.8.7's period reading: reported, gating nothing (amendment 2026-11-30, third entry)
+# ---------------------------------------------------------------------------
+
+
+class TestPeriodReading:
+    """The gate reads §6.8.7's period reading and warns; it blocks, refuses and demotes nothing.
+
+    Oracle: §6.8.7 as amended 2026-11-30 (third entry): the replication "also reports, gating
+    nothing, the power of Test A's decision p" and "writes a verdict of its own"; §10 has no row
+    for it. Every case below is the all-pass directory with one change, and the lock-in decision
+    and the reachable outcomes are the all-pass directory's.
+    """
+
+    @staticmethod
+    def _path(verdict_dir: Path) -> Path:
+        return verdict_dir / "period_reading.json"
+
+    @staticmethod
+    def _naming(verdict: LockInVerdict) -> list[str]:
+        return [r for r in verdict.lock_in_failure_reasons if PERIOD_READING_CONTROL_ID in r]
+
+    def _assert_gates_nothing(self, verdict: LockInVerdict, clean: LockInVerdict) -> None:
+        assert verdict.lock_in_permitted
+        assert not any(PERIOD_READING_CONTROL_ID in r for r in _refusals(verdict))
+        assert not any(PERIOD_READING_CONTROL_ID in r for r in _blockings(verdict))
+        assert set(verdict.reachable_outcomes) == set(clean.reachable_outcomes)
+        assert PERIOD_READING_CONTROL_ID not in str(verdict.demoted_by)
+
+    def test_a_reading_that_reads_is_reported_with_each_points_power(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The reported counts are the decision p's below α, recomputed here by hand."""
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (entry,) = self._naming(verdict)
+        assert entry.startswith(_WARNING_PREFIX) and "reported, gating nothing" in entry
+        doc = json.loads(self._path(verdict_dir).read_text())
+        for name, rows in doc["result"]["records"].items():
+            assert f"{name} {reading_records.rejections_by_hand(rows)}/800" in entry
+
+    def test_a_missing_reading_warns_and_gates_nothing(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        self._path(verdict_dir).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        self._assert_gates_nothing(verdict, clean)
+        (entry,) = self._naming(verdict)
+        assert entry.startswith(_WARNING_PREFIX) and "missing" in entry
+
+    @pytest.mark.parametrize(
+        "tamper",
+        [
+            lambda d: d["result"]["points"]["window_rho_w"].update(decision_rejections=0),
+            lambda d: d["result"]["records"]["field_xi0"][3].update(carrier="period"),
+            lambda d: d["result"]["records"]["window_xi0"].pop(),
+            lambda d: d["result"]["config_echo"].update(c_phi=1.0),
+            lambda d: d["result"]["config_echo"].update(rho_star=3.0e-4),
+            lambda d: d["result"]["config_echo"].update(m_events=450),
+            lambda d: d["result"]["config_echo"].update(calendar_sha256="1" * 64),
+            lambda d: d["result"]["config_echo"].update(seed=1),
+            lambda d: d["result"]["config_echo"].update(arms={"window": 1, "field": 2}),
+        ],
+        ids=[
+            "power",
+            "a_record",
+            "a_replicate",
+            "c",
+            "rho_star",
+            "m",
+            "calendar",
+            "seed",
+            "arms",
+        ],
+    )
+    def test_a_reading_that_does_not_read_warns_and_gates_nothing(
+        self, verdict_dir: Path, config_path: Path, tamper: Any
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        doc = json.loads(self._path(verdict_dir).read_text())
+        tamper(doc)
+        self._path(verdict_dir).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        self._assert_gates_nothing(verdict, clean)
+        (entry,) = self._naming(verdict)
+        assert entry.startswith(_WARNING_PREFIX) and "does not read" in entry
+
+    def test_its_rho_star_is_read_against_the_event_set_verdicts(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A reading at the fixture's own ρ* reads; the same reading against an event-set verdict
+        whose final ρ* is another does not."""
+        path = verdict_dir / "event_set.json"
+        doc = json.loads(path.read_text())
+        doc["result"]["rho_star_final"] = 0.9 * doc["result"]["rho_star_final"]
+        path.write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (entry,) = self._naming(verdict)
+        assert "does not read" in entry and "rho_star" in entry
