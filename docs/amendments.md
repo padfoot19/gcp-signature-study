@@ -452,6 +452,7 @@ newly changed; the values are unchanged):
 the Phase-4 enrichment control runner (null-path + positive + diurnality diagnostic), the aggregator
 marker, and the tests — follows as a separate commit; no real-archive analysis is run.
 
+
 ---
 
 ## 2026-07-08 — §6.8.6 Phase-6 genuineness gate specified (the Outcome-6/Outcome-7 boundary)
@@ -3992,6 +3993,7 @@ reporting that branch from missing data.
 than moving a threshold, needs no number, and is byte-identical wherever the data are complete.
 Pre-lock, DRAFT.
 
+
 ## 2026-09-08 — the Bonferroni divisor was made unconditional against its own definition, and the 2026-09-01 cascade stopped three sections short
 
 **Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
@@ -4943,6 +4945,7 @@ master-list read, the authorised fetch of the 12 files and their parse;
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, approved by the protocol owner on 2026-09-23.
 
+
 ---
 
 ## 2026-09-24 — §9.1's Type-I gate is "at or below 0.05" and its tie band the paired SE; §6.8(v)(b)'s Test-A bar is the 0.10 the control uses
@@ -5320,6 +5323,7 @@ No recorded number moves.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
 
+
 ## 2026-09-25 (fifth entry) — Phase 4's enrichment test becomes an aggregate over every event window, with the recurring New-Year registrations excluded: the top-500 count had no power at the reported size
 
 **Status of analysis at time of amendment:** none on the real archive; every number below is from
@@ -5423,6 +5427,7 @@ the test through the production pipeline.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-21, 2026-09-23 and 2026-09-25.
 
+
 ## 2026-09-25 (sixth entry) — a missing control verdict never scores better than a failed one: a missing or dead §6.8(v) set-level verdict demotes Outcome 8, and a missing §6.8.5 verdict demotes Phase 4's consumers
 
 **Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
@@ -5479,6 +5484,7 @@ must be re-run, before that result can speak at lock-in.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
 
 ## 2026-09-25 (seventh entry) — §6.6's holdout windows are never scored, and the aggregate's rule for unscored windows is stated; the normal-score formula is named
 
@@ -5547,6 +5553,7 @@ construction on the real calendar to 2.7e-15.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
 
 ## 2026-09-25 (eighth entry) — the lock-in gate reads what it gates on: replicate counts from a resolution rule, §6.8.3's Phase-5 arm at ρ_w, M audited against 450, and §6.8.4 named c-invariant
 
@@ -5629,6 +5636,7 @@ the exact M before lock, already required, must meet the floors.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
 
 ## 2026-09-25 (ninth entry) — the grids ρ\* is read on are registered, and the §9 effect-size floors reach the lock-in gate
 
@@ -6036,6 +6044,7 @@ enrichment.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
 
+
 ## 2026-09-26 (fifth entry) — §6.8.4 is run at a measured detection edge, at a registered geometry; §6.8.1/§6.8.2's Phase-5 arm is §6.7's primary; §6.8 item 4's record is provisional
 
 **Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 1). Its probes were re-run against a fresh `dea0f57` before the findings went to the owner. The owner decided all three on 2026-09-26.
@@ -6080,6 +6089,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
 
+
 ## 2026-09-26 (sixth entry) — §6.8 item 4: two recorded mechanisms corrected; substrate (ii)'s level-1 rate is reported
 
 **Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 claims lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 2). I re-ran its probes against a fresh `73d4acc` before the findings went to the owner, who decided both on 2026-09-26.
@@ -6113,6 +6123,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (third entry) — **basis**. It measured the level-1 identity, the level-1 rates on (ii), and the B11 correction found in the same round.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
 
 ## 2026-09-26 (seventh entry) — §6.8.1/§6.8.2 add a Type-I rate conjunct; §6.8.4 registers its per-simulation α
 
@@ -6160,6 +6171,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
 
+
 ## 2026-09-26 (eighth entry) — the §6.8.1/§6.8.2 Phase-5 arm carries the same Type-I rate conjunct
 
 **Status of analysis at time of amendment:** none on the real archive. This is the question the seventh entry recorded as open. It was put to the owner the same day, after the `controls/runners/` chunk-3 invariants round (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 3).
@@ -6180,6 +6192,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. Its §1 measures the p-value law, which this arm shares.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
 
 ## 2026-09-27 — the XOR mask erases substrate (ii) and a "slow" shared modulation; level 1 at unequal sizes; the family false-block rate
 
@@ -7620,6 +7633,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
 
+
 ## 2026-10-08 (sixth entry) — §4.1, §4.2 and §4.4: four events' windows repaired or excluded, the 30% rule and out-of-support values defined, leap seconds dropped, the bulk route and the HTML registry named
 
 **Status of analysis at time of amendment:** none on the real archive, whose host has returned 404 since 2026-05-06. Everything measured here reads the GCP Hypothesis Registry, which is public metadata: the snapshot of 2026-09-26, whose sha256 `ee5479c1…` matches the one recorded that day.
@@ -7697,6 +7711,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - **Why they are unmeasured.** In each, #72 was absent, and #223 and #274 spanned 42 and 6 days instead of 14 and 7 short windows. That is one event added and two reshaped, out of about 445. The runs on the old calendar, including any in progress, were not touched, and none was re-run.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
+
 
 ## 2026-10-08 (seventh entry) — §5.2 reads a bare time on the most recent date and rolls it past midnight; §5.3 centres a multi-window event on its median registered second
 
@@ -8120,6 +8135,7 @@ The 2026-10-07 §7.8 reconciliation checked A1 and the supplementary and did not
 - `docs/study2_translation_a_diagnostics.md` 2026-08-21 — **unaffected**. An argument about the holdout's scope.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-09.
+
 
 ## 2026-10-10 — §6.6 reads two window rules under the exact whole-week-shift null and decides on their min-p; Outcome 13's week-shift diagnostic is retired
 
@@ -8743,6 +8759,7 @@ K2's detection level is the value every reading function already used as its def
 - `docs/study2_sweep_diagnostics.md` 2026-10-10 — **unmeasured**: the curves' correlation was estimated on L2 series that include the arm.
 
 **Status:** Study 2 has no pre-registration; `proposal_study2.tex` is its binding document. Recorded for provenance. Decided by the protocol owner on 2026-10-20.
+
 
 ## 2026-10-21 — the §6.8.5 control's Type-I arms draw streams no design measurement read, and §11 says when a measurement may share a control's streams; §6.6's power sentence names its calendar and grid
 
@@ -11270,7 +11287,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - **Decided:** by the owner, 2026-11-26, the recommended one of three options put.
 
 **Sections affected:**
-- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row). *(Added 2026-11-27: §6.8.1's closing note, the Test-A arm's measured rate disclosed; 2026-11-28, the Phase-5 arm's.)*
+- `pre_registration.md` §6.8.1 (a paragraph on which p-values the arms read) and §6.8.2 (the same, the tiles moving with their event's dates); Appendix A (the Type-I rate conjunct's row and the Phase-5 arm's row). *(Added 2026-11-27: §6.8.1's closing note, the Test-A arm's measured rate disclosed.)*
 - `pre_registration.md` §7.8-D2 is not affected (below).
 - **Cascade into `proposal_v2.tex`:** §7.5, the contingency on Phase 3's calibration, which read "if Test A's permutation $p$-values are non-uniform under the null on the tuning set". The PDF is rebuilt in the same commit.
 - `proposal_study2.tex` is not affected; this is Study 1.
@@ -11288,7 +11305,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 
 **What is given up, stated.**
 - **Power against one miscalibrated rule** is lower at α/3 than the single stream's at α: the conjunct fails at 18 of 200 rather than 16.
-- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built. *(Measured 2026-11-27 on synthetic nulls at the tuning set's geometry, and decided. Over 4,000 replicates the Test-A arm fails a calibrated pipeline in 0.097 of arms, where independent, exactly calibrated streams read 0.082 ± 0.016 from a pool that size: within the measurement's resolution, about ±0.02, it meets the target. The owner's decision, 2026-11-27: the rate stands, disclosed. The Phase-5 arm failed every arm under the registered triple, its central p conservative under varying rosters, and is measured again under amendment 2026-11-27's construction. The measurements are in the field below.)* *(Measured 2026-11-28 under that construction, on 2,000 fresh replicates: the Phase-5 arm fails a calibrated pipeline in 0.093 of arms, where independent, exactly calibrated streams read 0.092 ± 0.026 from a pool that size. The owner's decision, 2026-11-28: the rate stands, disclosed.)*
+- **The false-block rate is a target, not a measurement.** The three streams are not independent (the halves share their permutations, and the central window lies inside the registered period), so the arm's size under the split levels is owed a measurement when the control is built. *(Measured 2026-11-27 on synthetic nulls at the tuning set's geometry, and decided. Over 4,000 replicates the Test-A arm fails a calibrated pipeline in 0.097 of arms, where independent, exactly calibrated streams read 0.082 ± 0.016 from a pool that size: within the measurement's resolution, about ±0.02, it meets the target. The owner's decision, 2026-11-27: the rate stands, disclosed. The Phase-5 arm failed every arm under the registered triple, its central p conservative under varying rosters, and is measured again under amendment 2026-11-27's construction. The measurements are in the field below.)*
 - **The combined decision p is reported, not tested** for uniformity, which it cannot have.
 
 **Measurements affected:**
@@ -11296,7 +11313,6 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase6_diagnostics.md` 2026-09-27 — **superseded**. Its arm size, up to about 0.09, is one stream's at α; the split-level arm's size is the 2026-11-27 measurement's. *(Updated 2026-11-27: this line read that the split-level arm's size had not been measured.)*
 - `docs/phase6_diagnostics.md` 2026-11-27 — **re-measured**. The split-level arms' false-block rate on 2,000 synthetic null replicates at the tuning set's geometry: the Test-A arm 0.100, the Phase-5 arm 1.000 under the registered triple.
 - `docs/phase6_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. 2,000 fresh replicates and a reference for a pool's own error: the Test-A arm 0.097 over all 4,000 against 0.082 ± 0.016 for independent calibrated streams; the flip half's excess does not replicate.
-- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **re-measured**. The Phase-5 arm under amendment 2026-11-27's construction: 0.093 on 2,000 fresh replicates, against 0.092 ± 0.026 for independent calibrated streams.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-26.
 
@@ -11331,8 +11347,7 @@ The two disagree by a factor that decides the verdict. An effect confined to one
 - `docs/phase5_diagnostics.md` 2026-11-26 — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-26 (second entry) — **basis**.
 - `docs/phase5_diagnostics.md` 2026-11-27 — **basis**.
-- `docs/phase6_diagnostics.md` 2026-11-27 — **superseded**. Its Phase-5 arm read the registered construction, and failed in every arm. *(Updated 2026-11-28: this line read **unmeasured**.)*
-- `docs/phase6_diagnostics.md` 2026-11-28 (third entry) — **re-measured**. The Phase-5 arm under the standardised construction, on 2,000 fresh replicates: it fails a calibrated pipeline in 0.093 of arms, on the 0.092 ± 0.026 of independent calibrated streams; the central stream is calibrated (5.4% below 0.05).
+- `docs/phase6_diagnostics.md` 2026-11-27 — **unmeasured**. Its Phase-5 arm read the registered construction, and failed in every arm; the arm under the standardised construction has not been measured.
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **unaffected**. The period reading's Phase 5 floor was measured at thirty eggs with every second valid, where the standardised triples are the triples under one affine map a coordinate, which the pooled standardisation undoes, up to each window's draw error.
 - `docs/phase5_diagnostics.md` 2026-11-27 (second entry) — **re-measured**. The construction's cost, which this entry estimated: 47 to 95 core-hours a run on the main set; the estimates hold.
 
@@ -11853,6 +11868,8 @@ The archives were read at six floors on the share of complete sub-paths. A floor
 3. **The bands bound an effect, not its significance**: at about 380,000 bins the sampling error on ρ is about 0.002, so a significance test would fail on departures too small to matter.
 
 **Measurements affected:** none. No certification has run.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
 
 ## 2026-11-29 (sixth entry) — Phase 5's period reading reads §7.1's interval as Test A's does: the permutation shift on its own block permutations
 
