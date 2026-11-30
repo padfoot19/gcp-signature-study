@@ -1,0 +1,260 @@
+"""Tests for ``gcpsig.controls.runners.period_floors`` — §9.2's period floors found at lock.
+
+Oracles:
+- the draws against production's generators at a constant parameter, bit for bit
+  (:class:`InterEggCorrelationGenerator`, :class:`MeanShiftGenerator`);
+- the push's size against its definition: the event's Stouffer Z over its registered seconds is
+  multiple · Z₀;
+- the tiles against production's rule (:func:`schedule_tile_starts`) and the windows' own seconds;
+- the crossing against a curve planted on the grid, worked by hand in log₁₀;
+- the final check against the Wilson interval and the median rule computed from their definitions;
+- a set: a strong spread carried by the sign-keeping half and a strong push by the sign-flipping
+  half, through production's readings.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
+from gcpsig.controls.calibration_utils import MEDIAN_RELATIVE_SE
+from gcpsig.controls.runners import period_floors as pf
+from gcpsig.controls.runners.event_set_calibration import wilson_ci
+from gcpsig.controls.synthetic import InterEggCorrelationGenerator, MeanShiftGenerator
+from gcpsig.supervised.period_rule import schedule_tile_starts
+
+REASON = "unit test of the period floors' producer"
+
+
+def _w(event_id: int, start: str, seconds: int) -> EventWindow:
+    t = pd.Timestamp(start, tz="UTC")
+    return EventWindow(event_id=event_id, start=t, end=t + pd.Timedelta(seconds=seconds))
+
+
+def _calendar() -> list[EventWindow]:
+    """Event 1: one hour; event 2: 600 s, shorter than a tile; event 3: two windows of 900 s."""
+    return [
+        _w(1, "2010-03-01 10:00:00", 3_600),
+        _w(2, "2010-04-01 12:00:00", 600),
+        _w(3, "2010-05-01 08:00:00", 900),
+        _w(3, "2010-05-01 20:00:00", 900),
+    ]
+
+
+class TestTheDraws:
+    def test_the_spread_at_a_constant_rho_is_generator_ii(self) -> None:
+        profile = np.full(300, 0.004)
+        got = pf.draw_seconds("spread", profile, 8, np.random.SeedSequence(11))
+        want = InterEggCorrelationGenerator(rho=0.004).generate(300, 8, seed=11)
+        np.testing.assert_array_equal(got, want)
+
+    def test_the_push_at_a_constant_shift_is_generator_i(self) -> None:
+        profile = np.full(300, 0.3)
+        got = pf.draw_seconds("push", profile, 8, np.random.SeedSequence(12))
+        want = MeanShiftGenerator(delta_sigma=0.3).generate(300, 8, seed=12)
+        np.testing.assert_array_equal(got, want)
+
+    def test_the_push_puts_its_multiple_of_z0_in_the_registered_seconds(self) -> None:
+        tiles = pf.event_tiles(_calendar())[0]
+        n, m = 30, 1.7
+        shift = pf.injection_profile("push", m, tiles, n)
+        # Each egg's mean shift is in SD; the network z a second is √N·shift; Stouffer over S_e.
+        stouffer = float(np.sum(math.sqrt(n) * shift) / math.sqrt(tiles.registered_seconds))
+        assert stouffer == pytest.approx(m * GCP_ANCHOR_Z0, rel=1e-12)
+
+    def test_the_spread_is_its_multiple_of_rho_w_on_registered_seconds_alone(self) -> None:
+        tiles = pf.event_tiles(_calendar())[1]  # 600 s in a 900-s tile
+        rho = pf.injection_profile("spread", 0.5, tiles, 30)
+        level = 0.5 * rho_window_equivalent(30, 600.0)
+        assert set(np.unique(rho)) == {0.0, level}
+        assert int(np.count_nonzero(rho)) == 600
+
+    def test_an_unknown_injection_or_a_negative_multiple_is_refused(self) -> None:
+        tiles = pf.event_tiles(_calendar())[0]
+        with pytest.raises(ValueError):
+            pf.injection_profile("window", 1.0, tiles, 30)
+        with pytest.raises(ValueError):
+            pf.injection_profile("spread", -0.1, tiles, 30)
+
+
+class TestTheTiles:
+    def test_the_tiles_are_production_s_and_their_registered_seconds_the_windows(self) -> None:
+        events = pf.event_tiles(_calendar())
+        assert [e.event_id for e in events] == [1, 2, 3]
+        one = pd.Timedelta(seconds=1)
+        for e, windows in zip(events, ([0], [1], [2, 3]), strict=True):
+            regs = [(_calendar()[i].start, _calendar()[i].end - one) for i in windows]
+            assert e.starts == schedule_tile_starts(regs)
+        assert [e.registered_seconds for e in events] == [3_600, 600, 1_800]
+        assert [int(e.registered.sum()) for e in events] == [3_600, 600, 1_800]
+        assert [len(e.starts) for e in events] == [4, 1, 2]
+
+    def test_an_empty_calendar_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            pf.event_tiles([])
+
+
+class TestTheGrid:
+    def test_seven_multiples_from_half_to_twice_the_provisional_point(self) -> None:
+        multiples = [pf.multiple_at("spread", k) for k in pf.grid_exponents()]
+        assert len(multiples) == 7
+        assert multiples[0] == pytest.approx(0.354) and multiples[-1] == pytest.approx(1.416)
+        assert multiples[3] == pytest.approx(0.708)
+        ratios = np.diff(np.log(multiples))
+        np.testing.assert_allclose(ratios, math.log(2) / 3)
+
+    def test_the_extension_is_two_more_steps_on_the_short_side(self) -> None:
+        searched = pf.grid_exponents()
+        assert pf.extension_exponents(searched, "up") == (4, 5)
+        assert pf.extension_exponents(searched, "down") == (-5, -4)
+
+
+class TestTheCrossing:
+    def test_the_crossing_is_linear_in_log10_between_the_bracketing_points(self) -> None:
+        curve = [(0.5, 100, 200), (1.0, 150, 200), (2.0, 190, 200)]  # 0.50, 0.75, 0.95
+        c = pf.read_crossing(curve)
+        frac = (0.80 - 0.75) / (0.95 - 0.75)
+        assert c.point == pytest.approx(10 ** (math.log10(1.0) + frac * math.log10(2.0)))
+        assert c.short is None
+
+    def test_a_curve_below_target_falls_short_upward_and_one_above_downward(self) -> None:
+        assert pf.read_crossing([(0.5, 10, 200), (1.0, 100, 200)]).short == "up"
+        assert pf.read_crossing([(0.5, 170, 200), (1.0, 190, 200)]).short == "down"
+
+    def test_an_ill_formed_curve_is_refused(self) -> None:
+        for curve in ([], [(1.0, 1, 2), (1.0, 2, 2)], [(1.0, 0, 0)]):
+            with pytest.raises(ValueError):
+                pf.read_crossing(curve)
+
+
+def _records(injection: str, multiple: float, k: int, n: int, seed: int) -> list[dict[str, Any]]:
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in range(n):
+        out.append(
+            {
+                "injection": injection,
+                "multiple": multiple,
+                "p_pair": 0.01 if i < k else 0.5,
+                "statistic_keep": float(rng.normal(5e-6, 1e-6)),
+                "statistic_flip": float(rng.normal(7e-6, 1e-6)),
+                "test_c_auc": float(rng.normal(0.52, 0.01)),
+                "phase5_statistic": float(rng.normal(1.4e-3, 2e-4)),
+            }
+        )
+    return out
+
+
+class TestTheFinalCheck:
+    def test_a_run_at_0_80_passes_and_its_floors_are_the_medians(self) -> None:
+        import statistics
+
+        records = _records("spread", 0.7, 320, 400, 1)
+        check = pf.final_check("spread", 0.7, records)
+        assert check.passed and (check.rejections, check.sets) == (320, 400)
+        assert check.wilson == wilson_ci(320, 400)
+        assert check.medians["period_keep"] == statistics.median(
+            r["statistic_keep"] for r in records
+        )
+        assert set(check.medians) == {"period_keep", "period_test_c_auc", "period_phase5"}
+
+    def test_a_rate_whose_interval_misses_0_80_fails(self) -> None:
+        assert not pf.final_check("push", 0.5, _records("push", 0.5, 280, 400, 2)).passed
+
+    def test_a_median_too_noisy_for_the_rule_fails(self) -> None:
+        records = _records("push", 0.5, 320, 400, 3)
+        rng = np.random.default_rng(4)
+        for r in records:
+            r["statistic_flip"] = float(rng.normal(1e-7, 1e-5))  # a median near 0, wide spread
+        check = pf.final_check("push", 0.5, records)
+        assert not check.passed and check.relative_se["period_flip"] > MEDIAN_RELATIVE_SE
+
+    def test_fewer_than_400_sets_or_a_foreign_set_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            pf.final_check("spread", 0.7, _records("spread", 0.7, 300, 399, 5))
+        records = _records("spread", 0.7, 320, 400, 6)
+        records[0]["multiple"] = 0.8
+        with pytest.raises(ValueError):
+            pf.final_check("spread", 0.7, records)
+
+
+class TestTheRefinement:
+    CURVE = ((0.5, 100, 200), (1.0, 150, 200), (2.0, 190, 200))
+
+    def test_a_first_pass_holds_its_floors(self) -> None:
+        r = pf.compose_injection(
+            "spread", self.CURVE, [(1.2, _records("spread", 1.2, 320, 400, 7))], extended=False
+        )
+        assert r.passed and not r.refined and set(r.floors) == set(pf.FLOORS_OF["spread"])
+
+    def test_a_failure_then_a_pass_is_refined_and_passes(self) -> None:
+        finals = [
+            (1.2, _records("spread", 1.2, 280, 400, 8)),
+            (1.3, _records("spread", 1.3, 322, 400, 9)),
+        ]
+        r = pf.compose_injection("spread", self.CURVE, finals, extended=False)
+        assert r.passed and r.refined and len(r.finals) == 2
+
+    def test_two_failures_fail_the_injection(self) -> None:
+        finals = [
+            (1.2, _records("spread", 1.2, 280, 400, 10)),
+            (1.3, _records("spread", 1.3, 281, 400, 11)),
+        ]
+        r = pf.compose_injection("spread", self.CURVE, finals, extended=False)
+        assert not r.passed and r.floors == {} and r.failure
+
+    def test_a_third_final_run_is_refused(self) -> None:
+        finals = [(1.2, _records("spread", 1.2, 280, 400, 12))] * 3
+        with pytest.raises(ValueError):
+            pf.compose_injection("spread", self.CURVE, finals, extended=False)
+
+    def test_the_refined_curve_holds_the_failed_point(self) -> None:
+        first = pf.final_check("spread", 1.2, _records("spread", 1.2, 280, 400, 13))
+        curve = pf.refined_curve(self.CURVE, first)
+        assert (1.2, 280, 400) in curve and len(curve) == 4
+
+
+def _set_calendar() -> list[EventWindow]:
+    """The three events above and seven of one tile, enough for Test C's five folds."""
+    more = [_w(10 + i, f"2011-0{1 + i % 9}-1{i} 09:00:00", 900) for i in range(7)]
+    return [*_calendar(), *more]
+
+
+class TestOneSet:
+    """Production's readings on a small calendar, eight eggs, declared exploratory.
+
+    At these sizes each injection reaches its own half alone: the other half reads null (measured
+    2026-11-30 at seed 2: a push of 6 gave p_keep 0.68, a spread of 20 p_flip 0.99), so a reading
+    that mixed the halves up, or an injection on the wrong seconds, fails here.
+    """
+
+    def _set(self, injection: str, multiple: float, seed: int, b: int = 99) -> dict[str, Any]:
+        return pf.run_set(
+            pf.event_tiles(_set_calendar()),
+            injection,
+            multiple,
+            c_phi=0.5,
+            n_eggs=8,
+            seed=np.random.SeedSequence(seed),
+            n_permutations=b,
+            exploratory_reason=REASON,
+        )
+
+    def test_a_spread_reaches_the_sign_keeping_half_alone(self) -> None:
+        r = self._set("spread", 20.0, 2, b=999)
+        assert r["carrying_half"] == "keep" and r["p_keep"] <= 0.01 < 0.05 < r["p_flip"]
+        assert set(r) >= {"statistic_keep", "statistic_flip", "test_c_auc", "phase5_statistic"}
+
+    def test_a_push_reaches_the_sign_flipping_half_alone(self) -> None:
+        r = self._set("push", 6.0, 2, b=999)
+        assert r["carrying_half"] == "flip" and r["p_flip"] <= 0.01 < 0.05 < r["p_keep"]
+
+    def test_the_same_seed_draws_the_same_set(self) -> None:
+        assert self._set("spread", 1.0, 3) == self._set("spread", 1.0, 3)
+        assert self._set("spread", 1.0, 3) != self._set("spread", 1.0, 4)
