@@ -149,6 +149,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_generator_routing.py",  # lock-in reminder 17: synthetic generators at rho_w
         "study1_genuineness_sliver.py",
         "study1_genuineness_validation.py",
+        # §6.8.6's period arm at lock (amendment 2026-11-30, third entry): its uniform half is
+        # generator (ii) at 2 rho_w(N, S_e), on synthetic sets; it reads no archive file.
+        "study1_genuineness_validation_period.py",
         "study1_lag_structure_verification.py",
         "study1_level_locus_parity.py",
         "study1_level_locus_persistence_verification.py",

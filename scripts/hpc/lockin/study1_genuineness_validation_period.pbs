@@ -1,0 +1,146 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.6's gate-validation, its period arm, at lock (NUS Atlas, PBS Pro): one replicate a task
+#
+# WHY: docs/commitment_registry.yaml, s1-genuineness-gate-validation-period. §10's §6.8.6 row reads
+#   both arms since amendment 2026-11-30 (third entry): a failure of either half of either arm, or
+#   either verdict missing, demotes Outcomes 1, 4, 6, 7 and 12.
+# WHAT: scripts/study1_genuineness_validation_period.py
+#   (gcpsig.controls.runners.genuineness_validation_period), one step per submission, by STEP:
+#   STEP=plan (one light job): the floors, c, N, events and calendar, from the period floors'
+#     verdict (PERIOD_FLOORS_VERDICT), checked against the event-set verdict (EVENT_SET_VERDICT) and
+#     the pinned main-set calendar (CALENDAR); written once to OUTDIR/plan.json.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the task): one replicate, its record written once
+#     to OUTDIR/records/. Task k is replicate k mod 1900 of half (uniform, carrier)[k // 1900]: the
+#     first stage is tasks 0-199 and 1900-2099. Run packed (pack_parallel.pbs, below), never as a
+#     serial array. A recorded task exits 0 at once; a task not due by the count is refused.
+#   STEP=compose (one light job): every record at this commit composed by the two-stage count, the
+#     verdict OUTDIR/genuineness_validation_period.json written once and read back. It goes into
+#     the verdict directory K is composed from (scripts/study1_lock_k.py).
+#   STEP=status (one light job): each half's records, its first stage, and the tasks due.
+# ORDER: after the registration commit R and §9.2's period floors' verdict (it reads their floors,
+#   c, N and events: the 464 the period rule admits, #223 left), before K. It reads no archive file.
+# THE COUNT: 200 replicates a half; a half passes at 197 or more, fails at 181 or fewer, and
+#   otherwise runs on to 1,900 (`due` then lists its replicates 200-1899) and passes at 1,805.
+# COST (not timed on Atlas; the pilot times it): a replicate draws each event's tiles and its five
+#   shadows' (6 x 23,235 tiles) and computes their sec. 5.1 features 31 times, once with every egg
+#   and once without each of the thirty: 4.32 million tile features. Measured on the workstation
+#   (2026-11-30, one core, the production calls on a planted 892-tile and a 96-tile event): 13.9-
+#   14.4 ms a tile feature, so about 17 core-hours a replicate; the registry's scoping read about 13
+#   on Vanda. Budget at 13-20 a replicate:
+#   - pilot: 4 replicates, 52-80 core-hours of work on a 12-core pack (12 x 20 h reserved = 240);
+#   - stage 1: 400 replicates (396 after the pilot), 5,200-8,000 core-hours; on 4 packs of 24
+#     cores (Atlas's 96-core cap) each pack runs 99 tasks in 5 rounds of 13-20 h: about 65-100 h;
+#   - stage 2, only for a half between the cuts: 1,700 replicates, 22,100-34,000 core-hours, about
+#     10-15 days at 96 cores; both halves 44,200-68,000.
+#   At Atlas's $0.01 a core-hour: stage 1 about $52-80, a half's stage 2 about $220-340.
+# MEMORY: measured 1.33 GB peak for the largest event's step (#51's 892 tiles, six schedules held,
+#   one variant's features at a time; same date and machine). A task also accumulates 31 variants'
+#   block sums over 464 events, about 0.95 GB by its end, when the events left are small: about
+#   1.5 GB a task at most. With the usual half again, 2.5 GB a task: a 12-core pack 32gb, a 24-core
+#   pack 64gb. The pilot's `/usr/bin/time -v` lines (Maximum resident set size, in each task's log)
+#   set stage 1's request at measured + ~50% if they read above this.
+# WALLTIME: a task cannot be split; 48 h covers one at twice the estimate. A pack: 240 h for 5
+#   rounds. A walltime kill loses only the tasks running, and a resubmitted pack skips the rest.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
+# lesson). Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R; S, OUT and V as below)
+#   R=$HOME/gcpsig-gvper; S=$R/scripts/study1_genuineness_validation_period.py
+#   J=$R/scripts/hpc/lockin/study1_genuineness_validation_period.pbs
+#   OUT=/hpctmp/$USER/s1_gvper && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   V=REPO=$R,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
+#   1. plan:
+#   qsub -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -v STEP=plan,$V,CALENDAR=<calendar>,PERIOD_FLOORS_VERDICT=<v>,EVENT_SET_VERDICT=<v> "$J"
+#   2. pilot, 2 replicates a half (tasks 0 1 1900 1901, the first stage's own, kept by it):
+#   PY $S packs --out $OUT --packs 1 --pilot > $OUT/packs_pilot.txt
+#   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at R
+#   qsub -q parallel -l select=1:ncpus=12:mem=32gb -l walltime=48:00:00 -N s1gvperP \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_pilot.txt,LOGDIR=$OUT/packs_pilot,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   3. stage 1, the other 396 tasks, four 24-core packs (memory from the pilot):
+#   PY $S packs --out $OUT --packs 4 > $OUT/packs_stage1.txt
+#   qsub -J 0-3 -q parallel -l select=1:ncpus=24:mem=64gb -l walltime=240:00:00 -N s1gvper1 \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_stage1.txt,LOGDIR=$OUT/packs_stage1,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   4. status (or PY $S status --out $OUT); if `due` lists tasks, a half runs on: deal them with
+#      `PY $S packs --out $OUT --packs 4 > $OUT/packs_stage2.txt` and submit as in 3.
+#   5. compose, once nothing is due:
+#   qsub -q serial -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 -v STEP=compose,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -N s1gvper
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run, compose or status)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_genuineness_validation_period.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/gvper_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §6.8.6 period arm, step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    : "${PERIOD_FLOORS_VERDICT:?PERIOD_FLOORS_VERDICT not set}"
+    : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
+    "$PY" "$SCRIPT" plan --period-floors-verdict "$PERIOD_FLOORS_VERDICT" \
+      --event-set-verdict "$EVENT_SET_VERDICT" --calendar "$CALENDAR" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" \
+      --notes "§6.8.6 period arm, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  status)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run, compose or status; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
