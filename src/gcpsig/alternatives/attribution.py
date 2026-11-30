@@ -169,6 +169,39 @@ def _named(verdicts: BatteryVerdicts, value: Coordinate) -> tuple[str, ...]:
     return tuple(section for name, section in SECTIONS.items() if getattr(verdicts, name) is value)
 
 
+#: §7.7's per-test level before any correction.
+ALPHA: Final[float] = 0.05
+#: §7.7's Bonferroni divisor: the primary tests engaged for a base Outcome 1, 4, 6 or 12,
+#: §6.9.1–§6.9.4 (amendment 2026-11-20, second entry). A test rule 4 leaves out does not change it.
+FALLBACK_DIVISOR: Final[int] = 4
+
+
+def per_test_alpha(base: BaseOutcome, *, fallback_adopted: bool, alpha: float = ALPHA) -> float:
+    """Return the level each primary test engaged for ``base`` reads at (§7.7).
+
+    ``alpha`` with no fallback. Under the Bonferroni fallback §9.4 adopts, α/4 = 0.0125 for a base
+    Outcome 1, 4, 6 or 12, whose four primary tests §6.9.1–§6.9.4 are engaged; a base Outcome 8
+    engages §6.9.9 alone, and one test needs no correction, so it reads ``alpha``.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.7 ("Calibration and fallback"), §9.4.
+    - ``docs/amendments.md`` 2026-11-20 (second entry).
+
+    Raises
+    ------
+    ValueError
+        If ``base`` is not one of the outcomes the battery modifies, or ``alpha`` is not in (0, 1).
+    """
+    if base not in BATTERY_OVERLAY_OUTCOMES:
+        raise ValueError(f"the battery does not modify {base!r}")
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
+    if not fallback_adopted or base is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE:
+        return float(alpha)
+    return float(alpha) / FALLBACK_DIVISOR
+
+
 def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
     """Return what §7.7's rules make of ``base`` under the battery's ``verdicts``.
 

@@ -65,6 +65,7 @@ from gcpsig.alternatives.device_family import (
 )
 from gcpsig.alternatives.egghosts import EggSite
 from gcpsig.alternatives.population_density import EggEffect, SiteOf, window_mean_squares
+from gcpsig.alternatives.stratified import ALPHA as STRATIFIED_ALPHA
 from gcpsig.alternatives.stratified import (
     MIN_EVENTS,
     N_BOOT,
@@ -211,6 +212,7 @@ def run_period_stratified_test(
     depth: int = PERIOD_DEPTH,
     n_boot: int = N_BOOT,
     min_events: int = MIN_EVENTS,
+    alpha: float = STRATIFIED_ALPHA,
 ) -> StratifiedResult:
     """Run §6.9.1's or §6.9.3's statistic on the period reading (amendment 2026-11-26, second entry).
 
@@ -257,6 +259,7 @@ def run_period_stratified_test(
         baselines=SHADOW_BASELINES,
         tie_corrected=False,
         resampled=RESAMPLED,
+        alpha=alpha,
     )
 
 
@@ -687,6 +690,8 @@ class PeriodTimingResult:
     shadow_metric_means: tuple[float, float, float]
     n_blocks: int
     n_permutations: int
+    #: The level the joint p was read at (§7.7's fallback reads α/4).
+    alpha: float = TIMING_ALPHA
 
 
 def _weighted_means(vectors: Sequence[F64]) -> tuple[F64, F64]:
@@ -707,6 +712,7 @@ def run_period_timing_test(
     n_permutations: int,
     seed: int | None = None,
     exploratory_reason: str | None = None,
+    alpha: float = TIMING_ALPHA,
 ) -> PeriodTimingResult:
     """Run §6.9.4 on each block's ``(6, tiles, 3)`` data-handling 3-vectors under the block null.
 
@@ -746,7 +752,9 @@ def run_period_timing_test(
         raise ValueError("non-finite §6.9.4 period statistic: check the tiles' metrics")
     p = (1 + (permuted >= observed[None, :]).sum(axis=0)) / (n_permutations + 1)
     event_means, shadow_means = _weighted_means(raw)
-    rejected = bool(p[0] < TIMING_ALPHA)
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
+    rejected = bool(p[0] < alpha)
     return PeriodTimingResult(
         control_id="§6.9.4",
         rejected=rejected,
@@ -767,4 +775,5 @@ def run_period_timing_test(
         ),
         n_blocks=n,
         n_permutations=n_permutations,
+        alpha=float(alpha),
     )

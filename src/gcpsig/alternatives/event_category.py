@@ -39,6 +39,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.acquisition.registry import EventRecord
+from gcpsig.alternatives.stratified import ALPHA as STRATIFIED_ALPHA
 from gcpsig.alternatives.stratified import (
     MIN_EVENTS,
     N_BOOT,
@@ -235,6 +236,7 @@ def run_event_category_test(
     seed: int,
     n_boot: int = N_BOOT,
     min_events: int = MIN_EVENTS,
+    alpha: float = STRATIFIED_ALPHA,
     baselines: BaselineResampling = "matched",
     tie_corrected: bool = False,
 ) -> StratifiedResult:
@@ -258,6 +260,7 @@ def run_event_category_test(
         seed=seed,
         n_boot=n_boot,
         min_events=min_events,
+        alpha=alpha,
         baselines=baselines,
         tie_corrected=tie_corrected,
     )

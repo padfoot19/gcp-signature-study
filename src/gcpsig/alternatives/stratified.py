@@ -60,8 +60,27 @@ F64 = npt.NDArray[np.float64]
 MIN_EVENTS: Final[int] = 30
 #: B_bs, the paired bootstrap's iterations.
 N_BOOT: Final[int] = 5_000
-#: The interval's percentiles: a two-sided 95%.
+#: The level the verdict reads, two-sided: §6.9.1's 95% interval. Under §7.7's Bonferroni
+#: fallback the test reads at α/4 = 0.0125 (:func:`gcpsig.alternatives.attribution.per_test_alpha`).
+ALPHA: Final[float] = 0.05
+#: The interval's percentiles at :data:`ALPHA`: a two-sided 95%.
 CI_PERCENTILES: Final[tuple[float, float]] = (2.5, 97.5)
+
+
+def interval_percentiles(alpha: float) -> tuple[float, float]:
+    """Return a two-sided interval's percentiles at ``alpha``: (2.5, 97.5) at 0.05, exactly.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` is not in (0, 1).
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
+    low = 100.0 * alpha / 2.0
+    return low, 100.0 - low
+
+
 #: The three verdicts a pair or a test can read.
 CONSISTENT: Final[str] = "consistent"
 NOT_SUPPORTED: Final[str] = "not_supported"
@@ -137,6 +156,8 @@ class StratifiedResult:
     baselines: str
     tie_corrected: bool
     criterion: Mapping[str, Any]
+    #: The level the pairs' intervals were read at (§7.7's fallback reads α/4).
+    alpha: float = ALPHA
 
 
 @dataclass(frozen=True, eq=False)
@@ -333,6 +354,7 @@ def run_stratified_test(
     min_events: int = MIN_EVENTS,
     baselines: BaselineResampling = "matched",
     tie_corrected: bool = False,
+    alpha: float = ALPHA,
 ) -> StratifiedResult:
     """Run the stratified statistic: each stratum's MMD², each pair's difference, and the verdict.
 
@@ -369,6 +391,7 @@ def run_stratified_test(
         baselines=baselines,
         tie_corrected=tie_corrected,
         resampled="events",
+        alpha=alpha,
     )
 
 
@@ -386,6 +409,7 @@ def compose_stratified(
     baselines: str,
     tie_corrected: bool,
     resampled: str,
+    alpha: float = ALPHA,
 ) -> StratifiedResult:
     """Return the stratified result from each stratum's statistic and its bootstrap replicates.
 
@@ -398,14 +422,15 @@ def compose_stratified(
     ValueError
         If a replicate of a stratum at the minimum has an arm with fewer than two rows.
     """
+    percentiles = interval_percentiles(alpha)
     own: dict[str, tuple[float, float] | None] = {}
     for name, draws in replicates.items():
         if contributing[name] < min_events or not np.isfinite(draws).all():
             own[name] = None
         else:
             own[name] = (
-                float(np.percentile(draws, CI_PERCENTILES[0])),
-                float(np.percentile(draws, CI_PERCENTILES[1])),
+                float(np.percentile(draws, percentiles[0])),
+                float(np.percentile(draws, percentiles[1])),
             )
     pairs = []
     for a, b in combinations(list(names), 2):
@@ -417,7 +442,7 @@ def compose_stratified(
         difference = replicates[a] - replicates[b]
         if not np.isfinite(difference).all():
             raise ValueError(f"a resample left {a} or {b} with an arm of fewer than two rows")
-        low, high = (float(np.percentile(difference, q)) for q in CI_PERCENTILES)
+        low, high = (float(np.percentile(difference, q)) for q in percentiles)
         excludes = low > 0.0 or high < 0.0
         pairs.append(
             PairDifference(
@@ -440,8 +465,12 @@ def compose_stratified(
         c_phi=c_phi,
         baselines=baselines,
         tie_corrected=tie_corrected,
+        alpha=alpha,
         criterion={
-            "interval": f"percentile, 2.5 to 97.5, of the paired bootstrap over {resampled}",
+            "interval": (
+                f"percentile, {percentiles[0]:g} to {percentiles[1]:g}, of the paired bootstrap "
+                f"over {resampled}"
+            ),
             "consistent": "some pair's interval excludes zero with both strata at the minimum",
             "underpowered": "otherwise, some stratum under the minimum of contributing events",
             "not_supported": "otherwise",

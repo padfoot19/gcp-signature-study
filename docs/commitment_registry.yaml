@@ -11941,6 +11941,15 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-30 (branch s1-fold-2015): THE FALLBACK'S PER-TEST LEVEL IS BUILT, unused yet.
+      alternatives.attribution.per_test_alpha gives §7.7's divisor (alpha/4 = 0.0125 for a base
+      Outcome 1, 4, 6 or 12 under the fallback, alpha for a base Outcome 8 and without it), and each
+      primary test's runner reads at a given level: §6.9.1 and §6.9.3 central and period
+      (stratified.compose_stratified's percentiles at 100*alpha/2, exactly 2.5 and 97.5 at 0.05),
+      §6.9.2 (the HC3 slope interval), §6.9.4's period reading (p < alpha; the central one already
+      took alpha). At 0.05 every result is the default call's. 11 planted faults caught. Still
+      absent: the producer that measures the rate on both readings and adopts the fallback, and
+      the gate's refusal of a rate still above 0.10 under it (amendment 2026-11-29, ninth entry).
       FILED by the §10 reconciliation (2026-10-08). The battery's primary tests are mostly unbuilt
       (s1-battery-*), and nothing measures the joint rate or applies the fallback.
       s1-battery-mask-family-pairwise's note records the divisor's move from alpha/4 to alpha/5

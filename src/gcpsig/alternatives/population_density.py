@@ -354,6 +354,8 @@ def _regress(
     effects: Mapping[Unit, EggEffect],
     log_population: Mapping[Unit, float],
     eggs: tuple[Unit, ...],
+    *,
+    alpha: float = ALPHA,
 ) -> Slope | None:
     """Return the slope over ``eggs``, or ``None`` where it has no interval.
 
@@ -372,6 +374,7 @@ def _regress(
         return ols_slope(
             np.asarray([log_population[egg] for egg in eggs], dtype=np.float64),
             np.asarray([effects[egg].delta for egg in eggs], dtype=np.float64),
+            alpha=alpha,
         )
     except SlopeUndefinedError:
         return None
@@ -384,6 +387,7 @@ def run_population_density_test(
     radius_km: float = RADIUS_KM,
     min_events: int = MIN_EVENTS,
     min_eggs: int = MIN_EGGS,
+    alpha: float = ALPHA,
 ) -> PopulationDensityResult:
     """Run §6.9.2 and return its result.
 
@@ -399,6 +403,9 @@ def run_population_density_test(
         The radius the verdict reads. The others are reported as robustness.
     min_events, min_eggs
         The minimum of contributing events an egg, and of contributing eggs.
+    alpha
+        The slope interval's level, two-sided: 0.05, or α/4 = 0.0125 under §7.7's Bonferroni
+        fallback (:func:`gcpsig.alternatives.attribution.per_test_alpha`).
 
     Raises
     ------
@@ -418,7 +425,7 @@ def run_population_density_test(
         )
 
     eggs = usable(radius_km)
-    slope = _regress(effects, log_population[radius_km], eggs)
+    slope = _regress(effects, log_population[radius_km], eggs, alpha=alpha)
     if len(eggs) < min_eggs or slope is None:
         verdict = UNDERPOWERED
     elif slope.interval[0] > 0.0 or slope.interval[1] < 0.0:
@@ -443,7 +450,7 @@ def run_population_density_test(
         },
         min_events=min_events,
         min_eggs=min_eggs,
-        alpha=ALPHA,
+        alpha=alpha,
         radius_km=radius_km,
         criterion={
             "statistic": "OLS slope of the per-egg event-minus-baseline mean squared z on "
