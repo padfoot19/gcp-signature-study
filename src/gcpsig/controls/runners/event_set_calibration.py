@@ -351,6 +351,12 @@ _ARM_GEN_III: Final[int] = 9
 _ARM_GEN_IV: Final[int] = 10
 #: The (iii) run's generator-(ii) Phase-5 positive control at ρ_w (review, chunk 4, I4).
 _ARM_GEN_III_POSITIVE: Final[int] = 12
+#: §6.8.7's period reading (:mod:`gcpsig.controls.runners.period_reading`; amendment 2026-11-30,
+#: third entry): its window placement and its field placement, each a replicate of this engine at
+#: its own slot, whose fifth child seeds what the period rule adds (:class:`ReplicateDraws`). Tags
+#: no other module, script or dated measurement uses, so no stream here was drawn before.
+_ARM_PERIOD_READING_WINDOW: Final[int] = 6_871
+_ARM_PERIOD_READING_FIELD: Final[int] = 6_872
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
 _N_CHANNELS: Final[int] = 4
