@@ -83,6 +83,7 @@ from gcpsig.controls.runners.phase4_anomaly_scan import (
 )
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
+from tests.acquisition.phase1_days import write_phase1_verdict
 from tests.controls.gcp_days import raw_days_from_parquet
 
 pytestmark = pytest.mark.slow
@@ -242,14 +243,17 @@ def _steps(
     kind: str,
     *,
     clone_archive: Path | None = None,
+    phase1_verdict: Path | None = None,
     **compose: str,
 ) -> None:
     """The driver's fit, three scan blocks (two through the fork pool) and compose. A real fit waits
-    for the built clone's archive, ``clone_archive``."""
+    for the built clone's archive, ``clone_archive``, and for a reproduced Phase-1 verdict,
+    ``phase1_verdict`` (the Phase-1 hold, amendment 2026-11-29, eighth entry)."""
     common = ["--archive", str(archive), "--out", str(out)]
     fit = ["fit", *common, "--calendar", str(calendar), kind, "--first", FIRST.isoformat()]
     fit += ["--last", LAST.isoformat(), "--chunk-days", str(CHUNK_DAYS)]
     fit += [] if clone_archive is None else ["--clone-archive", str(clone_archive)]
+    fit += [] if phase1_verdict is None else ["--phase1-verdict", str(phase1_verdict)]
     assert drv.main([*fit, "--per-block", str(PER_BLOCK)]) == 0
     for index, workers in ((0, 2), (1, 2), (2, 1)):
         assert drv.main(["scan", "--index", str(index), *common, "--workers", str(workers)]) == 0
@@ -287,7 +291,13 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
             one, root / "runner.json", git_commit=HEAD, timestamp=_FIXED
         )
         _steps(
-            archive, out, calendar, "--real", clone_archive=clone_archive, clone_run=str(clone_out)
+            archive,
+            out,
+            calendar,
+            "--real",
+            clone_archive=clone_archive,
+            phase1_verdict=write_phase1_verdict(root / "phase1" / "phase1_reproduction.json", HEAD),
+            clone_run=str(clone_out),
         )
     return Built(
         archive=archive,
