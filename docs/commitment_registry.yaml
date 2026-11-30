@@ -9623,7 +9623,7 @@ commitments:
       proposal_study2.tex sec:boundary-commit item 1; app:fam-geography ("the GKG locations
       (V1LOCATIONS country codes) provide the conflict-skew cross-check"; "The cross-check is the
       primary's N_eff with the corpus swapped"; "a bin's state follows the GKG's presence, not the
-      Event table's"); app:fam-severity ("a surge-relative variant (severe-type coverage above a
+      mentions stream's that the primary's follows"); app:fam-severity ("a surge-relative variant (severe-type coverage above a
       ninety-day baseline) that de-trends without coverage weighting"; "The variant counts each of
       a bin's distinct real-world events once, after the GlobalEventID declustering, whatever its
       mentions"); amendments.md 2026-11-29 (eleventh entry), items 3 and 4
