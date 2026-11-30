@@ -16,9 +16,24 @@ stream), build the period rule's blocks through the one helper Phase 3's driver 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the
 main set only after K.
 
+The Phase-1 hold
+----------------
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold", which covers the real-archive Phases 3–5
+(amendment 2026-11-29, eighth entry). Each run states its kind: ``--real``, the cleaned archive
+after K, or ``--synthetic-stand-in``, a dry run on a synthetic archive. A real run names the
+Phase-1 verdict (``--phase1-verdict``) and is refused, before it reads any archive file, unless that
+verdict reads ``reproduced``, was written at this commit and covers the main set
+(:func:`gcpsig.supervised.phase3.driver.admit_archive_run`, Phase 3's own admission, through
+:func:`gcpsig.acquisition.phase1_run.require_reproduced`); the hold's refusal exits 3, any other
+refusal 1. A dry run takes no verdict. The record names the run's kind and the verdict it was
+released on.
+
 Usage::
 
-    python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT [--registered FILE]
+    python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT \
+        --real --phase1-verdict P1OUT/phase1_reproduction.json
+    python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT \
+        --synthetic-stand-in --registered SCRATCH/registered.yaml
 """
 
 from __future__ import annotations
@@ -27,13 +42,39 @@ import argparse
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Any
 
+from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
+from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.period import headline_period_blocks
+
+#: The Phase-1 hold's exit, apart from every other refusal's 1, as Phase 3's job has it.
+ORDER_REFUSED = 3
+
+
+def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
+    """Pass the Phase-1 hold, before any archive file is read; the verdict seen, or ``None``."""
+    stand_in = bool(args.synthetic_stand_in)
+    commit: str | None = None
+    if not stand_in:
+        try:
+            commit = start_state(Path(__file__))
+        except RuntimeError as exc:
+            raise SystemExit(f"FATAL: {exc}") from None
+    verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
+    try:
+        return admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+    except Phase1HoldError as held:
+        print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    except ValueError as refused:
+        raise SystemExit(f"refused: {refused}") from None
 
 
 def main() -> int:
@@ -46,6 +87,14 @@ def main() -> int:
     parser.add_argument("--error-list", type=Path, default=None)
     parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     parser.add_argument("--out", type=Path, required=True)
+    kind = parser.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
+    kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
+    parser.add_argument(
+        "--phase1-verdict",
+        default=None,
+        help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+    )
     args = parser.parse_args()
     try:
         config = run.Phase5Config.from_registered(load_registered(args.registered))
@@ -54,6 +103,7 @@ def main() -> int:
     path = args.out / "phase5_record.json"
     if path.exists():
         sys.exit(f"refused before reading: {path} already exists")
+    hold = _admit(args)
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     index = build_archive_index(args.processed, first, last)
@@ -68,7 +118,9 @@ def main() -> int:
     )
     args.out.mkdir(parents=True, exist_ok=True)
     try:
-        run.write_phase5_record(run.phase5_record(result, prepared), path, config=config)
+        body = run.phase5_record(result, prepared)
+        body = {**body, "synthetic_stand_in": bool(args.synthetic_stand_in), "phase1_verdict": hold}
+        run.write_phase5_record(body, path, config=config)
     except (RuntimeError, FileExistsError) as refused:
         sys.exit(f"refused: {refused}")
     zone = result.primary.zone

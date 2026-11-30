@@ -328,10 +328,11 @@ def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
     out = tmp_path / "out"
     argv = ["x", "--processed", str(archive), "--registry", "r", "--registered", str(registered)]
     argv += ["--out", str(out), "--first", FIRST.isoformat(), "--last", LAST.isoformat()]
-    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(sys, "argv", [*argv, "--synthetic-stand-in"])
     assert module.main() == 0
     assert [v.floors.period_phase5 for v in loaded] == [1.437e-3]  # the file named, loaded
     doc = json.loads((out / "phase5_record.json").read_text(encoding="utf-8"))
+    assert doc["synthetic_stand_in"] is True and doc["phase1_verdict"] is None
     assert (
         doc["primary"]["reading"]["p"]
         == run.run_phase5_on_archive(setup["prepared"], setup["config"], archive).primary.reading.p
@@ -399,7 +400,9 @@ class TestFromRegistered:
         elif kind == "off_grid":
             path = _written(_set(_document(), "c_phi", 0.7), tmp_path)
         argv = ["x", "--processed", str(tmp_path), "--registry", "r", "--registered", str(path)]
-        monkeypatch.setattr(sys, "argv", [*argv, "--out", str(tmp_path / "out")])
+        monkeypatch.setattr(
+            sys, "argv", [*argv, "--out", str(tmp_path / "out"), "--synthetic-stand-in"]
+        )
         with pytest.raises(SystemExit) as refused:
             module.main()
         assert refused.value.code not in (0, None)
@@ -472,6 +475,10 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert "git ls-files --error-unmatch configs/registered.yaml" in code
     assert "git diff --quiet HEAD -- configs/registered.yaml" in code
     assert '--registered "$REGISTERED"' in code and "CONFIG" not in code
+    assert ': "${PHASE1_VERDICT:?set PHASE1_VERDICT' in code
+    assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
+    assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code
+    assert "a real run reads K's configs/registered.yaml" in code
 
 
 def test_below_the_floor_without_a_reason_the_run_refuses_before_reading(
@@ -488,3 +495,96 @@ def test_below_the_floor_without_a_reason_the_run_refuses_before_reading(
     config = replace(setup["config"], exploratory_reason=None)
     with pytest.raises(ProtocolViolationError):
         run.run_phase5_on_archive(setup["prepared"], config, archive)
+
+
+class TestThePhase1Hold:
+    """§11's hold on a real run (amendment 2026-11-29, eighth entry), through the script's entry.
+
+    Oracle: the shared hold's own refusals (:func:`gcpsig.acquisition.phase1_run.require_reproduced`),
+    reached through Phase 3's admission at the call site; no archive file is read before it.
+    """
+
+    def _argv(self, tmp_path: Path, *kind: str) -> list[str]:
+        from tests.test_registered import _document, _written
+
+        registered = _written(_document(), tmp_path)
+        argv = [
+            "x",
+            "--processed",
+            str(tmp_path),
+            "--registry",
+            "r",
+            "--registered",
+            str(registered),
+        ]
+        return [*argv, "--out", str(tmp_path / "out"), *kind]
+
+    def _no_read(self, module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        def read(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the archive was read before the hold")
+
+        monkeypatch.setattr(module, "build_archive_index", read)
+        monkeypatch.setattr(module, "load_event_registry", read)
+        monkeypatch.setattr(module, "start_state", lambda _: "a" * 40)
+
+    @pytest.mark.parametrize("verdict", [None, "unreadable"])
+    def test_a_real_run_without_a_releasing_verdict_exits_3_before_any_read(
+        self, verdict: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sys
+
+        module = _job()
+        self._no_read(module, monkeypatch)
+        kind = ["--real"]
+        if verdict is not None:
+            bad = tmp_path / "phase1_reproduction.json"
+            bad.write_text("not a verdict", encoding="utf-8")
+            kind += ["--phase1-verdict", str(bad)]
+        monkeypatch.setattr(sys, "argv", self._argv(tmp_path, *kind))
+        with pytest.raises(SystemExit) as held:
+            module.main()
+        assert held.value.code == module.ORDER_REFUSED == 3
+
+    def test_a_dry_run_given_a_verdict_is_refused_but_not_as_the_hold(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sys
+
+        module = _job()
+        self._no_read(module, monkeypatch)
+        argv = self._argv(tmp_path, "--synthetic-stand-in", "--phase1-verdict", str(tmp_path / "v"))
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as refused:
+            module.main()
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_real_run_names_its_commit_to_the_hold_and_records_what_released_it(
+        self, setup: dict[str, Any], archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The hold set at the call site, so the run's own wiring is what is tested."""
+        import json
+        import sys
+
+        module = _job()
+        monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
+        monkeypatch.setattr(module, "start_state", lambda _: "c" * 40)
+        monkeypatch.setattr(
+            run.Phase5Config, "from_registered", staticmethod(lambda values: setup["config"])
+        )
+        seen: list[tuple[Any, ...]] = []
+
+        def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
+            seen.append((verdict, synthetic_stand_in, git_head))
+            return {"verdict": str(verdict), "git_commit": git_head}
+
+        monkeypatch.setattr(module, "admit_archive_run", hold)
+        verdict = tmp_path / "phase1_reproduction.json"
+        argv = self._argv(tmp_path, "--real", "--phase1-verdict", str(verdict))
+        argv[argv.index("--processed") + 1] = str(archive)
+        argv += ["--first", FIRST.isoformat(), "--last", LAST.isoformat()]
+        monkeypatch.setattr(sys, "argv", argv)
+        assert module.main() == 0
+        assert seen == [(verdict, False, "c" * 40)]
+        doc = json.loads((tmp_path / "out" / "phase5_record.json").read_text(encoding="utf-8"))
+        assert doc["synthetic_stand_in"] is False
+        assert doc["phase1_verdict"] == {"verdict": str(verdict), "git_commit": "c" * 40}

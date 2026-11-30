@@ -7636,7 +7636,7 @@ commitments:
       §11's two checks fix (amendment 2026-11-10, seventh entry; s1-phase1-reproduction-tolerance),
       and a failure to reproduce triggers a Phase 1 HOLD plus an amendment — a gate with both a
       trigger and a consequence.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.reproduction.reproduce_published_result
       - gcpsig.acquisition.reproduction.Phase1Reproduction
@@ -7653,13 +7653,23 @@ commitments:
       - tests/acquisition/test_phase1_run_driver.py
       - tests/supervised/phase3/test_phase1_hold.py
       - tests/controls/test_phase4_run_driver.py
+      - tests/network/test_phase5_run.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
       - src/gcpsig/supervised/phase3/driver.py
       - src/gcpsig/controls/phase4_run.py
       - scripts/study1_phase3_run.py
       - scripts/study1_phase4_run.py
+      - scripts/study1_phase5_run.py
     note: >
+      2026-11-30 (branch s1-fold-2015): PHASE 5 HOLDS TOO, so the consequence is built for all
+      three real-archive phases and the status is implemented. scripts/study1_phase5_run.py states
+      --real or --synthetic-stand-in; a real run passes Phase 3's own admission
+      (supervised.phase3.driver.admit_archive_run, so require_reproduced) with the commit
+      start_state names, before its first archive read (the index), and exits 3 on the hold, 1 on
+      any other refusal; a dry run takes no verdict; the record carries synthetic_stand_in and the
+      verdict seen. Its job file passes KIND=real|dry and PHASE1_VERDICT as Phase 3's does, a real
+      run on K's file only. Five call-site mutants each fail a test.
       2026-11-29 (second build): THE CONSEQUENCE IS BUILT FOR PHASES 3 AND 4, not yet for Phase 5,
       so the status stays implemented_unwired. The trigger's timing is settled (amendment
       2026-11-29, eighth entry, below), and the hold built here is what that entry reads: "its
