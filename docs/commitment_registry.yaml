@@ -905,8 +905,8 @@ commitments:
       the six salience families and their primary functions. The item's "with the sibling and
       variant sets of Appendix app:families" is a separate commitment:
       s2-01b-family-sibling-and-variant-sets (implemented_unwired since 2026-11-28, seventeen
-      constructs), s2-01h (implemented_unwired since 2026-11-30, three), s2-01f (absent, three)
-      and s2-01g (deferred, one). Until 2026-09-12 this statement
+      constructs), s2-01h (implemented_unwired since 2026-11-30, three), s2-01i
+      (implemented_unwired since 2026-11-30, two), s2-01f (absent, one) and s2-01g (deferred, one). Until 2026-09-12 this statement
       read "with siblings/variants" under `status: implemented` (the l2/ chunk-2 commitments lens).
     status: implemented
     symbols:
@@ -9397,8 +9397,8 @@ commitments:
       count and its growth-only comparator; severity's other three QuadClass shares, signed and
       absolute coverage-weighted Goldstein, and the CAMEO mass-violence root share; impact's
       deduplicated-sum arm, AFFECT, WOUND and the de-diurnalised variant. The rest of the set is
-      s2-01h (three siblings defined 2026-11-29 and built 2026-11-30), s2-01f (absent), s2-01g
-      (deferred) and s2-08a/b/c (build-deferred artifacts).
+      s2-01h and s2-01i (five siblings defined 2026-11-29 and built 2026-11-30), s2-01f (absent),
+      s2-01g (deferred) and s2-08a/b/c (build-deferred artifacts).
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.families.attention.source_breadth_salience
@@ -9499,20 +9499,25 @@ commitments:
     study: 2
     source: >
       proposal_study2.tex sec:boundary-commit item 1; app:fam-attention ("Themes (V1THEMES),
-      surge-relative, are a logged sibling"); app:fam-geography ("the GKG locations (V1LOCATIONS
-      country codes) provide the conflict-skew cross-check"); app:fam-severity ("a surge-relative
-      variant (severe-type coverage above a ninety-day baseline) that de-trends without coverage
-      weighting")
+      surge-relative, are a logged sibling")
     statement: >
-      the three pre-committed siblings of app:families still unbuilt: the V1THEMES surge-relative
-      GKG-breadth sibling, geography's GKG V1LOCATIONS cross-check, and severity's surge-relative
-      variant. Until 2026-11-30 this entry held six; volume's share-of-total and surprise's
-      rise-time and forecast-residual siblings were built that day and are s2-01h.
+      the one pre-committed sibling of app:families still unbuilt: the V1THEMES surge-relative
+      GKG-breadth sibling. Until 2026-11-30 this entry held six; volume's share-of-total and
+      surprise's rise-time and forecast-residual siblings were built that day and are s2-01h, and
+      geography's GKG V1LOCATIONS cross-check and severity's surge-relative variant were built the
+      same day and are s2-01i.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      SPLIT AGAIN 2026-11-30 (second build that day): the V1LOCATIONS cross-check (item 3) and
+      severity's surge-relative variant (item 4) were built
+      (docs/study2_families_diagnostics.md 2026-11-30, second entry) and moved to
+      s2-01i-gkg-locations-and-surge-relative-siblings, implemented_unwired; their source
+      quotations moved with them. Left here: V1THEMES breadth (item 2), which needs a (bin, theme,
+      source) reach pass and waits on its debut count. The paragraphs below are this entry's
+      history.
       SPLIT 2026-11-30, as s2-01b and s2-01f were split on 2026-11-28: the three of the six the
       eleventh entry of 2026-11-29 defined that need only code and the existing L1 inputs were
       built (docs/study2_families_diagnostics.md 2026-11-30) and moved to
@@ -9611,6 +9616,78 @@ commitments:
       and a quadratic (residual (k+1)(k+2)/6, 325/3 at a full window); every guard and rule was
       killed at its call site after an unmutated control (the diagnostics entry lists them).
       Persistence's own NaN-as-0 (the drafts' F3) is not changed here and not copied.
+
+  - id: s2-01i-gkg-locations-and-surge-relative-siblings
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit item 1; app:fam-geography ("the GKG locations
+      (V1LOCATIONS country codes) provide the conflict-skew cross-check"; "The cross-check is the
+      primary's N_eff with the corpus swapped"; "a bin's state follows the GKG's presence, not the
+      Event table's"); app:fam-severity ("a surge-relative variant (severe-type coverage above a
+      ninety-day baseline) that de-trends without coverage weighting"; "The variant counts each of
+      a bin's distinct real-world events once, after the GlobalEventID declustering, whatever its
+      mentions"); amendments.md 2026-11-29 (eleventh entry), items 3 and 4
+    statement: >
+      two of the six siblings s2-01f held, defined by amendment 2026-11-29 (eleventh entry) and
+      built 2026-11-30, each a logged sibling attached as an exploratory column and not swept
+      (the third entry of that date, item 1): geography's GKG V1LOCATIONS cross-check, the
+      primary's N_eff with the corpus swapped to contemporaneous GKG articles, each counting once
+      per distinct country code, records before 2015-03-01 16:00 UTC excluded, the primary's
+      stratum-relative trailing-90-day z, gated on the GKG's presence; and severity's
+      surge-relative variant, the share of a bin's distinct declustered real-world events with
+      QuadClass 4, each counted once whatever its mentions, unbridged mentions skipped and
+      counted, growth-only trailing-90-day z, gated on the mentions.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.geography.LOCATION_CODES_CLEAN_FROM
+      - gcpsig.study2.gdelt.families.geography.country_breadth
+      - gcpsig.study2.gdelt.families.geography.gkg_locations_salience
+      - gcpsig.study2.gdelt.families.severity.DeclusteredEvent
+      - gcpsig.study2.gdelt.families.severity.geid_declustered_event_map
+      - gcpsig.study2.gdelt.families.severity.surge_relative_event_counts
+      - gcpsig.study2.gdelt.families.severity.surge_relative_salience
+      - gcpsig.study2.gdelt.l2.sibling_columns.LoggedSibling
+      - gcpsig.study2.gdelt.l2.sibling_columns.LOGGED_SIBLINGS
+    exercised_by:
+      - tests/study2/gdelt/families/test_locations_and_surge_siblings.py
+      - tests/study2/gdelt/families/test_empty_input.py
+      - tests/study2/gdelt/l2/test_sibling_columns.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-30 (the second sibling build that day), UNWIRED, as s2-01b's and s2-01h's
+      siblings are: `geo_gkg_locations` beside `geo_neff` on the GKG presence stream and
+      `severity_surge_relative` beside `severity_matconf` on the mentions, each a LOGGED_SIBLINGS
+      entry with a compute over L1Tables, attached as `sal_exploratory_<id>` /
+      `state_exploratory_<id>`; no roster entry computes them and no driver runs the attach at
+      full span. A NEW SPLIT rather than an extension of s2-01h, whose id and statement name its
+      three siblings: these two read other columns and other machinery (GKG locations; the
+      frozen-key declustering), and an entry per build keeps each one's evidence with it.
+      PRESENCE STREAM: LoggedSibling.presence_stream was documented as "its primary's", wrong for
+      a corpus swap (the drafts' finding F4); it now says the stream the sibling reads, and the
+      cross-check carries Stream.GKG. A test shows the cross-check's row at a bin where the GKG is
+      present and the mentions are not is accepted on the GKG gate and refused (L2ContractError,
+      the present-subset invariant) on the mentions gate. SHARED CODE, NO BEHAVIOUR CHANGE:
+      content_geo_salience's N_eff lines moved to geography.country_breadth, which both corpora
+      call, with the detrend to geography._detrended; the primary's output is byte-identical to
+      the code at edc299a on 1,980 comparisons over 60 random fixtures (both statistics, both
+      detrends, both stratifications, filter on and off, map prebuilt or not), and a negative
+      control differs. QUADCLASS WITHIN A CLUSTER: sec:families-layers' constancy is measured, not
+      structural (0 of 32,198,837 clusters mixed on 44 windows, but the root `--` carries more
+      than one QuadClass; docs/study2_clustering_diagnostics.md 2026-10-18), so a cluster of two
+      QuadClasses is refused (ValueError), not resolved. DATA PATH, not changed: l2/load.py's
+      STREAM_COLUMNS projects neither the GKG's v1_locations nor the dedup key's six event
+      columns, so on load_l1_tables' output both computes raise KeyError (as the two Goldstein
+      siblings and the mass-violence share already do); and no array-backed full-span
+      GlobalEventID -> cluster map exists (geid_declustered_event_map holds a dict; the function
+      takes a prebuilt map so one can be supplied). READINGS where the amendment is silent, each
+      on one line of the code and in the diagnostics entry: the error window is by V2.1DATE; a
+      cluster with some untyped records takes its typed records' QuadClass; n_unbridged counts the
+      contemporaneous mentions only. Oracles: closed-form N_eff of hand-written count vectors
+      (2^(2/3)·3^(1/2); 3/2^(2/3)), N_eff of k equal counts is k, the amendment's instant against
+      records at it and one second before it, hand-listed clusters whose declustered,
+      raw-id and coverage-weighted shares differ (2/3, 3/4, 6/7), hand median/MAD baselines.
+      27 call-site and rule mutations, each killed (pytest exit 1) between two unmutated controls
+      that passed (the diagnostics entry lists them).
 
   - id: s2-01g-surprise-other-substrate-deferred
     study: 2
