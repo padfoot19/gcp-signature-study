@@ -258,3 +258,159 @@ class TestOneSet:
     def test_the_same_seed_draws_the_same_set(self) -> None:
         assert self._set("spread", 1.0, 3) == self._set("spread", 1.0, 3)
         assert self._set("spread", 1.0, 3) != self._set("spread", 1.0, 4)
+
+
+def _run(spec: pf.RunSpec, rate: float, seed: int) -> list[dict[str, Any]]:
+    """A run's planted records: the pair rejects in ``rate`` of its sets, the medians quiet."""
+    rng = np.random.default_rng(seed)
+    k = round(rate * spec.sets)
+    return [
+        {
+            "injection": spec.injection,
+            "multiple": spec.multiple,
+            "p_pair": 0.01 if i < k else 0.5,
+            "statistic_keep": float(rng.normal(5e-6, 2e-7)),
+            "statistic_flip": float(rng.normal(7e-6, 2e-7)),
+            "test_c_auc": float(rng.normal(0.52, 0.002)),
+            "phase5_statistic": float(rng.normal(1.4e-3, 2e-5)),
+        }
+        for i in range(spec.sets)
+    ]
+
+
+def _drive(rate_of: Any) -> dict[str, list[dict[str, Any]]]:
+    """Run the rule to its end, each run's rate given by ``rate_of(spec, attempt)``."""
+    runs: dict[str, list[dict[str, Any]]] = {}
+    for step in range(10):
+        due = pf.next_runs(runs)
+        if not due:
+            return runs
+        for i, spec in enumerate(due):
+            runs[spec.name] = _run(spec, rate_of(spec), 100 * step + i)
+    raise AssertionError("the rule did not end")
+
+
+def _logistic(centre: float) -> Any:
+    def rate(spec: pf.RunSpec) -> float:
+        if spec.stage == "final":
+            return 0.80
+        return float(1.0 / (1.0 + math.exp(-6.0 * math.log(spec.multiple / centre))))
+
+    return rate
+
+
+def _envelope(verdict: pf.PeriodFloorsVerdict) -> dict[str, Any]:
+    import json
+
+    return {
+        "control_id": pf.CONTROL_ID,
+        "result": json.loads(json.dumps(pf.asdict_result(verdict))),
+    }
+
+
+def _compose(runs: Any) -> pf.PeriodFloorsVerdict:
+    return pf.compose_period_floors(runs, c_phi=0.5, n_eggs=30, m_events=465, calendar_sha256="ab")
+
+
+class TestTheSchedule:
+    def test_the_search_first_then_a_final_run_at_the_crossing(self) -> None:
+        first = pf.next_runs({})
+        assert {s.stage for s in first} == {"search"} and len(first) == 14
+        runs = {s.name: _run(s, _logistic(0.6)(s), i) for i, s in enumerate(first)}
+        due = pf.next_runs(runs)
+        assert [(s.stage, s.key, s.sets) for s in due] == [("final", 0, 400)] * 2
+        want = pf.read_crossing(pf._curve("spread", runs)).point
+        assert due[0].injection == "spread" and due[0].multiple == want
+
+    def test_a_pass_ends_the_rule_with_the_final_medians_as_the_floors(self) -> None:
+        runs = _drive(_logistic(0.6))
+        verdict = _compose(runs)
+        assert verdict.passed and verdict.floors is not None
+        assert set(verdict.floors) == {
+            "period_keep",
+            "period_flip",
+            "period_test_c_auc",
+            "period_phase5",
+        }
+        final = runs["final_spread_+0"]
+        import statistics
+
+        assert verdict.floors["period_keep"] == statistics.median(
+            r["statistic_keep"] for r in final
+        )
+        assert pf.period_floors_verdict_failures(_envelope(verdict), c_phi=0.5, n_eggs=30) == []
+
+    def test_a_curve_short_of_0_80_is_extended_once_then_decides(self) -> None:
+        def rate(spec: pf.RunSpec) -> float:
+            if spec.stage == "final":
+                return 0.70  # fails its check: no second final after the extension
+            return 0.95 if spec.key >= 4 else 0.30
+
+        runs = _drive(rate)
+        assert {n for n in runs if n.startswith("extension_spread")} == {
+            "extension_spread_+4",
+            "extension_spread_+5",
+        }
+        assert "final_spread_+1" not in runs
+        verdict = _compose(runs)
+        assert not verdict.passed and verdict.floors is None
+        assert pf.period_floors_verdict_failures(_envelope(verdict), c_phi=0.5, n_eggs=30) == []
+
+    def test_a_failed_first_final_gets_one_more_at_the_crossing_read_again(self) -> None:
+        def rate(spec: pf.RunSpec) -> float:
+            if spec.stage == "final":
+                return 0.70 if spec.key == 0 else 0.80
+            return float(_logistic(0.6)(spec))
+
+        runs = _drive(rate)
+        assert "final_push_+1" in runs and "final_push_+2" not in runs
+        verdict = _compose(runs)
+        assert verdict.passed and verdict.injections["push"].refined
+        assert pf.period_floors_verdict_failures(_envelope(verdict), c_phi=0.5, n_eggs=30) == []
+
+    def test_a_composition_with_runs_still_due_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            _compose({})
+
+
+class TestTheGateReadsTheVerdict:
+    @pytest.fixture(scope="class")
+    def envelope(self) -> dict[str, Any]:
+        return _envelope(_compose(_drive(_logistic(0.6))))
+
+    def test_the_verdict_it_was_written_as_has_no_failure(self, envelope: dict[str, Any]) -> None:
+        assert pf.period_floors_verdict_failures(envelope, c_phi=0.5, n_eggs=30) == []
+
+    def test_another_c_or_n_than_the_event_set_s_fails(self, envelope: dict[str, Any]) -> None:
+        assert pf.period_floors_verdict_failures(envelope, c_phi=1.0, n_eggs=30)
+        assert pf.period_floors_verdict_failures(envelope, c_phi=0.5, n_eggs=65)
+
+    def test_a_tampered_verdict_fails(self, envelope: dict[str, Any]) -> None:
+        import copy
+
+        def failures(edit: Any) -> list[str]:
+            e = copy.deepcopy(envelope)
+            edit(e["result"])
+            return pf.period_floors_verdict_failures(e, c_phi=0.5, n_eggs=30)
+
+        assert failures(lambda r: r["floors"].__setitem__("period_keep", 1e-5))
+        assert failures(lambda r: r["runs"].pop("search_push_+0"))
+        assert failures(lambda r: r["runs"]["final_spread_+0"].pop())
+
+        def flip(r: Any) -> None:
+            record = r["runs"]["search_spread_-3"][0]
+            record["p_pair"] = 0.5 if record["p_pair"] < 0.05 else 0.01
+
+        assert failures(flip)  # a rate on the curve changed: the stored curve no longer composes
+        assert failures(lambda r: r.__setitem__("passed", False))
+        extra = copy.deepcopy(envelope["result"]["runs"]["final_spread_+0"])
+        assert failures(lambda r: r["runs"].__setitem__("final_spread_+1", extra))
+        moved = copy.deepcopy(envelope["result"]["runs"]["search_spread_+1"])
+        for rec in moved:
+            rec["multiple"] = 0.9
+        assert failures(lambda r: r["runs"].__setitem__("search_spread_+1", moved))
+
+    def test_another_control_id_fails(self, envelope: dict[str, Any]) -> None:
+        assert pf.period_floors_verdict_failures(
+            {**envelope, "control_id": "§9.2"}, c_phi=0.5, n_eggs=30
+        )

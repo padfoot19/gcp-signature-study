@@ -56,10 +56,11 @@ References
 
 from __future__ import annotations
 
+import json
 import math
 import statistics
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import Any, Final, Literal
@@ -508,3 +509,281 @@ def refined_curve(
     return tuple(
         sorted([*others, (first_final.multiple, first_final.rejections, first_final.sets)])
     )
+
+
+# ---------------------------------------------------------------------------
+# The schedule of runs, and the verdict
+# ---------------------------------------------------------------------------
+
+Stage = Literal["search", "extension", "final"]
+#: Each stage's seed code.
+STAGE_CODES: Final[Mapping[str, int]] = {"search": 1, "extension": 2, "final": 3}
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    """One run to make: a stage of one injection, at one multiple, its sets."""
+
+    stage: Stage
+    injection: str
+    #: The grid exponent (search, extension) or the attempt, 0 or 1 (final).
+    key: int
+    multiple: float
+    sets: int
+
+    @property
+    def name(self) -> str:
+        """The run's stem in the records."""
+        return f"{self.stage}_{self.injection}_{self.key:+d}"
+
+    def seed(self, replicate: int) -> np.random.SeedSequence:
+        """Return one of its sets' seeds."""
+        return set_seed(STAGE_CODES[self.stage], self.injection, self.key + 50, replicate)
+
+
+Runs = Mapping[str, Sequence[Mapping[str, Any]]]
+
+
+def _curve(injection: str, runs: Runs) -> tuple[tuple[float, int, int], ...]:
+    points = []
+    for name, records in runs.items():
+        stage, inj, _ = name.split("_")
+        if inj == injection and stage in ("search", "extension"):
+            points.append((float(records[0]["multiple"]), rejections(records), len(records)))
+    return tuple(sorted(points))
+
+
+def _finals(injection: str, runs: Runs) -> list[tuple[float, Sequence[Mapping[str, Any]]]]:
+    finals = sorted(
+        (int(name.split("_")[2]), records)
+        for name, records in runs.items()
+        if name.startswith(f"final_{injection}_")
+    )
+    return [(float(records[0]["multiple"]), records) for _, records in finals]
+
+
+def _extended(injection: str, runs: Runs) -> bool:
+    return any(name.startswith(f"extension_{injection}_") for name in runs)
+
+
+def injection_next(injection: str, runs: Runs) -> list[RunSpec] | None:
+    """Return the runs of one injection now due by the rule, or ``None`` where its reading is final.
+
+    The search first; then, where its curve crosses 0.80, a final run at the crossing; where it
+    does not, the extension on the short side. One refinement in all: after the extension the next
+    final run decides, and after a failed first final, one more at the crossing read again with
+    that final in the curve.
+    """
+    exponents = grid_exponents()
+    searched = [k for k in exponents if f"search_{injection}_{k:+d}" in runs]
+    if len(searched) < len(exponents):
+        return [
+            RunSpec("search", injection, k, multiple_at(injection, k), SEARCH_SETS)
+            for k in exponents
+            if k not in searched
+        ]
+    curve = _curve(injection, runs)
+    crossing = read_crossing(curve)
+    extended = _extended(injection, runs)
+    finals = _finals(injection, runs)
+    if crossing.short is not None:
+        if extended:
+            return None
+        return [
+            RunSpec("extension", injection, k, multiple_at(injection, k), SEARCH_SETS)
+            for k in extension_exponents(exponents, crossing.short)
+        ]
+    assert crossing.point is not None
+    if not finals:
+        return [RunSpec("final", injection, 0, crossing.point, FINAL_SETS)]
+    first = final_check(injection, *finals[0])
+    if first.passed or extended or len(finals) == 2:
+        return None
+    again = read_crossing(refined_curve(curve, first))
+    if again.point is None:
+        return None
+    return [RunSpec("final", injection, 1, again.point, FINAL_SETS)]
+
+
+def next_runs(runs: Runs) -> list[RunSpec]:
+    """Return every run now due, over both injections; ``[]`` where every reading is final."""
+    return [spec for inj in INJECTIONS for spec in (injection_next(inj, runs) or [])]
+
+
+def _injection_result(injection: str, runs: Runs) -> InjectionResult:
+    curve = _curve(injection, runs)
+    finals = _finals(injection, runs)
+    result = compose_injection(injection, curve, finals, extended=_extended(injection, runs))
+    if not result.passed and result.failure is None:
+        return InjectionResult(
+            injection,
+            result.curve,
+            result.finals,
+            result.extended,
+            result.refined,
+            False,
+            {},
+            "the refined crossing lies outside the curve",
+        )
+    return result
+
+
+#: The echo of a lock-in run at the registered construction; the gate audits a verdict's echo
+#: against it (``aggregator.PREREGISTERED_DEFAULTS``). The c, N and calendar are the run's own and
+#: are checked against the event-set verdict and the pinned calendar instead.
+REGISTERED_ECHO: Final[dict[str, Any]] = {
+    "seed": int(RNG_SEED),
+    "stream": PERIOD_FLOORS_STREAM,
+    "n_permutations": int(B_PREREG),
+    "search_sets": SEARCH_SETS,
+    "final_sets": FINAL_SETS,
+    "grid_points": GRID_POINTS,
+    "extension": EXTENSION,
+    "target": TARGET,
+    "alpha": ALPHA,
+    "depth": int(PERIOD_DEPTH),
+    "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+    "provisional_points": dict(PROVISIONAL_POINTS),
+}
+
+
+@dataclass(frozen=True)
+class PeriodFloorsVerdict:
+    """The lock-in verdict's result: its echo, every run's records, and what they give."""
+
+    config_echo: dict[str, Any]
+    #: Every run, by :attr:`RunSpec.name`, its sets' records in replicate order.
+    runs: dict[str, list[dict[str, Any]]]
+    injections: dict[str, InjectionResult]
+    #: registered.yaml's four floors, where both injections passed; ``None`` otherwise.
+    floors: dict[str, float] | None
+    passed: bool
+
+
+def compose_period_floors(
+    runs: Runs, *, c_phi: float, n_eggs: int, m_events: int, calendar_sha256: str
+) -> PeriodFloorsVerdict:
+    """Compose the verdict from every run's records, refusing while a run is still due.
+
+    Raises
+    ------
+    ValueError
+        If a run is still due by the rule (:func:`next_runs`), or a run is one the rule did not
+        schedule.
+    """
+    due = next_runs(runs)
+    if due:
+        raise ValueError(f"runs still due: {[s.name for s in due]}")
+    injections: dict[str, InjectionResult] = {
+        inj: _injection_result(inj, runs) for inj in INJECTIONS
+    }
+    passed = all(r.passed for r in injections.values())
+    floors = (
+        {k: v for inj in INJECTIONS for k, v in injections[inj].floors.items()} if passed else None
+    )
+    echo = {
+        **REGISTERED_ECHO,
+        "c_phi": float(c_phi),
+        "n_eggs": int(n_eggs),
+        "m_events": int(m_events),
+        "calendar_sha256": calendar_sha256,
+    }
+    return PeriodFloorsVerdict(
+        config_echo=echo,
+        runs={name: [dict(r) for r in records] for name, records in sorted(runs.items())},
+        injections=injections,
+        floors=floors,
+        passed=passed,
+    )
+
+
+def _scheduled(runs: Runs) -> list[str]:
+    """Return the runs the rule would have made, replayed stage by stage from the records."""
+    made: dict[str, Sequence[Mapping[str, Any]]] = {}
+    order: list[str] = []
+    while True:
+        due = next_runs(made)
+        if not due:
+            return order
+        for spec in due:
+            if spec.name not in runs:
+                return [*order, spec.name]
+            made[spec.name] = runs[spec.name]
+            order.append(spec.name)
+
+
+def period_floors_verdict_failures(
+    envelope: Mapping[str, Any], *, c_phi: float | None, n_eggs: int | None
+) -> list[str]:
+    """Return every way ``envelope`` is not a verdict :func:`compose_period_floors` wrote.
+
+    Its control id is :data:`CONTROL_ID`. Its runs are exactly those the rule schedules, replayed
+    from their own records; each run holds the sets its stage names, each set of that run's
+    injection and multiple with every field the readings give. The injections, floors and
+    ``passed`` are what the records compose to. Its c and N are the event-set verdict's (``c_phi``,
+    ``n_eggs``; ``None`` where that verdict is absent, which the gate refuses elsewhere). Empty if
+    none. The echo's agreement with the registered construction is the gate's config audit.
+    """
+    if envelope.get("control_id") != CONTROL_ID:
+        return [f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}"]
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        return ["it has no result"]
+    echo, runs = result.get("config_echo"), result.get("runs")
+    if not isinstance(echo, Mapping) or not isinstance(runs, Mapping):
+        return ["its result lacks the echo or the runs"]
+    failures: list[str] = []
+    if c_phi is not None and echo.get("c_phi") != c_phi:
+        failures.append(f"it ran at c = {echo.get('c_phi')}, not the selected c = {c_phi}")
+    if n_eggs is not None and echo.get("n_eggs") != n_eggs:
+        failures.append(f"it ran at N = {echo.get('n_eggs')}, not N_cal = {n_eggs}")
+    fields = ("injection", "multiple", "p_pair", *FLOOR_FIELD.values())
+    for name, records in runs.items():
+        stage = name.split("_")[0]
+        want = FINAL_SETS if stage == "final" else SEARCH_SETS
+        if not isinstance(records, list) or len(records) != want:
+            failures.append(
+                f"{name}: it holds {len(records) if isinstance(records, list) else 0} sets, not {want}"
+            )
+            continue
+        if any(not isinstance(r, Mapping) or any(f not in r for f in fields) for r in records):
+            failures.append(f"{name}: a set lacks a reading")
+            continue
+        if len({(r["injection"], float(r["multiple"])) for r in records}) != 1:
+            failures.append(f"{name}: its sets are of more than one injection or multiple")
+    if failures:
+        return failures
+    try:
+        scheduled = _scheduled(runs)
+        recomposed = compose_period_floors(
+            runs,
+            c_phi=float(echo["c_phi"]),
+            n_eggs=int(echo["n_eggs"]),
+            m_events=int(echo["m_events"]),
+            calendar_sha256=str(echo["calendar_sha256"]),
+        )
+    except (KeyError, ValueError) as unreadable:
+        return [f"its runs cannot be composed ({unreadable})"]
+    if sorted(scheduled) != sorted(runs):
+        failures.append(f"its runs {sorted(runs)} are not the rule's {sorted(scheduled)}")
+    for spec_name in scheduled:
+        stage, inj, key = spec_name.split("_")
+        records = runs[spec_name]
+        if stage in ("search", "extension"):
+            if float(records[0]["multiple"]) != multiple_at(inj, int(key)):
+                failures.append(f"{spec_name}: its multiple is not the grid's")
+    stored = _plain(asdict_result(recomposed))
+    for key in ("injections", "floors", "passed"):
+        if _plain(result.get(key)) != stored[key]:
+            failures.append(f"its {key} are not what its runs compose to")
+    return failures
+
+
+def asdict_result(verdict: PeriodFloorsVerdict) -> dict[str, Any]:
+    """Return the verdict's result as the envelope stores it."""
+    return asdict(verdict)
+
+
+def _plain(value: Any) -> Any:
+    """Return ``value`` as JSON reads it back: tuples as lists, floats as floats."""
+    return json.loads(json.dumps(value))
