@@ -2386,28 +2386,67 @@ commitments:
       - gcpsig.study2.gdelt.families.market.crypto_volatility_salience
       - gcpsig.study2.gdelt.families.market.CRYPTO_M_MIN
       - gcpsig.study2.gdelt.families.market.CRYPTO_VOLATILITY_SERIES_ID
+      - gcpsig.study2.gdelt.families.market.implied_volatility_salience
+      - gcpsig.study2.gdelt.families.market.implied_volatility_level
+      - gcpsig.study2.gdelt.families.market.IMPLIED_VOLATILITY_SERIES_ID
+      - gcpsig.study2.gdelt.families.market.VIX_M_MIN
+      - gcpsig.study2.gdelt.families.market.haven_scaled_returns
+      - gcpsig.study2.gdelt.families.market.SAFE_HAVEN_SIGNS
+      - gcpsig.study2.gdelt.families.market.SAFE_HAVEN_M_MIN
+      - gcpsig.study2.gdelt.families.market.SAFE_HAVEN_SERIES_ID
+      - gcpsig.study2.gdelt.families.market.MARKET_SERIES_ROLES
       - gcpsig.study2.gdelt.families.market_io.load_market_panel
       - gcpsig.study2.gdelt.families.market_io.verify_panel
       - gcpsig.study2.gdelt.families.market_io.panel_input_from_tables
+      - gcpsig.study2.gdelt.families.market_io.load_panel_input
       - gcpsig.study2.gdelt.families.market_io.MarketArm
+      - gcpsig.study2.gdelt.families.market_io.VIX_LEG_ID
       - gcpsig.study2.gdelt.families.market_io.MARKET_SESSION_SCHEMA
       - gcpsig.study2.gdelt.families.base.compacted_trailing_robust_z
       - gcpsig.study2.gdelt.l2.market_column.attach_market_columns
     exercised_by:
       - tests/study2/gdelt/families/test_market.py
+      - tests/study2/gdelt/families/test_market_arms.py
       - tests/study2/gdelt/families/test_market_io.py
       - tests/study2/gdelt/l2/test_market_column.py
     wired_into: []
     note: >
-      DEFINED 2026-11-29 (amendments.md 2026-11-29, twelfth entry; spec §1, §6, §6a, §7), NOT
-      BUILT: `mkt_vol_implied` is the VIX close in regular hours, a no-range bar giving no value,
+      BUILT 2026-11-30, on synthetic panels only and UNWIRED (no market data exists; no driver in
+      src/ or scripts/ runs either arm), the two arms amendment 2026-11-29 (twelfth entry) defines
+      (`docs/study2_market_arm_diagnostics.md` 2026-11-30). `mkt_vol_implied`
+      (`market.implied_volatility_salience`, item 1): the VIX close in regular hours, read from its
+      own input, the "vix" arm of `market_io.MarketArm` (`VIX_LEG_ID`; bars at
+      `data/market/vix/<date>.parquet` with no per-leg directory, calendar at
+      `sessions/vix.parquet`, the latter a reading), following the crypto arm's precedent: the
+      panel measures refuse a VIX input, the VIX arm refuses a panel or crypto input, and
+      `MarketPanelInput` holds the VIX id in the vix arm only; a no-range bar gives no value
+      (`implied_volatility_level`); one series at `VIX_M_MIN = 1`; the §2c filter; spec §2a steps
+      4-5 as V. `mkt_safe_haven` (item 3): computed by `market_family_salience` from the panel
+      input, so it is in `MARKET_SERIES_IDS` and the default attach carries it; on the four legs
+      of `SAFE_HAVEN_SIGNS` (the one place the signs are written: cm_au +1, fx_jpy -1, fx_chf -1,
+      rt_us10 -1), each leg's adjacent-bin log return times its sign over its trailing-90d median
+      absolute return (`haven_scaled_returns`; a zero scale gives no value), the median across at
+      least `SAFE_HAVEN_M_MIN = 3`, the filter, the stratum z and rank; its six states are its
+      four-leg sub-panel's. Both are swept arms, labelled "arm" in `MARKET_SERIES_ROLES` (item 5).
+      `mkt_turnover` is DROPPED (item 4) and is no series, constant or test. Oracles: a
+      hand-computed z for a two-stratum VIX series, ranked by hand; a hand-built four-leg panel's
+      signed scaled returns and median; the identity that inverting every haven leg's price
+      reverses the arm's ranks; the six states off hand-made session tables; daylight saving's
+      current behaviour from the New York clock (F2 is the owner's and is not fixed). Each new
+      rule's and guard's call site was mutated, with an unmutated control first (the mutation list
+      is in the diagnostics entry). Readings where §6a is silent, each recorded there: the VIX
+      calendar's path; an overnight VIX bar refused, not dropped; the haven scale reading every
+      return, announcement-filtered bins included, as V's normaliser does; a haven leg's no-range
+      bar still giving its return; a haven leg dropped under spec §4 leaving the arm on those
+      left (EMPTY everywhere with none). The NOT BUILT list below no longer names the two arms.
+      DEFINED 2026-11-29 (amendments.md 2026-11-29, twelfth entry; spec §1, §6, §6a, §7):
+      `mkt_vol_implied` is the VIX close in regular hours, a no-range bar giving no value,
       one series under the stratum z, with its own §1 input (`data/market/vix/`) and session
       calendar, dropped by amendment if no source supplies 900 s VIX bars; `mkt_safe_haven` is
       the median, over at least three of gold, USD/JPY, USD/CHF and the 10-year yield, of each
       leg's signed adjacent-bin log return over its trailing-90d median absolute return, under
       the stratum z. Both are swept arms. `mkt_turnover` is DROPPED (no volume field; none exists
-      for most legs). The NOT BUILT list below therefore reads mkt_vol_implied and
-      mkt_safe_haven only.
+      for most legs).
       BUILT 2026-11-28, on synthetic panels only (`docs/study2_market_arm_diagnostics.md`
       2026-11-28): both estimators and the two coherence arms (`families/market.py`), the frozen
       panel's loader and its admission checks, the bar and session contracts and the bin aligner
@@ -2421,11 +2460,15 @@ commitments:
       choice — gap rule, pairing, return rule, whether C's window includes b — each a keyword with
       the literal reading as default; (3) spec §1 lists no session calendar, yet EMPTY vs MISSING
       needs one: MARKET_SESSION_SCHEMA is its contract and the artifact is an acquisition item.
-      NOT BUILT: the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto, the
-      spec §5 validation battery, the two market contrasts (s2-r3), and a market series in the
+      NOT BUILT: the spec §5 validation battery, the two market contrasts (s2-r3), and a market
+      series in the
       complement's COMPLEMENT_ROSTER (s2-r9a; which of the two primaries joins was not stated
       until 2026-11-29: amendment 2026-11-29, fourth entry, item 6, names `mkt_volatility`, held as
-      `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i).
+      `enrichment.MARKET_COMPLEMENT_MEMBER` until its L2 column exists; s2-r9i). This list read
+      "the arms mkt_vol_implied, mkt_safe_haven, mkt_turnover and mkt_vol_crypto" first until
+      2026-11-30: mkt_vol_crypto was built 2026-11-29 (below), mkt_vol_implied and mkt_safe_haven
+      2026-11-30 (above), and mkt_turnover is DROPPED (amendment 2026-11-29, twelfth entry, item
+      4), so it is no longer planned.
       Retire to `implemented` when a production driver reads real bars into it.
 
 
@@ -2450,8 +2493,9 @@ commitments:
       failed, with an unmutated control first; the gap rule's oracle is the amendment's own
       words (a gapped panel and the same panel with the leg's session closed give identical
       tables), the crypto arm's an identity (two legs at a floor of two equal the panel's V on
-      those legs each counted twice). NOT BUILT, as before: mkt_vol_implied, mkt_safe_haven,
-      mkt_turnover, the spec 5 battery, the market contrasts. History:
+      those legs each counted twice). NOT BUILT, as before: the spec 5 battery, the market
+      contrasts (until 2026-11-30 this list also named mkt_vol_implied and mkt_safe_haven, built
+      that day, and mkt_turnover, DROPPED by amendment 2026-11-29, twelfth entry, item 4). History:
       NOT BUILT — frozen as specification only, 2026-09-04
       (`docs/study2_market_arm_measure_spec.md`; design record
       `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
