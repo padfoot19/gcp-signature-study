@@ -6348,6 +6348,21 @@ class TestGenuinenessPeriodArmRow:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == self._ROW
 
+    @pytest.mark.parametrize(("scale", "demotes"), [(2.0, True), (1.0, False)])
+    def test_a_verdict_read_at_floors_the_period_floors_do_not_give_demotes(
+        self, verdict_dir: Path, config_path: Path, scale: float, demotes: bool
+    ) -> None:
+        """A verdict that reads as itself, its records planted at twice the floors, validated a
+        gate at another floor than the one the archive's gate reads. Oracle: the period floors'
+        verdict's floors; the mirror at the floors themselves passes. (Editing only the echo's
+        floor is caught by the records' own floor, so it could not show the gate reads the floors'
+        verdict: that mutant survived.)"""
+        self._rewrite(verdict_dir, period_arm_records.envelope(floor_scale=scale))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert self._demoted(verdict, GENUINENESS_PERIOD_CONTROL_ID) == (
+            set(self._ROW) if demotes else set()
+        )
+
     @pytest.mark.parametrize(
         "change",
         [

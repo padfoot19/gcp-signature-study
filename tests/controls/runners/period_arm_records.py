@@ -19,6 +19,7 @@ import copy
 import functools
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, replace
 from typing import Any
 
 from gcpsig.controls.runners import genuineness_validation_period as gv
@@ -113,8 +114,6 @@ def envelope_of(
     result: gv.PeriodValidationResult, *, git_commit: str = "deadbeef"
 ) -> dict[str, Any]:
     """The envelope :func:`~gcpsig.controls.runners._verdict.write_verdict` writes, as JSON."""
-    from dataclasses import asdict
-
     return {
         "schema_version": VERDICT_SCHEMA_VERSION,
         "control_id": gv.CONTROL_ID,
@@ -126,8 +125,11 @@ def envelope_of(
 
 
 @functools.cache
-def _composed(uniform: tuple[bool, ...], carrier: tuple[bool, ...]) -> str:
+def _composed(uniform: tuple[bool, ...], carrier: tuple[bool, ...], floor_scale: float) -> str:
     plan = plan_of_floors(floors_records.passing_envelope())
+    plan = replace(
+        plan, floor_keep=floor_scale * plan.floor_keep, floor_flip=floor_scale * plan.floor_flip
+    )
     years = event_years(plan.m_events)
     composed = gv.compose_period_validation(
         records({"uniform": uniform, "carrier": carrier}, plan=plan, years=years),
@@ -138,10 +140,17 @@ def _composed(uniform: tuple[bool, ...], carrier: tuple[bool, ...]) -> str:
 
 
 def envelope(
-    uniform: Sequence[bool] | None = None, carrier: Sequence[bool] | None = None
+    uniform: Sequence[bool] | None = None,
+    carrier: Sequence[bool] | None = None,
+    *,
+    floor_scale: float = 1.0,
 ) -> dict[str, Any]:
-    """A verdict on the all-pass directory's period floors; both halves 200 of 200 by default."""
+    """A verdict on the all-pass directory's period floors; both halves 200 of 200 by default.
+
+    ``floor_scale`` reads it at those floors times a factor, its records planted at them: a verdict
+    that reads as itself and was read at floors the period floors' verdict does not give.
+    """
     u = tuple(holds_of(200) if uniform is None else uniform)
     c = tuple(holds_of(200) if carrier is None else carrier)
-    doc: dict[str, Any] = copy.deepcopy(json.loads(_composed(u, c)))
+    doc: dict[str, Any] = copy.deepcopy(json.loads(_composed(u, c, floor_scale)))
     return doc
