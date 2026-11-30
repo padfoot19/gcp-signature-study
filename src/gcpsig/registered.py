@@ -593,6 +593,10 @@ NOT_REGISTERED: Final[dict[str, str]] = {
         "is open, and they are not held"
     ),
     "Battery calibration geometry": "the calibration's input, not an output",
+    "Battery minimums ladder": (
+        "a rule §9.4's calibration applies (amendment 2026-11-30, second entry); what it locks is "
+        "battery.minimums, and a test it demotes leaves battery.surviving_tests"
+    ),
 }
 
 

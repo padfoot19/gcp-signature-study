@@ -5248,12 +5248,19 @@ commitments:
       consistent mean shift spread over them, Test C's and Phase 5's period floors at the first
       point. Provisional at c = 0.5 and N = 30: 4.528e-6, 7.403e-6, AUC 0.5241 and 1.437e-3;
       measured again before a main-set file is read if §9 locks another c or an amendment changes
-      N_cal (amendment 2026-11-29, ninth entry).
+      N_cal (amendment 2026-11-29, ninth entry). Each point is found at lock (amendment
+      2026-11-30): seven multiples log-spaced from half to twice the provisional point, 200 sets
+      each, a search the gate does not read; the pair's 0.80 crossing by log-linear
+      interpolation; 400 fresh sets there for the medians, passing if 0.80 lies in the pair
+      rate's 95% Wilson interval and each median meets §6.8's rule; one refinement, then lock-in
+      refused under §10.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-30: the procedure DECIDED by the owner and written into §9.2 (amendment
+      2026-11-30); the producer is to be built as a lock-in verdict K's writer reads.
       FILED 2026-11-25 with the amendment. The provisional values were composed by
       scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
       entry); no production calibration computes them, and nothing locks them yet.
@@ -11760,12 +11767,20 @@ commitments:
       fallback is adopted, at 0.0125, its per-test level for §6.9.1-§6.9.4 (amendment 2026-11-20,
       second entry; 0.010 before it). A test below either is demoted to exploratory. The
       provisional minimums are verified adequate for those targets, raised or the test demoted, and
-      each primary test is confirmed to have stratum occupancy to run.
+      each primary test is confirmed to have stratum occupancy to run. Since amendment 2026-11-30
+      (second entry): on both of Test A's readings, 400 replicates a power cell, a test
+      surviving only if both reach 80%; a failing test's minimums all raised a step at once (event
+      counts +10, contributing eggs +5, eggs per family per event +1) on the same replicates
+      until both readings reach 80%, or demoted where it would read underpowered on the
+      geometry's composition.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      2026-11-30: the two readings, the count and the ladder DECIDED by the owner (amendment
+      2026-11-30, second entry); the stage-one period run's 250 a power cell is a design
+      measurement, unmeasured at the lock floor of 400.
       HARNESS BUILT 2026-11-20, NOT RUN (scripts/study1_battery_calibration.py, the owner's
       decision of that day to measure both geometries before deciding): every primary test and
       §7.7's rules on synthetic replicates at the tuning set's 42 events and the main set's 468,
@@ -11891,6 +11906,8 @@ commitments:
       primary test for a base Outcome 1, 4, 6 or 12; a base Outcome 8 engages §6.9.9 alone, which
       needs none), per-test power is re-checked at 0.0125, and a test below 80% there demoted,
       the joint rate is re-estimated on the tests that remain, and the adopted scheme is locked.
+      The rate is the larger of Test A's two readings' (amendment 2026-11-30, second entry), the
+      fallback adopted if it exceeds 0.10, and re-estimated under it on both readings.
     status: absent
     symbols: []
     exercised_by: []

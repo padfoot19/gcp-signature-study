@@ -12194,3 +12194,75 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - `docs/study2_market_arm_diagnostics.md` 2026-11-30 — **basis**. The build of items 1 and 3, which found item 3's floor undefined during gold's daily break.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-29.
+
+## 2026-11-30 — §9.2's period floors: each reading's 80%-power point is found by a search, a crossing and a final run at lock
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read. The period floors carry their provisional values, and no lock-time producer measures them.
+- **Found by:** building K's writer (`s1-registered-values`). It refuses while §9.2's period floors have no producer (`s1-period-rule-floors`). §9.2 sets each floor as "the median of its statistic at its own 80%-power point" and fixes no grid, crossing rule or count. The provisional values were read at points taken from earlier runs, and the sign-flipping half's point read 0.750, not 0.80 (`docs/phase3_diagnostics.md` 2026-11-23, third entry).
+- **Decided:** by the owner, 2026-11-30, the recommended one of the options put in each of three questions: the procedure, its counts and the failure rule.
+
+**Sections affected:**
+- `pre_registration.md` §9.2 (the period readings' floors), §6.8 ("Replicate counts", the derived floors) and Appendix A ("Period readings' floors").
+- **No cascade into `proposal_v2.tex`:** its calibration steps (§5.3) describe the central effect-size threshold and do not describe the period readings' floors.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision.** At the locked c and N_cal, on synthetic sets on the main set's calendar read through the rule's tiles and shadows:
+- **The search.** Each injection runs at seven multiples, log-spaced from half to twice its provisional point, 200 sets a multiple. The injections are the spread, the claimed per-event total over the registered seconds, at 0.708 of the total, for the sign-keeping half; and the push, generator (i), at 0.493 of Z₀, for the sign-flipping half. The gate does not read the search, as it does not read §9.4's sizing replicates.
+- **The crossing.** Each injection's point is the first multiple at which the period rule's pair rejects at 0.05 in 0.80 of its sets. It is read by linear interpolation in the logarithm of the multiple, between the two grid points that bracket 0.80.
+- **The final run.** 400 fresh sets at each point give the floors. On the spread: the sign-keeping half's median statistic, Test C's period AUC median and Phase 5's period block statistic median. On the push: the sign-flipping half's median statistic.
+- **The checks.** A point passes if 0.80 lies in the 95% Wilson interval of the pair's rate over its 400 sets, and each median meets §6.8's median rule.
+- **One refinement.** If a point fails its check, its final run joins the curve, the crossing is read again, and one more run of 400 decides. If no crossing lies in the grid, two more multiples at the same spacing, 200 sets each, are added on the side it falls short of, and the crossing is read on the larger grid. If the refinement fails too, the producer fails, and lock-in is refused under §10's "any other calibration failure" until an amendment resolves it.
+- **Counts.** The final run's 400 is §6.8's floor for a rate against 0.80, and is above the median's floor of 200.
+
+**Chosen over:**
+- **Every grid point at 800,** treating the search as a power curve the gate reads. About 5,500 Vanda core-hours, against about 1,700.
+- **Bracketing the provisional points** with three multiples. It assumes the crossing lies inside a narrow bracket.
+- **Keeping the provisional values** where §9 locks c = 0.5 and N_cal = 30. Their sign-flipping point read 0.750, and they were a design measurement, not one made at R.
+- **Refusing at once on a failed check.** An exact crossing fails a 95% check about 5% of the time; with one refinement a chance block falls to about 0.3%.
+
+**What it does not settle.** The refinement's two extra multiples assume the curve is monotone beyond the grid. The procedure is unmeasured: its cost, about 1,700 Vanda core-hours, is scaled from the 2026-11-23 run, 184 core-hours for 200 sets of both cells.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **basis**. The provisional points are the grid's centres, and its floors stay §9.2's provisional values until the producer runs.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-30.
+
+## 2026-11-30 (second entry) — §9.4 on Test A's two readings: a test survives only if both reach 80%, the joint false-positive rate is the larger, power cells run 400, and a failing test's minimums climb a fixed ladder
+
+**Status of analysis at time of amendment:** none on the real archive. No main-set file has been read. §9.4 has been measured on the central reading (`docs/alternatives_diagnostics.md` 2026-11-22, second entry) and on the period reading's stage one (2026-11-28), as design measurements; no lock-time producer composes either.
+- **Found by:** building K's writer (`s1-registered-values`). registered.yaml locks one fallback decision, one joint rate, one list of surviving tests and one set of minimums. Since amendment 2026-11-26 (second entry), the battery stratifies Test A's carrying reading, so §9.4 is measured on two readings, and nothing says how they combine. Two more gaps: §9.4's power cells were run at 250, under §6.8's floor of 400 for a rate read against 0.80; and §9.4 says a minimum found inadequate "is raised until the power target is met (or the test demoted)" with no procedure.
+- **Decided:** by the owner, 2026-11-30, the recommended one of the options put in each of four questions: the two readings, the power cells' count, the ladder and its step.
+
+**Sections affected:**
+- `pre_registration.md` §9.4 (per-test power, the joint false-positive rate, the provisional-constant verification), §6.8 ("Replicate counts", the derived floors) and Appendix A ("Battery power target", "Joint false-positive target", and a new row, "Battery minimums ladder").
+- `proposal_v2.tex` §5.3 (the alternative-mechanism battery's calibration item): both readings, and the ladder. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision.**
+- **Two readings.** Each primary test's power is measured on both of Test A's readings, the central window's and the period rule's. A test survives only if it reaches 80% on both. The battery's joint false-positive rate is the larger of the two readings' rates, each the largest of its seven nulls at the counts §9.4 sets. The fallback is adopted if that rate exceeds 0.10. If it is, power at 0.0125 is measured on both readings, and the joint rate is re-estimated under the fallback on both, on the tests that remain, the larger again locked.
+- **Power cells at 400.** Every power cell, on both readings and at every ladder step, runs 400 replicates: §6.8's floor for a rate against 0.80. The nulls' two stages (250, then at least 2,000) are unchanged.
+- **The ladder.** A test below 80% on either reading has all of its minimums raised one step at once:
+  - event counts by 10: events per family, events per egg, events per category;
+  - contributing eggs by 5;
+  - eggs per family per event by 1.
+
+  Each step is re-measured on the same 400 replicates of its power cells, on both readings. The first step at which both readings reach 80% locks the test's minimums. The test is demoted (§10) at the first step at which, on the geometry's composition, it would read underpowered whatever the data: for §6.9.1 and §6.9.3, fewer than two strata reaching the raised minimums; for §6.9.2, fewer eggs reaching its events per egg than its contributing-egg minimum. Under the fallback, a test below 80% at 0.0125 climbs on from the minimums it holds.
+- **A minimum is only raised,** never lowered, and the minimums locked are the ones the battery's run reads from registered.yaml.
+
+**What the stage-one reading becomes.** §6.9.2's population cell read 0.768 on the period reading at 250 replicates (`docs/alternatives_diagnostics.md` 2026-11-28; diagnosed, second entry). At lock it is measured at 400. If it is still below 80% on either reading, §6.9.2 climbs the ladder.
+
+**Chosen over:**
+- **Each reading locking its own outcome.** A schema change to registered.yaml, and a battery whose surviving tests depend on which reading carries.
+- **The central reading alone gating.** A period-carried rejection would then run tests never powered on its windows.
+- **Keeping 250 a power cell by amendment.** At a true power of 0.80, 250 replicates read anywhere from about 0.75 to 0.85.
+- **Demoting without raising.** §9.4's sentence raises first.
+- **One minimum at a time.** About twice the steps.
+
+**What it does not settle.** Whether raising a minimum raises a test's power is not known before it is measured. A stricter minimum keeps fewer, better-measured strata, and §6.9.2's regression could lose as much from fewer eggs as it gains from each egg's events. The ladder's cost is one more pair of power cells a step.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unmeasured**. Its power cells ran 250 replicates, under the floor this entry applies at lock. Its readings stand as a design measurement; at 400 they are not measured.
+- `docs/alternatives_diagnostics.md` 2026-11-28 (second entry) — **unaffected**. Its diagnosis of §6.9.2's sizing regime reads 40 rebuilt replicates and no count this entry sets.
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**. The central reading's gate, its re-sized cells at 500 replicates. This entry reads it beside the period reading's and changes neither's quantities.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-30.
