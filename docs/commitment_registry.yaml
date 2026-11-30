@@ -905,7 +905,8 @@ commitments:
       the six salience families and their primary functions. The item's "with the sibling and
       variant sets of Appendix app:families" is a separate commitment:
       s2-01b-family-sibling-and-variant-sets (implemented_unwired since 2026-11-28, seventeen
-      constructs), s2-01f (absent, six) and s2-01g (deferred, one). Until 2026-09-12 this statement
+      constructs), s2-01h (implemented_unwired since 2026-11-30, three), s2-01f (absent, three)
+      and s2-01g (deferred, one). Until 2026-09-12 this statement
       read "with siblings/variants" under `status: implemented` (the l2/ chunk-2 commitments lens).
     status: implemented
     symbols:
@@ -9263,7 +9264,8 @@ commitments:
       count and its growth-only comparator; severity's other three QuadClass shares, signed and
       absolute coverage-weighted Goldstein, and the CAMEO mass-violence root share; impact's
       deduplicated-sum arm, AFFECT, WOUND and the de-diurnalised variant. The rest of the set is
-      s2-01f (absent), s2-01g (deferred) and s2-08a/b/c (build-deferred artifacts).
+      s2-01h (three siblings defined 2026-11-29 and built 2026-11-30), s2-01f (absent), s2-01g
+      (deferred) and s2-08a/b/c (build-deferred artifacts).
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.families.attention.source_breadth_salience
@@ -9363,24 +9365,29 @@ commitments:
   - id: s2-01f-family-siblings-not-built
     study: 2
     source: >
-      proposal_study2.tex sec:boundary-commit item 1; app:fam-attention ("the share-of-total
-      normalisation is a logged sibling"; "Themes (V1THEMES), surge-relative, are a logged
-      sibling"); app:fam-geography ("the GKG locations (V1LOCATIONS country codes) provide the
-      conflict-skew cross-check"); app:fam-severity ("a surge-relative variant (severe-type
-      coverage above a ninety-day baseline) that de-trends without coverage weighting");
-      app:fam-surprise ("a rise-time or sharpness measure (peak height over the number of bins
-      from baseline to peak), a forecast residual (the actual value minus a linear or
-      autoregressive extrapolation from the trailing window)")
+      proposal_study2.tex sec:boundary-commit item 1; app:fam-attention ("Themes (V1THEMES),
+      surge-relative, are a logged sibling"); app:fam-geography ("the GKG locations (V1LOCATIONS
+      country codes) provide the conflict-skew cross-check"); app:fam-severity ("a surge-relative
+      variant (severe-type coverage above a ninety-day baseline) that de-trends without coverage
+      weighting")
     statement: >
-      the six pre-committed siblings of app:families that s2-01b's build left unbuilt: volume's
-      share-of-total sibling, the V1THEMES surge-relative GKG-breadth sibling, geography's GKG
-      V1LOCATIONS cross-check, severity's surge-relative variant, and surprise's rise-time and
-      forecast-residual siblings.
+      the three pre-committed siblings of app:families still unbuilt: the V1THEMES surge-relative
+      GKG-breadth sibling, geography's GKG V1LOCATIONS cross-check, and severity's surge-relative
+      variant. Until 2026-11-30 this entry held six; volume's share-of-total and surprise's
+      rise-time and forecast-residual siblings were built that day and are s2-01h.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      SPLIT 2026-11-30, as s2-01b and s2-01f were split on 2026-11-28: the three of the six the
+      eleventh entry of 2026-11-29 defined that need only code and the existing L1 inputs were
+      built (docs/study2_families_diagnostics.md 2026-11-30) and moved to
+      s2-01h-volume-share-rise-time-forecast-residual-siblings, implemented_unwired. The three
+      left here are unbuilt: V1THEMES breadth (item 2) needs a (bin, theme, source) reach pass
+      and waits on its debut count; the V1LOCATIONS cross-check (item 3) and severity's
+      surge-relative variant (item 4) are defined, and were outside that build's scope (items 1,
+      5 and 6). The two paragraphs below are this entry's history and still describe all six.
       DEFINED 2026-11-29 (amendments.md 2026-11-29, eleventh entry; app:fam-attention,
       app:fam-geography, app:fam-severity, app:fam-surprise), NOT BUILT. Share-of-total: v(b)
       over the strictly prior 90-day mean per bin, at least 12 bins, no z, not de-diurnalised.
@@ -9409,6 +9416,68 @@ commitments:
       country codes are wrong in 43.9 % of records before the 2015-03-01 16:00 slice
       (docs/study2_acquisition_diagnostics.md 2026-09-13 §8), which a consumer must exclude or
       re-derive — a choice of its own.
+
+  - id: s2-01h-volume-share-rise-time-forecast-residual-siblings
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit item 1; app:fam-attention ("the share-of-total
+      normalisation is a logged sibling, not the primary, and its total is the trailing window");
+      app:fam-surprise ("Rise-time is read on persistence's elevated episodes"; "The forecast
+      residual is $a(b)$ minus a straight line fitted by least squares to the twenty-four
+      preceding bins of $a$ and extrapolated one bin"); amendments.md 2026-11-29 (eleventh
+      entry), items 1, 5 and 6
+    statement: >
+      three of the six siblings s2-01f held, defined by amendment 2026-11-29 (eleventh entry) and
+      built 2026-11-30, each a logged sibling attached as an exploratory column and not swept
+      (the third entry of that date, item 1): volume's share-of-total, v(b) over the mean of v
+      across the strictly prior ninety days with at least twelve rows, no z, not de-diurnalised;
+      surprise's rise-time, a(p) / (p - b0) on persistence's elevated episodes of a(b), NaN where
+      a(b) has no baseline; and surprise's forecast residual, a(b) minus a one-step OLS line
+      through the finite a in the twenty-four prior bins, at least twelve points.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.base.trailing_window_reduce
+      - gcpsig.study2.gdelt.families.base.trailing_mean
+      - gcpsig.study2.gdelt.families.attention.volume_share_salience
+      - gcpsig.study2.gdelt.families.attention.RISE_START_LEVEL
+      - gcpsig.study2.gdelt.families.attention.rise_time_from_substrate
+      - gcpsig.study2.gdelt.families.attention.rise_time_salience
+      - gcpsig.study2.gdelt.families.surprise.FORECAST_GAP_BINS
+      - gcpsig.study2.gdelt.families.surprise.FORECAST_MIN_POINTS
+      - gcpsig.study2.gdelt.families.surprise.forecast_residual_from_substrate
+      - gcpsig.study2.gdelt.families.surprise.forecast_residual_salience
+      - gcpsig.study2.gdelt.l2.sibling_columns.LOGGED_SIBLINGS
+    exercised_by:
+      - tests/study2/gdelt/families/test_share_and_surprise_siblings.py
+      - tests/study2/gdelt/families/test_base.py
+      - tests/study2/gdelt/l2/test_sibling_columns.py
+    wired_into: []
+    note: >
+      BUILT 2026-11-30, UNWIRED, as s2-01b's siblings are: each is a LOGGED_SIBLINGS entry with a
+      compute over L1Tables (`attn_volume_share` beside `attn_volume`; `surprise_rise_time` and
+      `surprise_forecast_residual` beside `surprise`, all on the mentions presence stream), so
+      attach_sibling_columns adds `sal_exploratory_<id>` / `state_exploratory_<id>` to a copy of
+      an L2; no l2/series.py or l2/chunked.py roster entry computes them, and no driver runs the
+      attach at full span. The two surprise siblings are operators on a(b)
+      (rise_time_from_substrate beside persistence_from_substrate; forecast_residual_from_substrate
+      beside surprise_from_substrate, over attention._rolling_ols_forecast beside
+      _rolling_ols_slope), applicable post-merge on the assembled attn_substrate_a as the roster's
+      velocity, persistence and surprise are; their compute derives a(b) with the roster's own
+      attention_substrate. SHARED CODE, NO BEHAVIOUR CHANGE: the share's trailing mean and the
+      market leg normaliser's trailing median now run through one window,
+      base.trailing_window_reduce (market.trailing_median's body moved there), and rise-time reads
+      persistence's partition through attention._elevated_episodes (factored out of
+      _elevated_episode_duration). Both refactors are byte-identical to the code at e479a00 on 400
+      random series at six parameter settings, with a negative control that differs; the L2
+      golden reference passes. READINGS where the amendment is silent, recorded in the diagnostics
+      entry and each on one line of the code: the share's mean is over trailing rows (a present
+      bin with no filtered mention has no row and is not a zero); rise-time's "every bin of the
+      episode" is every elevated bin (a bridged dip's row scores 0, or NaN if a is NaN); b0's
+      search passes over NaN rows and earlier episodes; an episode at the series' end is scored
+      on the bins present. Oracles: hand-built triangles and counts, a linear ramp (residual 0)
+      and a quadratic (residual (k+1)(k+2)/6, 325/3 at a full window); every guard and rule was
+      killed at its call site after an unmutated control (the diagnostics entry lists them).
+      Persistence's own NaN-as-0 (the drafts' F3) is not changed here and not copied.
 
   - id: s2-01g-surprise-other-substrate-deferred
     study: 2
