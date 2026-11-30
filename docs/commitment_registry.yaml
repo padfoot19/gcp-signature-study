@@ -5422,8 +5422,13 @@ commitments:
       workers. MUTANTS: 31 call-site and predicate mutants on the gate, the writer, the audit, the
       runner, the script and the job; 29 fail a test, and 2 are equivalent (compose's explicit
       refusals of a failing cell and of two roots, which a strict zip and a tuple unpack refuse with
-      the same ValueError). Each cell's level n is read at
-      c = 0.5; that reading is put to the owner as a confirmation (s1-test-b-fwer-fallback).
+      the same ValueError). DECIDED 2026-11-29 by the owner, the build's three questions as
+      recommended: each cell's level n is read at c = 0.5, the cells' own (§7.6 "whatever c §9.1
+      locks"); all six directional cells count (§10's "each directional cell"); and a replicate
+      whose level total is not positive stays out of the cell's reading and is disclosed by count,
+      each cell's non_positive_totals in the verdict, audited from its records (3 mutants killed),
+      while the bracket curve's median shares count it as zero shares; harmonising the two would
+      need an amendment.
 
   - id: s1-test-b-zone-p
     study: 1

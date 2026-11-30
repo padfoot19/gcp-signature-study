@@ -218,6 +218,20 @@ class TestComposition:
         with pytest.raises(ValueError):
             d.compose_directional_cells(drawn)
 
+    def test_each_cells_non_positive_totals_are_counted(self) -> None:
+        """The owner's decision (2026-11-29): replicates whose level total is not positive stay
+        out of the cell's reading and are disclosed by count. Oracle: the records planted."""
+        drawn = records()
+        negative = (-1e-4, 1e-5, 1e-5, 1e-5, 1e-5)
+        (cell,) = [c for c in CELLS if c.label == "push_0.5"]
+        for i in (4, 9):
+            drawn["push_0.5"][i] = record(cell, i, levels=negative)
+        cells = {c["label"]: c for c in d.compose_directional_cells(drawn).cells}
+        assert cells["push_0.5"]["non_positive_totals"] == 2
+        assert {k: c["non_positive_totals"] for k, c in cells.items() if k != "push_0.5"} == {
+            k: 0 for k in cells if k != "push_0.5"
+        }
+
     def test_a_cell_with_no_positive_total_cannot_be_read(self) -> None:
         drawn = records(levels=(-1e-4, 1e-5, 1e-5, 1e-5, 1e-5))
         with pytest.raises(ValueError):
@@ -251,6 +265,9 @@ _TAMPERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "echo_n_sim": lambda e: e["result"]["config_echo"].update(n_sim=199),
     "echo_seed": lambda e: e["result"]["config_echo"].update(seed=RNG_SEED + 1),
     "echo_geometry": lambda e: e["result"]["config_echo"].update(n_event=8),
+    "non_positive_count_off": lambda e: e["result"]["cells"][2].update(non_positive_totals=1),
+    "non_positive_count_float": lambda e: e["result"]["cells"][2].update(non_positive_totals=0.0),
+    "non_positive_count_dropped": lambda e: e["result"]["cells"][2].pop("non_positive_totals"),
 }
 
 

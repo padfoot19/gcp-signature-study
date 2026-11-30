@@ -14,7 +14,11 @@ from :data:`gcpsig.config.RNG_SEED`, and a dated measurement carry its own; amen
 a control that gates a design chosen on a measurement draw streams that measurement did not read.
 The owner decided on 2026-11-29 that the cells' lock-in re-run writes a verdict the lock-in gate
 recognises and audits, and that the writer reads it (``s1-registered-values``, decision 2). This
-module is that re-run, its verdict, and the audit the gate and the writer share.
+module is that re-run, its verdict, and the audit the gate and the writer share. Three readings the
+build put to the owner were confirmed the same day: each cell's level n is read at c = 0.5, the
+cells' own; all six directional cells count; and the replicates whose level total is not positive
+stay out of a cell's reading, disclosed by count (``non_positive_totals``), not harmonised with the
+bracket curve's zero-share rule.
 
 The construction
 ----------------
@@ -325,6 +329,11 @@ def _cell_failures(cell: Cell, records: object, n_sim: int) -> list[str]:
     return failures
 
 
+def _non_positive_totals(records: Sequence[Mapping[str, Any]]) -> int:
+    """Count the replicates whose level total is not positive: the cell's reading leaves them out."""
+    return sum(1 for r in records if not r["total"] > 0.0)
+
+
 def _reading_of(cell: Cell, records: Sequence[Mapping[str, Any]]) -> TriggerReading:
     """§10's trigger on the cell, read as a whole at :data:`ALPHA`."""
     return read_cell_trigger(records, injection=cell.label, alpha=ALPHA)
@@ -344,8 +353,12 @@ class DirectionalCellsResult:
 
     #: The construction the records were drawn at, derived from them where they record it.
     config_echo: dict[str, Any]
-    #: One per cell, in run order: ``{"label", "records", "reading"}``, the reading
-    #: :func:`~gcpsig.controls.runners.test_b_fallback.read_cell_trigger`'s, as a dict.
+    #: One per cell, in run order: ``{"label", "records", "reading", "non_positive_totals"}``, the
+    #: reading :func:`~gcpsig.controls.runners.test_b_fallback.read_cell_trigger`'s, as a dict.
+    #: ``non_positive_totals`` counts the cell's replicates whose level total is not positive: the
+    #: cell's reading takes its level from the others, while the bracket curve's median shares count
+    #: such a replicate as zero shares. Disclosed, not harmonised (the owner's decision of
+    #: 2026-11-29 on the build's third question; the verification recorded 0 of 200 in every cell).
     cells: tuple[dict[str, Any], ...]
     #: Whether any cell's reading fired. A report: K's control also reads the curve.
     any_fired: bool
@@ -391,7 +404,14 @@ def compose_directional_cells(
             continue
         roots |= {(r["entropy"][0], r["entropy"][1]) for r in records}
         geometry |= {(r["n_event"], r["n_baseline"]) for r in records}
-        composed.append({"label": cell.label, "records": records, "reading": None})
+        composed.append(
+            {
+                "label": cell.label,
+                "records": records,
+                "reading": None,
+                "non_positive_totals": _non_positive_totals(records),
+            }
+        )
     if failures:
         raise ValueError("the directional cells do not compose: " + "; ".join(failures[:10]))
     if len(roots) != 1 or len(geometry) != 1:
@@ -488,6 +508,12 @@ def directional_cells_verdict_failures(envelope: Mapping[str, Any]) -> list[str]
         readings.append(reading)
         if entry.get("reading") != _jsonable(reading):
             failures.append(f"{cell.label}: its reading is not what its records give")
+        count = entry.get("non_positive_totals")
+        if type(count) is not int or count != _non_positive_totals(records):
+            failures.append(
+                f"{cell.label}: its count of non-positive totals {count!r} is not what its "
+                "records give"
+            )
     if not failures and fired is not any(r.fired for r in readings):
         failures.append(f"it reads any_fired={fired} where its cells give the opposite")
     return failures

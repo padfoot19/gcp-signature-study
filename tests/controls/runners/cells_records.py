@@ -66,7 +66,7 @@ def record(
         "n_baseline": n_baseline,
         "total": total,
         "level_mmd_squared": lv,
-        "level_share": [m / total for m in lv],
+        "level_share": [m / total for m in lv] if total > 0.0 else [0.0] * len(lv),
         "level_share_unscaled": [m / unscaled_total for m in unscaled],
         "test_a_p": 0.001,
         "test_b_p_unadjusted": [0.001] * 5,
