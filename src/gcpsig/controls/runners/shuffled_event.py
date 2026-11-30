@@ -49,7 +49,7 @@ from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, Occupancy, match_window
 from gcpsig.eventset.plan import PlannedWindow
-from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.network.inputs import central_windows, period_triples
 from gcpsig.network.period import period_phase5_test
 from gcpsig.network.phase5 import NULL_DRAWS, NullTable, run_phase5
@@ -345,9 +345,16 @@ def read_placement(
 
     Raises
     ------
+    ProtocolViolationError
+        If ``n_permutations`` is below §7's B = 10,000 without an ``exploratory_reason``.
     RuntimeError
         If the period rule's blocks are not the placement's own events and shadow weeks.
     """
+    require_prereg_permutations(
+        n_permutations,
+        context="§6.8.2 on the tuning set, one placement",
+        exploratory_reason=exploratory_reason,
+    )
     placement = draw_placement(
         registry,
         planned,

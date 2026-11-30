@@ -277,3 +277,49 @@ def test_two_shifted_events_never_share_a_second_and_each_clash_is_counted() -> 
         days = [e.t_window.t_start.date() for e in p.events]
         assert len(set(days)) == len(days)
     assert clashes > 0
+
+
+class TestTheLockInReaderGuardsB:
+    """§7's B floor at the lock-in reader's entry (``tests/audit/test_permutation_floor_wiring``).
+
+    Oracle: ``require_prereg_permutations``'s rule, B < 10,000 refused without a reason. The
+    placement's draw is replaced by a sentinel, so the guard is shown to stand before it on the
+    real call path, not only in the validator.
+    """
+
+    class _ReachedError(Exception):
+        pass
+
+    def _read(self, monkeypatch: pytest.MonkeyPatch, b: int, reason: str | None) -> None:
+        def draw(*args: Any, **kwargs: Any) -> Any:
+            raise self._ReachedError
+
+        monkeypatch.setattr(se, "draw_placement", draw)
+        se.read_placement(
+            EventRegistry(events=()),
+            [],
+            index=ArchiveIndex(date(1998, 8, 1), date(1999, 12, 31)),
+            processed_dir=None,
+            seed_of=lambda code: np.random.SeedSequence(code),
+            c_phi=0.5,
+            n_permutations=b,
+            exploratory_reason=reason,
+            first_day=date(1998, 8, 1),
+            last_day=date(1999, 12, 31),
+            tau=3,
+        )
+
+    def test_below_b_without_a_reason_is_refused_before_the_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.mmd.permutation import ProtocolViolationError
+
+        with pytest.raises(ProtocolViolationError):
+            self._read(monkeypatch, 9_999, None)
+
+    @pytest.mark.parametrize(("b", "reason"), [(10_000, None), (999, "a unit test")])
+    def test_at_b_or_with_a_reason_the_draw_is_reached(
+        self, monkeypatch: pytest.MonkeyPatch, b: int, reason: str | None
+    ) -> None:
+        with pytest.raises(self._ReachedError):
+            self._read(monkeypatch, b, reason)

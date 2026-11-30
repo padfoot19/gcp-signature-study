@@ -2529,8 +2529,8 @@ def _collect_pass_through_failures(
         if phase5_passed is False:
             failures[phase5_key] = (
                 f"{control_id} Phase-5 arm failed (phase5_passed=False): the central joint "
-                "headline's or the period reading's null stream fails the K–S test or the rate "
-                "conjunct at α/2 (amendment 2026-11-26, fourth entry; D⁽²⁾ is reported and gates "
+                "headline's or the period reading's null stream fails the K-S test or the rate "
+                "conjunct at alpha/2 (amendment 2026-11-26, fourth entry; D⁽²⁾ is reported and gates "
                 "nothing, amendment 2026-09-26, fifth entry)"
             )
         elif phase5_passed is not True:
