@@ -12266,3 +12266,138 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**. The central reading's gate, its re-sized cells at 500 replicates. This entry reads it beside the period reading's and changes neither's quantities.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-30.
+
+## 2026-11-30 (third entry) — §6.8.6's gate validation gains a period arm and both arms count in two stages; §6.8.7's replication reports Test A's combined power beside the central curve, at M = 465
+
+**Status of analysis at time of amendment:** none on the real archive. Neither arm nor reading has been built or run.
+- **Found by:** amendment 2026-11-25, item (e), which lists "§6.8.6's gate validation" and "§6.8.7's synthetic main-set replication" among the places Test A's period rule is owed, and gives neither any content. The 2026-11-30 build of §6.8.6's arm stopped on that (registry `s1-genuineness-gate-validation-period`, filed absent), and §6.8.7 was scoped read-only the same day.
+- **Decided:** by the owner on 2026-11-30 ("§6.8.7 1–8 as recommended, §6.8.6 1–5 as recommended").
+
+**The gaps.**
+- **§6.8.6:**
+  - Its gate-validation paragraph and Appendix A register the central arms only: a uniform generator-(ii) injection at 2ρ_w that must survive, and a 0.1-SD shift on one egg that must trigger, each in 190 of 200.
+  - Its period paragraph says how the gate reads a rejection the period rule carries, not how that reading is validated.
+  - The 190 of 200 is below §6.8's replicate-count rule (n ≥ 1,900 for a rate read against 0.95). That rule's list of floors (2026-09-25) predates the validation's pass rule (2026-10-30, seventh entry). Exactly, a 190-of-200 read passes a gate whose true rate is 0.93 with probability 0.17.
+- **§6.8.7:**
+  - Every clause keeps the replication on the central rule. Power(ρ) is the §6.1 pooled Test A, and amendment 2026-11-25 kept "§9.1's selection of c and §9.2's threshold, both the central rule's".
+  - Item (e) asks for the period rule there without saying what it does.
+  - M reads "nominal 450 … until Phase 1 fixes it". Phase 1's data step now runs after K (amendment 2026-11-29, eighth entry). The period rule is read on the pinned 465-event calendar, which the registry fixes and which reads no RNG data.
+
+**Sections affected:**
+- `pre_registration.md` §6.8.6, its gate-validation paragraph.
+- `pre_registration.md` §6.8.7, its parameters sentence on M, and a paragraph added at its end.
+- `pre_registration.md` §10, the §6.8.6 row of its table.
+- `pre_registration.md` Appendix A, the rows "Genuineness-gate validation" and "Calibration egg count / event count".
+- **No cascade into `proposal_v2.tex`.** It states neither the validation's counts, nor M, nor a period reading of the replication.
+- `proposal_study2.tex` is not affected.
+
+**The decision** (the owner, 2026-11-30):
+- **§6.8.6:**
+  1. **The geometry.** A period arm at the period floors' geometry (§9.2): the main calendar, the 464 events the rule reads, five shadow schedules, N_cal and the locked c.
+     - The uniform half is generator (ii) at 2ρ_w(N, S_e) a second over each event's registered seconds, with null shadows.
+     - The carrier half is a 0.1-SD mean shift on one egg over every event tile, with null shadows.
+  2. **Which half the gate reads.** Each replicate's gate is read on the half that carries §5.3's pair at B = 10,000, with no combination against the central rule. Under production's routing a carrier present in the central window never reaches the period gate, since the central rule carries a tie.
+  3. **Both arms count in two stages**, §9.4's precedent (amendment 2026-11-26, third entry). Each half runs 200 replicates.
+     - It passes at 197 or more (exact one-sided 99% lower bound 0.9507) and fails at 181 or fewer.
+     - Between those, it runs on to 1,900 and passes at 1,805.
+     - The central arms' recorded 200 of 200 pass at the first stage.
+  4. **The consequence.** §10's row covers both arms: a failure of either half of either arm, or either verdict missing, demotes Outcomes 1, 4, 6, 7 and 12. The period arm writes a verdict of its own.
+- **§6.8.7:**
+  1. **Report only.** The replication reports the power of Test A's decision p (§5.3: twice the smaller of the central rule's p and the period rule's pair) at ξ₀, ρ\* and ρ_w. §9.1's selection of c, §9.2's curve, ρ\*, the threshold and §6.8.3's gate stay on the central rule.
+  2. **The injections.** The window placement the central curve uses, at those three points, and a field placement (generator (ii) at every registered second) at ξ₀. The spread is the period floors'.
+  3. **One draw serves both rules.** Each event's central window is cut into its tile block at its §5.3 offset, and the other seconds and the shadows are drawn from the binomial null.
+  4. **M = 465.**
+  5. **A verdict of its own.** The event-set verdict is unchanged.
+  6. **800 replicates a point**, to match the central curve. No gate reads them.
+  7. **Event #223** is read as the period floors read it (§9.2).
+  8. **What stays central:** Phase 5's §6.8.3 arm, ρ\*_P5 and its floor, §10's Test-B trigger, and §9.2(e)'s level shares. Item (e) names Test A only.
+
+**Chosen over:**
+- **§6.8.7:**
+  - reading §6.8.3's 0.80 at ρ_w on the combined p too;
+  - putting the whole selection on the combined p, which reverses the 2026-11-25 decision and puts about 11,000–17,000 core-hours ahead of c;
+  - an amendment closing item (e) with the replication central and no reading.
+- **§6.8.6:**
+  - a magnitude found at lock, or a small synthetic geometry, which would validate another gate than the one the floor is measured for;
+  - reading both halves;
+  - fixing the half by the injection;
+  - keeping 190 of 200 and disclosing it;
+  - 1,900 outright;
+  - demoting only results the period rule carries, which would be read after unblinding.
+
+**The cost** (estimated from recorded runs, not timed):
+- **§6.8.6's period arm:** about 13 core-hours a replicate, about 5,200 for 200 a half in each of its two halves (≈ 2.3 days at 96 cores), and up to about 49,000 if a half runs on to 1,900.
+- **§6.8.7's reading:** about 1,200–1,900 core-hours (12–20 h at 96 cores).
+
+**The new text** (§6.8.6, the gate-validation paragraph, its counts):
+> must **survive** the gate (no admissible removal leaves less than a third of ES_full), and a **single-egg marginal anomaly** (a generator-(i)-type mean shift of 0.1 SD on one carrier egg, all windows) must **trigger** it, each by the two-stage count below, with
+
+**The new text** (§6.8.6, the gate-validation paragraph, its consequence):
+> It writes a verdict the lock-in gate requires, and a failure of either half of either arm, or either arm's verdict missing, demotes every outcome that reads the gate: Outcomes 1, 4, 6, 7 and 12 (§10). **The period arm** reads the same two halves on a rejection the period rule carries, at the period floors' geometry (§9.2: the main calendar, the events the rule reads, five shadow schedules, N_cal and the locked c): the uniform half generator (ii) at 2ρ_w(N, S_e) a second over each event's registered seconds, the carrier half a 0.1-SD mean shift on one egg over every event tile, the shadows null in both. Each replicate's gate is read on the half that carries §5.3's pair at B = 10,000, with no combination against the central rule. It writes a verdict of its own. **Both arms are counted in two stages:** 200 replicates a half; a half passes at 197 or more and fails at 181 or fewer, and otherwise runs on to 1,900 and passes at 1,805 or more. *(Amendment 2026-11-30, third entry: the period arm was owed by amendment 2026-11-25, item (e), with no content; and each half read 190 of 200, below §6.8's replicate-count rule, which passes a gate whose true rate is 0.93 one time in six.)*
+
+**The new text** (§6.8.7, its parameters sentence on M):
+> **M = 465**, the main-set calendar's accepted events (the 2026-09-26 registry snapshot, §4.2/§4.3), which reads no RNG data and so is fixed now *(amendment 2026-11-30, third entry: this read "the main-set event count fixed by §4.2/§4.3 at Phase-1 time (nominal M = 450 of the 512-event registry scrape until then; the calibration is re-run at the exact M before lock)", and Phase 1's data step now runs after K)*. The lock-in gate refuses a calibration verdict at any M but 465, or at any N_baseline but 10
+
+**The new text** (§6.8.7, added at its end):
+> reconciliation.)*
+>
+> **The period rule in the replication (amendment 2026-11-30, third entry; amendment 2026-11-25, item (e)).** §9.1's selection of c, §9.2's power curve, ρ\*, the threshold and §6.8.3's gate read the central rule alone. The replication also reports, gating nothing, the power of Test A's decision p (§5.3: twice the smaller of the central rule's p and the period rule's pair, at most 1) at ξ₀, ρ\* and ρ_w on the window placement the central curve uses, and at ξ₀ on a field placement, generator (ii) at every registered second, 800 replicates a point. One draw serves both rules: each event's central window is cut into its tile block at its §5.3 offset, and the other seconds and the shadows are drawn from the binomial null. An event the period rule does not read is read as the period floors read it (§9.2). The reading writes a verdict of its own; the event-set verdict is unchanged. Phase 5's §6.8.3 arm, ρ\*_P5 and its floor, §10's Test-B trigger and §9.2(e)'s level shares stay on the central rule.
+>
+> ### 6.9
+
+**The new text** (§10, the §6.8.6 row's first cell):
+> | §6.8.6 gate-validation, either half of either arm (central or period), or either verdict missing |
+
+**The new text** (Appendix A, the gate-validation row):
+> | Genuineness-gate validation | ρ, δ | two arms, central and period (the period floors' geometry; the gate read on the half carrying §5.3's pair); in each, uniform generator (ii) at 2ρ_w survives, and a 0.1-SD mean shift on one egg triggers on that egg, no other egg's removal leaving under a third; counted in two stages, 200 a half, passing at ≥ 197 and failing at ≤ 181, otherwise 1,900 and passing at ≥ 1,805 _(added 2026-10-30, seventh entry; "no other below the floor" until 2026-11-19, second entry; the period arm and the two stages 2026-11-30, third entry)_ | §6.8.6, §10 |
+
+**The new text** (Appendix A, the event-count row):
+> | Calibration egg count / event count | N_cal / M | 30 / 465, the main-set calendar's accepted events _(nominal 450 until 2026-11-30, third entry)_ | §6.8.7 |
+
+**The original text** (§6.8.6, its counts):
+> must **survive** the gate (no admissible removal leaves less than a third of ES_full) in at least 190 of 200 replicates, and a **single-egg marginal anomaly** (a generator-(i)-type mean shift of 0.1 SD on one carrier egg, all windows) must **trigger** it in at least 190 of 200, with
+
+**The original text** (§6.8.6, its consequence):
+> It writes a verdict the lock-in gate requires, and a failure of either half, or a missing verdict, demotes every outcome that reads the gate: Outcomes 1, 4, 6, 7 and 12 (§10).
+
+**The original text** (§6.8.7, M):
+> **M** = the main-set event count fixed by §4.2/§4.3 at Phase-1 time (nominal M = 450 of the 512-event registry scrape until then; the calibration is re-run at the exact M before lock). The lock-in gate refuses a calibration verdict at any M but the registered one — the nominal 450 until Phase 1 fixes it — or at any N_baseline but 10
+
+**The original text** (§6.8.7, its end):
+> reconciliation.)*
+>
+> ### 6.9
+
+**The original text** (§10, the row's first cell):
+> | §6.8.6 gate-validation, either half, or its verdict missing |
+
+**The original text** (Appendix A, the gate-validation row):
+> | Genuineness-gate validation | ρ, δ | 200 replicates: uniform generator (ii) at 2ρ_w survives in ≥ 190; a 0.1-SD mean shift on one egg triggers on that egg, no other egg's removal leaving under a third, in ≥ 190 _(added 2026-10-30, seventh entry; "no other below the floor" until 2026-11-19, second entry)_ | §6.8.6, §10 |
+
+**The original text** (Appendix A, the event-count row):
+> | Calibration egg count / event count | N_cal / M | 30 / main-set count (nominal 450 pre-Phase-1) | §6.8.7 |
+
+**Builds that follow** (after branch s1-fold-2015 merges, whose period-set drawing both reuse):
+- **§6.8.6's period arm:** its runner, verdict, the gate's reading and its job (`s1-genuineness-gate-validation-period`).
+- **The two-stage count:** applied to the central arm's verdict and the gate.
+- **§6.8.7's period reading:** its runner, verdict, the gate's reading and its job.
+- **M = 465:** `event_set_calibration.DEFAULT_M_EVENTS` and the gate's event-set audit (`s1-calibration-exact-m-rerun`).
+- **The registry entries for each.**
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-07-10 — **re-run**. §6.8.7's calibration at the nominal M = 450; re-run at M = 465 and R's code before lock, as the protocol already required at the exact M.
+- `docs/phase6_diagnostics.md` 2026-08-22 — **re-run**, likewise.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **re-run**, likewise.
+- `docs/phase6_diagnostics.md` 2026-08-25 (second entry) — **re-run**, likewise.
+- `docs/phase6_diagnostics.md` 2026-10-30 — **unmeasured**. A design measurement of the gate at the nominal M = 450. Its 200 of 200 passes the new first stage, but its M is 15 events short of 465 and it is not re-run.
+- `docs/phase6_diagnostics.md` 2026-11-19 (fourth entry) — **unmeasured**, likewise.
+- `docs/phase6_diagnostics.md` 2026-08-19 — **unmeasured**. A design measurement at the nominal M = 450, not re-run.
+- `docs/phase6_diagnostics.md` 2026-09-28 — **unmeasured**, likewise.
+- `docs/phase6_diagnostics.md` 2026-10-06 — **unmeasured**, likewise. The §7.6 lock check reads §9.2(e)'s replicates at the locked M, which the lock-in re-run gives.
+- `docs/phase6_diagnostics.md` 2026-11-14 — **unmeasured**, likewise.
+- `docs/phase3_diagnostics.md` 2026-11-12 — **unmeasured**, likewise.
+- `docs/phase3_diagnostics.md` 2026-11-17 — **unmeasured**, likewise.
+- `docs/phase2_diagnostics.md` 2026-11-05 — **unmeasured**, likewise.
+- `docs/alternatives_diagnostics.md` 2026-11-20 — **unmeasured**, likewise.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-30.

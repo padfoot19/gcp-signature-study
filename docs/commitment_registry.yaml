@@ -11437,16 +11437,17 @@ commitments:
   - id: s1-calibration-exact-m-rerun
     study: 1
     source: >
-      docs/pre_registration.md §6.8.7 ("the calibration is re-run at the exact M before lock. The
-      lock-in gate refuses a calibration verdict at any M but the registered one — the nominal 450
-      until Phase 1 fixes it"), AS AMENDED by docs/amendments.md 2026-09-25 (eighth entry); §6.8's
+      docs/pre_registration.md §6.8.7 ("the main-set calendar's accepted events (the 2026-09-26
+      registry snapshot, §4.2/§4.3), which reads no RNG data and so is fixed now"; "The lock-in
+      gate refuses a calibration verdict at any M but 465, or at any N_baseline but 10"), AS
+      AMENDED by docs/amendments.md 2026-09-25 (eighth entry) and 2026-11-30 (third entry); §6.8's
       replicate-count paragraph ("the §6.8.7 re-run at the exact M before lock must meet the
       floors")
     statement: >
-      Once Phase 1 fixes the main-set event count M, every §6.8.7-scale calibration verdict (the
-      event-set §9.1/§9.2/§6.8.3 verdict, the set-level §6.8(v) control and generators (iii) and
-      (iv)) is re-run at that exact M before lock, and the lock-in gate audits M against the
-      Phase-1 value rather than the nominal 450.
+      M = 465, the main-set calendar's accepted events (amendment 2026-11-30, third entry: it read
+      "nominal 450 until Phase 1 fixes it"). Every §6.8.7-scale calibration verdict (the event-set
+      §9.1/§9.2/§6.8.3 verdict, the set-level §6.8(v) control and generators (iii) and (iv)) is
+      re-run at M = 465 before lock, and the lock-in gate audits M against 465.
     status: absent
     symbols: []
     exercised_by: []
