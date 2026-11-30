@@ -311,7 +311,14 @@ def _envelope(verdict: pf.PeriodFloorsVerdict) -> dict[str, Any]:
 
 
 def _compose(runs: Any) -> pf.PeriodFloorsVerdict:
-    return pf.compose_period_floors(runs, c_phi=0.5, n_eggs=30, m_events=465, calendar_sha256="ab")
+    return pf.compose_period_floors(
+        runs,
+        c_phi=0.5,
+        n_eggs=30,
+        m_events=464,
+        calendar_sha256="ab",
+        left={223: pf.FEWER_THAN_FIVE_WEEKS},
+    )
 
 
 class TestTheSchedule:
@@ -440,3 +447,81 @@ class TestTheRuleIsTheSchedule:
         honest = _envelope(_compose(_drive(_logistic(0.6))))
         honest["result"]["runs"] = json.loads(json.dumps(runs))
         assert pf.period_floors_verdict_failures(honest, c_phi=0.5, n_eggs=30)
+
+
+class TestTheAdmittedCalendar:
+    """An event with fewer than five admissible shadow weeks leaves the sets (amendment 2026-11-25,
+    item 2), as production's rule leaves it on a gapless archive.
+
+    Oracles, hand-derived from the rule (weeks ±1 to ±6; a week is admissible when every moved
+    tile lies in the main set and shares no second with registered time):
+    - #223's shape, two sessions on each of seven consecutive Saturdays: every shift of six weeks
+      or less lands a Saturday on another of the seven at the same hour, so no week is admissible;
+    - a one-hour event with registered time at its own hour on seven of its twelve weeks keeps
+      exactly five, and on eight, four;
+    - a window ending at the moved schedule's first second shares none of it (a calendar window's
+      end is exclusive), and one ending a second later shares one.
+
+    The production-scale oracle, run when this was written (not a test: the pinned calendar is not
+    in the repository): on the registered calendar, #223 alone leaves and 23,235 of 23,291 tiles
+    stay, the count of ``docs/phase3_diagnostics.md`` 2026-11-25 (second entry), made by
+    ``scripts/study1_shadow_weeks.py``, an implementation of its own.
+    """
+
+    WEEK = pd.Timedelta(weeks=1)
+    EVENT = "2009-06-06 10:00"
+
+    def _blocked(self, weeks: list[int]) -> list[EventWindow]:
+        t = pd.Timestamp(self.EVENT, tz="UTC")
+        return [
+            EventWindow(
+                event_id=900 + k,
+                start=t + k * self.WEEK,
+                end=t + k * self.WEEK + pd.Timedelta(hours=1),
+            )
+            for k in weeks
+        ]
+
+    def test_223s_shape_admits_no_week_and_leaves(self) -> None:
+        sessions = [
+            _w(223, f"{day} {hour}:00", 3_600)
+            for day in pd.date_range("2006-07-29", periods=7, freq="7D").strftime("%Y-%m-%d")
+            for hour in ("10", "15")
+        ]
+        alone = [_w(5, "2008-03-12 12:00", 3_600)]
+        kept, left = pf.admitted_calendar([*sessions, *alone], rejected=[])
+        assert left == {223: pf.FEWER_THAN_FIVE_WEEKS}
+        assert kept == alone
+
+    @pytest.mark.parametrize(
+        ("blocked", "leaves"),
+        [([1, 2, 3, -1, -2, -3, -4], False), ([1, 2, 3, 4, -1, -2, -3, -4], True)],
+    )
+    def test_the_rejected_events_time_counts_and_five_is_the_line(
+        self, blocked: list[int], leaves: bool
+    ) -> None:
+        event = [_w(7, self.EVENT, 3_600)]
+        kept, left = pf.admitted_calendar(event, rejected=self._blocked(blocked))
+        assert (left == {7: pf.FEWER_THAN_FIVE_WEEKS}) is leaves
+        assert kept == ([] if leaves else event)
+        # Registered time read from the calendar's own events counts the same.
+        kept, left = pf.admitted_calendar([*event, *self._blocked(blocked)], rejected=[])
+        assert (7 in left) is leaves
+
+    @pytest.mark.parametrize(("extra", "leaves"), [(0, False), (1, True)])
+    def test_a_window_ending_where_the_moved_schedule_starts_shares_no_second(
+        self, extra: int, leaves: bool
+    ) -> None:
+        event = [_w(7, self.EVENT, 3_600)]
+        first = schedule_tile_starts([(event[0].start, event[0].end - pd.Timedelta(seconds=1))])[0]
+        at = pd.Timestamp(first) + 4 * self.WEEK
+        touching = EventWindow(
+            event_id=950, start=at - pd.Timedelta(hours=1), end=at + pd.Timedelta(seconds=extra)
+        )
+        five = self._blocked([1, 2, 3, -1, -2, -3, -4])
+        _kept, left = pf.admitted_calendar(event, rejected=[*five, touching])
+        assert (7 in left) is leaves
+
+    def test_an_empty_calendar_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            pf.admitted_calendar([], rejected=[])

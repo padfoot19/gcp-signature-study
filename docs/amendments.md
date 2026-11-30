@@ -12215,12 +12215,12 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - **Counts.** The final run's 400 is §6.8's floor for a rate against 0.80, and is above the median's floor of 200.
 
 **Chosen over:**
-- **Every grid point at 800,** treating the search as a power curve the gate reads. About 5,500 Vanda core-hours, against about 1,700.
+- **Every grid point at 800,** treating the search as a power curve the gate reads. About 8,900 Vanda core-hours, against about 2,850. *(Corrected the same day, before any set ran: this read "about 5,500 Vanda core-hours, against about 1,700". The ratio between the two is unchanged.)*
 - **Bracketing the provisional points** with three multiples. It assumes the crossing lies inside a narrow bracket.
 - **Keeping the provisional values** where §9 locks c = 0.5 and N_cal = 30. Their sign-flipping point read 0.750, and they were a design measurement, not one made at R.
 - **Refusing at once on a failed check.** An exact crossing fails a 95% check about 5% of the time; with one refinement a chance block falls to about 0.3%.
 
-**What it does not settle.** The refinement's two extra multiples assume the curve is monotone beyond the grid. The procedure is unmeasured: its cost, about 1,700 Vanda core-hours, is scaled from the 2026-11-23 run, 184 core-hours for 200 sets of both cells.
+**What it does not settle.** The refinement's two extra multiples assume the curve is monotone beyond the grid. The procedure is unmeasured: its cost, about 2,850 Vanda core-hours and at most about 4,100 if both injections are refined, is scaled from the 2026-11-23 run, 184 core-hours for 200 sets of both cells. *(Corrected the same day, before any set ran: this read "about 1,700". That run's sets held both cells beside one draw of five shadows, seven schedules a set; here each injection's set holds five shadows of its own null, six schedules, so a set costs about 0.79 core-hours, not 0.46. The first figure scaled that run's sets as this run's, on a time a set measured on a ten-event test calendar.)* The sets read the events the period rule admits: #223, with no admissible shadow week within six, is read by the central rule alone (amendment 2026-11-25, item 2), as on the archive, leaving 23,235 of the calendar's 23,291 tiles.
 
 **Measurements affected:**
 - `docs/phase3_diagnostics.md` 2026-11-23 (third entry) — **basis**. The provisional points are the grid's centres, and its floors stay §9.2's provisional values until the producer runs.

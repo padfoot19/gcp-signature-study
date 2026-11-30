@@ -22,9 +22,11 @@ read through the rule's tiles and shadows, at the locked c and N_cal:
   at the same spacing are searched on the side it falls short of. A second failure fails the
   producer, and lock-in is refused under §10.
 
-**A set.** Every event of the calendar (:func:`event_tiles`) with its tiles cut by production's rule
-(:func:`gcpsig.supervised.period_rule.schedule_tile_starts`) and five shadow schedules of the same
-tiles. Each tile's ``(900, N)`` trial sums are drawn, its §5.1 feature computed by production
+**A set.** Every event of the calendar the period rule admits (:func:`admitted_calendar`: an event
+with fewer than five admissible shadow weeks is read by the central rule alone, amendment
+2026-11-25, item 2; on the registered calendar that is #223), with its tiles cut by production's
+rule (:func:`event_tiles`, :func:`gcpsig.supervised.period_rule.schedule_tile_starts`) and five
+shadow schedules of the same tiles. Each tile's ``(900, N)`` trial sums are drawn, its §5.1 feature computed by production
 (:func:`gcpsig.paths.features.stack_window_features`) and its registered M_b triple
 (:func:`gcpsig.network.phase5.registered_triple`; all-valid windows at one egg count, the
 standardised construction's limit, amendment 2026-11-27). The readings are production's: the
@@ -61,7 +63,7 @@ import math
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Final, Literal
 
@@ -79,6 +81,7 @@ from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
 from gcpsig.controls.calibration_utils import MEDIAN_RELATIVE_SE, median_relative_se
 from gcpsig.controls.runners.event_set_calibration import interpolate_crossing, wilson_ci
 from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
+from gcpsig.eventset.matching import Occupancy
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.period import period_phase5_test
 from gcpsig.network.phase5 import registered_triple
@@ -141,6 +144,62 @@ class EventTiles:
     registered: npt.NDArray[np.bool_]
 
 
+#: Why an event leaves the period rule before any archive is read: production's first reason
+#: (:data:`gcpsig.supervised.phase3.period.LeftReason`). Its second, no position left, needs the
+#: archive, and a synthetic tile always passes.
+FEWER_THAN_FIVE_WEEKS: Final[str] = "fewer_than_five_weeks"
+
+
+class _EveryDay:
+    """Every day held: the synthetic sets' archive has no gap."""
+
+    def __contains__(self, day: object) -> bool:
+        return isinstance(day, date)
+
+
+def _schedule(windows: Sequence[EventWindow]) -> tuple[datetime, ...]:
+    """Return an event's tiles by production's rule; a calendar window's end is exclusive."""
+    one = timedelta(seconds=1)
+    ordered = sorted(windows, key=lambda w: (w.start, w.end))
+    return tuple(pr.schedule_tile_starts([(w.start, w.end - one) for w in ordered]))
+
+
+def admitted_calendar(
+    calendar: Sequence[EventWindow], *, rejected: Sequence[EventWindow]
+) -> tuple[list[EventWindow], dict[int, str]]:
+    """Return the calendar's windows of the events the period rule admits, and those it leaves.
+
+    Production's rule (:func:`gcpsig.supervised.phase3.period.prepare_period_blocks`): an event
+    leaves when :func:`gcpsig.supervised.period_rule.shadow_weeks` finds fewer than five weeks at
+    which every tile of its moved schedule lies in the main set and off registered time. Registered
+    time is every window of the calendar's events and of the events its calendar step rejected
+    (``rejected``), as the registry's occupancy reads it. Every day is held: the sets are synthetic
+    and have no gap, so the rule is read on the calendar alone. On the archive a missing day can
+    only remove weeks; on the registered calendar it removes no event the calendar alone keeps
+    (``docs/phase3_diagnostics.md`` 2026-11-25, second entry: 464 of 465 with the archive's 28
+    missing days counted, #223 the one left, by its own windows).
+
+    Raises
+    ------
+    ValueError
+        If the calendar is empty.
+    """
+    if not calendar:
+        raise ValueError("the calendar holds no event")
+    occupancy = Occupancy(
+        (round(w.start.timestamp()), round(w.end.timestamp())) for w in (*calendar, *rejected)
+    )
+    by_event: dict[int, list[EventWindow]] = {}
+    for window in calendar:
+        by_event.setdefault(window.event_id, []).append(window)
+    left = {
+        event_id: FEWER_THAN_FIVE_WEEKS
+        for event_id, windows in sorted(by_event.items())
+        if pr.shadow_weeks(_schedule(windows), occupancy=occupancy, held_days=_EveryDay()) is None
+    }
+    return [w for w in calendar if w.event_id not in left], left
+
+
 def event_tiles(calendar: Sequence[EventWindow]) -> tuple[EventTiles, ...]:
     """Return every event's tiles, in event order, by production's rule.
 
@@ -157,11 +216,10 @@ def event_tiles(calendar: Sequence[EventWindow]) -> tuple[EventTiles, ...]:
     by_event: dict[int, list[EventWindow]] = {}
     for window in calendar:
         by_event.setdefault(window.event_id, []).append(window)
-    one = timedelta(seconds=1)
     out = []
     for event_id in sorted(by_event):
         windows = sorted(by_event[event_id], key=lambda w: (w.start, w.end))
-        starts = pr.schedule_tile_starts([(w.start, w.end - one) for w in windows])
+        starts = _schedule(windows)
         registered = np.zeros((len(starts), TILE), dtype=np.bool_)
         for t, start in enumerate(starts):
             for w in windows:
@@ -661,9 +719,18 @@ class PeriodFloorsVerdict:
 
 
 def compose_period_floors(
-    runs: Runs, *, c_phi: float, n_eggs: int, m_events: int, calendar_sha256: str
+    runs: Runs,
+    *,
+    c_phi: float,
+    n_eggs: int,
+    m_events: int,
+    calendar_sha256: str,
+    left: Mapping[int, str],
 ) -> PeriodFloorsVerdict:
     """Compose the verdict from every run's records, refusing while a run is still due.
+
+    ``m_events`` is the events the sets read, and ``left`` those of the calendar the period rule
+    leaves to the central rule, with why (:func:`admitted_calendar`); both are echoed.
 
     Raises
     ------
@@ -690,6 +757,7 @@ def compose_period_floors(
         "n_eggs": int(n_eggs),
         "m_events": int(m_events),
         "calendar_sha256": calendar_sha256,
+        "left": {str(event_id): str(why) for event_id, why in sorted(left.items())},
     }
     return PeriodFloorsVerdict(
         config_echo=echo,
@@ -766,8 +834,9 @@ def period_floors_verdict_failures(
             n_eggs=int(echo["n_eggs"]),
             m_events=int(echo["m_events"]),
             calendar_sha256=str(echo["calendar_sha256"]),
+            left={int(k): str(v) for k, v in dict(echo["left"]).items()},
         )
-    except (KeyError, ValueError) as unreadable:
+    except (KeyError, ValueError, TypeError) as unreadable:
         return [f"its runs cannot be composed ({unreadable})"]
     # A run the rule did not schedule is refused by the composition above.
     for spec_name in scheduled:

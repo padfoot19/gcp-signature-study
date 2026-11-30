@@ -5319,6 +5319,7 @@ commitments:
       - gcpsig.controls.runners.period_floors.CONTROL_ID
       - gcpsig.controls.runners.period_floors.run_set
       - gcpsig.controls.runners.period_floors.next_runs
+      - gcpsig.controls.runners.period_floors.admitted_calendar
       - gcpsig.controls.runners.period_floors.compose_period_floors
       - gcpsig.controls.runners.period_floors.period_floors_verdict_failures
       - gcpsig.controls.runners.period_floors.final_check
@@ -5345,9 +5346,15 @@ commitments:
       against the event-set verdict's. K's writer reads the four floors from it (refused where it
       is absent, unpassed, or at another c or N); the aggregator blocks on a missing, failing or
       unpassed verdict and audits its echo. scripts/study1_period_floors.py and
-      scripts/hpc/lockin/study1_period_floors.pbs run it at lock (about 1,700 to 1,900 Vanda
-      core-hours); NOT RUN. A departure from the design run, stated: its push cell's shadows were
-      the Gaussian null. 13 planted faults in the writer, gate and verdict, each caught.
+      scripts/hpc/lockin/study1_period_floors.pbs run it at lock (about 2,850 Vanda core-hours, at
+      most about 4,100 with both injections refined; corrected 2026-11-30 from 1,700 to 1,900,
+      which scaled the design run's shared-shadow sets as this run's); NOT RUN. A departure from
+      the design run, stated: its push cell's shadows were the Gaussian null. 13 planted faults in
+      the writer, gate and verdict, each caught. 2026-11-30: the sets read the 464 events the
+      period rule admits (period_floors.admitted_calendar, production's shadow_weeks on the
+      calendar's registered time with every day held); #223 leaves, as amendment 2026-11-25 item 2
+      leaves it, and the plan and verdict echo it. On the pinned calendar this reproduces
+      docs/phase3_diagnostics.md 2026-11-25 (second entry): #223 alone, 23,235 of 23,291 tiles.
       FILED 2026-11-25 with the amendment. The provisional values were composed by
       scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
       entry); no production calibration computes them, and nothing locks them yet.
