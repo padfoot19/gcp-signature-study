@@ -31,9 +31,13 @@ read_cell_trigger`). Without that verdict the value is ``"missing"``, and with o
 read, ``"failing"``. Until 2026-11-29 the cells had no lock-in verdict (the verification records
 them as a dated measurement under its own seed) and the value was refused as not built.
 
+**§9.2's period floors** (amendment 2026-11-25, found at lock by amendment 2026-11-30) are read
+from their own lock-in verdict (:mod:`gcpsig.controls.runners.period_floors`), refused where it is
+absent, did not pass, or was measured at a c or an N other than the event-set verdict's selected c
+and N_cal: §9.2 has the floors measured at the locked values.
+
 **Producers not built** (each refuses, naming the registry entry that owns it):
 
-- §9.2's period floors (amendment 2026-11-25): ``s1-period-rule-floors``.
 - §9.4's battery outcome, the fallback, the joint false-positive rate, the surviving tests and the
   minimums: ``s1-battery-joint-fp-fallback`` and ``s1-battery-power-calibration``.
 
@@ -56,6 +60,7 @@ from typing import Any, Final, Literal
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
+from gcpsig.controls.runners import period_floors
 from gcpsig.controls.runners._verdict import read_verdict_directory
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
@@ -326,6 +331,47 @@ def _test_b_family_wise(verdicts: Verdicts) -> Any:
     return fallback_control(readings)
 
 
+def _period_floor(key: str) -> Callable[[Verdicts], Any]:
+    """One of §9.2's period floors, from its lock-in verdict at the locked c and N_cal."""
+    leaf = key.split(".", 1)[1]
+
+    def compose(verdicts: Verdicts) -> Any:
+        event_set = _event_set(key, verdicts)
+        envelope = verdicts.get(period_floors.CONTROL_ID)
+        if envelope is None:
+            raise _missing(
+                key, period_floors.CONTROL_ID, "the directory holds no period-floors verdict"
+            )
+        result = envelope.get("result")
+        if not isinstance(result, Mapping) or result.get("passed") is not True:
+            raise _failing(
+                key,
+                period_floors.CONTROL_ID,
+                "its floors did not pass (§10: lock-in is refused until an amendment resolves it)",
+            )
+        echo = result.get("config_echo")
+        selection = event_set.get("selection")
+        c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+        n_cal = _field(key, event_set, "config_echo", "n_eggs")
+        if not isinstance(echo, Mapping) or (echo.get("c_phi"), echo.get("n_eggs")) != (
+            c_phi,
+            n_cal,
+        ):
+            ran = (echo.get("c_phi"), echo.get("n_eggs")) if isinstance(echo, Mapping) else None
+            raise _failing(
+                key,
+                period_floors.CONTROL_ID,
+                f"it ran at (c, N) = {ran}, not the event-set verdict's ({c_phi}, {n_cal}): §9.2 "
+                "measures the floors at the locked values",
+            )
+        floors = result.get("floors")
+        if not isinstance(floors, Mapping) or floors.get(leaf) is None:
+            raise _failing(key, period_floors.CONTROL_ID, f"it records no floors.{leaf}")
+        return floors[leaf]
+
+    return compose
+
+
 def _unbuilt(key: str, registry_id: str, reason: str) -> Callable[[Verdicts], Any]:
     def compose(verdicts: Verdicts) -> Any:
         raise _not_built(key, registry_id, reason)
@@ -340,10 +386,6 @@ def _constant(value: Any) -> Callable[[Verdicts], Any]:
     return compose
 
 
-_PERIOD_FLOORS: Final[str] = (
-    "no calibration measures §9.2's period floors; the provisional values were composed by a "
-    "design measurement (scripts/study1_parity_tree.py's floors stage)"
-)
 _BATTERY_FP: Final[str] = (
     "no lock-in verdict records §9.4's joint false-positive rate or the fallback it decides"
 )
@@ -359,14 +401,10 @@ PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
     "rho_star": _scalar("rho_star", "rho_star_final"),
     "floors.test_c_auc": _scalar("floors.test_c_auc", "testc_floor", "median_auc"),
     "floors.phase5_joint_rbf": _phase5_floor,
-    "floors.period_keep": _unbuilt("floors.period_keep", "s1-period-rule-floors", _PERIOD_FLOORS),
-    "floors.period_flip": _unbuilt("floors.period_flip", "s1-period-rule-floors", _PERIOD_FLOORS),
-    "floors.period_test_c_auc": _unbuilt(
-        "floors.period_test_c_auc", "s1-period-rule-floors", _PERIOD_FLOORS
-    ),
-    "floors.period_phase5": _unbuilt(
-        "floors.period_phase5", "s1-period-rule-floors", _PERIOD_FLOORS
-    ),
+    "floors.period_keep": _period_floor("floors.period_keep"),
+    "floors.period_flip": _period_floor("floors.period_flip"),
+    "floors.period_test_c_auc": _period_floor("floors.period_test_c_auc"),
+    "floors.period_phase5": _period_floor("floors.period_phase5"),
     "test_b_family_wise": _test_b_family_wise,
     "deliverables.power_curve": _power_curve,
     "deliverables.power_at_xi0": _point_at("deliverables.power_at_xi0", GCP_ANCHOR_XI0, "xi0"),

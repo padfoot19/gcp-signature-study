@@ -277,7 +277,6 @@ class TestTheWholeStep:
         assert code == 1
         assert list(out.iterdir()) == []
         for registry_id in (
-            "s1-period-rule-floors",
             "s1-battery-joint-fp-fallback",
             "s1-battery-power-calibration",
         ):

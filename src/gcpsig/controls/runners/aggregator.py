@@ -203,6 +203,9 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
+from gcpsig.controls.runners.period_floors import REGISTERED_ECHO as PERIOD_FLOORS_ECHO
+from gcpsig.controls.runners.period_floors import period_floors_verdict_failures
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     PREREGISTERED_ECHO as PHASE4_PREREGISTERED_ECHO,
 )
@@ -428,6 +431,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         # §7.6's directional cells re-run at lock-in for §10's Test B trigger (the owner's decision
         # of 2026-11-29): blocks when missing or failing (_directional_cells_failures).
         DIRECTIONAL_CELLS_CONTROL_ID,
+        # §9.2's period floors found at lock (amendment 2026-11-30): blocks when missing, failing
+        # or not passed (_period_floors_failures).
+        PERIOD_FLOORS_CONTROL_ID,
     }
 )
 
@@ -649,6 +655,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # §7.6's directional cells for §10's Test B trigger: the verification's construction (cells,
     # geometry, c = 0.5, N_SIM, B) at the one seed and its own stream, as the runner registers it.
     DIRECTIONAL_CELLS_CONTROL_ID: dict(DIRECTIONAL_CELLS_ECHO),
+    # §9.2's period floors: the search, final and refinement construction at the one seed and its
+    # own stream. c, N and the calendar are the run's, read against the event-set verdict instead.
+    PERIOD_FLOORS_CONTROL_ID: dict(PERIOD_FLOORS_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "n_replicates": int(VALIDATION_REPLICATES),
@@ -2356,6 +2365,43 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
             failures.append(rederived)
 
     failures.extend(_directional_cells_failures(verdicts))
+    failures.extend(_period_floors_failures(verdicts))
+    return failures
+
+
+def _period_floors_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """§9.2's period floors: a missing verdict, a failing one or one that did not pass blocks.
+
+    K registers the four floors from it (``registered_writer._period_floor``), and the Phase-3 and
+    Phase-5 runs read them; a floor that did not pass its check after its one refinement is §10's
+    "any other calibration failure", which refuses lock-in until an amendment resolves it
+    (amendment 2026-11-30, first entry). Its c and N are read against the event-set verdict's
+    selected c and N_cal (:func:`~gcpsig.controls.runners.period_floors.
+    period_floors_verdict_failures`, which re-derives the rest from its runs); its echo is the
+    config audit's.
+    """
+    envelope = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{PERIOD_FLOORS_CONTROL_ID} verdict missing: K registers §9.2's period floors from it "
+            "(s1-period-rule-floors)"
+        ]
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    c_phi = n_eggs = None
+    if isinstance(result, Mapping):
+        selection, echo = result.get("selection"), result.get("config_echo")
+        c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+        n_eggs = echo.get("n_eggs") if isinstance(echo, Mapping) else None
+    failures = [
+        f"{PERIOD_FLOORS_CONTROL_ID}: {failure}"
+        for failure in period_floors_verdict_failures(envelope, c_phi=c_phi, n_eggs=n_eggs)
+    ]
+    if not failures and envelope["result"].get("passed") is not True:
+        failures.append(
+            f"{PERIOD_FLOORS_CONTROL_ID}: a floor did not pass its check after its one refinement "
+            "(§10: any other calibration failure; lock-in is refused until an amendment resolves it)"
+        )
     return failures
 
 

@@ -33,6 +33,7 @@ import pytest
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.directional_cells_trigger import CONTROL_ID as CELLS_ID
+from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.registered_writer import (
     RegisteredCompositionError,
     check_registered,
@@ -47,7 +48,7 @@ from gcpsig.registered import (
 )
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
-from tests.controls.runners.test_aggregator import STAND_INS, stand_in_unbuilt_producers
+from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
 
 verdict_dir = _aggregator_suite.verdict_dir
 
@@ -59,15 +60,17 @@ RHO_W = 0.334 / (29 * math.sqrt(450))
 #: The producers not built, as the registry records them.
 UNBUILT: frozenset[tuple[str, str]] = frozenset(
     {
-        ("floors.period_keep", "s1-period-rule-floors"),
-        ("floors.period_flip", "s1-period-rule-floors"),
-        ("floors.period_test_c_auc", "s1-period-rule-floors"),
-        ("floors.period_phase5", "s1-period-rule-floors"),
         ("battery.fallback_adopted", "s1-battery-joint-fp-fallback"),
         ("battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback"),
         ("battery.surviving_tests", "s1-battery-power-calibration"),
         ("battery.minimums", "s1-battery-power-calibration"),
     }
+)
+
+#: §9.2's period floors, which read the event-set verdict's selected c and N_cal beside their own
+#: verdict (2026-11-30), so they fall with it.
+FLOOR_KEYS: frozenset[str] = frozenset(
+    {"floors.period_keep", "floors.period_flip", "floors.period_test_c_auc", "floors.period_phase5"}
 )
 
 #: The keys the event-set verdict produces.
@@ -120,7 +123,7 @@ class TestTheWriterRefusesWhileProducersAreUnbuilt:
     def test_the_all_pass_directory_is_refused_naming_every_unbuilt_producer(
         self, verdict_dir: Path
     ) -> None:
-        """No directory composes today: eight values have no producer, and each is named."""
+        """No directory composes today: four values have no producer, and each is named."""
         assert _problems(verdict_dir) == {(key, "not_built", rid) for key, rid in UNBUILT}
 
     def test_the_table_names_the_same_producers_as_unbuilt(self, verdict_dir: Path) -> None:
@@ -204,7 +207,10 @@ class TestComposition:
         )
         assert values.fixed.seed == RNG_SEED
         assert values.fixed.c_grid == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
-        assert values.floors.period_flip == STAND_INS["floors.period_flip"]
+        # §9.2's period floors are the fixture's own verdict's, not stand-ins (2026-11-30).
+        floors = _verdicts(verdict_dir)[PERIOD_FLOORS_CONTROL_ID]["result"]["floors"]
+        assert values.floors.period_flip == floors["period_flip"]
+        assert values.floors.period_keep == floors["period_keep"]
 
     def test_test_b_is_the_max_statistic_when_nothing_fires(self, verdict_dir: Path) -> None:
         """The fixture's crossing point has no discordant replicate at its level: McNemar p = 1."""
@@ -233,15 +239,18 @@ class TestMissingAndFailingProducers:
         self, verdict_dir: Path
     ) -> None:
         (verdict_dir / "event_set.json").unlink()
-        assert _problems(verdict_dir) == {(key, "missing", EVENT_SET_ID) for key in EVENT_SET_KEYS}
+        assert _problems(verdict_dir) == {
+            (key, "missing", EVENT_SET_ID) for key in EVENT_SET_KEYS | FLOOR_KEYS
+        }
 
     @pytest.mark.parametrize(
         ("change", "keys"),
         [
             (lambda r: r["selection"].update(selection_failed=True), {"c_phi"}),
-            (lambda r: r["selection"].update(selected_c=None), {"c_phi"}),
+            # The floors ran at c = 0.5, which a selected c of None or 0.75 is not.
+            (lambda r: r["selection"].update(selected_c=None), {"c_phi", *FLOOR_KEYS}),
             # In the verdict, outside the grid: the writer's own domain check, not the gate's.
-            (lambda r: r["selection"].update(selected_c=0.75), {"c_phi"}),
+            (lambda r: r["selection"].update(selected_c=0.75), {"c_phi", *FLOOR_KEYS}),
             (
                 lambda r: r.update(threshold=None),
                 {"effect_threshold", "deliverables.level_mmds_per_replicate"},
@@ -401,7 +410,9 @@ class TestCheckingAWrittenFile:
     ) -> None:
         values, verdicts = composed
         without = {k: v for k, v in verdicts.items() if k != EVENT_SET_ID}
-        assert {m.key for m in check_registered(values, without)} == set(EVENT_SET_KEYS)
+        assert {m.key for m in check_registered(values, without)} == set(
+            EVENT_SET_KEYS | FLOOR_KEYS
+        )
 
     @pytest.mark.parametrize(
         ("registration", "record", "mismatched"),
@@ -438,3 +449,64 @@ def test_without_stand_ins_the_check_names_exactly_the_unbuilt_values(verdict_di
         stand_in_unbuilt_producers(patch)
         values = compose_registered_from(verdicts, registration=R)
     assert {m.key for m in check_registered(values, verdicts)} == {key for key, _ in UNBUILT}
+
+
+class TestThePeriodFloors:
+    """§9.2's four floors from their lock-in verdict, at the locked c and N_cal (2026-11-30).
+
+    Mirror cases: the fixture's verdict composes its floors; the same directory without it, with a
+    failed one, or with one at another c or N, refuses each floor by its kind.
+    """
+
+    KEYS = (
+        "floors.period_keep",
+        "floors.period_flip",
+        "floors.period_test_c_auc",
+        "floors.period_phase5",
+    )
+
+    def _floor_problems(self, directory: Path) -> set[tuple[str, str, str]]:
+        return {p for p in _problems(directory) if p[0] in self.KEYS}
+
+    def test_the_fixture_s_verdict_gives_each_floor(self, verdict_dir: Path) -> None:
+        assert self._floor_problems(verdict_dir) == set()
+
+    def test_without_the_verdict_each_floor_is_missing(self, verdict_dir: Path) -> None:
+        (verdict_dir / "period_floors.json").unlink()
+        assert self._floor_problems(verdict_dir) == {
+            (k, "missing", PERIOD_FLOORS_CONTROL_ID) for k in self.KEYS
+        }
+
+    def test_a_failed_verdict_fails_each_floor(self, verdict_dir: Path) -> None:
+        from tests.controls.runners.floors_records import failing_envelope
+
+        (verdict_dir / "period_floors.json").write_text(json.dumps(failing_envelope()))
+        assert self._floor_problems(verdict_dir) == {
+            (k, "failing", PERIOD_FLOORS_CONTROL_ID) for k in self.KEYS
+        }
+
+    @pytest.mark.parametrize(("c_phi", "n_eggs"), [(1.0, 30), (0.5, 65)])
+    def test_a_verdict_at_another_c_or_n_fails_each_floor(
+        self, verdict_dir: Path, c_phi: float, n_eggs: int
+    ) -> None:
+        from tests.controls.runners.floors_records import passing_envelope
+
+        doc = passing_envelope(c_phi=c_phi, n_eggs=n_eggs)
+        (verdict_dir / "period_floors.json").write_text(json.dumps(doc))
+        assert self._floor_problems(verdict_dir) == {
+            (k, "failing", PERIOD_FLOORS_CONTROL_ID) for k in self.KEYS
+        }
+
+    def test_a_verdict_marked_unpassed_is_refused_though_it_holds_floors(
+        self, verdict_dir: Path
+    ) -> None:
+        """The writer reads ``passed`` itself: a verdict whose flag says no is not read for its
+        floors, whatever it holds (the gate's re-derivation is a separate entry point)."""
+        from tests.controls.runners.floors_records import passing_envelope
+
+        doc = passing_envelope()
+        doc["result"]["passed"] = False
+        (verdict_dir / "period_floors.json").write_text(json.dumps(doc))
+        assert self._floor_problems(verdict_dir) == {
+            (k, "failing", PERIOD_FLOORS_CONTROL_ID) for k in self.KEYS
+        }

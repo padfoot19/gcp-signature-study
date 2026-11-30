@@ -61,6 +61,7 @@ from gcpsig.controls.runners.genuineness_validation import (
 )
 from gcpsig.controls.runners.genuineness_validation import VALIDATION_STREAMS
 from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
+from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -75,6 +76,7 @@ from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONT
 from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
+from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
 
 _REFUSAL_PREFIX = f"{SEVERITY_REFUSAL}:"
 #: Stands for "delete the field" in a parametrize table.
@@ -1319,6 +1321,8 @@ def verdict_dir(tmp_path: Path) -> Path:
     )
     # §7.6's directional cells for §10's Test B trigger: a missing verdict blocks (2026-11-29).
     _write(d / "directional_cells_trigger.json", passing_cells_envelope())
+    # §9.2's period floors found at lock: a missing verdict blocks (2026-11-30).
+    _write(d / "period_floors.json", passing_floors_envelope())
     return d
 
 
@@ -1333,15 +1337,12 @@ def config_path(tmp_path: Path) -> Path:
     return p
 
 
-#: Stand-ins for the producers of registered.yaml that are not built (§9.2's period floors, §9.4's
-#: battery): the pre-registration's provisional values. With them the all-pass directory composes a
-#: whole file, so the gate's after-K reading can be driven end to end. §7.6's cells' Test B readings
-#: were stood in too until 2026-11-29; they are read from the fixture's own cells verdict now.
+#: Stand-ins for the producers of registered.yaml that are not built (§9.4's battery): the
+#: pre-registration's provisional values. With them the all-pass directory composes a whole file, so
+#: the gate's after-K reading can be driven end to end. §7.6's cells' Test B readings were stood in
+#: too until 2026-11-29, and §9.2's period floors until 2026-11-30; both are read from the fixture's
+#: own verdicts now.
 STAND_INS: dict[str, Any] = {
-    "floors.period_keep": 4.528e-6,
-    "floors.period_flip": 7.403e-6,
-    "floors.period_test_c_auc": 0.5241,
-    "floors.period_phase5": 1.437e-3,
     "battery.fallback_adopted": False,
     "battery.joint_false_positive_rate": 0.078,
     "battery.surviving_tests": ["§6.9.1", "§6.9.3"],
@@ -1425,7 +1426,7 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 10
+        assert len(verdict.verdict_files_read) == 11  # the period floors' joined on 2026-11-30
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1440,6 +1441,7 @@ class TestAllPass:
             GENERATOR_IV_CONTROL_ID,
             GENUINENESS_VALIDATION_CONTROL_ID,
             DIRECTIONAL_CELLS_CONTROL_ID,
+            PERIOD_FLOORS_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -4364,6 +4366,21 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "mcnemar_level",
         "cells",
     },
+    # §9.2's period floors: the search, final and refinement construction (amendment 2026-11-30).
+    PERIOD_FLOORS_CONTROL_ID: {
+        "seed",
+        "stream",
+        "n_permutations",
+        "search_sets",
+        "final_sets",
+        "grid_points",
+        "extension",
+        "target",
+        "alpha",
+        "depth",
+        "sub_window_tau",
+        "provisional_points",
+    },
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
         "alpha",
@@ -6146,15 +6163,31 @@ class TestTheRegisteredValues:
     def test_with_the_real_producers_every_unbuilt_value_refuses(
         self, verdict_dir: Path, tmp_path: Path
     ) -> None:
-        """No producer gives the period floors or the battery yet, so a file holding them cannot
-        pass the gate: eight refusals, one a key. Test B's control is not among them: its producer,
-        the curve and the cells verdict, is built (2026-11-29)."""
+        """No producer gives the battery yet, so a file holding its values cannot pass the gate: four
+        refusals, one a key. Test B's control is not among them, its producer the curve and the
+        cells verdict (2026-11-29), nor are §9.2's period floors, read from their verdict
+        (2026-11-30)."""
         with pytest.MonkeyPatch.context() as patch:
             stand_in_unbuilt_producers(patch)
             registered, record = _k_files(verdict_dir, tmp_path)
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
         assert {m.key for m in verdict.registered_mismatches} == set(STAND_INS)
-        assert len(_registered_refusals(verdict)) == 8
+        assert len(_registered_refusals(verdict)) == len(STAND_INS) == 4
+        assert not verdict.lock_in_permitted
+
+    def test_a_floors_verdict_changed_after_k_refuses_through_both_files(
+        self, verdict_dir: Path, k_files: tuple[Path, Path]
+    ) -> None:
+        """The lock record covers the period-floors verdict: a re-run whose floors differ is refused
+        by its digest and by the file's floors no longer matching it."""
+        from tests.controls.runners.floors_records import passing_envelope
+
+        registered, record = k_files
+        doc = passing_envelope()
+        doc["notes"] = "a re-run after K"
+        (verdict_dir / "period_floors.json").write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
         assert not verdict.lock_in_permitted
 
     @pytest.mark.parametrize(
@@ -6340,3 +6373,100 @@ class TestTheDirectionalCellsVerdict:
         assert not verdict.lock_in_permitted
         assert len(_naming_cells(_refusals(verdict))) == 1
         assert _naming_cells(_blockings(verdict)) == []
+
+
+# ---------------------------------------------------------------------------
+# §9.2's period floors, found at lock
+# ---------------------------------------------------------------------------
+
+
+def _floors_path(verdict_dir: Path) -> Path:
+    return verdict_dir / "period_floors.json"
+
+
+def _naming_floors(entries: list[str]) -> list[str]:
+    return [e for e in entries if PERIOD_FLOORS_CONTROL_ID in e]
+
+
+class TestThePeriodFloorsVerdict:
+    """Amendment 2026-11-30 (first entry): §9.2's period floors at lock write a verdict the gate
+    audits and K's writer reads. A missing, failing or unpassed verdict blocks lock-in (§10's "any
+    other calibration failure") and demotes nothing; one at another c or N than the event-set
+    verdict's blocks; an echo off the registered construction is refused by the config audit."""
+
+    def test_the_verdict_is_recognised_and_lock_in_is_permitted(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert PERIOD_FLOORS_CONTROL_ID in KNOWN_CONTROL_IDS
+        assert PERIOD_FLOORS_CONTROL_ID in verdict.verdicts
+        assert _naming_floors(verdict.lock_in_failure_reasons) == []
+
+    def test_a_missing_verdict_blocks_and_demotes_nothing(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        _floors_path(verdict_dir).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_floors(_blockings(verdict))) == 1
+        assert _refusals(verdict) == []
+        assert verdict.demoted_by == clean.demoted_by
+
+    def test_a_verdict_that_did_not_pass_blocks(self, verdict_dir: Path, config_path: Path) -> None:
+        from tests.controls.runners.floors_records import failing_envelope
+
+        _floors_path(verdict_dir).write_text(json.dumps(failing_envelope()))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        blocking = _naming_floors(_blockings(verdict))
+        assert len(blocking) == 1 and "did not pass" in blocking[0]
+
+    @pytest.mark.parametrize(("c_phi", "n_eggs"), [(1.0, 30), (0.5, 65)])
+    def test_a_verdict_at_another_c_or_n_blocks(
+        self, verdict_dir: Path, config_path: Path, c_phi: float, n_eggs: int
+    ) -> None:
+        from tests.controls.runners.floors_records import passing_envelope
+
+        _floors_path(verdict_dir).write_text(
+            json.dumps(passing_envelope(c_phi=c_phi, n_eggs=n_eggs))
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_floors(_blockings(verdict))) >= 1
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda d: d["result"]["floors"].update(period_keep=1e-5),
+            lambda d: d["result"]["runs"].pop("final_push_+0"),
+            lambda d: d["result"]["runs"]["search_spread_+0"].pop(),
+            lambda d: d["result"].update(passed=False),
+        ],
+        ids=["a_floor", "a_run", "a_set", "passed"],
+    )
+    def test_a_tampered_verdict_blocks(
+        self, verdict_dir: Path, config_path: Path, change: Any
+    ) -> None:
+        doc = json.loads(_floors_path(verdict_dir).read_text())
+        change(doc)
+        _floors_path(verdict_dir).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_floors(_blockings(verdict))) >= 1
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("search_sets", 100), ("final_sets", 200), ("n_permutations", 1_000), ("stream", 9_202)],
+    )
+    def test_an_echo_off_the_registered_construction_is_refused(
+        self, verdict_dir: Path, config_path: Path, key: str, value: Any
+    ) -> None:
+        doc = json.loads(_floors_path(verdict_dir).read_text())
+        doc["result"]["config_echo"][key] = value
+        _floors_path(verdict_dir).write_text(json.dumps(doc))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert len(_naming_floors(_refusals(verdict))) == 1
+        assert _naming_floors(_blockings(verdict)) == []

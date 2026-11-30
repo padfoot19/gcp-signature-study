@@ -674,6 +674,9 @@ def compose_period_floors(
     due = next_runs(runs)
     if due:
         raise ValueError(f"runs still due: {[s.name for s in due]}")
+    unscheduled = sorted(set(runs) - set(_scheduled(runs)))
+    if unscheduled:
+        raise ValueError(f"runs the rule did not schedule: {unscheduled}")
     injections: dict[str, InjectionResult] = {
         inj: _injection_result(inj, runs) for inj in INJECTIONS
     }
@@ -766,8 +769,7 @@ def period_floors_verdict_failures(
         )
     except (KeyError, ValueError) as unreadable:
         return [f"its runs cannot be composed ({unreadable})"]
-    if sorted(scheduled) != sorted(runs):
-        failures.append(f"its runs {sorted(runs)} are not the rule's {sorted(scheduled)}")
+    # A run the rule did not schedule is refused by the composition above.
     for spec_name in scheduled:
         stage, inj, key = spec_name.split("_")
         records = runs[spec_name]

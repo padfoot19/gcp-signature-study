@@ -54,7 +54,8 @@ producer; reader.
   ``median_phase5_joint_mmd``. ``Phase5Config.effect_floor`` (s1-fold-2015, unmerged).
 - ``floors.period_keep``, ``floors.period_flip``, ``floors.period_test_c_auc``,
   ``floors.period_phase5`` — §9.2's period floors (amendment 2026-11-25). Finite and > 0; the
-  Test C one in [0, 1]. **Not built: s1-period-rule-floors.** ``Phase3Config.period_floor_keep``,
+  Test C one in [0, 1]. The period-floors verdict's ``floors`` (amendment 2026-11-30, first entry),
+  at the event-set verdict's selected c and N_cal. ``Phase3Config.period_floor_keep``,
   ``.period_floor_flip``, ``.period_auc_floor``; ``Phase5Config.period_floor``.
 
 **§10's Test B control**
@@ -382,7 +383,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.2",
         "The sign-keeping half's is read on the claimed per-event total",
         "float, finite, > 0",
-        "not built: s1-period-rule-floors",
+        "the period-floors verdict's floors, at the selected c and N_cal",
         f"{_P3}.period_floor_keep",
         ("Period readings' floors",),
     ),
@@ -391,7 +392,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.2",
         "the sign-flipping half's on a consistent mean shift",
         "float, finite, > 0",
-        "not built: s1-period-rule-floors",
+        "the period-floors verdict's floors, at the selected c and N_cal",
         f"{_P3}.period_floor_flip",
         ("Period readings' floors",),
     ),
@@ -400,7 +401,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.2",
         "Test C's and Phase 5's period floors at the first point",
         "float in [0, 1]",
-        "not built: s1-period-rule-floors",
+        "the period-floors verdict's floors, at the selected c and N_cal",
         f"{_P3}.period_auc_floor",
         ("Period readings' floors",),
     ),
@@ -409,7 +410,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.2",
         "Test C's and Phase 5's period floors at the first point",
         "float, finite, > 0",
-        "not built: s1-period-rule-floors",
+        "the period-floors verdict's floors, at the selected c and N_cal",
         f"{_P5}.period_floor",
         ("Period readings' floors",),
     ),

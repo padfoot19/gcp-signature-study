@@ -14,6 +14,7 @@ Oracles:
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any
 
@@ -416,3 +417,26 @@ class TestTheGateReadsTheVerdict:
         assert pf.period_floors_verdict_failures(
             {**envelope, "control_id": "§9.2"}, c_phi=0.5, n_eggs=30
         )
+
+
+class TestTheRuleIsTheSchedule:
+    """A run the rule did not schedule cannot be composed, and an envelope holding one fails.
+
+    The case only the schedule catches: after a passing first final, a second final run anyway
+    and kept, a verdict composed honestly from it would read itself back.
+    """
+
+    def _with_extra_final(self) -> dict[str, list[dict[str, Any]]]:
+        runs = _drive(_logistic(0.6))
+        spec = pf.RunSpec("final", "spread", 1, float(runs["final_spread_+0"][0]["multiple"]), 400)
+        return {**runs, spec.name: _run(spec, 0.81, 999)}
+
+    def test_composing_an_unscheduled_run_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            _compose(self._with_extra_final())
+
+    def test_an_envelope_holding_one_fails_even_if_it_reads_itself_back(self) -> None:
+        runs = self._with_extra_final()
+        honest = _envelope(_compose(_drive(_logistic(0.6))))
+        honest["result"]["runs"] = json.loads(json.dumps(runs))
+        assert pf.period_floors_verdict_failures(honest, c_phi=0.5, n_eggs=30)

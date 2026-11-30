@@ -5254,13 +5254,40 @@ commitments:
       interpolation; 400 fresh sets there for the medians, passing if 0.80 lies in the pair
       rate's 95% Wilson interval and each median meets §6.8's rule; one refinement, then lock-in
       refused under §10.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.period_floors.CONTROL_ID
+      - gcpsig.controls.runners.period_floors.run_set
+      - gcpsig.controls.runners.period_floors.next_runs
+      - gcpsig.controls.runners.period_floors.compose_period_floors
+      - gcpsig.controls.runners.period_floors.period_floors_verdict_failures
+      - gcpsig.controls.runners.period_floors.final_check
+      - gcpsig.controls.runners.period_floors.read_crossing
+    exercised_by:
+      - tests/controls/runners/test_period_floors.py
+      - tests/controls/runners/test_period_floors_driver.py
+      - tests/controls/runners/test_registered_writer.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/registered_writer.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_period_floors.py
     note: >
       2026-11-30: the procedure DECIDED by the owner and written into §9.2 (amendment
-      2026-11-30); the producer is to be built as a lock-in verdict K's writer reads.
+      2026-11-30), and BUILT (branch s1-fold-2015). controls/runners/period_floors.py draws each
+      set on the main set's calendar, its tiles by production's rule, the spread (generator
+      (ii)'s construction at rho = m * rho_w(N, S_e) a second) or the push (generator (i)'s at
+      m * Z0 / sqrt(N * S_e)) on registered seconds alone, each set's shadows its own injection's
+      null, and reads it through production's period_rule.run_period_test, Test C on the rule's
+      contrast and network.period.period_phase5_test. next_runs schedules the search, the final
+      runs and the one refinement; compose_period_floors refuses a run due or unscheduled;
+      period_floors_verdict_failures re-derives the verdict from its runs and reads its c and N
+      against the event-set verdict's. K's writer reads the four floors from it (refused where it
+      is absent, unpassed, or at another c or N); the aggregator blocks on a missing, failing or
+      unpassed verdict and audits its echo. scripts/study1_period_floors.py and
+      scripts/hpc/lockin/study1_period_floors.pbs run it at lock (about 1,700 to 1,900 Vanda
+      core-hours); NOT RUN. A departure from the design run, stated: its push cell's shadows were
+      the Gaussian null. 13 planted faults in the writer, gate and verdict, each caught.
       FILED 2026-11-25 with the amendment. The provisional values were composed by
       scripts/study1_parity_tree.py's floors stage (docs/phase3_diagnostics.md 2026-11-23, third
       entry); no production calibration computes them, and nothing locks them yet.
@@ -11169,9 +11196,10 @@ commitments:
       floors.period_phase5 and fixed.B, .bootstrap_resamples, .phase5_null_draws and .seed;
       scripts/study1_phase5_run.py reads configs/registered.yaml (--registered for a dry run's),
       where it read a JSON of the config's fields, and its job requires K's committed file.
-      UNWIRED, because no verdict directory composes: two producers are not built.
-      §9.2's period floors (s1-period-rule-floors) and §9.4's battery outcome
-      (s1-battery-joint-fp-fallback, s1-battery-power-calibration). Until they are, the writer
+      UNWIRED, because no verdict directory composes: one producer is not built, §9.4's battery
+      outcome (s1-battery-joint-fp-fallback, s1-battery-power-calibration). §9.2's period floors
+      (s1-period-rule-floors) were the other until 2026-11-30, when their lock-in verdict was
+      built; the writer reads them from it at the event-set verdict's c and N_cal. Until they are, the writer
       refuses every directory, naming them, and the gate refuses every registered.yaml. (§7.6's
       directional cells' Test B readings were the third until 2026-11-29, when their lock-in
       verdict was built: s1-test-b-trigger-cells-lock-in. The writer reads test_b_family_wise from
