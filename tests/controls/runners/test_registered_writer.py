@@ -388,7 +388,7 @@ class TestCheckingAWrittenFile:
             (
                 "geometry.m_events",
                 lambda v: dataclasses.replace(
-                    v, geometry=dataclasses.replace(v.geometry, m_events=465)
+                    v, geometry=dataclasses.replace(v.geometry, m_events=450)
                 ),
             ),
             (
