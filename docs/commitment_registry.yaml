@@ -3883,13 +3883,28 @@ commitments:
       - gcpsig.controls.runners.uniformity.TYPE_I_RATE_ALPHA
       - gcpsig.controls.runners.uniformity.type_i_rate_check
       - gcpsig.controls.runners.uniformity.null_stream_rule
-      - gcpsig.controls.runners.aggregator._null_control_rate_failure
+      - gcpsig.controls.runners.null_control_verdict.compose_null_control
+      - gcpsig.controls.runners.null_control_verdict.null_control_verdict_failures
       - gcpsig.controls.calibration_utils.ks_uniformity_test
     exercised_by:
       - tests/controls/runners/test_uniformity.py
+      - tests/controls/runners/test_null_control_verdict.py
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-11-30 (branch s1-fold-2015): THE GATE READS THE SPLIT-LEVEL ARMS. Both controls' lock-in
+      verdict is null_control_verdict's: every replicate's five streams stored, the Test-A arm
+      (central, keep, flip at alpha/3) and the Phase-5 arm (central, period at alpha/2) composed
+      by pseudorandom_substrate.split_level_arm, each stream by null_stream_rule at its arm's
+      level, K-S and rate conjunct alike (amendment 2026-11-26, fourth entry). The aggregator
+      re-derives both arms from the stored replicates (null_control_verdict_failures; a verdict
+      they do not give blocks), reads the floor on len(replicates), blocks on passed False and
+      demotes on phase5_passed False as before. _null_control_rate_failure, the single-stream
+      rate check on p_values and phase5_joint_p_values, is removed. uniformity's
+      run_pseudorandom_control and run_shuffled_event_control still write the old single-stream
+      result, as synthetic stand-ins only: such a verdict no longer reads at the gate, which the
+      stand-in audit already refused for a real substrate.
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens. The decision rule is
       right; what it was applied to was not (s1-null-control-test-a-construction, fixed the
       same day; s1-shuffled-event-control and s1-pseudorandom-archive-substrate, absent). No
@@ -3936,7 +3951,10 @@ commitments:
       hazard, such a verdict lacks sub_window_tau and is refused at the config audit). No
       production caller. Amendment 2026-09-26, eighth entry (owner): the arm also carries the
       Type-I rate conjunct (uniformity.type_i_rate_check on the joint stream), re-derived at the
-      gate from the recorded phase5_joint_p_values.
+      gate from the recorded phase5_joint_p_values. 2026-11-30: since amendment 2026-11-26
+      (fourth entry) the arm reads both of Phase 5's readings at alpha/2, and the gate re-derives
+      it from the stored replicates of null_control_verdict (s1-null-control-ks-criterion's
+      note); phase5_joint_p_values is no longer read.
 
   - id: s1-null-control-real-substrate-replicates
     study: 1

@@ -203,6 +203,7 @@ from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
+from gcpsig.controls.runners.null_control_verdict import null_control_verdict_failures
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.period_floors import REGISTERED_ECHO as PERIOD_FLOORS_ECHO
 from gcpsig.controls.runners.period_floors import period_floors_verdict_failures
@@ -243,13 +244,12 @@ from gcpsig.controls.runners.power_sweep import (
     _select_c_with_tie_break,
 )
 from gcpsig.controls.runners.registered_writer import RegisteredMismatch, check_registered
+from gcpsig.controls.runners.shuffled_event import SHUFFLED_STREAM
 from gcpsig.controls.runners.uniformity import (
     DEFAULT_KS_ALPHA,
     NULL_CONTROL_REPLICATE_FLOOR,
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
-    TYPE_I_RATE_LEVEL,
-    type_i_rate_check,
 )
 from gcpsig.controls.runners.xor_ablation import (
     CONTROL_ID as XOR_ABLATION_CONTROL_ID,
@@ -269,7 +269,7 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_N_EGGS_PER_WINDOW as XOR_N_EGGS_PER_WINDOW,
 )
 from gcpsig.mmd.permutation import B_PREREG
-from gcpsig.network.phase5 import SUMMARY_NAMES
+from gcpsig.network.phase5 import NULL_DRAWS, SUMMARY_NAMES
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.registered import load_registered
@@ -689,6 +689,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "alpha": float(DEFAULT_KS_ALPHA),
         "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
+        # The lock-in runner's own stream (shuffled_event.lock_in_seeds) and §6.7's null draws.
+        "stream": int(SHUFFLED_STREAM),
+        "phase5_null_draws": int(NULL_DRAWS),
     },
     XOR_ABLATION_CONTROL_ID: {
         "alpha": float(XOR_DEFAULT_ALPHA),
@@ -1529,11 +1532,11 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         envelope = verdicts.get(control_id)
         if envelope is None:
             continue
-        # The floor is read on the stream the K–S and the rate conjunct were computed on, not on
-        # the echoed request: a 150-value stream echoing 200 passed (review, chunk 3, seams S1).
-        # A real-substrate producer may record fewer replicates than it asked for (the open K5
-        # question), so the achieved count is the one that has to clear the floor.
-        stream = envelope["result"].get("p_values")
+        # The floor is read on the replicates the arms were computed on, not on the echoed request:
+        # a 150-value stream echoing 200 passed (review, chunk 3, seams S1). Since 2026-11-30 the
+        # verdict holds every replicate's five streams (null_control_verdict, amendment 2026-11-26,
+        # fourth entry), and the achieved count is the one that has to clear the floor.
+        stream = envelope["result"].get("replicates")
         n = len(stream) if isinstance(stream, list) else None
         if not isinstance(n, int) or n < MIN_NULL_CONTROL_REPLICATES:
             failures.append(
@@ -2217,37 +2220,6 @@ def _audit_import_tie(
 # ---------------------------------------------------------------------------
 
 
-def _null_control_rate_failure(
-    result: Mapping[str, Any], *, stream: str = "p_values"
-) -> str | None:
-    """§6.8.1/§6.8.2's Type-I rate conjunct, re-derived from a recorded null p-value stream.
-
-    The conjunct is ``uniformity.type_i_rate_check``, called here on the verdict's own stream
-    rather than read from its pass flag: a verdict written before the conjunct existed records a
-    K–S-only pass (review, chunk 3, I3). ``stream`` is ``p_values`` for the Test-A arm (amendment
-    2026-09-26, seventh entry) and ``phase5_joint_p_values`` for the Phase-5 arm (eighth entry).
-    A stream that is missing, the wrong length, or unreadable fails closed.
-    """
-    p_values = result.get(stream)
-    n = result.get("n_simulations")
-    arm = "Test-A arm" if stream == "p_values" else "arm"
-    if not isinstance(p_values, list) or not isinstance(n, int) or len(p_values) != n:
-        return (
-            f"{arm}'s {stream} not recorded as a length-n_simulations stream (n={n!r}): the "
-            "Type-I rate conjunct cannot be read"
-        )
-    try:
-        check = type_i_rate_check(p_values)  # at its own TYPE_I_RATE_ALPHA (reuse R3)
-    except (TypeError, ValueError) as exc:
-        return f"{arm}'s {stream} are unreadable ({exc}): the Type-I rate conjunct fails closed"
-    if check.passed:
-        return None
-    return (
-        f"{arm} fails the Type-I rate conjunct: {check.count} of {check.n} null p-values "
-        f"below {TYPE_I_RATE_LEVEL} (one-sided binomial p = {check.binomial_p_value:.3g})"
-    )
-
-
 def _level_share_lock_failure(threshold: Mapping[str, Any]) -> str | None:
     """§7.6's lock check, re-derived from §9.2(e): ``None`` when it passes.
 
@@ -2305,10 +2277,13 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"{control_id} Test-A arm not recorded (passed={passed!r}): a Phase-3 calibration "
                 "without a verdict"
             )
-        else:
-            rate_failure = _null_control_rate_failure(envelope["result"])
-            if rate_failure is not None:
-                failures.append(f"{control_id} {rate_failure}")
+        # The arms are re-derived from the stored replicates (each stream's K–S and rate conjunct
+        # at its split level, amendment 2026-11-26, fourth entry); a verdict they do not give
+        # blocks, whatever its flags read, since neither arm could then be trusted.
+        failures.extend(
+            f"{control_id}: {failure}"
+            for failure in null_control_verdict_failures(envelope, control_id=control_id)
+        )
 
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
     if event_set is None:
@@ -2553,22 +2528,18 @@ def _collect_pass_through_failures(
         phase5_passed = envelope["result"].get("phase5_passed", _MISSING)
         if phase5_passed is False:
             failures[phase5_key] = (
-                f"{control_id} Phase-5 arm failed (phase5_passed=False): the M_b joint null "
-                "p-values are not uniform (§6.7's primary; D⁽²⁾ is reported and gates nothing, "
-                "amendment 2026-09-26, fifth entry)"
+                f"{control_id} Phase-5 arm failed (phase5_passed=False): the central joint "
+                "headline's or the period reading's null stream fails the K–S test or the rate "
+                "conjunct at α/2 (amendment 2026-11-26, fourth entry; D⁽²⁾ is reported and gates "
+                "nothing, amendment 2026-09-26, fifth entry)"
             )
         elif phase5_passed is not True:
             failures[phase5_key] = (
                 f"{control_id} Phase-5 arm not recorded (phase5_passed={phase5_passed!r})"
             )
-        else:
-            # The arm's rate conjunct, re-derived from the recorded joint stream as the Test-A
-            # arm's is (amendment 2026-09-26, eighth entry).
-            rate_failure = _null_control_rate_failure(
-                envelope["result"], stream="phase5_joint_p_values"
-            )
-            if rate_failure is not None:
-                failures[phase5_key] = f"{control_id} Phase-5 {rate_failure}"
+        # The arm's K–S and rate conjunct on both of Phase 5's readings are re-derived from the
+        # stored replicates by the blocking gate (null_control_verdict_failures), which refuses a
+        # verdict whose phase5_passed they do not give; so phase5_passed is read here as it stands.
 
     event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
     if event_set_phase5 is not None:

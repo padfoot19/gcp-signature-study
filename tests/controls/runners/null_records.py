@@ -38,7 +38,7 @@ ECHO: dict[str, Any] = {
 SHUFFLED_ECHO: dict[str, Any] = {
     **ECHO,
     "stream": SHUFFLED_STREAM,
-    "event_dates": [date(1998, 8, 10).isoformat(), date(1999, 12, 20).isoformat()],
+    "event_dates": {"start": date(1998, 8, 10).isoformat(), "end": date(1999, 12, 20).isoformat()},
 }
 
 

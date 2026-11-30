@@ -74,6 +74,7 @@ from gcpsig.controls.runners.uniformity import (
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
+from tests.controls.runners import null_records
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
@@ -177,63 +178,44 @@ def _uniformity_result(
     passed: bool = True,
     phase5_passed: bool = True,
     synthetic_stand_in: bool | None = False,
+    phase5_stream: str = "p5_period_p",
     **config_overrides: Any,
 ) -> dict[str, Any]:
-    """A UniformityResult-shaped dict: the headline run, real substrate, at the selected c.
+    """A §6.8.1/§6.8.2 verdict's result: both split-level arms from planted replicates.
 
-    Its values are typed here, not read from ``PREREGISTERED_DEFAULTS``: read from the table the
-    audit compares against, the §6.8.1/§6.8.2 K–S α of a Phase-3 blocking gate followed any edit
-    to it (linear lens LB2, 2026-09-26). α 0.05 is §6.8 items 1–2's, and τ_s = 3 is §6.1's Test A
-    (chunk-3 K1). The five eggs per window is the synthetic producers' default and is echoed, not
-    audited: no egg count is registered for these controls (chunk-3 K6).
+    Since 2026-11-30 the null controls' verdict is null_control_verdict's (amendment 2026-11-26,
+    fourth entry). ``passed=False`` plants an excess below 0.05 in Test A's sign-keeping stream,
+    and ``phase5_passed=False`` one in ``phase5_stream``, so each arm fails honestly, its K–S
+    passing and its rate conjunct not (``null_records``). The echo's values are typed here, not
+    read from ``PREREGISTERED_DEFAULTS`` (linear lens LB2, 2026-09-26): α 0.05 is §6.8 items 1–2's,
+    and τ_s = 3 is §6.1's Test A (chunk-3 K1). No egg count is registered for these controls (K6).
     """
-    config_echo: dict[str, Any] = {
-        "c_phi": _SELECTED_C,
-        "depth": 5,
-        "T_seconds": 900,
-        "n_simulations": 200,
-        "B": 10_000,
-        "n_event_paths": 20,
-        "n_baseline_paths": 20,
-        "n_eggs_per_window": 5,
-        "alpha": 0.05,
-        "seed": RNG_SEED,
-        "sub_window_tau": 3,
-    }
+    echo = dict(
+        null_records.SHUFFLED_ECHO if control_id == SHUFFLED_EVENT_CONTROL_ID else null_records.ECHO
+    )
+    echo["c_phi"] = _SELECTED_C
     if control_id == SHUFFLED_EVENT_CONTROL_ID:
-        config_echo["event_dates"] = {"start": "1998-08-01", "end": "1999-12-31"}
-    if synthetic_stand_in is not None:
-        config_echo["synthetic_stand_in"] = synthetic_stand_in
-    config_echo.update(config_overrides)
-    return {
-        "control_id": control_id,
-        # An evenly spaced stream: ten of 200 below 0.05, the nominal count, so the Type-I rate
-        # conjunct the gate re-derives from it passes (amendment 2026-09-26, seventh entry).
-        "p_values": [(i + 1) / 201 for i in range(200)],
-        "ks_statistic": 0.05,
-        "ks_p_value": 0.4,
-        "passed": passed,
-        # The Phase-5 arm's joint stream carries the same rate conjunct (eighth entry).
-        "phase5_joint_p_values": [(i + 1) / 201 for i in range(200)],
-        "phase5_joint_ks_statistic": 0.05,
-        "phase5_joint_ks_p_value": 0.4,
-        "phase5_d2_p_values": [],
-        "phase5_d2_ks_statistic": 0.05,
-        "phase5_d2_ks_p_value": 0.4,
-        "phase5_passed": phase5_passed,
-        "n_simulations": 200,
-        "alpha": 0.05,
-        "criterion": {},
-        "config_echo": config_echo,
-    }
+        echo["event_dates"] = {"start": "1998-08-01", "end": "1999-12-31"}
+    if synthetic_stand_in is None:
+        echo.pop("synthetic_stand_in")
+    else:
+        echo["synthetic_stand_in"] = synthetic_stand_in
+    excess = {}
+    if not passed:
+        excess["keep_p"] = 12
+    if not phase5_passed:
+        excess[phase5_stream] = 12
+    result: dict[str, Any] = null_records.envelope(control_id, echo=echo, excess=excess)["result"]
+    result["config_echo"].update(config_overrides)
+    return result
 
 
 def _with_stream(control_id: str, n: int, *, echo_n: int) -> dict[str, Any]:
-    """A §6.8.1/§6.8.2 result recording ``n`` evenly spaced null p-values, echoing a request of
-    ``echo_n``. The gate's floor reads the recorded stream (review, chunk 3, seams S1)."""
-    result = _uniformity_result(control_id, n_simulations=echo_n)
-    stream = [(i + 1) / (n + 1) for i in range(n)]
-    result.update(p_values=stream, phase5_joint_p_values=stream, n_simulations=n)
+    """A §6.8.1/§6.8.2 result recording ``n`` replicates, echoing a request of ``echo_n``. The
+    gate's floor reads the recorded replicates (review, chunk 3, seams S1)."""
+    result = _uniformity_result(control_id)
+    result["replicates"] = result["replicates"][:n]
+    result["config_echo"]["n_replicates"] = echo_n
     return result
 
 
@@ -1294,16 +1276,11 @@ def verdict_dir(tmp_path: Path) -> Path:
             d / f"generator_{generator}.json",
             _envelope(_GEN_ID[generator], _generator_result(generator)),
         )
-    _write(
-        d / "pseudorandom.json",
-        _envelope(PSEUDORANDOM_CONTROL_ID, _uniformity_result(PSEUDORANDOM_CONTROL_ID)),
-    )
+    # §6.8.1 and §6.8.2: both split-level arms from planted replicates (2026-11-30).
+    _write(d / "pseudorandom.json", null_records.envelope(PSEUDORANDOM_CONTROL_ID))
     _write(
         d / "shuffled_event.json",
-        _envelope(
-            SHUFFLED_EVENT_CONTROL_ID,
-            _uniformity_result(SHUFFLED_EVENT_CONTROL_ID, synthetic_stand_in=False),
-        ),
+        null_records.envelope(SHUFFLED_EVENT_CONTROL_ID, echo=null_records.SHUFFLED_ECHO),
     )
     _write(
         d / "xor_ablation.json",
@@ -1982,7 +1959,7 @@ class TestTheNullControlsCarryNoEggCount:
     ) -> None:
         result = _uniformity_result(control_id)
         if n_eggs is None:
-            del result["config_echo"]["n_eggs_per_window"]
+            result["config_echo"].pop("n_eggs_per_window", None)
         else:
             result["config_echo"]["n_eggs_per_window"] = n_eggs
         _write(verdict_dir / name, _envelope(control_id, result))
@@ -2001,11 +1978,9 @@ class TestTheGateReadsTheRealProducers:
     """
 
     _EXEMPT = frozenset({"synthetic_stand_in"})
-    _CASES = (
-        (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
-        (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
-        (XOR_ABLATION_CONTROL_ID, "xor_ablation.json"),
-    )
+    # §6.8.1's and §6.8.2's fixtures are the real composition's output since 2026-11-30
+    # (null_records -> null_control_verdict.compose_null_control), so they cannot drift from it.
+    _CASES = ((XOR_ABLATION_CONTROL_ID, "xor_ablation.json"),)
 
     @staticmethod
     def _fixture(control_id: str) -> dict[str, Any]:
@@ -2083,16 +2058,32 @@ class TestTheProducerDefaultsAreTheRegisteredValues:
             uniformity, "_run_phase5_null_simulations", lambda **kw: (stream(**kw), stream(**kw))
         )
         monkeypatch.setattr(xor_ablation, "_run_substrate", lambda **kw: (0.95, 0.05))
+        from gcpsig.controls.runners import pseudorandom_substrate, shuffled_event
+        from gcpsig.controls.runners._verdict import write_verdict
+        from gcpsig.controls.runners.null_control_verdict import compose_null_control
+
+        def null_writer(control_id: str) -> Any:
+            def write(result: Any, path: Path, *, git_commit: str) -> Any:
+                return write_verdict(result, path, control_id=control_id, git_commit=git_commit)
+
+            return write
+
         produced: dict[str, tuple[Any, Any]] = {
             PSEUDORANDOM_CONTROL_ID: (
-                uniformity.run_pseudorandom_control(c_phi=0.5),
-                uniformity.write_uniformity_verdict,
+                compose_null_control(
+                    null_records.replicates(),
+                    config_echo=pseudorandom_substrate.lock_in_echo(c_phi=0.5),
+                ),
+                null_writer(PSEUDORANDOM_CONTROL_ID),
             ),
             SHUFFLED_EVENT_CONTROL_ID: (
-                uniformity.run_shuffled_event_control(
-                    c_phi=0.5, event_dates=(date(1998, 8, 1), date(1999, 12, 31))
+                compose_null_control(
+                    null_records.replicates(),
+                    config_echo=shuffled_event.lock_in_echo(
+                        c_phi=0.5, event_dates=(date(1998, 8, 1), date(1999, 12, 31))
+                    ),
                 ),
-                uniformity.write_uniformity_verdict,
+                null_writer(SHUFFLED_EVENT_CONTROL_ID),
             ),
             XOR_ABLATION_CONTROL_ID: (
                 xor_ablation.run_xor_ablation(c_phi=0.5),
@@ -2255,17 +2246,21 @@ class TestTheProducerDefaultsAreTheRegisteredValues:
 
 
 class TestTheTypeIRateConjunct:
-    """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the recorded p-values (review, chunk 3, I3).
+    """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the stored replicates, each stream at
+    its arm's split level (amendment 2026-11-26, fourth entry; review, chunk 3, I3).
 
-    Oracle: the exact one-sided binomial test at α = 0.05, whose first failing count at 200
-    replicates is 16 (P(X ≥ 16) = 0.044, P(X ≥ 15) = 0.078; amendment 2026-09-26, seventh entry).
-    The verdicts below record ``passed=True``, as a producer from before the conjunct would, so
-    only the re-derivation can refuse them.
+    Oracle: the exact one-sided binomial at α/3 over Test A's streams, from ``scipy.stats.binom``:
+    the stratified stream holds 10 of 200 below 0.05, and its first failing count is the smallest
+    c with P(X ≥ c) < α/3 under Binomial(200, 0.05). Below it the stream's arm passes, at it fails,
+    every K–S passing; and a verdict recording ``passed=True`` over a failing stream is refused by
+    the re-derivation alone.
     """
 
     @staticmethod
-    def _stream(n_low: int) -> list[float]:
-        return [0.01] * n_low + [0.5 + 0.4 * i / 200 for i in range(200 - n_low)]
+    def _first_failing_count() -> int:
+        from scipy.stats import binom
+
+        return next(c for c in range(201) if binom.sf(c - 1, 200, 0.05) < 0.05 / 3)
 
     @pytest.mark.parametrize(
         ("control_id", "name"),
@@ -2274,34 +2269,48 @@ class TestTheTypeIRateConjunct:
             (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
         ],
     )
-    @pytest.mark.parametrize(("n_low", "refused"), [(15, False), (16, True)])
+    @pytest.mark.parametrize("over", [False, True])
     def test_the_count_at_the_binomial_edge(
-        self,
-        verdict_dir: Path,
-        config_path: Path,
-        control_id: str,
-        name: str,
-        n_low: int,
-        refused: bool,
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str, over: bool
     ) -> None:
-        result = _uniformity_result(control_id)
-        result["p_values"] = self._stream(n_low)
-        _write(verdict_dir / name, _envelope(control_id, result))
+        count = self._first_failing_count() - (0 if over else 1)
+        echo = dict(
+            null_records.SHUFFLED_ECHO
+            if control_id == SHUFFLED_EVENT_CONTROL_ID
+            else null_records.ECHO
+        )
+        echo["event_dates"] = {"start": "1998-08-01", "end": "1999-12-31"}
+        doc = null_records.envelope(control_id, echo=echo, excess={"keep_p": count - 10})
+        assert all(s["ks"]["passed"] for s in doc["result"]["test_a_arm"]["streams"].values())
+        _write(verdict_dir / name, doc)
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        hit = any("Type-I rate conjunct" in r and control_id in r for r in _blockings(verdict))
-        assert hit is refused
-        assert verdict.lock_in_permitted is not refused
+        hit = any("Test-A arm failed" in r and control_id in r for r in _blockings(verdict))
+        assert hit is over
+        assert verdict.lock_in_permitted is not over
 
-    @pytest.mark.parametrize("stream", [[], [0.5] * 199, None, ["x"] * 200])
-    def test_an_unreadable_stream_fails_closed(
-        self, verdict_dir: Path, config_path: Path, stream: Any
+    def test_a_flag_its_replicates_do_not_give_is_refused(
+        self, verdict_dir: Path, config_path: Path
     ) -> None:
-        result = _uniformity_result(PSEUDORANDOM_CONTROL_ID)
-        result["p_values"] = stream
-        _write(verdict_dir / "pseudorandom.json", _envelope(PSEUDORANDOM_CONTROL_ID, result))
+        doc = null_records.envelope(PSEUDORANDOM_CONTROL_ID, excess={"keep_p": 12})
+        doc["result"]["passed"] = True
+        _write(verdict_dir / "pseudorandom.json", doc)
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
-        assert any(PSEUDORANDOM_CONTROL_ID in r and "conjunct" in r for r in _blockings(verdict))
+        assert any(
+            PSEUDORANDOM_CONTROL_ID in r and "not what its replicates give" in r
+            for r in _blockings(verdict)
+        )
+
+    @pytest.mark.parametrize("value", [None, "x", 0.0, 1.5])
+    def test_an_unreadable_stream_fails_closed(
+        self, verdict_dir: Path, config_path: Path, value: Any
+    ) -> None:
+        doc = null_records.envelope(PSEUDORANDOM_CONTROL_ID)
+        doc["result"]["replicates"][0]["keep_p"] = value
+        _write(verdict_dir / "pseudorandom.json", doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(PSEUDORANDOM_CONTROL_ID in r and "p-value" in r for r in _blockings(verdict))
 
 
 class TestRefusalSyntheticStandIn:
@@ -3155,6 +3164,25 @@ class TestBlockingGates:
         assert not verdict.lock_in_permitted
         assert any(needle in r for r in _blockings(verdict)), _blockings(verdict)
 
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+        ],
+    )
+    def test_a_missing_null_control_blocks_and_demotes_through_its_phase5_key(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str
+    ) -> None:
+        """Both routes survive the split-level verdict (2026-11-30): the Test-A arm's absence
+        blocks, and the Phase-5 arm's demotes 1, 4, 6 and 8 as missing, not as failed."""
+        (verdict_dir / name).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(control_id in r and "missing" in r for r in _blockings(verdict))
+        assert _demoted_by(verdict, f"{control_id} verdict missing") == {1, 4, 6, 8}
+        assert _demoted_by(verdict, f"{control_id} Phase-5 arm failed") == set()
+
     @pytest.mark.parametrize("name", ["pseudorandom.json", "shuffled_event.json", "event_set.json"])
     def test_a_missing_phase3_calibration_blocks(
         self, verdict_dir: Path, config_path: Path, name: str
@@ -3211,31 +3239,27 @@ class TestPassThroughGates:
                 {1, 4, 6, 8},
             ),
             (
-                # The Phase-5 arm's rate conjunct, re-derived from a stream recorded passed=True:
-                # 16 of 200 below 0.05 (amendment 2026-09-26, eighth entry).
+                # The Phase-5 arm's rate conjunct alone: the central reading's stream has an excess
+                # below 0.05 while every K–S passes (amendment 2026-11-26, fourth entry).
                 "pseudorandom.json",
                 lambda: _envelope(
                     PSEUDORANDOM_CONTROL_ID,
-                    _uniformity_result(PSEUDORANDOM_CONTROL_ID)
-                    | {
-                        "phase5_joint_p_values": [0.01] * 16
-                        + [0.5 + 0.4 * i / 184 for i in range(184)]
-                    },
+                    _uniformity_result(
+                        PSEUDORANDOM_CONTROL_ID, phase5_passed=False, phase5_stream="p5_central_p"
+                    ),
                 ),
-                "Phase-5 arm fails the Type-I rate conjunct",
+                "phase5_passed=False",
                 {1, 4, 6, 8},
             ),
             (
                 "shuffled_event.json",
                 lambda: _envelope(
                     SHUFFLED_EVENT_CONTROL_ID,
-                    _uniformity_result(SHUFFLED_EVENT_CONTROL_ID)
-                    | {
-                        "phase5_joint_p_values": [0.01] * 16
-                        + [0.5 + 0.4 * i / 184 for i in range(184)]
-                    },
+                    _uniformity_result(
+                        SHUFFLED_EVENT_CONTROL_ID, phase5_passed=False, phase5_stream="p5_central_p"
+                    ),
                 ),
-                "Phase-5 arm fails the Type-I rate conjunct",
+                "phase5_passed=False",
                 {1, 4, 6, 8},
             ),
             (
@@ -4332,7 +4356,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "fidelity_band",
     },
     PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
-    SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
+    SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS
+    | {"alpha", "sub_window_tau", "stream", "phase5_null_draws"},
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed",
         "n_replicates",
@@ -4813,7 +4838,7 @@ class TestOneRuleOneSource:
                 "NULL_CONTROL_REPLICATE_FLOOR",
                 20,
                 "tuple(len(a._audit_run_integrity({a.PSEUDORANDOM_CONTROL_ID: "
-                "{'result': {'p_values': [0.5] * n, 'config_echo': {'n_simulations': n}}}})) "
+                "{'result': {'replicates': [{}] * n, 'config_echo': {'n_replicates': n}}}})) "
                 "for n in (19, 20))",
                 (1, 0),
             ),
@@ -5325,8 +5350,10 @@ class TestAMissingFieldIsNotAMeasuredFailure:
         _write(verdict_dir / "pseudorandom.json", _envelope(PSEUDORANDOM_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         blocking = [b for b in _blockings(verdict) if PSEUDORANDOM_CONTROL_ID in b]
-        assert len(blocking) == 1 and "not recorded" in blocking[0]
-        assert "not uniform" not in blocking[0]
+        # The flag is missing, not a measured failure; the re-derivation also names it, since a
+        # verdict whose flag its replicates do not give blocks (null_control_verdict, 2026-11-30).
+        assert any("not recorded" in b for b in blocking)
+        assert not any("not uniform" in b for b in blocking)
 
     def test_a_phase5_arm_without_its_field_is_not_recorded(
         self, verdict_dir: Path, config_path: Path

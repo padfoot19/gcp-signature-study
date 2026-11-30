@@ -39,7 +39,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 
@@ -447,3 +447,23 @@ def read_placement(
         fell_back=len(central5.fell_back),
         redraws=dict(placement.redraws),
     )
+
+
+def lock_in_echo(*, c_phi: float, event_dates: tuple[date, date]) -> dict[str, Any]:
+    """Return the lock-in verdict's echo: the run's construction, at the registered values.
+
+    ``event_dates`` is the placements' span, which the gate holds inside the tuning set; ``c_phi``
+    the selected c, which it reads against the event-set verdict's.
+    """
+    return {
+        "synthetic_stand_in": False,
+        "c_phi": float(c_phi),
+        "seed": int(RNG_SEED),
+        "stream": SHUFFLED_STREAM,
+        "B": int(B_PREREG),
+        "depth": int(HEADLINE_DEPTH),
+        "T_seconds": int(HEADLINE_T),
+        "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+        "phase5_null_draws": int(NULL_DRAWS),
+        "event_dates": {"start": event_dates[0].isoformat(), "end": event_dates[1].isoformat()},
+    }

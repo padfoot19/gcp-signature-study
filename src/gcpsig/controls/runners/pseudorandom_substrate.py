@@ -273,19 +273,39 @@ class ArmStreams(Protocol):
     """A replicate the arms read: §6.8.1's and §6.8.2's name their streams alike."""
 
     @property
-    def central_p(self) -> float: ...
+    def central_p(self) -> float:
+        """Test A's central-window p-value."""
+        ...
+
     @property
-    def keep_p(self) -> float: ...
+    def keep_p(self) -> float:
+        """The period rule's sign-keeping half's p-value."""
+        ...
+
     @property
-    def flip_p(self) -> float: ...
+    def flip_p(self) -> float:
+        """The period rule's sign-flipping half's p-value."""
+        ...
+
     @property
-    def combined_p(self) -> float: ...
+    def combined_p(self) -> float:
+        """Test A's combined p-value, reported."""
+        ...
+
     @property
-    def p5_central_p(self) -> float: ...
+    def p5_central_p(self) -> float:
+        """Phase 5's central joint headline p-value."""
+        ...
+
     @property
-    def p5_period_p(self) -> float: ...
+    def p5_period_p(self) -> float:
+        """Phase 5's period reading's p-value."""
+        ...
+
     @property
-    def p5_combined_p(self) -> float: ...
+    def p5_combined_p(self) -> float:
+        """Phase 5's combined p-value, reported."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -365,3 +385,25 @@ def read_test_a_arm(replicates: Sequence[ArmStreams]) -> ArmVerdict:
         },
         combined=[r.combined_p for r in replicates],
     )
+
+
+def lock_in_echo(*, c_phi: float) -> dict[str, Any]:
+    """Return §6.8.1's lock-in verdict echo: the run's construction, at the registered values."""
+    from gcpsig.mmd.permutation import B_PREREG
+
+    return {
+        "synthetic_stand_in": False,
+        "c_phi": float(c_phi),
+        "seed": int(RNG_SEED),
+        "streams": {
+            "match": MATCH_STREAM,
+            "test_a": TEST_A_STREAM,
+            "phase5_match": PHASE5_MATCH_STREAM,
+            "phase5": PHASE5_STREAM,
+        },
+        "B": int(B_PREREG),
+        "depth": int(HEADLINE_DEPTH),
+        "T_seconds": int(HEADLINE_T),
+        "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+        "phase5_null_draws": int(NULL_DRAWS),
+    }
