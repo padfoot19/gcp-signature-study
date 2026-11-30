@@ -61,8 +61,6 @@ TINY = ValidationPlan(
     c_phi=0.5,
     rho=0.3,
     carrier_delta_sigma=6.0,
-    n_replicates=2,
-    pass_count=2,
     m_events=24,
     n_baseline_per_event=1,
     T_seconds=60,
@@ -78,13 +76,21 @@ def test_part_v_is_the_registered_plan_under_a_seed_of_its_own() -> None:
     """Oracle: §6.8.6's gate-validation and Appendix A's row, by hand; the 2026-08-24 threshold
     and c. Only the seed is not the control's, so its streams are not the ones drawn."""
     plan = asdict(driver.PLAN)
+    # The run's own size and line, 200 an arm holding in 190, the registered read on 2026-11-19;
+    # the plan echoes the two-stage count it was given since amendment 2026-11-30 (third entry).
+    assert (driver.VALIDATION_REPLICATES, driver.PASS_COUNT) == (200, 190)
     assert plan == {
         "es_floor": 2.5866e-4,
         "c_phi": 0.5,
         "rho": 2.0 * rho_window_equivalent(30, 900.0),
         "carrier_delta_sigma": 0.1,
-        "n_replicates": 200,
-        "pass_count": 190,
+        "count": {
+            "first": 200,
+            "pass_at": 197,
+            "fail_at": 181,
+            "second": 1900,
+            "second_pass_at": 1805,
+        },
         "m_events": 450,
         "n_baseline_per_event": 10,
         "T_seconds": 900,

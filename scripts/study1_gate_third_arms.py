@@ -96,8 +96,6 @@ from typing import Any, Final
 from gcpsig.controls.genuineness import ATTENUATION_CUT, GateVerdict, SubsetFamily
 from gcpsig.controls.genuineness_control import CARRIER_EGG, carrier_triggered, egg_name
 from gcpsig.controls.runners.genuineness_validation import (
-    PASS_COUNT,
-    VALIDATION_REPLICATES,
     VALIDATION_STREAMS,
     ValidationPlan,
     validation_replicate,
@@ -112,6 +110,12 @@ Row = Mapping[str, Any]
 
 #: Fixed here before any replicate, and recorded with the result (amendment 2026-10-08).
 SEED: Final[int] = 2026111901
+#: Part V's size and its line, the validation's registered read when this measurement fixed them on
+#: 2026-11-19: 200 replicates an arm, each holding in at least 190. They are this record's own.
+#: The validation counts in two stages since amendment 2026-11-30 (third entry), which reads the
+#: same 200 at its first stage and passes at 197; they were imported from the runner until then.
+VALIDATION_REPLICATES: Final[int] = 200
+PASS_COUNT: Final[int] = 190
 #: §9.2's provisional threshold and c, as the 2026-10-30 run read them.
 FLOOR: Final[float] = sliver.FLOOR
 C_PHI: Final[float] = sliver.C_PHI

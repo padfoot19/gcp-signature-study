@@ -1,8 +1,10 @@
 """§6.8.6's gate-validation: the verdict the lock-in gate requires (§10).
 
 Reads the §9.2 floor and the locked c from the event-set verdict, runs both arms at §9.2's geometry
-and writes the verdict: 200 replicates, each arm holding in at least 190. Nothing here reads real
-GCP data.
+by the two-stage count and writes the verdict: 200 replicates an arm, passing at 197 or more and
+failing at 181 or fewer, and otherwise run on to 1,900 and passing at 1,805 or more (amendment
+2026-11-30, third entry). This is the central arm; the period arm is
+``scripts/study1_genuineness_validation_period.py``. Nothing here reads real GCP data.
 
 Provenance
 ----------
@@ -96,9 +98,10 @@ def main() -> int:
     write_genuineness_validation_verdict(result, path, git_commit=start[0])
     print(
         f"§6.8.6: {time.perf_counter() - t0:.0f} s -> {path} at {start[0]}; passed={result.passed} "
-        f"uniform survived {result.uniform_survived} (triggered {result.uniform_triggered}, not "
-        f"applicable {result.uniform_not_applicable}), carrier held {result.carrier_held}, of "
-        f"{result.n_replicates}"
+        f"uniform survived {result.uniform_survived} of {result.uniform_replicates} (triggered "
+        f"{result.uniform_triggered}, not applicable {result.uniform_not_applicable}), "
+        f"{result.uniform_reading}; carrier held {result.carrier_held} of "
+        f"{result.carrier_replicates}, {result.carrier_reading}"
     )
     return 0
 

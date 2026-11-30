@@ -35,9 +35,14 @@ from gcpsig.controls.runners import genuineness_validation as module
 from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
 from gcpsig.controls.runners.event_set_calibration import EVENT_SET_INJECTION
 from gcpsig.controls.runners.genuineness_validation import (
+    TWO_STAGE,
     VALIDATION_STREAMS,
+    HalfReading,
+    TwoStageCount,
     ValidationPlan,
+    read_half,
     run_genuineness_validation,
+    two_stage_reading,
     validation_replicate,
     write_genuineness_validation_verdict,
 )
@@ -50,14 +55,18 @@ from gcpsig.paths.features import phi_weight, stack_window_features
 
 _DRIVER = Path(__file__).parents[3] / "scripts" / "study1_genuineness_validation.py"
 
+#: A two-stage count a test can run: 2 replicates, passing at 2 and failing at 0, otherwise 4,
+#: passing at 3. Its run-on zone is one count wide, and a half run on from 1 of 2 can reach either
+#: reading at 4 (at 4 of 4 it could not: 1 of 2 leaves at most 3).
+SMALL_COUNT = TwoStageCount(first=2, pass_at=2, fail_at=0, second=4, second_pass_at=3)
+
 #: Small enough to run, with effects far above the floor: 2 replicates of 24 windows of 12 eggs.
 TINY = ValidationPlan(
     es_floor=1.0,
     c_phi=0.5,
     rho=0.3,
     carrier_delta_sigma=6.0,
-    n_replicates=2,
-    pass_count=2,
+    count=SMALL_COUNT,
     m_events=24,
     n_baseline_per_event=1,
     T_seconds=60,
@@ -78,7 +87,10 @@ class TestTheRegisteredRead:
     def test_the_plan_defaults_are_appendix_a_s(self) -> None:
         """Oracle: Appendix A's row, and §9.2's geometry."""
         plan = ValidationPlan(es_floor=2.5866e-4, c_phi=0.5)
-        assert (plan.n_replicates, plan.pass_count) == (200, 190)
+        # The two-stage count, typed from Appendix A's row (amendment 2026-11-30, third entry).
+        assert plan.count == TWO_STAGE
+        assert (plan.count.first, plan.count.pass_at, plan.count.fail_at) == (200, 197, 181)
+        assert (plan.count.second, plan.count.second_pass_at) == (1900, 1805)
         assert plan.rho == 2.0 * rho_window_equivalent(30, 900.0)
         assert plan.carrier_delta_sigma == 0.1
         assert (plan.m_events, plan.n_baseline_per_event) == (450, 10)
@@ -211,9 +223,37 @@ class TestThePlanRefuses:
         with pytest.raises(ValueError):
             replace(TINY, c_phi=c)
 
-    def test_no_replicates(self) -> None:
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            {"first": 0, "pass_at": 0, "fail_at": 0},
+            {"pass_at": 181},
+            {"pass_at": 201},
+            {"second": 200},
+            {"second_pass_at": 0},
+            {"second_pass_at": 1901},
+            {"fail_at": -1},
+            {"first": 200.0},
+        ],
+        ids=[
+            "no-replicates",
+            "no-run-on-zone",
+            "pass-past-the-stage",
+            "no-second-stage",
+            "nothing-passes-stage-two",
+            "stage-two-cut-past-it",
+            "negative-fail",
+            "a-float",
+        ],
+    )
+    def test_a_count_with_no_stage_to_read(self, counts: dict[str, Any]) -> None:
+        """Oracle: the count's own order, ``0 <= fail_at < pass_at <= first < second``."""
         with pytest.raises(ValueError):
-            replace(TINY, n_replicates=0, pass_count=0)
+            replace(TWO_STAGE, **counts)
+
+    def test_the_registered_count_is_a_count(self) -> None:
+        """The mirror: the registered count itself is accepted, so the refusals above are its."""
+        assert replace(TWO_STAGE) == TWO_STAGE
 
 
 class TestTheDriverVouchesForItsVerdict:
@@ -242,7 +282,10 @@ class TestTheDriverVouchesForItsVerdict:
                 uniform_triggered=0,
                 uniform_not_applicable=0,
                 carrier_held=200,
-                n_replicates=200,
+                uniform_replicates=200,
+                carrier_replicates=200,
+                uniform_reading="passed",
+                carrier_reading="passed",
             )
 
             def running(plan: Any, workers: int = 1) -> Any:
@@ -340,18 +383,107 @@ class TestTheDriverReadsTheEventSet:
         assert str(refused.value).startswith("refused")
 
 
+class TestTheTwoStageCount:
+    """§6.8.6's two stages on their boundaries. Oracle: the amendment's text (2026-11-30, third
+    entry), "passes at 197 or more and fails at 181 or fewer, and otherwise runs on to 1,900 and
+    passes at 1,805 or more", and, independently, the exact binomial bounds it cites."""
+
+    @pytest.mark.parametrize(
+        ("successes", "reading"),
+        [
+            (0, HalfReading.FAILED),
+            (181, HalfReading.FAILED),
+            (182, HalfReading.RUN_ON),
+            (196, HalfReading.RUN_ON),
+            (197, HalfReading.PASSED),
+            (200, HalfReading.PASSED),
+        ],
+    )
+    def test_the_first_stage(self, successes: int, reading: HalfReading) -> None:
+        assert two_stage_reading(successes, 200) is reading
+
+    @pytest.mark.parametrize(
+        ("successes", "reading"),
+        [(0, HalfReading.FAILED), (1804, HalfReading.FAILED), (1805, HalfReading.PASSED)],
+    )
+    def test_the_second_stage(self, successes: int, reading: HalfReading) -> None:
+        """No run-on zone at 1,900: 1,804 fails and 1,805, 0.95 of 1,900, passes."""
+        assert two_stage_reading(successes, 1900) is reading
+
+    def test_the_first_stage_cuts_are_the_exact_99_percent_bounds(self) -> None:
+        """Oracle: Clopper–Pearson, computed here from the beta quantiles. 197 is the least count
+        whose one-sided 99% lower bound lies above 0.95 (0.9507, the amendment's figure), and 181
+        the most whose upper bound lies below it, so neither cut can move by one either way."""
+        from scipy.stats import beta
+
+        lower = {k: beta.ppf(0.01, k, 200 - k + 1) for k in (196, 197)}
+        upper = {k: beta.ppf(0.99, k + 1, 200 - k) for k in (181, 182)}
+        assert lower[196] < 0.95 < lower[197] and round(lower[197], 4) == 0.9507
+        assert upper[181] < 0.95 < upper[182]
+        assert TWO_STAGE.second_pass_at == 0.95 * TWO_STAGE.second
+
+    @pytest.mark.parametrize(
+        ("successes", "replicates"), [(-1, 200), (201, 200), (5, 199), (5, 2000), (True, 200)]
+    )
+    def test_a_count_off_either_stage_is_refused(self, successes: Any, replicates: int) -> None:
+        with pytest.raises(ValueError):
+            two_stage_reading(successes, replicates)
+
+    @pytest.mark.parametrize(
+        ("first", "reading"),
+        [(182, HalfReading.PASSED), (196, HalfReading.PASSED)],
+    )
+    def test_a_half_run_on_is_read_at_the_second_stage(
+        self, first: int, reading: HalfReading
+    ) -> None:
+        """A first stage between the cuts, then 1,700 more: read on all 1,900."""
+        holds = [True] * first + [False] * (200 - first) + [True] * 1700
+        assert sum(holds) >= 1805
+        assert read_half(holds) is reading
+
+    def test_a_half_run_on_reads_1805_and_not_1804(self) -> None:
+        holds = [True] * 190 + [False] * 10 + [True] * 1615 + [False] * 85
+        assert sum(holds) == 1805 and read_half(holds) is HalfReading.PASSED
+        holds[-86] = False
+        assert sum(holds) == 1804 and read_half(holds) is HalfReading.FAILED
+
+    @pytest.mark.parametrize("first", [181, 197], ids=["failed", "passed"])
+    def test_a_half_run_on_past_a_decided_first_stage_is_refused(self, first: int) -> None:
+        """A failing half run on until it passes is the forking path the stages close: 181 of 200
+        then 1,700 holds reads 1,881 of 1,900, a pass, and is refused."""
+        holds = [True] * first + [False] * (200 - first) + [True] * 1700
+        with pytest.raises(ValueError):
+            read_half(holds)
+
+    def test_a_first_stage_between_the_cuts_reads_run_on(self) -> None:
+        assert read_half([True] * 190 + [False] * 10) is HalfReading.RUN_ON
+
+    @pytest.mark.parametrize("holds", [[True] * 199, [1] * 200, [True] * 1899])
+    def test_a_half_off_both_stages_is_refused(self, holds: list[Any]) -> None:
+        with pytest.raises(ValueError):
+            read_half(holds)
+
+
 class TestTheRun:
     def test_it_counts_each_arm_and_reads_the_rule(self) -> None:
-        """Oracle: the replicates read one by one."""
+        """Oracle: the replicates read one by one, and the small count's stages by hand: 2 of 2
+        passes, none fails, and 1 runs on to 4."""
         plan = replace(TINY, es_floor=_floor())
         result = run_genuineness_validation(plan)
-        uniform = [validation_replicate(plan, "uniform", r) for r in range(2)]
-        carrier = [validation_replicate(plan, "carrier", r) for r in range(2)]
-        survived = sum(r.verdict is GateVerdict.SURVIVED for r in uniform)
-        held = sum(carrier_triggered(r) for r in carrier)
+        first = {
+            "uniform": [validation_replicate(plan, "uniform", r) for r in range(2)],
+            "carrier": [validation_replicate(plan, "carrier", r) for r in range(2)],
+        }
+        survived = sum(r.verdict is GateVerdict.SURVIVED for r in first["uniform"])
+        held = sum(carrier_triggered(r) for r in first["carrier"])
+        assert (survived, held) == (2, 2), "the effects clear the floor in both arms"
+        assert result.uniform_replicates == result.carrier_replicates == 2
         assert result.uniform_survived == survived and result.carrier_held == held
-        assert result.passed is (survived >= 2 and held >= 2)
-        assert result.uniform_es_full == tuple(r.es_full for r in uniform)
+        assert (result.uniform_reading, result.carrier_reading) == ("passed", "passed")
+        assert result.passed
+        assert result.uniform_es_full == tuple(r.es_full for r in first["uniform"])
+        assert result.uniform_verdicts == tuple(r.verdict.value for r in first["uniform"])
+        assert result.carrier_holds == (True, True)
         assert (
             result.uniform_survived + result.uniform_triggered + (result.uniform_not_applicable)
             == 2
@@ -359,11 +491,70 @@ class TestTheRun:
 
     def test_both_arms_must_hold(self) -> None:
         """Oracle: §6.8.6's two halves. With no shift the uniform arm survives and the carrier
-        arm cannot hold, so the run fails on that arm alone."""
+        arm cannot hold, so the run fails on that arm alone, at the first stage."""
         plan = replace(TINY, es_floor=_floor(), carrier_delta_sigma=0.0)
         result = run_genuineness_validation(plan)
         assert result.uniform_survived == 2 and result.carrier_held == 0
+        assert (result.uniform_reading, result.carrier_reading) == ("passed", "failed")
+        assert result.carrier_replicates == 2, "0 of 2 fails at the first stage; nothing runs on"
         assert not result.passed
+
+    @staticmethod
+    def _planted(
+        monkeypatch: pytest.MonkeyPatch, holds: dict[str, list[bool]]
+    ) -> list[tuple[str, int]]:
+        """Plant each arm's holds by replicate, and return every replicate the run asked for."""
+        asked: list[tuple[str, int]] = []
+
+        def row(job: tuple[ValidationPlan, str, int]) -> tuple[str, int, str, bool, float]:
+            _, arm, r = job
+            asked.append((arm, r))
+            hold = holds[arm][r]
+            if arm == "uniform":
+                return arm, r, "survived" if hold else "triggered", False, 1.0
+            return arm, r, "triggered", hold, 1.0
+
+        monkeypatch.setattr(module, "_replicate_row", row)
+        return asked
+
+    @pytest.mark.parametrize(
+        ("carrier", "reading"),
+        [([True, False, True, True], "passed"), ([True, False, True, False], "failed")],
+        ids=["passes-at-3-of-4", "fails-at-2-of-4"],
+    )
+    def test_an_arm_between_the_cuts_runs_on_alone(
+        self, monkeypatch: pytest.MonkeyPatch, carrier: list[bool], reading: str
+    ) -> None:
+        """Oracle: the small count by hand. The carrier's 1 of 2 runs on to 4; the uniform arm's
+        2 of 2 passes and does not; and the second stage is read on all four, passing at 3."""
+        asked = self._planted(monkeypatch, {"uniform": [True] * 4, "carrier": carrier})
+        result = run_genuineness_validation(TINY)
+        assert sorted(asked) == [
+            ("carrier", 0),
+            ("carrier", 1),
+            ("carrier", 2),
+            ("carrier", 3),
+            ("uniform", 0),
+            ("uniform", 1),
+        ]
+        assert (result.uniform_replicates, result.carrier_replicates) == (2, 4)
+        assert result.carrier_holds == tuple(carrier)
+        assert result.carrier_held == sum(carrier)
+        assert (result.uniform_reading, result.carrier_reading) == ("passed", reading)
+        assert result.passed is (reading == "passed")
+
+    @pytest.mark.parametrize("uniform", [[True, True], [False, False]], ids=["passed", "failed"])
+    def test_a_decided_arm_does_not_run_on(
+        self, monkeypatch: pytest.MonkeyPatch, uniform: list[bool]
+    ) -> None:
+        """The mirror: an arm at either cut stops at 2, however the other arm reads."""
+        asked = self._planted(
+            monkeypatch, {"uniform": uniform + [True] * 2, "carrier": [True, True]}
+        )
+        result = run_genuineness_validation(TINY)
+        assert {r for _, r in asked} == {0, 1}
+        assert result.uniform_replicates == 2
+        assert result.uniform_reading == ("passed" if all(uniform) else "failed")
 
     @pytest.mark.parametrize(
         ("uniform", "held", "passed"),
@@ -386,15 +577,14 @@ class TestTheRun:
 
         monkeypatch.setattr(module, "_replicate_row", row)
         result = run_genuineness_validation(replace(TINY, es_floor=_floor()))
-        assert result.carrier_held == TINY.n_replicates
+        assert result.carrier_held == TINY.count.first
         assert result.passed is passed
 
     def test_a_replicate_below_the_floor_does_not_count_as_a_survival(self) -> None:
         """Oracle: §6.8.6: not applicable is neither a trigger nor a survival."""
-        result = run_genuineness_validation(
-            replace(TINY, es_floor=1e12, n_replicates=1, pass_count=1)
-        )
-        assert result.uniform_survived == 0 and result.uniform_not_applicable == 1
+        result = run_genuineness_validation(replace(TINY, es_floor=1e12))
+        assert result.uniform_survived == 0 and result.uniform_not_applicable == 2
+        assert result.uniform_reading == "failed"
         assert not result.passed
 
     def test_workers_do_not_change_the_counts(self) -> None:
@@ -405,7 +595,7 @@ class TestTheRun:
 
     def test_the_verdict_round_trips_with_its_echo(self, tmp_path: Path) -> None:
         """Oracle: the fields the lock-in gate reads, written under the control's id."""
-        result = run_genuineness_validation(replace(TINY, n_replicates=1, pass_count=1))
+        result = run_genuineness_validation(TINY)
         path = tmp_path / "verdict.json"
         write_genuineness_validation_verdict(result, path, git_commit="abc1234")
         doc = json.loads(path.read_text())
@@ -418,6 +608,15 @@ class TestTheRun:
         # that echoed none would be refused at lock-in with nothing here to say why.
         assert set(aggregator.PREREGISTERED_DEFAULTS[module.CONTROL_ID]) <= set(echo)
         assert echo["attenuation_cut"] == 1.0 / 3.0
+        assert echo["count"] == {
+            "first": 2,
+            "pass_at": 2,
+            "fail_at": 0,
+            "second": 4,
+            "second_pass_at": 3,
+        }
+        assert doc["result"]["uniform_verdicts"] == list(result.uniform_verdicts)
+        assert doc["result"]["carrier_holds"] == list(result.carrier_holds)
         assert np.isfinite(doc["result"]["uniform_es_full"]).all()
 
 
@@ -505,14 +704,19 @@ class TestTheCounts:
     def test_a_uniform_arm_that_triggers_is_counted_so(self) -> None:
         """A tenth of the effect over a floor near zero: three replicates keep over a third under
         every removal, and the fourth's full ES is noise that a removal takes below zero."""
-        plan = replace(TINY, rho=0.1 * TINY.rho, es_floor=1e-12, n_replicates=4)
+        # Four replicates a first stage, 3 of 4 failing it, so nothing runs on.
+        count = TwoStageCount(first=4, pass_at=4, fail_at=3, second=5, second_pass_at=5)
+        plan = replace(TINY, rho=0.1 * TINY.rho, es_floor=1e-12, count=count)
         result = run_genuineness_validation(plan)
         verdicts = [validation_replicate(plan, "uniform", r).verdict for r in range(4)]
         assert result.uniform_triggered == verdicts.count(GateVerdict.TRIGGERED) == 1
         assert result.uniform_survived == verdicts.count(GateVerdict.SURVIVED) == 3
+        assert result.uniform_verdicts == tuple(v.value for v in verdicts)
+        assert result.uniform_reading == "failed"
 
     def test_more_than_the_pass_count_passes(self) -> None:
-        plan = replace(TINY, es_floor=_floor(), pass_count=1)
+        count = TwoStageCount(first=2, pass_at=1, fail_at=0, second=3, second_pass_at=3)
+        plan = replace(TINY, es_floor=_floor(), count=count)
         result = run_genuineness_validation(plan)
         assert result.uniform_survived == 2 and result.carrier_held == 2
         assert result.passed

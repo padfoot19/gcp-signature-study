@@ -125,7 +125,7 @@ import math
 import statistics
 import subprocess
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -144,7 +144,7 @@ from gcpsig.controls.calibration_utils import (
     monotone_within,
     replicates_for_cut,
 )
-from gcpsig.controls.genuineness import ATTENUATION_CUT
+from gcpsig.controls.genuineness import ATTENUATION_CUT, GateVerdict
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.phase4_knn_archives import KNN_STREAMS, RESPONSE_STREAMS
 from gcpsig.controls.runners._verdict import (
@@ -194,13 +194,23 @@ from gcpsig.controls.runners.event_set_calibration import (
 from gcpsig.controls.runners.genuineness_validation import (
     CARRIER_DELTA_SIGMA,
     N_YEARS,
-    PASS_COUNT,
+    TWO_STAGE,
     UNIFORM_RHO_MULTIPLE,
-    VALIDATION_REPLICATES,
     VALIDATION_STREAMS,
+    HalfReading,
+    read_half,
 )
 from gcpsig.controls.runners.genuineness_validation import (
     CONTROL_ID as GENUINENESS_VALIDATION_CONTROL_ID,
+)
+from gcpsig.controls.runners.genuineness_validation_period import (
+    CONTROL_ID as GENUINENESS_PERIOD_CONTROL_ID,
+)
+from gcpsig.controls.runners.genuineness_validation_period import (
+    REGISTERED_ECHO as GENUINENESS_PERIOD_ECHO,
+)
+from gcpsig.controls.runners.genuineness_validation_period import (
+    period_validation_verdict_failures,
 )
 from gcpsig.controls.runners.lock_record import check_lock_record, load_lock_record
 from gcpsig.controls.runners.null_control_verdict import null_control_verdict_failures
@@ -424,6 +434,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         GENERATOR_III_CONTROL_ID,
         GENERATOR_IV_CONTROL_ID,
         GENUINENESS_VALIDATION_CONTROL_ID,
+        # §6.8.6's period arm (amendment 2026-11-30, third entry): demotes {1, 4, 6, 7, 12} when
+        # missing, failing or unreadable, beside the central arm (_genuineness_period_failure).
+        GENUINENESS_PERIOD_CONTROL_ID,
         # §6.9 battery: recognised + provenance-audited if present, but gates
         # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
         # are deliberately absent — they emit no verdict and gate nothing.
@@ -658,10 +671,15 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     # §9.2's period floors: the search, final and refinement construction at the one seed and its
     # own stream. c, N and the calendar are the run's, read against the event-set verdict instead.
     PERIOD_FLOORS_CONTROL_ID: dict(PERIOD_FLOORS_ECHO),
+    # §6.8.6's period arm: its two halves' magnitudes, the count, B, the construction and the cut,
+    # at the one seed and its own stream. Its floors, c, N and calendar are read against the
+    # period floors' and the event-set verdicts instead (_genuineness_period_failure).
+    GENUINENESS_PERIOD_CONTROL_ID: dict(GENUINENESS_PERIOD_ECHO),
     GENUINENESS_VALIDATION_CONTROL_ID: {
         "seed": int(RNG_SEED),
-        "n_replicates": int(VALIDATION_REPLICATES),
-        "pass_count": int(PASS_COUNT),
+        # The two-stage count (amendment 2026-11-30, third entry); "n_replicates" 200 and
+        # "pass_count" 190 until then, so a verdict counted by the old rule is refused.
+        "count": asdict(TWO_STAGE),
         "rho": float(UNIFORM_RHO_MULTIPLE * RHO_W),
         "carrier_delta_sigma": float(CARRIER_DELTA_SIGMA),
         "m_events": int(DEFAULT_M_EVENTS),
@@ -748,9 +766,9 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
         "needs §6.9.1 (device-family) consistent + §7.7 rule 3: the test and the rule are built "
         "(gcpsig.alternatives.device_family, gcpsig.alternatives.attribution), but no §6.9.1 "
         "verdict reaches this gate (its archive run and §9.4's power calibration are owed); the "
-        "§6.8.6 genuineness gate's validation control is built, and demotes this outcome if it "
-        "fails or is missing (this named a post-hoc Phase-6 window-subset diagnostic, which the "
-        "2026-07-08 amendment retired)"
+        "§6.8.6 genuineness gate's validation control is built, both arms, and demotes this "
+        "outcome if either fails or is missing (this named a post-hoc Phase-6 window-subset "
+        "diagnostic, which the 2026-07-08 amendment retired)"
     ],
     9: [
         "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both consistent + §7.7 "
@@ -911,6 +929,11 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # 2026-10-30, seventh entry; ninth entry). A missing verdict had no consequence, so lock-in
     # passed with the control never run (the controls/ round, chunk 3, lens 1, K6).
     GENUINENESS_VALIDATION_CONTROL_ID: frozenset({1, 4, 6, 7, 12}),
+    # Its period arm, the same row (§10: "either half of either arm (central or period), or either
+    # verdict missing"; amendment 2026-11-30, third entry), keyed apart so ``demoted_by`` names
+    # which arm failed. It demotes every outcome reading the gate, not only results the period rule
+    # carries: which rule carries is read after unblinding (the amendment's "chosen over").
+    GENUINENESS_PERIOD_CONTROL_ID: frozenset({1, 4, 6, 7, 12}),
     # §9.3 (block length) and the enrichment verdict's descriptive-only zone demoted the same set
     # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is an exact
     # shift group (whole days; whole weeks since 2026-10-10), with no block length to calibrate.
@@ -2447,48 +2470,75 @@ def _genuineness_validation_failure(
 ) -> str | None:
     """Return why §6.8.6's gate-validation does not clear §10's row, or ``None`` if it does.
 
-    The decision is re-derived from the recorded counts under the registered rule; ``passed`` is a
-    report, and one disagreeing with them fails. The counts must be the registered run's: 200
-    replicates an arm, the uniform arm's verdicts summing to it and a value recorded for each, read
-    on the stream and not its echo, or 500 of 200 passed (the ``controls/`` round, chunk 3, lens 3,
-    I5). The floor and c are §9's, so a verdict read at another of either than the event-set
-    verdict's fails: the control validates the gate at the floor it will run at. A missing
-    event-set threshold is that gate's own failure.
+    The decision is re-derived from each arm's replicates under the registered two-stage count
+    (:func:`~gcpsig.controls.runners.genuineness_validation.read_half`; amendment 2026-11-30, third
+    entry); the stored counts, readings and ``passed`` are reports, and one disagreeing with the
+    replicates fails. An arm holds the first stage's 200 replicates, or 1,900 when its first 200
+    fell between the cuts: one between them and not run on has its second stage due and is not
+    read, and one run on past a decided first stage is not the registered run. A value is recorded
+    for each replicate, read on the stream and not its echo, or 500 of 200 passed (the
+    ``controls/`` round, chunk 3, lens 3, I5). The floor and c are §9's, so a verdict read at
+    another of either than the event-set verdict's fails: the control validates the gate at the
+    floor it will run at. A missing event-set threshold is that gate's own failure.
     """
     if envelope is None:
         return f"{GENUINENESS_VALIDATION_CONTROL_ID} verdict missing"
     result = envelope["result"]
-    survived, held = result.get("uniform_survived"), result.get("carrier_held")
-    uniform = (
-        survived,
-        result.get("uniform_triggered"),
-        result.get("uniform_not_applicable"),
-    )
-    if not all(type(c) is int and c >= 0 for c in (*uniform, held)):
-        return f"{GENUINENESS_VALIDATION_CONTROL_ID} counts not recorded: {uniform!r}, {held!r}"
+    verdicts, holds = result.get("uniform_verdicts"), result.get("carrier_holds")
+    known = {v.value for v in GateVerdict}
+    if not (
+        isinstance(verdicts, list)
+        and all(isinstance(v, str) and v in known for v in verdicts)
+        and isinstance(holds, list)
+        and all(type(h) is bool for h in holds)
+    ):
+        return f"{GENUINENESS_VALIDATION_CONTROL_ID} replicates not recorded"
+    by_arm = {"uniform": [v == GateVerdict.SURVIVED.value for v in verdicts], "carrier": holds}
+    readings: dict[str, HalfReading] = {}
+    for arm, arm_holds in by_arm.items():
+        try:
+            readings[arm] = read_half(arm_holds, TWO_STAGE)
+        except ValueError as off:
+            return f"{GENUINENESS_VALIDATION_CONTROL_ID} is not the registered run: its {arm} arm {off}"
+    due = [arm for arm, reading in readings.items() if reading is HalfReading.RUN_ON]
+    if due:
+        return (
+            f"{GENUINENESS_VALIDATION_CONTROL_ID}: the {' and '.join(due)} arm's first stage lies "
+            f"between its cuts ({TWO_STAGE.fail_at} < count < {TWO_STAGE.pass_at}), and its "
+            f"second stage of {TWO_STAGE.second} is due and not run"
+        )
+    derived_counts = {
+        "uniform_replicates": len(verdicts),
+        "carrier_replicates": len(holds),
+        "uniform_survived": verdicts.count(GateVerdict.SURVIVED.value),
+        "uniform_triggered": verdicts.count(GateVerdict.TRIGGERED.value),
+        "uniform_not_applicable": verdicts.count(GateVerdict.NOT_APPLICABLE.value),
+        "carrier_held": sum(holds),
+        "uniform_reading": readings["uniform"].value,
+        "carrier_reading": readings["carrier"].value,
+    }
+    stored = {key: result.get(key) for key in derived_counts}
     streams = (result.get("uniform_es_full"), result.get("carrier_es_full"))
     lengths = [len(s) if isinstance(s, list) else None for s in streams]
-    if (
-        result.get("n_replicates") != VALIDATION_REPLICATES
-        or sum(uniform) != VALIDATION_REPLICATES
-        or held > VALIDATION_REPLICATES
-        or lengths != [VALIDATION_REPLICATES, VALIDATION_REPLICATES]
-    ):
+    if any(
+        type(stored[k]) is not type(v) or stored[k] != v for k, v in derived_counts.items()
+    ) or lengths != [len(verdicts), len(holds)]:
         return (
-            f"{GENUINENESS_VALIDATION_CONTROL_ID} is not the registered run: "
-            f"{result.get('n_replicates')!r} replicates, uniform counts {uniform!r}, "
-            f"carrier {held!r}, streams of {lengths!r}, against {VALIDATION_REPLICATES}"
+            f"{GENUINENESS_VALIDATION_CONTROL_ID} is not what its replicates give: stored "
+            f"{stored!r}, derived {derived_counts!r}, streams of {lengths!r}"
         )
-    derived = survived >= PASS_COUNT and held >= PASS_COUNT
+    derived = all(reading is HalfReading.PASSED for reading in readings.values())
     if result.get("passed") is not derived:
         return (
             f"{GENUINENESS_VALIDATION_CONTROL_ID}: passed={result.get('passed')!r}, but its "
-            f"recorded counts give {derived}"
+            f"replicates give {derived}"
         )
     if not derived:
         return (
-            f"{GENUINENESS_VALIDATION_CONTROL_ID} failed: the uniform arm survived in {survived} "
-            f"and the carrier held in {held}, of {VALIDATION_REPLICATES}; each needs {PASS_COUNT}"
+            f"{GENUINENESS_VALIDATION_CONTROL_ID} failed: the uniform arm survived in "
+            f"{derived_counts['uniform_survived']} of {len(verdicts)} "
+            f"({readings['uniform'].value}) and the carrier held in {sum(holds)} of {len(holds)} "
+            f"({readings['carrier'].value}), by the two-stage count"
         )
     threshold = event_set["result"].get("threshold") if event_set is not None else None
     if isinstance(threshold, dict):
@@ -2500,6 +2550,66 @@ def _genuineness_validation_failure(
                 f"{GENUINENESS_VALIDATION_CONTROL_ID} was read at floor and c {read!r}, not the "
                 f"§9.2 threshold's {threshold.get('median_mmd')!r}, {threshold.get('c_phi')!r}"
             )
+    return None
+
+
+def _genuineness_period_failure(verdicts: Mapping[str, dict[str, Any]]) -> str | None:
+    """Return why §6.8.6's period arm does not clear §10's row, or ``None`` if it does.
+
+    §10's row reads both arms: "a failure of either half of either arm, or either arm's verdict
+    missing" demotes Outcomes 1, 4, 6, 7 and 12 (amendment 2026-11-30, third entry). A missing,
+    failing or unreadable verdict demotes. Its records are read again and recomposed by the
+    two-stage count (:func:`~gcpsig.controls.runners.genuineness_validation_period.
+    period_validation_verdict_failures`); its c and N are read against the event-set verdict's, and
+    its floors, event count, calendar and the events left to the central rule against the period
+    floors' verdict, the floors the gate reads on the archive. A verdict either of those lacks is that gate's own failure, and the
+    comparison is skipped. Its echo is the config audit's.
+    """
+    envelope = verdicts.get(GENUINENESS_PERIOD_CONTROL_ID)
+    if envelope is None:
+        return f"{GENUINENESS_PERIOD_CONTROL_ID} verdict missing"
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    event_result = event_set.get("result") if isinstance(event_set, Mapping) else None
+    c_phi = n_eggs = None
+    if isinstance(event_result, Mapping):
+        selection, echo = event_result.get("selection"), event_result.get("config_echo")
+        c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+        n_eggs = echo.get("n_eggs") if isinstance(echo, Mapping) else None
+    floors_envelope = verdicts.get(PERIOD_FLOORS_CONTROL_ID)
+    floors_result = floors_envelope.get("result") if isinstance(floors_envelope, Mapping) else None
+    floors = m_events = calendar = left = None
+    if isinstance(floors_result, Mapping):
+        floors_echo = floors_result.get("config_echo")
+        raw_floors = floors_result.get("floors")
+        floors = raw_floors if isinstance(raw_floors, Mapping) else None
+        if isinstance(floors_echo, Mapping):
+            m_events = floors_echo.get("m_events")
+            calendar = floors_echo.get("calendar_sha256")
+            raw_left = floors_echo.get("left")
+            left = raw_left if isinstance(raw_left, Mapping) else None
+    failures = period_validation_verdict_failures(
+        envelope,
+        c_phi=c_phi,
+        n_eggs=n_eggs,
+        floors=floors,
+        m_events=m_events,
+        calendar_sha256=calendar,
+        left=left,
+    )
+    if failures:
+        return f"{GENUINENESS_PERIOD_CONTROL_ID} does not read: " + "; ".join(failures[:5])
+    result = envelope["result"]
+    if result.get("passed") is not True:
+        halves = result.get("halves")
+        readings = (
+            {h: v.get("reading") for h, v in halves.items() if isinstance(v, Mapping)}
+            if isinstance(halves, Mapping)
+            else {}
+        )
+        return (
+            f"{GENUINENESS_PERIOD_CONTROL_ID} failed: its halves read {readings!r} by the "
+            "two-stage count"
+        )
     return None
 
 
@@ -2568,6 +2678,9 @@ def _collect_pass_through_failures(
     )
     if genuineness is not None:
         failures[GENUINENESS_VALIDATION_CONTROL_ID] = genuineness
+    period_arm = _genuineness_period_failure(verdicts)
+    if period_arm is not None:
+        failures[GENUINENESS_PERIOD_CONTROL_ID] = period_arm
 
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)
     if xor_envelope is None:
