@@ -3831,11 +3831,37 @@ commitments:
       item 2's rules on the one tuning archive; builds their §4.5 matched baselines from the
       real archive, runs Test A (and the Phase-5 arm) on each placement, and K-S-tests the
       resulting null p-values for uniformity over at least 200 replicates.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.shuffled_event.read_placement
+      - gcpsig.controls.runners.shuffled_event.lock_in_seeds
+      - gcpsig.controls.runners.shuffled_event.lock_in_echo
+      - gcpsig.controls.runners.null_control_verdict.compose_null_control
+      - gcpsig.controls.runners.null_control_verdict.null_control_verdict_failures
+    exercised_by:
+      - tests/controls/runners/test_shuffled_event.py
+      - tests/controls/runners/test_shuffled_event_study_driver.py
+      - tests/controls/runners/test_null_control_verdict.py
+      - tests/controls/runners/test_shuffled_event_control_driver.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - scripts/study1_shuffled_event_control.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-11-30: BUILT, NOT RUN. scripts/study1_shuffled_event_control.py and
+      scripts/hpc/lockin/study1_shuffled_event_control.pbs (pinned at R) read the 200 placements
+      on the real tuning archive through read_placement, each at lock_in_seeds(p) (RNG_SEED,
+      stream 6_821), B = 10,000 and the registered Phase-5 null draws, at the event-set verdict's
+      c, on the pinned registry snapshot; the run step refuses before the archive's index unless
+      the Lock-in clause allows the tuning set's files (require_contact, Contact.TUNING: R
+      recorded, this commit R's). compose_null_control writes the verdict; the gate re-derives
+      both split-level arms from its stored placements. A dry run on a synthetic archive in
+      production's format is the same path, its verdict marked synthetic_stand_in and refused by
+      the gate. The driver's tests run it to a verdict the gate permits, with the reader planted
+      at its call site; the reader's arguments are checked against production's plan, seeds and
+      counts. Its cost at B = 10,000 is unmeasured: the job's pilot sizes it.
+      The study script's own reader was replaced by read_placement on 2026-11-30, shown equal
+      field for field (test_shuffled_event_study_driver, TestTheLockInReaderIsTheStudy).
       2026-11-28: the placement step BUILT, the owner's rules of that day
       (gcpsig.controls.runners.shuffled_event.draw_placement: whole-day shifts with the time of
       day kept; a redraw on a collision with a real or placed registered window, an unadmitted
@@ -3846,8 +3872,8 @@ commitments:
       (docs/phase6_diagnostics.md 2026-11-29), its mechanism undiagnosed (second entry), and the
       failure does not replicate on 100 fresh archives (third entry), so overlap stands for
       every stream; pooled, the central stream's intra-archive correlation is 0.0007 [-0.0003,
-      0.0020]. §6.8.2's specification is amendment 2026-11-29 (tenth entry). Still absent: the runner that reads placements on the real
-      tuning archive and writes the verdict, and the amendment fixing §6.8.2's specification.
+      0.0020]. §6.8.2's specification is amendment 2026-11-29 (tenth entry); its runner was built
+      on 2026-11-30 (above).
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K2). Archive-gated and
       correctly unbuildable now; what was owed is the record. run_shuffled_event_control draws
       i.i.d. BinomialNullGenerator windows exactly as run_pseudorandom_control does: no event
@@ -4009,13 +4035,18 @@ commitments:
       what a replicate is, how dates are permuted and collisions with real event windows
       handled, how §4.5 baselines are re-matched, and how the K-S verdict accounts for
       replicates that re-read one finite span.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.shuffled_event.draw_placement
     exercised_by:
       - tests/controls/runners/test_shuffled_event.py
-    wired_into: []
+      - tests/controls/runners/test_shuffled_event_control_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/shuffled_event.py
     note: >
+      2026-11-30: WIRED. read_placement draws each placement with draw_placement, and the lock-in
+      driver scripts/study1_shuffled_event_control.py calls read_placement for each of the 200 on
+      the real tuning archive (s1-shuffled-event-control, which lists the driver). Not run.
       §6.8.2'S HALF IS SPECIFIED by amendment 2026-11-29 (tenth entry): a replicate is one
       placement of the tuning set's events at new dates, time of day kept, under the owner's
       rules of 2026-11-28 (redraws on a collision, an unadmitted T-window or no baseline; the
