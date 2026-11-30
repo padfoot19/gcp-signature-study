@@ -74,7 +74,7 @@ import json
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -88,17 +88,17 @@ from gcpsig.acquisition.registry import EventRegistry, parse_registry_html
 from gcpsig.config import TUNING_SET
 from gcpsig.controls.phase4_control_run import run_provenance, start_state
 from gcpsig.controls.phase4_scan_run import write_exclusive
+from gcpsig.controls.runners import shuffled_event as se
 from gcpsig.controls.runners.pseudorandom_substrate import ArmVerdict, split_level_arm
-from gcpsig.controls.runners.shuffled_event import REDRAW_CAUSES, Placement, draw_placement
+from gcpsig.controls.runners.shuffled_event import (
+    REDRAW_CAUSES,
+    draw_placement,
+)
 from gcpsig.eventset.index import DAY_SECONDS, ArchiveIndex, DayCells
 from gcpsig.eventset.plan import LOCKED_DURATIONS, PlannedWindow, plan_event_windows
-from gcpsig.network.inputs import central_windows, period_triples
-from gcpsig.network.period import period_phase5_test
-from gcpsig.network.phase5 import NULL_DRAWS, NullTable, null_moments, run_phase5
+from gcpsig.network.phase5 import NULL_DRAWS, NullTable, null_moments
 from gcpsig.paths.window import Window
-from gcpsig.supervised.period_rule import combined_p
 from gcpsig.supervised.phase3.features import contrast_features
-from gcpsig.supervised.phase3.period import period_reading, prepare_period_blocks
 from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_KERNEL, HEADLINE_T
 from gcpsig.supervised.test_a import run_test_a_on_features
 
@@ -125,7 +125,6 @@ REFERENCES: Final[Mapping[str, float | None]] = {"test_a": 0.097, "phase5": 0.09
 #: 2026-11-07).
 MISSING_DAYS: Final[tuple[date, ...]] = tuple(date(1998, 8, d) for d in range(1, 5))
 #: The ids the placed events carry beside the real ones, in the registry the period rule reads.
-PSEUDO_OFFSET: Final[int] = 1_000_000
 TEST_A_STREAMS: Final[tuple[str, ...]] = ("central", "keep", "flip")
 PHASE5_STREAMS: Final[tuple[str, ...]] = ("p5_central", "p5_period")
 STREAMS: Final[tuple[str, ...]] = (*TEST_A_STREAMS, *PHASE5_STREAMS)
@@ -262,19 +261,6 @@ class SyntheticArchive:
 # --- a placement -------------------------------------------------------------------------------
 
 
-def _pseudo_registry(registry: EventRegistry, placement: Placement) -> EventRegistry:
-    by_id = {e.id: e for e in registry.events}
-    return EventRegistry(
-        events=(
-            *registry.events,
-            *(
-                replace(by_id[e.event_id], id=PSEUDO_OFFSET + e.event_id, windows=e.windows)
-                for e in placement.events
-            ),
-        )
-    )
-
-
 def read_central(
     archive: SyntheticArchive,
     registry: EventRegistry,
@@ -329,94 +315,41 @@ def read_placement(
 ) -> dict[str, Any]:
     """Draw one placement on ``archive`` and return its five underlying p-values and the rest.
 
+    Production's reader (:func:`gcpsig.controls.runners.shuffled_event.read_placement`), the
+    lock-in runner's, at the study's seeds, B and null table; until 2026-11-30 this was its own
+    copy of the same steps, which the reader was shown to reproduce field for field before the
+    copy was removed.
+
     Raises
     ------
     RuntimeError
         If the period rule's blocks are not the placement's own events and shadow weeks.
     """
-    first_day, last_day = TUNING_SET
-    placement = draw_placement(
+    got = se.read_placement(
         registry,
         planned,
         index=archive.index,
-        first_day=first_day,
-        last_day=last_day,
-        tau=TAU,
-        rng=np.random.default_rng(_seq(*parts, _PLACE)),
-    )
-    windows = [e.t_window for e in placement.events]
-    contrast = contrast_features(
-        None, list(zip(windows, placement.test_a, strict=True)), tau=TAU, window_of=archive.window
-    )
-    events, baselines = contrast.at_depth(DEPTH)
-    central = run_test_a_on_features(
-        events,
-        baselines,
-        depth=DEPTH,
-        T_seconds=T,
+        processed_dir=None,
+        seed_of=lambda code: _seq(*parts, code),
         c_phi=C_PHI,
-        kernel=HEADLINE_KERNEL,
-        B=B,
-        seed=_int_seed(*parts, _TEST_A),
+        n_permutations=B,
         exploratory_reason=REASON,
-    )
-    blocks = prepare_period_blocks(
-        None,
-        _pseudo_registry(registry, placement),
-        [PSEUDO_OFFSET + e.event_id for e in placement.events],
-        index=archive.index,
-        first_day=first_day,
-        last_day=last_day,
-        tau=TAU,
-        sample_set="tuning",
+        null_table=table,
         window_of=archive.window,
     )
-    mine = {PSEUDO_OFFSET + e.event_id: e.weeks for e in placement.events}
-    if any(mine[k] != w for k, w in zip(blocks.event_ids, blocks.weeks, strict=True)) or any(
-        (why == "fewer_than_five_weeks") != (mine[k] is None) for k, why in blocks.left.items()
-    ):
-        raise RuntimeError("the period rule's blocks are not the placement's events and weeks")
-    period = period_reading(
-        blocks,
-        c_phi=C_PHI,
-        n_permutations=B,
-        exploratory_reason=REASON,
-        seed=_int_seed(*parts, _PERIOD),
-    )
-    central5 = central_windows(
-        None, list(zip(windows, placement.phase5, strict=True)), window_of=archive.window
-    )
-    phase5 = run_phase5(
-        central5.events,
-        central5.baselines,
-        B=B,
-        seed=_int_seed(*parts, _P5),
-        exploratory_reason=REASON,
-        active_set_shortfall_reason=central5.shortfall_reason(),
-        baseline_events=central5.baseline_events,
-        null_table=table,
-    )
-    phase5_period = period_phase5_test(
-        period_triples(
-            None, blocks, exploratory_reason=REASON, null_table=table, window_of=archive.window
-        ),
-        n_permutations=B,
-        seed=_int_seed(*parts, _P5_PERIOD),
-        exploratory_reason=REASON,
-    )
     return {
-        "central": float(central.p_value),
-        "keep": float(period.p_keep),
-        "flip": float(period.p_flip),
-        "combined_a": float(combined_p(central.p_value, period.p_pair)[0]),
-        "p5_central": float(phase5.joint_headline.p_value),
-        "p5_period": float(phase5_period.p),
-        "combined_5": float(combined_p(phase5.joint_headline.p_value, phase5_period.p)[0]),
-        "d2": float(phase5.second_moment.result.p_value),
-        "blocks": len(blocks.event_ids),
-        "central_only": len(placement.central_only),
-        "fell_back": len(central5.fell_back),
-        "redraws": dict(placement.redraws),
+        "central": got.central_p,
+        "keep": got.keep_p,
+        "flip": got.flip_p,
+        "combined_a": got.combined_p,
+        "p5_central": got.p5_central_p,
+        "p5_period": got.p5_period_p,
+        "combined_5": got.p5_combined_p,
+        "d2": got.p5_d2_p,
+        "blocks": got.n_blocks,
+        "central_only": got.central_only,
+        "fell_back": got.fell_back,
+        "redraws": got.redraws,
     }
 
 

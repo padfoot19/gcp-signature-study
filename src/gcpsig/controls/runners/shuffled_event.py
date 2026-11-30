@@ -35,19 +35,31 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Final
 
 import numpy as np
 
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.config import RNG_SEED, TUNING_SET
 from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, Occupancy, match_window
 from gcpsig.eventset.plan import PlannedWindow
+from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.network.inputs import central_windows, period_triples
+from gcpsig.network.period import period_phase5_test
+from gcpsig.network.phase5 import NULL_DRAWS, NullTable, run_phase5
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.period_rule import combined_p
+from gcpsig.supervised.phase3.features import WindowSource, contrast_features
+from gcpsig.supervised.phase3.period import period_reading, prepare_period_blocks
+from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_KERNEL, HEADLINE_T
+from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: The causes a shifted event is drawn again for.
 REDRAW_CAUSES: Final[tuple[str, ...]] = ("registered", "placement", "admission", "unmatched")
@@ -234,3 +246,204 @@ def draw_placement(
         for windows, t, days in placed
     )
     return Placement(events=events, test_a=tuple(draws[0]), phase5=tuple(draws[1]), redraws=redraws)
+
+
+# ---------------------------------------------------------------------------
+# One replicate: a placement read through production (§6.8.2, amendment 2026-11-29, tenth entry)
+# ---------------------------------------------------------------------------
+
+#: The placed events' registry ids, apart from every registered one's.
+PSEUDO_OFFSET: Final[int] = 1_000_000
+#: The lock-in runner's seed stream, apart from every other.
+SHUFFLED_STREAM: Final[int] = 6_821
+#: A placement's draws, the seed's last coordinate.
+PLACE, TEST_A_DRAW, PERIOD_DRAW, P5_DRAW, P5_PERIOD_DRAW = 1, 2, 3, 4, 5
+
+SeedOf = Callable[[int], np.random.SeedSequence]
+
+
+def lock_in_seeds(placement: int) -> SeedOf:
+    """Return a lock-in replicate's seeds: the run's stream, the placement, and each draw's code."""
+
+    def seed_of(code: int) -> np.random.SeedSequence:
+        return np.random.SeedSequence(RNG_SEED, spawn_key=(SHUFFLED_STREAM, placement, code))
+
+    return seed_of
+
+
+def pseudo_registry(registry: EventRegistry, placement: Placement) -> EventRegistry:
+    """Return ``registry`` with each placed event beside it, at :data:`PSEUDO_OFFSET` plus its id.
+
+    The period rule plans its blocks from a registry; the placed events carry their shifted
+    windows, so their tiles and shadow weeks are the placement's.
+    """
+    by_id = {e.id: e for e in registry.events}
+    return EventRegistry(
+        events=(
+            *registry.events,
+            *(
+                replace(by_id[e.event_id], id=PSEUDO_OFFSET + e.event_id, windows=e.windows)
+                for e in placement.events
+            ),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class ShuffledReplicate:
+    """One placement's five underlying p-values, their combinations, and what it redrew.
+
+    The fields the split-level arms read are named as §6.8.1's replicate names them
+    (:class:`gcpsig.controls.runners.pseudorandom_substrate.SubstrateReplicate`), so one reader
+    serves both controls.
+    """
+
+    replicate: int
+    central_p: float
+    keep_p: float
+    flip_p: float
+    pair_p: float
+    combined_p: float
+    p5_central_p: float
+    p5_period_p: float
+    p5_combined_p: float
+    p5_d2_p: float
+    n_events: int
+    n_blocks: int
+    central_only: int
+    fell_back: int
+    redraws: dict[str, int]
+
+
+def read_placement(
+    registry: EventRegistry,
+    planned: Sequence[PlannedWindow],
+    *,
+    index: ArchiveIndex,
+    processed_dir: Path | str | None,
+    seed_of: SeedOf,
+    c_phi: float,
+    replicate: int = 0,
+    n_permutations: int = B_PREREG,
+    exploratory_reason: str | None = None,
+    phase5_null_draws: int | None = NULL_DRAWS,
+    null_table: NullTable | None = None,
+    window_of: WindowSource | None = None,
+    first_day: date = TUNING_SET[0],
+    last_day: date = TUNING_SET[1],
+    tau: int = SUBPATH_TAU_HEADLINE,
+) -> ShuffledReplicate:
+    """Draw one placement and read it through production: Test A's three streams, Phase 5's two.
+
+    The placement (:func:`draw_placement`); Test A's central window against its §4.5 baselines
+    and the period rule's halves on the placed events' tiles, shadows weeks of the tuning set;
+    Phase 5's central joint headline against its own exact-set baselines, read event by event, and
+    its period reading. ``processed_dir`` is the tuning archive; ``window_of`` stands in for it on a
+    synthetic one. ``seed_of`` gives each draw's seed by its code (:data:`PLACE`...), the lock-in
+    run's :func:`lock_in_seeds`; every permutation is the placement's own (the owner's rule of
+    2026-11-28).
+
+    Raises
+    ------
+    RuntimeError
+        If the period rule's blocks are not the placement's own events and shadow weeks.
+    """
+    placement = draw_placement(
+        registry,
+        planned,
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=tau,
+        rng=np.random.default_rng(seed_of(PLACE)),
+    )
+
+    def int_seed(code: int) -> int:
+        return int(seed_of(code).generate_state(1)[0])
+
+    windows = [e.t_window for e in placement.events]
+    contrast = contrast_features(
+        processed_dir,
+        list(zip(windows, placement.test_a, strict=True)),
+        tau=tau,
+        window_of=window_of,
+    )
+    events, baselines = contrast.at_depth(HEADLINE_DEPTH)
+    central = run_test_a_on_features(
+        events,
+        baselines,
+        depth=HEADLINE_DEPTH,
+        T_seconds=HEADLINE_T,
+        c_phi=c_phi,
+        kernel=HEADLINE_KERNEL,
+        B=n_permutations,
+        seed=int_seed(TEST_A_DRAW),
+        exploratory_reason=exploratory_reason,
+    )
+    blocks = prepare_period_blocks(
+        processed_dir,
+        pseudo_registry(registry, placement),
+        [PSEUDO_OFFSET + e.event_id for e in placement.events],
+        index=index,
+        first_day=first_day,
+        last_day=last_day,
+        tau=tau,
+        sample_set="tuning",
+        window_of=window_of,
+    )
+    mine = {PSEUDO_OFFSET + e.event_id: e.weeks for e in placement.events}
+    if any(mine[k] != w for k, w in zip(blocks.event_ids, blocks.weeks, strict=True)) or any(
+        (why == "fewer_than_five_weeks") != (mine[k] is None) for k, why in blocks.left.items()
+    ):
+        raise RuntimeError("the period rule's blocks are not the placement's events and weeks")
+    period = period_reading(
+        blocks,
+        c_phi=c_phi,
+        n_permutations=n_permutations,
+        exploratory_reason=exploratory_reason,
+        seed=int_seed(PERIOD_DRAW),
+    )
+    central5 = central_windows(
+        processed_dir, list(zip(windows, placement.phase5, strict=True)), window_of=window_of
+    )
+    phase5 = run_phase5(
+        central5.events,
+        central5.baselines,
+        B=n_permutations,
+        seed=int_seed(P5_DRAW),
+        exploratory_reason=exploratory_reason,
+        active_set_shortfall_reason=central5.shortfall_reason(),
+        null_draws=phase5_null_draws,
+        baseline_events=central5.baseline_events,
+        null_table=null_table,
+    )
+    phase5_period = period_phase5_test(
+        period_triples(
+            processed_dir,
+            blocks,
+            null_draws=phase5_null_draws,
+            exploratory_reason=exploratory_reason,
+            null_table=null_table,
+            window_of=window_of,
+        ),
+        n_permutations=n_permutations,
+        seed=int_seed(P5_PERIOD_DRAW),
+        exploratory_reason=exploratory_reason,
+    )
+    return ShuffledReplicate(
+        replicate=replicate,
+        central_p=float(central.p_value),
+        keep_p=float(period.p_keep),
+        flip_p=float(period.p_flip),
+        pair_p=float(period.p_pair),
+        combined_p=float(combined_p(central.p_value, period.p_pair)[0]),
+        p5_central_p=float(phase5.joint_headline.p_value),
+        p5_period_p=float(phase5_period.p),
+        p5_combined_p=float(combined_p(phase5.joint_headline.p_value, phase5_period.p)[0]),
+        p5_d2_p=float(phase5.second_moment.result.p_value),
+        n_events=len(placement.events),
+        n_blocks=len(blocks.event_ids),
+        central_only=len(placement.central_only),
+        fell_back=len(central5.fell_back),
+        redraws=dict(placement.redraws),
+    )

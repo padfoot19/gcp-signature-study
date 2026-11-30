@@ -347,3 +347,43 @@ def test_a_replication_composes_on_its_one_stream() -> None:
     out = driver.compose(archives)
     assert set(out["streams"]) == {"central"} and "false_blocks" not in out
     assert out["reading"] in ("stands", "fails")
+
+
+class TestTheLockInReaderIsTheStudy:
+    """The lock-in runner reads a placement as the study did (amendment 2026-11-29, tenth entry):
+    production's :func:`gcpsig.controls.runners.shuffled_event.read_placement`, given the study's
+    seeds, B, null table and archive, returns the study's record field for field."""
+
+    def test_the_study_s_record_is_the_reader_s_at_the_study_s_seeds(self, index: Any) -> None:
+        from gcpsig.controls.runners import shuffled_event as se
+
+        registry, planned = _small()
+        archive = driver.SyntheticArchive(index, (9,))
+        parts = (11, 0, 3)
+        study = driver.read_placement(archive, registry, planned, _table(), parts)
+        got = se.read_placement(
+            registry,
+            planned,
+            index=archive.index,
+            processed_dir=None,
+            seed_of=lambda code: driver._seq(*parts, code),
+            c_phi=driver.C_PHI,
+            n_permutations=driver.B,
+            exploratory_reason=driver.REASON,
+            null_table=_table(),
+            window_of=archive.window,
+        )
+        assert study == {
+            "central": got.central_p,
+            "keep": got.keep_p,
+            "flip": got.flip_p,
+            "combined_a": got.combined_p,
+            "p5_central": got.p5_central_p,
+            "p5_period": got.p5_period_p,
+            "combined_5": got.p5_combined_p,
+            "d2": got.p5_d2_p,
+            "blocks": got.n_blocks,
+            "central_only": got.central_only,
+            "fell_back": got.fell_back,
+            "redraws": got.redraws,
+        }
