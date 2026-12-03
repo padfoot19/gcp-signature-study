@@ -12,7 +12,10 @@ Oracles:
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from itertools import combinations
+from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -21,6 +24,11 @@ from scipy.stats import binom
 from gcpsig.alternatives import mask_family as mf
 from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.mmd.permutation import ProtocolViolationError
+from gcpsig.network.inputs import CentralWindows
+from gcpsig.network.phase5 import registered_triple
+from gcpsig.network.statistics import matrix_summary_triple
+from gcpsig.paths.window import Window
+from gcpsig.supervised.phase3.period import PeriodBlocks
 
 REASON = "unit test of §6.9.9"
 PEAR, ORION, MIND, OTHER = "PEAR_portable", "Orion", "Mindsong", "other"
@@ -127,6 +135,10 @@ def _random_blocks(
     return out
 
 
+def _random_excesses(rng: np.random.Generator, n_events: int, **kw: float) -> list[mf.BlockExcess]:
+    return [mf.block_excess(b) for b in _random_blocks(rng, n_events, **kw)]
+
+
 class TestTheStatisticUnderRelabelling:
     def test_the_vectorised_statistic_is_the_loop_s_on_each_relabelled_block(self) -> None:
         rng = np.random.default_rng(3)
@@ -153,7 +165,11 @@ class TestTheTest:
         base = _window((1, 2, 3, 4), fams, {(0, 1): 0.1, (2, 3): 0.1, (0, 2): 0.1})
         block = mf.EventBlock(1, (event,), (base,))
         got = mf.run_mask_family_test(
-            [block], seed=5, n_permutations=19_999, exploratory_reason=REASON, n_boot=200
+            [mf.block_excess(block)],
+            seed=5,
+            n_permutations=19_999,
+            exploratory_reason=REASON,
+            n_boot=200,
         )
         # Exactly the labellings with both deterministic labels on eggs 1 and 2 reach T: 1 of 6.
         assert got.p_value == pytest.approx(1 / 6, abs=0.01)
@@ -161,7 +177,7 @@ class TestTheTest:
     def test_a_deterministic_excess_fires_and_reads_magnitude_only(self) -> None:
         rng = np.random.default_rng(11)
         got = mf.run_mask_family_test(
-            _random_blocks(rng, 30, boost_det=0.6),
+            _random_excesses(rng, 30, boost_det=0.6),
             seed=1,
             n_permutations=999,
             exploratory_reason=REASON,
@@ -176,7 +192,7 @@ class TestTheTest:
         """One-sided: a larger any-Mindsong excess reads p near 1."""
         rng = np.random.default_rng(12)
         got = mf.run_mask_family_test(
-            _random_blocks(rng, 30, boost_mind=0.6),
+            _random_excesses(rng, 30, boost_mind=0.6),
             seed=2,
             n_permutations=999,
             exploratory_reason=REASON,
@@ -189,7 +205,7 @@ class TestTheTest:
         rng = np.random.default_rng(21)
         fires = sum(
             mf.run_mask_family_test(
-                _random_blocks(rng, 8),
+                _random_excesses(rng, 8),
                 seed=int(rng.integers(1 << 31)),
                 n_permutations=199,
                 exploratory_reason=REASON,
@@ -204,12 +220,16 @@ class TestTheTest:
 class TestTheGuards:
     def test_fewer_permutations_need_a_reason(self) -> None:
         with pytest.raises(ProtocolViolationError):
-            mf.run_mask_family_test([_hand_block()], seed=1, n_permutations=999)
+            mf.run_mask_family_test([mf.block_excess(_hand_block())], seed=1, n_permutations=999)
 
     def test_a_level_off_0_1_is_refused(self) -> None:
         with pytest.raises(ValueError):
             mf.run_mask_family_test(
-                [_hand_block()], seed=1, n_permutations=99, exploratory_reason=REASON, alpha=1.0
+                [mf.block_excess(_hand_block())],
+                seed=1,
+                n_permutations=99,
+                exploratory_reason=REASON,
+                alpha=1.0,
             )
 
     def test_an_event_set_with_no_mindsong_pair_is_refused(self) -> None:
@@ -217,7 +237,7 @@ class TestTheGuards:
         w = _window((1, 2), fams, {(0, 1): 0.2})
         with pytest.raises(ValueError):
             mf.run_mask_family_test(
-                [mf.EventBlock(1, (w,), (w,))],
+                [mf.block_excess(mf.EventBlock(1, (w,), (w,)))],
                 seed=1,
                 n_permutations=99,
                 exploratory_reason=REASON,
@@ -249,7 +269,7 @@ class TestTheExactReading:
         """Its lattice: (b + 1)/(B + 1) for an integer b, never b / B."""
         rng = np.random.default_rng(31)
         got = mf.run_mask_family_test(
-            _random_blocks(rng, 6, boost_det=0.2),
+            _random_excesses(rng, 6, boost_det=0.2),
             seed=3,
             n_permutations=97,
             exploratory_reason=REASON,
@@ -262,7 +282,7 @@ class TestTheExactReading:
         """B = 19 and a strong effect: no relabelling reaches T, so p = 1/20 = 0.05 exactly."""
         rng = np.random.default_rng(32)
         got = mf.run_mask_family_test(
-            _random_blocks(rng, 30, boost_det=0.8),
+            _random_excesses(rng, 30, boost_det=0.8),
             seed=4,
             n_permutations=19,
             exploratory_reason=REASON,
@@ -281,3 +301,146 @@ def test_an_egg_s_label_is_its_family_at_the_first_window_that_holds_it() -> Non
     got = mf.block_excess(mf.EventBlock(1, (early, late), (base,)))
     assert got.labels == fams_early
     assert got.excess[0, 1] == pytest.approx(0.09 - 0.01)
+
+
+# ---------------------------------------------------------------------------
+# The windows: Phase 5's carrying reading
+# ---------------------------------------------------------------------------
+
+T0 = datetime(2005, 6, 1, 12, 0, tzinfo=UTC)
+FAM = {1: PEAR, 2: ORION, 3: MIND, 4: MIND, 5: OTHER}
+
+
+def _win(start: datetime, eggs: tuple[int, ...], seed: int, seconds: int = 120) -> Window:
+    rng = np.random.default_rng(seed)
+    sums = rng.binomial(200, 0.5, size=(seconds, len(eggs))).astype(np.float32)
+    return Window(
+        t_start=start,
+        duration_seconds=seconds,
+        egg_ids=eggs,
+        trial_sums=sums,
+        valid_mask=np.ones_like(sums, dtype=bool),
+    )
+
+
+def _family_of(calls: list[tuple[int, datetime]] | None = None) -> mf.FamilyOf:
+    def family(egg: int, when: datetime) -> str:
+        if calls is not None:
+            calls.append((egg, when))
+        return FAM[egg]
+
+    return family
+
+
+class TestTheWindows:
+    def test_a_window_s_m_b_gives_phase_5_s_own_summaries(self) -> None:
+        """Oracle: §6.7's registered triple of the same window."""
+        w = _win(T0, (1, 2, 3, 4), seed=1)
+        # Null trials, which §6.7 reads at 0 once z-scored: a construction without that step
+        # would not give the same summaries.
+        w.trial_sums[5:40, 2] = np.nan
+        w.valid_mask[5:40, 2] = False
+        calls: list[tuple[int, datetime]] = []
+        got = mf.pair_window(w, _family_of(calls))
+        assert got is not None
+        summaries = np.asarray(matrix_summary_triple(got.corr), dtype=np.float64)
+        assert np.array_equal(summaries, registered_triple(w))
+        assert got.families == (PEAR, ORION, MIND, MIND)
+        assert calls == [(e, T0) for e in (1, 2, 3, 4)]
+
+    def test_a_window_of_fewer_than_two_eggs_is_not_read(self) -> None:
+        assert mf.pair_window(_win(T0, (1,), seed=2), _family_of()) is None
+
+    def test_a_constant_egg_is_refused_as_phase_5_refuses_it(self) -> None:
+        w = _win(T0, (1, 2, 3), seed=3)
+        w.trial_sums[:, 1] = 100.0
+        with pytest.raises(ValueError):
+            registered_triple(w)
+        with pytest.raises(ValueError):
+            mf.pair_window(w, _family_of())
+
+    def test_a_correlation_that_is_not_finite_is_not_read(self) -> None:
+        """A pair not finite in one baseline is read on the baselines where it is."""
+        fams = (PEAR, ORION, MIND)
+        event = mf.PairWindow((1, 2, 3), _corr(3, {(0, 1): 0.5, (0, 2): 0.3}), fams)
+        broken = mf.PairWindow((1, 2, 3), _corr(3, {(0, 1): float("nan"), (0, 2): 0.1}), fams)
+        sound = mf.PairWindow((1, 2, 3), _corr(3, {(0, 1): 0.2, (0, 2): 0.1}), fams)
+        got = mf.block_excess(mf.EventBlock(1, (event,), (broken, sound)))
+        assert got.excess[0, 1] == pytest.approx(0.25 - 0.04)
+        assert got.excess[0, 2] == pytest.approx(0.09 - 0.01)
+
+    def test_each_central_event_reads_its_own_baselines(self) -> None:
+        events = (_win(T0, (1, 2, 3), 10), _win(T0 + timedelta(days=9), (1, 2, 4), 11))
+        bases = tuple(_win(T0 + timedelta(days=k), (1, 2, 3, 4), 20 + k) for k in (1, 2, 3))
+        central = CentralWindows(events, bases, (0, 1, 1), (101, 102), ())
+        got = mf.central_excesses(central, _family_of())
+        fam = _family_of()
+
+        def pw(w: Window) -> mf.PairWindow:
+            out = mf.pair_window(w, fam)
+            assert out is not None
+            return out
+
+        want = [
+            mf.block_excess(mf.EventBlock(101, (pw(events[0]),), (pw(bases[0]),))),
+            mf.block_excess(mf.EventBlock(102, (pw(events[1]),), (pw(bases[1]), pw(bases[2])))),
+        ]
+        for g, w_ in zip(got, want, strict=True):
+            assert (g.event_id, g.eggs, g.labels) == (w_.event_id, w_.eggs, w_.labels)
+            assert np.array_equal(g.excess, w_.excess, equal_nan=True)
+
+    def test_each_period_event_reads_its_kept_tiles_against_their_shadows(self) -> None:
+        starts = (T0, T0 + timedelta(seconds=900), T0 + timedelta(seconds=1800))
+        blocks = SimpleNamespace(
+            event_ids=(5,),
+            tile_starts=(starts,),
+            weeks=((-1, 2),),
+            kept=(np.array([True, False, True]),),
+        )
+        asked: list[datetime] = []
+
+        def window_of(start: datetime, seconds: int) -> Window:
+            assert seconds == 900
+            asked.append(start)
+            return _win(start, (1, 2, 3, 4), seed=int(start.timestamp()) % 10_000, seconds=60)
+
+        got = mf.period_excesses(cast(PeriodBlocks, blocks), window_of, _family_of())
+        week = timedelta(weeks=1)
+        tiles = [starts[0], starts[2]]
+        shadows = [s - week for s in tiles] + [s + 2 * week for s in tiles]
+        assert asked == tiles + shadows
+        fam = _family_of()
+        want = mf.block_excess(
+            mf.EventBlock(
+                5,
+                tuple(p for p in (mf.pair_window(window_of(t, 900), fam) for t in tiles) if p),
+                tuple(p for p in (mf.pair_window(window_of(t, 900), fam) for t in shadows) if p),
+            )
+        )
+        assert len(got) == 1 and np.array_equal(got[0].excess, want.excess, equal_nan=True)
+
+    def test_the_carrier_picks_the_reading_and_nothing_else_is_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[str] = []
+
+        def stand_in(name: str) -> Any:
+            def read(*a: Any) -> list[mf.BlockExcess]:
+                seen.append(name)
+                return []
+
+            return read
+
+        monkeypatch.setattr(mf, "central_excesses", stand_in("central"))
+        monkeypatch.setattr(mf, "period_excesses", stand_in("period"))
+        kw: dict[str, Any] = {
+            "central": None,
+            "period": None,
+            "window_of": None,
+            "family_of": None,
+        }
+        mf.carrying_excesses("central", **kw)
+        mf.carrying_excesses("period", **kw)
+        assert seen == ["central", "period"]
+        with pytest.raises(ValueError):
+            mf.carrying_excesses("both", **kw)

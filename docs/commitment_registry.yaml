@@ -6954,6 +6954,10 @@ commitments:
       - gcpsig.alternatives.mask_family.magnitude_statistic
       - gcpsig.alternatives.mask_family.run_mask_family_test
       - gcpsig.alternatives.mask_family.pair_class
+      - gcpsig.alternatives.mask_family.carrying_excesses
+      - gcpsig.alternatives.mask_family.central_excesses
+      - gcpsig.alternatives.mask_family.period_excesses
+      - gcpsig.alternatives.mask_family.pair_window
     exercised_by:
       - tests/alternatives/test_mask_family.py
     wired_into: []
@@ -6964,8 +6968,13 @@ commitments:
       reads them). Oracles: excesses by hand, the vectorised statistic against a per-pair loop under
       every relabelling, the six-labelling p, the size under an exchangeable null. 20 planted faults,
       19 caught; the survivor (a pair read without a baseline) is equivalent, the 0/0 already nan.
-      UNWIRED: no adapter yet builds the blocks from Phase 5''s carrying reading, and §7.7''s
-      attribution is not handed its verdict. Its validation is s1-battery-mask-family-validation,
+      THE ADAPTER IS BUILT TOO: carrying_excesses reads Phase 5''s carrying reading''s windows, the
+      central windows with each event''s own baselines (network.inputs.CentralWindows) or the kept
+      tiles against their shadow tiles (PeriodBlocks), each window''s M_b as Phase 5 computes it
+      (its summaries equal registered_triple''s, null trials included), each egg''s family at the
+      window''s start, one event reduced at a time; 10 planted faults in it, all caught. UNWIRED: no
+      post-lock driver calls it on a base Outcome 8, and §7.7''s attribution is not handed its
+      verdict; that is the battery''s main-set run, owed. Its validation is s1-battery-mask-family-validation,
       absent. The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
       and records §6.9.9''s power validation as self-contained, and §7.7''s Bonferroni divisor moved
       alpha/4 to alpha/5. The coordinate itself is still unbuilt, which is why this remains `absent`.

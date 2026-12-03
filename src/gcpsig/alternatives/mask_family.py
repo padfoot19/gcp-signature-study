@@ -23,8 +23,12 @@ attributed by (§7.7's scope paragraph):
   caveat), and one that does not gives ``not_supported`` (base Outcome 8 stands). The mask-phase
   route is low-prior (amendment 2026-12-03).
 
-Which windows a block holds is the caller's: Phase 5's carrying reading's, the central windows
-with Phase 5's own baselines or the period rule's kept tiles with their shadow tiles.
+**The windows** are Phase 5's carrying reading's (:func:`carrying_excesses`): the central windows
+with Phase 5's own baselines (:func:`central_excesses`), or the period rule's kept tiles with their
+shadow tiles (:func:`period_excesses`). Each window's M_b is Phase 5's, the correlation of its
+eggs' z-scored trial sums, null trials at 0 (:func:`gcpsig.network.phase5.registered_triple`), and
+each egg's family is §6.9.1's at the window's start. An event is reduced to its pairs' excesses as
+it is read, so the period reading's ~140,000 tiles are never held at once.
 
 References
 ----------
@@ -37,8 +41,9 @@ References
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 import numpy as np
@@ -46,8 +51,18 @@ import numpy.typing as npt
 
 from gcpsig.alternatives.attribution import MaskFamily
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
+from gcpsig.network.inputs import CentralWindows
+from gcpsig.network.statistics import correlation_matrix
+from gcpsig.paths.transforms import z_score
+from gcpsig.paths.window import Window
+from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised.phase3.period import PeriodBlocks
 
 F64 = npt.NDArray[np.float64]
+#: An egg's §6.9.1 family at a time (:func:`gcpsig.alternatives.egghosts.family_of`).
+FamilyOf = Callable[[int, datetime], str]
+#: Where a window's trials come from: the archive, or a synthetic stand-in.
+WindowSource = Callable[[datetime, int], Window]
 
 #: The families whose masks are period-2 and deterministic (PEAR ``1010``, Orion ``01``).
 DETERMINISTIC_FAMILIES: Final[frozenset[str]] = frozenset({"PEAR_portable", "Orion"})
@@ -141,11 +156,11 @@ def _accumulate(
             continue
         at = np.asarray([index[w.eggs[k]] for k in keep])
         sq = np.asarray(w.corr, dtype=np.float64)[np.ix_(keep, keep)] ** 2
-        np.fill_diagonal(sq, 0.0)
-        total[np.ix_(at, at)] += sq
-        ones = np.ones((len(keep), len(keep)))
-        np.fill_diagonal(ones, 0.0)
-        count[np.ix_(at, at)] += ones
+        # A correlation that is not finite (an egg constant over the window) is not read.
+        finite = np.isfinite(sq)
+        np.fill_diagonal(finite, False)
+        total[np.ix_(at, at)] += np.where(finite, sq, 0.0)
+        count[np.ix_(at, at)] += finite
     return total, count
 
 
@@ -307,7 +322,7 @@ def _bootstrap(
 
 
 def run_mask_family_test(
-    blocks: Sequence[EventBlock],
+    excesses: Sequence[BlockExcess],
     *,
     seed: int | np.random.SeedSequence,
     n_permutations: int = B_PREREG,
@@ -315,7 +330,10 @@ def run_mask_family_test(
     alpha: float = ALPHA,
     n_boot: int = BOOTSTRAP_RESAMPLES,
 ) -> MaskFamilyResult:
-    """Read §6.9.9 on an event set: the magnitude tier's one-sided permutation test and verdict.
+    """Read §6.9.9 on an event set's pair excesses: the magnitude tier's test and its verdict.
+
+    ``excesses`` are the events' :class:`BlockExcess`, from :func:`block_excess` or
+    :func:`carrying_excesses`.
 
     Each permutation relabels every event's eggs at once, each event by its own permutation of
     its family labels, so each event keeps its family counts. p = (1 + #{T* ≥ T}) / (B + 1),
@@ -334,7 +352,6 @@ def run_mask_family_test(
     )
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
-    excesses = [block_excess(b) for b in blocks]
     observed = magnitude_statistic(excesses)
     if observed["statistic"] is None:
         raise ValueError("§6.9.9 reads no deterministic pair or no any-Mindsong pair")
@@ -374,6 +391,89 @@ def run_mask_family_test(
         verdict=MaskFamily.MAGNITUDE_ONLY if fires else MaskFamily.NOT_SUPPORTED,
         classes=classes,
         statistic_interval=intervals["statistic"],
-        n_events=len(blocks),
+        n_events=len(excesses),
         exploratory_reason=exploratory_reason,
     )
+
+
+# ---------------------------------------------------------------------------
+# The windows: Phase 5's carrying reading
+# ---------------------------------------------------------------------------
+
+
+def pair_window(window: Window, family_of: FamilyOf) -> PairWindow | None:
+    """Return a window's M_b with its eggs' families, or ``None`` where it holds fewer than two.
+
+    Raises
+    ------
+    ValueError
+        As :func:`gcpsig.network.statistics.correlation_matrix` raises on an egg constant over the
+        window, as Phase 5's own reading of the window would.
+    """
+    if len(window.egg_ids) < 2:
+        return None
+    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    families = tuple(family_of(egg, window.t_start) for egg in window.egg_ids)
+    return PairWindow(tuple(window.egg_ids), np.asarray(m_b, dtype=np.float64), families)
+
+
+def _windows(windows: Sequence[Window], family_of: FamilyOf) -> tuple[PairWindow, ...]:
+    return tuple(w for w in (pair_window(x, family_of) for x in windows) if w is not None)
+
+
+def central_excesses(central: CentralWindows, family_of: FamilyOf) -> list[BlockExcess]:
+    """Return each event's pair excesses on Phase 5's central windows and its own baselines."""
+    out = []
+    for i, (event_id, window) in enumerate(zip(central.event_ids, central.events, strict=True)):
+        baselines = [
+            b for b, e in zip(central.baselines, central.baseline_events, strict=True) if e == i
+        ]
+        block = EventBlock(event_id, _windows([window], family_of), _windows(baselines, family_of))
+        if block.windows:
+            out.append(block_excess(block))
+    return out
+
+
+def period_excesses(
+    blocks: PeriodBlocks, window_of: WindowSource, family_of: FamilyOf
+) -> list[BlockExcess]:
+    """Return each event's pair excesses on its kept tiles against its shadow tiles (§5.3).
+
+    Each event is read and reduced before the next, so its tiles are never all held at once.
+    """
+    out = []
+    for event_id, starts, weeks, keep in zip(
+        blocks.event_ids, blocks.tile_starts, blocks.weeks, blocks.kept, strict=True
+    ):
+
+        def tiles(schedule: Sequence[datetime], kept: Any = keep) -> list[Window]:
+            return [window_of(t, pr.TILE_SECONDS) for t, k in zip(schedule, kept, strict=True) if k]
+
+        own = _windows(tiles(starts), family_of)
+        shadows = [w for week in weeks for w in tiles(pr.moved(starts, week))]
+        block = EventBlock(event_id, own, _windows(shadows, family_of))
+        if block.windows:
+            out.append(block_excess(block))
+    return out
+
+
+def carrying_excesses(
+    carrier: str,
+    *,
+    central: CentralWindows,
+    period: PeriodBlocks,
+    window_of: WindowSource,
+    family_of: FamilyOf,
+) -> list[BlockExcess]:
+    """Return the pair excesses on the windows of the Phase-5 reading that carried.
+
+    Raises
+    ------
+    ValueError
+        If ``carrier`` is not ``"central"`` or ``"period"``.
+    """
+    if carrier == "central":
+        return central_excesses(central, family_of)
+    if carrier == "period":
+        return period_excesses(period, window_of, family_of)
+    raise ValueError(f"Phase 5's carrier is 'central' or 'period'; got {carrier!r}")
