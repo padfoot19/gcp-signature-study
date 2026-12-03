@@ -7007,7 +7007,8 @@ commitments:
       paragraph; §9.4 ("§6.9.9 under its own self-contained validation"); §10 (a primary battery
       test's power shortfall demotes it)
     statement: >
-      At §9.4's battery geometry, Phase 5's 80% crossing for generator (v) on every egg is found by
+      At §9.4's battery geometry, Phase 5's central reading's 80% crossing for generator (v) on
+      every egg (amendment 2026-12-03, second entry) is found by
       the period-floor rule (seven multiples log-spaced around a provisional point fixed before R,
       200 sets a multiple, the log-linear crossing, two more multiples where none), and 400 sets
       each of the instrumental simulation (v on the PEAR and Orion eggs only) and the genuine one

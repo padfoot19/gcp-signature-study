@@ -12457,3 +12457,32 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - `docs/phase6_diagnostics.md` 2026-09-27 — **basis**. The mask simulation: only a bit-rate modulation survives a period-2 mask, and its bits are aligned across eggs as the real network's are not.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-03.
+
+## 2026-12-03 (second entry) — §6.9.9's validation reads Phase 5's edge on its central reading, the one a central-window injection is carried by
+
+**Status of analysis at time of amendment:** none on the archive. §6.9.9's coordinate is built and its validation is not; nothing was run for this entry.
+- **Found by:** designing §6.9.9's validation the same day. The first entry reads the edge on "Phase 5's combined p", twice the smaller of the central and period readings' p. The period reading needs the period rule's tiles and shadow schedules simulated in every set, about 140,000 tiles at 65 eggs with Phase 5's per-window null draws: likely several thousand Vanda core-hours over the search and the final runs.
+- **Decided:** by the owner on 2026-12-03, the recommended option of three put.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, the validation's point.
+- **No cascade into `proposal_v2.tex`:** it does not state where the mask-family coordinate's validation reads its point.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-03). The lower edge of Phase 5's (v)-detection window is the multiple of ρ_w at which **Phase 5's central reading's p** rejects the genuine simulation at 0.05 in 0.80 of sets. Generator (v) is injected over the event's central windows, so the central reading is the one that carries it. The search, the crossing and the reading are otherwise the first entry's.
+
+**Why this is the safe side.** The period reading spreads the central window's seconds over hours of tiles, so it reads a central-window injection more weakly than the central reading does, and the combined p, twice the smaller, reaches 0.05 at a larger multiple than the central p alone. The edge read here therefore sits at or below the combined p's, where §6.9.9 has less power, so a validation that passes here would pass at the combined edge. This is expected from the construction, not measured.
+
+**Chosen over:**
+- **the combined p, as the first entry reads,** with both readings simulated at 65 eggs: faithful to how Phase 5 decides, at likely several thousand Vanda core-hours;
+- **piloting both before deciding,** a few core-hours on Vanda to measure the two costs and how far apart the two edges sit.
+
+**What it does not settle.** How far below the combined edge the central edge sits is not measured. If the period reading carried a central-window injection more strongly than the central reading does, the order would reverse; the construction makes that unlikely, and it is not shown.
+
+**The original text.** The first entry's point read:
+
+> It is the multiple of ρ_w at which Phase 5's combined p rejects the genuine simulation at 0.05 in 0.80 of sets
+
+**Measurements affected:** none. No measurement has been recorded under §6.9.9's validation.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-03.
