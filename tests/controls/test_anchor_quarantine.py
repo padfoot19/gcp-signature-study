@@ -153,6 +153,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         # generator (ii) at 2 rho_w(N, S_e), on synthetic sets; it reads no archive file.
         "study1_genuineness_validation_period.py",
         "study1_lag_structure_verification.py",
+        # §6.9.9's validation (amendment 2026-12-03): generator (v) at multiples of rho_w(N, 900),
+        # on synthetic sets at the battery geometry; it reads no archive file.
+        "study1_mask_family_validation.py",
         "study1_level_locus_parity.py",
         "study1_level_locus_persistence_verification.py",
         "study1_level_locus_verification.py",

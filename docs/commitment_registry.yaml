@@ -7054,15 +7054,29 @@ commitments:
       (v on every egg, random balanced signs) are read there; §6.9.9 passes when its magnitude
       tier fires on >= 0.80 of the instrumental sets and its genuine rate is not shown above 0.05
       by a one-sided exact binomial test at 0.05. A failure demotes §6.9.9 under §10.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.mask_family_validation.draw_set
+      - gcpsig.controls.runners.mask_family_validation.read_set
+      - gcpsig.controls.runners.mask_family_validation.next_runs
+      - gcpsig.controls.runners.mask_family_validation.compose_validation
+      - gcpsig.controls.runners.mask_family_validation.events_from_battery_plan
+    exercised_by:
+      - tests/controls/runners/test_mask_family_validation.py
+    wired_into:
+      - scripts/study1_mask_family_validation.py
     note: >
-      FILED 2026-12-03 with the amendment. The coordinate it validates is built
-      (s1-battery-mask-family-pairwise). Owed: the provisional point (a design measurement before
-      R), the edge search and the reading as a lock-in producer with a verdict the gate reads, and
-      a pilot to size it; Phase 5's per-window null draws at 65 eggs make it the expensive part.
+      FILED 2026-12-03 with the amendment. 2026-12-03: THE PRODUCER IS BUILT, NOT RUN
+      (gcpsig.controls.runners.mask_family_validation, scripts/study1_mask_family_validation.py):
+      the battery calibration plan's main_thinned geometry (468 events, rosters 37 to 65), generator
+      (v) genuine and instrumental with common random numbers, Phase 5's central p and §6.9.9's
+      magnitude tier on each set, the search, extension and final schedule by the period floors'
+      own read_crossing, and the verdict's two lines. Phase 5 reads a null table keyed by egg count
+      (25 keys, 1,000,000 draws each, built a key a worker), with a reason: every window is
+      all-valid, so each key is the window's own null (NullTable's docstring; the power sweep's
+      precedent). 15 planted faults, all caught. UNWIRED: the lock-in gate does not yet read its
+      verdict, so a failure does not yet demote §6.9.9 under §10. Owed: the provisional point, by a
+      design measurement before R (the driver's design step), and a pilot to size the run.
 
   - id: s1-phase5-primary-object
     study: 1
