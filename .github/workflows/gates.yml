@@ -59,7 +59,10 @@ jobs:
   gates:
     name: gates (python 3.11)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # 330 (was 120): on 2026-12-03 the full suite outgrew 120 minutes and the job was cancelled
+    # mid-suite (run 47128359308; 63-75 min on 2026-11-25/27, 2.5 h locally at -n 2 by 12-03).
+    # GitHub's hosted runners cap a job at 360.
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -133,7 +136,9 @@ jobs:
       # that has returned 404 since 2026-05-06 and is xfail(strict=False), so it can
       # only add latency and flakiness here. Everything else runs, slow tests included.
       - name: full test suite
-        run: uv run --no-sync pytest -q -m "not network"
+        # -n 2: the private repo's runner has 2 vCPUs; single-process the suite would exceed even
+        # the 360-minute cap (2026-12-03). The project's local runs use -n 2 for the same memory.
+        run: uv run --no-sync pytest -q -m "not network" -n 2
 
   # The check CLAUDE.md's "Library hierarchy" promises: pySigLib as an optional cross-check
   # on iisignature, iisignature the reference where they disagree. Its own job because the
