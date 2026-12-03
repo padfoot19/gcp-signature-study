@@ -91,7 +91,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
@@ -495,4 +495,21 @@ def genuineness_gate(
             share: _verdict_at(subsets, es_full=es_full, es_floor=es_floor, share_cap=share)[0]
             for share in ROBUSTNESS_SHARES
         },
+    )
+
+
+def excluded_by_share_cap(
+    subsets: Iterable[SubsetResult], *, share_cap: float = ADMISSIBLE_SHARE
+) -> tuple[SubsetResult, ...]:
+    """Return the subsets of a triggering family whose share keeps them from triggering, in order.
+
+    Each is pre-named, run and reported, but holds more than ``share_cap`` of the evidence, so its
+    removal can never trigger the gate (:meth:`SubsetResult.is_admissible`). A disclosure, not a
+    decision: on the registered calendar the period rule's year 2011 holds 47 of its 464 events,
+    0.101, so 2011 cannot trigger the gate on a period-carried rejection (the owner's decision of
+    2026-12-03 to disclose it, not change it). An empty sliver, share 0, is not listed: it holds
+    nothing, and the cap is not what keeps it out.
+    """
+    return tuple(
+        s for s in subsets if s.family in TRIGGERING_FAMILIES and s.event_window_share > share_cap
     )

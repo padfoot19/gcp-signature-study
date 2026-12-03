@@ -2156,3 +2156,74 @@ period tiles and Phase 5 are not read.
 
 **Reported:** the central stream's estimated intra-archive correlation with its interval, alone and
 pooled with the first study's archives.
+
+## 2026-12-03 — Pre-R pilots of §6.8.6's period arm and §6.8.7's period reading: a dated measurement, fixed before any replicate
+
+*The owner's decision of 2026-12-03.* Both lock-in jobs refuse to run until they are pinned at R
+(`scripts/hpc/lockin/study1_genuineness_validation_period.pbs`,
+`scripts/hpc/lockin/study1_period_reading.pbs`), and their streams, drawn from `RNG_SEED`, are the
+lock-in run's. Neither has run on Atlas. The owner chose to pilot each now, before R, as a dated
+measurement, so that the lock-in run is sized from Atlas's own figures rather than the
+workstation's.
+
+**Purpose.** Two things, and only these.
+- Atlas's real wall time and peak memory a task, for each construction.
+- An early end-to-end check: a replicate runs at the full construction (the main calendar's 464
+  admitted events, five shadow schedules, B = 10,000), writes its record, and the record is read
+  by the verdict's own audit of a record (`record_failures`: for §6.8.6 the gate recomposed from
+  the record's subsets through `genuineness_gate`; for §6.8.7 the decision re-derived from its
+  three p by production's `pair_p` and `combined_p`).
+
+**Seeds.** Each fixed in code here, before any replicate, and recorded in every task's record and
+in the summary (CLAUDE.md's seed rule; amendment 2026-10-08).
+- §6.8.6's period arm: 2026120301 (`genuineness_validation_period.MEASUREMENT_SEED`). A draw
+  descends from `SeedSequence(2026120301, spawn_key=(the arm's stream, half, replicate))`, where
+  the lock-in run's descend from `RNG_SEED`.
+- §6.8.7's period reading: 2026120302 (`period_reading.MEASUREMENT_SEED`). A replicate's root is
+  `[2026120302, the placement's slot, ρ, c, replicate]`, where the lock-in run's is
+  `[RNG_SEED, …]`.
+
+Neither pilot draws a stream the lock-in run draws (tested: every pilot task's root against the
+lock-in run's, written out by hand).
+
+**Cells and task counts.**
+- §6.8.6: the arm's two halves, replicates 0 and 1 of each: **4 tasks**
+  (`MEASUREMENT_TASKS`: uniform 0, uniform 1, carrier 0, carrier 1). The plan is the dry run's:
+  §9.2's provisional period floors (4.528 × 10⁻⁶ sign-keeping, 7.403 × 10⁻⁶ sign-flipping,
+  `docs/phase3_diagnostics.md` 2026-11-23, third entry), c = 0.5 and N = 30, on the pinned
+  calendar's 464 admitted events (#223 left to the central rule). Every other value is the
+  registered construction: generator (ii) at 2ρ_w, the 0.1-SD carrier shift, B = 10,000, L = 5,
+  τ_s = 3.
+- §6.8.7: the four points (the window placement at ξ₀, ρ* and ρ_w; the field placement at ξ₀),
+  replicates 0 and 1 of each: **8 tasks**. The plan is the dry run's: c = 0.5, N = 30 and the
+  recorded ρ* = 4.11 × 10⁻⁴, M = 465 and the period rule's 464 events, 10 baselines an event,
+  B = 10,000.
+
+**What is read.**
+- Each task's wall time and peak resident memory, in-process (`run_provenance`: `ru_maxrss` of the
+  task's own process, so the calendar, the imports and the whole replicate) and from the job log's
+  `/usr/bin/time -v` as a cross-check; and the host. The summary gives each figure's least,
+  median and most.
+- Whether every task completes and its record reads: the summary lists every failure of the
+  record audit, and an empty list is the check passing.
+- The held counts (§6.8.6) and the rejection counts (§6.8.7), as counts of two. **Two replicates a
+  half or a point learn no pass rate and no power**, and nothing is read from them.
+
+**What it may change.** The lock-in jobs' requests only: if a measured peak reads above the
+sizing in the lock-in job's header (§6.8.6 2.5 GB a task, §6.8.7 3 GB), stage 1's request is
+re-set at the measured peak plus about 50%, and the walltime and cost estimates are re-read from
+the measured hours. It moves no registered value.
+
+**It gates nothing.** It is not §10's verdict for §6.8.6 nor §6.8.7's reading. Its summary is
+written under an id of its own (`MEASUREMENT_ID`), never the lock-in control's, to
+`pilot_summary.json`: placed among the verdicts, the lock-in gate refuses it as a control it does
+not know, and relabelled as the arm's verdict it is refused on its seed (tested through
+`aggregate_verdicts`). Its plan carries the same id, so the lock-in steps refuse the pilot's
+directory, and the pilot's steps refuse a lock-in plan.
+
+**Where it runs.** Atlas's parallel queue, one 12-core pack each (its minimum):
+`scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs` and
+`scripts/hpc/calibration/study1_period_reading_pilot.pbs`, each pinned to the commit holding this
+measurement mode, from a clone at that pin; the submit lines are in each job's header, and the jobs
+fetch nothing at run time. The result goes in `docs/phase6_diagnostics.md` as a dated entry, with
+the seeds.

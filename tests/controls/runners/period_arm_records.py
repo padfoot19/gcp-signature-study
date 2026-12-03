@@ -154,3 +154,59 @@ def envelope(
     c = tuple(holds_of(200) if carrier is None else carrier)
     doc: dict[str, Any] = copy.deepcopy(json.loads(_composed(u, c, floor_scale)))
     return doc
+
+
+#: A pilot task's cost as :func:`~gcpsig.controls.runners._verdict.run_provenance` records it,
+#: planted: 17 hours and 1.4 GB, the build's workstation figures (the lock-in job's header).
+PILOT_PROVENANCE: dict[str, Any] = {
+    "git_head": "a" * 40,
+    "host": "atlas-node",
+    "started": "2026-12-03T00:00:00+00:00",
+    "wall_s": 61_200.0,
+    "workers": 1,
+    "peak_rss_self_gb": 1.4,
+    "peak_rss_worker_gb": 0.0,
+}
+
+
+def pilot_plan() -> gv.PeriodValidationPlan:
+    """The all-pass directory's plan at the pilot's seed: the plan a pilot on those floors makes."""
+    return replace(plan_of_floors(floors_records.passing_envelope()), seed=gv.MEASUREMENT_SEED)
+
+
+def pilot_rows(
+    plan: gv.PeriodValidationPlan,
+    years: Sequence[int],
+    *,
+    held: Mapping[int, bool] | None = None,
+    wall_s: Sequence[float] = (61_200.0, 50_400.0, 72_000.0, 57_600.0),
+) -> list[dict[str, Any]]:
+    """Every pilot task's record file, planted: task k's record is its half's replicate, held
+    unless ``held`` says otherwise, and its cost :data:`PILOT_PROVENANCE` at ``wall_s[k]``."""
+    held = held or {}
+    return [
+        {
+            "git_commit": "a" * 40,
+            "plan_sha256": "b" * 64,
+            "seed": plan.seed,
+            "task": k,
+            "provenance": {**PILOT_PROVENANCE, "wall_s": wall_s[k]},
+            "record": record(half, r, held.get(k, True), plan=plan, years=years),
+        }
+        for k, (half, r) in enumerate(gv.MEASUREMENT_TASKS)
+    ]
+
+
+def pilot_envelope() -> dict[str, Any]:
+    """The pilot's summary as its driver writes it, under the pilot's id, as JSON."""
+    the_plan = pilot_plan()
+    years = event_years(the_plan.m_events)
+    summary = gv.summarise_pilot(pilot_rows(the_plan, years), plan=the_plan, years=years)
+    return {
+        "schema_version": VERDICT_SCHEMA_VERSION,
+        "control_id": gv.MEASUREMENT_ID,
+        "timestamp": "2026-12-03T00:00:00+00:00",
+        "git_commit": "a" * 40,
+        "notes": "test fixture",
+        "result": json.loads(json.dumps(asdict(summary))),
+    }

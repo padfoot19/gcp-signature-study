@@ -698,3 +698,41 @@ def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
     """
     assert ADMISSIBLE_SHARE == 0.10
     assert ADMISSIBLE_SHARE == pytest.approx(1.0 / 10.0), "the cap is the decile boundary"
+
+
+class TestTheCapsDisclosure:
+    """``excluded_by_share_cap``: the subsets the 10% cap keeps from triggering, disclosed (the
+    owner's decision of 2026-12-03). Oracle: §6.8.6's admissibility by hand — a single egg, a
+    calendar year or the sliver may trigger only at a share of at most 10% — on rows typed here,
+    one of each kind on either side of the cap and at it."""
+
+    ROWS = (
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-1", 1.0 / 3.0, 0.0),
+        SubsetResult(SubsetFamily.SINGLE_EGG, "egg-2", 0.10, 0.0),
+        SubsetResult(SubsetFamily.CALENDAR_YEAR, "year-2011", 47 / 464, 0.0),
+        SubsetResult(SubsetFamily.CALENDAR_YEAR, "year-2012", 34 / 464, 0.0),
+        SubsetResult(SubsetFamily.INTEGRITY_SLIVER, "integrity-sliver", 0.0, 0.0),
+        SubsetResult(SubsetFamily.COUNT_TERTILE, "count-tertile-1", 1.0 / 3.0, 0.0),
+        SubsetResult(SubsetFamily.LEVERAGE_DECILE, "leverage-decile", 0.2, 0.0),
+    )
+
+    def test_it_lists_the_triggering_families_over_the_cap_in_order(self) -> None:
+        from gcpsig.controls.genuineness import excluded_by_share_cap
+
+        names = [s.name for s in excluded_by_share_cap(self.ROWS)]
+        assert names == ["egg-1", "year-2011"]
+
+    def test_it_is_the_complement_of_admissibility_within_the_triggering_families(self) -> None:
+        """Every triggering row with evidence is either admissible or listed, never both."""
+        from gcpsig.controls.genuineness import TRIGGERING_FAMILIES, excluded_by_share_cap
+
+        listed = set(excluded_by_share_cap(self.ROWS))
+        for row in self.ROWS:
+            if row.family in TRIGGERING_FAMILIES and row.event_window_share > 0.0:
+                assert row.is_admissible() != (row in listed), row.name
+
+    def test_it_reads_the_cap_it_is_given(self) -> None:
+        from gcpsig.controls.genuineness import excluded_by_share_cap
+
+        names = [s.name for s in excluded_by_share_cap(self.ROWS, share_cap=0.05)]
+        assert names == ["egg-1", "egg-2", "year-2011", "year-2012"]
