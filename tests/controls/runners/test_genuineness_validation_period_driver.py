@@ -16,6 +16,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -588,6 +589,13 @@ class PinnedJob:
 
 @pytest.fixture
 def pinned(tmp_path: Path) -> PinnedJob:
+    text = _JOB.read_text(encoding="utf-8")
+    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
+    return _pinned_at_a_stand_in(tmp_path, text, 'PRECOMMIT_SHA="set-at-R"')
+
+
+def _pinned_at_a_stand_in(tmp_path: Path, text: str, pin: str) -> PinnedJob:
+    """``text``'s job with ``pin`` replaced by a stand-in repository's commit."""
     repo = tmp_path / "repo"
     (repo / "src" / "gcpsig").mkdir(parents=True)
     (repo / "src" / "gcpsig" / "__init__.py").write_text("")
@@ -600,10 +608,8 @@ def pinned(tmp_path: Path) -> PinnedJob:
     sha = subprocess.run(
         [*git, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True
     ).stdout.strip()
-    text = _JOB.read_text(encoding="utf-8")
-    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
     job = tmp_path / "job.pbs"
-    job.write_text(text.replace('PRECOMMIT_SHA="set-at-R"', f'PRECOMMIT_SHA="{sha}"'))
+    job.write_text(text.replace(pin, f'PRECOMMIT_SHA="{sha}"'))
     calls = tmp_path / "calls"
     venv = tmp_path / "venv" / "bin"
     venv.mkdir(parents=True)
@@ -703,3 +709,104 @@ class TestTheJob:
     ) -> None:
         code, calls = pinned.run(**env)
         assert code != 0 and calls == []
+
+
+# ------------------------------------------------------------------------------- the pilot's job
+
+_PILOT_JOB = (
+    _ROOT / "scripts" / "hpc" / "calibration" / "study1_genuineness_validation_period_pilot.pbs"
+)
+_PIN = re.compile(r'^PRECOMMIT_SHA="([0-9a-f]{7,40})"$', re.M)
+
+
+def _pilot_code() -> str:
+    return "\n".join(
+        line
+        for line in _PILOT_JOB.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+
+
+@pytest.fixture
+def pilot(tmp_path: Path) -> PinnedJob:
+    text = _PILOT_JOB.read_text(encoding="utf-8")
+    (pin,) = _PIN.finditer(text)
+    return _pinned_at_a_stand_in(tmp_path, text, pin.group(0))
+
+
+class TestThePilotsJob:
+    """``scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs``: the pilot's
+    steps, under the calibration jobs' guards, at a stand-in clone. Oracle: the arguments a
+    stand-in interpreter is given, and the pinned commit's own files."""
+
+    def test_the_job_carries_the_guards(self) -> None:
+        code = _pilot_code()
+        assert "set -euo pipefail" in code
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            assert f"export {var}=1" in code
+        assert 'export PYTHONPATH="$REPO/src"' in code
+        assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+        assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT"' in code
+        assert 'git status --porcelain --untracked-files=all -- src "$SCRIPT"' in code
+        assert "SCRIPT=scripts/study1_genuineness_validation_period.py" in code
+        assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
+
+    def test_the_pin_holds_the_measurement_mode(self) -> None:
+        """The pinned commit's module carries the pilot's seed and its driver the pilot's steps,
+        so a clone at the pin runs this construction and nothing earlier."""
+        (pin,) = _PIN.finditer(_PILOT_JOB.read_text(encoding="utf-8"))
+
+        def at_pin(path: str) -> str:
+            done = subprocess.run(
+                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if done.returncode != 0:
+                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
+            return done.stdout
+
+        module = at_pin("src/gcpsig/controls/runners/genuineness_validation_period.py")
+        assert "MEASUREMENT_SEED: Final[int] = 2026120301" in module
+        driver = at_pin("scripts/study1_genuineness_validation_period.py")
+        assert all(f'"{step}"' in driver for step in ("measure-plan", "measure-run"))
+
+    def test_a_task_runs_its_pilot_replicate_under_the_memory_timer(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="3")
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:] == ["measure-run", "--task", "3", "--out", str(pilot.tmp / "out")]
+        assert '/usr/bin/time -v "$PY" "$SCRIPT" measure-run' in _pilot_code()
+
+    def test_the_plan_step_plans_the_pilot_on_the_calendar(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="plan", CALENDAR="cal.json")
+        assert code == 0
+        assert calls == [
+            [calls[0][0], "measure-plan", "--calendar", "cal.json", "--out", str(pilot.tmp / "out")]
+        ]
+
+    def test_the_summary_step_summarises(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="summary")
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:3] == ["measure-summary", "--out"]
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"STEP": "run"},
+            {"STEP": "plan"},
+            {"STEP": "compose"},
+            {"PBS_ARRAY_INDEX": "0"},
+        ],
+        ids=["run-without-a-task", "plan-without-a-calendar", "a-lock-in-step", "no-step"],
+    )
+    def test_a_step_without_what_it_needs_runs_nothing(
+        self, pilot: PinnedJob, env: dict[str, str]
+    ) -> None:
+        code, calls = pilot.run(**env)
+        assert code != 0 and calls == []
+
+    def test_a_clone_whose_src_moved_runs_nothing(self, pilot: PinnedJob) -> None:
+        (pilot.tmp / "repo" / "src" / "gcpsig" / "shadow.py").write_text("")
+        code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="0")
+        assert code == 3 and calls == []

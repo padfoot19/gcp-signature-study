@@ -1,0 +1,132 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.6's period arm, the pre-R pilot (NUS Atlas, PBS Pro): a dated measurement, one replicate a task
+#
+# WHY: the owner's decision of 2026-12-03 (docs/preregistration_design_notes.md 2026-12-03). The
+#   lock-in job (scripts/hpc/lockin/study1_genuineness_validation_period.pbs) refuses until R and
+#   has never run on Atlas. This pilot measures Atlas's real wall time and peak memory a task, and
+#   checks that a replicate runs end to end and that the verdict's audit reads its record. Two
+#   replicates a half: no pass rate is learned. It gates nothing, writes no verdict, and draws none
+#   of the lock-in run's streams.
+# WHAT: scripts/study1_genuineness_validation_period.py's measurement mode
+#   (gcpsig.controls.runners.genuineness_validation_period, MEASUREMENT_*), one step per
+#   submission, by STEP:
+#   STEP=plan (one light job): measure-plan on the pinned main-set calendar (CALENDAR): the 464
+#     events the period rule admits (#223 left), the provisional period floors (4.528e-6 keep,
+#     7.403e-6 flip), c = 0.5, N = 30, at the seed 2026120301; written once to OUTDIR/plan.json
+#     under the pilot's own id.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the task, 0-3): measure-run, the record written
+#     once to OUTDIR/records/ with its seed, commit, wall time and peak memory. Task k is
+#     (uniform 0, uniform 1, carrier 0, carrier 1)[k]. Run packed (pack_parallel.pbs, below). A
+#     recorded task exits 0 at once.
+#   STEP=summary (one light job): measure-summary, every record read by the audit and summarised
+#     to OUTDIR/pilot_summary.json, under the pilot's id, never the arm's: the lock-in gate refuses
+#     it among the verdicts.
+# SEED: 2026120301, fixed in code before any replicate (MEASUREMENT_SEED) and recorded in every
+#   record and the summary; the lock-in run draws from RNG_SEED.
+# TASKS: 4, one 12-core pack (the parallel queue's minimum; 4 cores busy, 8 idle, as the lock-in
+#   header priced its pilot). Atlas allows 4 running parallel jobs and 96 cores a user.
+# COST: the lock-in header's 13-20 core-hours a replicate (17 measured on the workstation,
+#   2026-11-30; 13 scoped on Vanda): 52-80 core-hours of work; the pack reserves 12 cores for the
+#   longest task, 156-240 core-hours charged at those speeds (up to about 720 if Atlas runs at 3x
+#   the workstation, as it has the event-set engine), about $1.60-2.40 (at most about $7.20).
+# MEMORY: about 1.5 GB a task measured (#51's step 1.33 GB, the 31 variants' block sums about
+#   0.95 GB by the end), sized at 2.5 GB in the lock-in header; that plus about 50% is about 3.75
+#   GB, 15 GB for the 4 tasks running at once: 16gb.
+# WALLTIME: 72 h, 3.6x the upper estimate of 20 h, and above the 51 h of 3x the workstation's 17.
+#   A walltime kill loses the tasks running; a resubmitted pack skips recorded ones.
+#
+# PRECOMMIT_SHA is the commit holding the measurement mode; the job refuses any other src/ or
+# driver. Run it from a clone checked out at the commit that added this file, whose src/ and driver
+# are PRECOMMIT_SHA's. Nothing is fetched at run time.
+#
+# SUBMIT (on Atlas, after main is pushed; nothing submitted until then)
+#   R=$HOME/gcpsig-pilots   # cd $R && git fetch origin && git checkout --detach <this file's commit>
+#   S=$R/scripts/study1_genuineness_validation_period.py
+#   J=$R/scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs
+#   OUT=/hpctmp/$USER/s1_gvper_pilot && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   CAL=$OUT/calendar.json   # a copy of the pinned calendar already on Atlas (pw_stage2's):
+#   cp /hpctmp/$USER/pw_stage2/calendar.json "$CAL" && sha256sum "$CAL"   # 6fac79fc6905ddc8...
+#   V=REPO=$R,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
+#   1. plan:
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -v STEP=plan,$V,CALENDAR=$CAL "$J"
+#   2. the four tasks, one pack:
+#   PY $S measure-packs --out $OUT --packs 1 > $OUT/packs.txt   # one line: 0 1 2 3
+#   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at its commit
+#   qsub -P gcp_gdelt_probe -q parallel -l select=1:ncpus=12:mem=16gb -l walltime=72:00:00 \
+#        -N s1gvperPilot \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs.txt,LOGDIR=$OUT/packs,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   3. summary, once the four are recorded (PY $S measure-packs ... then refuses: nothing is due):
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -v STEP=summary,$V "$J"
+#   Read: pilot_summary.json (cost, the audit's failures) and each task's /usr/bin/time -v lines
+#   (Maximum resident set size) in $OUT/packs/task_<k>.out. Record them in
+#   docs/phase6_diagnostics.md, dated, with the seed.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N s1gvperPilot
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or summary)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="0e433b9"
+SCRIPT=scripts/study1_genuineness_validation_period.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: the pure-Python packages the micromamba env lacks, pinned to uv.lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/gvper_pilot_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §6.8.6 period arm pilot (a dated measurement), step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    "$PY" "$SCRIPT" measure-plan --calendar "$CALENDAR" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" measure-run --task "$PBS_ARRAY_INDEX" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  summary)
+    "$PY" "$SCRIPT" measure-summary --out "$OUTDIR" \
+      --notes "§6.8.6 period arm pilot, a dated measurement, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run or summary; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
