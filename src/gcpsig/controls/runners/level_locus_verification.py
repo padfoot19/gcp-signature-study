@@ -25,8 +25,17 @@ directional reads, criterion 3 the two region fields, criterion 4 the total. So 
 this plan's geometry reproduces this plan's verdict; only the reported ``locus`` correlation and
 neither columns can change (1 record in 28 at 8 v 12 windows). This said such a re-run "would still
 not measure this plan, since its correlation label differs" (review, chunk 5, linear L2; claims C5
-before it). An exact-M re-run is a new plan regardless, because ``N_EVENT`` and ``N_BASELINE`` are
-this plan's constants.
+before it).
+
+*The event count* (the owner's decision of 2026-12-03). This plan ran at 450 event and 4,500
+baseline windows, the calibration's nominal M then. §6.8.7's M is 465 since amendment 2026-11-30
+(third entry), and §10's directional cells re-run "at the verification's construction" at lock-in
+(:mod:`gcpsig.controls.runners.directional_cells_trigger`), read at §9 beside the 465 curve. The
+owner chose to move that run to 465: ``N_EVENT`` and ``N_BASELINE`` are now read from
+``event_set_calibration`` (``DEFAULT_M_EVENTS``, 465, and ten baselines an event, 4,650), here and
+in the persistence and lag verifications. The recorded run stays as recorded, at 450 / 4,500 at
+its own commit; a re-run at HEAD draws at 465 / 4,650, so it is a new run of this plan, not this
+plan's record.
 
 The cells
 ---------
@@ -98,6 +107,8 @@ import numpy.typing as npt
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
 from gcpsig.controls.runners.event_set_calibration import (
     _N_CHANNELS,
+    DEFAULT_M_EVENTS,
+    DEFAULT_N_BASELINE_PER_EVENT,
     _c_weights,
     fast_linear_level_permutation_test,
 )
@@ -124,8 +135,10 @@ SEED: Final[int] = 2026091703
 #: Production geometry (§6.8.7 event-set calibration): era-typical roster, headline window.
 N_EGGS: Final[int] = 30
 T_SECONDS: Final[int] = 900
-N_EVENT: Final[int] = 450
-N_BASELINE: Final[int] = 4500
+#: The calibration's M and its baselines, read from it (the owner's decision of 2026-12-03): 465 and
+#: 4,650 since amendment 2026-11-30 (third entry). The recorded run drew 450 and 4,500 (``5c82b21``).
+N_EVENT: Final[int] = DEFAULT_M_EVENTS
+N_BASELINE: Final[int] = DEFAULT_M_EVENTS * DEFAULT_N_BASELINE_PER_EVENT
 #: Replicates per cell — the §7.6 re-measurement scale (2026-08-25, 2026-08-26).
 N_SIM: Final[int] = 200
 #: Test-B permutations. Shares and the odd share are computed from the observed statistic

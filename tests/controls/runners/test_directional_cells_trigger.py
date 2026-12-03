@@ -3,9 +3,11 @@
 Oracles, by part:
 
 - **The cells and the construction**: the verification's plan as its own docstring lists the
-  directional cells and as its job's guard pins its constants (``(SEED, N_SIM, N_EVENT,
-  N_BASELINE) == (2026091703, 200, 450, 4500)``); Appendix A's B = 10,000; §7.6's c = 0.5
-  "whatever c §9.1 locks". §10 (amendment 2026-11-14, third entry): "each directional cell".
+  directional cells and as its job's guard pins its seed and count (``(SEED, N_SIM) ==
+  (2026091703, 200)``); the event count §6.8.7's M = 465 with ten baselines an event (amendment
+  2026-11-30, third entry; the owner's decision of 2026-12-03 moved the cells' lock-in run from the
+  recorded verification's 450 / 4,500); Appendix A's B = 10,000; §7.6's c = 0.5 "whatever c §9.1
+  locks". §10 (amendment 2026-11-14, third entry): "each directional cell".
 - **The seeds**: §11 (amendment 2026-10-08) and amendment 2026-10-21: the root is ``RNG_SEED`` and
   a stream no dated measurement drew; the dated verification's root, computed by its own function,
   is compared against every replicate's.
@@ -60,7 +62,7 @@ class TestTheCells:
 
     def test_the_echo_is_the_verifications_construction_at_the_one_seed(self) -> None:
         echo = d.REGISTERED_ECHO
-        assert (echo["n_sim"], echo["n_event"], echo["n_baseline"]) == (200, 450, 4500)
+        assert (echo["n_sim"], echo["n_event"], echo["n_baseline"]) == (200, 465, 4650)
         assert (echo["n_eggs"], echo["T_seconds"], echo["depth"], echo["sub_window_tau"]) == (
             30,
             900,

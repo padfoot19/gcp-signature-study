@@ -34,12 +34,15 @@ from gcpsig.supervised.test_b import run_test_b_on_features
 
 class TestPlanPins:
     def test_geometry_seed_and_criteria(self) -> None:
+        """The event count is §6.8.7's M = 465 and ten baselines an event since the owner's
+        decision of 2026-12-03 (amendment 2026-11-30, third entry); the recorded run drew 450 and
+        4,500 at ``5c82b21``, and its job's guard still pins those."""
         assert (v.SEED, v.N_EGGS, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM) == (
             2026091703,
             30,
             900,
-            450,
-            4500,
+            465,
+            4650,
             200,
         )
         assert (
@@ -419,21 +422,12 @@ class TestTheFamilyRunsAtProductionGeometry:
     """Review R2 (chunk 5): the three verifications claim production geometry; this ties them to it.
 
     Oracle: ``event_set_calibration``'s §6.8.7 geometry, the one the headline calibrations read.
-    If this fails because production geometry moved (the exact-M re-run, which K3 left open), the
-    verifications no longer ran at it, and §7.6's "verified at the production geometry" needs
-    that question decided or a disclosure. Change the expectation only with that record.
+    §6.8.7's M moved 450 -> 465 (amendment 2026-11-30, third entry), and this was a strict xfail
+    until the owner decided, on 2026-12-03, that the verifications take M from the calibration, so
+    §10's directional cells re-run at 465 beside the 465 curve. The recorded runs drew 450 / 4,500
+    at their own commits and stay as recorded (``s1-calibration-exact-m-rerun``).
     """
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "OPEN, put to the owner 2026-11-30: §6.8.7's M moved 450 -> 465 (amendment 2026-11-30, "
-            "third entry) and these plans, and §10's directional cells re-run at 'the "
-            "verification's construction', keep their own 450 / 4,500. Whether M = 465 reaches them "
-            "is not in the amendment; the expectation is left as written until that record exists, "
-            "and strict, so the day they move this fails as a pass."
-        ),
-    )
     def test_every_plan_is_at_the_calibrations_geometry(self) -> None:
         from gcpsig.controls.runners import event_set_calibration as esc
         from gcpsig.controls.runners import lag_structure_verification as lag
@@ -444,6 +438,36 @@ class TestTheFamilyRunsAtProductionGeometry:
             assert module.T_SECONDS == esc.DEFAULT_T_SECONDS, module.__name__
             assert module.N_EVENT == esc.DEFAULT_M_EVENTS, module.__name__
             assert module.N_BASELINE == esc.DEFAULT_M_EVENTS * esc.DEFAULT_N_BASELINE_PER_EVENT
+
+    def test_m_is_read_from_the_calibration_not_typed_again(self) -> None:
+        """The owner's decision of 2026-12-03 is that the verifications *take* M from
+        ``event_set_calibration.DEFAULT_M_EVENTS``. Equal values cannot show that (a re-typed 465
+        passes them), so it is pinned on the source (``docs/testing_instructions.md`` §2.2a): the
+        directional plan reads the calibration's constants, and its two kin read the directional
+        plan's."""
+        import inspect
+
+        from gcpsig.controls.runners import lag_structure_verification as lag
+        from gcpsig.controls.runners import level_locus_persistence_verification as per
+
+        reads = {
+            v: (
+                "N_EVENT: Final[int] = DEFAULT_M_EVENTS",
+                "N_BASELINE: Final[int] = DEFAULT_M_EVENTS * DEFAULT_N_BASELINE_PER_EVENT",
+            ),
+            per: (
+                "N_EVENT: Final[int] = _DIRECTIONAL_N_EVENT",
+                "N_BASELINE: Final[int] = _DIRECTIONAL_N_BASELINE",
+            ),
+            lag: (
+                "N_EVENT: Final[int] = directional.N_EVENT",
+                "N_BASELINE: Final[int] = directional.N_BASELINE",
+            ),
+        }
+        for module, lines in reads.items():
+            source = inspect.getsource(module).splitlines()
+            for line in lines:
+                assert line in source, (module.__name__, line)
 
     def test_the_persistence_plan_draws_at_the_directional_geometry(self) -> None:
         """One owner: events, baselines and the mixed push's δ all read the directional plan's."""

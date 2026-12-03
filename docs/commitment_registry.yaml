@@ -5701,7 +5701,13 @@ commitments:
       whose level total is not positive stays out of the cell's reading and is disclosed by count,
       each cell's non_positive_totals in the verdict, audited from its records (3 mutants killed),
       while the bracket curve's median shares count it as zero shares; harmonising the two would
-      need an amendment.
+      need an amendment. DECIDED 2026-12-03 by the owner: the cells' lock-in run is drawn at
+      §6.8.7's M = 465 and 4,650 baselines, not the recorded verification's 450 / 4,500 (the
+      geometry above), since §9 reads the cells beside the 465 curve; the verification modules take
+      M from event_set_calibration.DEFAULT_M_EVENTS (s1-calibration-exact-m-rerun). REGISTERED_ECHO,
+      the gate's audit row and the test fixtures (tests/controls/runners/cells_records.py) read
+      465 / 4,650, and the gate refuses a cells verdict at 450 or 4,500 through aggregate_verdicts.
+      The cost above was priced at 450; at 465 it is about 3% more.
 
   - id: s1-test-b-zone-p
     study: 1
@@ -11578,7 +11584,22 @@ commitments:
       construction" (s1-test-b-trigger-cells-lock-in); the amendment does not say whether M = 465
       reaches them. Their tie to the calibration's geometry
       (test_level_locus_verification.py::TestTheFamilyRunsAtProductionGeometry) is a strict xfail
-      until that record exists.
+      until that record exists. DECIDED 2026-12-03 by the owner: the cells' lock-in run moves to
+      465, and the verification modules take M from event_set_calibration.DEFAULT_M_EVENTS:
+      level_locus_verification.N_EVENT = DEFAULT_M_EVENTS and N_BASELINE = DEFAULT_M_EVENTS *
+      DEFAULT_N_BASELINE_PER_EVENT (465 / 4,650), and the persistence and lag plans read the
+      directional plan's, pinned on the source (test_m_is_read_from_the_calibration_not_typed_again).
+      The xfail is now a passing test. The dated verifications' recorded runs stay as recorded, at
+      450 / 4,500 at their own commits (5c82b21 and kin), and their calibration jobs' guards still
+      pin those values, so neither job runs at HEAD. directional_cells_trigger.REGISTERED_ECHO, and
+      with it the gate's PREREGISTERED_DEFAULTS row, reads 465 / 4,650: through aggregate_verdicts a
+      cells verdict composed at 450 or at 4,500 baselines is refused by the config audit and one at
+      465 / 4,650 admitted (test_aggregator.py TestExactM). Importers of N_EVENT that draw at 465 if
+      re-run: directional_cells_trigger (the lock-in run) and scripts/study1_directional_cells_trigger.py;
+      the three dated drivers scripts/study1_level_locus_verification.py,
+      study1_level_locus_persistence_verification.py and study1_lag_structure_verification.py, which
+      call measure_replicate at its defaults (their jobs refuse HEAD). scripts/study1_level_locus_parity.py
+      imports only the verification's draws, at its own --n-event (default 450), and moves nothing.
       FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4), Phase-1-gated:
       the gate accepted the nominal-450 verdicts §6.8.7 said must be re-run, and refused the
       exact-M re-run.

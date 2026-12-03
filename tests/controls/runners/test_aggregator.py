@@ -6901,6 +6901,44 @@ class TestExactM:
         named = [r for r in _refusals(verdict) if control_id in r and "m_events" in r]
         assert named, _refusals(verdict)
 
+    def test_the_cells_register_at_465(self) -> None:
+        """§10's directional cells read beside the 465 curve, at 465 (the owner's decision of
+        2026-12-03): the audited echo carries the calibration's M and its 4,650 baselines."""
+        cells = aggregator.PREREGISTERED_DEFAULTS[DIRECTIONAL_CELLS_CONTROL_ID]
+        assert (cells["n_event"], cells["n_baseline"]) == (465, 4650)
+
+    @pytest.mark.parametrize(
+        ("n_event", "n_baseline", "admitted"),
+        [(465, 4650, True), (450, 4500, False), (450, 4650, False), (465, 4500, False)],
+        ids=["465", "the-recorded-450", "450-events", "4500-baselines"],
+    )
+    def test_a_cells_verdict_is_admitted_at_465_and_refused_at_450(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        n_event: int,
+        n_baseline: int,
+        admitted: bool,
+    ) -> None:
+        """Each verdict is composed by the runner from records drawn at its geometry, so it reads
+        as itself: only the config audit tells 450 from 465. Oracle: §6.8.7 as amended 2026-11-30
+        (third entry), "the lock-in gate refuses a calibration verdict at any M but 465, or at any
+        N_baseline but 10", typed here."""
+        from tests.controls.runners import cells_records
+
+        records = cells_records.records(n_event=n_event, n_baseline=n_baseline)
+        envelope = envelope_of(compose_directional_cells(records))
+        _cells_path(verdict_dir).write_text(json.dumps(envelope))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted is admitted, verdict.lock_in_failure_reasons
+        refused = _naming_cells(_refusals(verdict))
+        expected = {
+            k for k, off in (("n_event", n_event != 465), ("n_baseline", n_baseline != 4650)) if off
+        }
+        named = {key for key in ("n_event", "n_baseline") if any(f".{key}:" in r for r in refused)}
+        assert named == expected and len(refused) == len(expected)
+        assert _naming_cells(_blockings(verdict)) == []
+
 
 # ---------------------------------------------------------------------------
 # §6.8.7's period reading: reported, gating nothing (amendment 2026-11-30, third entry)

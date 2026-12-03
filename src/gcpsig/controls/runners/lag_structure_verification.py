@@ -109,8 +109,10 @@ SEED: Final[int] = 2026091805
 #: directional verification's geometry; this module had its own N_EGGS (read nowhere) and
 #: T_SECONDS, which a re-plan could edit without moving a single draw (review, chunk 5, R2).
 T_SECONDS: Final[int] = directional.T_SECONDS
-N_EVENT: Final[int] = 450
-N_BASELINE: Final[int] = 4500
+#: The calibration's M = 465 and its 4,650 baselines, through the directional plan (the owner's
+#: decision of 2026-12-03). The recorded run drew 450 and 4,500 at its own commit.
+N_EVENT: Final[int] = directional.N_EVENT
+N_BASELINE: Final[int] = directional.N_BASELINE
 N_SIM: Final[int] = 200
 #: Test-B permutations: the lag excesses, their covariance and every share read here come from
 #: the observed samples only, so B moves nothing this run reads.
