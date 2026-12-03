@@ -1,0 +1,115 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.2's shuffled-event control at lock: 200 placements on the tuning archive (NUS Vanda, PBS Pro)
+#
+# WHY: docs/commitment_registry.yaml, s1-shuffled-event-control. The lock-in gate reads §6.8.2 from a
+#   verdict whose split-level arms it re-derives from the stored placements (amendment 2026-11-26,
+#   fourth entry); amendment 2026-11-29 (tenth entry) specified the replicate.
+# WHAT: scripts/study1_shuffled_event_control.py, one step per submission, chosen by STEP:
+#   STEP=plan (one job, light): c from the event-set verdict (EVENT_SET_VERDICT), the pinned registry
+#     snapshot (REGISTRY), the tuning archive's directory (PROCESSED), written once to
+#     OUTDIR/plan.json. It reads no archive file.
+#   STEP=run (array, one task a subjob): the placements p with p mod TASKS = PBS_ARRAY_INDEX not yet
+#     recorded, each read through production on the tuning archive at B = 10,000 and the registered
+#     Phase-5 null draws, on RNG_SEED and stream 6_821, written once to OUTDIR/placements/<p>.json.
+#     Resumable: a resubmitted subjob reads only what is missing. Before it builds the archive's
+#     index the driver refuses (exit 3) unless the pre-registration records R and this clone is R.
+#   STEP=compose (one job, light): the verdict OUTDIR/shuffled_event.json written once and read back
+#     as the gate re-derives it. It goes into the verdict directory K is composed from.
+# ORDER: after the registration commit R and the event-set calibration, before K. It reads the
+#   tuning set's files and no main-set file.
+# COST: unmeasured at this geometry. The replicate study read a placement in about 227 s at
+#   B = 1,000 with a precomputed Phase-5 null table (docs/phase6_diagnostics.md 2026-11-28,
+#   study1_shuffled_event_study_vanda.pbs); here B is 10,000 and Phase 5's null is drawn per window,
+#   as production draws it, so a placement costs more. A dry-run smoke on the workstation through
+#   the real reader (2026-11-30: 3 events, 5 eggs, synthetic parquet) read one placement at these
+#   counts in 47 s, peak 0.3 GB; the tuning set holds about 41 events. Run the pilot first and size
+#   from its log, which prints each placement's elapsed time: two placements on two cores. If a placement costs 10 to 40 core-minutes, the 200 cost about 35
+#   to 130 core-hours.
+# MEMORY: the study's placement peaked at 1.5 GB on a synthetic archive; size the run's from the
+#   pilot's peak. 200 GB for 50 workers leaves 4 GB a worker.
+# WALLTIME: 24 h, over-requested; a walltime kill loses nothing recorded, and a resubmitted subjob
+#   resumes.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R, from a clone pinned at R)
+#   J=$HOME/gcpsig-shuffled/scripts/hpc/lockin/study1_shuffled_event_control.pbs
+#   OUT=$HOME/s1_shuffled_event && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-shuffled,OUTDIR=$OUT,EVENT_SET_VERDICT=<verdict>,REGISTRY=<snapshot>,PROCESSED=<tuning archive>
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
+#   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"   # pilot
+#   qsub -J 0-3 -v STEP=run,TASKS=4,$V "$J"
+#   qsub -l select=1:ncpus=1:mem=16gb -l walltime=02:00:00 -v STEP=compose,$V "$J"
+# The pilot's two placements are records at R like any other; the run skips them.
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=50:mem=200gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1shuffled
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+SCRIPT=scripts/study1_shuffled_event_control.py
+WORKERS="${WORKERS:-50}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/shuffled_${STEP}_$(printf %02d "${TASK:-${PBS_ARRAY_INDEX:-0}}").log"
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §6.8.2 shuffled-event control, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${EVENT_SET_VERDICT:?EVENT_SET_VERDICT not set}"
+    : "${REGISTRY:?REGISTRY not set}"
+    : "${PROCESSED:?PROCESSED not set}"
+    "$PY" "$SCRIPT" plan --real --event-set-verdict "$EVENT_SET_VERDICT" --registry "$REGISTRY" \
+      --processed "$PROCESSED" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    TASK="${TASK:-${PBS_ARRAY_INDEX:-}}"
+    : "${TASK:?the run step is an array subjob (qsub -J 0-K) or names its TASK}"
+    : "${TASKS:?TASKS not set: the number of tasks the placements are split over}"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --task "$TASK" --tasks "$TASKS" \
+      --workers "$WORKERS" --out "$OUTDIR" ${PILOT:+--pilot "$PILOT"} 2>&1 | tee -a "$LOG"
+    ;;
+  compose)
+    "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" compose --out "$OUTDIR" \
+      --notes "§6.8.2 shuffled-event control, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
