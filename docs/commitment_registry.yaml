@@ -6937,14 +6937,23 @@ commitments:
       decision rule: magnitude AND sign -> mask-phase route attributed; magnitude only -> §7.5 with
       a device-family caveat; neither -> base Outcome 8 stands as a battery-survivor. Its calibration
       must separate family-structured-sign generator (v) from random-sign generator (v) at >= 80% power
-      inside the measured Phase-5 (v)-detection window.
+      inside the measured Phase-5 (v)-detection window. SPECIFIED by amendment 2026-12-03: the magnitude
+      tier reads each pair''s event excess (mean squared M_b off-diagonal over the event''s windows minus
+      over its Phase-5 baselines, pairs active in both) on Phase 5''s carrying reading''s windows,
+      deterministic (PEAR/Orion) minus any-Mindsong, by a one-sided family-label permutation within each
+      event at 0.05, B = 10,000; the sign tier is gated; the mask route is reported as low-prior. The
+      validation: generator (v) on the PEAR and Orion eggs only (instrumental) against every egg with
+      random balanced signs (genuine), at §9.4''s battery geometry, at Phase 5''s (v) 80% crossing found
+      there by the period-floor rule, 400 sets a simulation; passes at >= 0.80 instrumental and a genuine
+      rate not shown above 0.05 by a one-sided exact binomial test.
 
       '
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
-    note: 'The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
+    note: '2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds), still
+      unbuilt. The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
       and records §6.9.9''s power validation as self-contained, and §7.7''s Bonferroni divisor moved
       alpha/4 to alpha/5. The coordinate itself is still unbuilt, which is why this remains `absent`.
       ORIGINALLY: THE GAP THIS ENTRY EXISTS FOR: not built, and until this entry NOT RECORDED ANYWHERE

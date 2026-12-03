@@ -12401,3 +12401,59 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - `docs/alternatives_diagnostics.md` 2026-11-20 — **unmeasured**, likewise.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-11-30.
+
+## 2026-12-03 — §6.9.9 specified: its magnitude tier reads each pair's excess over Phase 5's baselines on the carrying reading's windows, by a one-sided family-label permutation; the mask route is low-prior and the sign tier gated; the validation finds Phase 5's edge at the battery geometry and reads §6.9.9 there
+
+**Status of analysis at time of amendment:** none on the archive. §6.9.9 is unbuilt (registry `s1-battery-mask-family-pairwise`, absent), and nothing was run for this entry.
+- **Found by:** the build of §6.9.9, the step after §6.8.2's runner in the owner's order of 2026-11-30. §6.9.9 names its pair classes, its sharp null and its two tiers. It leaves open the quantity its magnitude tier reads, the test, the windows it reads now that Phase 5 has two readings (amendment 2026-11-25), and its validation's simulations, point and geometry. Its premise was registered as an open question for §6.9's review (`docs/preregistration_design_notes.md` 2026-09-27).
+- **Decided:** by the owner on 2026-12-03, each the recommended option of those put, in three rounds: the premise, the quantity, the test and the windows; the simulations, the point, the geometry and the sign tier; and, the point and the geometry having pulled apart, where the point is measured.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9: its candidate mechanism, test statistic, decision rule and calibration; Appendix A's §6.9.9 row.
+- **Cascade into `proposal_v2.tex`:** §5.1, the Mask-family-resolved pairwise structure item of the Alternative-Mechanism Battery, gains the low-prior qualification. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-03).
+1. **The premise.** §6.9.9 stays primary for a base Outcome 8. Its mask-phase route needs a modulation that is bit-synchronous across eggs whose bit clocks run independently, and only a bit-rate modulation survives a period-2 mask (`docs/phase6_diagnostics.md` 2026-09-27). A "mask-phase confirmed" verdict is therefore reported as resting on a route not known to exist. The magnitude tier keeps its role as the check for a device-family difference. This answers the question of 2026-09-27 with its second option: the coordinate is kept and its mechanism reported as low-prior.
+2. **The quantity: each pair's event excess.** A pair of eggs is read where both are active in the event's windows and in its baselines. Its excess is its mean squared M_b off-diagonal over the event's windows minus its mean over the event's baselines. Pairs are classed by their eggs' families at the window, by §6.9.1's map: **deterministic** where both eggs are PEAR or Orion, of the same family or across them; **any-Mindsong** where at least one is Mindsong and the other is PEAR, Orion or Mindsong. A pair with an egg of any other family is not read. The statistic is the deterministic class's excess minus the any-Mindsong class's, each the mean over events of the event's mean over its pairs of the class; an event with no pair of a class leaves that class's mean. Each class is reported, the deterministic one split into same-family and PEAR–Orion. A standing difference between families, of hardware, era or siting, cancels in each pair's excess.
+3. **The test: one-sided, by family-label permutation.** The family labels of each event's eggs are permuted among them, the same permutation applied to the event's windows and its baselines, each event's family counts kept; B = 10,000. The magnitude tier fires when the permutation p is at or below 0.05, one-sided toward a larger deterministic excess. Event-bootstrap intervals are reported for each class. The decision rule read "Two-sided, per-test α = 0.05", though only one direction attributes anything.
+4. **The windows: Phase 5's carrying reading's.** Where Phase 5's central reading carries, an event's windows are its central windows and its baselines Phase 5's own, exact active-egg sets preferred (§6.7). Where its period reading carries, an event's windows are its kept tiles and its baselines its shadow tiles (amendment 2026-11-25). This is how the battery reads Test A's carrying reading (amendment 2026-11-26, second entry).
+5. **The sign tier is gated.** The archive carries no per-egg mask-phase offset. The real verdict records the sign tier as gated, so a magnitude tier that fires routes a base Outcome 8 to §7.5 with the device-family caveat. The sign-coherence statistic is specified by a dated amendment if mask-phase metadata is ever obtained.
+6. **The validation.**
+   - **Simulations.** Instrumental: generator (v)'s correlation on the PEAR and Orion eggs only, its balanced signs from a synthetic phase map, every other egg independent, since Mindsong's 560-bit mask holds no fixed period-2 phase (proposal §3.6). Genuine: generator (v) on every egg, its balanced signs assigned at random.
+   - **Geometry.** §9.4's battery geometry (amendment 2026-11-21, second entry): the main set's calendar, each year's roster from the egg-host table thinned to 65 eggs a year, families from §6.9.1's map. Generator (v) is injected over each event's central windows, as §6.8(v) injects it.
+   - **The point: the lower edge of Phase 5's (v)-detection window, measured at that geometry.** It is the multiple of ρ_w at which Phase 5's combined p rejects the genuine simulation at 0.05 in 0.80 of sets, found by the period floors' rule (amendment 2026-11-30, first entry): seven multiples log-spaced from half to twice a provisional point, 200 sets a multiple, the crossing by linear interpolation in the logarithm of the multiple, and two more multiples at the same spacing on the side it falls short of where there is no crossing. The provisional point is fixed before R by a design measurement.
+   - **The reading.** 400 sets of each simulation at the crossing. §6.9.9 passes when its magnitude tier fires on at least 0.80 of the instrumental sets and its rate on the genuine sets is not shown above 0.05 by a one-sided exact binomial test at 0.05, §9.1's reading of a Type-I rate (amendment 2026-11-28, second entry). The genuine simulation has no family structure, so the tier's rate there is its size, about 0.05 by construction, and a strict 0.05 would fail a calibrated tier about half the time. The rates are read over all sets, whether or not Phase 5 rejects in them.
+   - **The level.** α = 0.05: a base Outcome 8 engages §6.9.9 alone, and §7.7's fallback divides nothing for it (amendment 2026-11-20, second entry).
+   - **A failure** is §10's contingency for a primary battery test: §6.9.9 is demoted to exploratory, and a base Outcome 8 routes to §7.5 under §7.7's scope paragraph.
+7. **Unchanged:** §6.9.9's pair classes, its sharp null, its two tiers and their dispositions, its scope (engaged only for a base Outcome 8), and its reporting.
+
+**Chosen over:**
+- **for the premise:** keeping the coordinate as registered, with no low-prior label; and demoting it to exploratory, which leaves a base Outcome 8 no primary attribution coordinate.
+- **for the quantity:** the event windows alone, as the text reads literally, under which a standing family difference would fire the tier with no event-related effect.
+- **for the test:** the same permutation two-sided as written, 0.025 in the direction that attributes.
+- **for the windows:** the central windows only, blind to an Outcome 8 the period reading carries.
+- **for the simulations:** every egg loaded in both, the signs alone differing, which the magnitude tier cannot separate, so the validation could not pass while the sign tier is gated.
+- **for the point:** a grid across the window, which needs an upper edge the text does not give.
+- **for the geometry:** a fixed 30-egg roster, which does not read the roster's changing family mix; and, for the point, §6.8(v)'s detection_rho, measured at 30 eggs, which at 65 eggs sits above Phase 5's edge and would overstate §6.9.9's power.
+- **for the sign tier:** specifying and validating its statistic now, though no real verdict can use it.
+
+**What it does not settle.**
+- **Whether §6.9.9 reaches 0.80 at the edge.** The instrumental correlation sits on the deterministic eggs' pairs alone, fewer than (v)'s, so at Phase 5's edge for (v) the tier may be underpowered. Unmeasured.
+- **The cost.** Phase 5's per-window null draws at 65 eggs dominate the search; unmeasured. A pilot sizes it.
+- **The provisional point**, by a design measurement before R.
+- **An Outcome 8 the period reading carries is not validated:** generator (v) is injected over the central windows, as §6.8(v) injects it.
+- **Whether any bit-synchronous route exists** across unsynchronised egg clocks. That is why the mask route is reported as low-prior, not a question this entry answers.
+
+**The original text.** §6.9.9's decision rule began:
+
+> **Decision rule (two-tier — magnitude alone is necessary-not-sufficient).** Two-sided, per-test α = 0.05 (family-wise treatment via §7.7).
+
+**In the same commit, adding nothing further to the protocol:**
+- **The registry.** `s1-battery-mask-family-pairwise`'s statement and note; it stays absent until built.
+- **The proposal** and its PDF, and the reading copies of both binding documents and the PDF.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-27 — **basis**. The mask simulation: only a bit-rate modulation survives a period-2 mask, and its bits are aligned across eggs as the real network's are not.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-03.
