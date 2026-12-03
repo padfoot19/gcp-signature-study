@@ -6948,12 +6948,25 @@ commitments:
       rate not shown above 0.05 by a one-sided exact binomial test.
 
       '
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.alternatives.mask_family.block_excess
+      - gcpsig.alternatives.mask_family.magnitude_statistic
+      - gcpsig.alternatives.mask_family.run_mask_family_test
+      - gcpsig.alternatives.mask_family.pair_class
+    exercised_by:
+      - tests/alternatives/test_mask_family.py
     wired_into: []
-    note: '2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds), still
-      unbuilt. The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
+    note: '2026-12-03: specified (amendment 2026-12-03, the owner''s decisions in three rounds). THE
+      COORDINATE IS BUILT (gcpsig.alternatives.mask_family): each pair''s event excess, the classes,
+      the one-sided family-label permutation within each event, event-bootstrap intervals, and the
+      verdict with the sign tier gated (magnitude_only or not_supported, as attribution.MaskFamily
+      reads them). Oracles: excesses by hand, the vectorised statistic against a per-pair loop under
+      every relabelling, the six-labelling p, the size under an exchangeable null. 20 planted faults,
+      19 caught; the survivor (a pair read without a baseline) is equivalent, the 0/0 already nan.
+      UNWIRED: no adapter yet builds the blocks from Phase 5''s carrying reading, and §7.7''s
+      attribution is not handed its verdict. Its validation is s1-battery-mask-family-validation,
+      absent. The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
       and records §6.9.9''s power validation as self-contained, and §7.7''s Bonferroni divisor moved
       alpha/4 to alpha/5. The coordinate itself is still unbuilt, which is why this remains `absent`.
       ORIGINALLY: THE GAP THIS ENTRY EXISTS FOR: not built, and until this entry NOT RECORDED ANYWHERE
@@ -6977,6 +6990,30 @@ commitments:
       not have. Building the coordinate does not fix that; it is a protocol edit and needs an amendment.
 
       '
+
+  - id: s1-battery-mask-family-validation
+    study: 1
+    source: >
+      docs/pre_registration.md §6.9.9 ("The validation", amendment 2026-12-03) and its Calibration
+      paragraph; §9.4 ("§6.9.9 under its own self-contained validation"); §10 (a primary battery
+      test's power shortfall demotes it)
+    statement: >
+      At §9.4's battery geometry, Phase 5's 80% crossing for generator (v) on every egg is found by
+      the period-floor rule (seven multiples log-spaced around a provisional point fixed before R,
+      200 sets a multiple, the log-linear crossing, two more multiples where none), and 400 sets
+      each of the instrumental simulation (v on the PEAR and Orion eggs only) and the genuine one
+      (v on every egg, random balanced signs) are read there; §6.9.9 passes when its magnitude
+      tier fires on >= 0.80 of the instrumental sets and its genuine rate is not shown above 0.05
+      by a one-sided exact binomial test at 0.05. A failure demotes §6.9.9 under §10.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-12-03 with the amendment. The coordinate it validates is built
+      (s1-battery-mask-family-pairwise). Owed: the provisional point (a design measurement before
+      R), the edge search and the reading as a lock-in producer with a verdict the gate reads, and
+      a pilot to size it; Phase 5's per-window null draws at 65 eggs make it the expensive part.
 
   - id: s1-phase5-primary-object
     study: 1

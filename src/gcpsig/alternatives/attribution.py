@@ -123,6 +123,9 @@ class Attribution:
     descriptive: tuple[str, ...]
     #: The clause this reading rests on.
     basis: str
+    #: What the report must state beside a named mechanism: for §6.9.9's mask-phase route, that it
+    #: is low-prior (amendment 2026-12-03). ``None`` where nothing is owed.
+    caveat: str | None = None
 
 
 #: The four tests §7.7's table reads for a base Outcome 1, 4, 6 or 12, by section.
@@ -163,6 +166,13 @@ MECHANISM_SOCIOLOGICAL_EM: Final[str] = "sociological-electromagnetic coupling"
 MECHANISM_INSTRUMENTAL: Final[str] = "instrumental/hardware"
 #: §6.9.9's first tier attributes the Outcome-8 signal to this route. §7.4 gives it no number.
 MECHANISM_MASK_ROUTE: Final[str] = "deterministic-mask route"
+#: Reported beside that attribution (amendment 2026-12-03): the route is low-prior.
+CAVEAT_MASK_ROUTE_LOW_PRIOR: Final[str] = (
+    "The deterministic-mask route is low-prior: it needs a modulation bit-synchronous across eggs "
+    "whose bit clocks run independently, and only a bit-rate modulation survives a period-2 mask "
+    "(amendment 2026-12-03; docs/phase6_diagnostics.md 2026-09-27). The attribution rests on a "
+    "route not known to exist."
+)
 
 
 def _named(verdicts: BatteryVerdicts, value: Coordinate) -> tuple[str, ...]:
@@ -238,6 +248,7 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
         outcome: int | None = None,
         mechanism: str | None = None,
         section_7_5: str | None = None,
+        caveat: str | None = None,
     ) -> Attribution:
         return Attribution(
             base=base,
@@ -249,6 +260,7 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
             demoted=demoted,
             descriptive=descriptive,
             basis=basis,
+            caveat=caveat,
         )
 
     def quiet(value: Coordinate) -> bool:
@@ -268,7 +280,12 @@ def attribute(base: BaseOutcome, verdicts: BatteryVerdicts) -> Attribution:
                 None, "§6.9.9, magnitude only", section_7_5=SECTION_7_5_MASK_MAGNITUDE_ONLY
             )
         if mask is MaskFamily.MAGNITUDE_AND_SIGN:
-            return result(None, "§6.9.9, magnitude and sign", mechanism=MECHANISM_MASK_ROUTE)
+            return result(
+                None,
+                "§6.9.9, magnitude and sign",
+                mechanism=MECHANISM_MASK_ROUTE,
+                caveat=CAVEAT_MASK_ROUTE_LOW_PRIOR,
+            )
         return result(
             None, "§7.7 scope, §6.9.9 not engaged", section_7_5=SECTION_7_5_MASK_NOT_ENGAGED
         )

@@ -30,11 +30,17 @@ Built 2026-11-20, each on any windows it is given and not yet called by a driver
   periods §6.9.1 and §6.9.2 read through ``configs/device_family_mapping.yaml`` (a draft).
 * :mod:`gcpsig.alternatives.attribution` — §7.7's rules, which read the verdicts.
 
-Three §6.9 tests are unbuilt. Two are exploratory and wait on unlocked codings (§6.9.7/§6.9.8);
+Built 2026-12-03, specified by amendment 2026-12-03 and not yet called by a driver:
+
+* :mod:`gcpsig.alternatives.mask_family` — §6.9.9 (primary, for a base Outcome 8 alone): each
+  pair's event excess by family class and the one-sided family-label permutation, its sign tier
+  gated. Its validation is unbuilt (registry ``s1-battery-mask-family-validation``).
+
+Two §6.9 tests are unbuilt. Both are exploratory and wait on unlocked codings (§6.9.7/§6.9.8);
 see the §6.9 partition in ``docs/phase5_diagnostics.md``.
 
-The third is **§6.9.9** (mask-family-resolved pairwise structure), and it is
-different in two ways worth stating rather than leaving to be rediscovered.
+**§6.9.9** (mask-family-resolved pairwise structure) is different in two ways worth stating
+rather than leaving to be rediscovered.
 It is a **primary** test — per §6.9 "Battery composition" the five primaries
 are §6.9.1–§6.9.4 *and* §6.9.9 — and it is the *only* coordinate that can
 attribute a base Outcome 8, which the aggregate-stratifying §6.9.1–§6.9.4

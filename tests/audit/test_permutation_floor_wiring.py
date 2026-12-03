@@ -125,6 +125,12 @@ PENDING_CEILING: Final[int] = 0
 #: in this list — but it does not close it. Closing it would need a declared marker on the
 #: module, and that is a protocol decision, not a test-authoring one.
 INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
+    "alternatives/mask_family.py": (
+        "§6.9.9's magnitude tier (amendment 2026-12-03): each event's family labels permuted "
+        "among its own eggs, the same relabelling for its windows and its baselines, every event "
+        "at once — a stratified label permutation of pairs the engine's pooled relabelling of "
+        "windows cannot express."
+    ),
     "supervised/phase3/record.py": (
         "Test C's label-permutation blocks (§6.3): the permutations run in "
         "`test_c.label_permutation_aucs`, a block per cluster task, and the floor is asserted "

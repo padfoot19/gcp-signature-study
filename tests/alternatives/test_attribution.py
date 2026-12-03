@@ -201,6 +201,10 @@ def test_a_base_outcome_8_is_routed_by_section_6_9_9_s_two_tiers_whatever_the_fo
         assert got.descriptive == ("§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4")
         assert got.underpowered == ()
         assert got.demoted == (("§6.9.9",) if mask is MaskFamily.DEMOTED else ())
+        # The mask-phase route is reported as low-prior, and nothing else carries a caveat
+        # (amendment 2026-12-03).
+        low_prior = mask is MaskFamily.MAGNITUDE_AND_SIGN
+        assert got.caveat == (at.CAVEAT_MASK_ROUTE_LOW_PRIOR if low_prior else None)
 
 
 def test_a_full_gradient_does_not_make_a_base_outcome_8_outcome_9() -> None:
