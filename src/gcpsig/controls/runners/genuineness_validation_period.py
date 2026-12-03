@@ -41,6 +41,9 @@ the replicate's own stream, as a uniform effect's are of them.
 **The count** is the two-stage count both arms read
 (:func:`~gcpsig.controls.runners.genuineness_validation.read_half`): 200 replicates a half, passing
 at 197 or more and failing at 181 or fewer, otherwise run on to 1,900 and passing at 1,805 or more.
+"Runs on to 1,900" counts 1,900 in all, the first 200 among them (the owner's clarification of
+2026-12-03, which §6.8.6's text owes at its next amendment): the second stage draws replicates 200
+to 1,899.
 
 **The task table.** A replicate costs about 13 to 20 core-hours (the egg removals recompute every
 tile of every schedule thirty-one times), so the run is one replicate a task: task k is replicate
@@ -51,11 +54,23 @@ cuts (:func:`due_tasks`).
 **Streams.** Every draw descends from ``SeedSequence(RNG_SEED, spawn_key=(STREAM, half, r))``,
 :data:`STREAM` = 6,861, a tag no other module or dated measurement uses.
 
+**The dated pilot** (the owner's decision of 2026-12-03; ``docs/preregistration_design_notes.md``
+2026-12-03). Before R, the same construction is run on a small task table, two replicates a half
+(:data:`MEASUREMENT_TASKS`), to measure Atlas's time and memory a task and to check that a
+replicate runs end to end and that the gate's audit reads its record. It is a dated measurement:
+its plan is at :data:`MEASUREMENT_SEED`, fixed here before any replicate, so its draws descend from
+that seed where the lock-in run's descend from ``RNG_SEED``, and it draws none of the lock-in
+run's streams. Its summary (:func:`summarise_pilot`) is written under :data:`MEASUREMENT_ID`, never
+:data:`CONTROL_ID`: placed among the verdicts, the lock-in gate refuses it as a control it does not
+know, and relabelled as the arm's verdict, its echo's seed is refused. Two replicates a half learn
+no pass rate; the pilot gates nothing.
+
 **Departures, stated.**
 
 - The carrier's draw is generator (i)'s binomial at a shifted rate, the construction §6.8.6 names
   and the floors' push uses; the central arm adds 0.1 to the carrier's z on a binomial null. The
-  two have the same mean shift; the binomial's variance is smaller by a part in 2·10⁴.
+  two have the same mean shift; the binomial's variance is smaller by a part in 2·10⁴. The owner
+  kept this construction on 2026-12-03.
 - An event's tiles are all kept: synthetic tiles have every second and every egg, so no position
   fails §4.2's null bar or §5.1's complete sub-path.
 - The events are the ones the period rule reads, as the floors read them: the caller passes the
@@ -64,6 +79,12 @@ cuts (:func:`due_tasks`).
   464 of 465; #223 has fewer than five admissible weeks). The verdict records their count, the
   calendar's digest and what is left, and the gate reads all three against the floors' verdict,
   so the arm and the floors cannot read two event sets.
+- The years are the calendar's own, and a year holding more than 10% of the events can never
+  trigger: on the registered calendar 2011 holds 47 of the 464, 0.101, so its removal is run and
+  reported in every replicate and cannot trigger, as in production's gate on the archive. The
+  owner chose on 2026-12-03 to disclose this, not change it: the verdict lists each subset the
+  cap excludes, computed from the calendar (:func:`cap_excluded`), and the gate's audit reads the
+  list again from the verdict's years.
 
 References
 ----------
@@ -78,6 +99,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
@@ -89,6 +111,7 @@ import numpy.typing as npt
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.genuineness import (
+    ADMISSIBLE_SHARE,
     ATTENUATION_CUT,
     N_INTEGRITY_METRICS,
     GateVerdict,
@@ -100,6 +123,7 @@ from gcpsig.controls.genuineness import (
 from gcpsig.controls.genuineness_control import CARRIER_EGG, carrier_triggered, egg_name
 from gcpsig.controls.period_gate import period_gate
 from gcpsig.controls.runners import period_floors as pf
+from gcpsig.controls.runners._verdict import cost_of
 from gcpsig.controls.runners.genuineness_validation import (
     CARRIER_DELTA_SIGMA,
     TWO_STAGE,
@@ -307,6 +331,56 @@ def event_years(
         int(centred_window_start(sorted(by_event[tiles.event_id]), HEADLINE_T).year)
         for tiles in events
     )
+
+
+def cap_excluded(
+    years: Sequence[int], n_eggs: int, *, share_cap: float = ADMISSIBLE_SHARE
+) -> list[dict[str, Any]]:
+    """Return each subset whose share the calendar fixes and the cap keeps from triggering.
+
+    A disclosure (the owner's decision of 2026-12-03). A calendar year's share is its events over
+    the events, as production's period gate reads it (:func:`gcpsig.controls.period_gate.
+    period_gate`), and an egg's is 1/N, every egg reporting in every second of a synthetic tile.
+    A year or an egg over ``share_cap`` is run and reported in every replicate and can never
+    trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the registered calendar
+    it is 2011 alone: 47 of 464 events, 0.101. The sliver is not listed: its share depends on each
+    replicate's §6.9.4 draw, and is at most a tenth of a tertile, 16 of 464 events there.
+
+    Each entry is ``{"family", "name", "events", "of", "share"}``, years in calendar order and then
+    eggs; ``events`` and ``of`` are the year's events and the events, or 1 and N for an egg.
+
+    Raises
+    ------
+    ValueError
+        If there is no event or fewer than one egg.
+    """
+    if not years or n_eggs < 1:
+        raise ValueError(f"{len(years)} events and {n_eggs} eggs: nothing to share out")
+    n = len(years)
+    counts = Counter(int(y) for y in years)
+    out: list[dict[str, Any]] = [
+        {
+            "family": SubsetFamily.CALENDAR_YEAR.value,
+            "name": f"year-{year}",
+            "events": counts[year],
+            "of": n,
+            "share": float(counts[year] / n),
+        }
+        for year in sorted(counts)
+        if counts[year] / n > share_cap
+    ]
+    if 1.0 / n_eggs > share_cap:
+        out.extend(
+            {
+                "family": SubsetFamily.SINGLE_EGG.value,
+                "name": egg_name(egg),
+                "events": 1,
+                "of": n_eggs,
+                "share": 1.0 / n_eggs,
+            }
+            for egg in range(n_eggs)
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -664,6 +738,10 @@ class PeriodValidationResult:
     passed: bool
     #: Each half's first stage, ``(held, of)``, which decided whether it ran on.
     first_stage: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: Each subset whose share the calendar fixes over the 10% cap, so that it can never trigger
+    #: (:func:`cap_excluded`): on the registered calendar the year 2011. A disclosure (the owner's
+    #: decision of 2026-12-03), read again by the gate's audit from :attr:`event_years`.
+    cap_excluded: list[dict[str, Any]] = field(default_factory=list)
 
 
 def compose_period_validation(
@@ -722,6 +800,7 @@ def compose_period_validation(
         halves=halves,
         passed=all(h.reading == HalfReading.PASSED.value for h in halves.values()),
         first_stage=first_stage,
+        cap_excluded=cap_excluded(years, plan.n_eggs),
     )
 
 
@@ -749,7 +828,8 @@ def period_validation_verdict_failures(
     event set; each is ``None`` where its verdict is absent or holds none, which the gate refuses
     elsewhere. Every record is
     read again (:func:`record_failures`) and the halves, the readings and ``passed`` recomposed
-    from them by the two-stage count; a stored value that is not what the records give fails.
+    from them by the two-stage count, and the cap's disclosure from the verdict's years
+    (:func:`cap_excluded`); a stored value that is not what the records give fails.
     Empty if none. The echo's agreement with the registered construction is the gate's config
     audit (:data:`REGISTERED_ECHO`).
     """
@@ -799,7 +879,152 @@ def period_validation_verdict_failures(
     except (KeyError, TypeError, ValueError) as unreadable:
         return [f"its records do not compose ({unreadable})"]
     stored = _plain(asdict(recomposed))
-    for key in ("halves", "passed", "first_stage", "config_echo"):
+    for key in ("halves", "passed", "first_stage", "config_echo", "cap_excluded"):
         if _plain(result.get(key)) != stored[key]:
             failures.append(f"its {key} are not what its records compose to")
     return failures
+
+
+# ---------------------------------------------------------------------------
+# The dated pilot (the owner's decision of 2026-12-03)
+# ---------------------------------------------------------------------------
+
+#: The pilot's seed. A dated measurement carries its own, fixed in code before any replicate and
+#: recorded with the result (CLAUDE.md; amendment 2026-10-08). The pilot's plan is at it, so every
+#: draw descends from ``SeedSequence(MEASUREMENT_SEED, spawn_key=(STREAM, half, r))``, where the
+#: lock-in run's descend from ``RNG_SEED``: the pilot draws none of the lock-in run's streams.
+MEASUREMENT_SEED: Final[int] = 2026120301
+#: The pilot summary's id, where a verdict carries its control id. It is not :data:`CONTROL_ID` and
+#: the lock-in gate knows no such id, so a summary placed among the verdicts refuses lock-in.
+MEASUREMENT_ID: Final[str] = "§6.8.6 (period) pilot, a dated measurement of 2026-12-03"
+#: The pilot summary's file name under the pilot's directory; never :data:`VERDICT_FILE`.
+MEASUREMENT_FILE: Final[str] = "pilot_summary.json"
+#: The replicates of each half the pilot draws.
+MEASUREMENT_REPLICATES: Final[tuple[int, ...]] = (0, 1)
+#: The pilot's task table, in task order: task k draws ``MEASUREMENT_TASKS[k]``, a half and a
+#: replicate. Four tasks.
+MEASUREMENT_TASKS: Final[tuple[tuple[str, int], ...]] = tuple(
+    (half, r) for half in HALVES for r in MEASUREMENT_REPLICATES
+)
+#: The keys of a pilot task's record file: its commit, plan and seed, its task, what it cost
+#: (:func:`~gcpsig.controls.runners._verdict.run_provenance`), and the replicate's record.
+MEASUREMENT_ROW_KEYS: Final[frozenset[str]] = frozenset(
+    {"git_commit", "plan_sha256", "seed", "task", "provenance", "record"}
+)
+#: What the pilot can and cannot say, carried in its summary.
+MEASUREMENT_NOTE: Final[str] = (
+    "A dated measurement before R, at its own seed: Atlas's time and memory a task, and whether a "
+    "replicate runs end to end and the gate's audit reads its record. Two replicates a half learn "
+    "no pass rate. It is not §10's verdict, draws none of the lock-in run's streams, and gates "
+    "nothing."
+)
+
+
+def measurement_task(index: int) -> tuple[str, int]:
+    """Return the half and replicate the pilot's task ``index`` draws.
+
+    Raises
+    ------
+    ValueError
+        If ``index`` is not an int in ``[0, len(MEASUREMENT_TASKS))``.
+    """
+    if type(index) is not int or not 0 <= index < len(MEASUREMENT_TASKS):
+        raise ValueError(f"the pilot has tasks 0 to {len(MEASUREMENT_TASKS) - 1}; got {index!r}")
+    return MEASUREMENT_TASKS[index]
+
+
+@dataclass(frozen=True)
+class PeriodPilotSummary:
+    """The pilot's summary: what each task cost, and the gate's audit of each record.
+
+    Not a verdict: no half is read by the two-stage count, and nothing here passes or fails.
+    """
+
+    #: :data:`MEASUREMENT_ID`.
+    measurement: str
+    #: :data:`MEASUREMENT_SEED`, recorded with the result.
+    seed: int
+    #: The plan's echo (:func:`plan_echo`), its seed the pilot's.
+    config_echo: dict[str, Any]
+    #: Each task in table order: its half and replicate, its provenance, and what its gate read.
+    tasks: list[dict[str, Any]]
+    #: The tasks' wall time and peak memory (:func:`~gcpsig.controls.runners._verdict.cost_of`).
+    cost: dict[str, Any]
+    #: Every way a record is not what its own readings give, by the verdict's audit
+    #: (:func:`record_failures`, which recomposes each gate from its subsets): empty when the gate
+    #: reads every record.
+    record_failures: list[str]
+    #: Each half's replicates that held, ``[held, drawn]``: a count, not a rate.
+    held: dict[str, list[int]]
+    note: str = MEASUREMENT_NOTE
+
+
+def summarise_pilot(
+    rows: Sequence[Mapping[str, Any]], *, plan: PeriodValidationPlan, years: Sequence[int]
+) -> PeriodPilotSummary:
+    """Summarise the pilot's task records (:data:`MEASUREMENT_ROW_KEYS`), refusing while one is due.
+
+    Raises
+    ------
+    ValueError
+        If the plan is not at :data:`MEASUREMENT_SEED`, ``years`` is not one an event, a row is
+        malformed, of another seed, not its task's half and replicate, or a task's twice, or a
+        task is not yet recorded.
+    """
+    if plan.seed != MEASUREMENT_SEED:
+        raise ValueError(
+            f"the pilot reads at its seed {MEASUREMENT_SEED}; the plan is at {plan.seed}"
+        )
+    if len(years) != plan.m_events:
+        raise ValueError(f"{len(years)} years against the plan's {plan.m_events} events")
+    by_task: dict[int, Mapping[str, Any]] = {}
+    for row in rows:
+        if set(row) != MEASUREMENT_ROW_KEYS:
+            raise ValueError(f"a pilot row holds {sorted(row)}, not {sorted(MEASUREMENT_ROW_KEYS)}")
+        task = row["task"]
+        half, replicate = measurement_task(task)
+        record = row["record"]
+        if not isinstance(record, Mapping) or (record.get("half"), record.get("replicate")) != (
+            half,
+            replicate,
+        ):
+            raise ValueError(f"task {task}'s record is not {half} replicate {replicate}")
+        if row["seed"] != plan.seed or task in by_task:
+            raise ValueError(f"task {task}: another seed's row, or the task's second")
+        by_task[task] = row
+    due = [k for k in range(len(MEASUREMENT_TASKS)) if k not in by_task]
+    if due:
+        raise ValueError(f"the pilot's tasks {due} are not yet recorded")
+    failures: list[str] = []
+    tasks: list[dict[str, Any]] = []
+    for k, (half, replicate) in enumerate(MEASUREMENT_TASKS):
+        record = by_task[k]["record"]
+        failures.extend(record_failures(record, plan=plan, years=years))
+        tasks.append(
+            {
+                "task": k,
+                "half": half,
+                "replicate": replicate,
+                "provenance": dict(by_task[k]["provenance"]),
+                "carrying_half": record["carrying_half"],
+                "verdict": record["verdict"],
+                "triggering_subset": record["triggering_subset"],
+                "held": record["held"],
+            }
+        )
+    held = {
+        half: [
+            sum(bool(t["held"]) for t in tasks if t["half"] == half),
+            sum(t["half"] == half for t in tasks),
+        ]
+        for half in HALVES
+    }
+    return PeriodPilotSummary(
+        measurement=MEASUREMENT_ID,
+        seed=MEASUREMENT_SEED,
+        config_echo=plan_echo(plan),
+        tasks=tasks,
+        cost=cost_of([by_task[k]["provenance"] for k in range(len(MEASUREMENT_TASKS))]),
+        record_failures=failures,
+        held=held,
+    )

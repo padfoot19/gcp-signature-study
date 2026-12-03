@@ -23,7 +23,8 @@ import pytest
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid
 from gcpsig.controls.calibration_utils import replicates_for_cut
-from gcpsig.controls.runners import aggregator, registered_writer
+from gcpsig.controls.runners import aggregator, period_reading, registered_writer
+from gcpsig.controls.runners import genuineness_validation_period as gv_period
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -6335,6 +6336,7 @@ class TestGenuinenessPeriodArmRow:
             "read-at-other-floors",
             "on-another-calendar",
             "223-read",
+            "a-subset-the-cap-excludes-hidden",
         ],
     )
     def test_a_verdict_that_does_not_read_demotes(
@@ -6358,6 +6360,12 @@ class TestGenuinenessPeriodArmRow:
             result["config_echo"]["floor_keep"] = 1.0e-3
         elif edit == "on-another-calendar":
             result["config_echo"]["calendar_sha256"] = "1" * 64
+        elif edit == "a-subset-the-cap-excludes-hidden":
+            # The fixture's years hold 29 of 464 events each, nothing over the cap; a disclosure
+            # that is not what its years give does not read (the owner's decision of 2026-12-03).
+            assert result["cap_excluded"] == []
+            year = {"family": "calendar_year", "name": "year-2011", "events": 47, "of": 464}
+            result["cap_excluded"] = [{**year, "share": 47 / 464}]
         else:
             result["config_echo"]["left"] = {}
         self._rewrite(verdict_dir, envelope)
@@ -6900,6 +6908,44 @@ class TestExactM:
         named = [r for r in _refusals(verdict) if control_id in r and "m_events" in r]
         assert named, _refusals(verdict)
 
+    def test_the_cells_register_at_465(self) -> None:
+        """§10's directional cells read beside the 465 curve, at 465 (the owner's decision of
+        2026-12-03): the audited echo carries the calibration's M and its 4,650 baselines."""
+        cells = aggregator.PREREGISTERED_DEFAULTS[DIRECTIONAL_CELLS_CONTROL_ID]
+        assert (cells["n_event"], cells["n_baseline"]) == (465, 4650)
+
+    @pytest.mark.parametrize(
+        ("n_event", "n_baseline", "admitted"),
+        [(465, 4650, True), (450, 4500, False), (450, 4650, False), (465, 4500, False)],
+        ids=["465", "the-recorded-450", "450-events", "4500-baselines"],
+    )
+    def test_a_cells_verdict_is_admitted_at_465_and_refused_at_450(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        n_event: int,
+        n_baseline: int,
+        admitted: bool,
+    ) -> None:
+        """Each verdict is composed by the runner from records drawn at its geometry, so it reads
+        as itself: only the config audit tells 450 from 465. Oracle: §6.8.7 as amended 2026-11-30
+        (third entry), "the lock-in gate refuses a calibration verdict at any M but 465, or at any
+        N_baseline but 10", typed here."""
+        from tests.controls.runners import cells_records
+
+        records = cells_records.records(n_event=n_event, n_baseline=n_baseline)
+        envelope = envelope_of(compose_directional_cells(records))
+        _cells_path(verdict_dir).write_text(json.dumps(envelope))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted is admitted, verdict.lock_in_failure_reasons
+        refused = _naming_cells(_refusals(verdict))
+        expected = {
+            k for k, off in (("n_event", n_event != 465), ("n_baseline", n_baseline != 4650)) if off
+        }
+        named = {key for key in ("n_event", "n_baseline") if any(f".{key}:" in r for r in refused)}
+        assert named == expected and len(refused) == len(expected)
+        assert _naming_cells(_blockings(verdict)) == []
+
 
 # ---------------------------------------------------------------------------
 # §6.8.7's period reading: reported, gating nothing (amendment 2026-11-30, third entry)
@@ -7000,3 +7046,122 @@ class TestPeriodReading:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         (entry,) = self._naming(verdict)
         assert "does not read" in entry and "rho_star" in entry
+
+
+# ---------------------------------------------------------------------------
+# The dated pilots of 2026-12-03: a measurement's output is never read as the verdict
+# ---------------------------------------------------------------------------
+
+
+#: Each pilot: its summary as its driver writes it, its id, the lock-in control it pilots, and
+#: that control's file in the all-pass directory.
+_PILOTS: tuple[tuple[str, Any, str, str, str], ...] = (
+    (
+        "period_arm",
+        period_arm_records.pilot_envelope,
+        gv_period.MEASUREMENT_ID,
+        GENUINENESS_PERIOD_CONTROL_ID,
+        "genuineness_validation_period.json",
+    ),
+    (
+        "reading",
+        reading_records.pilot_envelope,
+        period_reading.MEASUREMENT_ID,
+        PERIOD_READING_CONTROL_ID,
+        "period_reading.json",
+    ),
+)
+
+
+class TestADatedPilotIsNotTheVerdict:
+    """The pre-R pilots' outputs never pass for the lock-in verdicts they pilot.
+
+    Oracle: CLAUDE.md's seed rule (a dated measurement carries its own seed, and the lock-in run
+    draws from ``RNG_SEED``) and the owner's instruction of 2026-12-03 that the gate never read a
+    measurement's output as the verdict. Every case is the all-pass directory with one file added
+    or replaced, through ``aggregate_verdicts``. The gate's call sites these rest on, the unknown-id
+    audit and the config audit, were each deleted in turn and each deletion failed a case here.
+    """
+
+    @pytest.mark.parametrize(
+        ("make", "measurement_id", "control_id", "_name"),
+        [p[1:] for p in _PILOTS],
+        ids=[p[0] for p in _PILOTS],
+    )
+    def test_a_pilot_summary_among_the_verdicts_refuses_lock_in(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        make: Any,
+        measurement_id: str,
+        control_id: str,
+        _name: str,
+    ) -> None:
+        """The summary is refused as a control the gate does not know, and the verdict the gate
+        reads under the piloted control's id is still the lock-in run's."""
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        assert clean.lock_in_permitted, clean.lock_in_failure_reasons
+        _write(verdict_dir / "pilot_summary.json", make())
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (refusal,) = _refusals(verdict)
+        assert measurement_id in refusal and measurement_id not in KNOWN_CONTROL_IDS
+        assert _blockings(verdict) == []
+        assert verdict.verdicts[control_id] == clean.verdicts[control_id]
+        assert verdict.demoted_by == clean.demoted_by
+
+    def test_the_period_arms_pilot_relabelled_as_its_verdict_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Under the arm's id it is refused on its seed by the config audit, and its records do not
+        compose, so the arm demotes as a verdict that does not read would."""
+        doc = period_arm_records.pilot_envelope()
+        doc["control_id"] = GENUINENESS_PERIOD_CONTROL_ID
+        _write(verdict_dir / "genuineness_validation_period.json", doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        seed = f"{GENUINENESS_PERIOD_CONTROL_ID}.seed: expected {RNG_SEED!r}, got 2026120301"
+        assert any(seed in r for r in _refusals(verdict)), _refusals(verdict)
+        assert GENUINENESS_PERIOD_CONTROL_ID in verdict.demoted_by.get(1, ())
+
+    def test_a_period_arm_verdict_composed_at_the_pilots_seed_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A verdict that reads as itself, its records planted at the pilot's seed: the config audit
+        alone refuses it, so the seed is what keeps a pilot's draws out of the lock-in verdict."""
+        plan = period_arm_records.pilot_plan()
+        years = period_arm_records.event_years(plan.m_events)
+        holds = {half: period_arm_records.holds_of(200) for half in gv_period.HALVES}
+        composed = gv_period.compose_period_validation(
+            period_arm_records.records(holds, plan=plan, years=years), plan=plan, years=years
+        )
+        _write(
+            verdict_dir / "genuineness_validation_period.json",
+            period_arm_records.envelope_of(composed),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (refusal,) = _refusals(verdict)
+        assert f"{GENUINENESS_PERIOD_CONTROL_ID}.seed" in refusal
+        assert GENUINENESS_PERIOD_CONTROL_ID not in str(verdict.demoted_by)
+
+    @pytest.mark.parametrize("how", ["relabelled", "composed"])
+    def test_the_readings_pilot_is_not_read_as_the_reading(
+        self, verdict_dir: Path, config_path: Path, how: str
+    ) -> None:
+        """The reading gates nothing, so the most the gate does is decline to read it: a warning
+        that it does not read, never its powers."""
+        if how == "relabelled":
+            doc = reading_records.pilot_envelope()
+            doc["control_id"] = PERIOD_READING_CONTROL_ID
+        else:
+            plan = reading_records.pilot_plan()
+            doc = reading_records.envelope_of(
+                period_reading.compose_period_reading(reading_records.records(), plan=plan)
+            )
+        _write(verdict_dir / "period_reading.json", doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (entry,) = [r for r in verdict.lock_in_failure_reasons if PERIOD_READING_CONTROL_ID in r]
+        assert entry.startswith(_WARNING_PREFIX) and "does not read" in entry
+        if how == "composed":
+            assert "seed" in entry

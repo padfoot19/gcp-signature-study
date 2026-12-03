@@ -3040,6 +3040,8 @@ commitments:
       - gcpsig.controls.runners.genuineness_validation_period.compose_period_validation
       - gcpsig.controls.runners.genuineness_validation_period.period_validation_verdict_failures
       - gcpsig.controls.runners.genuineness_validation_period.STREAM
+      - gcpsig.controls.runners.genuineness_validation_period.cap_excluded
+      - gcpsig.controls.genuineness.excluded_by_share_cap
       - gcpsig.controls.runners.aggregator._genuineness_period_failure
     exercised_by:
       - tests/controls/runners/test_genuineness_validation_period.py
@@ -3101,6 +3103,37 @@ commitments:
       the central statistic only, and no code reads the period rule in the validation today.
       Both reasons are closed: (1) by the owner's decision, amendment 2026-11-30 (third entry);
       (2) by s1-fold-2015's merge to main (801aea1), which brought the period-set drawing.
+      THE PRE-R PILOT, a dated measurement (the owner's decision of 2026-12-03;
+      docs/preregistration_design_notes.md 2026-12-03), BUILT, NOT RUN: the same construction on
+      two replicates a half (MEASUREMENT_TASKS, 4 tasks), at the dry run's provisional floors,
+      c = 0.5 and N = 30, at its own seed 2026120301 (MEASUREMENT_SEED, fixed before any replicate),
+      so it draws none of the lock-in run's RNG_SEED streams (tested against the lock-in root). Its
+      records carry the seed, the commit and each task's wall time and peak memory (run_provenance);
+      summarise_pilot reads each through record_failures and reports cost (_verdict.cost_of) and
+      held counts of two, no pass rate. Its plan and summary carry MEASUREMENT_ID, never CONTROL_ID:
+      the lock-in steps refuse its directory, and the gate refuses its summary among the verdicts
+      (an unknown control) and refuses it relabelled as this verdict on its seed
+      (test_aggregator.py TestADatedPilotIsNotTheVerdict; the unknown-id and config-audit call sites
+      each deleted and each deletion killed). Job:
+      scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs, one 12-core pack. It
+      gates nothing; its result is owed to docs/phase6_diagnostics.md with the seed.
+      DECIDED 2026-12-03 by the owner, and recorded here and in the module's docstring: (a) THE
+      YEAR SUBSET IS DISCLOSED, NOT CHANGED. On the registered calendar 2011 holds 47 of the 464
+      events, 0.101, over the 10% cap, so its removal is run and reported in every replicate and can
+      never trigger; the other fifteen years hold 17 to 40 events each and stay admissible. The same
+      holds in production's gate on the archive. BUILT: the verdict's cap_excluded lists each subset
+      the cap excludes whose share the calendar fixes (cap_excluded: the years over the cap, and the
+      eggs if 1/N is), computed from the verdict's own event_years, and the gate's audit
+      (period_validation_verdict_failures) reads it again, so a verdict hiding or inventing an
+      entry does not read and demotes; production's gate report (supervised/phase3/driver.py,
+      results["gate"]["cap_excluded"]) lists the same through genuineness.excluded_by_share_cap.
+      Tested on the calendar the pinned snapshot builds (2011 alone, 47 of 464; skipped where the
+      snapshot is absent, as in CI), on typed calendars at and over the cap, and against the gate's
+      own rows on a drawn replicate. (b) The carrier construction is kept (the departure above).
+      (c) OWED TEXT, protocol not edited: "runs on to 1,900" counts 1,900 replicates in all, the
+      first 200 among them, so a half's second stage draws replicates 200 to 1,899 (as built:
+      TwoStageCount.second = 1,900). That clarification belongs in §6.8.6's text at its next
+      amendment.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -5718,7 +5751,13 @@ commitments:
       whose level total is not positive stays out of the cell's reading and is disclosed by count,
       each cell's non_positive_totals in the verdict, audited from its records (3 mutants killed),
       while the bracket curve's median shares count it as zero shares; harmonising the two would
-      need an amendment.
+      need an amendment. DECIDED 2026-12-03 by the owner: the cells' lock-in run is drawn at
+      §6.8.7's M = 465 and 4,650 baselines, not the recorded verification's 450 / 4,500 (the
+      geometry above), since §9 reads the cells beside the 465 curve; the verification modules take
+      M from event_set_calibration.DEFAULT_M_EVENTS (s1-calibration-exact-m-rerun). REGISTERED_ECHO,
+      the gate's audit row and the test fixtures (tests/controls/runners/cells_records.py) read
+      465 / 4,650, and the gate refuses a cells verdict at 450 or 4,500 through aggregate_verdicts.
+      The cost above was priced at 450; at 465 it is about 3% more.
 
   - id: s1-test-b-zone-p
     study: 1
@@ -11651,7 +11690,22 @@ commitments:
       construction" (s1-test-b-trigger-cells-lock-in); the amendment does not say whether M = 465
       reaches them. Their tie to the calibration's geometry
       (test_level_locus_verification.py::TestTheFamilyRunsAtProductionGeometry) is a strict xfail
-      until that record exists.
+      until that record exists. DECIDED 2026-12-03 by the owner: the cells' lock-in run moves to
+      465, and the verification modules take M from event_set_calibration.DEFAULT_M_EVENTS:
+      level_locus_verification.N_EVENT = DEFAULT_M_EVENTS and N_BASELINE = DEFAULT_M_EVENTS *
+      DEFAULT_N_BASELINE_PER_EVENT (465 / 4,650), and the persistence and lag plans read the
+      directional plan's, pinned on the source (test_m_is_read_from_the_calibration_not_typed_again).
+      The xfail is now a passing test. The dated verifications' recorded runs stay as recorded, at
+      450 / 4,500 at their own commits (5c82b21 and kin), and their calibration jobs' guards still
+      pin those values, so neither job runs at HEAD. directional_cells_trigger.REGISTERED_ECHO, and
+      with it the gate's PREREGISTERED_DEFAULTS row, reads 465 / 4,650: through aggregate_verdicts a
+      cells verdict composed at 450 or at 4,500 baselines is refused by the config audit and one at
+      465 / 4,650 admitted (test_aggregator.py TestExactM). Importers of N_EVENT that draw at 465 if
+      re-run: directional_cells_trigger (the lock-in run) and scripts/study1_directional_cells_trigger.py;
+      the three dated drivers scripts/study1_level_locus_verification.py,
+      study1_level_locus_persistence_verification.py and study1_lag_structure_verification.py, which
+      call measure_replicate at its defaults (their jobs refuse HEAD). scripts/study1_level_locus_parity.py
+      imports only the verification's draws, at its own --n-event (default 450), and moves nothing.
       FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4), Phase-1-gated:
       the gate accepted the nominal-450 verdicts §6.8.7 said must be re-run, and refused the
       exact-M re-run.
@@ -11724,6 +11778,27 @@ commitments:
       1.5 GB a task, sized at 3 GB. Stated departures: generator (ii) is Gaussian and the null
       binomial, as the engine draws events against baselines; a second two overlapping tiles share
       is drawn once a tile, as in the floors.
+      THE PRE-R PILOT, a dated measurement (the owner's decision of 2026-12-03;
+      docs/preregistration_design_notes.md 2026-12-03), BUILT, NOT RUN: the same construction on
+      two replicates a point (MEASUREMENT_TASKS, 8 tasks), at the dry run's c = 0.5, N = 30 and
+      rho* = 4.11e-4, at its own seed 2026120302 (MEASUREMENT_SEED, fixed before any replicate):
+      every replicate's root is [2026120302, slot, rho, c, r] where the lock-in run's is
+      [RNG_SEED, ...] (tested by hand). Its records carry the seed, the commit and each task's wall
+      time and peak memory (run_provenance); summarise_pilot reads each through record_failures and
+      reports cost and counts of two, no power. Its plan and summary carry MEASUREMENT_ID, never
+      CONTROL_ID: the lock-in steps refuse its directory, the gate refuses its summary among the
+      verdicts, and relabelled or composed at its seed the gate does not read it as the reading
+      (test_aggregator.py TestADatedPilotIsNotTheVerdict). Job:
+      scripts/hpc/calibration/study1_period_reading_pilot.pbs, one 12-core pack. It gates nothing;
+      its result is owed to docs/phase6_diagnostics.md with the seed.
+      DECIDED 2026-12-03 by the owner, recorded here and in the module's docstring: (a) the reading
+      stays warning-only at the gate (aggregator._warning_entries_for_period_reading; §10 has no
+      row for it). (b) Under the field placement the central window's seconds outside registered
+      time stay the binomial null (11 events on the registered calendar). (c) The Gaussian against
+      binomial difference is disclosed, not changed: the two agree to the third moment, so there is
+      none at the second; the Gaussian's fourth moment of the network z exceeds the binomial's by
+      1/(100N), about 4% of the fourth-moment effect xi0 itself makes, 6(N - 1)xi0 (3.3e-4 against
+      7.4e-3 at N = 30: 0.045).
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1

@@ -6,7 +6,10 @@ the central rule alone (:mod:`gcpsig.controls.runners.event_set_calibration`). T
 gating nothing, the power of Test A's decision p, §5.3's item 6: twice the smaller of the central
 rule's p and the period rule's pair, at most 1 (:func:`gcpsig.supervised.period_rule.combined_p`).
 Phase 5's §6.8.3 arm, ρ*_P5 and its floor, §10's Test-B trigger and §9.2(e)'s level shares stay on
-the central rule, and nothing here reads them.
+the central rule, and nothing here reads them. The lock-in gate reads the verdict as a warning only
+(:func:`gcpsig.controls.runners.aggregator._warning_entries_for_period_reading`): reported when it
+reads, warned of when it is missing or does not, refusing, blocking and demoting nothing, since §10
+has no row for it. The owner kept it warning-only on 2026-12-03.
 
 **The points** (:data:`POINTS`), :data:`N_REPLICATES` replicates each, the central curve's count:
 
@@ -51,14 +54,19 @@ rules saturate the decision p is 2/10,001 and the central rule carries it.
 ξ₀, drawn exactly as the engine draws a window at ξ₀, and the binomial null at any second of it
 outside registered time (on the registered calendar 11 events, whose window holding the median
 second is shorter than 900 s). Where every second is registered the window is the engine's at ξ₀,
-bit for bit.
+bit for bit. The owner kept those seconds null on 2026-12-03: the field placement injects at
+registered time only, the central window's seconds outside it included.
 
 **Departures, stated.**
 
 - Generator (ii) is the Gaussian common-factor construction and the null the discrete binomial, so
   an injected second is drawn by the one and a null second by the other, as the engine draws its
-  event windows against its baselines. The two share their first three moments; the Gaussian's
-  fourth exceeds the binomial's by 1/(100 N) in the network z.
+  event windows against its baselines. The two share their first three moments, so there is no
+  difference at the second; the Gaussian's fourth exceeds the binomial's by 1/(100 N) in the
+  network z (a binomial(200, ½) egg's z has excess kurtosis (1 − 6pq)/(npq) = −1/100, and the
+  network's normalised sum of N independent eggs −1/(100 N), so its E[z⁴] is 3 − 1/(100 N)).
+  That is about 4% of the fourth-moment effect ξ₀ itself makes, 6(N − 1)ξ₀: 3.3 × 10⁻⁴ against
+  7.4 × 10⁻³ at N = 30, 0.045. Disclosed, not changed: the owner's decision of 2026-12-03.
 - A second two of an event's tiles share (registered windows that overlap: on the registered
   calendar event 96) is drawn once a tile, as the floors draw it, and §5.3's window goes into the
   block of the registered window it is centred in (:func:`locate_central`).
@@ -68,6 +76,16 @@ bit for bit.
 **The task table.** One replicate a task: task k is replicate ``k mod N`` of point
 ``POINTS[k // N]``, N = :data:`N_REPLICATES` (:func:`task_of`). A replicate's cost is the floors'
 set (six schedules of 23,235 tiles' §5.1 features) plus the engine's Test A at M = 465.
+
+**The dated pilot** (the owner's decision of 2026-12-03; ``docs/preregistration_design_notes.md``
+2026-12-03). Before R, the same construction is run on a small task table, two replicates a point
+(:data:`MEASUREMENT_TASKS`), to measure Atlas's time and memory a task and to check that a
+replicate runs end to end and that the verdict's audit reads its record. It is a dated measurement:
+its plan is at :data:`MEASUREMENT_SEED`, fixed here before any replicate, so every replicate's
+root is ``[MEASUREMENT_SEED, slot, ρ, c, replicate]`` where the lock-in run's is ``[RNG_SEED, …]``,
+and it draws none of the lock-in run's streams. Its summary (:func:`summarise_pilot`) is written
+under :data:`MEASUREMENT_ID`, never :data:`CONTROL_ID`, so the lock-in gate refuses it among the
+verdicts. Two replicates a point learn no power; the pilot gates nothing.
 
 References
 ----------
@@ -97,6 +115,7 @@ from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
 from gcpsig.controls.runners import period_floors as pf
+from gcpsig.controls.runners._verdict import cost_of
 from gcpsig.controls.runners.event_set_calibration import (
     _ARM_PERIOD_READING_FIELD,
     _ARM_PERIOD_READING_WINDOW,
@@ -1067,3 +1086,147 @@ def echo_deviations(echo: Mapping[str, Any]) -> list[str]:
         for key, want in REGISTERED_ECHO.items()
         if _plain(echo.get(key)) != _plain(want)
     ]
+
+
+# ---------------------------------------------------------------------------
+# The dated pilot (the owner's decision of 2026-12-03)
+# ---------------------------------------------------------------------------
+
+#: The pilot's seed. A dated measurement carries its own, fixed in code before any replicate and
+#: recorded with the result (CLAUDE.md; amendment 2026-10-08). The pilot's plan is at it, so every
+#: replicate's root is ``[MEASUREMENT_SEED, slot, ρ, c, replicate]`` (the engine's
+#: ``_replicate_seed_seq``) where the lock-in run's is ``[RNG_SEED, …]``: the pilot draws none of
+#: the lock-in run's streams.
+MEASUREMENT_SEED: Final[int] = 2026120302
+#: The pilot summary's id, where a verdict carries its control id. It is not :data:`CONTROL_ID` and
+#: the lock-in gate knows no such id, so a summary placed among the verdicts refuses lock-in.
+MEASUREMENT_ID: Final[str] = "§6.8.7 period reading pilot, a dated measurement of 2026-12-03"
+#: The pilot summary's file name under the pilot's directory; never :data:`VERDICT_FILE`.
+MEASUREMENT_FILE: Final[str] = "pilot_summary.json"
+#: The pilot's task table, in task order: task k draws ``MEASUREMENT_TASKS[k]``, a point and a
+#: replicate, :data:`PILOT_REPLICATES` of each point. Eight tasks.
+MEASUREMENT_TASKS: Final[tuple[tuple[str, int], ...]] = tuple(
+    (p.name, r) for p in POINTS for r in PILOT_REPLICATES
+)
+#: The keys of a pilot task's record file: its commit, plan and seed, its task, what it cost
+#: (:func:`~gcpsig.controls.runners._verdict.run_provenance`), and the replicate's record.
+MEASUREMENT_ROW_KEYS: Final[frozenset[str]] = frozenset(
+    {"git_commit", "plan_sha256", "seed", "task", "provenance", "record"}
+)
+#: What the pilot can and cannot say, carried in its summary.
+MEASUREMENT_NOTE: Final[str] = (
+    "A dated measurement before R, at its own seed and §9's provisional c and rho*: Atlas's time "
+    "and memory a task, and whether a replicate runs end to end and the verdict's audit reads its "
+    "record. Two replicates a point learn no power. It is not §6.8.7's reading, draws none of the "
+    "lock-in run's streams, and gates nothing."
+)
+
+
+def measurement_task(index: int) -> tuple[str, int]:
+    """Return the point and replicate the pilot's task ``index`` draws.
+
+    Raises
+    ------
+    ValueError
+        If ``index`` is not an int in ``[0, len(MEASUREMENT_TASKS))``.
+    """
+    if type(index) is not int or not 0 <= index < len(MEASUREMENT_TASKS):
+        raise ValueError(f"the pilot has tasks 0 to {len(MEASUREMENT_TASKS) - 1}; got {index!r}")
+    return MEASUREMENT_TASKS[index]
+
+
+@dataclass(frozen=True)
+class ReadingPilotSummary:
+    """The pilot's summary: what each task cost, and the verdict's audit of each record.
+
+    Not a verdict and not a reading: no point's power is reported, only counts of two.
+    """
+
+    #: :data:`MEASUREMENT_ID`.
+    measurement: str
+    #: :data:`MEASUREMENT_SEED`, recorded with the result.
+    seed: int
+    #: The plan's echo (:func:`plan_echo`), its seed the pilot's.
+    config_echo: dict[str, Any]
+    #: Each task in table order: its point and replicate, its provenance, and its three p.
+    tasks: list[dict[str, Any]]
+    #: The tasks' wall time and peak memory (:func:`~gcpsig.controls.runners._verdict.cost_of`).
+    cost: dict[str, Any]
+    #: Every way a record is not what its own three p give, by the verdict's audit
+    #: (:func:`record_failures`): empty when every record reads.
+    record_failures: list[str]
+    #: Each point's replicates, and how many the decision p, the central p and the pair rejected,
+    #: and which rule carried each (:func:`read_point`'s counts): counts of two, not powers.
+    counts: dict[str, dict[str, Any]]
+    note: str = MEASUREMENT_NOTE
+
+
+def summarise_pilot(rows: Sequence[Mapping[str, Any]], *, plan: ReadingPlan) -> ReadingPilotSummary:
+    """Summarise the pilot's task records (:data:`MEASUREMENT_ROW_KEYS`), refusing while one is due.
+
+    Raises
+    ------
+    ValueError
+        If the plan is not at :data:`MEASUREMENT_SEED`, a row is malformed, of another seed, not
+        its task's point and replicate, or a task's twice, or a task is not yet recorded.
+    """
+    if plan.seed != MEASUREMENT_SEED:
+        raise ValueError(
+            f"the pilot reads at its seed {MEASUREMENT_SEED}; the plan is at {plan.seed}"
+        )
+    by_task: dict[int, Mapping[str, Any]] = {}
+    for row in rows:
+        if set(row) != MEASUREMENT_ROW_KEYS:
+            raise ValueError(f"a pilot row holds {sorted(row)}, not {sorted(MEASUREMENT_ROW_KEYS)}")
+        task = row["task"]
+        name, replicate = measurement_task(task)
+        record = row["record"]
+        if not isinstance(record, Mapping) or (record.get("point"), record.get("replicate")) != (
+            name,
+            replicate,
+        ):
+            raise ValueError(f"task {task}'s record is not {name} replicate {replicate}")
+        if row["seed"] != plan.seed or task in by_task:
+            raise ValueError(f"task {task}: another seed's row, or the task's second")
+        by_task[task] = row
+    due = [k for k in range(len(MEASUREMENT_TASKS)) if k not in by_task]
+    if due:
+        raise ValueError(f"the pilot's tasks {due} are not yet recorded")
+    failures: list[str] = []
+    tasks: list[dict[str, Any]] = []
+    for k, (name, replicate) in enumerate(MEASUREMENT_TASKS):
+        record = by_task[k]["record"]
+        failures.extend(record_failures(record))
+        tasks.append(
+            {
+                "task": k,
+                "point": name,
+                "replicate": replicate,
+                "provenance": dict(by_task[k]["provenance"]),
+                **{key: record[key] for key in ("p_central", "p_keep", "p_flip", "p_decision")},
+                "carrier": record["carrier"],
+            }
+        )
+    counts: dict[str, dict[str, Any]] = {}
+    if not failures:
+        for p in POINTS:
+            rows_of = [
+                by_task[k]["record"] for k, (n, _) in enumerate(MEASUREMENT_TASKS) if n == p.name
+            ]
+            read = read_point(p.name, rows_of, plan)
+            counts[p.name] = {
+                "replicates": read.replicates,
+                "decision_rejections": read.decision_rejections,
+                "central_rejections": read.central_rejections,
+                "pair_rejections": read.pair_rejections,
+                "carried_by": read.carried_by,
+            }
+    return ReadingPilotSummary(
+        measurement=MEASUREMENT_ID,
+        seed=MEASUREMENT_SEED,
+        config_echo=plan_echo(plan),
+        tasks=tasks,
+        cost=cost_of([by_task[k]["provenance"] for k in range(len(MEASUREMENT_TASKS))]),
+        record_failures=failures,
+        counts=counts,
+    )

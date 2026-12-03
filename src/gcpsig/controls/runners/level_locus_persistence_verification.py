@@ -87,7 +87,9 @@ from gcpsig.controls.runners.level_locus_verification import (
     trial_sums_for,
     window_features,
 )
+from gcpsig.controls.runners.level_locus_verification import N_BASELINE as _DIRECTIONAL_N_BASELINE
 from gcpsig.controls.runners.level_locus_verification import N_EGGS as _DIRECTIONAL_N_EGGS
+from gcpsig.controls.runners.level_locus_verification import N_EVENT as _DIRECTIONAL_N_EVENT
 from gcpsig.controls.runners.level_locus_verification import T_SECONDS as _DIRECTIONAL_T_SECONDS
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
@@ -108,8 +110,10 @@ SEED: Final[int] = 2026091704
 #: read it, so a re-plan cannot draw them at two geometries (review, chunk 5, reuse R2).
 N_EGGS: Final[int] = _DIRECTIONAL_N_EGGS
 T_SECONDS: Final[int] = _DIRECTIONAL_T_SECONDS
-N_EVENT: Final[int] = 450
-N_BASELINE: Final[int] = 4500
+#: The calibration's M = 465 and its 4,650 baselines, through the directional plan (the owner's
+#: decision of 2026-12-03). The recorded run drew 450 and 4,500 at its own commit.
+N_EVENT: Final[int] = _DIRECTIONAL_N_EVENT
+N_BASELINE: Final[int] = _DIRECTIONAL_N_BASELINE
 N_SIM: Final[int] = 200
 #: Test-B permutations: the persistence share, the shares and the odd share are read from the
 #: observed samples only, so B moves nothing read here.

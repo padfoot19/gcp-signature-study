@@ -672,3 +672,93 @@ class TestTheAudit:
         assert reading.echo_deviations(echo) == []
         for key, value in (("n_replicates", 400), ("arms", {"window": 1, "field": 2}), ("seed", 1)):
             assert reading.echo_deviations({**echo, key: value}) != []
+
+
+# ----------------------------------------------------------------------------------- the dated pilot
+
+
+class TestTheDatedPilot:
+    """The pre-R pilot (the owner's decision of 2026-12-03; the design note of that date).
+
+    Oracles: the design note's seed, table and counts, typed here; the engine's root
+    ``[seed, slot, round(ρ·10¹²), round(c·10⁶), replicate]`` written out by hand; §5.3 items 5 and 6
+    by hand (``reading_records.by_hand``) for the counts.
+    """
+
+    def test_the_seed_is_the_pilots_own_and_draws_none_of_the_lock_in_streams(self) -> None:
+        assert reading.MEASUREMENT_SEED == 2026120302 != RNG_SEED
+        pilot = reading_records.pilot_plan()
+        lock_in = replace(pilot, seed=RNG_SEED)
+        for name, r in reading.MEASUREMENT_TASKS:
+            spec = reading.replicate_spec(pilot, name, r)
+            p = reading.point(name)
+            words = [round(pilot.rho(p.anchor) * 1e12), round(0.5 * 1e6), r]
+            by_hand = np.random.SeedSequence([2026120302, reading.ARMS[p.placement], *words])
+            ours = reading.replicate_seeds(spec).root.generate_state(4).tolist()
+            theirs = reading.replicate_seeds(reading.replicate_spec(lock_in, name, r)).root
+            assert ours == by_hand.generate_state(4).tolist()
+            assert ours != theirs.generate_state(4).tolist()
+
+    def test_the_seed_is_written_in_no_other_code(self) -> None:
+        """Fixed in code once: the driver reads the constant, never a copy of it."""
+        hits = [
+            p.relative_to(_ROOT).as_posix()
+            for root in ("src", "scripts")
+            for p in sorted((_ROOT / root).rglob("*.py"))
+            if re.search(r"(?<![\d_])2_?026_?120_?302(?![\d_])", p.read_text(encoding="utf-8"))
+        ]
+        assert hits == ["src/gcpsig/controls/runners/period_reading.py"]
+
+    def test_the_task_table_is_two_replicates_a_point(self) -> None:
+        names = ("window_xi0", "window_rho_star", "window_rho_w", "field_xi0")
+        assert reading.MEASUREMENT_TASKS == tuple((n, r) for n in names for r in (0, 1))
+        assert len(reading.MEASUREMENT_TASKS) == 8
+        for bad in (-1, 8, True):
+            with pytest.raises(ValueError):
+                reading.measurement_task(bad)
+
+    def test_the_summary_reads_every_record_and_counts_without_a_power(self) -> None:
+        plan = reading_records.pilot_plan()
+        rows = reading_records.pilot_rows(plan)
+        summary = reading.summarise_pilot(list(reversed(rows)), plan=plan)
+        assert (summary.measurement, summary.seed) == (reading.MEASUREMENT_ID, 2026120302)
+        assert summary.measurement != reading.CONTROL_ID
+        assert summary.config_echo["seed"] == 2026120302
+        assert summary.record_failures == []
+        assert [(t["point"], t["replicate"]) for t in summary.tasks] == list(
+            reading.MEASUREMENT_TASKS
+        )
+        for name, counts in summary.counts.items():
+            mine = [r["record"] for r in rows if r["record"]["point"] == name]
+            assert counts["replicates"] == 2
+            assert counts["decision_rejections"] == reading_records.rejections_by_hand(mine)
+            assert not any("power" in key for key in counts)
+        assert summary.cost["wall_s"] == {"min": 2_700.0, "median": 2_910.0, "max": 3_120.0}
+        assert "no power" in summary.note
+
+    def test_a_record_that_does_not_read_is_reported_not_swallowed(self) -> None:
+        plan = reading_records.pilot_plan()
+        rows = reading_records.pilot_rows(plan)
+        rows[5]["record"]["p_decision"] = 0.5
+        summary = reading.summarise_pilot(rows, plan=plan)
+        assert len(summary.record_failures) == 1 and summary.counts == {}
+
+    @pytest.mark.parametrize(
+        "change", ["lock-in-seed", "a-task-due", "a-task-twice", "another-seed", "another-point"]
+    )
+    def test_a_summary_that_cannot_be_the_pilots_is_refused(self, change: str) -> None:
+        plan = reading_records.pilot_plan()
+        rows = reading_records.pilot_rows(plan)
+        if change == "lock-in-seed":
+            plan = replace(plan, seed=RNG_SEED)
+            rows = [{**row, "seed": RNG_SEED} for row in rows]
+        elif change == "a-task-due":
+            rows.pop(3)
+        elif change == "a-task-twice":
+            rows.append(rows[0])
+        elif change == "another-seed":
+            rows[0]["seed"] = RNG_SEED
+        else:
+            rows[0]["record"]["point"] = "field_xi0"
+        with pytest.raises(ValueError):
+            reading.summarise_pilot(rows, plan=plan)

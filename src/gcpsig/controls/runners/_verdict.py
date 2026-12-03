@@ -42,11 +42,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import resource
+import statistics
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -613,3 +615,41 @@ def run_provenance(
         "peak_rss_self_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / gib,
         "peak_rss_worker_gb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / gib,
     }
+
+
+#: The numbers :func:`cost_of` reads from each :func:`run_provenance` record.
+COST_FIELDS: Final[tuple[str, ...]] = ("wall_s", "peak_rss_self_gb")
+
+
+def cost_of(provenances: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return what a set of tasks cost, from their :func:`run_provenance` records.
+
+    Each of :data:`COST_FIELDS` as its least, median and most over the tasks, the task count, and
+    the hosts they ran on. A dated pilot reports these to size the run it precedes (the owner's
+    decision of 2026-12-03: the pre-R pilots of §6.8.6's period arm and §6.8.7's period reading).
+
+    Raises
+    ------
+    ValueError
+        If there is no record, or a record's field is not a finite non-negative number.
+    """
+    if not provenances:
+        raise ValueError("no task's provenance to read")
+    out: dict[str, Any] = {"tasks": len(provenances)}
+    for key in COST_FIELDS:
+        values = [p.get(key) for p in provenances]
+        numbers = [
+            float(v)
+            for v in values
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            if v >= 0
+        ]
+        if len(numbers) != len(values):
+            raise ValueError(f"a task's {key} is not a finite non-negative number: {values}")
+        out[key] = {
+            "min": min(numbers),
+            "median": statistics.median(numbers),
+            "max": max(numbers),
+        }
+    out["hosts"] = sorted({str(p.get("host")) for p in provenances})
+    return out

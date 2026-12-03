@@ -236,6 +236,10 @@ _RUNS_AGAIN = frozenset(
         "location_calibration_v4_rho65_transfer.pbs",
         "study1_burst_power.pbs",
         "study1_genuineness_validation.pbs",
+        # The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading (the owner's decision
+        # of 2026-12-03), written to these rules from the start.
+        "study1_genuineness_validation_period_pilot.pbs",
+        "study1_period_reading_pilot.pbs",
         "study1_phase4_control_run.pbs",
         "study1_phase4_control_sizing.pbs",
         "study1_phase4_recall_run.pbs",

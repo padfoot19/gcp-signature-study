@@ -35,13 +35,13 @@ from typing import Any, Final
 import numpy as np
 
 from gcpsig.controls.calibration_utils import ks_uniformity_test
+from gcpsig.controls.runners.null_stream import NULL_CONTROL_REPLICATE_FLOOR
 from gcpsig.controls.runners.pseudorandom_substrate import (
     ARM_ALPHA,
     ArmVerdict,
     read_phase5_arm,
     read_test_a_arm,
 )
-from gcpsig.controls.runners.uniformity import NULL_CONTROL_REPLICATE_FLOOR
 
 #: Every stream a replicate record carries, the arms' and the combinations' and D⁽²⁾'s.
 STREAM_FIELDS: Final[tuple[str, ...]] = (

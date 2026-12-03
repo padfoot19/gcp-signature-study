@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ import pandas as pd
 import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION, read_verdict_envelope
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SET_CONTROL_ID
@@ -309,6 +311,115 @@ class TestTheTable:
         assert status["window_rho_w"] == 5 and status["due"] == 3_195 and status["verdict"] == 0
 
 
+# ------------------------------------------------------------------------------- the dated pilot
+
+
+def _measure_plan(run: Run) -> None:
+    argv = ("measure-plan", "--calendar", str(run.calendar), "--out", str(run.out))
+    assert run.main(*argv) == 0
+
+
+class TestTheDatedPilot:
+    """The pre-R pilot's steps on its real task table, eight tasks, with planted rows.
+
+    Oracles: the design note of 2026-12-03 (two replicates a point, the pilot's seed, c = 0.5,
+    N = 30 and the recorded ρ* = 4.11e-4), typed here; §5.3 items 5 and 6 by hand
+    (``reading_records``) for the counts; and the envelope reader the gate uses.
+    """
+
+    def test_the_plan_is_at_the_pilots_seed_under_its_own_id(self, run: Run) -> None:
+        _measure_plan(run)
+        doc = run.plan()
+        assert doc["control_id"] == reading.MEASUREMENT_ID != reading.CONTROL_ID
+        echo = doc["echo"]
+        assert echo["seed"] == 2026120302
+        assert (echo["c_phi"], echo["n_eggs"], echo["rho_star"]) == (0.5, 30, 4.11e-4)
+        assert (echo["m_events"], echo["period_events"], echo["n_replicates"]) == (4, 3, 800)
+        argv = ("measure-plan", "--calendar", str(run.calendar), "--out", str(run.out))
+        assert run.main(*argv) == 1, "a plan is written once"
+
+    def test_the_real_task_table_runs_to_a_summary_the_verdict_s_audit_reads(
+        self, run: Run, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Eight tasks, dealt into one pack; each recorded once with its seed, commit and cost;
+        then summarised, and read back by the reader the gate uses."""
+        _measure_plan(run)
+        capsys.readouterr()
+        assert run.main("measure-packs", "--out", str(run.out), "--packs", "1") == 0
+        assert capsys.readouterr().out.split() == [str(k) for k in range(8)]
+        for task in range(8):
+            assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 0
+        assert run.drawn == list(reading.MEASUREMENT_TASKS)
+        assert run.main("measure-run", "--task", "7", "--out", str(run.out)) == 0
+        assert len(run.drawn) == 8, "a recorded task is skipped"
+        assert run.main("measure-packs", "--out", str(run.out), "--packs", "1") == 1
+        files = sorted((run.out / "records").glob("*.json"))
+        assert len(files) == 8
+        for path in files:
+            row = json.loads(path.read_text())
+            assert set(row) == reading.MEASUREMENT_ROW_KEYS
+            assert (row["seed"], row["git_commit"]) == (2026120302, COMMIT)
+            cost = row["provenance"]
+            assert cost["git_head"] == COMMIT and cost["workers"] == 1
+            assert cost["wall_s"] >= 0.0 and cost["peak_rss_self_gb"] > 0.0
+        assert run.main("measure-summary", "--out", str(run.out)) == 0
+        envelope = read_verdict_envelope(run.out / reading.MEASUREMENT_FILE)
+        assert envelope["control_id"] == reading.MEASUREMENT_ID != reading.CONTROL_ID
+        assert not (run.out / reading.VERDICT_FILE).exists()
+        result = envelope["result"]
+        assert result["seed"] == 2026120302 and result["record_failures"] == []
+        assert [t["task"] for t in result["tasks"]] == list(range(8))
+        for name, counts in result["counts"].items():
+            rows = [_planted(name, r) for r in (0, 1)]
+            assert counts["decision_rejections"] == reading_records.rejections_by_hand(rows)
+        assert run.main("measure-summary", "--out", str(run.out)) == 1, "written once"
+
+    def test_a_summary_is_refused_while_a_task_is_due(self, run: Run) -> None:
+        _measure_plan(run)
+        for task in range(7):
+            assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 0
+        assert run.main("measure-summary", "--out", str(run.out)) == 1
+        assert not (run.out / reading.MEASUREMENT_FILE).exists()
+
+    @pytest.mark.parametrize("task", [-1, 8, 800])
+    def test_a_task_off_the_pilots_table_draws_nothing(self, run: Run, task: int) -> None:
+        _measure_plan(run)
+        assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 1
+        assert run.drawn == []
+
+    @pytest.mark.parametrize(
+        "argv",
+        [("due",), ("packs", "--packs", "1"), ("run", "--task", "0"), ("compose",), ("status",)],
+        ids=["due", "packs", "run", "compose", "status"],
+    )
+    def test_the_lock_in_steps_refuse_the_pilots_directory(
+        self, run: Run, argv: tuple[str, ...]
+    ) -> None:
+        _measure_plan(run)
+        assert run.main(*argv, "--out", str(run.out)) == 1
+        assert run.drawn == [] and not (run.out / reading.VERDICT_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "argv",
+        [("measure-packs", "--packs", "1"), ("measure-run", "--task", "0"), ("measure-summary",)],
+        ids=["packs", "run", "summary"],
+    )
+    def test_the_pilots_steps_refuse_a_lock_in_directory(
+        self, run: Run, argv: tuple[str, ...]
+    ) -> None:
+        _provisional(run)
+        assert run.main(*argv, "--out", str(run.out)) == 1
+        assert run.drawn == [] and not (run.out / reading.MEASUREMENT_FILE).exists()
+
+    def test_a_pilot_plan_moved_off_its_seed_is_refused(self, run: Run) -> None:
+        _measure_plan(run)
+        doc = run.plan()
+        doc["echo"]["seed"] = RNG_SEED
+        (run.out / "plan.json").write_text(json.dumps(doc), encoding="utf-8")
+        assert run.main("measure-run", "--task", "0", "--out", str(run.out)) == 1
+        assert run.drawn == []
+
+
 # ------------------------------------------------------------------------------------- the job file
 
 
@@ -352,6 +463,13 @@ class PinnedJob:
 
 @pytest.fixture
 def pinned(tmp_path: Path) -> PinnedJob:
+    text = _JOB.read_text(encoding="utf-8")
+    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
+    return _pinned_at_a_stand_in(tmp_path, text, 'PRECOMMIT_SHA="set-at-R"')
+
+
+def _pinned_at_a_stand_in(tmp_path: Path, text: str, pin: str) -> PinnedJob:
+    """``text``'s job with ``pin`` replaced by a stand-in repository's commit."""
     repo = tmp_path / "repo"
     (repo / "src" / "gcpsig").mkdir(parents=True)
     (repo / "src" / "gcpsig" / "__init__.py").write_text("")
@@ -364,10 +482,8 @@ def pinned(tmp_path: Path) -> PinnedJob:
     sha = subprocess.run(
         [*git, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True
     ).stdout.strip()
-    text = _JOB.read_text(encoding="utf-8")
-    assert text.count('PRECOMMIT_SHA="set-at-R"') == 1
     job = tmp_path / "job.pbs"
-    job.write_text(text.replace('PRECOMMIT_SHA="set-at-R"', f'PRECOMMIT_SHA="{sha}"'))
+    job.write_text(text.replace(pin, f'PRECOMMIT_SHA="{sha}"'))
     calls = tmp_path / "calls"
     venv = tmp_path / "venv" / "bin"
     venv.mkdir(parents=True)
@@ -468,3 +584,96 @@ class TestTheJob:
     ) -> None:
         code, calls = pinned.run(**env)
         assert code != 0 and calls == []
+
+
+# ------------------------------------------------------------------------------- the pilot's job
+
+_PILOT_JOB = _ROOT / "scripts" / "hpc" / "calibration" / "study1_period_reading_pilot.pbs"
+_PIN = re.compile(r'^PRECOMMIT_SHA="([0-9a-f]{7,40})"$', re.M)
+
+
+def _pilot_code() -> str:
+    return "\n".join(
+        line
+        for line in _PILOT_JOB.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+
+
+@pytest.fixture
+def pilot(tmp_path: Path) -> PinnedJob:
+    text = _PILOT_JOB.read_text(encoding="utf-8")
+    (pin,) = _PIN.finditer(text)
+    return _pinned_at_a_stand_in(tmp_path, text, pin.group(0))
+
+
+class TestThePilotsJob:
+    """``scripts/hpc/calibration/study1_period_reading_pilot.pbs``: the pilot's steps, under the
+    calibration jobs' guards, at a stand-in clone. Oracle: the arguments a stand-in interpreter is
+    given, and the pinned commit's own files."""
+
+    def test_the_job_carries_the_guards(self) -> None:
+        code = _pilot_code()
+        assert "set -euo pipefail" in code
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            assert f"export {var}=1" in code
+        assert 'export PYTHONPATH="$REPO/src"' in code
+        assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+        assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT"' in code
+        assert 'git status --porcelain --untracked-files=all -- src "$SCRIPT"' in code
+        assert "SCRIPT=scripts/study1_period_reading.py" in code
+        assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
+
+    def test_the_pin_holds_the_measurement_mode(self) -> None:
+        """The pinned commit's module carries the pilot's seed and its driver the pilot's steps."""
+        (pin,) = _PIN.finditer(_PILOT_JOB.read_text(encoding="utf-8"))
+
+        def at_pin(path: str) -> str:
+            done = subprocess.run(
+                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if done.returncode != 0:
+                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
+            return done.stdout
+
+        module = at_pin("src/gcpsig/controls/runners/period_reading.py")
+        assert "MEASUREMENT_SEED: Final[int] = 2026120302" in module
+        driver = at_pin("scripts/study1_period_reading.py")
+        assert all(f'"{step}"' in driver for step in ("measure-plan", "measure-run"))
+
+    def test_a_task_runs_its_pilot_replicate_under_the_memory_timer(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="7")
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:] == ["measure-run", "--task", "7", "--out", str(pilot.tmp / "out")]
+        assert '/usr/bin/time -v "$PY" "$SCRIPT" measure-run' in _pilot_code()
+
+    def test_the_plan_step_plans_the_pilot_on_the_calendar(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="plan", CALENDAR="cal.json")
+        assert code == 0
+        assert calls == [
+            [calls[0][0], "measure-plan", "--calendar", "cal.json", "--out", str(pilot.tmp / "out")]
+        ]
+
+    def test_the_summary_step_summarises(self, pilot: PinnedJob) -> None:
+        code, calls = pilot.run(STEP="summary")
+        assert code == 0 and len(calls) == 1
+        assert calls[0][1:3] == ["measure-summary", "--out"]
+
+    @pytest.mark.parametrize(
+        "env",
+        [{"STEP": "run"}, {"STEP": "plan"}, {"STEP": "compose"}, {"PBS_ARRAY_INDEX": "0"}],
+        ids=["run-without-a-task", "plan-without-a-calendar", "a-lock-in-step", "no-step"],
+    )
+    def test_a_step_without_what_it_needs_runs_nothing(
+        self, pilot: PinnedJob, env: dict[str, str]
+    ) -> None:
+        code, calls = pilot.run(**env)
+        assert code != 0 and calls == []
+
+    def test_a_clone_whose_src_moved_runs_nothing(self, pilot: PinnedJob) -> None:
+        (pilot.tmp / "repo" / "src" / "gcpsig" / "shadow.py").write_text("")
+        code, calls = pilot.run(STEP="run", PBS_ARRAY_INDEX="0")
+        assert code == 3 and calls == []

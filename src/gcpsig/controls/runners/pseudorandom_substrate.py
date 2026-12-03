@@ -51,7 +51,7 @@ from gcpsig.acquisition.clean import DEFAULT_ROTTEN_EGG_SPEC, clean_archive
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.config import RNG_SEED, TUNING_SET
 from gcpsig.controls.pseudorandom_clone import clone_archive
-from gcpsig.controls.runners.uniformity import (
+from gcpsig.controls.runners.null_stream import (
     TYPE_I_RATE_LEVEL,
     NullStreamVerdict,
     null_stream_rule,

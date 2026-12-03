@@ -10,9 +10,11 @@
 # WHAT: scripts/study1_directional_cells_trigger.py (gcpsig.controls.runners.directional_cells_trigger),
 #   one step per submission, chosen by STEP:
 #   STEP=run (array -J 0-5, one directional cell a subjob): 200 replicates at the verification's
-#     construction (30 eggs, 900-s windows, 450 event / 4,500 baseline windows, tau_s = 3, L = 5,
+#     construction (30 eggs, 900-s windows, 465 event / 4,650 baseline windows, tau_s = 3, L = 5,
 #     c = 0.5), each drawn on RNG_SEED and stream 7_601, Test B's p-values at B = 10,000, appended to
-#     OUTDIR/<label>.jsonl as it finishes; a resubmitted subjob draws only what is missing.
+#     OUTDIR/<label>.jsonl as it finishes; a resubmitted subjob draws only what is missing. M = 465,
+#     the calibration's, since the owner's decision of 2026-12-03 (the recorded verification drew
+#     450 / 4,500); the costs below were priced at 450 and scale about linearly, about 3% more.
 #   STEP=compose (one job, light): every cell's records at this commit composed, each cell's trigger
 #     read, the verdict OUTDIR/directional_cells_trigger.json written once and read back. It goes
 #     into the verdict directory K is composed from (scripts/study1_lock_k.py).
