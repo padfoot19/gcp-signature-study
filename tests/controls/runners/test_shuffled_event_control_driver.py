@@ -471,3 +471,10 @@ def test_the_job_runs_this_driver_behind_the_lock_in_guards() -> None:
     assert "gcpsig.__file__" in job and 'PYTHONPATH="$REPO/src"' in job
     assert 'run --task "$TASK" --tasks "$TASKS"' in job and '--pilot "$PILOT"' in job
     assert "plan --real --event-set-verdict" in job
+
+
+def test_the_event_set_id_it_reads_is_the_calibration_s_own() -> None:
+    """The driver types the id, to stay off the anchor (§7.8-D3); this pins it to the source."""
+    from gcpsig.controls.runners.event_set_calibration import CONTROL_ID
+
+    assert _driver().EVENT_SET_CONTROL_ID == CONTROL_ID

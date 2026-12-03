@@ -74,6 +74,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import gcpsig.controls.runners.shuffled_event as se
 from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
     Contact,
@@ -84,19 +85,17 @@ from gcpsig.acquisition.phase1_run import (
 from gcpsig.acquisition.registry import EventRegistry, load_event_registry
 from gcpsig.config import TUNING_SET
 from gcpsig.controls.phase4_scan_run import write_exclusive
-from gcpsig.controls.runners import shuffled_event as se
 from gcpsig.controls.runners._verdict import (
     read_verdict_envelope,
     start_state,
     unmoved,
     write_verdict,
 )
-from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SET_CONTROL_ID
 from gcpsig.controls.runners.null_control_verdict import (
     compose_null_control,
     null_control_verdict_failures,
 )
-from gcpsig.controls.runners.uniformity import (
+from gcpsig.controls.runners.null_stream import (
     NULL_CONTROL_REPLICATE_FLOOR,
     SHUFFLED_EVENT_CONTROL_ID,
 )
@@ -107,6 +106,11 @@ from gcpsig.network.phase5 import NULL_DRAWS, require_null_draws
 from gcpsig.supervised.phase3.run import HEADLINE_T
 
 _REPO = Path(__file__).resolve().parents[1]
+#: The event-set verdict's control id, read for the selected c. Typed here, not imported from
+#: ``event_set_calibration``, which reaches ``gcpsig.controls.anchor``: this driver reads the real
+#: tuning archive, so §7.8-D3's quarantine keeps it off the anchor
+#: (``tests/controls/test_anchor_quarantine.py``). A test pins it to the calibration's own id.
+EVENT_SET_CONTROL_ID = "§6.8.7+§9.1+§9.2 (event-set)"
 PLAN_FILE = "plan.json"
 VERDICT_FILE = "shuffled_event.json"
 RECORDS = "placements"
