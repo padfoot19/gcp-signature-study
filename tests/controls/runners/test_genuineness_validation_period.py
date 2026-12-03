@@ -770,3 +770,123 @@ def test_a_small_count_is_a_count_the_composition_reads() -> None:
     result = gv.compose_period_validation(recs, plan=plan, years=EVENT_YEARS)
     assert (result.halves["uniform"].reading, result.passed) == ("passed", True)
     assert GateVerdict.SURVIVED.value in result.halves["uniform"].verdicts
+
+
+# ----------------------------------------------------------------------------------- the dated pilot
+
+
+class TestTheDatedPilot:
+    """The pre-R pilot (the owner's decision of 2026-12-03; the design note of that date).
+
+    Oracles: the design note's seed, table and counts, typed here; the lock-in run's root,
+    ``SeedSequence(RNG_SEED, spawn_key=(6_861, half, r))``, written out by hand; the verdict's own
+    audit (``record_failures``), which the summary must report rather than swallow.
+    """
+
+    def test_the_seed_is_the_pilots_own_and_draws_none_of_the_lock_in_streams(self) -> None:
+        assert gv.MEASUREMENT_SEED == 2026120301 != RNG_SEED
+        pilot = par.pilot_plan()
+        for half, r in gv.MEASUREMENT_TASKS:
+            drawn = gv.replicate_seed(pilot, half, r).generate_state(4).tolist()
+            lock_in = np.random.SeedSequence(
+                RNG_SEED, spawn_key=(6_861, gv.HALVES.index(half), r)
+            ).generate_state(4)
+            by_hand = np.random.SeedSequence(
+                2026120301, spawn_key=(6_861, gv.HALVES.index(half), r)
+            ).generate_state(4)
+            assert drawn == by_hand.tolist() and drawn != lock_in.tolist()
+
+    def test_the_seed_is_written_in_no_other_code(self) -> None:
+        """Fixed in code once: the driver reads the constant, never a copy of it."""
+        hits = [
+            p.relative_to(_ROOT).as_posix()
+            for root in ("src", "scripts")
+            for p in sorted((_ROOT / root).rglob("*.py"))
+            if re.search(r"(?<![\d_])2_?026_?120_?301(?![\d_])", p.read_text(encoding="utf-8"))
+        ]
+        assert hits == ["src/gcpsig/controls/runners/genuineness_validation_period.py"]
+
+    def test_the_task_table_is_two_replicates_a_half(self) -> None:
+        assert gv.MEASUREMENT_TASKS == (
+            ("uniform", 0),
+            ("uniform", 1),
+            ("carrier", 0),
+            ("carrier", 1),
+        )
+        assert [gv.measurement_task(k) for k in range(4)] == list(gv.MEASUREMENT_TASKS)
+        for bad in (-1, 4, True, 1.0):
+            with pytest.raises(ValueError):
+                gv.measurement_task(bad)  # type: ignore[arg-type]
+
+    def test_the_summary_reads_every_record_and_reports_what_each_task_cost(self) -> None:
+        plan = par.pilot_plan()
+        rows = par.pilot_rows(plan, EVENT_YEARS, held={1: False})
+        summary = gv.summarise_pilot(list(reversed(rows)), plan=plan, years=EVENT_YEARS)
+        assert (summary.measurement, summary.seed) == (gv.MEASUREMENT_ID, 2026120301)
+        assert summary.measurement != gv.CONTROL_ID
+        assert summary.config_echo["seed"] == 2026120301
+        assert summary.record_failures == []
+        assert [(t["task"], t["half"], t["replicate"]) for t in summary.tasks] == [
+            (0, "uniform", 0),
+            (1, "uniform", 1),
+            (2, "carrier", 0),
+            (3, "carrier", 1),
+        ]
+        assert summary.held == {"uniform": [1, 2], "carrier": [2, 2]}
+        assert summary.tasks[1]["verdict"] == "triggered"
+        assert summary.cost["tasks"] == 4
+        assert summary.cost["wall_s"] == {"min": 50_400.0, "median": 59_400.0, "max": 72_000.0}
+        assert summary.cost["peak_rss_self_gb"]["max"] == 1.4
+        assert summary.cost["hosts"] == ["atlas-node"]
+        assert "no pass rate" in summary.note
+
+    def test_a_record_the_gate_does_not_read_is_reported_not_swallowed(self) -> None:
+        plan = par.pilot_plan()
+        rows = par.pilot_rows(plan, EVENT_YEARS)
+        rows[2]["record"]["held"] = False  # the carrier triggered on egg 0, so it held
+        summary = gv.summarise_pilot(rows, plan=plan, years=EVENT_YEARS)
+        assert len(summary.record_failures) == 1 and "carrier" in summary.record_failures[0]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            "lock-in-seed",
+            "a-task-due",
+            "a-task-twice",
+            "another-seed",
+            "another-replicate",
+            "a-key",
+        ],
+    )
+    def test_a_summary_that_cannot_be_the_pilots_is_refused(self, change: str) -> None:
+        plan = par.pilot_plan()
+        rows = par.pilot_rows(plan, EVENT_YEARS)
+        if change == "lock-in-seed":
+            plan = replace(plan, seed=RNG_SEED)
+            rows = [{**row, "seed": RNG_SEED} for row in rows]
+        elif change == "a-task-due":
+            rows.pop()
+        elif change == "a-task-twice":
+            rows.append(rows[0])
+        elif change == "another-seed":
+            rows[0]["seed"] = RNG_SEED
+        elif change == "another-replicate":
+            rows[0]["record"]["replicate"] = 1
+        else:
+            del rows[0]["provenance"]
+        with pytest.raises(ValueError):
+            gv.summarise_pilot(rows, plan=plan, years=EVENT_YEARS)
+
+    def test_the_summary_written_as_the_arms_verdict_does_not_read_as_one(
+        self, tmp_path: Path
+    ) -> None:
+        """Even under the arm's control id, a summary is not what the composition writes."""
+        plan = par.pilot_plan()
+        summary = gv.summarise_pilot(
+            par.pilot_rows(plan, EVENT_YEARS), plan=plan, years=EVENT_YEARS
+        )
+        path = tmp_path / "relabelled.json"
+        write_verdict(summary, path, control_id=gv.CONTROL_ID, git_commit="a" * 40, manifest={})
+        assert gv.period_validation_verdict_failures(
+            read_verdict_envelope(path), **_floors_context()
+        )

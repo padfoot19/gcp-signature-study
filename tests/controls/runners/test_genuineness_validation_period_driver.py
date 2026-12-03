@@ -28,6 +28,7 @@ import pandas as pd
 import pytest
 
 from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners import genuineness_validation_period as gv
 from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION, read_verdict_envelope
@@ -400,6 +401,148 @@ class TestTheRealTaskTable:
         status = json.loads(capsys.readouterr().out)
         assert status["uniform"] == {"recorded": 200, "first_stage_held": 190, "of": 200}
         assert status["due"] == 1700 + 200 and status["verdict"] == 0
+
+
+# ------------------------------------------------------------------------------- the dated pilot
+
+
+def _measure_plan(run: Run) -> None:
+    argv = ("measure-plan", "--calendar", str(run.calendar), "--out", str(run.out))
+    assert run.main(*argv) == 0
+
+
+class TestTheDatedPilot:
+    """The pre-R pilot's steps on its real task table, four tasks, with planted rows.
+
+    Oracles: the design note of 2026-12-03 (two replicates a half, the pilot's seed, §9.2's
+    provisional floors, c = 0.5 and N = 30), typed here; the verdict's audit, which the summary
+    reports; and the envelope reader the gate uses (``read_verdict_envelope``).
+    """
+
+    def test_the_plan_is_at_the_pilots_seed_under_its_own_id(self, run: Run) -> None:
+        _measure_plan(run)
+        doc = run.plan()
+        assert doc["control_id"] == gv.MEASUREMENT_ID != gv.CONTROL_ID
+        echo = doc["echo"]
+        assert echo["seed"] == 2026120301
+        assert (echo["floor_keep"], echo["floor_flip"], echo["c_phi"], echo["n_eggs"]) == (
+            4.528e-6,
+            7.403e-6,
+            0.5,
+            30,
+        )
+        assert echo["m_events"] == 3 and echo["left"] == {"223": pf.FEWER_THAN_FIVE_WEEKS}
+        assert echo["count"] == floors_records_count()
+        argv = ("measure-plan", "--calendar", str(run.calendar), "--out", str(run.out))
+        assert run.main(*argv) == 1, "a plan is written once"
+
+    def test_the_real_task_table_runs_to_a_summary_the_gate_s_audit_reads(
+        self, run: Run, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Four tasks, dealt into one pack; each recorded once with its seed, commit and cost;
+        then summarised, and read back by the reader the gate uses."""
+        _measure_plan(run)
+        run.holds["uniform"] = lambda r: r == 0
+        capsys.readouterr()
+        assert run.main("measure-packs", "--out", str(run.out), "--packs", "1") == 0
+        assert capsys.readouterr().out.split() == ["0", "1", "2", "3"]
+        for task in range(4):
+            assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 0
+        assert run.drawn == list(gv.MEASUREMENT_TASKS)
+        assert run.main("measure-run", "--task", "3", "--out", str(run.out)) == 0
+        assert len(run.drawn) == 4, "a recorded task is skipped"
+        assert run.main("measure-packs", "--out", str(run.out), "--packs", "1") == 1
+        files = sorted((run.out / "records").glob("*.json"))
+        assert [f.name for f in files] == [
+            "carrier_0000.json",
+            "carrier_0001.json",
+            "uniform_0000.json",
+            "uniform_0001.json",
+        ]
+        for path in files:
+            row = json.loads(path.read_text())
+            assert set(row) == gv.MEASUREMENT_ROW_KEYS
+            assert (row["seed"], row["git_commit"]) == (2026120301, COMMIT)
+            cost = row["provenance"]
+            assert cost["git_head"] == COMMIT and cost["workers"] == 1
+            assert cost["wall_s"] >= 0.0 and cost["peak_rss_self_gb"] > 0.0
+        assert run.main("measure-summary", "--out", str(run.out)) == 0
+        envelope = read_verdict_envelope(run.out / gv.MEASUREMENT_FILE)
+        assert envelope["control_id"] == gv.MEASUREMENT_ID
+        assert envelope["control_id"] != gv.CONTROL_ID
+        assert not (run.out / gv.VERDICT_FILE).exists()
+        result = envelope["result"]
+        assert result["seed"] == 2026120301 and result["record_failures"] == []
+        assert result["held"] == {"uniform": [1, 2], "carrier": [2, 2]}
+        assert [t["task"] for t in result["tasks"]] == [0, 1, 2, 3]
+        assert result["cost"]["tasks"] == 4
+        assert run.main("measure-summary", "--out", str(run.out)) == 1, "written once"
+
+    def test_a_summary_is_refused_while_a_task_is_due(self, run: Run) -> None:
+        _measure_plan(run)
+        for task in (0, 1, 2):
+            assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 0
+        assert run.main("measure-summary", "--out", str(run.out)) == 1
+        assert not (run.out / gv.MEASUREMENT_FILE).exists()
+
+    @pytest.mark.parametrize("task", [-1, 4, 1900])
+    def test_a_task_off_the_pilots_table_draws_nothing(self, run: Run, task: int) -> None:
+        _measure_plan(run)
+        assert run.main("measure-run", "--task", str(task), "--out", str(run.out)) == 1
+        assert run.drawn == []
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ("due",),
+            ("packs", "--packs", "1"),
+            ("run", "--task", "0"),
+            ("compose",),
+            ("status",),
+        ],
+        ids=["due", "packs", "run", "compose", "status"],
+    )
+    def test_the_lock_in_steps_refuse_the_pilots_directory(
+        self, run: Run, argv: tuple[str, ...]
+    ) -> None:
+        """The pilot's plan is not the arm's: no lock-in step reads it or draws on it."""
+        _measure_plan(run)
+        assert run.main(*argv, "--out", str(run.out)) == 1
+        assert run.drawn == [] and not (run.out / gv.VERDICT_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "argv",
+        [("measure-packs", "--packs", "1"), ("measure-run", "--task", "0"), ("measure-summary",)],
+        ids=["packs", "run", "summary"],
+    )
+    def test_the_pilots_steps_refuse_a_lock_in_directory(
+        self, run: Run, argv: tuple[str, ...]
+    ) -> None:
+        _provisional(run)
+        assert run.main(*argv, "--out", str(run.out)) == 1
+        assert run.drawn == [] and not (run.out / gv.MEASUREMENT_FILE).exists()
+
+    def test_a_pilot_plan_moved_off_its_seed_is_refused(self, run: Run) -> None:
+        _measure_plan(run)
+        doc = run.plan()
+        doc["echo"]["seed"] = RNG_SEED
+        (run.out / "plan.json").write_text(json.dumps(doc), encoding="utf-8")
+        assert run.main("measure-run", "--task", "0", "--out", str(run.out)) == 1
+        assert run.drawn == []
+
+    def test_a_row_of_another_commit_is_refused(self, run: Run) -> None:
+        _measure_plan(run)
+        assert run.main("measure-run", "--task", "0", "--out", str(run.out)) == 0
+        path = run.out / "records" / "uniform_0000.json"
+        row = json.loads(path.read_text())
+        path.write_text(json.dumps({**row, "git_commit": "b" * 40}))
+        assert run.main("measure-run", "--task", "1", "--out", str(run.out)) == 1
+        assert run.drawn == [("uniform", 0)]
+
+
+def floors_records_count() -> dict[str, int]:
+    """The registered two-stage count, typed from amendment 2026-11-30 (third entry)."""
+    return {"first": 200, "pass_at": 197, "fail_at": 181, "second": 1900, "second_pass_at": 1805}
 
 
 # ------------------------------------------------------------------------------------- the job file

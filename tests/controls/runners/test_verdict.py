@@ -639,3 +639,41 @@ class TestTheImportManifest:
         write_verdict(_toy_result(), path, control_id="§9.3", git_commit="abc123")
         recorded = json.loads(path.read_text())["import_manifest"]
         assert "src/gcpsig/controls/runners/_verdict.py" in recorded["files"]
+
+
+class TestCostOf:
+    """``cost_of``: what a pilot's tasks cost, from their provenance records.
+
+    Oracle: the least, the median (the mean of the middle two of an even count) and the most,
+    computed here by hand on four tasks.
+    """
+
+    @staticmethod
+    def _rows() -> list[dict[str, Any]]:
+        return [
+            {"wall_s": w, "peak_rss_self_gb": g, "host": h}
+            for w, g, h in ((10.0, 1.0, "b"), (40.0, 4.0, "a"), (20.0, 3.0, "a"), (30.0, 2.0, "b"))
+        ]
+
+    def test_each_field_reads_its_least_median_and_most(self) -> None:
+        cost = _verdict.cost_of(self._rows())
+        assert cost["tasks"] == 4 and cost["hosts"] == ["a", "b"]
+        assert cost["wall_s"] == {"min": 10.0, "median": 25.0, "max": 40.0}
+        assert cost["peak_rss_self_gb"] == {"min": 1.0, "median": 2.5, "max": 4.0}
+
+    def test_a_record_of_its_own_process_reads(self) -> None:
+        started = datetime.now(timezone.utc)
+        row = _verdict.run_provenance(started=started, wall_s=1.5, workers=1, git_head="abc")
+        cost = _verdict.cost_of([row])
+        assert cost["wall_s"]["median"] == 1.5 and cost["peak_rss_self_gb"]["max"] > 0.0
+
+    @pytest.mark.parametrize("bad", [None, "1.0", True, -1.0, float("nan"), float("inf")], ids=repr)
+    def test_a_cost_that_is_not_a_number_is_refused(self, bad: Any) -> None:
+        rows = self._rows()
+        rows[2]["wall_s"] = bad
+        with pytest.raises(ValueError):
+            _verdict.cost_of(rows)
+
+    def test_no_task_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            _verdict.cost_of([])

@@ -3101,6 +3101,20 @@ commitments:
       the central statistic only, and no code reads the period rule in the validation today.
       Both reasons are closed: (1) by the owner's decision, amendment 2026-11-30 (third entry);
       (2) by s1-fold-2015's merge to main (801aea1), which brought the period-set drawing.
+      THE PRE-R PILOT, a dated measurement (the owner's decision of 2026-12-03;
+      docs/preregistration_design_notes.md 2026-12-03), BUILT, NOT RUN: the same construction on
+      two replicates a half (MEASUREMENT_TASKS, 4 tasks), at the dry run's provisional floors,
+      c = 0.5 and N = 30, at its own seed 2026120301 (MEASUREMENT_SEED, fixed before any replicate),
+      so it draws none of the lock-in run's RNG_SEED streams (tested against the lock-in root). Its
+      records carry the seed, the commit and each task's wall time and peak memory (run_provenance);
+      summarise_pilot reads each through record_failures and reports cost (_verdict.cost_of) and
+      held counts of two, no pass rate. Its plan and summary carry MEASUREMENT_ID, never CONTROL_ID:
+      the lock-in steps refuse its directory, and the gate refuses its summary among the verdicts
+      (an unknown control) and refuses it relabelled as this verdict on its seed
+      (test_aggregator.py TestADatedPilotIsNotTheVerdict; the unknown-id and config-audit call sites
+      each deleted and each deletion killed). Job:
+      scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs, one 12-core pack. It
+      gates nothing; its result is owed to docs/phase6_diagnostics.md with the seed.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -11637,6 +11651,19 @@ commitments:
       1.5 GB a task, sized at 3 GB. Stated departures: generator (ii) is Gaussian and the null
       binomial, as the engine draws events against baselines; a second two overlapping tiles share
       is drawn once a tile, as in the floors.
+      THE PRE-R PILOT, a dated measurement (the owner's decision of 2026-12-03;
+      docs/preregistration_design_notes.md 2026-12-03), BUILT, NOT RUN: the same construction on
+      two replicates a point (MEASUREMENT_TASKS, 8 tasks), at the dry run's c = 0.5, N = 30 and
+      rho* = 4.11e-4, at its own seed 2026120302 (MEASUREMENT_SEED, fixed before any replicate):
+      every replicate's root is [2026120302, slot, rho, c, r] where the lock-in run's is
+      [RNG_SEED, ...] (tested by hand). Its records carry the seed, the commit and each task's wall
+      time and peak memory (run_provenance); summarise_pilot reads each through record_failures and
+      reports cost and counts of two, no power. Its plan and summary carry MEASUREMENT_ID, never
+      CONTROL_ID: the lock-in steps refuse its directory, the gate refuses its summary among the
+      verdicts, and relabelled or composed at its seed the gate does not read it as the reading
+      (test_aggregator.py TestADatedPilotIsNotTheVerdict). Job:
+      scripts/hpc/calibration/study1_period_reading_pilot.pbs, one 12-core pack. It gates nothing;
+      its result is owed to docs/phase6_diagnostics.md with the seed.
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1

@@ -51,6 +51,17 @@ cuts (:func:`due_tasks`).
 **Streams.** Every draw descends from ``SeedSequence(RNG_SEED, spawn_key=(STREAM, half, r))``,
 :data:`STREAM` = 6,861, a tag no other module or dated measurement uses.
 
+**The dated pilot** (the owner's decision of 2026-12-03; ``docs/preregistration_design_notes.md``
+2026-12-03). Before R, the same construction is run on a small task table, two replicates a half
+(:data:`MEASUREMENT_TASKS`), to measure Atlas's time and memory a task and to check that a
+replicate runs end to end and that the gate's audit reads its record. It is a dated measurement:
+its plan is at :data:`MEASUREMENT_SEED`, fixed here before any replicate, so its draws descend from
+that seed where the lock-in run's descend from ``RNG_SEED``, and it draws none of the lock-in
+run's streams. Its summary (:func:`summarise_pilot`) is written under :data:`MEASUREMENT_ID`, never
+:data:`CONTROL_ID`: placed among the verdicts, the lock-in gate refuses it as a control it does not
+know, and relabelled as the arm's verdict, its echo's seed is refused. Two replicates a half learn
+no pass rate; the pilot gates nothing.
+
 **Departures, stated.**
 
 - The carrier's draw is generator (i)'s binomial at a shifted rate, the construction §6.8.6 names
@@ -100,6 +111,7 @@ from gcpsig.controls.genuineness import (
 from gcpsig.controls.genuineness_control import CARRIER_EGG, carrier_triggered, egg_name
 from gcpsig.controls.period_gate import period_gate
 from gcpsig.controls.runners import period_floors as pf
+from gcpsig.controls.runners._verdict import cost_of
 from gcpsig.controls.runners.genuineness_validation import (
     CARRIER_DELTA_SIGMA,
     TWO_STAGE,
@@ -803,3 +815,148 @@ def period_validation_verdict_failures(
         if _plain(result.get(key)) != stored[key]:
             failures.append(f"its {key} are not what its records compose to")
     return failures
+
+
+# ---------------------------------------------------------------------------
+# The dated pilot (the owner's decision of 2026-12-03)
+# ---------------------------------------------------------------------------
+
+#: The pilot's seed. A dated measurement carries its own, fixed in code before any replicate and
+#: recorded with the result (CLAUDE.md; amendment 2026-10-08). The pilot's plan is at it, so every
+#: draw descends from ``SeedSequence(MEASUREMENT_SEED, spawn_key=(STREAM, half, r))``, where the
+#: lock-in run's descend from ``RNG_SEED``: the pilot draws none of the lock-in run's streams.
+MEASUREMENT_SEED: Final[int] = 2026120301
+#: The pilot summary's id, where a verdict carries its control id. It is not :data:`CONTROL_ID` and
+#: the lock-in gate knows no such id, so a summary placed among the verdicts refuses lock-in.
+MEASUREMENT_ID: Final[str] = "§6.8.6 (period) pilot, a dated measurement of 2026-12-03"
+#: The pilot summary's file name under the pilot's directory; never :data:`VERDICT_FILE`.
+MEASUREMENT_FILE: Final[str] = "pilot_summary.json"
+#: The replicates of each half the pilot draws.
+MEASUREMENT_REPLICATES: Final[tuple[int, ...]] = (0, 1)
+#: The pilot's task table, in task order: task k draws ``MEASUREMENT_TASKS[k]``, a half and a
+#: replicate. Four tasks.
+MEASUREMENT_TASKS: Final[tuple[tuple[str, int], ...]] = tuple(
+    (half, r) for half in HALVES for r in MEASUREMENT_REPLICATES
+)
+#: The keys of a pilot task's record file: its commit, plan and seed, its task, what it cost
+#: (:func:`~gcpsig.controls.runners._verdict.run_provenance`), and the replicate's record.
+MEASUREMENT_ROW_KEYS: Final[frozenset[str]] = frozenset(
+    {"git_commit", "plan_sha256", "seed", "task", "provenance", "record"}
+)
+#: What the pilot can and cannot say, carried in its summary.
+MEASUREMENT_NOTE: Final[str] = (
+    "A dated measurement before R, at its own seed: Atlas's time and memory a task, and whether a "
+    "replicate runs end to end and the gate's audit reads its record. Two replicates a half learn "
+    "no pass rate. It is not §10's verdict, draws none of the lock-in run's streams, and gates "
+    "nothing."
+)
+
+
+def measurement_task(index: int) -> tuple[str, int]:
+    """Return the half and replicate the pilot's task ``index`` draws.
+
+    Raises
+    ------
+    ValueError
+        If ``index`` is not an int in ``[0, len(MEASUREMENT_TASKS))``.
+    """
+    if type(index) is not int or not 0 <= index < len(MEASUREMENT_TASKS):
+        raise ValueError(f"the pilot has tasks 0 to {len(MEASUREMENT_TASKS) - 1}; got {index!r}")
+    return MEASUREMENT_TASKS[index]
+
+
+@dataclass(frozen=True)
+class PeriodPilotSummary:
+    """The pilot's summary: what each task cost, and the gate's audit of each record.
+
+    Not a verdict: no half is read by the two-stage count, and nothing here passes or fails.
+    """
+
+    #: :data:`MEASUREMENT_ID`.
+    measurement: str
+    #: :data:`MEASUREMENT_SEED`, recorded with the result.
+    seed: int
+    #: The plan's echo (:func:`plan_echo`), its seed the pilot's.
+    config_echo: dict[str, Any]
+    #: Each task in table order: its half and replicate, its provenance, and what its gate read.
+    tasks: list[dict[str, Any]]
+    #: The tasks' wall time and peak memory (:func:`~gcpsig.controls.runners._verdict.cost_of`).
+    cost: dict[str, Any]
+    #: Every way a record is not what its own readings give, by the verdict's audit
+    #: (:func:`record_failures`, which recomposes each gate from its subsets): empty when the gate
+    #: reads every record.
+    record_failures: list[str]
+    #: Each half's replicates that held, ``[held, drawn]``: a count, not a rate.
+    held: dict[str, list[int]]
+    note: str = MEASUREMENT_NOTE
+
+
+def summarise_pilot(
+    rows: Sequence[Mapping[str, Any]], *, plan: PeriodValidationPlan, years: Sequence[int]
+) -> PeriodPilotSummary:
+    """Summarise the pilot's task records (:data:`MEASUREMENT_ROW_KEYS`), refusing while one is due.
+
+    Raises
+    ------
+    ValueError
+        If the plan is not at :data:`MEASUREMENT_SEED`, ``years`` is not one an event, a row is
+        malformed, of another seed, not its task's half and replicate, or a task's twice, or a
+        task is not yet recorded.
+    """
+    if plan.seed != MEASUREMENT_SEED:
+        raise ValueError(
+            f"the pilot reads at its seed {MEASUREMENT_SEED}; the plan is at {plan.seed}"
+        )
+    if len(years) != plan.m_events:
+        raise ValueError(f"{len(years)} years against the plan's {plan.m_events} events")
+    by_task: dict[int, Mapping[str, Any]] = {}
+    for row in rows:
+        if set(row) != MEASUREMENT_ROW_KEYS:
+            raise ValueError(f"a pilot row holds {sorted(row)}, not {sorted(MEASUREMENT_ROW_KEYS)}")
+        task = row["task"]
+        half, replicate = measurement_task(task)
+        record = row["record"]
+        if not isinstance(record, Mapping) or (record.get("half"), record.get("replicate")) != (
+            half,
+            replicate,
+        ):
+            raise ValueError(f"task {task}'s record is not {half} replicate {replicate}")
+        if row["seed"] != plan.seed or task in by_task:
+            raise ValueError(f"task {task}: another seed's row, or the task's second")
+        by_task[task] = row
+    due = [k for k in range(len(MEASUREMENT_TASKS)) if k not in by_task]
+    if due:
+        raise ValueError(f"the pilot's tasks {due} are not yet recorded")
+    failures: list[str] = []
+    tasks: list[dict[str, Any]] = []
+    for k, (half, replicate) in enumerate(MEASUREMENT_TASKS):
+        record = by_task[k]["record"]
+        failures.extend(record_failures(record, plan=plan, years=years))
+        tasks.append(
+            {
+                "task": k,
+                "half": half,
+                "replicate": replicate,
+                "provenance": dict(by_task[k]["provenance"]),
+                "carrying_half": record["carrying_half"],
+                "verdict": record["verdict"],
+                "triggering_subset": record["triggering_subset"],
+                "held": record["held"],
+            }
+        )
+    held = {
+        half: [
+            sum(bool(t["held"]) for t in tasks if t["half"] == half),
+            sum(t["half"] == half for t in tasks),
+        ]
+        for half in HALVES
+    }
+    return PeriodPilotSummary(
+        measurement=MEASUREMENT_ID,
+        seed=MEASUREMENT_SEED,
+        config_echo=plan_echo(plan),
+        tasks=tasks,
+        cost=cost_of([by_task[k]["provenance"] for k in range(len(MEASUREMENT_TASKS))]),
+        record_failures=failures,
+        held=held,
+    )

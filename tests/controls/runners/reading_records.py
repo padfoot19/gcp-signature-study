@@ -139,3 +139,51 @@ def rejections_by_hand(rows: Sequence[Mapping[str, Any]], alpha: float = 0.05) -
         by_hand(float(r["p_central"]), float(r["p_keep"]), float(r["p_flip"]))["p_decision"] < alpha
         for r in rows
     )
+
+
+#: A pilot task's cost as :func:`~gcpsig.controls.runners._verdict.run_provenance` records it,
+#: planted: 0.75 hours and 1.5 GB, the build's workstation figures (the lock-in job's header).
+PILOT_PROVENANCE: dict[str, Any] = {
+    "git_head": "a" * 40,
+    "host": "atlas-node",
+    "started": "2026-12-03T00:00:00+00:00",
+    "wall_s": 2_700.0,
+    "workers": 1,
+    "peak_rss_self_gb": 1.5,
+    "peak_rss_worker_gb": 0.0,
+}
+
+
+def pilot_plan() -> reading.ReadingPlan:
+    """The all-pass directory's plan at the pilot's seed."""
+    return plan(seed=reading.MEASUREMENT_SEED)
+
+
+def pilot_rows(the_plan: reading.ReadingPlan) -> list[dict[str, Any]]:
+    """Every pilot task's record file, planted: task k's record is its point's replicate, its three
+    p from :func:`pattern`, and its cost :data:`PILOT_PROVENANCE`, a minute more each task."""
+    return [
+        {
+            "git_commit": "a" * 40,
+            "plan_sha256": "b" * 64,
+            "seed": the_plan.seed,
+            "task": k,
+            "provenance": {**PILOT_PROVENANCE, "wall_s": 2_700.0 + 60.0 * k},
+            "record": record(name, r, *pattern(POINT_NAMES.index(name), r)),
+        }
+        for k, (name, r) in enumerate(reading.MEASUREMENT_TASKS)
+    ]
+
+
+def pilot_envelope() -> dict[str, Any]:
+    """The pilot's summary as its driver writes it, under the pilot's id, as JSON."""
+    the_plan = pilot_plan()
+    summary = reading.summarise_pilot(pilot_rows(the_plan), plan=the_plan)
+    return {
+        "schema_version": VERDICT_SCHEMA_VERSION,
+        "control_id": reading.MEASUREMENT_ID,
+        "timestamp": "2026-12-03T00:00:00+00:00",
+        "git_commit": "a" * 40,
+        "notes": "test fixture",
+        "result": json.loads(json.dumps(asdict(summary))),
+    }
