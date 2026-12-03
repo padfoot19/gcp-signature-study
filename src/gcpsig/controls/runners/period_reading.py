@@ -6,7 +6,10 @@ the central rule alone (:mod:`gcpsig.controls.runners.event_set_calibration`). T
 gating nothing, the power of Test A's decision p, §5.3's item 6: twice the smaller of the central
 rule's p and the period rule's pair, at most 1 (:func:`gcpsig.supervised.period_rule.combined_p`).
 Phase 5's §6.8.3 arm, ρ*_P5 and its floor, §10's Test-B trigger and §9.2(e)'s level shares stay on
-the central rule, and nothing here reads them.
+the central rule, and nothing here reads them. The lock-in gate reads the verdict as a warning only
+(:func:`gcpsig.controls.runners.aggregator._warning_entries_for_period_reading`): reported when it
+reads, warned of when it is missing or does not, refusing, blocking and demoting nothing, since §10
+has no row for it. The owner kept it warning-only on 2026-12-03.
 
 **The points** (:data:`POINTS`), :data:`N_REPLICATES` replicates each, the central curve's count:
 
@@ -51,14 +54,19 @@ rules saturate the decision p is 2/10,001 and the central rule carries it.
 ξ₀, drawn exactly as the engine draws a window at ξ₀, and the binomial null at any second of it
 outside registered time (on the registered calendar 11 events, whose window holding the median
 second is shorter than 900 s). Where every second is registered the window is the engine's at ξ₀,
-bit for bit.
+bit for bit. The owner kept those seconds null on 2026-12-03: the field placement injects at
+registered time only, the central window's seconds outside it included.
 
 **Departures, stated.**
 
 - Generator (ii) is the Gaussian common-factor construction and the null the discrete binomial, so
   an injected second is drawn by the one and a null second by the other, as the engine draws its
-  event windows against its baselines. The two share their first three moments; the Gaussian's
-  fourth exceeds the binomial's by 1/(100 N) in the network z.
+  event windows against its baselines. The two share their first three moments, so there is no
+  difference at the second; the Gaussian's fourth exceeds the binomial's by 1/(100 N) in the
+  network z (a binomial(200, ½) egg's z has excess kurtosis (1 − 6pq)/(npq) = −1/100, and the
+  network's normalised sum of N independent eggs −1/(100 N), so its E[z⁴] is 3 − 1/(100 N)).
+  That is about 4% of the fourth-moment effect ξ₀ itself makes, 6(N − 1)ξ₀: 3.3 × 10⁻⁴ against
+  7.4 × 10⁻³ at N = 30, 0.045. Disclosed, not changed: the owner's decision of 2026-12-03.
 - A second two of an event's tiles share (registered windows that overlap: on the registered
   calendar event 96) is drawn once a tile, as the floors draw it, and §5.3's window goes into the
   block of the registered window it is centred in (:func:`locate_central`).

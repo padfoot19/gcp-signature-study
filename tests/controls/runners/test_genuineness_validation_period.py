@@ -890,3 +890,128 @@ class TestTheDatedPilot:
         assert gv.period_validation_verdict_failures(
             read_verdict_envelope(path), **_floors_context()
         )
+
+
+# ------------------------------------------------------------------------- the cap's disclosure
+
+#: Twenty events: three in 2000 (0.15, over the cap), two in 2001 (0.10, at it, admissible) and one
+#: in each of 2002 to 2016 (0.05).
+TWENTY = (2000, 2000, 2000, 2001, 2001, *range(2002, 2017))
+SMALL = TwoStageCount(first=2, pass_at=2, fail_at=0, second=4, second_pass_at=3)
+
+
+class TestTheCapsDisclosure:
+    """The subsets the 10% cap keeps from triggering, disclosed in the verdict (the owner's decision
+    of 2026-12-03). Oracles: the cap by hand on typed calendars; the gate's own rows on a replicate
+    (production's ``period_gate`` through ``excluded_by_share_cap``); and on the registered
+    calendar, the registry's count of 2026-11-30, "2011 holds 47 of the 464 events, 0.101"."""
+
+    def test_a_year_over_the_cap_is_listed_and_one_at_it_is_not(self) -> None:
+        assert gv.cap_excluded(TWENTY, 30) == [
+            {
+                "family": "calendar_year",
+                "name": "year-2000",
+                "events": 3,
+                "of": 20,
+                "share": 0.15,
+            }
+        ]
+
+    def test_eggs_over_the_cap_are_listed_and_at_it_are_not(self) -> None:
+        """At eight eggs each holds 1/8, over the cap; at ten, 1/10, at it."""
+        eight = [row for row in gv.cap_excluded(TWENTY, 8) if row["family"] == "single_egg"]
+        assert [row["name"] for row in eight] == [f"egg-{e}" for e in range(8)]
+        assert {row["share"] for row in eight} == {0.125}
+        assert [row["name"] for row in gv.cap_excluded(TWENTY, 10)] == ["year-2000"]
+
+    def test_nothing_to_share_is_refused(self) -> None:
+        for years, eggs in (((), 30), (TWENTY, 0)):
+            with pytest.raises(ValueError):
+                gv.cap_excluded(years, eggs)
+
+    def test_it_is_what_the_gate_excludes_on_a_replicate(
+        self, replicates: dict[str, dict[str, Any]]
+    ) -> None:
+        """On the reduced calendar every year holds at least 1/7: each is listed, with the share
+        the gate's own row carries; twelve eggs hold 1/12 each, and none is."""
+        from gcpsig.controls.genuineness import SubsetFamily, SubsetResult, excluded_by_share_cap
+
+        disclosed = gv.cap_excluded(YEARS, TINY.n_eggs)
+        assert [row["name"] for row in disclosed] == [
+            f"year-{y}" for y in (2003, 2005, 2007, 2010, 2011, 2013)
+        ]
+        for record in replicates.values():
+            rows = [SubsetResult(SubsetFamily(f), n, s, e) for f, n, s, e in record["subsets"]]
+            gate = [
+                (s.family.value, s.name, s.event_window_share)
+                for s in excluded_by_share_cap(rows)
+                if s.family in (SubsetFamily.CALENDAR_YEAR, SubsetFamily.SINGLE_EGG)
+            ]
+            assert gate == [(row["family"], row["name"], row["share"]) for row in disclosed]
+
+    def test_the_verdict_carries_it_and_the_audit_reads_it_again(self) -> None:
+        plan = replace(PLAN, m_events=len(TWENTY), count=SMALL)
+        holds = {half: [True, True] for half in gv.HALVES}
+        result = gv.compose_period_validation(
+            par.records(holds, plan=plan, years=TWENTY), plan=plan, years=TWENTY
+        )
+        assert [row["name"] for row in result.cap_excluded] == ["year-2000"]
+        doc = par.envelope_of(result)
+        unread: dict[str, Any] = dict.fromkeys(_floors_context())
+        assert gv.period_validation_verdict_failures(doc, **unread) == []
+        for tampered in ([], [{**result.cap_excluded[0], "events": 2}]):
+            edited = copy.deepcopy(doc)
+            edited["result"]["cap_excluded"] = tampered
+            assert gv.period_validation_verdict_failures(edited, **unread) != []
+
+    def test_on_the_registered_calendar_it_is_2011(self, registered_calendar: Path) -> None:
+        """Counted on the calendar the run reads (``docs/testing_instructions.md`` §2.8)."""
+        from gcpsig.controls.runners.phase4_enrichment_control import (
+            load_calendar,
+            load_main_set_calendar,
+        )
+
+        calendar = load_main_set_calendar(registered_calendar)
+        kept, left = pf.admitted_calendar(calendar, rejected=load_calendar(registered_calendar)[1])
+        events = pf.event_tiles(kept)
+        years = gv.event_years(kept, events)
+        assert len(years) == 464 and set(left) == {223}
+        assert gv.cap_excluded(years, 30) == [
+            {
+                "family": "calendar_year",
+                "name": "year-2011",
+                "events": 47,
+                "of": 464,
+                "share": 47 / 464,
+            }
+        ]
+        assert sorted(set(years)) == list(range(2000, 2016))
+
+
+_SNAPSHOT = _ROOT / "data" / "registry" / "pred_formal_2026-09-26.html"
+_SIZING = _ROOT / "scripts" / "study1_phase4_control_sizing.py"
+
+
+@pytest.fixture(scope="module")
+def registered_calendar(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The calendar file the calendar step writes from the pinned snapshot, at this code: the
+    twin of ``test_period_reading.py``'s, skipped where the snapshot is absent, as in CI."""
+    import argparse
+    import hashlib
+    import importlib.util
+    import sys
+
+    from gcpsig.controls.runners.phase4_enrichment_control import MAIN_SET_CALENDAR_SHA256
+
+    if not _SNAPSHOT.exists():
+        pytest.skip("GCP's registry page is not in the repository")
+    spec = importlib.util.spec_from_file_location("study1_phase4_control_sizing", _SIZING)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["study1_phase4_control_sizing"] = module
+    spec.loader.exec_module(module)
+    out = tmp_path_factory.mktemp("calendar")
+    assert module.cmd_calendar(argparse.Namespace(html=str(_SNAPSHOT), out=str(out))) == 0
+    path = out / "calendar.json"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == MAIN_SET_CALENDAR_SHA256
+    return path

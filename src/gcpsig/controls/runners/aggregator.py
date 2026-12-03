@@ -3581,7 +3581,8 @@ def _warning_entries_for_period_reading(verdicts: Mapping[str, dict[str, Any]]) 
     N_cal, final ρ* and M; its period events, calendar and the events left against the period
     floors' verdict's; and its echo against the registered construction
     (:data:`~gcpsig.controls.runners.period_reading.REGISTERED_ECHO`). A comparison whose verdict
-    is absent is skipped: that verdict's own gate reads its absence.
+    is absent is skipped: that verdict's own gate reads its absence. Warning-only by the owner's
+    decision of 2026-12-03, which kept it so (``s1-calibration-period-reading``).
     """
     envelope = verdicts.get(PERIOD_READING_CONTROL_ID)
     if envelope is None:

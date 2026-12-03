@@ -3040,6 +3040,8 @@ commitments:
       - gcpsig.controls.runners.genuineness_validation_period.compose_period_validation
       - gcpsig.controls.runners.genuineness_validation_period.period_validation_verdict_failures
       - gcpsig.controls.runners.genuineness_validation_period.STREAM
+      - gcpsig.controls.runners.genuineness_validation_period.cap_excluded
+      - gcpsig.controls.genuineness.excluded_by_share_cap
       - gcpsig.controls.runners.aggregator._genuineness_period_failure
     exercised_by:
       - tests/controls/runners/test_genuineness_validation_period.py
@@ -3115,6 +3117,23 @@ commitments:
       each deleted and each deletion killed). Job:
       scripts/hpc/calibration/study1_genuineness_validation_period_pilot.pbs, one 12-core pack. It
       gates nothing; its result is owed to docs/phase6_diagnostics.md with the seed.
+      DECIDED 2026-12-03 by the owner, and recorded here and in the module's docstring: (a) THE
+      YEAR SUBSET IS DISCLOSED, NOT CHANGED. On the registered calendar 2011 holds 47 of the 464
+      events, 0.101, over the 10% cap, so its removal is run and reported in every replicate and can
+      never trigger; the other fifteen years hold 17 to 40 events each and stay admissible. The same
+      holds in production's gate on the archive. BUILT: the verdict's cap_excluded lists each subset
+      the cap excludes whose share the calendar fixes (cap_excluded: the years over the cap, and the
+      eggs if 1/N is), computed from the verdict's own event_years, and the gate's audit
+      (period_validation_verdict_failures) reads it again, so a verdict hiding or inventing an
+      entry does not read and demotes; production's gate report (supervised/phase3/driver.py,
+      results["gate"]["cap_excluded"]) lists the same through genuineness.excluded_by_share_cap.
+      Tested on the calendar the pinned snapshot builds (2011 alone, 47 of 464; skipped where the
+      snapshot is absent, as in CI), on typed calendars at and over the cap, and against the gate's
+      own rows on a drawn replicate. (b) The carrier construction is kept (the departure above).
+      (c) OWED TEXT, protocol not edited: "runs on to 1,900" counts 1,900 replicates in all, the
+      first 200 among them, so a half's second stage draws replicates 200 to 1,899 (as built:
+      TwoStageCount.second = 1,900). That clarification belongs in §6.8.6's text at its next
+      amendment.
   - id: s1-genuineness-gate-subset-roster
     study: 1
     source: >
@@ -11685,6 +11704,14 @@ commitments:
       (test_aggregator.py TestADatedPilotIsNotTheVerdict). Job:
       scripts/hpc/calibration/study1_period_reading_pilot.pbs, one 12-core pack. It gates nothing;
       its result is owed to docs/phase6_diagnostics.md with the seed.
+      DECIDED 2026-12-03 by the owner, recorded here and in the module's docstring: (a) the reading
+      stays warning-only at the gate (aggregator._warning_entries_for_period_reading; §10 has no
+      row for it). (b) Under the field placement the central window's seconds outside registered
+      time stay the binomial null (11 events on the registered calendar). (c) The Gaussian against
+      binomial difference is disclosed, not changed: the two agree to the third moment, so there is
+      none at the second; the Gaussian's fourth moment of the network z exceeds the binomial's by
+      1/(100N), about 4% of the fourth-moment effect xi0 itself makes, 6(N - 1)xi0 (3.3e-4 against
+      7.4e-3 at N = 30: 0.045).
 
   - id: s1-gcp-scale-anchor-bracket
     study: 1

@@ -39,6 +39,7 @@ from typing import Any, Final
 
 from gcpsig.acquisition.phase1_run import require_reproduced
 from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.controls.genuineness import excluded_by_share_cap
 from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
@@ -622,6 +623,17 @@ def run_phase3(
                     "es_without": subset.es_without,
                 }
                 for subset in gate.subsets
+            ],
+            # Each subset of a triggering family whose share keeps it from triggering, disclosed
+            # (the owner's decision of 2026-12-03): on a period-carried rejection on the
+            # registered calendar, the year 2011, 47 of 464 events.
+            "cap_excluded": [
+                {
+                    "family": subset.family.value,
+                    "name": subset.name,
+                    "share": subset.event_window_share,
+                }
+                for subset in excluded_by_share_cap(gate.subsets, share_cap=gate.share_cap)
             ],
         },
         "signed_shift": shift,

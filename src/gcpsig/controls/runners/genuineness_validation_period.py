@@ -41,6 +41,9 @@ the replicate's own stream, as a uniform effect's are of them.
 **The count** is the two-stage count both arms read
 (:func:`~gcpsig.controls.runners.genuineness_validation.read_half`): 200 replicates a half, passing
 at 197 or more and failing at 181 or fewer, otherwise run on to 1,900 and passing at 1,805 or more.
+"Runs on to 1,900" counts 1,900 in all, the first 200 among them (the owner's clarification of
+2026-12-03, which §6.8.6's text owes at its next amendment): the second stage draws replicates 200
+to 1,899.
 
 **The task table.** A replicate costs about 13 to 20 core-hours (the egg removals recompute every
 tile of every schedule thirty-one times), so the run is one replicate a task: task k is replicate
@@ -66,7 +69,8 @@ no pass rate; the pilot gates nothing.
 
 - The carrier's draw is generator (i)'s binomial at a shifted rate, the construction §6.8.6 names
   and the floors' push uses; the central arm adds 0.1 to the carrier's z on a binomial null. The
-  two have the same mean shift; the binomial's variance is smaller by a part in 2·10⁴.
+  two have the same mean shift; the binomial's variance is smaller by a part in 2·10⁴. The owner
+  kept this construction on 2026-12-03.
 - An event's tiles are all kept: synthetic tiles have every second and every egg, so no position
   fails §4.2's null bar or §5.1's complete sub-path.
 - The events are the ones the period rule reads, as the floors read them: the caller passes the
@@ -75,6 +79,12 @@ no pass rate; the pilot gates nothing.
   464 of 465; #223 has fewer than five admissible weeks). The verdict records their count, the
   calendar's digest and what is left, and the gate reads all three against the floors' verdict,
   so the arm and the floors cannot read two event sets.
+- The years are the calendar's own, and a year holding more than 10% of the events can never
+  trigger: on the registered calendar 2011 holds 47 of the 464, 0.101, so its removal is run and
+  reported in every replicate and cannot trigger, as in production's gate on the archive. The
+  owner chose on 2026-12-03 to disclose this, not change it: the verdict lists each subset the
+  cap excludes, computed from the calendar (:func:`cap_excluded`), and the gate's audit reads the
+  list again from the verdict's years.
 
 References
 ----------
@@ -89,6 +99,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
@@ -100,6 +111,7 @@ import numpy.typing as npt
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.genuineness import (
+    ADMISSIBLE_SHARE,
     ATTENUATION_CUT,
     N_INTEGRITY_METRICS,
     GateVerdict,
@@ -319,6 +331,56 @@ def event_years(
         int(centred_window_start(sorted(by_event[tiles.event_id]), HEADLINE_T).year)
         for tiles in events
     )
+
+
+def cap_excluded(
+    years: Sequence[int], n_eggs: int, *, share_cap: float = ADMISSIBLE_SHARE
+) -> list[dict[str, Any]]:
+    """Return each subset whose share the calendar fixes and the cap keeps from triggering.
+
+    A disclosure (the owner's decision of 2026-12-03). A calendar year's share is its events over
+    the events, as production's period gate reads it (:func:`gcpsig.controls.period_gate.
+    period_gate`), and an egg's is 1/N, every egg reporting in every second of a synthetic tile.
+    A year or an egg over ``share_cap`` is run and reported in every replicate and can never
+    trigger (:func:`gcpsig.controls.genuineness.excluded_by_share_cap`). On the registered calendar
+    it is 2011 alone: 47 of 464 events, 0.101. The sliver is not listed: its share depends on each
+    replicate's §6.9.4 draw, and is at most a tenth of a tertile, 16 of 464 events there.
+
+    Each entry is ``{"family", "name", "events", "of", "share"}``, years in calendar order and then
+    eggs; ``events`` and ``of`` are the year's events and the events, or 1 and N for an egg.
+
+    Raises
+    ------
+    ValueError
+        If there is no event or fewer than one egg.
+    """
+    if not years or n_eggs < 1:
+        raise ValueError(f"{len(years)} events and {n_eggs} eggs: nothing to share out")
+    n = len(years)
+    counts = Counter(int(y) for y in years)
+    out: list[dict[str, Any]] = [
+        {
+            "family": SubsetFamily.CALENDAR_YEAR.value,
+            "name": f"year-{year}",
+            "events": counts[year],
+            "of": n,
+            "share": float(counts[year] / n),
+        }
+        for year in sorted(counts)
+        if counts[year] / n > share_cap
+    ]
+    if 1.0 / n_eggs > share_cap:
+        out.extend(
+            {
+                "family": SubsetFamily.SINGLE_EGG.value,
+                "name": egg_name(egg),
+                "events": 1,
+                "of": n_eggs,
+                "share": 1.0 / n_eggs,
+            }
+            for egg in range(n_eggs)
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -676,6 +738,10 @@ class PeriodValidationResult:
     passed: bool
     #: Each half's first stage, ``(held, of)``, which decided whether it ran on.
     first_stage: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: Each subset whose share the calendar fixes over the 10% cap, so that it can never trigger
+    #: (:func:`cap_excluded`): on the registered calendar the year 2011. A disclosure (the owner's
+    #: decision of 2026-12-03), read again by the gate's audit from :attr:`event_years`.
+    cap_excluded: list[dict[str, Any]] = field(default_factory=list)
 
 
 def compose_period_validation(
@@ -734,6 +800,7 @@ def compose_period_validation(
         halves=halves,
         passed=all(h.reading == HalfReading.PASSED.value for h in halves.values()),
         first_stage=first_stage,
+        cap_excluded=cap_excluded(years, plan.n_eggs),
     )
 
 
@@ -761,7 +828,8 @@ def period_validation_verdict_failures(
     event set; each is ``None`` where its verdict is absent or holds none, which the gate refuses
     elsewhere. Every record is
     read again (:func:`record_failures`) and the halves, the readings and ``passed`` recomposed
-    from them by the two-stage count; a stored value that is not what the records give fails.
+    from them by the two-stage count, and the cap's disclosure from the verdict's years
+    (:func:`cap_excluded`); a stored value that is not what the records give fails.
     Empty if none. The echo's agreement with the registered construction is the gate's config
     audit (:data:`REGISTERED_ECHO`).
     """
@@ -811,7 +879,7 @@ def period_validation_verdict_failures(
     except (KeyError, TypeError, ValueError) as unreadable:
         return [f"its records do not compose ({unreadable})"]
     stored = _plain(asdict(recomposed))
-    for key in ("halves", "passed", "first_stage", "config_echo"):
+    for key in ("halves", "passed", "first_stage", "config_echo", "cap_excluded"):
         if _plain(result.get(key)) != stored[key]:
             failures.append(f"its {key} are not what its records compose to")
     return failures

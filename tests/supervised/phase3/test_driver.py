@@ -364,6 +364,16 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     }
     by_name = {row["name"]: row for row in gate["subsets"]}
     assert by_name["year-2007"]["es_without"] == 0.0  # every event is in 2007
+    # The cap's disclosure (the owner's decision of 2026-12-03): every subset of a triggering
+    # family over 10% of the evidence, by §6.8.6's admissibility typed here; 2007 holds it all.
+    by_hand = [
+        {"family": row["family"], "name": row["name"], "share": row["share"]}
+        for row in gate["subsets"]
+        if row["family"] in {"single_egg", "calendar_year", "integrity_sliver"}
+        and row["share"] > 0.10
+    ]
+    assert gate["cap_excluded"] == by_hand
+    assert {"family": "calendar_year", "name": "year-2007", "share": 1.0} in by_hand
     # The central rule's gate, run here whichever rule carried the record's: its full statistic
     # is the headline's, and egg 1's leave-out, the first re-run, is the pipeline's own steps on
     # an index without the egg, on the gate's first stream, its windows read without the egg.

@@ -6336,6 +6336,7 @@ class TestGenuinenessPeriodArmRow:
             "read-at-other-floors",
             "on-another-calendar",
             "223-read",
+            "a-subset-the-cap-excludes-hidden",
         ],
     )
     def test_a_verdict_that_does_not_read_demotes(
@@ -6359,6 +6360,12 @@ class TestGenuinenessPeriodArmRow:
             result["config_echo"]["floor_keep"] = 1.0e-3
         elif edit == "on-another-calendar":
             result["config_echo"]["calendar_sha256"] = "1" * 64
+        elif edit == "a-subset-the-cap-excludes-hidden":
+            # The fixture's years hold 29 of 464 events each, nothing over the cap; a disclosure
+            # that is not what its years give does not read (the owner's decision of 2026-12-03).
+            assert result["cap_excluded"] == []
+            year = {"family": "calendar_year", "name": "year-2011", "events": 47, "of": 464}
+            result["cap_excluded"] = [{**year, "share": 47 / 464}]
         else:
             result["config_echo"]["left"] = {}
         self._rewrite(verdict_dir, envelope)
