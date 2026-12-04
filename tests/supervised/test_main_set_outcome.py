@@ -50,8 +50,9 @@ from gcpsig.controls.synthetic import PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as p5
 from gcpsig.registered import RegisteredValues, load_registered
+from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.combination import Verdict, Zone, zone_of
-from gcpsig.supervised.ledger import EntryState
+from gcpsig.supervised.ledger import EntryState, assemble_ledger
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions, write_lock_in_demotions
 from gcpsig.supervised.outcome import (
@@ -67,6 +68,7 @@ from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.period import prepare_period_blocks
 from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.supplementaries_run import SupplementariesRun
 from tests.acquisition.phase1_days import phase1_envelope
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
 from tests.network.test_phase5_run import EVENTS, LAST, _event, _WithExtremes
@@ -215,6 +217,9 @@ class World:
     phase5: Path
     phase4_setup: Setup
     out: Path
+    #: §7.8's supplementaries' record, written only by the tests that read it
+    #: (:func:`_supplementaries`).
+    supplementaries: Path | None = None
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
         """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
@@ -225,7 +230,11 @@ class World:
         path.write_text(json.dumps(doc, indent=2, sort_keys=True))
         if name == "phase1":
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
-            for run in ("phase3", "phase5"):
+            for run in (
+                "phase3",
+                "phase5",
+                *(("supplementaries",) if self.supplementaries else ()),
+            ):
                 self.edit(run, lambda d: d["phase1_verdict"].update(sha256=sha))
 
     def inputs(self, *, gate: Gate | None = None) -> mso.MainSetInputs:
@@ -247,9 +256,18 @@ class World:
             registration=self.repo.registration,
             calibration=None,
             blobs_at_r=self.repo.blobs,
+            supplementaries=(
+                None
+                if self.supplementaries is None
+                else mso.InputDocument.read(self.supplementaries)
+            ),
         )
 
     def argv(self) -> list[str]:
+        given = [] if self.supplementaries is None else [str(self.supplementaries)]
+        return [*(["--supplementaries-record", *given] if given else []), *self._argv()]
+
+    def _argv(self) -> list[str]:
         return [
             "--phase1-verdict", str(self.phase1),
             "--phase3-record", str(self.phase3),
@@ -2048,3 +2066,238 @@ class TestTheDriverWritesOnce:
         monkeypatch.setattr(script, "unmoved", moved)
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+
+# ------------------------------------------------------------------ §7.8's supplementaries
+
+
+@pytest.fixture(scope="module")
+def supplementaries(
+    phase5_dry: dict[str, Any], tmp_path_factory: pytest.TempPathFactory
+) -> SupplementariesRun:
+    """A1, A2 and C1, each by its own function, on synthetic windows for Phase 5's events.
+
+    At K's c and K's null-draw count (the world's registered values differ from these only in R
+    and Phase 5's floor), so a record written from them is K's run.
+    """
+    registered = load_registered(_written(_document(), tmp_path_factory.mktemp("k")))
+    return recs.supplementaries_run(
+        phase5_dry["events"],
+        c_phi=Phase3Config.from_registered(registered).c_phi,
+        null_draws=p5.Phase5Config.from_registered(registered).null_draws,
+    )
+
+
+def _supplementaries(
+    world: World, run: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Any]:
+    """Write ``run`` as the real driver's record, tied to the world's runs; return it."""
+    path = world.tmp / "supp" / "supplementaries_record.json"
+    recs.write_supplementaries_record(
+        run,
+        path,
+        config=Phase3Config.from_registered(world.registered),
+        phase5_config=p5.Phase5Config.from_registered(world.registered),
+        phase3=world.phase3,
+        commit=world.repo.registration,
+        phase1_seen=_phase1_seen(world),
+        manifest=recs.tie_manifest(world.repo.blobs),
+        monkeypatch=monkeypatch,
+    )
+    world.supplementaries = path
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return doc
+
+
+def _json(value: Any) -> Any:
+    return json.loads(json.dumps(value))
+
+
+class TestTheSupplementaries:
+    """§7.8's five, read from their record into §12.1's ledger (amendment 2026-11-28, sixth entry).
+
+    Oracles: each analysis's own result, computed here (:func:`recs.supplementaries_run`), and the
+    ledger's own assembly of those results (:func:`gcpsig.supervised.ledger.assemble_ledger`); the
+    composer must add nothing to either. The record's audits are refused one change at a time
+    against the unchanged record's report.
+    """
+
+    def test_with_no_record_all_five_are_listed_not_run_with_the_reason(self, world: World) -> None:
+        report = mso.compose_outcome_report(world.inputs())
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        for key in mso.SUPPLEMENTARY_KEYS:
+            assert by_key[key]["state"] == EntryState.NOT_RUN.value
+            assert by_key[key]["why_not_run"] == mso.NOT_RUN_SUPPLEMENTARIES
+        assert report["supplementaries"]["given"] is False
+        assert "supplementaries" not in report["inputs"]
+
+    def test_a_record_enters_a1_a2_and_c1_with_their_own_numbers(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        doc = _supplementaries(world, supplementaries, monkeypatch)
+        given: list[dict[str, Any]] = []
+        real = assemble_ledger
+
+        def recording(**kw: Any) -> Any:
+            given.append(kw)
+            return real(**kw)
+
+        monkeypatch.setattr(mso, "assemble_ledger", recording)
+        report = mso.compose_outcome_report(world.inputs())
+        run = supplementaries
+        # The ledger is given the results computed here, equal field for field: the record's JSON
+        # carries each float exactly, and the composer adds nothing.
+        assert given[0]["lagged_correlation"] == run.lagged.result
+        assert given[0]["sub_window_scan"] == run.scan
+        assert given[0]["per_event_distribution"] == run.per_event
+        assert given[0]["per_category_level1"] is given[0]["origin_type_stratification"] is None
+        block = report["supplementaries"]
+        assert block["given"] is True
+        assert run.lagged.result is not None
+        assert block["lagged_correlation"] == _json(asdict(run.lagged.result))
+        assert block["sub_window_scan"] == _json(asdict(run.scan))
+        p3 = json.loads(world.phase3.read_text())
+        assert block["per_event_distribution"] == {
+            **_json(asdict(run.per_event)),
+            "phase3_statistic": p3["test_a_decision"]["statistic"],
+        }
+        assert block["carrying_rule"] == {
+            "rule": p3["test_a_decision"]["carrier"],
+            "half": p3["period_rule"]["carrying_half"],
+        }
+        assert (
+            report["inputs"]["supplementaries"]["sha256"]
+            == hashlib.sha256(
+                world.supplementaries.read_bytes()  # type: ignore[union-attr]
+            ).hexdigest()
+        )
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        for key in ("lagged_correlation", "sub_window_scan", "per_event_distribution"):
+            assert by_key[key]["state"] == EntryState.REPORTED.value
+            assert by_key[key]["p_value"] is None and by_key[key]["statistics"]
+        for key in ("per_category_level1", "origin_type_stratification"):
+            assert by_key[key]["state"] == EntryState.NOT_RUN.value
+            assert by_key[key]["why_not_run"] == doc["not_run"][key] == sr.NOT_RUN[key]
+
+    def test_a1_the_record_did_not_run_is_listed_with_the_record_s_reason(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _supplementaries(world, supplementaries, monkeypatch)
+        why = "Not run: the lag-augmented construction refused a window on the archive: planted"
+
+        def not_run(d: dict[str, Any]) -> None:
+            del d["lagged_correlation"]
+            d["not_run"]["lagged_correlation"] = why
+
+        world.edit("supplementaries", not_run)
+        report = mso.compose_outcome_report(world.inputs())
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        assert by_key["lagged_correlation"]["state"] == EntryState.NOT_RUN.value
+        assert by_key["lagged_correlation"]["why_not_run"] == why
+        assert by_key["sub_window_scan"]["state"] == EntryState.REPORTED.value
+        assert "lagged_correlation" not in report["supplementaries"]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(synthetic_stand_in=True), id="a-dry-run"),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(sha256="e" * 64), id="another-phase1-verdict"
+            ),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(git_commit="f" * 40), id="another-commit"
+            ),
+            pytest.param(
+                lambda d: d["provenance"]["import_manifest"].update(clean=False),
+                id="an-unclean-tree",
+            ),
+            pytest.param(
+                lambda d: d["provenance"].update(exploratory_reason="a test"), id="exploratory"
+            ),
+            pytest.param(lambda d: d["config"].update(c_phi=1.0), id="another-phase3-config"),
+            pytest.param(lambda d: d["phase5_config"].update(B=99), id="another-phase5-config"),
+            pytest.param(lambda d: d["span"].update(first_day="2001-01-01"), id="another-span"),
+            pytest.param(lambda d: d["registry"].update(sha256="1" * 64), id="another-registry"),
+            pytest.param(lambda d: d.update(schema_version=2), id="another-form"),
+            pytest.param(
+                lambda d: d["not_run"].update(sub_window_scan="Not run: x"), id="run-and-not-run"
+            ),
+            pytest.param(
+                lambda d: d["not_run"].pop("origin_type_stratification"), id="neither-run-nor-not"
+            ),
+            pytest.param(lambda d: d["not_run"].update(per_category_level1=" "), id="no-reason"),
+            pytest.param(
+                lambda d: d["phase3_record"].update(sha256="2" * 64), id="another-phase3-record"
+            ),
+            pytest.param(
+                lambda d: d["phase3_record"].update(carrier="period"), id="another-carrier"
+            ),
+            pytest.param(
+                lambda d: d["phase3_record"].update(carrying_half="flip"), id="another-half"
+            ),
+            pytest.param(
+                lambda d: d["per_event_distribution"]["result"].update(
+                    reading="period rule, keep half"
+                ),
+                id="c1-on-another-reading",
+            ),
+            pytest.param(
+                lambda d: d["per_event_distribution"]["result"]["contributions"].__setitem__(
+                    0, "x"
+                ),
+                id="c1-a-contribution-not-a-number",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation"]["event_ids"].reverse(), id="a1-other-events"
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation"].update(
+                    n_baselines=d["lagged_correlation"]["n_baselines"] + 1
+                ),
+                id="a1-baselines-miscounted",
+            ),
+            pytest.param(
+                lambda d: d["lagged_correlation"]["result"].update(null_draws=30),
+                id="a1-another-draw-count",
+            ),
+            pytest.param(
+                lambda d: d["sub_window_scan"]["event_ids"].pop(), id="a2-events-not-its-scan-s"
+            ),
+        ],
+    )
+    def test_a_record_the_report_cannot_vouch_for_is_refused(
+        self,
+        change: Callable[[dict[str, Any]], Any],
+        world: World,
+        supplementaries: SupplementariesRun,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Each change is one audit's (mirror: the unchanged record's report, above)."""
+        _supplementaries(world, supplementaries, monkeypatch)
+        world.edit("supplementaries", change)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source in {"supplementaries", "inputs"}
+
+    def test_a_phase5_record_naming_no_events_refuses_a_record_whose_a1_ran(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _supplementaries(world, supplementaries, monkeypatch)
+        world.edit("phase5", lambda d: d.pop("events"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "supplementaries"
+
+    def test_the_driver_reads_the_record_given_and_refuses_one_it_cannot(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _supplementaries(world, supplementaries, monkeypatch)
+        good = world.supplementaries.read_bytes()  # type: ignore[union-attr]
+        world.edit("supplementaries", lambda d: d.update(synthetic_stand_in=True))
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+        world.supplementaries.write_bytes(good)  # type: ignore[union-attr]
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["supplementaries"]["given"] is True
+        assert written["inputs"]["supplementaries"]["sha256"] == hashlib.sha256(good).hexdigest()
