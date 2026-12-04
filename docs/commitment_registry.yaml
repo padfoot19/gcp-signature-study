@@ -5942,6 +5942,9 @@ commitments:
       Phase 5's triple has no sub-paths, so the tile refusal does not arise there. §8's active-egg
       strata read the central window, as
       the amendment leaves them.
+      2026-12-04 (the owner's decision on the strata): §8's active-egg strata read the central rule
+      only, beside §6.1's table and §8's depth and kernel arms; recorded in
+      s1-active-egg-count-sensitivity with the reasoning.
 
   - id: s1-period-rule-battery
     study: 1
@@ -13238,6 +13241,17 @@ commitments:
       robustness set and §4's roster paragraph, and both were amended.
       docs/phase4_diagnostics.md 2026-05-15 queues an exploratory Phase-4 refit on the buckets as
       written before this amendment; it is unscheduled and outside this entry.
+      DECIDED 2026-12-04 by the owner (the strata build's three questions, as recommended): (1) the
+      strata read the CENTRAL rule only. §8 cuts by "the event window's number of active eggs",
+      "each event against its own matched baselines", and §5.3's second rule says "§4.5's matched
+      baselines are the central window's, and this rule does not read them": a period block spans
+      many tiles whose egg counts differ and whose shadows are not matched on egg count, so
+      stratifying it would need a rule the protocol does not give. No sentence names the strata
+      central-only (§5.3 names §6.1's table and §8's depth and kernel arms), so this is recorded as
+      the owner's reading; (2) the only minimum is the estimator's own, two events and two
+      baselines a stratum (§6.9.5's n >= 8 is for bootstrap intervals, which §8's arms do not use);
+      a smaller stratum is recorded not run with its count; (3) the strata draw from their own
+      stream, tag 7401 (reports.STRATA_STREAM), with no amendment: no protocol text names a stream.
 
   - id: s1-topk-enrichment-retired
     study: 1
