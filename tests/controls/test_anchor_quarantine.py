@@ -176,6 +176,9 @@ _CALIBRATION_SCRIPTS = frozenset(
         "study1_period_tree.py",  # rho_window_equivalent: stage 2 injects its multiples, as stage 1 does
         "study1_period_tree_pointers.py",  # Z0 and rho_window_equivalent: its windows are drawn at them
         "study1_phase4_build_conformance.py",
+        # Phase 5's period reading against period-wide generator (v), a design measurement
+        # (2026-12-04): its magnitudes are multiples of rho_w(N, S_e); it reads no archive file.
+        "study1_phase5_period_v.py",
         "study1_phase4_combined_design.py",
         "study1_phase4_combined_power.py",  # through study1_phase4_combined_design (lens 2, C1)
         "study1_phase4_control_run.py",

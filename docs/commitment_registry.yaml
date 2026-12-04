@@ -7805,6 +7805,12 @@ commitments:
       search and the design Phase 5's
       joint headline alone (network.phase5.phase5_joint_headline), a final run §6.9.9 alone. The
       joint headline costs 0.133 s a draw at 468 + 4,680 windows, about 23 minutes a search set.
+      2026-12-04, THE PROVISIONAL POINT MEASURED: 8.739 × ρ_w, Phase 5's central reading's 0.80
+      crossing for the genuine simulation at the battery geometry by the period-floor rule, 40 sets
+      at each of 3, 5.33, 9.49, 16.87 and 30 (docs/alternatives_diagnostics.md 2026-12-04). The
+      lock-in plan's --provisional is 8.739 (the placeholder was 9.49); its search grid runs 4.37
+      to 17.48. The period reading against a period-wide (v) crosses at 17.05 × ρ_w(N, S_e)
+      (docs/phase5_diagnostics.md 2026-12-05), reported, gating nothing.
 
   - id: s1-phase5-primary-object
     study: 1
