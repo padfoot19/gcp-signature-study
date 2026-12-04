@@ -3788,14 +3788,44 @@ commitments:
       out-of-range events. The arm reads as the out-of-bound arm does: §4.2's bar, §4.5's matches
       and §5.1's complete sub-path on the primary analysis's cells, then the arm's exclusions
       removed from windows and baselines alike (amendment 2026-11-14).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.rotten_list.PROSE_ADDITIONS
       - gcpsig.acquisition.rotten_list.prose_arm_spec_text
+      - gcpsig.acquisition.rotten_list.PROSE_ARM_SPEC_PATH
+      - gcpsig.acquisition.phase1_run.CLEAN_ARMS
+      - gcpsig.acquisition.phase1_run.ARM_SPANS
+      - gcpsig.acquisition.phase1_run.clean_span
+      - gcpsig.acquisition.phase1_run.read_clean_record
     exercised_by:
       - tests/acquisition/test_rotten_list.py
-    wired_into: []
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase1_run.py
     note: >
+      WIRED 2026-12-05: the Phase-1 step that builds the arm's archive. `clean_span` takes
+      `arm="error_list"` (CLEAN_ARMS maps it to PROSE_ARM_SPEC_PATH) and cleans the whole span a
+      second time, into a new directory, under the same order as the primary cleaning (after K,
+      once the main-set clone is built at the commit) and with the same checks (each fetched
+      file's sha256, a new directory, a record written last and once). The record gains `arm` and
+      `rotten_egg_spec` (path and sha256), and `read_clean_record(arm=...)` refuses a record of
+      another arm or of a list whose bytes have since changed, so §11's `reproduce` refuses the
+      arm's archive. The arm is the whole span only (ARM_SPANS): nothing reads a tuning-set
+      cleaning under it. Driver: `scripts/study1_phase1_run.py clean --span archive --arm
+      error_list`; job: `scripts/hpc/phase1/study1_phase1_run.pbs` with ARM=error_list. The
+      archive it writes is the one the Phase-3 and Phase-5 jobs take as ERROR_LIST
+      (`--error-list`). Tested through the driver on synthetic days with egg 223 reporting: the
+      arm's parquet is `clean_archive`'s under the arm's list on the same files, and egg 223 is
+      null on every second of the arm and on none of the 1999 days of the primary (GCP's list
+      takes it from 2000-01-01). 13 planted faults at the call sites, each killed after an
+      unmutated control. NOT RUN: post-K. Not built here: neither the Phase-3 nor the Phase-5
+      driver reads either archive's clean record, so neither checks that its `--error-list`
+      archive is the arm's (or that its primary archive is the primary's) at the run's commit;
+      and ERROR_LIST is optional in both jobs, where a submission without it records the arm as
+      not run.
+
+      Before 2026-12-05:
       RE-AUDIT 2026-12-04, STILL UNWIRED, for a different reason than below. Checked: §8's other
       arms are now in production (the Phase-3 and Phase-5 drivers run "out_of_bound_excluded" and
       "error_list" and record both, s1-out-of-bound-sensitivity), and both drivers take this arm's
