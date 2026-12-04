@@ -219,12 +219,12 @@ coverage:
                  #   odd share and persistence share as defined        s1-level-locus-rule
                  #   cuts fixed; >= 80% of §9.2(e) in region at lock   s1-level-locus-lock-check
                  #   shares at the locked c and c = 1 (+ c = 0.5)       s1-test-b-dual-c-level-shares
-                 #   neither / borderline reported with the profile     s1-level-locus-reporting (absent)
+                 #   neither / borderline reported with the profile     s1-level-locus-reporting (implemented)
                  #   conditional specificity at rho*                    s1-level-locus-conditional-specificity (absent)
                  #   random-sign push rate                              s1-level-locus-random-sign-push (absent)
                  #   loci routed to Outcomes 1/4/6/12; neither refused  s1-base-outcome-assembly
-                 # The three `absent` ones are owed with the Phase-3 report and one follow-up
-                 # Atlas run, all reported and gating nothing.
+                 # The two still `absent` are owed with the Phase-3 report and one follow-up Atlas
+                 # run, all reported and gating nothing (the reporting was built 2026-12-04).
                  "7.6",
                  # Reconciled 2026-10-07, clause by clause against the lock-in gate
                  # (aggregator.py), the runners and controls/synthetic.py, after controls/runners/'s
@@ -310,7 +310,7 @@ coverage:
                  #   B = 10,000                                         s1-permutation-count
                  #   pooled re-assignment at the original sizes; p      s1-permutation-p-value
                  #   headline L = 5, T = 900, linear; all 24 cells      s1-test-a-reporting-grid (absent)
-                 #   how the 24 are read (amendment 2026-11-19, third)  s1-test-a-grid-reading (absent)
+                 #   how the 24 are read (amendment 2026-11-19, third)  s1-test-a-grid-reading (implemented)
                  # The absence is the Phase-3 run itself, which is post-lock.
                  "6.1",
                  # Reconciled 2026-10-07, clause by clause against supervised/test_d.py and
@@ -377,7 +377,7 @@ coverage:
                  # E5: the lag reading's docstring. Four E4s, the unregistered commitments below:
                  #   A1/A2/A5/A6 mitigations: the T and L grids          s1-test-a-reporting-grid (absent)
                  #   A5: RBF arm; AR(lag) arm measured 2026-07-13        s1-test-a-rbf-robustness-arm; a record
-                 #   A6: the tau_s = 15 rung read per level              s1-tau15-rung-reading (absent)
+                 #   A6: the tau_s = 15 rung read per level              s1-tau15-rung-reading (implemented)
                  #   A7: per-subset profile of a detected effect         §6.8.6 (reconciled)
                  #   B1: participation ratio; 1/IPR exploratory          s1-phase5-primary-object,
                  #                                                       s1-phase5-exploratory-arm
@@ -465,7 +465,7 @@ coverage:
                  # through the Phase-3 run, which is post-lock; none is wired yet.
                  # How the arms are read (amendment 2026-11-10, sixth entry): none decides but
                  # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading (absent)
-                 # §6.1's other three windows are arms too (2026-11-19)     s1-test-a-grid-reading (absent)
+                 # §6.1's other three windows are arms too (2026-11-19)     s1-test-a-grid-reading (implemented)
                  "8",
                  # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
                  # decided by the owner (amendments.md 2026-10-08, fifth entry): §9.4's power gate
@@ -5512,11 +5512,33 @@ commitments:
       limitation it bears on. If §9 locks another c, or an amendment changes N_cal (30 eggs;
       amendment 2026-11-29, ninth entry), the rates are measured again before a main-set file is
       read.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.main_set_outcome.grid_reading
+      - gcpsig.supervised.main_set_outcome.GridCell
+      - gcpsig.supervised.main_set_outcome.GRID_RATES
+      - gcpsig.supervised.main_set_outcome.GRID_RATES_NOTES
+    exercised_by:
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      BUILT AND WIRED 2026-12-04 (the main-set outcome composer), from the record's test_a_grid
+      (the driver did not change). main_set_outcome.grid_reading groups the 24 by window and
+      marks each window's reading (linear, L = 5, rejects at p < 0.05), listing the other five as
+      reported and not counted. It states how many results the table holds, and no count of
+      rejecting ones. It states each window's relation to the headline (the 900-s reading) in the
+      words of rules 2 and 3, and a split among the six at 900 s beside a rejecting headline. It
+      names §7.8's A1, A2 and A4 beside a window that rejects beside a silent headline. It prints
+      §6.1's rates and their notes, with the values they were measured at beside K's
+      (at_the_locked_values). And it carries amendment 2026-11-28's RBF disclosure, which had no
+      entry of its own. The record is refused unless its grid is exactly the 24, each once. Tested against the
+      record's own cells, every headline-by-window combination, p = 0.05 at each boundary, and
+      §6.1's table and bullets read from the document (TestTheGridReading, TestPhase3Guards).
+      OPEN, with the owner: which §7.8 limitation a given window bears on (§6.1 does not map them,
+      so all three are named); and how a re-measured table reaches a composer frozen at R or K if
+      §9 locks c != 0.5 (the report flags the mismatch but cannot carry the new rates). The
+      re-measurement itself is unbuilt, and is owed only in that case.
       DECIDED 2026-11-19 by the owner (amendments.md 2026-11-19, third entry), on the grid's
       measurement under a true effect (docs/phase3_diagnostics.md 2026-11-17, its second entry,
       and 2026-11-19). WHAT EXISTS: the 24 results, which phase3.run.run_test_a_grid computes and
@@ -6624,11 +6646,28 @@ commitments:
       The tau_s = 15 s robustness rung is read at Test B's level decomposition, per level as power,
       with the pooled Test-A near-null disclosed as predicted dilution; it is not read as a §7.6
       locus, which is read at tau_s = 3 only, and no lag readout exists for it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.main_set_outcome.tau_rung_reading
+      - gcpsig.supervised.main_set_outcome.TauRungReading
+      - gcpsig.supervised.main_set_outcome.TAU_RUNG_DISCLOSURE
+      - gcpsig.supervised.main_set_outcome.TAU_RUNG_MEASURED_POWER
+    exercised_by:
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      BUILT AND WIRED 2026-12-04 (the main-set outcome composer). The record's tau_rung block
+      already held the rung's Test A and Test B (the driver did not change).
+      main_set_outcome.tau_rung_reading reports, per level, its MMD², its three p's
+      (max-statistic, unadjusted, Bonferroni) and its share at c and at c = 1. Beside them it
+      reports the pooled Test A, A6's measured powers at rho_w (0.08 / 0.14 pooled, 0.52 / 0.58
+      at levels 2 and 4) and A6's disclosure of the pooled near-null as predicted dilution. It
+      carries no locus and no lag field. The record is refused when the rung or its Test B is at a
+      tau_s other than 15, or lacks a level. Tested against the record's own values, and against
+      A6's numbers and words read from the document (TestTheTauRung). OPEN, with the owner:
+      whether a level is given a reading label. "Per level, as power" names no rule, so none is
+      attached and the three p's are reported unlabelled.
       FILED by the §7.8 reconciliation (2026-10-07). paths.features.SUBPATH_TAU_ROBUSTNESS = 15 is
       the rung; Test B refuses a lag readout at it (§6.2), and §7.6 refuses to read it. The
       reading itself belongs to the Phase-3 run (s1-test-a-reporting-grid), which is post-lock.
@@ -6726,11 +6765,29 @@ commitments:
       the sign-breaking (odd) share and the persistence share. A "neither" reading carries the
       persistence share; a directional reading carries the full level profile rather than the
       label alone.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.main_set_outcome.locus_reading
+      - gcpsig.supervised.main_set_outcome.LocusProfile
+      - gcpsig.supervised.main_set_outcome.LOCUS_NEITHER_DISCLOSURE
+    exercised_by:
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      BUILT AND WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record already held
+      every quantity on the carrying rule's Test B (the driver's test_b_carrying_locus: level_share
+      at the reading's c, level_share_unscaled at c = 1, odd_share, persistence_share,
+      total_mmd_squared), so the driver did not change. main_set_outcome.locus_reading reports,
+      beside every §7.6 reading, the five-level profile at c = 0.5 with c = 1's beside it, the odd
+      share, the persistence share, the total and §7.6's four cuts; the carrying half under the
+      period rule (amendment 2026-11-25); and for "neither", §7.6's own disclosure. The record is
+      refused when the block was read at another c or tau_s, or lacks a level
+      (phase3_record_failures). Tested against the record's own values for each of the three
+      readings, with the disclosure read from §7.6 itself, and the guards through
+      scripts/study1_outcome.py's entry point (TestTheLocusReading, TestPhase3Guards). Not built:
+      an audit that the record's locus is §7.6 applied to the quantities it carries (the reading
+      is the driver's and is tested there).
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K7). The quantities exist
       on TestBResult (level_share, odd_share, persistence_share); the obligation is to REPORT
       them with the reading, and nothing does: gcpsig.supervised.outcome carries `locus` alone
@@ -7971,24 +8028,70 @@ commitments:
       2,400 enumerated cells moved to §7.5. Pinned by the exact-route enumerations and
       test_q_is_carried_beside_every_routed_result. Unwired with the assembly.
 
-  - id: s1-outcome-report-obligations
+  - id: s1-outcome-8-effect-size-and-outcome-11-rate
     study: 1
     source: >
       docs/pre_registration.md §7.4 Outcome 8 (the detection-margin caveat, "reported with the
-      effect-size proximity to ρ* noted"; binding consequence (i), "reported with that scope"), §7.7 (a
-      rejection the gate has no verdict on, "with its base pattern and the gate's readings beside
-      it"), and docs/amendments.md 2026-11-06 (Outcome 11 "the report reads it with this rate beside
-      it")
+      effect-size proximity to ρ* noted"), §7.7 (a rejection the gate has no verdict on, "with its
+      base pattern and the gate's readings beside it"), and docs/amendments.md 2026-11-06 (Outcome 11
+      "the report reads it with this rate beside it")
     statement: >
       An Outcome-8 call is reported with Test A's effect size against the §9.2 clean-rejection
-      boundary and with the narrow, impure band it is confined to; a
-      rejection §6.8.6's gate has no verdict on is reported with ES_full, the floor and the gate's
-      readings; an Outcome-11 call is reported with the measured rate at which a true null reads it.
+      boundary; a rejection §6.8.6's gate has no verdict on is reported with ES_full, the floor and
+      the gate's readings; an Outcome-11 call is reported with the measured rate at which a true null
+      reads it.
+    status: implemented
+    symbols:
+      - gcpsig.supervised.main_set_outcome.outcome_8_reading
+      - gcpsig.supervised.main_set_outcome.OUTCOME_8_MARGIN_CAVEAT
+      - gcpsig.supervised.main_set_outcome.outcome_11_reading
+      - gcpsig.supervised.main_set_outcome.OUTCOME_11_TRUE_NULL_COUNT
+      - gcpsig.supervised.main_set_outcome.gate_axes
+    exercised_by:
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
+    note: >
+      SPLIT 2026-12-04 from s1-outcome-report-obligations, which keeps the band. Outcome 8: built
+      and wired on 2026-12-04. main_set_outcome.outcome_8_reading runs whenever
+      Outcome 8 is the outcome or among §7.5's satisfied outcomes. It reports §7.4's caveat; Test
+      A's zone; the decision's carrier, p, statistic and floor; the headline cell's p and MMD²
+      (900 s, L = 5, linear) against K's §9.2 floor; and rho*. Tested against the record's own
+      fields with the period rule carrying, so that the two floors differ
+      (TestOutcome8sEffectSize).
+      Outcome 11: built and wired on 2026-12-04. outcome_11_reading states "about 36%" (§7.4
+      Outcome 11's note) with its count, 172 of 475. The count is docs/phase6_diagnostics.md
+      2026-11-09's row for an ignored interval, which is what Test C's empty tension cell reads.
+      Both figures are pinned against the documents (TestOutcome11sRate). The rate is a constant
+      in code, so a re-measurement after R could not reach it: K changes only configs/.
+      §7.7: ALREADY MET by the composer at b8f3126. A gate with no verdict routes the rejection to
+      §7.5 with its base pattern (reported_outcome_report), and genuineness_gate carries the
+      verdict, ES_full, the floor and every axis's readings (gate_axes;
+      s1-genuineness-gate-inoperative-axis-report). Pinned on 2026-12-04 on a rejection the gate
+      has no verdict on (TestTheGateWithNoVerdict).
+
+  - id: s1-outcome-report-obligations
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 Outcome 8, binding consequence (i) ("an Outcome-8 call is
+      confined to a narrow, impure band and is reported with that scope")
+    statement: >
+      An Outcome-8 call is reported with the narrow, impure band it is confined to.
     status: absent
     symbols: []
     exercised_by: []
     wired_into: []
     note: >
+      SPLIT 2026-12-04. Three obligations are now reported and moved, with their source
+      quotations, to s1-outcome-8-effect-size-and-outcome-11-rate (implemented): the effect size
+      against the §9.2 boundary, the readings of a gate with no verdict, and Outcome 11's rate.
+      What is left here is the band. §7.4 does not say what the band is as a reportable value.
+      Binding consequence (i) rests on the 2026-07-18 routing measurement at alpha = 0.05, not at
+      the zones; the routings at the zones come from the generator-routing run owed before lock
+      (s1-generator-routing-at-zones). Options with the owner: state (i) as prose, with that
+      measurement's scope; report the zone routings once they are measured (as a composer input
+      or a K value); or do the first now and the second later. The paragraphs below are this
+      entry's history and describe all four obligations.
       FILED 2026-11-13 by the supervised/ round, chunk 2, lens 1 (K6). BaseOutcomeResult carries a
       basis string and no field for any of these, and no entry named them: the direction disclosure
       (iii) has its own (s1-direction-of-shift-disclosure) and Phase 5's zone beside Outcome 2 is in
