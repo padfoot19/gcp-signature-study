@@ -18,7 +18,9 @@ hand here):
   ``tests/network/test_phase5_run.py``, with the fields a real run writes differently set as it
   writes them: the run's kind, the Phase-1 verdict its hold released it on
   (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the registered
-  configuration and a clean manifest.
+  configuration, a clean manifest, and the script's span and registry. Each central block's D² and
+  1/IPR come from the run's own result (:func:`with_phase5_exploratory`), held to the driver's form
+  once the driver writes them.
 - **Phase 1.** :func:`tests.acquisition.phase1_days.phase1_envelope`, the verdict's form, with the
   import manifest :func:`gcpsig.controls.runners._verdict.write_verdict` adds to every verdict.
 - **Phase 4** and the main-set clone: the real driver on its substituted scan
@@ -39,6 +41,8 @@ import pytest
 import gcpsig.controls.runners._verdict as verdict_module
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.controls.genuineness import GenuinenessReport
+from gcpsig.network.phase5 import Phase5Result
+from gcpsig.network.phase5_run import Phase5Run
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.run import Phase3Config
@@ -241,6 +245,46 @@ def write_phase3_record(
     return path
 
 
+def phase5_exploratory_blocks(central: Phase5Result) -> dict[str, Any]:
+    """A central block's D² and 1/IPR, in the form the Phase-5 driver's owner gave (2026-12-04).
+
+    Built from the run's own :class:`~gcpsig.network.phase5.Phase5Result`, so the numbers are the
+    run's; :func:`with_phase5_exploratory` holds the form to the driver's once the driver writes
+    it.
+    """
+    moment, diagnostics = central.second_moment, central.diagnostics
+    return {
+        "second_moment": {
+            "p": float(moment.result.p_value),
+            "statistic": float(moment.result.observed),
+            "event_mean": float(moment.event_mean),
+            "baseline_mean": float(moment.baseline_mean),
+        },
+        "diagnostics": {
+            "event_inverse_participation": float(diagnostics.event_inverse_participation),
+            "baseline_inverse_participation": float(diagnostics.baseline_inverse_participation),
+        },
+    }
+
+
+def with_phase5_exploratory(doc: dict[str, Any], run: Phase5Run) -> dict[str, Any]:
+    """The driver's record with every central block's D² and 1/IPR, from the run that wrote it.
+
+    Until the driver writes them (its owner's change after the Phase-5 hoist) they are added here.
+    Once it does, each block it wrote must equal the one built here, key for key and bit for bit:
+    a form that drifted from the composer's reader fails here rather than at lock.
+    """
+    out = copy.deepcopy(doc)
+    pairs = [(out["primary"]["central"], run.primary.central)]
+    pairs += [(out["arms"][name]["central"], arm.central) for name, arm in run.arms.items()]
+    for central, result in pairs:
+        for key, block in phase5_exploratory_blocks(result).items():
+            if key in central:
+                assert central[key] == block, (key, central[key], block)
+            central[key] = block
+    return out
+
+
 def realised_phase5(
     doc: dict[str, Any],
     *,
@@ -249,10 +293,16 @@ def realised_phase5(
     phase1_seen: dict[str, Any],
     manifest: dict[str, Any],
 ) -> dict[str, Any]:
-    """A dry run's Phase-5 record with the fields a real run writes set as it writes them."""
+    """A dry run's Phase-5 record with the fields a real run writes set as it writes them.
+
+    ``span`` and ``registry`` are the script's (``scripts/study1_phase5_run.py``), in the form the
+    driver's owner gave on 2026-12-04, the same as Phase 3's script writes them.
+    """
     out = copy.deepcopy(doc)
     out["synthetic_stand_in"] = False
     out["phase1_verdict"] = {**phase1_seen, "git_commit": commit}
+    out["span"] = {"first_day": "2000-01-01", "last_day": "2015-12-31"}
+    out["registry"] = {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256}
     out["provenance"]["config"] = copy.deepcopy(config)
     out["provenance"]["import_manifest"] = copy.deepcopy(manifest)
     return out

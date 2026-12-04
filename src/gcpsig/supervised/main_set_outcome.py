@@ -40,12 +40,13 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
 - **Phase 4's** verdict and the clone's, by their own readers
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, ``read_clone_verdict``);
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
-  registered one, its zone §7.4's of its carrying reading, and its period-rule events Phase 3's.
-  The record carries neither its span nor its registry; the period events, which both build from
-  the same span and registry through one helper, are the check the record allows (a necessary
-  condition, not a sufficient one). Its D² and 1/IPR are not in the record: the ledger lists them
-  not run and the report says why. A record that does carry them is refused until a reader is
-  written against the record as its driver writes it.
+  registered one, its span the main set and its registry the pinned snapshot (as Phase 3's), its
+  zone §7.4's of its carrying reading, and its period-rule events Phase 3's. Its D² test and 1/IPR
+  means are read from each central block's ``second_moment`` and ``diagnostics``, in the form the
+  Phase-5 driver's owner gave on 2026-12-04, and enter the ledger from the primary arm's block
+  (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). A record carrying neither, in every
+  block, has them listed not run with the reason; one carrying them anywhere else, one without the
+  other, in some blocks and not others, or in another form, is refused.
 
 What it does not do
 -------------------
@@ -104,7 +105,12 @@ from gcpsig.supervised.lag_structure import (
     classify_lag_readout,
     lag_readout_contrast,
 )
-from gcpsig.supervised.ledger import EntryState, MultipleComparisonLedger, assemble_ledger
+from gcpsig.supervised.ledger import (
+    EntryState,
+    MultipleComparisonLedger,
+    Phase5LedgerValues,
+    assemble_ledger,
+)
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BaseOutcome,
@@ -131,9 +137,9 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 #: Why the Phase-5 record's two ledger entries are not run.
 NOT_RUN_PHASE5_LEDGER: Final[str] = (
-    "Not run: the Phase-5 record (gcpsig.network.phase5_run.phase5_record) carries neither "
-    "second_moment (D²) nor diagnostics (1/IPR), so neither is read; nothing is put in their "
-    "place. The record is owed them."
+    "Not run: this Phase-5 record (gcpsig.network.phase5_run.phase5_record) carries neither "
+    "second_moment (D²) nor diagnostics (1/IPR) in any central block, so neither is read; nothing "
+    "is put in their place."
 )
 #: Why §6.9.5's and §6.9.6's ledger entries are not run.
 NOT_RUN_BATTERY_LEDGER: Final[str] = (
@@ -411,6 +417,17 @@ def _span_failures(record: Mapping[str, Any], what: str) -> list[str]:
     return []
 
 
+def _registry_failures(record: Mapping[str, Any], what: str) -> list[str]:
+    registry = record.get("registry")
+    registry_sha = registry.get("sha256") if isinstance(registry, dict) else None
+    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
+        return [
+            f"{what} read the registry {registry_sha!r}, not the pinned snapshot "
+            f"{REGISTRY_SNAPSHOT_SHA256}"
+        ]
+    return []
+
+
 def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-3 run; empty is a pass.
 
@@ -437,13 +454,7 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     if not _json_equal(doc.get("config"), asdict(config)):
         failures.append("the Phase-3 record's configuration is not K's registered values")
     failures.extend(_span_failures(doc, "the Phase-3 record"))
-    registry = doc.get("registry")
-    registry_sha = registry.get("sha256") if isinstance(registry, dict) else None
-    if registry_sha != REGISTRY_SNAPSHOT_SHA256:
-        failures.append(
-            f"the Phase-3 run read the registry {registry_sha!r}, not the pinned snapshot "
-            f"{REGISTRY_SNAPSHOT_SHA256}"
-        )
+    failures.extend(_registry_failures(doc, "the Phase-3 run"))
     try:
         reading = _parse_phase3(doc, config)
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
@@ -516,10 +527,22 @@ class Phase5RecordReading:
     arms: dict[str, Phase5ArmReading]
     arms_not_run: dict[str, str]
     period_event_ids: tuple[int, ...]
+    #: The primary arm's D² test and 1/IPR means, which §12.1's two entries read; ``None`` when
+    #: the record carries neither in any central block.
+    ledger_values: Phase5LedgerValues | None
+    #: §8's arms' own D² and 1/IPR, reported beside them and outside the ledger, as the arms are.
+    arms_exploratory: dict[str, Phase5LedgerValues]
 
 
-#: Keys a Phase-5 record does not carry today; one that does is refused until a reader exists.
-_UNREAD_PHASE5_KEYS: Final[frozenset[str]] = frozenset({"second_moment", "diagnostics"})
+#: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
+#: (the form the driver's owner gave, 2026-12-04).
+_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = frozenset(
+    {"p", "statistic", "event_mean", "baseline_mean"}
+)
+_DIAGNOSTICS_FIELDS: Final[frozenset[str]] = frozenset(
+    {"event_inverse_participation", "baseline_inverse_participation"}
+)
+_EXPLORATORY_KEYS: Final[frozenset[str]] = frozenset({"second_moment", "diagnostics"})
 
 
 def _keys_anywhere(doc: object, keys: frozenset[str], where: str = "") -> list[str]:
@@ -534,6 +557,88 @@ def _keys_anywhere(doc: object, keys: frozenset[str], where: str = "") -> list[s
         for i, value in enumerate(doc):
             found.extend(_keys_anywhere(value, keys, f"{where}[{i}]"))
     return found
+
+
+def _central_blocks(doc: Mapping[str, Any]) -> dict[str, Any]:
+    """Every central block of the record, by its path: the primary arm's, then each §8 arm's."""
+    blocks: dict[str, Any] = {}
+    primary = doc.get("primary")
+    if isinstance(primary, dict):
+        blocks["primary.central"] = primary.get("central")
+    arms = doc.get("arms")
+    if isinstance(arms, dict):
+        for name, arm in arms.items():
+            if isinstance(arm, dict):
+                blocks[f"arms.{name}.central"] = arm.get("central")
+    return blocks
+
+
+def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerValues:
+    """Read one central block's D² and 1/IPR; raise ``ValueError`` naming what is wrong."""
+    moment, diagnostics = central["second_moment"], central["diagnostics"]
+    if not isinstance(moment, dict) or set(moment) != _SECOND_MOMENT_FIELDS:
+        raise ValueError(f"{where}.second_moment is not {sorted(_SECOND_MOMENT_FIELDS)}")
+    if not isinstance(diagnostics, dict) or set(diagnostics) != _DIAGNOSTICS_FIELDS:
+        raise ValueError(f"{where}.diagnostics is not {sorted(_DIAGNOSTICS_FIELDS)}")
+    numbers = {f"second_moment.{k}": _number(v) for k, v in moment.items()}
+    numbers.update({f"diagnostics.{k}": _number(v) for k, v in diagnostics.items()})
+    missing = sorted(k for k, v in numbers.items() if v is None)
+    if missing:
+        raise ValueError(f"{where}: {missing} are not finite numbers")
+    values = Phase5LedgerValues(
+        d2_p=float(moment["p"]),
+        d2_statistic=float(moment["statistic"]),
+        d2_event_mean=float(moment["event_mean"]),
+        d2_baseline_mean=float(moment["baseline_mean"]),
+        event_inverse_participation=float(diagnostics["event_inverse_participation"]),
+        baseline_inverse_participation=float(diagnostics["baseline_inverse_participation"]),
+    )
+    if not 0.0 <= values.d2_p <= 1.0:
+        raise ValueError(f"{where}.second_moment.p {values.d2_p!r} is not a probability")
+    if values.event_inverse_participation <= 0 or values.baseline_inverse_participation <= 0:
+        raise ValueError(f"{where}.diagnostics: a mean of 1/IPR is not positive")
+    return values
+
+
+def phase5_exploratory(
+    doc: Mapping[str, Any],
+) -> tuple[Phase5LedgerValues | None, dict[str, Phase5LedgerValues], list[str]]:
+    """Read the record's D² and 1/IPR: the primary arm's, each §8 arm's, and every failure.
+
+    The blocks live in each arm's central block and nowhere else. A block carries both or
+    neither; every central block carries them, or none does (one function writes them all); and
+    each is in its exact form, with finite numbers, D²'s p a probability and 1/IPR's means
+    positive. With no block anywhere the primary's values are ``None`` and the ledger lists the two
+    entries not run.
+    """
+    failures: list[str] = []
+    blocks = _central_blocks(doc)
+    allowed = {f"{where}.{key}" for where in blocks for key in _EXPLORATORY_KEYS}
+    stray = [path for path in _keys_anywhere(doc, _EXPLORATORY_KEYS) if path not in allowed]
+    if stray:
+        failures.append(f"the Phase-5 record carries D² or 1/IPR outside a central block: {stray}")
+    # A block carrying either counts as carrying; one without the other fails its read below.
+    carrying = {
+        where: isinstance(central, dict) and any(key in central for key in _EXPLORATORY_KEYS)
+        for where, central in blocks.items()
+    }
+    if len(set(carrying.values())) > 1:
+        without = sorted(where for where, carries in carrying.items() if not carries)
+        failures.append(f"some central blocks carry D² and 1/IPR and these do not: {without}")
+        return None, {}, failures
+    values: dict[str, Phase5LedgerValues] = {}
+    for where, carries in carrying.items():
+        if carries:
+            try:
+                values[where] = _exploratory_values(where, blocks[where])
+            except (KeyError, TypeError, ValueError) as unreadable:
+                failures.append(f"{where}'s D² and 1/IPR cannot be read: {unreadable!r}")
+    arms = {
+        where.removeprefix("arms.").removesuffix(".central"): v
+        for where, v in values.items()
+        if where != "primary.central"
+    }
+    return values.get("primary.central"), arms, failures
 
 
 def _phase5_arm(arm: Mapping[str, Any]) -> Phase5ArmReading:
@@ -588,22 +693,19 @@ def phase5_record_failures(doc: Mapping[str, Any], *, config: Phase5Config) -> l
     - its **configuration** is ``config``, K's registered values read through
       :meth:`~gcpsig.network.phase5_run.Phase5Config.from_registered`, compared exactly, with no
       exploratory reason;
+    - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
     - its primary **zone** is §7.4's reading of its carrying reading, against the registered floor
       of the rule that carries;
-    - it carries **no D² or 1/IPR block**: this composer has no reader for one yet, so a record
-      that carries one is refused rather than read as not run.
+    - its **D² and 1/IPR**, where it carries them, are as :func:`phase5_exploratory` reads them.
     """
     failures = _real_run_failures(doc, "the Phase-5 record")
     provenance = doc.get("provenance")
     recorded = provenance.get("config") if isinstance(provenance, dict) else None
     if not _json_equal(recorded, asdict(config)):
         failures.append("the Phase-5 record's configuration is not K's registered values")
-    unread = _keys_anywhere(doc, _UNREAD_PHASE5_KEYS)
-    if unread:
-        failures.append(
-            f"the Phase-5 record carries {unread}, which this composer has no reader for yet: the "
-            "reader is owed, written against the record as its driver writes it"
-        )
+    failures.extend(_span_failures(doc, "the Phase-5 record"))
+    failures.extend(_registry_failures(doc, "the Phase-5 run"))
+    failures.extend(phase5_exploratory(doc)[2])
     try:
         primary = doc["primary"]
         _zone_of_arm(primary)
@@ -632,6 +734,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
     if failures:
         raise OutcomeInputError("phase5", failures)
     seen = doc["phase1_verdict"]
+    ledger_values, arms_exploratory, _ = phase5_exploratory(doc)
     try:
         arms = {str(name): _phase5_arm(arm) for name, arm in doc["arms"].items()}
         for arm in doc["arms"].values():
@@ -644,6 +747,8 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             arms=arms,
             arms_not_run={str(k): str(v) for k, v in doc["not_run"].items()},
             period_event_ids=tuple(int(e) for e in doc["period_events"]),
+            ledger_values=ledger_values,
+            arms_exploratory=arms_exploratory,
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -1089,7 +1194,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         inputs.lock_in,
     )
     ledger = assemble_ledger(
-        phase5=None,
+        phase5=phase5.ledger_values,
         day_of_week=None,
         spectral_band=None,
         lagged_correlation=None,
@@ -1140,7 +1245,18 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "phase5": {
             **_plain(asdict(phase5.zone)),
             "carrier": phase5.primary.carrier,
-            "not_in_record": ["second_moment (D²)", "diagnostics (1/IPR)"],
+            **(
+                {"not_in_record": ["second_moment (D²)", "diagnostics (1/IPR)"]}
+                if phase5.ledger_values is None
+                else {
+                    # The primary arm's are the ledger's two entries; §8's arms' are reported
+                    # beside them and, as the arms are, outside the §12.1 ledger.
+                    "second_moment_and_diagnostics": _plain(asdict(phase5.ledger_values)),
+                    "arms_second_moment_and_diagnostics": {
+                        name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
+                    },
+                }
+            ),
         },
         "lag_reading": lag_reading(phase3),
         "genuineness_gate": gate_axes(phase3),

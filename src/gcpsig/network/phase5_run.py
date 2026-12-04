@@ -352,6 +352,20 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
             "null_draws": c.null_draws,
             "baselines_off_event_set": c.baselines_off_event_set,
             "active_set_shortfall": c.active_set_shortfall,
+            # §6.7's exploratory D⁽²⁾ and its 1/IPR diagnostic, for §12.1's ledger (the outcome
+            # composer's reader; s1-phase5-exploratory-arm). D⁽²⁾ gates nothing.
+            "second_moment": {
+                "p": float(c.second_moment.result.p_value),
+                "statistic": float(c.second_moment.result.observed),
+                "event_mean": float(c.second_moment.event_mean),
+                "baseline_mean": float(c.second_moment.baseline_mean),
+            },
+            "diagnostics": {
+                "event_inverse_participation": float(c.diagnostics.event_inverse_participation),
+                "baseline_inverse_participation": float(
+                    c.diagnostics.baseline_inverse_participation
+                ),
+            },
         },
         "period": asdict(arm.period),
         "fell_back": list(arm.fell_back),

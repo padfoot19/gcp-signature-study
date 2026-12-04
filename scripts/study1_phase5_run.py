@@ -39,6 +39,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from datetime import date
 from pathlib import Path
@@ -104,6 +105,11 @@ def main() -> int:
     if path.exists():
         sys.exit(f"refused before reading: {path} already exists")
     hold = _admit(args)
+    # The registry file read, by its sha256, as Phase 3's record carries it (§4.1).
+    registry_seen = {
+        "path": str(Path(args.registry).resolve()),
+        "sha256": hashlib.sha256(Path(args.registry).read_bytes()).hexdigest(),
+    }
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     index = build_archive_index(args.processed, first, last)
@@ -119,7 +125,13 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     try:
         body = run.phase5_record(result, prepared)
-        body = {**body, "synthetic_stand_in": bool(args.synthetic_stand_in), "phase1_verdict": hold}
+        body = {
+            **body,
+            "synthetic_stand_in": bool(args.synthetic_stand_in),
+            "phase1_verdict": hold,
+            "span": {"first_day": first.isoformat(), "last_day": last.isoformat()},
+            "registry": registry_seen,
+        }
         run.write_phase5_record(body, path, config=config)
     except (RuntimeError, FileExistsError) as refused:
         sys.exit(f"refused: {refused}")

@@ -168,7 +168,7 @@ def phase5_dry(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     }
     p5.write_phase5_record(body, path, config=config)
     doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    return doc
+    return recs.with_phase5_exploratory(doc, result)
 
 
 @dataclass
@@ -749,15 +749,74 @@ class TestBesideTheOutcome:
         assert arms["not_run"]["phase4"] == mso.NOT_BUILT_PHASE4_ARMS
         assert arms["outside_the_ledger"] is True
 
+    def test_the_report_states_phase_5_s_d2_and_1_over_ipr_per_arm(self, world: World) -> None:
+        """The primary arm's D² and 1/IPR are the ledger's; §8's arms' are stated beside them,
+        each its own record block's, outside the ledger as the arms are. The fixture's error-list
+        arm reads the primary's archive, so one arm's p is moved first: the report must follow
+        each arm's own block, not the primary's."""
+        world.edit(
+            "phase5",
+            lambda d: d["arms"]["error_list"]["central"]["second_moment"].update(p=0.125),
+        )
+        doc = json.loads(world.phase5.read_text())
+        block = mso.compose_outcome_report(world.inputs())["phase5"]
+        assert "not_in_record" not in block
+
+        def stated(central: dict[str, Any]) -> dict[str, float]:
+            m, d = central["second_moment"], central["diagnostics"]
+            return {
+                "d2_p": m["p"],
+                "d2_statistic": m["statistic"],
+                "d2_event_mean": m["event_mean"],
+                "d2_baseline_mean": m["baseline_mean"],
+                "event_inverse_participation": d["event_inverse_participation"],
+                "baseline_inverse_participation": d["baseline_inverse_participation"],
+            }
+
+        assert block["second_moment_and_diagnostics"] == stated(doc["primary"]["central"])
+        arms = block["arms_second_moment_and_diagnostics"]
+        assert set(arms) == set(doc["arms"]) == {"out_of_bound_excluded", "error_list"}
+        for name, arm in doc["arms"].items():
+            assert arms[name] == stated(arm["central"])
+        assert arms["error_list"]["d2_p"] == 0.125 != block["second_moment_and_diagnostics"]["d2_p"]
+
+    def test_a_record_without_d2_and_1_over_ipr_lists_both_not_run_with_the_reason(
+        self, world: World
+    ) -> None:
+        def strip(d: dict[str, Any]) -> None:
+            for where in [d["primary"], *d["arms"].values()]:
+                for key in ("second_moment", "diagnostics"):
+                    where["central"].pop(key)
+
+        world.edit("phase5", strip)
+        report = mso.compose_outcome_report(world.inputs())
+        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
+        for key in ("d2", "inverse_ipr"):
+            assert by_key[key]["state"] == EntryState.NOT_RUN.value
+            assert by_key[key]["why_not_run"] == mso.NOT_RUN_PHASE5_LEDGER
+        assert report["phase5"]["not_in_record"] == ["second_moment (D²)", "diagnostics (1/IPR)"]
+        assert "second_moment_and_diagnostics" not in report["phase5"]
+
     def test_the_ledger_lists_every_entry_and_why_each_unrun_one_was_not_run(
         self, world: World
     ) -> None:
         ledger = mso.compose_outcome_report(world.inputs())["ledger"]
         by_key = {e["key"]: e for e in ledger["entries"]}
         assert ledger["total_entry_count"] == len(ledger["entries"]) == 11
-        for key in ("d2", "inverse_ipr"):
-            assert by_key[key]["state"] == EntryState.NOT_RUN.value
-            assert by_key[key]["why_not_run"] == mso.NOT_RUN_PHASE5_LEDGER
+        central = json.loads(world.phase5.read_text())["primary"]["central"]
+        moment, diagnostics = central["second_moment"], central["diagnostics"]
+        assert by_key["d2"]["state"] == by_key["inverse_ipr"]["state"] == "reported"
+        assert by_key["d2"]["p_value"] == moment["p"]
+        assert {s["name"]: s["value"] for s in by_key["d2"]["statistics"]} == {
+            "MMD² (D² off-diagonal mean)": moment["statistic"],
+            "event mean of the D² off-diagonal mean": moment["event_mean"],
+            "baseline mean of the D² off-diagonal mean": moment["baseline_mean"],
+        }
+        assert by_key["inverse_ipr"]["p_value"] is None
+        assert {s["name"]: s["value"] for s in by_key["inverse_ipr"]["statistics"]} == {
+            "event mean of 1/IPR": diagnostics["event_inverse_participation"],
+            "baseline mean of 1/IPR": diagnostics["baseline_inverse_participation"],
+        }
         for key in ("day_of_week", "spectral_band"):
             assert by_key[key]["why_not_run"] == mso.NOT_RUN_BATTERY_LEDGER
         for key in ("local_time", "distance_decay"):
@@ -832,10 +891,29 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "no_phase1_verdict": lambda d: d.update(phase1_verdict=None),
     "an_exploratory_run": lambda d: d["provenance"]["config"].update(exploratory_reason="x"),
     "another_b": lambda d: d["provenance"]["config"].update(B=99),
-    "a_d2_block": lambda d: d["primary"]["central"].update(
-        second_moment={"statistic": 0.0, "p": 0.5}
+    "no_span": lambda d: d.pop("span"),
+    "another_span": lambda d: d["span"].update(last_day="2014-12-31"),
+    "no_registry": lambda d: d.pop("registry"),
+    "another_registry": lambda d: d["registry"].update(sha256="0" * 64),
+    "a_d2_block_outside_a_central_block": lambda d: d.update(
+        second_moment=d["primary"]["central"]["second_moment"]
     ),
-    "a_1_over_ipr_block": lambda d: d.update(diagnostics={"event": 1.0}),
+    "d2_without_1_over_ipr": lambda d: d["primary"]["central"].pop("diagnostics"),
+    "an_arm_without_its_d2_and_1_over_ipr": lambda d: [
+        d["arms"]["error_list"]["central"].pop(k) for k in ("second_moment", "diagnostics")
+    ],
+    # An extra field: only the exact-form check sees it, where a missing one also fails the read.
+    "a_d2_block_of_another_form": lambda d: d["primary"]["central"]["second_moment"].update(
+        n_events=3
+    ),
+    "a_d2_p_not_a_probability": lambda d: d["primary"]["central"]["second_moment"].update(p=1.5),
+    # NaN, which JSON carries and float() accepts: only the finite check sees it.
+    "a_1_over_ipr_not_a_number": lambda d: d["arms"]["out_of_bound_excluded"]["central"][
+        "diagnostics"
+    ].update(event_inverse_participation=float("nan")),
+    "a_1_over_ipr_not_positive": lambda d: d["primary"]["central"]["diagnostics"].update(
+        baseline_inverse_participation=0.0
+    ),
     "a_zone_off_its_reading": lambda d: d["primary"]["reading"].update(
         p=0.001 if d["primary"]["reading"]["p"] >= 0.005 else 0.5
     ),
@@ -872,10 +950,43 @@ class TestThePhase5Guards:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "phase5"
 
-    def test_a_d2_block_is_refused_through_the_driver(self, world: World) -> None:
+    def test_a_d2_block_of_another_form_is_refused_through_the_driver(self, world: World) -> None:
         world.edit("phase5", lambda d: d["primary"]["central"].update(second_moment={}))
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+    def test_another_span_is_refused_through_the_driver(self, world: World) -> None:
+        world.edit("phase5", lambda d: d["span"].update(first_day="2001-01-01"))
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_d2_without_1_over_ipr_in_every_block_is_refused_not_read_as_not_run(
+        self, world: World
+    ) -> None:
+        """Every central block carrying one of the two and not the other agrees across blocks, so
+        only each block's own read sees it: it is refused, never read as not run."""
+        config = p5.Phase5Config.from_registered(world.registered)
+        doc = json.loads(world.phase5.read_text())
+        for where in [doc["primary"], *doc["arms"].values()]:
+            where["central"].pop("diagnostics")
+        assert len(mso.phase5_record_failures(doc, config=config)) == 1 + len(doc["arms"])
+        with pytest.raises(mso.OutcomeInputError):
+            mso.read_phase5_record(doc, config=config)
+
+    def test_a_record_without_d2_and_1_over_ipr_anywhere_reads_them_as_not_run(
+        self, world: World
+    ) -> None:
+        """The mirror of the refusals: a record whose driver writes neither block, in any central
+        block (today's driver), is read, and the two are not run rather than refused."""
+        config = p5.Phase5Config.from_registered(world.registered)
+        doc = json.loads(world.phase5.read_text())
+        for where in [doc["primary"], *doc["arms"].values()]:
+            for key in ("second_moment", "diagnostics"):
+                where["central"].pop(key)
+        assert mso.phase5_record_failures(doc, config=config) == []
+        reading = mso.read_phase5_record(doc, config=config)
+        assert reading.ledger_values is None
+        assert reading.arms_exploratory == {}
 
 
 def _set_commit(world: World, name: str, commit: str) -> None:
@@ -1056,7 +1167,7 @@ class TestTheReadingsRefuseWhatTheyCannotState:
     def test_an_unrun_ledger_entry_with_no_known_reason_is_refused(
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        reasons = {k: v for k, v in mso._NOT_RUN_REASONS.items() if k != "d2"}
+        reasons = {k: v for k, v in mso._NOT_RUN_REASONS.items() if k != "day_of_week"}
         monkeypatch.setattr(mso, "_NOT_RUN_REASONS", reasons)
         with pytest.raises(ValueError):
             mso.compose_outcome_report(world.inputs())

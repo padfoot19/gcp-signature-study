@@ -323,24 +323,56 @@ def _stat(name: str, value: float | None) -> LedgerStatistic:
     return LedgerStatistic(name, None if value is None else float(value))
 
 
-def _phase5_entry(item: LedgerItem, phase5: Phase5Result) -> LedgerEntry:
+@dataclass(frozen=True)
+class Phase5LedgerValues:
+    """What §12.1's two Phase-5 entries read: D²'s test, and the 1/IPR means beside it.
+
+    Phase 5's result carries them (:meth:`from_result`), and so does its real-run record, each
+    central block's ``second_moment`` and ``diagnostics``, from which the post-lock composer reads
+    them (:func:`gcpsig.supervised.main_set_outcome.read_phase5_record`). Either way the entries
+    are the same: the ledger reads these six numbers and nothing else of Phase 5.
+    """
+
+    #: D²'s permutation p (:class:`gcpsig.network.phase5.SecondMomentTest`), uncorrected.
+    d2_p: float
+    #: D²'s MMD² on the off-diagonal means.
+    d2_statistic: float
+    d2_event_mean: float
+    d2_baseline_mean: float
+    #: The event and baseline means of 1/IPR (:class:`gcpsig.network.phase5.Phase5Diagnostics`).
+    event_inverse_participation: float
+    baseline_inverse_participation: float
+
+    @classmethod
+    def from_result(cls, result: Phase5Result) -> Phase5LedgerValues:
+        """Return the six numbers as Phase 5's result carries them."""
+        moment, diagnostics = result.second_moment, result.diagnostics
+        return cls(
+            d2_p=float(moment.result.p_value),
+            d2_statistic=float(moment.result.observed),
+            d2_event_mean=float(moment.event_mean),
+            d2_baseline_mean=float(moment.baseline_mean),
+            event_inverse_participation=float(diagnostics.event_inverse_participation),
+            baseline_inverse_participation=float(diagnostics.baseline_inverse_participation),
+        )
+
+
+def _phase5_entry(item: LedgerItem, phase5: Phase5LedgerValues) -> LedgerEntry:
     if item.category is Category.D2:
-        moment = phase5.second_moment
         return _reported(
             item,
             (
-                _stat("MMD² (D² off-diagonal mean)", moment.result.observed),
-                _stat("event mean of the D² off-diagonal mean", moment.event_mean),
-                _stat("baseline mean of the D² off-diagonal mean", moment.baseline_mean),
+                _stat("MMD² (D² off-diagonal mean)", phase5.d2_statistic),
+                _stat("event mean of the D² off-diagonal mean", phase5.d2_event_mean),
+                _stat("baseline mean of the D² off-diagonal mean", phase5.d2_baseline_mean),
             ),
-            p_value=float(moment.result.p_value),
+            p_value=phase5.d2_p,
         )
-    diagnostics = phase5.diagnostics
     return _reported(
         item,
         (
-            _stat("event mean of 1/IPR", diagnostics.event_inverse_participation),
-            _stat("baseline mean of 1/IPR", diagnostics.baseline_inverse_participation),
+            _stat("event mean of 1/IPR", phase5.event_inverse_participation),
+            _stat("baseline mean of 1/IPR", phase5.baseline_inverse_participation),
         ),
         no_p_value=NO_P_INVERSE_IPR,
     )
@@ -431,7 +463,7 @@ def _supplementary_statistics(result: Supplementary) -> tuple[LedgerStatistic, .
 
 def assemble_ledger(
     *,
-    phase5: Phase5Result | None,
+    phase5: Phase5Result | Phase5LedgerValues | None,
     day_of_week: DayOfWeekResult | None,
     spectral_band: SpectralBandResult | None,
     lagged_correlation: LaggedCorrelationResult | None,
@@ -450,7 +482,8 @@ def assemble_ledger(
     ----------
     phase5
         Phase 5's result on the main set (:func:`gcpsig.network.phase5.run_phase5`), whose D² test
-        and 1/IPR diagnostics are two entries; ``None`` if Phase 5 was not run.
+        and 1/IPR diagnostics are two entries, or those two as its record carries them
+        (:class:`Phase5LedgerValues`); ``None`` if they were not run.
     day_of_week, spectral_band
         §6.9.5's and §6.9.6's results; ``None`` if not run.
     lagged_correlation, sub_window_scan, per_category_level1, per_event_distribution
@@ -496,13 +529,14 @@ def assemble_ledger(
             raise TypeError(
                 f"{key}: expected {_SUPPLEMENTARY_TYPES[key].__name__}, got {type(value).__name__}"
             )
+    values = Phase5LedgerValues.from_result(phase5) if isinstance(phase5, Phase5Result) else phase5
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
         if item.producer is None:
             entries.append(_listed(item, EntryState.OWED))
         elif item.category in (Category.D2, Category.INVERSE_IPR):
             entries.append(
-                _listed(item, EntryState.NOT_RUN) if phase5 is None else _phase5_entry(item, phase5)
+                _listed(item, EntryState.NOT_RUN) if values is None else _phase5_entry(item, values)
             )
         elif item.key == "day_of_week":
             entries.append(
