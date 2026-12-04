@@ -1,0 +1,820 @@
+"""Tests for §7.8's supplementaries' post-lock run: the driver, its library, and its record.
+
+The archive is Phase 5's pseudo-archive (``tests/network/test_phase5_run.py``): four eggs over six
+weeks of 2010, fourteen events in the hours three eggs report, each with room for its baselines
+and five shadow weeks. The driver runs once, end to end, on it (:func:`e2e`); production's
+``prepare_phase3`` is the slow step (about two minutes), so the guards after it read what that run
+prepared.
+
+Oracles, by part:
+
+- **what each analysis read**: the analysis's own function called directly on the same prepared
+  inputs, so the driver adds nothing (A1, A2, C1); and, independently of the driver's code, A2's
+  windows are Test A's (their mean sub-path signature is Test A's feature row, §5.1), A1's events
+  are Phase 5's own matches on blocks built apart from Phase 3's prepare, and C1 on the central
+  rule sums to Test A's headline MMD² (§6.1);
+- **the guards**: each through the script's entry point, one change at a time, against the
+  unchanged inputs (the end-to-end run, or the same call reaching the first archive read).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import gcpsig.controls.runners._verdict as verdict_module
+import gcpsig.supervised.main_set_outcome as mso
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.controls.synthetic import PseudoArchiveEmitter
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.mmd.permutation import ProtocolViolationError
+from gcpsig.network import phase5_run as p5
+from gcpsig.network.inputs import central_windows
+from gcpsig.network.lagged import LAGGED_NULL_STREAM, run_lagged_correlation
+from gcpsig.paths.window import build_window
+from gcpsig.supervised import supplementaries_run as sr
+from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.driver import PreparedPhase3
+from gcpsig.supervised.phase3.period import prepare_period_blocks
+from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config
+from gcpsig.supervised.supplementary import (
+    PeriodContrast,
+    per_event_contributions,
+    run_sub_window_scan,
+    subpath_signatures,
+)
+from gcpsig.supervised.test_a import run_test_a_on_features
+from tests.network.test_phase5_run import EVENTS, FIRST, LAST, _event, _WithExtremes
+from tests.supervised import main_set_records as recs
+from tests.test_registered import _document, _written
+
+REASON = "unit test of the supplementaries' driver"
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "study1_supplementaries_run.py"
+HOLD = {
+    "verdict": "/runs/p1/phase1_reproduction.json",
+    "sha256": "d" * 64,
+    "git_commit": "c" * 40,
+    "first_day": "2000-01-01",
+    "last_day": "2015-12-31",
+}
+
+
+def _job() -> Any:
+    spec = importlib.util.spec_from_file_location("study1_supplementaries_run", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CONFIG = Phase3Config(
+    c_phi=0.5,
+    effect_threshold=1e-3,
+    auc_floor=0.54,
+    period_floor_keep=4.5e-6,
+    period_floor_flip=7.4e-6,
+    period_auc_floor=0.52,
+    B=20,
+    exploratory_reason=REASON,
+)
+CONFIG5 = p5.Phase5Config(
+    effect_floor=1e-3,
+    period_floor=1.437e-3,
+    B=99,
+    bootstrap_resamples=99,
+    null_draws=30,
+    exploratory_reason=REASON,
+)
+
+
+class _ReachedError(Exception):
+    """The run passed every guard before its first archive read."""
+
+
+# ------------------------------------------------------------------------------------ fixtures
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The archive, its registry and index, the period blocks, and the dry Phase-3 record.
+
+    The record is the composer fixtures' body (:func:`recs.phase3_body`) at this suite's
+    configuration, written by the Phase-3 driver's writer as a dry run writes it: its span this
+    archive's, its registry the planted file's, its carrying rule the period rule's flip half and
+    its period events the blocks' (built by the rule's own helper, apart from Phase 3's prepare).
+    """
+    tmp = tmp_path_factory.mktemp("supp")
+    archive = tmp / "processed"
+    archive.mkdir()
+    offline = np.ones((86_400, 4), dtype=bool)
+    offline[3_600:18_000] = False
+    offline[:, 3] = False
+    PseudoArchiveEmitter(out_dir=archive, egg_ids=(1, 2, 3, 4), offline=offline).emit(
+        FIRST, LAST, _WithExtremes(), seed=11
+    )
+    registry = EventRegistry(events=tuple(_event(*e) for e in EVENTS))
+    index = build_archive_index(archive, FIRST, LAST)
+    blocks = prepare_period_blocks(
+        archive,
+        registry,
+        [i + 1 for i, _, _ in EVENTS],
+        index=index,
+        first_day=FIRST,
+        last_day=LAST,
+        tau=3,
+    )
+    registry_file = tmp / "registry.html"
+    registry_file.write_bytes(b"a planted registry")
+    body = recs.phase3_body(
+        config=CONFIG,
+        carrier="period",
+        period_half="flip",
+        period_events=tuple(blocks.event_ids),
+        decision={"statistic": 2.5e-6},
+    )
+    body.update(
+        span={"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()},
+        synthetic_stand_in=True,
+        phase1_verdict=None,
+        registry={
+            "path": str(registry_file.resolve()),
+            "sha256": hashlib.sha256(b"a planted registry").hexdigest(),
+        },
+    )
+    phase3 = tmp / "p3" / "phase3_record.json"
+    phase3.parent.mkdir()
+    rec.write_phase3_record(body, phase3, config=CONFIG)
+    return {
+        "tmp": tmp,
+        "archive": archive,
+        "registry": registry,
+        "registry_file": registry_file,
+        "index": index,
+        "blocks": blocks,
+        "phase3": phase3,
+        "registered": _written(_document(), tmp),
+    }
+
+
+def _argv(world: dict[str, Any], out: Path, *kind: str, phase3: Path | None = None) -> list[str]:
+    return [
+        "--processed", str(world["archive"]),
+        "--registry", str(world["registry_file"]),
+        "--registered", str(world["registered"]),
+        "--phase3-record", str(phase3 or world["phase3"]),
+        "--first", FIRST.isoformat(),
+        "--last", LAST.isoformat(),
+        "--out", str(out),
+        *(kind or ("--synthetic-stand-in",)),
+    ]  # fmt: skip
+
+
+def _configs(mp: pytest.MonkeyPatch) -> None:
+    """K's registered file is read through the loader; its constructors give this suite's values,
+    since K's B = 10,000 and 1,000 draws a window are too slow for a unit test."""
+    mp.setattr(Phase3Config, "from_registered", staticmethod(lambda values: CONFIG))
+    mp.setattr(p5.Phase5Config, "from_registered", staticmethod(lambda values: CONFIG5))
+
+
+@pytest.fixture(scope="module")
+def e2e(world: dict[str, Any]) -> dict[str, Any]:
+    """The driver end to end on the pseudo-archive, a dry run; what it prepared, ran and wrote."""
+    module = _job()
+    seen: dict[str, Any] = {}
+    real3, real5, real_run = module.prepare_phase3, p5.prepare_phase5, sr.run_supplementaries
+
+    def prepare3(*a: Any, **kw: Any) -> PreparedPhase3:
+        seen["prepared"] = real3(*a, **kw)
+        return seen["prepared"]  # type: ignore[no-any-return]
+
+    def prepare5(*a: Any, **kw: Any) -> p5.PreparedPhase5:
+        seen["prepared5"] = real5(*a, **kw)
+        return seen["prepared5"]  # type: ignore[no-any-return]
+
+    def running(*a: Any, **kw: Any) -> sr.SupplementariesRun:
+        seen["run"] = real_run(*a, **kw)
+        return seen["run"]  # type: ignore[no-any-return]
+
+    out = world["tmp"] / "e2e"
+    with pytest.MonkeyPatch.context() as mp:
+        _configs(mp)
+        mp.setattr(module, "load_event_registry", lambda _: world["registry"])
+        mp.setattr(module, "prepare_phase3", prepare3)
+        mp.setattr(sr, "prepare_phase5", prepare5)
+        mp.setattr(sr, "run_supplementaries", running)
+        assert module.main(_argv(world, out)) == 0
+    path = out / sr.RECORD_FILE
+    return {**seen, "out": out, "path": path, "doc": json.loads(path.read_text(encoding="utf-8"))}
+
+
+# ------------------------------------------------------------------------- what each one read
+
+
+class TestWhatEachAnalysisRead:
+    def test_c1_is_its_function_on_the_carrying_reading_the_phase3_record_names(
+        self, e2e: dict[str, Any]
+    ) -> None:
+        prepared: PreparedPhase3 = e2e["prepared"]
+        direct = per_event_contributions(
+            PeriodContrast(prepared.period.event_ids, prepared.period.sums, "flip"), c_phi=0.5
+        )
+        assert e2e["doc"]["per_event_distribution"] == {
+            "result": json.loads(json.dumps(asdict(direct)))
+        }
+        assert direct.reading == "period rule, flip half"
+        assert sorted(direct.event_ids) == sorted(prepared.period.event_ids)
+        assert np.isclose(sum(direct.contributions), direct.statistic, rtol=1e-12, atol=0.0)
+
+    def test_c1_on_the_central_rule_decomposes_test_a_s_headline_mmd2(
+        self, e2e: dict[str, Any]
+    ) -> None:
+        """§6.1's headline cell (T = 900, L = 5, linear) at c: C1's contributions sum to it."""
+        prepared: PreparedPhase3 = e2e["prepared"]
+        carrying = sr.CarryingReading("central", "keep", prepared.period.event_ids, 0.0, "", "")
+        c1 = sr.per_event_reading(prepared, carrying, c_phi=0.5)
+        events, baselines = prepared.contrasts[HEADLINE_T].at_depth(5)
+        test_a = run_test_a_on_features(
+            events,
+            baselines,
+            depth=5,
+            T_seconds=900,
+            c_phi=0.5,
+            kernel="linear",
+            B=20,
+            exploratory_reason=REASON,
+        )
+        assert c1.reading == "central rule"
+        assert sorted(c1.event_ids) == sorted(prepared.contrasts[HEADLINE_T].event_ids)
+        assert np.isclose(c1.statistic, test_a.mmd_squared, rtol=1e-9, atol=1e-18)
+        assert np.isclose(sum(c1.contributions), test_a.mmd_squared, rtol=1e-9, atol=1e-18)
+
+    def test_a2_scans_test_a_s_central_windows_and_is_its_function_on_them(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        prepared: PreparedPhase3 = e2e["prepared"]
+        windows = sr.scan_windows(world["archive"], prepared)
+        # The windows are Test A's: each one's mean sub-path signature is its feature row (§5.1).
+        contrast = prepared.contrasts[HEADLINE_T]
+        events, baselines = contrast.at_depth(5)
+        assert windows.event_ids == contrast.event_ids
+        assert windows.baseline_event_ids == contrast.baseline_event_ids
+        for window, row in [
+            *zip(windows.events, events, strict=True),
+            *zip(windows.baselines, baselines, strict=True),
+        ]:
+            rows = subpath_signatures(window)
+            assert rows is not None
+            assert np.allclose(rows.mean(axis=0), row, rtol=1e-9, atol=1e-12)
+        # Built as the primary arm builds them, independently of the driver's helper.
+        planned, _match = prepared.headline_matched[0]
+        again = build_window(world["archive"], planned.t_start, planned.duration_seconds)
+        assert np.array_equal(again.trial_sums, windows.events[0].trial_sums)
+        direct = run_sub_window_scan(
+            windows.events,
+            windows.baselines,
+            event_ids=windows.event_ids,
+            baseline_event_ids=windows.baseline_event_ids,
+            c_phi=0.5,
+        )
+        assert e2e["doc"]["sub_window_scan"] == {
+            "result": json.loads(json.dumps(asdict(direct))),
+            "event_ids": list(windows.event_ids),
+        }
+        assert direct.events, "the fixture scans no window: the comparison is vacuous"
+
+    def test_a1_reads_phase_5_s_own_central_windows_and_is_its_function_on_them(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        # Phase 5's matches on blocks built apart from Phase 3's prepare, as Phase 5's tests do.
+        own = p5.prepare_phase5(
+            world["registry"],
+            world["blocks"],
+            index=world["index"],
+            first_day=FIRST,
+            last_day=LAST,
+            config=CONFIG5,
+        )
+        assert [w.event_id for w, _ in own.matched] == e2e["doc"]["lagged_correlation"]["event_ids"]
+        central = central_windows(
+            None, e2e["prepared5"].matched, window_of=p5.window_source(world["archive"])
+        )
+        direct = run_lagged_correlation(
+            central.events, central.baselines, null_draws=30, exploratory_reason=REASON
+        )
+        assert e2e["doc"]["lagged_correlation"] == {
+            "result": json.loads(json.dumps(asdict(direct))),
+            "event_ids": list(central.event_ids),
+            "n_baselines": len(central.baselines),
+        }
+        assert direct.n_event_windows == 14 and direct.null_draws == 30
+
+
+class TestTheRecord:
+    def test_it_carries_phase_3_s_provenance_and_what_the_run_read(
+        self, e2e: dict[str, Any], world: dict[str, Any]
+    ) -> None:
+        doc = e2e["doc"]
+        assert doc["schema_version"] == sr.SCHEMA_VERSION
+        assert doc["synthetic_stand_in"] is True and doc["phase1_verdict"] is None
+        assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
+        assert doc["registry"] == {
+            "path": str(world["registry_file"].resolve()),
+            "sha256": hashlib.sha256(b"a planted registry").hexdigest(),
+        }
+        assert doc["config"] == json.loads(json.dumps(asdict(CONFIG)))
+        assert doc["phase5_config"] == json.loads(json.dumps(asdict(CONFIG5)))
+        provenance = doc["provenance"]
+        assert provenance["streams"] == {"lagged_null": LAGGED_NULL_STREAM} == {"lagged_null": 7801}
+        assert provenance["root_seed"] == CONFIG.root_seed
+        assert provenance["exploratory_reason"] == REASON
+        assert set(provenance["import_manifest"]) >= {"files", "clean"}
+        phase3 = world["phase3"]
+        assert doc["phase3_record"] == {
+            "carrier": "period",
+            "carrying_half": "flip",
+            "period_event_ids": list(world["blocks"].event_ids),
+            "statistic": 2.5e-6,
+            "path": str(phase3.resolve()),
+            "sha256": hashlib.sha256(phase3.read_bytes()).hexdigest(),
+        }
+        assert doc["windows"] == {"lagged_correlation": "central", "sub_window_scan": "central"}
+        assert doc["not_run"] == sr.NOT_RUN
+        assert set(sr.RUN) <= set(doc) and not set(sr.RUN) & set(doc["not_run"])
+
+    def test_the_composer_reads_the_record_the_driver_writes(self, e2e: dict[str, Any]) -> None:
+        """The seam: the driver's record, with the fields a real run writes differently set as it
+        writes them, passes the composer's audit and parses to the results the driver computed."""
+        doc = json.loads(json.dumps(e2e["doc"]))
+        doc.update(
+            synthetic_stand_in=False,
+            phase1_verdict={"sha256": "d" * 64, "git_commit": "c" * 40},
+            span={"first_day": "2000-01-01", "last_day": "2015-12-31"},
+            registry={"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+        )
+        doc["provenance"]["exploratory_reason"] = None
+        assert mso.supplementaries_record_failures(doc, config=CONFIG, phase5_config=CONFIG5) == []
+        parsed = mso.read_supplementaries_record(doc, config=CONFIG, phase5_config=CONFIG5)
+        run: sr.SupplementariesRun = e2e["run"]
+        assert parsed.lagged_correlation == run.lagged.result
+        assert parsed.sub_window_scan == run.scan
+        assert parsed.per_event_distribution == run.per_event
+        assert parsed.not_run == sr.NOT_RUN
+        assert (parsed.carrier, parsed.carrying_half) == ("period", "flip")
+
+    def test_a_second_run_refuses_before_anything_is_read(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module = _job()
+
+        def nothing(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("read after the record was found")
+
+        monkeypatch.setattr(module, "admit_archive_run", nothing)
+        before = e2e["path"].read_bytes()
+        with pytest.raises(SystemExit) as refused:
+            module.main(_argv(world, e2e["out"]))
+        assert refused.value.code not in (0, None, 3)
+        assert e2e["path"].read_bytes() == before
+
+
+# ---------------------------------------------------------------------- guards before reading
+
+
+def _record(world: dict[str, Any], change: Callable[[dict[str, Any]], Any], name: str) -> Path:
+    """The dry Phase-3 record with one change, as a new file."""
+    doc = json.loads(world["phase3"].read_text(encoding="utf-8"))
+    change(doc)
+    path = Path(world["tmp"]) / "variants" / f"{name}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def _real(doc: dict[str, Any]) -> None:
+    """The record as the real run at :data:`HOLD` writes it: released on it, from a clean tree."""
+    doc.update(synthetic_stand_in=False, phase1_verdict=dict(HOLD))
+    doc["provenance"]["import_manifest"]["clean"] = True
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """The script, its configurations this suite's, its first archive read raising
+    :class:`_ReachedError`, and a real run's commit and Phase-1 hold set at the call site."""
+    module = _job()
+    _configs(monkeypatch)
+
+    def reached(*a: Any, **kw: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(module, "load_event_registry", reached)
+    monkeypatch.setattr(module, "build_archive_index", reached)
+    monkeypatch.setattr(module, "prepare_phase3", reached)
+    monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
+
+    def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
+        assert git_head == "c" * 40 and not synthetic_stand_in
+        return dict(HOLD)
+
+    module.hold = hold
+    yield module
+
+
+class TestThePhase3RecordIsThisRuns:
+    """The record is read for C1's carrying rule only if it is the Phase-3 run this run rebuilds."""
+
+    def test_the_unchanged_dry_record_reaches_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        with pytest.raises(_ReachedError):
+            held.main(_argv(world, tmp_path / "out"))
+
+    def test_the_real_record_released_on_this_run_s_verdict_reaches_the_archive(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(held, "admit_archive_run", held.hold)
+        real = _record(world, _real, "real")
+        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=real)
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(synthetic_stand_in=False), id="a-real-run-s"),
+            pytest.param(lambda d: d.update(phase1_verdict=dict(HOLD)), id="released-on-a-verdict"),
+            pytest.param(lambda d: d["span"].update(first_day="2010-01-05"), id="another-span"),
+            pytest.param(lambda d: d["registry"].update(sha256="1" * 64), id="another-registry"),
+            pytest.param(lambda d: d["config"].update(c_phi=1.0), id="another-config"),
+            pytest.param(lambda d: d["config"].update(B=21), id="another-config-int"),
+            pytest.param(
+                lambda d: d["provenance"].update(exploratory_reason="another"),
+                id="another-exploratory-reason",
+            ),
+            pytest.param(lambda d: d.pop("provenance"), id="no-provenance"),
+            pytest.param(
+                lambda d: d["test_a_decision"].update(carrier="both"), id="no-such-carrier"
+            ),
+            pytest.param(
+                lambda d: d["period_rule"].update(carrying_half="both"), id="no-such-half"
+            ),
+            pytest.param(
+                lambda d: d["test_a_decision"].update(statistic="x"), id="a-statistic-not-a-number"
+            ),
+            pytest.param(
+                lambda d: d["test_a_decision"].update(statistic=True), id="a-statistic-a-bool"
+            ),
+            pytest.param(lambda d: d.pop("period_rule"), id="no-period-rule"),
+        ],
+    )
+    def test_a_dry_run_refuses_a_record_that_is_not_its_own_before_reading(
+        self,
+        change: Callable[[dict[str, Any]], Any],
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        variant = _record(world, change, request.node.callspec.id)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase3=variant))
+        assert refused.value.code not in (0, None, 3)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda d: d.update(synthetic_stand_in=True), id="a-dry-run-s"),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(sha256="e" * 64),
+                id="released-on-another-verdict",
+            ),
+            pytest.param(
+                lambda d: d["phase1_verdict"].update(git_commit="f" * 40), id="at-another-commit"
+            ),
+            pytest.param(
+                lambda d: d["provenance"]["import_manifest"].update(clean=False),
+                id="from-an-unclean-tree",
+            ),
+        ],
+    )
+    def test_a_real_run_refuses_a_record_that_is_not_its_own_before_reading(
+        self,
+        change: Callable[[dict[str, Any]], Any],
+        held: Any,
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        """Each change is made to the real record the mirror above reaches the archive with."""
+        monkeypatch.setattr(held, "admit_archive_run", held.hold)
+
+        def real_then(doc: dict[str, Any]) -> None:
+            _real(doc)
+            change(doc)
+
+        variant = _record(world, real_then, "real-" + request.node.callspec.id)
+        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v", phase3=variant)
+        with pytest.raises(SystemExit) as refused:
+            held.main(argv)
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_record_that_is_not_json_is_refused(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        bad = tmp_path / "phase3_record.json"
+        bad.write_text("not a record", encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", phase3=bad))
+        assert refused.value.code not in (0, None, 3)
+
+
+class TestTheHoldAndTheTree:
+    """§11's hold (amendment 2026-11-29, eighth entry) and the run's own commit, at the entry."""
+
+    def test_a_real_run_without_a_releasing_verdict_exits_3_before_any_read(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the Phase-3 record was read before the hold")
+
+        monkeypatch.setattr(sr, "read_carrying_reading", unread)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real"))
+        assert refused.value.code == held.ORDER_REFUSED == 3
+
+    def test_a_real_run_names_its_commit_to_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[Any] = []
+
+        def hold(verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None) -> Any:
+            seen.append((verdict, synthetic_stand_in, git_head))
+            return dict(HOLD)
+
+        monkeypatch.setattr(held, "admit_archive_run", hold)
+        real = _record(world, _real, "real-named")
+        argv = _argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v1", phase3=real)
+        with pytest.raises(_ReachedError):
+            held.main(argv)
+        assert seen == [(Path("v1"), False, "c" * 40)]
+
+    def test_a_dry_run_given_a_verdict_is_refused_but_not_as_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        argv = _argv(world, tmp_path / "out", "--synthetic-stand-in", "--phase1-verdict", "v")
+        with pytest.raises(SystemExit) as refused:
+            held.main(argv)
+        assert refused.value.code not in (0, None, 3)
+
+    def test_a_real_run_from_a_dirty_tree_is_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def dirty(_driver: Path) -> str:
+            raise RuntimeError("src/ is dirty")
+
+        def unheld(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the hold was asked")
+
+        monkeypatch.setattr(held, "start_state", dirty)
+        monkeypatch.setattr(held, "admit_archive_run", unheld)
+        with pytest.raises(SystemExit) as refused:
+            held.main(_argv(world, tmp_path / "out", "--real", "--phase1-verdict", "v"))
+        assert refused.value.code not in (0, None, 3)
+
+    def test_registered_values_that_cannot_be_read_are_refused_before_the_hold(
+        self, held: Any, world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unheld(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("the hold was asked")
+
+        monkeypatch.setattr(held, "admit_archive_run", unheld)
+        argv = _argv(world, tmp_path / "out")
+        argv[argv.index("--registered") + 1] = str(tmp_path / "absent.yaml")
+        with pytest.raises(SystemExit) as refused:
+            held.main(argv)
+        assert refused.value.code not in (0, None, 3)
+
+
+# ----------------------------------------------------------------------- guards after reading
+
+
+@pytest.fixture
+def prepared_once(
+    e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """The script with the end-to-end run's prepare and supplementaries standing in for its own,
+    a real run at :data:`HOLD`'s commit, and the real record released on it."""
+    module = _job()
+    _configs(monkeypatch)
+    monkeypatch.setattr(module, "load_event_registry", lambda _: world["registry"])
+    monkeypatch.setattr(module, "prepare_phase3", lambda *a, **kw: e2e["prepared"])
+    monkeypatch.setattr(module, "start_state", lambda _driver: "c" * 40)
+    monkeypatch.setattr(module, "admit_archive_run", lambda *a, **kw: dict(HOLD))
+    module.real_record = _record(world, _real, "real-after")
+    return module
+
+
+class TestAfterTheArchiveIsRead:
+    def _argv(self, world: dict[str, Any], out: Path, phase3: Path) -> list[str]:
+        return _argv(world, out, "--real", "--phase1-verdict", "v", phase3=phase3)
+
+    def test_a_real_run_whose_code_did_not_move_writes_its_record(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sr, "run_supplementaries", lambda *a, **kw: e2e["run"])
+        moved: list[str] = []
+        monkeypatch.setattr(prepared_once, "unmoved", lambda commit, _d: moved.append(commit))
+        out = tmp_path / "out"
+        assert prepared_once.main(self._argv(world, out, prepared_once.real_record)) == 0
+        doc = json.loads((out / sr.RECORD_FILE).read_text(encoding="utf-8"))
+        assert moved == ["c" * 40]
+        assert doc["synthetic_stand_in"] is False and doc["phase1_verdict"] == HOLD
+
+    def test_code_that_moved_while_running_writes_no_record(
+        self,
+        prepared_once: Any,
+        e2e: dict[str, Any],
+        world: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sr, "run_supplementaries", lambda *a, **kw: e2e["run"])
+
+        def moved(_commit: str, _driver: Path) -> None:
+            raise RuntimeError("moved")
+
+        monkeypatch.setattr(prepared_once, "unmoved", moved)
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(self._argv(world, out, prepared_once.real_record))
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / sr.RECORD_FILE).exists()
+
+    def test_period_events_rebuilt_otherwise_than_the_record_s_write_no_record(
+        self, prepared_once: Any, world: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Mirror: the end-to-end run, whose record names the rebuilt blocks' events."""
+
+        def other(d: dict[str, Any]) -> None:
+            _real(d)
+            d["period_rule"]["event_ids"].reverse()
+
+        variant = _record(world, other, "reversed")
+        out = tmp_path / "out"
+        with pytest.raises(SystemExit) as refused:
+            prepared_once.main(self._argv(world, out, variant))
+        assert refused.value.code not in (0, None, 3)
+        assert not (out / sr.RECORD_FILE).exists()
+
+
+class TestA1sRefusal:
+    def _lagged(self, e2e: dict[str, Any], world: dict[str, Any]) -> sr.LaggedReading:
+        return sr.lagged_correlation(
+            world["archive"],
+            world["registry"],
+            e2e["prepared"],
+            index=world["index"],
+            first_day=FIRST,
+            last_day=LAST,
+            config=CONFIG5,
+        )
+
+    def test_a_window_the_construction_refuses_is_recorded_not_run_with_the_refusal(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mirror: the end-to-end run, whose A1 ran (``not_run`` is ``None`` there)."""
+        assert e2e["run"].lagged.not_run is None
+
+        def refused(*a: Any, **kw: Any) -> Any:
+            raise ValueError("egg 3 has no valid second on a lag-shifted span")
+
+        monkeypatch.setattr(sr, "run_lagged_correlation", refused)
+        reading = self._lagged(e2e, world)
+        assert reading.result is None and "egg 3 has no valid second" in str(reading.not_run)
+        assert reading.event_ids == tuple(e2e["doc"]["lagged_correlation"]["event_ids"])
+        body = sr.supplementaries_body(
+            replace(e2e["run"], lagged=reading), config=CONFIG, phase5_config=CONFIG5
+        )
+        assert "lagged_correlation" not in body
+        assert body["not_run"]["lagged_correlation"] == reading.not_run
+
+    def test_a_protocol_violation_is_raised_not_recorded(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def violation(*a: Any, **kw: Any) -> Any:
+            raise ProtocolViolationError("below §6.7's draws without a reason")
+
+        monkeypatch.setattr(sr, "run_lagged_correlation", violation)
+        with pytest.raises(ProtocolViolationError):
+            self._lagged(e2e, world)
+
+
+class TestTheWindowRulesBuilt:
+    """Only the central windows are built for A1 and A2 (both FORKs open): another value is
+    refused before a window is read, not silently read as the central."""
+
+    def test_a1_under_another_rule_is_refused(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sr, "A1_WINDOWS", "carrying")
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("Phase 5's matches were drawn")
+
+        monkeypatch.setattr(sr, "prepare_phase5", unread)
+        with pytest.raises(ValueError):
+            TestA1sRefusal()._lagged(e2e, world)
+
+    def test_a2_under_another_rule_is_refused(
+        self, e2e: dict[str, Any], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sr, "A2_WINDOWS", "carrying")
+
+        def unread(*a: Any, **kw: Any) -> Any:
+            raise AssertionError("a window was read")
+
+        monkeypatch.setattr(sr, "build_window", unread)
+        with pytest.raises(ValueError):
+            sr.scan_windows(world["archive"], e2e["prepared"])
+
+
+class TestTheWriter:
+    def test_a_run_that_is_not_exploratory_refuses_an_unclean_tree_and_writes_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config = replace(CONFIG, B=10_000, exploratory_reason=None)
+        config5 = p5.Phase5Config(effect_floor=1e-3, period_floor=1.437e-3)
+        path = tmp_path / sr.RECORD_FILE
+        monkeypatch.setattr(verdict_module, "import_manifest", lambda: {"clean": False})
+        with pytest.raises(RuntimeError):
+            sr.write_supplementaries_record({}, path, config=config, phase5_config=config5)
+        assert not path.exists()
+        monkeypatch.setattr(verdict_module, "import_manifest", lambda: {"clean": True})
+        written = sr.write_supplementaries_record({}, path, config=config, phase5_config=config5)
+        assert json.loads(path.read_text(encoding="utf-8")) == written
+        assert written["provenance"]["exploratory_reason"] is None
+        with pytest.raises(FileExistsError):
+            sr.write_supplementaries_record({}, path, config=config, phase5_config=config5)
+
+    def test_an_exploratory_run_writes_from_an_unclean_tree_naming_why(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(verdict_module, "import_manifest", lambda: {"clean": False})
+        path = tmp_path / sr.RECORD_FILE
+        config5 = p5.Phase5Config(effect_floor=1e-3, period_floor=1.437e-3)
+        written = sr.write_supplementaries_record({}, path, config=CONFIG, phase5_config=config5)
+        assert written["provenance"]["exploratory_reason"] == REASON
+
+
+def test_the_run_names_each_of_the_ledger_s_supplementaries_once() -> None:
+    """Every §7.8 supplementary the ledger lists is run or recorded not run, never both."""
+    from gcpsig.supervised.ledger import LEDGER_ITEMS, Category
+
+    ledger = {item.key for item in LEDGER_ITEMS if item.category is Category.SUPPLEMENTARY}
+    assert len(ledger) == 5
+    assert set(sr.RUN) | set(sr.NOT_RUN) == ledger and not set(sr.RUN) & set(sr.NOT_RUN)
+
+
+def test_the_job_carries_the_post_lock_guards() -> None:
+    """The post-lock jobs' pattern (``scripts/hpc/phase5/study1_phase5_run.pbs``)."""
+    job = (
+        Path(__file__).parents[2]
+        / "scripts"
+        / "hpc"
+        / "supplementaries"
+        / "study1_supplementaries_run.pbs"
+    )
+    code = "\n".join(
+        ln for ln in job.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#")
+    )
+    assert "set -euo pipefail" in code and "DRIVER=scripts/study1_supplementaries_run.py" in code
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        assert f"export {var}=1" in code
+    assert 'export PYTHONPATH="$REPO/src"' in code
+    assert 'PRECOMMIT_SHA="set-at-R"' in code
+    assert 'git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD' in code
+    assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER"' in code
+    assert 'git diff --quiet HEAD -- src "$DRIVER"' in code
+    assert 'REGISTERED="${REGISTERED:-configs/registered.yaml}"' in code
+    assert "git ls-files --error-unmatch configs/registered.yaml" in code
+    assert "git diff --quiet HEAD -- configs/registered.yaml" in code
+    assert '--registered "$REGISTERED"' in code and "CONFIG" not in code
+    assert ': "${PHASE1_VERDICT:?set PHASE1_VERDICT' in code
+    assert ': "${PHASE3_RECORD:?set PHASE3_RECORD' in code
+    assert '--phase3-record "$PHASE3_RECORD"' in code
+    assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
+    assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code

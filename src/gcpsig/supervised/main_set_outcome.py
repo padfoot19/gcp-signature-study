@@ -56,13 +56,21 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). A record carrying neither, in every
   block, has them listed not run with the reason; one carrying them anywhere else, one without the
   other, in some blocks and not others, or in another form, is refused.
+- **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
+  by ``scripts/study1_supplementaries_run.py``: absent, all five are listed not run with
+  :data:`NOT_RUN_SUPPLEMENTARIES`; given, it is audited as Phase 5's is (a real run, at the one
+  commit, released on the Phase-1 verdict given here, tied to R, its span the main set, its
+  registry the pinned snapshot, its two configurations K's), and tied to the other inputs: the
+  Phase-3 record it read the carrying rule from is the one given here, by sha256, and A1's events
+  are the Phase-5 record's (:func:`supplementaries_tie_failures`). A1, A2 and C1 then enter the
+  ledger from it, and each supplementary it did not run is listed with its reason.
 
 What it does not do
 -------------------
 It recomputes no statistic: every number is the record's. It applies no §6.9 battery overlay, whose
 archive runner is not built; ``battery_overlay_applies`` says where one is owed. §7.8's
-supplementaries are listed not run: A1, A2 and C1 need contrasts rebuilt from the archive, which no
-post-lock step does yet, and C2 and B1 need codings that do not exist.
+supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
+do not exist.
 
 References
 ----------
@@ -83,7 +91,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 from enum import Enum
 from pathlib import Path
@@ -109,6 +117,7 @@ from gcpsig.controls.phase4_run import (
 )
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
+from gcpsig.network.lagged import LaggedCorrelationResult, SummaryComparison
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS
 from gcpsig.paths.signature import LOCKED_DEPTHS
@@ -121,6 +130,8 @@ from gcpsig.supervised.lag_structure import (
     lag_readout_contrast,
 )
 from gcpsig.supervised.ledger import (
+    LEDGER_ITEMS,
+    Category,
     EntryState,
     MultipleComparisonLedger,
     Phase5LedgerValues,
@@ -166,6 +177,8 @@ from gcpsig.supervised.phase3.run import (
     TEST_A_REJECTING_ZONES,
     Phase3Config,
 )
+from gcpsig.supervised.supplementaries_run import SCHEMA_VERSION as SUPPLEMENTARIES_SCHEMA_VERSION
+from gcpsig.supervised.supplementary import EventScan, PerEventContributions, SubWindowScanResult
 
 #: The report's form; a report of another version is not this module's.
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 1
@@ -186,12 +199,13 @@ NOT_RUN_BATTERY_LEDGER: Final[str] = (
     "Not run: the §6.9 battery's archive runner, which would run §6.9.5 and §6.9.6 on the main "
     "set, is not built."
 )
-#: Why §7.8's five supplementaries are not run.
+#: Why §7.8's five supplementaries are not run when no supplementaries' record is given.
 NOT_RUN_SUPPLEMENTARIES: Final[str] = (
-    "Not run: A1, A2 and C1 read contrasts rebuilt from the cleaned archive (Phase 5's central "
-    "windows; Test A's central windows and matched baselines; the carrying rule's contrast), which "
-    "no post-lock step rebuilds yet, and the Phase-3 record saves none of them. C2 needs a valence "
-    "coding and B1 §6.9.8's origin coding, neither of which exists."
+    "Not run: no supplementaries' record was given (scripts/study1_supplementaries_run.py). A1, A2 "
+    "and C1 read contrasts rebuilt from the cleaned archive (Phase 5's central windows; Test A's "
+    "central windows and matched baselines; the carrying rule's contrast), which only that run "
+    "rebuilds, and the Phase-3 record saves none of them. C2 needs a valence coding and B1 §6.9.8's "
+    "origin coding, neither of which exists."
 )
 #: Why Phase 4's §8 arms are not in the table.
 NOT_BUILT_PHASE4_ARMS: Final[str] = (
@@ -1212,6 +1226,387 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
         ) from None
 
 
+# ------------------------------------------------------------ §7.8's supplementaries' record
+
+#: §7.8's five supplementaries by ledger key, as the ledger lists them.
+SUPPLEMENTARY_KEYS: Final[tuple[str, ...]] = tuple(
+    item.key for item in LEDGER_ITEMS if item.category is Category.SUPPLEMENTARY
+)
+
+
+@dataclass(frozen=True)
+class SupplementariesReading:
+    """What the report reads from the supplementaries' record, once audited."""
+
+    commit: str
+    phase1_verdict_sha256: str
+    #: The Phase-3 record C1's carrying rule was read from, by sha256, and what it read there.
+    phase3_record_sha256: str
+    carrier: str
+    carrying_half: str
+    #: The carrying reading's statistic as the Phase-3 record states it, beside C1's sum.
+    phase3_statistic: float
+    #: A1, A2 and C1, each ``None`` where the record lists it not run.
+    lagged_correlation: LaggedCorrelationResult | None
+    #: The Phase-5 events A1 read, in Phase 5's order; ``None`` where A1 was not run.
+    lagged_event_ids: tuple[int, ...] | None
+    sub_window_scan: SubWindowScanResult | None
+    per_event_distribution: PerEventContributions | None
+    #: Every supplementary the record did not run, with its reason.
+    not_run: dict[str, str]
+
+
+def _block(value: object, keys: Sequence[str], where: str) -> Mapping[str, Any]:
+    """Return ``value`` if it is a JSON object with exactly ``keys``; raise ``ValueError`` if not."""
+    if not isinstance(value, dict) or set(value) != set(keys):
+        found = sorted(value) if isinstance(value, dict) else value
+        raise ValueError(f"{where} is not an object of {sorted(keys)}: {found!r}")
+    return value
+
+
+def _real(value: object, where: str) -> float:
+    number = _number(value)
+    if number is None:
+        raise ValueError(f"{where} {value!r} is not a finite number")
+    return number
+
+
+def _real_or_none(value: object, where: str) -> float | None:
+    return None if value is None else _real(value, where)
+
+
+def _ints(value: object, where: str) -> tuple[int, ...]:
+    if not isinstance(value, list) or any(type(v) is not int for v in value):
+        raise ValueError(f"{where} {value!r} is not a list of integers")
+    return tuple(value)
+
+
+def _ids(value: object, where: str) -> tuple[int, ...]:
+    ids = _ints(value, where)
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{where} name an event twice: {list(ids)!r}")
+    return ids
+
+
+def _names(cls: type) -> list[str]:
+    return [f.name for f in fields(cls)]
+
+
+def _lagged_block(value: object) -> tuple[LaggedCorrelationResult, tuple[int, ...]]:
+    block = _block(value, ("result", "event_ids", "n_baselines"), "lagged_correlation")
+    r = _block(block["result"], _names(LaggedCorrelationResult), "lagged_correlation.result")
+    summaries = []
+    for i, raw in enumerate(r["summaries"]):
+        s = _block(raw, _names(SummaryComparison), f"lagged_correlation.summaries[{i}]")
+        summaries.append(
+            SummaryComparison(
+                name=str(s["name"]),
+                event_mean=_real(s["event_mean"], "a summary's event mean"),
+                baseline_mean=_real(s["baseline_mean"], "a summary's baseline mean"),
+                difference=_real(s["difference"], "a summary's difference"),
+            )
+        )
+    result = LaggedCorrelationResult(
+        lags_seconds=_ints(r["lags_seconds"], "the lags"),
+        summaries=tuple(summaries),
+        n_event_windows=_count(r["n_event_windows"]),
+        n_baseline_windows=_count(r["n_baseline_windows"]),
+        null_draws=None if r["null_draws"] is None else _count(r["null_draws"]),
+        maximum=str(r["maximum"]),
+    )
+    event_ids = _ids(block["event_ids"], "A1's events")
+    if len(event_ids) != result.n_event_windows:
+        raise ValueError(
+            f"A1 names {len(event_ids)} events and read {result.n_event_windows} event windows"
+        )
+    if _count(block["n_baselines"]) != result.n_baseline_windows:
+        raise ValueError(
+            f"A1 names {block['n_baselines']!r} baselines and read {result.n_baseline_windows}"
+        )
+    return result, event_ids
+
+
+def _scan_block(value: object) -> SubWindowScanResult:
+    block = _block(value, ("result", "event_ids"), "sub_window_scan")
+    r = _block(block["result"], _names(SubWindowScanResult), "sub_window_scan.result")
+    events = []
+    for i, raw in enumerate(r["events"]):
+        e = _block(raw, _names(EventScan), f"sub_window_scan.events[{i}]")
+        events.append(
+            EventScan(
+                event_id=_ids([e["event_id"]], "a scanned event")[0],
+                maximum=_real(e["maximum"], "an event's maximum"),
+                offset_seconds=_count(e["offset_seconds"]),
+                baseline_maxima=tuple(
+                    _real(v, "a baseline's maximum") for v in e["baseline_maxima"]
+                ),
+            )
+        )
+    given = _ids(block["event_ids"], "A2's events")
+    left_out = _ids(r["events_left_out"], "the events left out")
+    scanned = [e.event_id for e in events]
+    if sorted([*scanned, *left_out]) != sorted(given):
+        raise ValueError("A2's scanned and left-out events are not the events it was given, once")
+    return SubWindowScanResult(
+        events=tuple(events),
+        events_left_out=left_out,
+        n_baselines_left_out=_count(r["n_baselines_left_out"]),
+        **{
+            name: _real_or_none(r[name], f"sub_window_scan.{name}")
+            for name in (
+                "event_mean_maximum",
+                "matched_baseline_mean_maximum",
+                "difference",
+                "baseline_maximum_sd",
+                "standardised_difference",
+            )
+        },
+    )
+
+
+def _per_event_block(value: object) -> PerEventContributions:
+    block = _block(value, ("result",), "per_event_distribution")
+    r = _block(block["result"], _names(PerEventContributions), "per_event_distribution.result")
+    event_ids = _ids(r["event_ids"], "C1's events")
+    contributions = tuple(_real(v, "a contribution") for v in r["contributions"])
+    if len(event_ids) != len(contributions) or not event_ids:
+        raise ValueError(f"C1 names {len(event_ids)} events and {len(contributions)} contributions")
+    return PerEventContributions(
+        reading=str(r["reading"]),
+        event_ids=event_ids,
+        contributions=contributions,
+        statistic=_real(r["statistic"], "C1's statistic"),
+    )
+
+
+def _parse_supplementaries(doc: Mapping[str, Any]) -> SupplementariesReading:
+    """Parse the record's fields the report reads; any field missing or malformed raises."""
+    not_run = doc["not_run"]
+    if not isinstance(not_run, dict) or not all(
+        isinstance(why, str) and why.strip() for why in not_run.values()
+    ):
+        raise ValueError(f"not_run is not each supplementary with its reason: {not_run!r}")
+    ran = {key for key in SUPPLEMENTARY_KEYS if key in doc}
+    if ran & set(not_run) or ran | set(not_run) != set(SUPPLEMENTARY_KEYS):
+        raise ValueError(
+            f"each of §7.8's supplementaries is run or not run, once: ran {sorted(ran)}, not run "
+            f"{sorted(not_run)}"
+        )
+    unreadable = ran - {"lagged_correlation", "sub_window_scan", "per_event_distribution"}
+    if unreadable:
+        raise ValueError(f"no reader here for {sorted(unreadable)}, which the record ran")
+    phase3 = _block(
+        doc["phase3_record"],
+        ("carrier", "carrying_half", "period_event_ids", "statistic", "path", "sha256"),
+        "phase3_record",
+    )
+    if not isinstance(phase3["sha256"], str) or not _SHA256.fullmatch(phase3["sha256"]):
+        raise ValueError(f"the Phase-3 record read is named by no sha256: {phase3['sha256']!r}")
+    lagged = None if "lagged_correlation" in not_run else _lagged_block(doc["lagged_correlation"])
+    seen = doc.get("phase1_verdict") or {}
+    return SupplementariesReading(
+        commit=str(seen.get("git_commit")),
+        phase1_verdict_sha256=str(seen.get("sha256")),
+        phase3_record_sha256=phase3["sha256"],
+        carrier=str(phase3["carrier"]),
+        carrying_half=str(phase3["carrying_half"]),
+        phase3_statistic=_real(phase3["statistic"], "the Phase-3 record's statistic"),
+        lagged_correlation=None if lagged is None else lagged[0],
+        lagged_event_ids=None if lagged is None else lagged[1],
+        sub_window_scan=(
+            None if "sub_window_scan" in not_run else _scan_block(doc["sub_window_scan"])
+        ),
+        per_event_distribution=(
+            None
+            if "per_event_distribution" in not_run
+            else _per_event_block(doc["per_event_distribution"])
+        ),
+        not_run={str(k): str(v) for k, v in not_run.items()},
+    )
+
+
+def supplementaries_record_failures(
+    doc: Mapping[str, Any], *, config: Phase3Config, phase5_config: Phase5Config
+) -> list[str]:
+    """Return every reason the report cannot read ``doc`` as the real supplementaries' run.
+
+    - it is a **real run**, released by a Phase-1 verdict it names by commit and sha256;
+    - its **provenance** is a record's, with no exploratory reason;
+    - its **configurations** are ``config`` and ``phase5_config``, K's registered values read
+      through each phase's ``from_registered``, compared exactly;
+    - its **span** is the main set, and its **registry** the pinned snapshot, as Phase 3's;
+    - its **form** is this version's: every supplementary run or listed not run with a reason,
+      once, each run one's result readable;
+    - A1, where run, drew **§6.7's count** of null draws a window, K's.
+
+    Its ties to the other inputs are :func:`supplementaries_tie_failures`'.
+    """
+    failures = _real_run_failures(doc, "the supplementaries record")
+    provenance = doc.get("provenance")
+    if not isinstance(provenance, dict):
+        failures.append("the supplementaries record carries no provenance")
+    elif provenance.get("exploratory_reason") is not None:
+        failures.append(
+            f"the supplementaries run is exploratory: {provenance.get('exploratory_reason')!r}"
+        )
+    if not _json_equal(doc.get("config"), asdict(config)):
+        failures.append("the supplementaries record's Phase-3 configuration is not K's")
+    if not _json_equal(doc.get("phase5_config"), asdict(phase5_config)):
+        failures.append("the supplementaries record's Phase-5 configuration is not K's")
+    failures.extend(_span_failures(doc, "the supplementaries record"))
+    failures.extend(_registry_failures(doc, "the supplementaries run"))
+    if doc.get("schema_version") != SUPPLEMENTARIES_SCHEMA_VERSION:
+        failures.append(
+            f"the supplementaries record is of form {doc.get('schema_version')!r}, not "
+            f"{SUPPLEMENTARIES_SCHEMA_VERSION}"
+        )
+    try:
+        parsed = _parse_supplementaries(doc)
+    except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
+        failures.append(f"the supplementaries record cannot be read: {unreadable!r}")
+        return failures
+    lagged = parsed.lagged_correlation
+    if lagged is not None and lagged.null_draws != phase5_config.null_draws:
+        failures.append(
+            f"A1 drew {lagged.null_draws} null draws a window, not §6.7's {phase5_config.null_draws}"
+        )
+    return failures
+
+
+def read_supplementaries_record(
+    doc: Mapping[str, Any], *, config: Phase3Config, phase5_config: Phase5Config
+) -> SupplementariesReading:
+    """Read the real supplementaries' record, refusing it unless its audit is empty.
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"supplementaries"``, listing every failure
+        (:func:`supplementaries_record_failures`).
+    """
+    failures = supplementaries_record_failures(doc, config=config, phase5_config=phase5_config)
+    if failures:
+        raise OutcomeInputError("supplementaries", failures)
+    return _parse_supplementaries(doc)
+
+
+def supplementaries_tie_failures(
+    reading: SupplementariesReading,
+    *,
+    phase3_sha256: str,
+    phase3_carrier: str,
+    phase3_carrying_half: str | None,
+    phase5_event_ids: Sequence[int],
+) -> list[str]:
+    """Return why the supplementaries' record is not tied to the Phase-3 and Phase-5 records given.
+
+    - C1's carrying rule was read from **the Phase-3 record given here**, by its sha256, and is
+      the rule and half that record states (``phase3_carrying_half`` is ``None`` where its period
+      rule has no event, and is then not compared); C1 decomposes that reading;
+    - A1 read **the Phase-5 record's events**, in its order: Phase 5's matches on the same span,
+      registry and stream, so its windows are the ones the reported Phase 5 read.
+    """
+    failures = []
+    if reading.phase3_record_sha256 != phase3_sha256:
+        failures.append(
+            f"the supplementaries run read the Phase-3 record {reading.phase3_record_sha256}, not "
+            f"the one given ({phase3_sha256})"
+        )
+    if reading.carrier != phase3_carrier or (
+        phase3_carrying_half is not None and reading.carrying_half != phase3_carrying_half
+    ):
+        failures.append(
+            f"the supplementaries run read the {reading.carrier} rule's {reading.carrying_half} "
+            f"half as carrying; the Phase-3 record's are {phase3_carrier} and "
+            f"{phase3_carrying_half}"
+        )
+    c1 = reading.per_event_distribution
+    expected = (
+        "central rule"
+        if reading.carrier == "central"
+        else f"period rule, {reading.carrying_half} half"
+    )
+    if c1 is not None and c1.reading != expected:
+        failures.append(f"C1 decomposed the {c1.reading!r} reading, not the carrying {expected!r}")
+    if reading.lagged_event_ids is not None and reading.lagged_event_ids != tuple(phase5_event_ids):
+        failures.append(
+            "A1 read other events than the Phase-5 record's: its matches on the same span, "
+            "registry and stream would be Phase 5's"
+        )
+    return failures
+
+
+def supplementaries_report(reading: SupplementariesReading | None) -> dict[str, Any]:
+    """Return §7.8's supplementaries as the report states them, none of them deciding anything.
+
+    C1's ranked contributions are the figure's data; the carrying reading's statistic as the
+    Phase-3 record states it is stated beside their sum.
+    """
+    if reading is None:
+        return {
+            "given": False,
+            "not_run": dict.fromkeys(SUPPLEMENTARY_KEYS, NOT_RUN_SUPPLEMENTARIES),
+        }
+    out: dict[str, Any] = {
+        "given": True,
+        "decides": SUPPLEMENTARIES_DECIDE_NOTHING,
+        "carrying_rule": {"rule": reading.carrier, "half": reading.carrying_half},
+        "not_run": dict(reading.not_run),
+    }
+    if reading.lagged_correlation is not None:
+        out["lagged_correlation"] = _plain(asdict(reading.lagged_correlation))
+    if reading.sub_window_scan is not None:
+        out["sub_window_scan"] = _plain(asdict(reading.sub_window_scan))
+    if reading.per_event_distribution is not None:
+        out["per_event_distribution"] = {
+            **_plain(asdict(reading.per_event_distribution)),
+            "phase3_statistic": reading.phase3_statistic,
+        }
+    return out
+
+
+def _supplementaries_of(
+    inputs: MainSetInputs, phase3: Phase3RecordReading
+) -> SupplementariesReading | None:
+    """Read and tie the supplementaries' record given, or ``None`` where none is.
+
+    Raises
+    ------
+    OutcomeInputError
+        With ``source`` ``"supplementaries"``, if the record's audit or its ties to the Phase-3 and
+        Phase-5 records given find anything.
+    """
+    if inputs.supplementaries is None:
+        return None
+    reading = read_supplementaries_record(
+        inputs.supplementaries.document,
+        config=Phase3Config.from_registered(inputs.registered),
+        phase5_config=Phase5Config.from_registered(inputs.registered),
+    )
+    events = inputs.phase5.document.get("events")
+    try:
+        phase5_events = _ints(events, "the Phase-5 record's events")
+    except ValueError as unreadable:
+        raise OutcomeInputError("supplementaries", [str(unreadable)]) from None
+    tied = supplementaries_tie_failures(
+        reading,
+        phase3_sha256=inputs.phase3.sha256,
+        phase3_carrier=phase3.carrier,
+        phase3_carrying_half=phase3.period.carrying_half,
+        phase5_event_ids=phase5_events,
+    )
+    if tied:
+        raise OutcomeInputError("supplementaries", tied)
+    return reading
+
+
+#: What the supplementaries decide: nothing (§7.8's heading; §12.1).
+SUPPLEMENTARIES_DECIDE_NOTHING: Final[str] = (
+    "Nothing: §7.8's supplementaries are 'all exploratory; descriptive; do not gate any §7.4 "
+    "outcome', each a §12.1 ledger entry with no p (amendment 2026-11-28, sixth entry)."
+)
+
+
 # ---------------------------------------------------------------------- across the inputs
 
 
@@ -1235,6 +1630,14 @@ class MainSetInputs:
     calibration: str | None
     #: Every file's blob at R (``ls-tree -r R``), for the import tie.
     blobs_at_r: Mapping[str, str] = field(repr=False, default_factory=dict)
+    #: §7.8's supplementaries' record (``scripts/study1_supplementaries_run.py``), or ``None``,
+    #: when all five are listed not run with :data:`NOT_RUN_SUPPLEMENTARIES`.
+    supplementaries: InputDocument | None = None
+
+
+def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
+    """Return the inputs a Phase-1 hold released, by name: Phases 3 and 5, and the supplementaries."""
+    return ("phase3", "phase5", *(("supplementaries",) if inputs.supplementaries else ()))
 
 
 def _commits(inputs: MainSetInputs) -> dict[str, object]:
@@ -1244,13 +1647,16 @@ def _commits(inputs: MainSetInputs) -> dict[str, object]:
         seen = doc.get("phase1_verdict")
         return seen.get("git_commit") if isinstance(seen, dict) else None
 
-    return {
+    commits = {
         "phase1": inputs.phase1.document.get("git_commit"),
         "phase3": released(inputs.phase3.document),
         "phase4": inputs.phase4.document.get("git_commit"),
         "phase4_clone": inputs.phase4_clone.document.get("git_commit"),
         "phase5": released(inputs.phase5.document),
     }
+    if inputs.supplementaries is not None:
+        commits["supplementaries"] = released(inputs.supplementaries.document)
+    return commits
 
 
 def commit_failures(inputs: MainSetInputs) -> list[str]:
@@ -1258,7 +1664,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
 
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
       two files alone, which the freeze check holds);
-    - Phases 3 and 5 were released on **the Phase-1 verdict given here**, by its sha256;
+    - Phases 3 and 5, and the supplementaries where given, were released on **the Phase-1 verdict
+      given here**, by its sha256;
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
     """
     failures: list[str] = []
@@ -1273,7 +1680,7 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
                 f"the inputs ran at {commit!r}, which is neither R {inputs.registration} nor K "
                 f"{inputs.calibration}"
             )
-    for name in ("phase3", "phase5"):
+    for name in _released_runs(inputs):
         doc = getattr(inputs, name).document
         seen = doc.get("phase1_verdict")
         sha = seen.get("sha256") if isinstance(seen, dict) else None
@@ -1289,6 +1696,10 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         "phase4_clone": _manifest_of(inputs.phase4_clone.document, in_provenance=False),
         "phase5": _manifest_of(inputs.phase5.document, in_provenance=True),
     }
+    if inputs.supplementaries is not None:
+        manifests["supplementaries"] = _manifest_of(
+            inputs.supplementaries.document, in_provenance=True
+        )
     for name, manifest in manifests.items():
         failures.extend(import_tie_failures(name, manifest, inputs.blobs_at_r))
     return failures
@@ -1957,8 +2368,13 @@ _NOT_RUN_REASONS: Final[dict[str, str]] = {
 }
 
 
-def ledger_report(ledger: MultipleComparisonLedger) -> dict[str, Any]:
+def ledger_report(
+    ledger: MultipleComparisonLedger, *, not_run_reasons: Mapping[str, str] | None = None
+) -> dict[str, Any]:
     """Return the ledger as the report states it: every entry, its count, and why each is not run.
+
+    ``not_run_reasons`` overrides the composer's own reasons, entry by entry: the supplementaries'
+    record states why it did not run what it did not run.
 
     Raises
     ------
@@ -1966,13 +2382,14 @@ def ledger_report(ledger: MultipleComparisonLedger) -> dict[str, Any]:
         If an entry is not run and no reason for it is known here: a new producer the composer
         does not feed would otherwise be listed with no account of why.
     """
+    reasons = {**_NOT_RUN_REASONS, **(not_run_reasons or {})}
     entries = []
     for entry in ledger.entries:
         row = _plain(asdict(entry))
         if entry.state is EntryState.NOT_RUN:
-            if entry.key not in _NOT_RUN_REASONS:
+            if entry.key not in reasons:
                 raise ValueError(f"ledger entry {entry.key} is not run, and no reason is known")
-            row["why_not_run"] = _NOT_RUN_REASONS[entry.key]
+            row["why_not_run"] = reasons[entry.key]
         entries.append(row)
     return {
         "entries": entries,
@@ -2097,6 +2514,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 "one helper from one span and registry, so one of them read another"
             ],
         )
+    supplementaries = _supplementaries_of(inputs, phase3)
 
     reported = assemble_reported_outcome(
         OutcomeInputs(
@@ -2117,10 +2535,12 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         phase5=phase5.ledger_values,
         day_of_week=None,
         spectral_band=None,
-        lagged_correlation=None,
-        sub_window_scan=None,
+        lagged_correlation=None if supplementaries is None else supplementaries.lagged_correlation,
+        sub_window_scan=None if supplementaries is None else supplementaries.sub_window_scan,
         per_category_level1=None,
-        per_event_distribution=None,
+        per_event_distribution=None
+        if supplementaries is None
+        else supplementaries.per_event_distribution,
         origin_type_stratification=None,
         reported=reported,
     )
@@ -2142,6 +2562,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 ("phase4", inputs.phase4),
                 ("phase4_clone", inputs.phase4_clone),
                 ("phase5", inputs.phase5),
+                *(
+                    (("supplementaries", inputs.supplementaries),)
+                    if inputs.supplementaries is not None
+                    else ()
+                ),
             )
         },
         "outcome": reported_outcome_report(reported),
@@ -2187,7 +2612,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "genuineness_gate": gate_axes(phase3),
         "arms": arms_table(phase3, phase5),
         "active_egg_strata": active_egg_strata_reading(phase3),
-        "ledger": ledger_report(ledger),
+        # §7.8: exploratory, descriptive, gating no §7.4 outcome.
+        "supplementaries": supplementaries_report(supplementaries),
+        "ledger": ledger_report(
+            ledger, not_run_reasons=None if supplementaries is None else supplementaries.not_run
+        ),
     }
 
 
