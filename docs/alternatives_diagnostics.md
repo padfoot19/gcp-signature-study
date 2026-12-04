@@ -1204,3 +1204,41 @@ Records and composition: `results/study1_population_diagnosis_2026-11-28/`.
 
 Nothing changes. §6.9.2's stage-one reading stands as recorded; it binds at lock, where a test below
 80% is demoted to exploratory (§9.4).
+
+## 2026-12-04 — §6.9.9's validation, its design measurement: Phase 5's central reading rejects the genuine simulation in 0.80 of sets at 8.74 × ρ_w at the battery geometry, the provisional point
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic sets only; no archive
+file read. **This entry measures; it moves no registered value.** It fixes the provisional point the
+validation's lock-in search starts from, measured before R as amendment 2026-12-03 (second entry)
+requires: the multiple of ρ_w at which Phase 5's central p rejects the genuine simulation at 0.05 in
+0.80 of sets, at 65 eggs, by the period-floor rule.
+
+**What was run.** `scripts/study1_mask_family_validation.py`'s `design` step, the clone at `0adf05e`
+(job file `scripts/hpc/calibration/study1_mask_family_validation_vanda.pbs`, pinned `ce77628`): the
+genuine simulation (generator (v) on every egg, balanced signs at random) at the battery geometry
+(`main_thinned`, 468 events, rosters of at most 65 eggs a year), 40 sets at each of 3, 5.33, 9.49,
+16.87 and 30 × ρ_w, each set read on Phase 5's joint headline alone at B = 10,000 against the null
+table at 1,000,000 draws a key. Vanda `1692270` (the table), `1692271` and `1692272` (3 and 5.33,
+the personal allocation), `1692273`–`1692275` (the rest, CFP05-SF-180 by the owner's decision when
+the personal allocation could not cover them); all exit 0. About 30 minutes a set on one core,
+about 120 core-hours in all. Records: `results/study1_mask_family_design_2026-12-04/` (md5
+`6ee14d66` 3, `813d3996` 5.33, `555f79b2` 9.49, `9a7f6b62` 16.87, `08236b37` 30; plan `959173f4`).
+
+| multiple of ρ_w | rejections at 0.05 | rate |
+|---|---|---|
+| 3 | 2 / 40 | 0.05 |
+| 5.33 | 8 / 40 | 0.20 |
+| 9.49 | 36 / 40 | 0.90 |
+| 16.87 | 40 / 40 | 1.00 |
+| 30 | 40 / 40 | 1.00 |
+
+**The point.** `period_floors.read_crossing` on these five: **8.739 × ρ_w**, between 5.33 and 9.49.
+The lock-in search's grid, seven multiples from half to twice it, runs 4.37 to 17.48 and brackets
+the whole climb seen here. The plan's `--provisional` held a placeholder of 9.49.
+
+**What it does not settle.** 40 sets a point: the two bracketing rates are 0.20 [0.10, 0.35] and
+0.90 [0.77, 0.96] (Wilson 95%), so the point is provisional, as its name says; the lock-in search
+re-finds the crossing at 200 sets a multiple. The first pilot (`1687053`–`1687055`) ran before
+Phase 5's pooled Gram was hoisted (`docs/optimization_ledger.md` row 23) and recorded no set; it is
+superseded. The hoist's claim class is ≤ULP on this CPU, with no p moved.
+
