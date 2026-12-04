@@ -268,10 +268,14 @@ class TestTheTable:
             driver.read_records(tmp_path, design, "main", other)
 
     def test_a_foreign_plan_is_refused(self, tmp_path: Path) -> None:
+        """A field the design fixes, changed by hand, is refused. The seed, c and the keep floor
+        are the design's own since §9.4's lock-in run names the locked values; the lock-in driver
+        checks those against their verdicts."""
         design = _design(tmp_path)
         driver.read_design(design)
-        with pytest.raises(ValueError):
-            driver.read_design(dict(design, keep_floor=1e-5))
+        for field, value in (("n_boot", 4_000), ("tau", 5), ("half", "flip")):
+            with pytest.raises(ValueError):
+                driver.read_design(dict(design, **{field: value}))
 
     def test_the_geometry_is_the_calendars_events(self) -> None:
         raw = cal.geometry_to_json(_geometry().geometry)
@@ -394,3 +398,103 @@ class TestTheLevelsAtTheCallSite:
             "timing_archive": "not_supported",
         }
         assert record["levels"]["0.05"]["timing_archive"] == "consistent"
+
+
+class TestALockDesignRunsAtItsOwnValues:
+    """§9.4's lock-in design names RNG_SEED, the locked c and the period floors' keep floor
+    (scripts/study1_battery_lockin.py); the harness reads them from the design, not its constants.
+    Oracles: the closed-form power-law root at the design's floor; the SeedSequence entropy; and
+    ``main``, the real entry point, configuring itself from the design it reads."""
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(driver, "RUN", dict(driver.RUN))
+
+    def _lock(self) -> dict[str, Any]:
+        from gcpsig.config import RNG_SEED
+
+        design: dict[str, Any] = driver.design_record(
+            _geometry(),
+            central_sha256="x" * 64,
+            calendar_sha256=None,
+            power_replicates=400,
+            seed=RNG_SEED,
+            c_phi=1.0,
+            keep_floor=2e-6,
+        )
+        return design
+
+    def test_a_design_run_s_design_is_unchanged(self, tmp_path: Path) -> None:
+        design = _design(tmp_path)
+        assert (design["seed"], design["c_phi"], design["keep_floor"]) == (
+            driver.SEED,
+            driver.C_PHI,
+            driver.KEEP_FLOOR,
+        )
+
+    def test_it_reads_back_and_configures_the_run(self) -> None:
+        from gcpsig.config import RNG_SEED
+
+        design = self._lock()
+        driver.read_design(design)
+        driver.configure(design)
+        assert driver.RUN == {"c_phi": 1.0, "keep_floor": 2e-6, "seed": RNG_SEED}
+        assert driver._seed(3, 4).entropy == [RNG_SEED, 3, 4]
+
+    def test_sizing_reaches_the_design_s_floor(self) -> None:
+        driver.configure(self._lock())
+        points = list(np.geomspace(1e-3, 1.0, 12))
+        m_star = 0.037
+        medians = [2e-6 * (m / m_star) ** 2 for m in points]
+        got = driver.size_from_medians(points, medians)
+        assert got["status"] == "sized"
+        assert got["magnitude"] == pytest.approx(m_star, rel=1e-9)
+
+    def test_a_replicate_s_network_and_families_are_read_at_the_design_s_c(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The network's sign-keeping statistic is production's at the design's c, and the family
+        strata §6.9.1 reads are the accumulator's at that c, not at the constant's."""
+        geometry = _geometry()
+        acc = _null_acc(geometry, 0)
+        seen: list[Any] = []
+        real = pb.run_period_stratified_test
+
+        def recording(strata: Any, *a: Any, **kw: Any) -> Any:
+            seen.append(strata)
+            return real(strata, *a, **kw)
+
+        monkeypatch.setattr(pb, "run_period_stratified_test", recording)
+        driver.configure(self._lock())
+        record = driver.evaluate(acc, geometry, (driver.slot(cal.Cell("null")), 0))
+        n = len(acc.event_ids)
+        want = pb.period_stratum_statistic(
+            pb.PeriodStratum("network", tuple(range(n)), acc.network(1.0)), driver.HALF, depth=5
+        )
+        provisional = pb.period_stratum_statistic(
+            pb.PeriodStratum("network", tuple(range(n)), acc.network(0.5)), driver.HALF, depth=5
+        )
+        assert record["network_keep"] == want and want != provisional
+        families, _ = acc.family_strata(1.0)
+        at_provisional, _ = acc.family_strata(0.5)
+        got = seen[0]
+        assert [f.name for f in got] == [f.name for f in families]
+
+        def stat(stratum: Any) -> Any:
+            return pb.period_stratum_statistic(stratum, driver.HALF, depth=5)
+
+        assert [stat(f) for f in got] == [stat(f) for f in families]
+        assert [stat(f) for f in got] != [stat(f) for f in at_provisional]
+
+    def test_main_configures_itself_from_the_design_it_reads(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        from gcpsig.config import RNG_SEED
+
+        path = tmp_path / "design.json"
+        path.write_text(json.dumps(self._lock()), encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["x", "count", "--plan", str(path), "--part", "main"])
+        assert driver.main() == 0
+        assert driver.RUN == {"c_phi": 1.0, "keep_floor": 2e-6, "seed": RNG_SEED}

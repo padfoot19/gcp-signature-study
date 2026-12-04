@@ -859,3 +859,110 @@ class TestTheLevelsAtTheCallSite:
             "event_category": "a0.0125e32",
             "timing_archive": "not_supported",
         }
+
+
+class TestAStepRunsAtItsPlansValues:
+    """§9.4's lock-in run reads c and §9.2's threshold from its plan, not the module's provisional
+    constants (scripts/study1_battery_lockin.py). Oracles: production's statistic at the plan's c
+    on the same replicate; the closed-form root √(threshold / k); and a record written through
+    ``main``'s task step, the real entry point."""
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+
+    def test_a_plan_without_values_runs_at_the_constants(self) -> None:
+        bc.configure({})
+        assert bc.RUN == {"c_phi": bc.C_PHI, "threshold": bc.THRESHOLD, "seed": bc.SEED}
+
+    def test_every_draw_is_spread_from_the_plan_s_seed(self) -> None:
+        from gcpsig.config import RNG_SEED
+
+        g = _geometry(4)
+        bc.configure({"seed": RNG_SEED})
+        assert bc._seed(1, 2).entropy == [RNG_SEED, 1, 2]
+        lock = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
+        bc.configure({})
+        design = bc.simulate(g, 0, bc.Cell("null"), 0.0, 0, t_seconds=60)
+        assert not np.array_equal(lock.network_events[0], design.network_events[0])
+
+    def test_the_network_statistic_is_production_s_at_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        bc.configure({"c_phi": 2.0, "threshold": 1e-3})
+        got = bc.evaluate(data, g, (0, 1, 0))["network_mmd2"]
+        want = stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=2.0)
+        at_provisional = stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=bc.C_PHI)
+        assert got == want and want != at_provisional
+
+    def test_the_sizing_statistic_is_production_s_at_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        bc.configure({"c_phi": 2.0})
+        cell = bc.Cell("family", "Orion")
+        headline = bc.target_statistic(data, g, cell, "headline")
+        stratum = next(s for s in bc.family_strata(data) if s.name == "Orion")
+        own = bc.target_statistic(data, g, cell, "stratum")
+        assert headline == stratum_mmd2(bc.network_stratum(data), depth=bc.DEPTH, c_phi=2.0)
+        assert own == stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=2.0)
+        assert own != stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=bc.C_PHI)
+
+    def test_a_stratum_s_own_test_a_reads_the_plan_s_c(self) -> None:
+        from gcpsig.alternatives.stratified import stratum_mmd2
+
+        g = _geometry(40)
+        data = bc.simulate(g, 0, bc.Cell("family", "Orion"), 0.3, 0, t_seconds=60)
+        stratum = next(s for s in bc.family_strata(data) if s.name == "Orion")
+        bc.configure({"c_phi": 2.0})
+        got = bc.target_test_a(stratum, 3, 99)
+        assert got["mmd2"] == pytest.approx(
+            stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=2.0), rel=1e-12
+        )
+        assert got["mmd2"] != pytest.approx(
+            stratum_mmd2(stratum, depth=bc.DEPTH, c_phi=bc.C_PHI), rel=1e-6
+        )
+
+    def test_sizing_seeks_the_plan_s_threshold(self) -> None:
+        k = 0.04
+        bc.configure({"c_phi": 0.5, "threshold": 4e-4})
+        got = bc.size(lambda m: k * m * m, "family", tolerance=0.01)
+        assert got["magnitude"] == pytest.approx(math.sqrt(4e-4 / k), rel=0.01)
+
+    def test_main_s_task_step_runs_at_the_plan_s_c_and_its_records_say_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        g = _geometry(40)
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": ["null"],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+            "c_phi": 2.0,
+            "threshold": 1e-3,
+        }
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp_path / "sized").mkdir()
+        seen: list[float] = []
+        real = bc.stratum_mmd2
+
+        def recording(stratum: Any, *, depth: int, c_phi: float) -> float:
+            seen.append(c_phi)
+            return float(real(stratum, depth=depth, c_phi=c_phi))
+
+        monkeypatch.setattr(bc, "stratum_mmd2", recording)
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [*argv, str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")],
+        )
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["c_phi"] == 2.0 and seen and set(seen) == {2.0}

@@ -183,8 +183,23 @@ def slot(cell: cal.Cell) -> int:
     return [c.name for c in ALL_CELLS].index(cell.name)
 
 
+#: The values a step reads, set from the design it runs under when it starts (:func:`configure`):
+#: the calibration's c, the sign-keeping half's floor the cells are sized to, and the seed every
+#: draw is spread from. A design run's design holds the constants above, so it runs as it ran;
+#: §9.4's lock-in design (``scripts/study1_battery_lockin.py``) holds the locked values and
+#: ``RNG_SEED``.
+RUN: dict[str, float] = {"c_phi": C_PHI, "keep_floor": KEEP_FLOOR, "seed": SEED}
+
+
+def configure(design: Mapping[str, Any]) -> None:
+    """Set :data:`RUN` from ``design``'s ``c_phi``, ``keep_floor`` and ``seed``."""
+    RUN["c_phi"] = float(design["c_phi"])
+    RUN["keep_floor"] = float(design["keep_floor"])
+    RUN["seed"] = int(design["seed"])
+
+
 def _seed(*parts: int) -> np.random.SeedSequence:
-    return np.random.SeedSequence([SEED, *parts])
+    return np.random.SeedSequence([int(RUN["seed"]), *parts])
 
 
 # --- the geometry ------------------------------------------------------------------------------
@@ -307,12 +322,12 @@ def evaluate(
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     boot_seed = int(_seed(*seed_parts, 1).generate_state(1)[0])
     timing_seed = int(_seed(*seed_parts, 2).generate_state(1)[0])
-    network = acc.network(C_PHI)
+    network = acc.network(RUN["c_phi"])
     n = len(acc.event_ids)
     keep = pb.period_stratum_statistic(
         pb.PeriodStratum("network", tuple(range(n)), network), HALF, depth=DEPTH
     )
-    families, _ = acc.family_strata(C_PHI)
+    families, _ = acc.family_strata(RUN["c_phi"])
     coding = {e.event_id: e.category for e in geometry.events}
     categories = pb.category_period_strata(acc.event_ids, network, coding, ec.CATEGORIES)
     effects, unsited = acc.site_effects()
@@ -323,7 +338,7 @@ def evaluate(
             n,
             control_id=control,
             half=HALF,
-            c_phi=C_PHI,
+            c_phi=RUN["c_phi"],
             seed=boot_seed,
             n_boot=N_BOOT,
             min_events=mins[minimum],
@@ -512,7 +527,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
         values: list[float | None] = []
         for g in range(GRID_POINTS):
             acc = accs[(cell.name, g)]
-            network = acc.network(C_PHI)
+            network = acc.network(RUN["c_phi"])
             values.append(
                 pb.period_stratum_statistic(
                     pb.PeriodStratum("network", tuple(range(len(acc.event_ids))), network),
@@ -534,19 +549,20 @@ def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) 
     cell whose medians stay below the floor is unreachable, and its magnitude is the range's top;
     one already at the floor at the bottom takes the bottom.
     """
+    floor = RUN["keep_floor"]
     med = [-math.inf if v is None else float(v) for v in medians]
-    if med[-1] < KEEP_FLOOR:
+    if med[-1] < floor:
         return {"magnitude": points[-1], "status": "unreachable", "bracket": None}
-    if med[0] >= KEEP_FLOOR:
+    if med[0] >= floor:
         return {"magnitude": points[0], "status": "at_or_below_range", "bracket": None}
-    i = max(j for j in range(len(med) - 1) if med[j] < KEEP_FLOOR)
+    i = max(j for j in range(len(med) - 1) if med[j] < floor)
     lo, hi = points[i], points[i + 1]
     a, b = med[i], med[i + 1]
     if a > 0.0 and b > 0.0:
-        t = (math.log(KEEP_FLOOR) - math.log(a)) / (math.log(b) - math.log(a))
+        t = (math.log(floor) - math.log(a)) / (math.log(b) - math.log(a))
         m = math.exp(math.log(lo) + t * (math.log(hi) - math.log(lo)))
     else:
-        t = (KEEP_FLOOR - a) / (b - a)
+        t = (floor - a) / (b - a)
         m = lo + t * (hi - lo)
     return {"magnitude": m, "status": "sized", "bracket": [lo, hi, a, b]}
 
@@ -610,18 +626,25 @@ def design_record(
     sizing_replicates: int = SIZING_REPLICATES,
     power_replicates: int = POWER_REPLICATES,
     null_replicates: int = NULL_STAGES[0],
+    seed: int = SEED,
+    c_phi: float = C_PHI,
+    keep_floor: float = KEEP_FLOOR,
 ) -> dict[str, Any]:
-    """Return what every record is computed under, as JSON reads it."""
+    """Return what every record is computed under, as JSON reads it.
+
+    ``seed``, ``c_phi`` and ``keep_floor`` are the design run's constants unless §9.4's lock-in
+    design names the locked values (``scripts/study1_battery_lockin.py``).
+    """
     record = {
-        "seed": SEED,
+        "seed": seed,
         "geometry": cal.geometry_to_json(geometry.geometry),
         "tiles": list(geometry.tiles),
         "central_plan_sha256": central_sha256,
         "calendar_sha256": calendar_sha256,
-        "c_phi": C_PHI,
+        "c_phi": c_phi,
         "tau": TAU,
         "depth": DEPTH,
-        "keep_floor": KEEP_FLOOR,
+        "keep_floor": keep_floor,
         "half": HALF,
         "n_boot": N_BOOT,
         "b_timing": B_TIMING,
@@ -661,11 +684,14 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             sizing_replicates=int(design["sizing_replicates"]),
             power_replicates=int(design["power_replicates"]),
             null_replicates=int(design["null_replicates"]),
+            seed=int(design["seed"]),
+            c_phi=float(design["c_phi"]),
+            keep_floor=float(design["keep_floor"]),
         )
     except (KeyError, TypeError, ValueError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
-    if expected != dict(design) or int(design["seed"]) != SEED:
-        raise ValueError("the plan was not written by this code at this seed")
+    if expected != dict(design):
+        raise ValueError("the plan was not written by this code")
     return geometry
 
 
@@ -905,6 +931,7 @@ def main() -> int:
         read_design(design)
     except ValueError as refused:
         sys.exit(f"refused: {refused}")
+    configure(design)
     if args.step == "count":
         print(len(tasks(design, args.part)))
         return 0
