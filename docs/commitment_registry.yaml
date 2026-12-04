@@ -2654,14 +2654,30 @@ commitments:
       - gcpsig.supervised.test_d.ExclusionReason
       - gcpsig.supervised.phase3.run.run_headline_test_d
       - gcpsig.supervised.phase3.run.matching_rng
+      - gcpsig.supervised.main_set_outcome.window_robustness_rows
     exercised_by:
       - tests/supervised/test_test_d.py
       - tests/paths/test_window.py
       - tests/supervised/phase3/test_run_test_d.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      REPORTED 2026-12-05 (the main-set outcome composer): until this date the outcome report
+      carried Test D's verdict (window_robust) and nothing of its curve. §8's "Window robustness:
+      Test D, full curve" is one of its arms, and every arm result is in §8's one table
+      (s1-robustness-arms-reading), so main_set_outcome.window_robustness_rows puts the twelve
+      perturbations under each rule with a reading there: the central curve's MMD² and p, the
+      period rule's pair p and kept blocks, each beside its rule's unperturbed p, the carrying
+      rule's four smallest marked as §6.4's criterion's. The composer now refuses a record whose
+      window_robust is not test_d.window_robust on the carrying rule's four, or whose curve or
+      period Test D is short of the twelve (main_set_outcome.arms_record_failures and its parse).
+      Owed by the record (the Phase-3 driver's owner): the period rule's Test D records no
+      statistic per perturbation (period_rule.test_d holds p_pair, n_blocks, n_positions), so
+      §6.4's "MMD² statistic and p-value are plotted as functions of perturbation" has only p for
+      that rule; and the central curve records no event or baseline count per perturbation.
       AMENDED 2026-11-18 (amendments.md 2026-11-18, the owner's decision): the criterion is
       test_d.window_robust, p < 0.05 under each of ROBUSTNESS_LABELS (start -+60 s, duration
       x0.75 and x1.25), at combination.P_MARGINAL. Under the band criterion no rejection of an
@@ -5510,6 +5526,10 @@ commitments:
       - src/gcpsig/supervised/phase3/run.py
       - src/gcpsig/supervised/test_a.py
     note: >
+      2026-12-05: the six RBF combinations are rows of §8's one counted table in the outcome
+      report (main_set_outcome.grid_arm_rows, s1-robustness-arms-reading): the RBF at 900 s and
+      L = 5 as §8's kernel arm, at L = 4 and 6 as the depth and kernel arms, and the three at the
+      other windows among §6.1's other windows, each beside the central rule's p.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
       -> driver.run_phase3 -> phase3.run.run_test_a_grid (driver.py:379), which loops over
       KERNELS = ("linear", "rbf") (run.py:83, 238) at every T and depth and calls
@@ -5548,6 +5568,11 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
     note: >
+      2026-12-05: the 23 results beside the headline are rows of §8's one counted table
+      (main_set_outcome.grid_arm_rows, s1-robustness-arms-reading), each once. The record's cells
+      carry no event or baseline count (driver._test_a writes T, depth, kernel, MMD² and p; the
+      TestAResult it serialises holds n_event_paths and n_baseline_paths), so those rows state
+      none; the table says so (main_set_outcome.ARMS_NOT_RECORDED).
       READING 2026-11-19: how the 24 are read is s1-test-a-grid-reading (amendments.md 2026-11-19,
       third entry); this entry is the 24 results themselves.
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 runs the 24 cells and the record holds each, which scripts/study1_phase3_run.py
@@ -5593,6 +5618,13 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-05: §6.1's "The 23 combinations beside the headline are arms in §8's sense" is now
+      read in §8's table too (main_set_outcome.grid_arm_rows, s1-robustness-arms-reading): each
+      of the 23 is a row there once, read by §8's rule beside the central p, and the table states
+      that what the rows are taken to show is this block's reading (ARMS_GRID_ROWS); it carries
+      no count of rejecting rows. This block is unchanged. The record's headline cell is now held
+      to the decision's central_p (main_set_outcome.arms_record_failures), so this block's
+      headline and the table's read one p.
       BUILT AND WIRED 2026-12-04 (the main-set outcome composer), from the record's test_a_grid
       (the driver did not change). main_set_outcome.grid_reading groups the 24 by window and
       marks each window's reading (linear, L = 5, rejects at p < 0.05), listing the other five as
@@ -8183,12 +8215,48 @@ commitments:
       - gcpsig.supervised.phase3.reports.active_egg_strata
       - gcpsig.supervised.phase3.reports.ArmsTable
       - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA
+      - gcpsig.supervised.main_set_outcome.arms_table
+      - gcpsig.supervised.main_set_outcome.ArmsTableRow
+      - gcpsig.supervised.main_set_outcome.grid_arm_rows
+      - gcpsig.supervised.main_set_outcome.window_robustness_rows
+      - gcpsig.supervised.main_set_outcome.arms_record_failures
     exercised_by:
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      COMPLETED 2026-12-05 (the main-set outcome composer's §8 table). Until this date the
+      composer's table (main_set_outcome.arms_table) held the Phase-3 record's rows (the
+      out-of-bound and error-list arms' Tests A, B and C, and the strata run) and Phase 5's joint
+      test on its two arms, and left out three of §8's six arms and the arms §6.1 adds: depth and
+      kernel, and window robustness. The text puts them in: §8, "Every arm result is reported with
+      its statistic and its permutation p, whatever they are, in one table that states how many
+      results it holds"; §6.1, "The 23 combinations beside the headline are arms in §8's sense and
+      are read by its rule"; §8, "§6.1's combinations at the other three windows are arms too";
+      §8 (amendment 2026-11-12), "Test D is its own arm ... Each arm's results enter the arms
+      table with the rest". The table now also holds §6.1's 23 combinations beside the headline,
+      each once (grid_arm_rows: at 900 s the depth arm, the kernel arm and the two that move
+      both; the other three windows' eighteen), on the central rule (§5.3), each read by §8's
+      rule beside the central p; and §6.4's twelve perturbations under each rule with a reading
+      (window_robustness_rows), each beside its rule's unperturbed p, the carrying rule's four
+      smallest marked as the criterion's and every other read by §8's rule. On a record with the
+      period rule run, 5 + 23 + 24 + 2 = 54 rows on the composer fixture; the count is the rows'.
+      Phase 4's arms stay listed not built. Three guards (arms_record_failures, each one failure):
+      the record's table holds only the out-of-bound and error-list arms' A, B and C and the
+      strata, so nothing the composer adds is counted twice; §6.1's headline cell is the decision's
+      central_p; the record's window_robust is §6.4's criterion on the carrying rule's four. The
+      parse refuses a Test D short of §6.4's twelve under a rule with a reading. WHAT THE RECORD
+      DOES NOT CARRY, stated with the table (ARMS_NOT_RECORDED) and owed by the Phase-3 driver's
+      owner: an event and baseline count for §6.1's cells (driver._test_a writes neither, though
+      TestAResult holds n_event_paths and n_baseline_paths) and for the central Test D curve
+      (reports.robustness_curve writes none); and any statistic for the period rule's Test D
+      (period_rule.test_d holds PeriodMove's p_pair, n_blocks and n_positions), where §8 asks for
+      each result's statistic. Tested through compose_outcome_report and
+      scripts/study1_outcome.py against §6.1's and §6.4's lists typed from the text
+      (TestTheArmsTable, TestTheArmsGuardsThroughTheDriver).
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 assembles the arms and strata into the table, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
       2026-12-04: reports.strata_rows is replaced by reports.active_egg_strata, whose strata run

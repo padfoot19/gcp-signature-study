@@ -11,7 +11,10 @@ hand here):
   block the driver's own (``driver._gate_block``) on a real §6.8.6 gate
   (:func:`gcpsig.controls.genuineness.genuineness_gate`), its §8 active-egg strata the driver's
   serialiser (``ActiveEggStrata.record``) on strata typed here (:func:`strata`), whose rows in §8's
-  table are the driver's too (``ActiveEggStrata.rows``), and it is written by the driver's writer
+  table are the driver's too (``ActiveEggStrata.rows``), its Test D curve the driver's
+  ``robustness_curve`` on a :class:`~gcpsig.supervised.test_d.TestDResult` and the period rule's
+  moves ``asdict`` of the driver's ``PeriodMove`` (:func:`window_robustness_blocks`; the slow
+  driver test does not yet compare these two blocks' shapes), and it is written by the driver's writer
   (:func:`gcpsig.supervised.phase3.record.write_phase3_record`). Its other keys are typed here; the
   slow driver test (``tests/supervised/phase3/test_driver.py``,
   ``test_the_composer_fixtures_record_has_the_drivers_shape``) compares this body's shape with the
@@ -64,11 +67,13 @@ from gcpsig.paths.window import Window
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.period import PeriodMove
 from gcpsig.supervised.phase3.reports import (
     STRATA_STREAM,
     STRATUM_TOO_FEW,
     ActiveEggStrata,
     Stratum,
+    robustness_curve,
 )
 from gcpsig.supervised.phase3.run import KERNELS, Phase3Config
 from gcpsig.supervised.supplementaries_run import CarryingReading, LaggedReading, SupplementariesRun
@@ -79,6 +84,14 @@ from gcpsig.supervised.supplementary import (
 )
 from gcpsig.supervised.test_a import TestAResult
 from gcpsig.supervised.test_b import run_test_b_on_features
+from gcpsig.supervised.test_d import (
+    PERTURBATION_LABELS,
+    ROBUSTNESS_LABELS,
+    TestDResult,
+    _p_value_band,
+    perturbation_spec,
+)
+from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 from tests.controls.test_genuineness import _gate, _roster
 
 
@@ -131,6 +144,86 @@ def grid_cells(p_values: Mapping[tuple[int, int, str], float]) -> list[dict[str,
     return cells
 
 
+def window_robustness_blocks(
+    *,
+    central_p: float,
+    carrier: str,
+    window_robust: bool,
+    period_events: int,
+    c_phi: float,
+    p_values: Mapping[tuple[str, str], float] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """§6.4's twelve perturbations under each rule, each in the driver's own form.
+
+    The central rule's block is the driver's (``{"is_robust", "curve"}``, the curve
+    :func:`gcpsig.supervised.phase3.reports.robustness_curve` on a
+    :class:`~gcpsig.supervised.test_d.TestDResult` whose unperturbed run is the headline at
+    ``central_p``); the period rule's is ``asdict`` of a
+    :class:`~gcpsig.supervised.phase3.period.PeriodMove` per label, none where the rule has no
+    events. Each p is ``p_values``' where it names ``(rule, label)``. Otherwise the carrying rule's
+    four smallest read ``window_robust`` (each under 0.05 when robust, the first of them 0.3 when
+    not), and every other p is distinct, as is every MMD² and block count, so a reader that took
+    one perturbation or rule for another is seen.
+    """
+    given = dict(p_values or {})
+    defaults: dict[tuple[str, str], float] = {}
+    for r, rule in enumerate(("central", "period")):
+        for i, label in enumerate(PERTURBATION_LABELS):
+            defaults[(rule, label)] = round(0.1 + 0.05 * i + 0.01 * r, 6)
+    for k, label in enumerate(ROBUSTNESS_LABELS):
+        defaults[(carrier, label)] = 0.3 if (k == 0 and not window_robust) else 0.01 + 0.001 * k
+    p = {**defaults, **given}
+
+    def result(t: int, mmd: float, p_value: float) -> TestAResult:
+        return TestAResult(
+            mmd_squared=mmd,
+            p_value=p_value,
+            permutation_distribution=np.zeros(1),
+            B=10_000,
+            depth=5,
+            T_seconds=t,
+            c_phi=c_phi,
+            kernel="linear",
+            n_event_paths=14,
+            n_baseline_paths=140,
+        )
+
+    perturbed = {}
+    for i, label in enumerate(PERTURBATION_LABELS):
+        kind, size = perturbation_spec(label)
+        t = 900 if kind == "start_offset" else round(900 * size)
+        perturbed[label] = result(t, 2e-6 * (i + 1), p[("central", label)])
+    central = {label: r.p_value for label, r in perturbed.items()}
+    band = _p_value_band(central_p)
+    curve = robustness_curve(
+        TestDResult(
+            unperturbed_result=result(900, 1e-6, central_p),
+            perturbation_results=perturbed,
+            band_unperturbed=band,
+            band_consistency={k: _p_value_band(v) == band for k, v in central.items()},
+            is_robust=section_6_4_criterion(central),
+            depth=5,
+            c_phi=c_phi,
+            B=10_000,
+            n_event_windows=14,
+            excluded_events={},
+            baseline_counts={},
+        )
+    )
+    period = {
+        label: asdict(
+            PeriodMove(
+                p_pair=p[("period", label)],
+                n_blocks=period_events - (i % 2) if period_events > 2 else period_events,
+                n_positions=8 * period_events - i,
+            )
+        )
+        for i, label in enumerate(PERTURBATION_LABELS)
+        if period_events
+    }
+    return {"is_robust": section_6_4_criterion(central), "curve": curve}, period
+
+
 def gate_report(verdict: str = "not_applicable") -> GenuinenessReport:
     """A real §6.8.6 gate: every subset healthy, above or below the floor, or one egg carrying."""
     if verdict == "survived":
@@ -164,14 +257,18 @@ def phase3_body(
     grid_p: Mapping[tuple[int, int, str], float] | None = None,
     carrying_locus: Mapping[str, Any] | None = None,
     decision: Mapping[str, Any] | None = None,
+    test_d_p: Mapping[tuple[str, str], float] | None = None,
 ) -> dict[str, Any]:
     """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``.
 
     ``grid_p`` sets §6.1's cells' p (:func:`grid_cells`; the headline cell's defaults to the
-    decision's ``central_p``), ``carrying_locus`` replaces fields of the carrying rule's Test B
-    block, and ``decision`` fields of ``test_a_decision``. ``arms`` replaces §8's arm rows; the
-    active-egg strata's rows (:func:`strata`, read beside the decision's ``central_p``) follow
-    them, as the driver appends them.
+    decision's ``central_p``, and where ``grid_p`` sets it the decision's ``central_p`` is set to
+    it, since the driver writes the one p in both places), ``carrying_locus`` replaces fields of
+    the carrying rule's Test B block, and ``decision`` fields of ``test_a_decision``. ``arms``
+    replaces §8's arm rows; the active-egg strata's rows (:func:`strata`, read beside the
+    decision's ``central_p``) follow them, as the driver appends them. Test D's two blocks are
+    :func:`window_robustness_blocks`' at ``window_robust`` and the carrier, ``test_d_p`` setting a
+    perturbation's p by ``(rule, label)``.
     """
     test_b = _test_b_block(1)
     carrying = {"rule": carrier, **_test_b_block(2), **(carrying_locus or {})}
@@ -185,7 +282,18 @@ def phase3_body(
         "interval": [-1e-5, 2e-5],
         **(decision or {}),
     }
-    grid = grid_cells({(900, 5, "linear"): test_a_decision["central_p"], **(grid_p or {})})
+    headline = (900, 5, "linear")
+    if grid_p is not None and headline in grid_p:
+        test_a_decision["central_p"] = grid_p[headline]
+    grid = grid_cells({headline: test_a_decision["central_p"], **(grid_p or {})})
+    test_d, period_test_d = window_robustness_blocks(
+        central_p=float(test_a_decision["central_p"]),
+        carrier=carrier,
+        window_robust=window_robust,
+        period_events=len(period_events),
+        c_phi=config.c_phi,
+        p_values=test_d_p,
+    )
     if lag_excess is not None:
         carrying["lag_excess"] = dict(lag_excess)
     if lag_covariance is not None:
@@ -219,7 +327,7 @@ def phase3_body(
             "test_b_p": 0.5,
             "interval": list(period_interval),
             "interval_rule": "permutation_shift (amendment 2026-11-25, third entry)",
-            "test_d": {},
+            "test_d": period_test_d,
         },
         "locus": locus,
         "test_a_grid": grid,
@@ -264,7 +372,7 @@ def phase3_body(
                 "lag_excess_covariance": "read at tau_s = 3 only",
             },
         },
-        "test_d": {"is_robust": window_robust, "curve": []},
+        "test_d": test_d,
         "test_b_locus_rule": carrier,
         "gate": driver._gate_block(report, carrier),
         "signed_shift": None,

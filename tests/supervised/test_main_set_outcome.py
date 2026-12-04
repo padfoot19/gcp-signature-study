@@ -735,6 +735,28 @@ class TestTheLagReading:
 _PREREG = (_ROOT / "docs" / "pre_registration.md").read_text(encoding="utf-8")
 
 
+#: §6.1's 24 combinations, typed from its text: "For each window size T ∈ {60, 300, 900, 3600}
+#: seconds and each truncation depth L ∈ {4, 5, 6}", under the linear and the RBF kernel.
+_SECTION_6_1_CELLS: frozenset[tuple[int, int, str]] = frozenset(
+    (t, depth, kernel)
+    for t in (60, 300, 900, 3600)
+    for depth in (4, 5, 6)
+    for kernel in ("linear", "rbf")
+)
+#: §6.1: "Headline result: L = 5, T = 900 s, linear kernel."
+_HEADLINE_CELL = (900, 5, "linear")
+#: §6.4's twelve, typed from its list: start shifts of ±1, ±5, ±15 and ±30 minutes, and duration
+#: changes of ±25% and ±50%, under the driver's labels.
+_SECTION_6_4_PERTURBATIONS: frozenset[str] = frozenset(
+    {f"start{s:+d}s" for s in (-1800, -900, -300, -60, 60, 300, 900, 1800)}
+    | {f"duration*{x}" for x in (0.5, 0.75, 1.25, 1.5)}
+)
+#: §6.4: "the start shifts of ±1 minute and the duration changes of ±25%".
+_SECTION_6_4_FOUR: frozenset[str] = frozenset(
+    {"start-60s", "start+60s", "duration*0.75", "duration*1.25"}
+)
+
+
 def _prereg_section(heading: str, until: str) -> str:
     """The pre-registration's text from the line starting ``heading`` to the one starting ``until``,
     its Markdown emphasis and code marks removed and its whitespace collapsed."""
@@ -1335,12 +1357,23 @@ class TestBesideTheOutcome:
 
     def test_the_arms_are_one_counted_table_across_phases_3_and_5(self, world: World) -> None:
         """Appendix A's §8 row: every arm result in one table that states its count, outside the
-        ledger. Phase 5's rows are read beside its primary's decision p."""
+        ledger. Oracle for the count: an enumeration typed here from the text, not the code's
+        lists — the record's own rows (the out-of-bound arm's A, B and C and the two strata run),
+        §6.1's 24 combinations less its headline (:data:`_SECTION_6_1_CELLS`), §6.4's twelve under
+        each of the two rules (:data:`_SECTION_6_4_PERTURBATIONS`; the fixture's period rule has
+        events), and Phase 5's two arms. Phase 5's rows are read beside its primary's decision p."""
         p3 = json.loads(world.phase3.read_text())
         p5doc = json.loads(world.phase5.read_text())
         arms = mso.compose_outcome_report(world.inputs())["arms"]
         phase5_rows = [r for r in arms["rows"] if r["test"] == "Phase 5 joint"]
-        assert arms["count"] == len(p3["arms"]["rows"]) + len(p5doc["arms"]) == len(arms["rows"])
+        enumerated = (
+            len(p3["arms"]["rows"])
+            + len(_SECTION_6_1_CELLS - {_HEADLINE_CELL})
+            + 2 * len(_SECTION_6_4_PERTURBATIONS)
+            + len(p5doc["arms"])
+        )
+        assert (len(p3["arms"]["rows"]), len(p5doc["arms"])) == (5, 2)
+        assert arms["count"] == enumerated == 5 + 23 + 24 + 2 == len(arms["rows"])
         assert {r["arm"] for r in phase5_rows} == set(p5doc["arms"])
         headline = p5doc["primary"]["reading"]["p"]
         for row in phase5_rows:
@@ -1497,6 +1530,283 @@ class TestBesideTheOutcome:
         assert reported["git_commit"] == world.repo.registration
 
 
+def _section_8_reading(arm_p: float, headline_p: float) -> str:
+    """§8's reading of an arm beside its headline, typed from §8: "An arm that rejects where the
+    headline does not is not a rejection ... An arm that fails to reject where the headline does
+    is reported beside the outcome", each rejecting at p < 0.05. The opening words of the reading
+    the table states for each case."""
+    arm, headline = arm_p < 0.05, headline_p < 0.05
+    if arm and not headline:
+        return "rejects where the headline does not"
+    if headline and not arm:
+        return "does not reject where the headline does"
+    return "agrees with the headline"
+
+
+#: Which §8 arm each of §6.1's combinations at the headline's 900 s is, by hand: §8's "Depth
+#: robustness: Test A results at L ∈ {4, 5, 6}" moves L, its "Kernel robustness" the kernel, and
+#: a combination moving both is both. The other three windows' are §6.1's other windows.
+_ARM_AT_900 = {
+    (900, 4, "linear"): "depth robustness",
+    (900, 6, "linear"): "depth robustness",
+    (900, 5, "rbf"): "kernel robustness",
+    (900, 4, "rbf"): "depth and kernel robustness",
+    (900, 6, "rbf"): "depth and kernel robustness",
+}
+
+
+class TestTheArmsTable:
+    """§8's one counted table holds every arm result, each once (``s1-robustness-arms-reading``):
+    §6.1's 23 combinations beside the headline — §8's depth and kernel arms and "§6.1's
+    combinations at the other three windows", which "are arms too" — and §8's window robustness,
+    Test D's twelve perturbations under each rule, beside the record's own rows and Phase 5's.
+    Oracles: §6.1's and §6.4's lists typed here from the text, the record's own numbers read from
+    it by hand, and §8's reading typed from §8 (:func:`_section_8_reading`)."""
+
+    @pytest.mark.parametrize("headline_p", [0.3, 0.01])
+    def test_each_of_section_6_1_s_23_combinations_is_a_row_once(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, headline_p: float
+    ) -> None:
+        """Each beside the central rule's p (§5.3: "§6.1's table of 24 combinations, and §8's
+        depth and kernel arms, read the central rule"), the headline no row. The cells' p's straddle
+        0.05 beside a silent headline and a rejecting one, so every reading §8 gives is reached."""
+        _grid_world(
+            world,
+            monkeypatch,
+            t900_5_linear=headline_p,
+            t900_4_linear=0.01,
+            t900_6_rbf=0.2,
+            t60_4_rbf=0.04,
+            t3600_5_linear=0.03,
+            t300_6_linear=0.05,
+        )
+        recorded = _cells_by_key(_phase3_doc(world))
+        arms = mso.compose_outcome_report(world.inputs())["arms"]
+        rows = [r for r in arms["rows"] if r["grid_cell"] is not None]
+        keys = [
+            (r["grid_cell"]["T_seconds"], r["grid_cell"]["depth"], r["grid_cell"]["kernel"])
+            for r in rows
+        ]
+        assert len(keys) == len(set(keys)) == 23
+        assert set(keys) == _SECTION_6_1_CELLS - {_HEADLINE_CELL}
+        central_p = _phase3_doc(world)["test_a_decision"]["central_p"]
+        assert central_p == headline_p
+        readings = set()
+        for key, row in zip(keys, rows, strict=True):
+            cell = recorded[key]
+            assert (row["statistic"], row["p_value"]) == (cell["mmd_squared"], cell["p_value"])
+            assert (row["test"], row["carrier"], row["headline_p"]) == ("A", "central", headline_p)
+            assert (row["n_events"], row["n_baselines"], row["perturbation"]) == (None, None, None)
+            assert row["arm"] == _ARM_AT_900.get(key, "§6.1's other windows")
+            expected = _section_8_reading(cell["p_value"], headline_p)
+            assert row["reading"].startswith(expected), (key, row["reading"])
+            readings.add(expected)
+        assert len(readings) == 2  # both of §8's readings beside this headline are reached
+        assert arms["not_recorded"]["grid_counts"] == mso.ARMS_NOT_RECORDED["grid_counts"]
+
+    @pytest.mark.parametrize("carrier", ["central", "period"])
+    def test_test_d_s_twelve_perturbations_are_rows_under_each_rule(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, carrier: str
+    ) -> None:
+        """§8's "Window robustness: Test D, full curve" (§6.4: the twelve "are run and reported for
+        both rules"): each perturbation a row under each rule, beside that rule's unperturbed p —
+        the decision's central p, or the period rule's pair. The carrying rule's four smallest are
+        §6.4's criterion's; every other perturbation, under either rule, is read by §8's rule. One
+        non-deciding perturbation under each rule is planted rejecting, so that reading is reached
+        under both."""
+        world.rewrite_phase3(
+            monkeypatch,
+            carrier=carrier,
+            test_d_p={("central", "start+1800s"): 0.01, ("period", "duration*0.5"): 0.02},
+        )
+        doc = _phase3_doc(world)
+        curve = {r["perturbation"]: r for r in doc["test_d"]["curve"]}
+        moves = doc["period_rule"]["test_d"]
+        unperturbed = {
+            "central": doc["test_a_decision"]["central_p"],
+            "period": doc["period_rule"]["p_pair"],
+        }
+        rows = [
+            r
+            for r in mso.compose_outcome_report(world.inputs())["arms"]["rows"]
+            if r["test"] == "D"
+        ]
+        keys = [(r["carrier"], r["perturbation"]) for r in rows]
+        assert len(keys) == len(set(keys)) == 24
+        assert set(keys) == {
+            (rule, label) for rule in ("central", "period") for label in _SECTION_6_4_PERTURBATIONS
+        }
+        decided = set()
+        for (rule, label), row in zip(keys, rows, strict=True):
+            assert (row["arm"], row["grid_cell"]) == ("window robustness", None)
+            assert row["headline_p"] == unperturbed[rule]
+            if rule == "central":
+                expected = (curve[label]["mmd_squared"], curve[label]["p_value"], None, None)
+            else:
+                blocks = moves[label]["n_blocks"]
+                # §5.3: an event's block is its schedule and its five shadow schedules.
+                expected = (None, moves[label]["p_pair"], blocks, 5 * blocks)
+            assert (row["statistic"], row["p_value"], row["n_events"], row["n_baselines"]) == (
+                expected
+            )
+            if rule == carrier and label in _SECTION_6_4_FOUR:
+                assert row["reading"] == mso.TEST_D_DECIDES
+                decided.add(label)
+            else:
+                assert row["reading"].startswith(
+                    _section_8_reading(row["p_value"], unperturbed[rule])
+                ), (rule, label)
+        assert decided == _SECTION_6_4_FOUR
+        planted = {(r["carrier"], r["perturbation"]): r["reading"] for r in rows}
+        assert planted[("central", "start+1800s")].startswith("rejects where the headline does not")
+        assert planted[("period", "duration*0.5")].startswith("rejects where the headline does not")
+
+    @pytest.mark.parametrize("carrier", ["central", "period"])
+    def test_window_robust_is_held_to_the_carrying_rule_s_four(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, carrier: str
+    ) -> None:
+        """§6.4 (amendment 2026-11-25): "The criterion reads the carrying rule's own p under the
+        four smallest". A record that says it is window-robust, with the carrying rule's four each
+        under 0.05 and the other rule's not, is read; the same record with the two rules' four
+        swapped is refused on reading Phase 3, the four the table marks as deciding being the
+        carrying rule's."""
+        other = "period" if carrier == "central" else "central"
+
+        def four(carrying: float, beside: float) -> dict[tuple[str, str], float]:
+            return {(carrier, label): carrying for label in _SECTION_6_4_FOUR} | {
+                (other, label): beside for label in _SECTION_6_4_FOUR
+            }
+
+        world.rewrite_phase3(
+            monkeypatch, carrier=carrier, window_robust=True, test_d_p=four(0.01, 0.3)
+        )
+        rows = mso.compose_outcome_report(world.inputs())["arms"]["rows"]
+        decided = {r["perturbation"] for r in rows if r["reading"] == mso.TEST_D_DECIDES}
+        assert decided == _SECTION_6_4_FOUR
+        assert {r["carrier"] for r in rows if r["reading"] == mso.TEST_D_DECIDES} == {carrier}
+        world.rewrite_phase3(
+            monkeypatch, carrier=carrier, window_robust=True, test_d_p=four(0.3, 0.01)
+        )
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+
+    def test_a_period_rule_with_no_events_has_no_test_d_rows_and_none_recorded(
+        self, world: World
+    ) -> None:
+        """A rule with no reading has no Test D: a record whose period rule has no events and no
+        perturbations is read, the table holding the central rule's twelve alone; one with no
+        events and twelve perturbations is refused. Through the composer's entry point: the first
+        record is read and then refused as Phase 5's period events not being Phase 3's (source
+        ``phase5``), the second refused on reading Phase 3 (source ``phase3``)."""
+
+        def no_events(test_d: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
+            return lambda d: d["period_rule"].update(events=0, event_ids=[], test_d=test_d)
+
+        doc = copy.deepcopy(_phase3_doc(world))
+        no_events({})(doc)
+        config = Phase3Config.from_registered(world.registered)
+        reading = mso.read_phase3_record(doc, config=config)
+        rows = mso.window_robustness_rows(reading)
+        assert len(rows) == 12
+        assert {(r.carrier, r.perturbation) for r in rows} == {
+            ("central", label) for label in _SECTION_6_4_PERTURBATIONS
+        }
+        assert reading.test_d["period"] == {}
+        twelve = copy.deepcopy(_phase3_doc(world)["period_rule"]["test_d"])
+        world.edit("phase3", no_events({}))
+        with pytest.raises(mso.OutcomeInputError) as read:
+            mso.compose_outcome_report(world.inputs())
+        assert read.value.source == "phase5"
+        world.edit("phase3", no_events(twelve))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase3"
+
+    def test_the_grid_and_test_d_rows_decide_nothing(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§6.1: the 23 "are reported, and none of them changes a §7.1 zone, a §7.2 verdict or a
+        §7.4 outcome"; §6.4: the perturbations other than the carrying rule's four smallest "gate
+        nothing". Every such p moved to 0.001 leaves the outcome and Phase 3's block as they
+        were; the table's rows follow."""
+        before = mso.compose_outcome_report(world.inputs())
+        world.rewrite_phase3(
+            monkeypatch,
+            grid_p=dict.fromkeys(_SECTION_6_1_CELLS - {_HEADLINE_CELL}, 0.001),
+            test_d_p={
+                (rule, label): 0.001
+                for rule in ("central", "period")
+                for label in _SECTION_6_4_PERTURBATIONS
+                if not (rule == "central" and label in _SECTION_6_4_FOUR)
+            },
+        )
+        after = mso.compose_outcome_report(world.inputs())
+        moved = [
+            r["p_value"]
+            for r in after["arms"]["rows"]
+            if r["grid_cell"] is not None
+            or (r["test"] == "D" and r["reading"] != mso.TEST_D_DECIDES)
+        ]
+        assert moved == [0.001] * (23 + 20)
+        assert after["outcome"] == before["outcome"]
+        assert after["phase3"] == before["phase3"]
+
+    def test_every_row_has_one_form_and_the_table_counts_no_rejections(self, world: World) -> None:
+        """§6.1: "The table states how many results it holds ... and no count of how many reject".
+        The block's keys are exactly these (a change-detector for that absence, by design), and
+        every row has the same fields."""
+        arms = mso.compose_outcome_report(world.inputs())["arms"]
+        assert set(arms) == {
+            "count",
+            "rows",
+            "not_run",
+            "not_recorded",
+            "grid_rows",
+            "test_d_rows",
+            "outside_the_ledger",
+        }
+        assert {frozenset(r) for r in arms["rows"]} == {
+            frozenset(f.name for f in dataclasses.fields(mso.ArmsTableRow))
+        }
+        assert arms["not_recorded"] == mso.ARMS_NOT_RECORDED
+        assert (arms["grid_rows"], arms["test_d_rows"]) == (
+            mso.ARMS_GRID_ROWS,
+            mso.ARMS_TEST_D_ROWS,
+        )
+
+    def test_the_table_s_basis_is_the_pre_registration_s_text(self) -> None:
+        """The sentences the table is built on, read from the binding document (§2.8): if an
+        amendment moves one, this table is to be read again."""
+        section_8 = _prereg_section("## 8.", "## 9.")
+        for sentence in (
+            "Depth robustness: Test A results at L ∈ {4, 5, 6}, with explicit comparison.",
+            "Window robustness: Test D, full curve.",
+            "Kernel robustness: Test A under linear and RBF kernels",
+            "Every arm result is reported with its statistic and its permutation p, whatever they "
+            "are, in one table that states how many results it holds.",
+            "§6.1's combinations at the other three windows are arms too and are read the same way",
+            "Test D is its own arm.",
+            "Each arm's results enter the arms table with the rest.",
+        ):
+            assert sentence in section_8, sentence
+        section_6_1 = _prereg_section("### 6.1", "### 6.2")
+        assert (
+            "The 23 combinations beside the headline are arms in §8's sense and are read by its "
+            "rule" in section_6_1
+        )
+        section_6_4 = _prereg_section("### 6.4", "### 6.5")
+        assert "The criterion reads the carrying rule's own p under the four smallest" in (
+            section_6_4
+        )
+        assert "The other eight perturbations are run and reported for both rules" in section_6_4
+        section_5_3 = _prereg_section("### 5.3", "## 6.")
+        assert (
+            "§6.1's table of 24 combinations, and §8's depth and kernel arms, read the central "
+            "rule." in section_5_3
+        )
+
+
 # ------------------------------------------------------------------------------------ the guards
 
 
@@ -1605,7 +1915,42 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
             if row["arm"].startswith("active eggs")
         ),
     ],
+    # §8's table: what the composer reads for it from the record, once (arms_record_failures).
+    "a_record_row_of_test_d": lambda d: d["arms"]["rows"][0].update(test="D"),
+    "a_record_row_for_a_grid_arm": lambda d: [
+        d["arms"]["rows"].append({**d["arms"]["rows"][0], "arm": "depth robustness"}),
+        d["arms"].update(count=len(d["arms"]["rows"])),
+    ],
+    "the_headline_cell_off_the_central_p": lambda d: _cell(d, 900, 5, "linear").update(
+        p_value=0.26
+    ),
+    "window_robust_off_the_carrying_four": lambda d: _curve_point(d, "start-60s").update(
+        p_value=0.01
+    ),
+    "a_carrying_p_not_a_probability": lambda d: _curve_point(d, "start+60s").update(p_value=1.5),
+    # §6.4's twelve under each rule, each once.
+    "a_curve_short_a_perturbation": lambda d: d["test_d"]["curve"].pop(),
+    "a_curve_perturbation_twice": lambda d: d["test_d"]["curve"].append(
+        dict(d["test_d"]["curve"][1])
+    ),
+    "a_period_test_d_short_a_perturbation": lambda d: d["period_rule"]["test_d"].pop(
+        "duration*1.5"
+    ),
 }
+
+
+def _cell(d: dict[str, Any], t: int, depth: int, kernel: str) -> dict[str, Any]:
+    cell: dict[str, Any] = next(
+        c
+        for c in d["test_a_grid"]
+        if (c["T_seconds"], c["depth"], c["kernel"]) == (t, depth, kernel)
+    )
+    return cell
+
+
+def _curve_point(d: dict[str, Any], label: str) -> dict[str, Any]:
+    point: dict[str, Any] = next(r for r in d["test_d"]["curve"] if r["perturbation"] == label)
+    return point
 
 
 def _egg_count(d: dict[str, Any], event: int, count: int) -> None:
@@ -1755,6 +2100,60 @@ class TestTheStrataGuardsThroughTheDriver:
         if status == 0:
             stated = json.loads(out.read_text())["active_egg_strata"]
             assert stated["strata"][0]["p_value"] == 0.04
+
+
+class TestTheArmsGuardsThroughTheDriver:
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("a_record_row_for_a_grid_arm", 1),
+            ("the_headline_cell_off_the_central_p", 1),
+            ("window_robust_off_the_carrying_four", 1),
+            ("a_carrying_p_not_a_probability", 1),
+            ("a_curve_short_a_perturbation", 1),
+            ("a_period_test_d_short_a_perturbation", 1),
+            # The mirror: a change every guard accepts.
+            ("unchanged", 0),
+        ],
+    )
+    def test_the_arms_audits_refuse_through_the_driver(
+        self, world: World, name: str, status: int
+    ) -> None:
+        """What §8's table reads from the Phase-3 record, audited through
+        ``scripts/study1_outcome.py``: a record whose table already holds a row the composer adds,
+        whose central p is two numbers, whose window robustness is not §6.4's criterion on the
+        carrying rule's four, or whose Test D is short a perturbation, exits 1 and writes nothing.
+        Each change is one only that guard sees (``test_one_change_is_refused``). The mirror moves
+        a non-headline cell's p, a non-deciding perturbation's under each rule, and the record's
+        own out-of-bound row's; it is read, and the table states the moved p's."""
+        if name == "unchanged":
+
+            def accepted(d: dict[str, Any]) -> None:
+                _cell(d, 3600, 6, "rbf").update(p_value=0.02)
+                _curve_point(d, "start-1800s").update(p_value=0.03)
+                d["period_rule"]["test_d"]["start+1800s"].update(p_pair=0.04)
+                d["arms"]["rows"][1].update(p_value=0.045)
+
+            world.edit("phase3", accepted)
+        else:
+            world.edit("phase3", _PHASE3_ONE_CHANGE[name])
+        assert script.main(world.argv()) == status
+        out = world.out / mso.OUTCOME_REPORT_FILE
+        assert out.exists() is (status == 0)
+        if status == 0:
+            rows = json.loads(out.read_text())["arms"]["rows"]
+            by_cell = {
+                (c["T_seconds"], c["depth"], c["kernel"]): r["p_value"]
+                for r in rows
+                if (c := r["grid_cell"]) is not None
+            }
+            by_move = {
+                (r["carrier"], r["perturbation"]): r["p_value"] for r in rows if r["perturbation"]
+            }
+            assert by_cell[(3600, 6, "rbf")] == 0.02
+            assert by_move[("central", "start-1800s")] == 0.03
+            assert by_move[("period", "start+1800s")] == 0.04
+            assert rows[1]["p_value"] == 0.045
 
 
 #: One change each to the Phase-5 record, every one a single audit's.
