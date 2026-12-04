@@ -1207,6 +1207,9 @@ def tasks(
     # of every geometry at the null's and the power cells' counts.
     by_cell: Mapping[str, int] = plan.get("replicates_by_cell", {})
     only = plan.get("task_geometries")
+    # A ladder step's plan names the minimums every task runs at (amendment 2026-11-30, second
+    # entry; scripts/study1_battery_lockin.py); any other runs at the provisional ones.
+    minimums: Mapping[str, int] | None = plan.get("minimums")
 
     def count(c: str) -> int:
         return int(by_cell.get(c, replicates["null"] if c == "null" else replicates["power"]))
@@ -1220,14 +1223,15 @@ def tasks(
         for c in plan["cells"]:
             n = count(c)
             for first in range(0, n, block):
-                out.append(
-                    {
-                        "geometry": g["name"],
-                        "cell": c,
-                        "first": first,
-                        "last": min(first + block, n),
-                    }
-                )
+                task = {
+                    "geometry": g["name"],
+                    "cell": c,
+                    "first": first,
+                    "last": min(first + block, n),
+                }
+                if minimums is not None:
+                    task["minimums"] = dict(minimums)
+                out.append(task)
     return out
 
 

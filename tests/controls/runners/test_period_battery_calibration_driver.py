@@ -498,3 +498,36 @@ class TestALockDesignRunsAtItsOwnValues:
         monkeypatch.setattr(sys, "argv", ["x", "count", "--plan", str(path), "--part", "main"])
         assert driver.main() == 0
         assert driver.RUN == {"c_phi": 1.0, "keep_floor": 2e-6, "seed": RNG_SEED}
+
+
+#: A ladder step's minimums: every provisional one raised a step (amendment 2026-11-30, second entry).
+_RAISED: dict[str, int] = {
+    "eggs_per_family_per_event": 5,
+    "events_per_family": 40,
+    "events_per_egg": 40,
+    "contributing_eggs": 25,
+    "events_per_category": 40,
+}
+
+
+class TestALadderStepDesignRunsAtItsMinimums:
+    """Amendment 2026-11-30 (second entry): a ladder step's design names raised minimums, and every
+    replicate run under it reads them; a design without them carries no such key, as the design
+    runs' did."""
+
+    def test_a_design_without_minimums_carries_none(self, tmp_path: Path) -> None:
+        assert "minimums" not in _design(tmp_path)
+
+    def test_it_reads_back_and_its_tasks_run_at_them(self) -> None:
+        design: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None, minimums=_RAISED
+        )
+        driver.read_design(design)
+        sized = {
+            "cells": {c.name: {"magnitude": 0.05, "status": "sized"} for c in driver.POWER_CELLS}
+        }
+        shared = driver.run_task(driver.Task("shared", 0), design, sized)
+        assert {row["minimums"]["contributing_eggs"] for row in shared["cells"].values()} == {25}
+        missing = next(t for t in driver.tasks(design, "main") if t.part == "missing")
+        row = driver.run_task(missing, design, sized)
+        assert [r["minimums"] for r in row["cells"].values()] == [_RAISED]

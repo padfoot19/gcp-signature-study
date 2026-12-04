@@ -966,3 +966,53 @@ class TestAStepRunsAtItsPlansValues:
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["c_phi"] == 2.0 and seen and set(seen) == {2.0}
+
+
+#: A ladder step's minimums: every provisional one raised a step (amendment 2026-11-30, second entry).
+_RAISED: dict[str, int] = {
+    "eggs_per_family_per_event": 5,
+    "events_per_family": 40,
+    "events_per_egg": 40,
+    "contributing_eggs": 25,
+    "events_per_category": 40,
+}
+
+
+class TestALadderStepPlanRunsAtItsMinimums:
+    """Amendment 2026-11-30 (second entry): a ladder step re-reads the same replicates at raised
+    minimums. A plan naming minimums hands them to every task, and each record says what it ran
+    at; a plan without them hands none, as the design runs ran."""
+
+    def test_a_plan_without_minimums_gives_its_tasks_none(self) -> None:
+        plan = {
+            "geometries": [{"name": "a"}],
+            "cells": ["null"],
+            "replicates": {"null": 2, "power": 2},
+            "block": 1,
+        }
+        assert all("minimums" not in t for t in bc.tasks(plan))
+
+    def test_a_ladder_plan_s_tasks_run_at_its_minimums_through_main(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        g = _geometry(40)
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": ["null"],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+            "minimums": _RAISED,
+        }
+        assert [t["minimums"] for t in bc.tasks(plan)] == [_RAISED]
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp_path / "sized").mkdir()
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized"]
+        argv += [str(tmp_path / "sized"), "--index", "0", "--out", str(tmp_path / "rec")]
+        monkeypatch.setattr(sys, "argv", argv)
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["minimums"] == _RAISED

@@ -629,11 +629,14 @@ def design_record(
     seed: int = SEED,
     c_phi: float = C_PHI,
     keep_floor: float = KEEP_FLOOR,
+    minimums: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Return what every record is computed under, as JSON reads it.
 
     ``seed``, ``c_phi`` and ``keep_floor`` are the design run's constants unless §9.4's lock-in
-    design names the locked values (``scripts/study1_battery_lockin.py``).
+    design names the locked values (``scripts/study1_battery_lockin.py``). ``minimums`` are a
+    ladder step's (amendment 2026-11-30, second entry), which every replicate then runs at; a
+    design without them runs at the provisional ones and carries no such key.
     """
     record = {
         "seed": seed,
@@ -656,6 +659,8 @@ def design_record(
         "null_stages": list(NULL_STAGES),
         "cells": [c.name for c in ALL_CELLS],
     }
+    if minimums is not None:
+        record["minimums"] = dict(minimums)
     normalised: dict[str, Any] = json.loads(json.dumps(record))
     return normalised
 
@@ -687,6 +692,7 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             seed=int(design["seed"]),
             c_phi=float(design["c_phi"]),
             keep_floor=float(design["keep_floor"]),
+            minimums=design.get("minimums"),
         )
     except (KeyError, TypeError, ValueError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
@@ -737,11 +743,12 @@ def run_task(
             raise ValueError("a main task reads the sizing's magnitudes")
         magnitudes = sized_magnitudes(sized)
         sized_sha = design_digest(sized)
+        minimums = design.get("minimums")
         if task.part == "shared":
-            body = {"cells": run_shared(geometry, magnitudes, task.replicate)}
+            body = {"cells": run_shared(geometry, magnitudes, task.replicate, minimums=minimums)}
         else:
             cell = cal.Cell.parse(str(task.cell))
-            body = {"cells": run_missing(geometry, cell, task.replicate)}
+            body = {"cells": run_missing(geometry, cell, task.replicate, minimums=minimums)}
     return {
         "task": asdict(task),
         "design_sha256": design_digest(design),
