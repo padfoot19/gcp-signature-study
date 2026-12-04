@@ -134,6 +134,9 @@ _MAIN_SET_MODULES_IN_CONTROLS = (
 _CALIBRATION_SCRIPTS = frozenset(
     {
         "study1_battery_calibration.py",  # through the engine's level permutation test (§9.4)
+        # §9.4's lock-in battery: through both calibration harnesses it runs; it reads no archive
+        # file (amendment 2026-11-30, second entry; 2026-12-04).
+        "study1_battery_lockin.py",
         "study1_burst_power.py",
         # §10's Test B trigger: §7.6's directional cells at lock-in, the verification's pushes,
         # whose GCP-scale sizes are multiples of Z0; it reads no archive file.

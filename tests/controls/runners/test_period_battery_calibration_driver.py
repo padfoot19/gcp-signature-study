@@ -595,3 +595,36 @@ class TestADesignNamesItsCells:
         )
         with pytest.raises(ValueError):
             driver.read_design(design)
+
+
+class TestReadingAStageAtATime:
+    """§9.4's lock-in run records a fixed design's tasks a stage at a time; ``complete=False``
+    reads what is recorded, and every other refusal stands."""
+
+    def test_a_partial_table_reads_with_complete_false_only(self, tmp_path: Path) -> None:
+        design = _design(tmp_path)
+        _fake_main(design, tmp_path, asserted=0, power_hits=0)
+        sized = {
+            "cells": {c.name: {"magnitude": 0.1, "status": "sized"} for c in driver.POWER_CELLS}
+        }
+        table = driver.tasks(design, "main")
+        for t in table[3:]:
+            (tmp_path / f"{t.name}.json").unlink()
+        with pytest.raises(ValueError):
+            driver.read_records(tmp_path, design, "main", sized)
+        docs, commit = driver.read_records(tmp_path, design, "main", sized, complete=False)
+        assert [doc["task"]["replicate"] for doc in docs] == [t.replicate for t in table[:3]]
+        assert commit == "abc"
+
+    def test_a_partial_table_still_refuses_another_sizing_and_a_stray(self, tmp_path: Path) -> None:
+        design = _design(tmp_path)
+        _fake_main(design, tmp_path, asserted=0, power_hits=0)
+        sized = {
+            "cells": {c.name: {"magnitude": 0.1, "status": "sized"} for c in driver.POWER_CELLS}
+        }
+        other = {"cells": {k: {**v, "magnitude": 0.2} for k, v in sized["cells"].items()}}
+        with pytest.raises(ValueError):
+            driver.read_records(tmp_path, design, "main", other, complete=False)
+        (tmp_path / "stray_r9999.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(ValueError):
+            driver.read_records(tmp_path, design, "main", sized, complete=False)

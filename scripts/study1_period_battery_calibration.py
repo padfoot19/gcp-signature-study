@@ -791,21 +791,33 @@ def run_task(
 
 
 def read_records(
-    records: Path, design: Mapping[str, Any], part: str, sized: Mapping[str, Any] | None
+    records: Path,
+    design: Mapping[str, Any],
+    part: str,
+    sized: Mapping[str, Any] | None,
+    *,
+    complete: bool = True,
 ) -> tuple[list[dict[str, Any]], str]:
     """Return a part's records in table order and the one commit they name.
+
+    ``complete=False`` reads the tasks recorded so far and passes over the rest: §9.4's lock-in
+    run fixes a design's counts and records a stage at a time
+    (``scripts/study1_battery_lockin.py``). Every other check holds.
 
     Raises
     ------
     ValueError
-        If a task has no record, a record is off the table or ran under another design or
-        sizing, or the records name more than one commit.
+        If a task has no record (unless ``complete`` is false), a record is off the table or ran
+        under another design or sizing, or the records name more than one commit.
     """
     table = tasks(design, part)
     names = {t.name for t in table}
     missing = [t.name for t in table if not (records / f"{t.name}.json").exists()]
-    if missing:
+    if missing and complete:
         raise ValueError(f"{len(missing)} of {len(table)} tasks have no record: {missing[:5]}")
+    if missing:
+        absent = set(missing)
+        table = [t for t in table if t.name not in absent]
     strays = sorted(p.stem for p in records.glob("*.json") if p.stem not in names)
     if strays:
         raise ValueError(f"records off the task table: {strays[:5]}")

@@ -439,6 +439,27 @@ def _joint(
 
 
 @dataclass(frozen=True)
+class BatteryLockinResult:
+    """§9.4's lock-in verdict, as :func:`decide` gives it and the driver echoes its construction.
+
+    ``power`` holds every step each test was read at; ``joint_at_alpha`` and
+    ``joint_under_fallback`` each null's rate, count, bound and stage on both readings.
+    """
+
+    fallback_adopted: bool
+    joint_false_positive_rate: float
+    joint_false_positive_target_met: bool
+    surviving_tests: list[str]
+    minimums: dict[str, int]
+    outcomes: dict[str, str]
+    kappa: float | None
+    power: dict[str, list[dict[str, Any]]]
+    joint_at_alpha: dict[str, Any]
+    joint_under_fallback: dict[str, Any] | None
+    config_echo: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Decision:
     """What :func:`decide` returns: the runs still owed, or the verdict once none is."""
 
