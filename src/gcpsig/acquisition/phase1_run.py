@@ -196,8 +196,8 @@ KNOWN_UNDERSIZED_DAYS: Final[frozenset[date]] = frozenset({date(2014, 1, 1)})
 #: snapshot the Phase-4 calendar was built from and §11's check 1 was run on
 #: (``docs/phase1_diagnostics.md`` 2026-11-13). Held in ``scripts/study1_phase4_control_sizing.py``
 #: as ``REGISTRY_SHA256`` too; a test keeps the two equal. §4.1 has it "fixed at lock-in by its
-#: sha256, recorded in the lock record", which is not built (``s1-registry-representation-
-#: independence``).
+#: sha256, recorded in the lock record": K's record writes this value, and the lock-in gate refuses a
+#: record naming another (:mod:`gcpsig.controls.runners.lock_record`, 2026-12-05).
 REGISTRY_SNAPSHOT_SHA256: Final[str] = (
     "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
 )

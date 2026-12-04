@@ -496,7 +496,7 @@ coverage:
                  #   §4.1 span 1998-08-01 to 2015-12-31                 s1-archive-span (absent: no driver)
                  #   §4.1 the bulk daily files; out-of-bound disclosure  s1-archive-acquisition-endpoint
                  #   §4.1 leap seconds dropped and counted               s1-leap-second-representation
-                 #   §4.1 the HTML registry, pinned at lock              s1-registry-representation-independence (absent)
+                 #   §4.1 the HTML registry, pinned at lock              s1-registry-representation-independence
                  #   §4.2 rotten eggs excluded                           s1-rotten-egg-exclusion
                  #   §4.2 unsynchronised eggs out of Phases 3-5          s1-unsynchronised-egg-exclusion
                  #   §4.2 out-of-bound flagged and retained              s1-out-of-bound-sensitivity
@@ -9311,14 +9311,21 @@ commitments:
       The Hypothesis Registry is GCP's HTML page pred_formal.html; the snapshot the analysis
       reads is fixed at lock-in by its sha256, recorded in the lock record, and the pipe-
       delimited CGI dump is a fallback that must reproduce that snapshot's event set.
-    status: absent
+    status: implemented
     symbols:
       - gcpsig.acquisition.registry.parse_registry_html
       - gcpsig.acquisition.registry.parse_registry_text
       - gcpsig.acquisition.registry.load_event_registry
+      - gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256
+      - gcpsig.controls.runners.lock_record.build_lock_record
+      - gcpsig.controls.runners.lock_record.check_lock_record
+      - gcpsig.controls.runners.lock_record.load_lock_record
     exercised_by:
       - tests/acquisition/test_registry.py
-    wired_into: []
+      - tests/controls/runners/test_lock_record.py
+    wired_into:
+      - scripts/study1_lock_k.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
       FILED 2026-09-09 (review finding C7, chunk 3 round 2). §4.1 names one source but not a
       representation, and the module implements TWO acquisition routes for the same ~512 rows:
@@ -9350,6 +9357,23 @@ commitments:
       §4.1/§4.2 reconciliation. The HTML page is live; the 2026-09-19 and 2026-09-26 snapshots
       are byte-identical (sha256 ee5479c1...). Still absent: the pin is made at lock-in
       (alongside s1-calibration-lock-record).
+
+      BUILT AND WIRED 2026-12-05 (the pin half). K's lock record carries
+      `registry_snapshot_sha256`, written by `build_lock_record` from the code's pin
+      (`phase1_run.REGISTRY_SNAPSHOT_SHA256`, the 2026-09-26 snapshot) through
+      `scripts/study1_lock_k.py`'s staging; the record's schema went 1 -> 2 (no version-1
+      record was ever written). `load_lock_record` refuses a record without a lowercase 64-hex
+      digest, and `check_lock_record` reports one naming another snapshot than the pin, which
+      the lock-in gate (`aggregate_verdicts(lock_record=...)`) turns into a refusal; tested
+      through the gate on K's own two files (`TestTheGateReadsTheSnapshot`). What reads the pin
+      after K is unchanged: §11's `reproduce` and the post-lock outcome reading
+      (`main_set_outcome`) refuse any registry file of another digest, and Phase 3's driver
+      records the digest it read for that reading. NOT RUN: K has not been made, so no record
+      holds the field yet. The fallback clause has nothing to run on: the CGI has answered 404
+      since 2026-05-05, no production caller reaches `parse_registry_text`, and a text dump
+      could not pass the digest checks above (it is not the HTML snapshot's bytes), so it is
+      refused rather than compared. A check that a restored CGI dump reproduces the snapshot's
+      event set is unbuilt and would be built if the CGI returns.
 
   - id: s1-continuation-token-midnight-wrap
     study: 1

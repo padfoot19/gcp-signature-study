@@ -9,10 +9,19 @@ tied to. A verdict file that later differs from the one recorded, or a file adde
 no longer matches the record, and :func:`check_lock_record` says so; the lock-in gate reads it
 after K (:func:`gcpsig.controls.runners.aggregator.aggregate_verdicts`, ``lock_record=``).
 
+The record also fixes the Hypothesis Registry snapshot the analysis reads, by its SHA-256: §4.1
+has the snapshot "fixed at lock-in by its sha256, recorded in the lock record" (amendment
+2026-10-08, sixth entry, decision 6). The value written is the pin the Phase-1 and main-set readers
+already refuse any other snapshot against
+(:data:`gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`), and :func:`check_lock_record`
+reports a record whose snapshot is not that pin, so the gate refuses lock-in on it. Schema version
+2 added the field (2026-12-05); no version-1 record was ever written, since K has not been made.
+
 The file's form::
 
-    schema_version: 1
+    schema_version: 2
     registration_commit: <R, 40 hexadecimal characters>
+    registry_snapshot_sha256: <64 hexadecimal characters>
     verdicts:
     - path: <file name in the verdict directory>
       control_id: <the verdict's control_id>
@@ -27,6 +36,8 @@ References
 - ``docs/pre_registration.md``, the Lock-in clause ("Two commits").
 - ``docs/amendments.md`` 2026-11-13 (third entry); the registry entry
   ``s1-calibration-lock-record``.
+- ``docs/pre_registration.md`` §4.1 and ``docs/amendments.md`` 2026-10-08 (sixth entry), for the
+  registry snapshot; the registry entry ``s1-registry-representation-independence``.
 """
 
 from __future__ import annotations
@@ -39,11 +50,12 @@ from typing import Any, Final
 
 import yaml
 
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL
 from gcpsig.controls.runners._verdict import read_verdict_directory
 
 #: The record's schema version; a record declaring another is refused.
-LOCK_RECORD_SCHEMA_VERSION: Final[int] = 1
+LOCK_RECORD_SCHEMA_VERSION: Final[int] = 2
 
 #: Where K puts the record, in this repository.
 DEFAULT_LOCK_RECORD_PATH: Final[Path] = Path(__file__).resolve().parents[4] / CALIBRATION_RECORD_REL
@@ -74,6 +86,8 @@ class CalibrationLockRecord:
     registration_commit: str
     #: Sorted by path.
     verdicts: tuple[VerdictFileEntry, ...]
+    #: SHA-256 of the Hypothesis Registry snapshot the analysis reads (§4.1).
+    registry_snapshot_sha256: str = REGISTRY_SNAPSHOT_SHA256
 
 
 def _file_entry(path: Path, envelope: dict[str, Any]) -> VerdictFileEntry:
@@ -110,6 +124,7 @@ def build_lock_record(verdict_dir: Path, *, registration: str) -> CalibrationLoc
     return CalibrationLockRecord(
         registration_commit=registration,
         verdicts=tuple(_file_entry(path, envelope) for path, envelope in read),
+        registry_snapshot_sha256=REGISTRY_SNAPSHOT_SHA256,
     )
 
 
@@ -118,6 +133,7 @@ def lock_record_text(record: CalibrationLockRecord) -> str:
     document = {
         "schema_version": LOCK_RECORD_SCHEMA_VERSION,
         "registration_commit": record.registration_commit,
+        "registry_snapshot_sha256": record.registry_snapshot_sha256,
         "verdicts": [
             {
                 "path": entry.path,
@@ -164,7 +180,8 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
         If ``path`` does not exist.
     ValueError
         If the schema version is not :data:`LOCK_RECORD_SCHEMA_VERSION`, the registration commit
-        is not a full commit hash, there are no verdicts, an entry lacks a field or has one of the
+        is not a full commit hash, the registry snapshot's SHA-256 is not 64 lowercase hexadecimal
+        characters, there are no verdicts, an entry lacks a field or has one of the
         wrong type, a SHA-256 is not 64 lowercase hexadecimal characters, a size is negative, a
         path is not a bare file name, or two entries name one path or one control.
     """
@@ -180,6 +197,11 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
     registration = raw.get("registration_commit")
     if not isinstance(registration, str) or not _COMMIT.fullmatch(registration):
         raise ValueError(f"{source}: registration_commit {registration!r} is not a commit hash")
+    snapshot = raw.get("registry_snapshot_sha256")
+    if not isinstance(snapshot, str) or not _SHA256.fullmatch(snapshot):
+        raise ValueError(
+            f"{source}: registry_snapshot_sha256 {snapshot!r} is not a lowercase SHA-256"
+        )
     entries_raw = raw.get("verdicts")
     if not isinstance(entries_raw, list) or not entries_raw:
         raise ValueError(f"{source}: 'verdicts' must be a non-empty list")
@@ -213,6 +235,7 @@ def load_lock_record(path: Path) -> CalibrationLockRecord:
     return CalibrationLockRecord(
         registration_commit=registration,
         verdicts=tuple(sorted(entries, key=lambda e: e.path)),
+        registry_snapshot_sha256=snapshot,
     )
 
 
@@ -223,7 +246,9 @@ def check_lock_record(
 
     A file in the directory the record does not name, a named file that is absent, and a file
     whose SHA-256, size, control or commit is not the recorded one each give a failure. With
-    ``registration``, a record tied to another registration commit is one too.
+    ``registration``, a record tied to another registration commit is one too. A record whose
+    registry snapshot is not the pinned one (:data:`REGISTRY_SNAPSHOT_SHA256`) is always one: the
+    analysis's readers refuse any other snapshot, so a record naming another fixes nothing they read.
 
     Raises
     ------
@@ -237,6 +262,11 @@ def check_lock_record(
         failures.append(
             f"the record is tied to registration commit {record.registration_commit[:12]}, "
             f"not {registration[:12]}"
+        )
+    if record.registry_snapshot_sha256 != REGISTRY_SNAPSHOT_SHA256:
+        failures.append(
+            f"the record fixes registry snapshot {record.registry_snapshot_sha256[:12]}, not the "
+            f"pinned {REGISTRY_SNAPSHOT_SHA256[:12]}"
         )
     found = {
         path.name: _file_entry(path, envelope)
