@@ -352,12 +352,25 @@ def cells() -> tuple[Cell, ...]:
     )
 
 
+#: §6.9.3's other categories as power cells of their own, for §9.4's lock-in run (amendment
+#: 2026-12-04: a power cell per category). The design runs had ``diffuse_onset`` stand for all three.
+EXTRA_CATEGORY_CELLS: Final[tuple[Cell, ...]] = tuple(
+    Cell("category", c) for c in ec.CATEGORIES if c != "diffuse_onset"
+)
+
+
 def cell_slot(cell: Cell) -> int:
     """Return the seed's cell coordinate: its base cell's place in :func:`cells`.
 
-    A follow-up's missing-data null takes a place after them, so no original cell's moves.
+    A follow-up's missing-data null takes a place after them, and §9.4's extra category cells after
+    those, so no original cell's moves.
     """
-    return [*(c.name for c in cells()), *NULL_MISSING_KINDS].index(cell.base.name)
+    names = [
+        *(c.name for c in cells()),
+        *NULL_MISSING_KINDS,
+        *(c.name for c in EXTRA_CATEGORY_CELLS),
+    ]
+    return names.index(cell.base.name)
 
 
 def assign_categories(event_ids: Sequence[int], seed: int) -> dict[int, str]:

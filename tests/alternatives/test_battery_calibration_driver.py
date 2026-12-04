@@ -1016,3 +1016,52 @@ class TestALadderStepPlanRunsAtItsMinimums:
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["minimums"] == _RAISED
+
+
+class TestACellPerCategory:
+    """Amendment 2026-12-04: each of §6.9.3's categories is a power cell of its own. The two the
+    design runs did not have take seed slots after every cell they did, so no design-run draw
+    moves; oracle, each existing cell's slot as the list stood before."""
+
+    def test_no_existing_cell_s_seed_slot_moves(self) -> None:
+        before = [*(c.name for c in bc.cells()), *bc.NULL_MISSING_KINDS]
+        for cell in bc.cells():
+            assert bc.cell_slot(cell) == before.index(cell.name)
+        for kind in bc.NULL_MISSING_KINDS:
+            assert bc.cell_slot(bc.Cell(kind, rate=0.05)) == before.index(kind)
+
+    def test_the_other_categories_take_the_next_slots(self) -> None:
+        from gcpsig.alternatives import event_category as ec
+
+        others = [c for c in ec.CATEGORIES if c != "diffuse_onset"]
+        assert [c.stratum for c in bc.EXTRA_CATEGORY_CELLS] == others
+        n = len(bc.cells()) + len(bc.NULL_MISSING_KINDS)
+        assert [bc.cell_slot(c) for c in bc.EXTRA_CATEGORY_CELLS] == [n, n + 1]
+
+    def test_a_plan_s_other_category_cell_runs_through_main(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        monkeypatch.setattr(bc, "RUN", dict(bc.RUN))
+        monkeypatch.setattr(bc, "N_BOOT", 200)
+        g = _geometry(40)
+        cell = bc.EXTRA_CATEGORY_CELLS[0]
+        plan = {
+            "geometries": [bc.geometry_to_json(g)],
+            "cells": [cell.name],
+            "replicates": {"null": 1, "power": 1},
+            "block": 1,
+        }
+        sized = tmp_path / "sized"
+        sized.mkdir()
+        (sized / f"toy__{cell.name.replace(':', '-')}.json").write_text(
+            json.dumps({"geometry": "toy", "cell": cell.name, "status": "sized", "magnitude": 0.1}),
+            encoding="utf-8",
+        )
+        (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        argv = ["x", "task", "--plan", str(tmp_path / "plan.json"), "--sized", str(sized)]
+        monkeypatch.setattr(sys, "argv", [*argv, "--index", "0", "--out", str(tmp_path / "rec")])
+        bc.main()
+        (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
+        assert record["replicate"] == 0 and "skipped" not in record

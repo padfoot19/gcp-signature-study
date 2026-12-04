@@ -531,3 +531,67 @@ class TestALadderStepDesignRunsAtItsMinimums:
         missing = next(t for t in driver.tasks(design, "main") if t.part == "missing")
         row = driver.run_task(missing, design, sized)
         assert [r["minimums"] for r in row["cells"].values()] == [_RAISED]
+
+
+class TestADesignNamesItsCells:
+    """Amendment 2026-12-04: §9.4's lock-in design runs a power cell per category. A design names
+    its cells; the design runs' default list is unchanged, and every cell keeps its seed slot."""
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(driver, "RUN", dict(driver.RUN))
+        monkeypatch.setattr(driver, "CELLS", dict(driver.CELLS))
+
+    def test_a_design_run_s_cells_and_slots_are_unchanged(self, tmp_path: Path) -> None:
+        assert _design(tmp_path)["cells"] == [c.name for c in driver.ALL_CELLS]
+        for i, cell in enumerate(driver.ALL_CELLS):
+            assert driver.slot(cell) == i
+
+    def test_a_lock_design_s_categories_are_read_and_run(self) -> None:
+        names = [c.name for c in driver.POWER_CELLS] + [c.name for c in cal.EXTRA_CATEGORY_CELLS]
+        names += [c.name for c in driver.NULL_CELLS]
+        design: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None, cells=names
+        )
+        driver.read_design(design)
+        driver.configure(design)
+        assert set(cal.EXTRA_CATEGORY_CELLS) <= set(driver.CELLS["power"])
+        assert driver.CELLS["null"] == driver.NULL_CELLS
+        out = driver.run_shared(_geometry(), {c.name: 0.05 for c in driver.CELLS["power"]}, 0)
+        assert {c.name for c in cal.EXTRA_CATEGORY_CELLS} <= set(out)
+
+    def test_a_lock_design_sizes_and_composes_its_extra_categories(self) -> None:
+        """Sizing reads every power cell the design names, and the composition reports each."""
+        names = [c.name for c in driver.POWER_CELLS] + [c.name for c in cal.EXTRA_CATEGORY_CELLS]
+        names += [c.name for c in driver.NULL_CELLS]
+        design: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None, cells=names
+        )
+        driver.configure(design)
+        extras = {c.name for c in cal.EXTRA_CATEGORY_CELLS}
+        record = driver.run_sizing(_geometry(), 0)
+        assert extras <= set(record)
+        sized = {"cells": driver.compose_sizing([{"values": record}])}  # as main writes it
+        assert extras <= set(sized["cells"])
+        assert extras <= set(driver.sized_magnitudes(sized))
+        row = {
+            "network_keep": 1e-6,
+            "device_family": "not_supported",
+            "event_category": "consistent",
+            "population_density": "not_supported",
+            "timing_archive": "not_supported",
+            "attribution": {"rule": None, "outcome": None, "mechanism": None},
+        }
+        every = [*driver.CELLS["power"], *driver.CELLS["null"]]
+        doc = {"task": {"replicate": 0}, "cells": {c.name: row for c in every}}
+        composed = driver.compose([doc], design, sized)
+        for name in extras:
+            assert composed["power"][name]["test"] == "event_category"
+            assert composed["power"][name]["rate"] == 1.0
+
+    def test_a_design_naming_an_unknown_cell_is_refused(self) -> None:
+        design: dict[str, Any] = driver.design_record(
+            _geometry(), central_sha256="x" * 64, calendar_sha256=None, cells=["category:nowhere"]
+        )
+        with pytest.raises(ValueError):
+            driver.read_design(design)

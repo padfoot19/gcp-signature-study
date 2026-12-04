@@ -155,6 +155,32 @@ NULL_CELLS: Final[tuple[cal.Cell, ...]] = (
     *(cal.Cell(kind, rate=r) for kind in cal.NULL_MISSING_KINDS for r in NULL_RATES),
 )
 ALL_CELLS: Final[tuple[cal.Cell, ...]] = (*POWER_CELLS, *NULL_CELLS)
+#: Every cell a design may name, in seed-slot order: the design runs' cells, then §9.4's extra
+#: category cells (amendment 2026-12-04), so no design-run cell's seed moves.
+SLOTTED_CELLS: Final[tuple[cal.Cell, ...]] = (*ALL_CELLS, *cal.EXTRA_CATEGORY_CELLS)
+#: The cells a step runs, set from its design (:func:`configure`); the design runs' by default.
+CELLS: dict[str, tuple[cal.Cell, ...]] = {"power": POWER_CELLS, "null": NULL_CELLS}
+
+
+def cells_of(names: Sequence[str]) -> dict[str, tuple[cal.Cell, ...]]:
+    """Return a design's cell names as its power and null cells.
+
+    Raises
+    ------
+    ValueError
+        If a name is no cell a design may run.
+    """
+    known = {c.name: c for c in SLOTTED_CELLS}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        raise ValueError(f"no such cells: {unknown}")
+    chosen = [known[n] for n in names]
+    return {
+        "power": tuple(c for c in chosen if c not in NULL_CELLS),
+        "null": tuple(c for c in chosen if c in NULL_CELLS),
+    }
+
+
 #: Each power cell's own test, which its line reads.
 OWN_TEST: Final[Mapping[str, str]] = {
     "family": "device_family",
@@ -179,8 +205,8 @@ STAGE_ONE_PASS: Final[int] = 14
 
 
 def slot(cell: cal.Cell) -> int:
-    """Return a cell's seed coordinate: its place in :data:`ALL_CELLS`."""
-    return [c.name for c in ALL_CELLS].index(cell.name)
+    """Return a cell's seed coordinate: its place in :data:`SLOTTED_CELLS`."""
+    return [c.name for c in SLOTTED_CELLS].index(cell.name)
 
 
 #: The values a step reads, set from the design it runs under when it starts (:func:`configure`):
@@ -196,6 +222,7 @@ def configure(design: Mapping[str, Any]) -> None:
     RUN["c_phi"] = float(design["c_phi"])
     RUN["keep_floor"] = float(design["keep_floor"])
     RUN["seed"] = int(design["seed"])
+    CELLS.update(cells_of(design["cells"]))
 
 
 def _seed(*parts: int) -> np.random.SeedSequence:
@@ -422,7 +449,7 @@ def run_shared(
     mins = dict(PROVISIONAL_MINIMUMS if minimums is None else minimums)
     read = _reader(geometry, battery=True, min_eggs=mins["eggs_per_family_per_event"])
     site_of = geometry.geometry.site_of()
-    cells = (*POWER_CELLS, cal.Cell("null"))
+    cells = (*CELLS["power"], cal.Cell("null"))
     accs = {c.name: pb.PeriodAccumulator(site_of=site_of) for c in cells}
     null = cal.Cell("null")
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
@@ -501,7 +528,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
     null = cal.Cell("null")
     accs = {
         (c.name, g): pb.PeriodAccumulator(families=())
-        for c in POWER_CELLS
+        for c in CELLS["power"]
         for g in range(GRID_POINTS)
     }
     for k, (spec, n) in enumerate(zip(geometry.events, geometry.tiles, strict=True)):
@@ -513,7 +540,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
             ]
             for i in range(n)
         ]
-        for cell in POWER_CELLS:
+        for cell in CELLS["power"]:
             for g, m in enumerate(grid(cell.kind)):
                 events = [
                     read(tile_window(spec, cell, m, x100, _seed(slot(cell), r, k, i, 0)))
@@ -523,7 +550,7 @@ def run_sizing(geometry: PeriodGeometry, replicate: int) -> dict[str, list[float
                     spec.event_id, [[events[i], *shadows[i]] for i in range(n)]
                 )
     out: dict[str, list[float | None]] = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         values: list[float | None] = []
         for g in range(GRID_POINTS):
             acc = accs[(cell.name, g)]
@@ -570,7 +597,7 @@ def size_from_medians(points: Sequence[float], medians: Sequence[float | None]) 
 def compose_sizing(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Return each power cell's sized magnitude from the sizing records' medians."""
     out: dict[str, Any] = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         points = grid(cell.kind)
         columns = list(zip(*(r["values"][cell.name] for r in records), strict=True))
         medians = [
@@ -610,7 +637,7 @@ def tasks(design: Mapping[str, Any], part: str) -> list[Task]:
         shared = [Task("shared", r) for r in range(max(n_power, n_null))]
         missing = [
             Task("missing", r, c.name)
-            for c in NULL_CELLS
+            for c in CELLS["null"]
             if c.kind != "null"
             for r in range(n_null)
         ]
@@ -630,6 +657,7 @@ def design_record(
     c_phi: float = C_PHI,
     keep_floor: float = KEEP_FLOOR,
     minimums: Mapping[str, int] | None = None,
+    cells: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Return what every record is computed under, as JSON reads it.
 
@@ -657,7 +685,7 @@ def design_record(
         "power_replicates": power_replicates,
         "null_replicates": null_replicates,
         "null_stages": list(NULL_STAGES),
-        "cells": [c.name for c in ALL_CELLS],
+        "cells": [c.name for c in ALL_CELLS] if cells is None else list(cells),
     }
     if minimums is not None:
         record["minimums"] = dict(minimums)
@@ -693,7 +721,9 @@ def read_design(design: Mapping[str, Any]) -> PeriodGeometry:
             c_phi=float(design["c_phi"]),
             keep_floor=float(design["keep_floor"]),
             minimums=design.get("minimums"),
+            cells=design["cells"],
         )
+        cells_of(design["cells"])
     except (KeyError, TypeError, ValueError) as malformed:
         raise ValueError(f"not a plan of this driver: {malformed!r}") from malformed
     if expected != dict(design):
@@ -709,10 +739,10 @@ def sized_magnitudes(sized: Mapping[str, Any]) -> dict[str, float]:
     ValueError
         If a power cell has no magnitude.
     """
-    missing = [c.name for c in POWER_CELLS if c.name not in sized.get("cells", {})]
+    missing = [c.name for c in CELLS["power"] if c.name not in sized.get("cells", {})]
     if missing:
         raise ValueError(f"the sizing lacks {missing}")
-    return {c.name: float(sized["cells"][c.name]["magnitude"]) for c in POWER_CELLS}
+    return {c.name: float(sized["cells"][c.name]["magnitude"]) for c in CELLS["power"]}
 
 
 def run_task(
@@ -805,17 +835,18 @@ def compose(
 ) -> dict[str, Any]:
     """Compose the main records into every cell's rates and the two lines."""
     n_power, n_null = int(design["power_replicates"]), int(design["null_replicates"])
-    rows: dict[str, list[Mapping[str, Any]]] = {c.name: [] for c in ALL_CELLS}
+    every = (*CELLS["power"], *CELLS["null"])
+    rows: dict[str, list[Mapping[str, Any]]] = {c.name: [] for c in every}
     for doc in records:
         r = int(doc["task"]["replicate"])
         for name, row in doc["cells"].items():
             cell = cal.Cell.parse(name)
-            limit = n_null if cell in NULL_CELLS else n_power
+            limit = n_null if cell in CELLS["null"] else n_power
             if r < limit:
                 rows[name].append(row)
     tests = ("device_family", "population_density", "event_category", "timing_archive")
     cells: dict[str, Any] = {}
-    for cell in ALL_CELLS:
+    for cell in every:
         held = rows[cell.name]
         n = len(held)
         cells[cell.name] = {
@@ -834,7 +865,7 @@ def compose(
             else None,
         }
     power = {}
-    for cell in POWER_CELLS:
+    for cell in CELLS["power"]:
         test = OWN_TEST[cell.kind]
         rate = cells[cell.name]["consistent"][test]["rate"]
         power[cell.name] = {
@@ -844,7 +875,7 @@ def compose(
             "sizing": sized["cells"][cell.name]["status"],
         }
     nulls = {}
-    for cell in NULL_CELLS:
+    for cell in CELLS["null"]:
         asserted = cells[cell.name]["mechanism_asserted"]
         k, n = asserted["count"], asserted["n"]
         nulls[cell.name] = {
