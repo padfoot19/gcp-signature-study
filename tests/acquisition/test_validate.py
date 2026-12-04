@@ -13,6 +13,7 @@ from __future__ import annotations
 import inspect
 import itertools
 import math
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -63,6 +64,7 @@ from gcpsig.acquisition.validate import (
     _load_window_array,
     _recipe_1_chi2,
     _recipe_2_chi2,
+    _recipe_2_chi2_both,
 )
 
 # ---------------------------------------------------------------------------
@@ -1334,13 +1336,13 @@ class TestRecipe2CountsDataNotShape:
         assert no_data[1] != at_mean[1]  # ... different df, which is the whole point
 
     def test_the_coverage_bias_is_still_present_and_pinned(self) -> None:
-        """The LARGER half is an open §9 decision, so pin it rather than leave it silent.
+        """The recipe's own formula tracks coverage, and §11 still computes it.
 
         ``W = Sum z / sqrt(900)`` divides by the nominal 900 while the sum spans only the
-        measured seconds, so ``E[W^2] = k/900``. Correcting it means dividing by
-        ``sqrt(k)``, which departs from ``recipe.html``'s literal formula — §1.3 calls
-        Phase 1 a mechanical reproduction. Filed ``s1-recipe2-coverage-bias``. This test
-        fails the moment the estimator changes, which is the intent.
+        measured seconds, so ``E[W^2] = k/900``. Amendment 2026-12-04 (second entry) keeps this
+        formula beside the corrected ``W = Σz/√k`` and lets GCP's published values choose, so
+        ``_recipe_2_chi2`` (the recipe's) must still carry the bias: this test fails if it is
+        quietly corrected, which would leave check 2 with one formula under two names.
         """
         rng = np.random.default_rng(11)
         ratios = []
@@ -2037,3 +2039,120 @@ class TestCompositeZIsNeverInfinite:
         assert composite_z([700.0] * 10) == pytest.approx(
             float(stats.norm.isf(float(stats.chi2.sf(7000.0, 6000))))
         )
+
+
+class TestRecipe2BothFormulas:
+    """§11's two Recipe #2 formulas (amendment 2026-12-04, second entry).
+
+    Oracles: the closed forms of each formula on constant trial values, and ``E[W²] = 1`` for
+    ``Σz/√k`` over ``k`` independent standard normal scores.
+    """
+
+    def test_the_formulas_agree_to_the_bit_on_complete_blocks(self) -> None:
+        """On a complete block ``k = 900``, so the two are the same arithmetic."""
+        rng = np.random.default_rng(3)
+        trial_sums = rng.binomial(200, 0.5, size=(2700, 4)).astype(np.float64)
+        recipe, corrected, df = _recipe_2_chi2_both(trial_sums)
+        assert recipe == corrected
+        assert df == 3 * 4
+        assert (recipe, df) == _recipe_2_chi2(trial_sums)
+
+    def test_each_formula_matches_its_closed_form_on_a_partial_block(self) -> None:
+        """450 measured seconds of z = √2 in one block: Σz = 450√2.
+
+        The recipe's W² = (450√2)²/900 = 450; the corrected W² = (450√2)²/450 = 900.
+        """
+        trial_sums = np.full((900, 1), np.nan)
+        trial_sums[:450, 0] = THEORETICAL_MEAN + 10.0  # z = 10/√50 = √2
+        recipe, corrected, df = _recipe_2_chi2_both(trial_sums)
+        assert recipe == pytest.approx(450.0, rel=1e-12)
+        assert corrected == pytest.approx(900.0, rel=1e-12)
+        assert df == 1
+
+    def test_the_corrected_formula_is_flat_in_coverage(self) -> None:
+        """The recipe's tracks coverage (χ²/df ≈ k/900); the corrected one stays at 1."""
+        rng = np.random.default_rng(12)
+        for coverage in (0.5, 0.1):
+            recipe_ratio, corrected_ratio = [], []
+            for _ in range(300):
+                z = rng.normal(size=(900, 1)) * THEORETICAL_STD + THEORETICAL_MEAN
+                z[rng.random(900) > coverage, :] = np.nan
+                recipe, corrected, df = _recipe_2_chi2_both(z)
+                if df:
+                    recipe_ratio.append(recipe / df)
+                    corrected_ratio.append(corrected / df)
+            assert float(np.mean(corrected_ratio)) == pytest.approx(1.0, abs=0.15)
+            assert float(np.mean(recipe_ratio)) == pytest.approx(coverage, abs=0.1)
+
+
+class TestRecipe2ClockTimeBlocks:
+    """Recipe #2's blocks are 900-second intervals of clock time, through ``evaluate_event``.
+
+    Until amendment 2026-12-04 (second entry) the blocks were cut from the rows the archive
+    held, so a gap joined the seconds on either side of it into one block.
+    """
+
+    base = datetime(2010, 3, 1, tzinfo=timezone.utc)
+
+    def _rows(self, seconds: Iterable[int], trial: float = 110.0) -> list[dict[str, object]]:
+        return [
+            {
+                "timestamp": self.base + pd.Timedelta(seconds=second),
+                "egg_id": 1,
+                "trial_sum": trial,
+                "out_of_bound": False,
+                "rotten": False,
+            }
+            for second in seconds
+        ]
+
+    def _event(self, seconds: int) -> EventRecord:
+        end = self.base + pd.Timedelta(seconds=seconds - 1)
+        return _make_event(31, recipe="Sum Variance", windows=[(self.base, end)])
+
+    def test_a_gap_is_not_joined_into_one_block(self, tmp_path: Path) -> None:
+        """An 1,800-second window holding seconds 0–99 and 1,000–1,799, every z = √2.
+
+        Clock time: block 1 has k = 100, block 2 has k = 800, so the recipe's χ² is
+        2(100² + 800²)/900 on 2 df and the corrected one 2(100 + 800). Cut by rows, the 900
+        held seconds made one complete block, χ² = 2·900²/900 = 1,800 on 1 df.
+        """
+        _write_synthetic_year_parquet(tmp_path, 2010, self._rows([*range(100), *range(1000, 1800)]))
+        evaluation = evaluate_event(self._event(1800), tmp_path)
+        assert evaluation.kind is RecipeKind.RECIPE_2
+        assert evaluation.df_raw == 2
+        assert evaluation.chi2_raw == pytest.approx(2 * (100**2 + 800**2) / 900, rel=1e-12)
+        assert evaluation.recipe_2_corrected_chi2_600 == pytest.approx(
+            chi2_to_equivalent_chi2_600(2.0 * 900, 2), rel=1e-12
+        )
+        assert evaluation.dropped_seconds == 0
+
+    def test_a_window_that_is_not_whole_blocks_drops_its_tail_and_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        """1,000 complete seconds: one block of 900, and 100 seconds dropped and counted."""
+        _write_synthetic_year_parquet(tmp_path, 2010, self._rows(range(1000)))
+        evaluation = evaluate_event(self._event(1000), tmp_path)
+        assert evaluation.df_raw == 1
+        assert evaluation.chi2_raw == pytest.approx(2 * 900**2 / 900, rel=1e-12)
+        assert evaluation.dropped_seconds == 100
+
+    def test_a_row_off_the_whole_second_grid_is_refused(self, tmp_path: Path) -> None:
+        rows = self._rows(range(900))
+        rows.append({**rows[0], "timestamp": self.base + pd.Timedelta(milliseconds=500)})
+        _write_synthetic_year_parquet(tmp_path, 2010, rows)
+        with pytest.raises(ValueError):
+            evaluate_event(self._event(900), tmp_path)
+
+    def test_recipe_1_is_not_put_on_the_clock_grid(self, tmp_path: Path) -> None:
+        """Recipe #1 reads the seconds held, byte-identical to before: the same gap fixture."""
+        _write_synthetic_year_parquet(tmp_path, 2010, self._rows([*range(100), *range(1000, 1800)]))
+        event = _make_event(
+            32,
+            recipe="Stouffer Z Meanshift",
+            windows=[(self.base, self.base + pd.Timedelta(seconds=1799))],
+        )
+        evaluation = evaluate_event(event, tmp_path)
+        assert evaluation.chi2_raw == _recipe_1_chi2(np.full((900, 1), 110.0))[0]
+        assert evaluation.df_raw == 900
+        assert evaluation.recipe_2_corrected_chi2_600 is None

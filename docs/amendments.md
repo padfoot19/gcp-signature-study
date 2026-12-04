@@ -12486,3 +12486,64 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 **Measurements affected:** none. No measurement has been recorded under §6.9.9's validation.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-03.
+
+## 2026-12-04 (second entry) — §11's check 2 computes Recipe #2 both ways under missing data and uses the one GCP's published values match; its blocks are clock-time blocks
+
+**Status of analysis at time of amendment:** none on the archive. Check 1 ran on 2026-11-13 on GCP's published table, which holds no RNG data. Check 2 has never run, and no Recipe #2 event has been computed on archive data.
+- **Found by:** the `acquisition/` review round, chunk 1, E3 lens (2026-09-09), filed as `s1-recipe2-coverage-bias` and disclosed rather than decided, since Phase 1's reproduction follows GCP's procedure (§1.3) and departing from the recipe's formula is a protocol act.
+- **Decided:** by the owner on 2026-12-04, the recommended option of three put.
+
+**The gap.** `recipe.html` step 5 (Recipe #2, "Sum Variance") scores each egg's 15-minute block as W = Sum[z]/Sqrt[900], with df = blocks × eggs. That defines W for complete data only. The page states no rule for a block with unmeasured seconds.
+- **The formula.** The pipeline counts an unmeasured second as z = 0 and still divides by √900, so E[W²] = k/900 for a block with k measured seconds. Measured on null replicates, χ²/df reads 1.02, 0.92, 0.49 and 0.11 at coverage 1.0, 0.9, 0.5 and 0.1 (`docs/phase1_diagnostics.md` 2026-09-09).
+- **The blocks.** They are cut by row position, not by clock time. A window spanning the four removed days scored as one block covering 346,500 seconds, 385 times its length (the same entry).
+
+**Why it matters.** Check 2's band is 0.05 on the composite. The review priced the formula difference on the one real day: one 3-hour Recipe #2 event moves by +16.13 χ²₆₀₀ units (580.78 against 596.91; `s1-recipe2-coverage-bias`), which over the Recipe #2 events shifts the composite by several tenths in Z. The pricing assumes that day's coverage on every event, and the events' real coverage is unknown until check 2 reads them. Either way, the formula GCP did not use would likely fail check 2 on its own.
+
+**Scope.** On the registry snapshot pinned for lock-in (sha256 `ee5479c1…`), 34 events route to Recipe #2 and 28 of them are accepted, 14 in 1998 and 14 in 1999. All 28 lie on the tuning set, each has one window, and every window is a whole number of 15-minute blocks (0.25 h to 24 h). So this bears on check 2 only. No Phase 3–5 analysis reads a Recipe #2 statistic, and Phase 2's null-trial convention (z = 0 in a sum) is unchanged under either formula.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2.
+- **No cascade into `proposal_v2.tex`:** its Phase-1 gate states the two checks and their bands, not how a recipe is computed under missing data.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-04):
+1. **Blocks are clock-time blocks.** They are consecutive 900-second intervals of the window, from its start. A block in which an egg measured no second has no cell for that egg and adds nothing to df, as now. A trailing interval shorter than 900 seconds would be dropped and its seconds reported; no registered Recipe #2 window has one.
+2. **Both formulas are computed.** The literal: W = Σz/√900, an unmeasured second counted as z = 0. The corrected: W = Σz/√k, over the block's k measured seconds. They agree on a complete block.
+3. **GCP's published values choose, by a rule fixed in code at R.** Over the Recipe #2 events check 2 computes, the formula whose per-event Z values have the smaller sum of absolute differences from GCP's published Z is used, for all of them. Where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the two formulas' Z differ, the literal formula is used. One choice covers every Recipe #2 event; it is not made event by event.
+4. **Both are reported.** Each formula's per-event Z, the two sums, the choice and the rule appear in check 2's report whatever the result.
+5. **Unchanged:** check 1, check 2's band of 0.05, its event list, and its timing (after K, once the main-set clone is built).
+
+**Why this option.** The open question is factual: what GCP computed. GCP's published per-event values answer it, and §1.3 makes Phase 1's reproduction follow GCP's own procedure. The rule is fixed before any Recipe #2 event is computed, and it reads only tuning-set days and the published table.
+
+**What it costs, stated.** The choice is made on the events check 2 then compares, so on those events the comparison is partly fitted: one binary choice over at most 28 of about 475 events. Check 2 can still fail there, since the chosen formula may still miss, and the other events are untouched by the choice. If neither formula reproduces GCP's values, the per-event differences show it and the failure is diagnosed event by event, as check 2 already requires.
+
+**Chosen over:**
+- **(a) the literal formula only:** what the recipe page reads, possibly not what GCP computed.
+- **(b) the corrected formula only:** the statistically correct one, possibly not what GCP computed.
+
+**The new text** (§11, check 2, inserted after its sentence "Those are the events of check 1 whose recipe the pipeline implements at registration and for every day of whose window the archive holds data."):
+> For the Recipe #2 events ("Sum Variance"), the pipeline computes each egg's 15-minute block statistic two ways: the recipe's W = Σz/√900, an unmeasured second counted as z = 0, and W = Σz/√k over the block's k measured seconds. The two agree on a complete block. Blocks are consecutive 900-second intervals of the window's clock time, and a block in which an egg measured no second has no cell for that egg. The comparison uses, for all these events, the formula whose per-event values lie closer to GCP's published ones, by the smaller sum of absolute differences; where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the formulas disagree, it uses the recipe's. Both formulas' values for every event are reported. *(Amendment 2026-12-04, second entry: the recipe defines W for complete data only.)*
+
+**The original text:** none is replaced; the sentence is inserted.
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.acquisition.validate._load_recipe_2_array` puts each window on clock time and cuts it to whole blocks. `_recipe_2_chi2_both` returns both formulas, and `evaluate_event` carries the corrected one beside the recipe's.
+  - `gcpsig.acquisition.reproduction.choose_recipe_2_formula` is the rule, and `check_pipeline_against_published` applies it. `PipelineCheck.recipe_2` and the report carry both formulas.
+  - The docstring that called zero-filling "the most conservative null-handling choice" is replaced, since the bias is deflationary.
+- **The tests.**
+  - The rule, its tie and its absolute differences.
+  - A gap scored as clock-time blocks, the dropped tail, and the off-grid refusal, through `evaluate_event`.
+  - The choice and the composite under both compositions, and the report, through `check_pipeline_against_published`, against each formula's Z written out by hand.
+  - `TestRecipe2CountsDataNotShape` still pins the recipe's own formula, which check 2 still computes.
+  - Twelve mutants of the new code, each killed.
+- **`phase1_run`'s disclosure** for `s1-recipe2-coverage-bias` now states the decision. The registry entry becomes implemented.
+- **`docs/phase1_acquisition_spec.md`** §9 states both formulas and the rule.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-09-09 — **basis**. It measured the coverage bias and the row-position blocks this entry decides.
+- `docs/phase1_diagnostics.md` 2026-09-09 (second entry) — **unaffected**. Its Recipe #2 row is at full coverage, where the two formulas agree and every row is a second.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. It modelled check 2's band from which events are left out, not from any recipe's arithmetic.
+- `docs/phase1_diagnostics.md` 2026-11-13 — **unaffected**. It is check 1, which reads no RNG data.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.

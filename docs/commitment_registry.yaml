@@ -9100,10 +9100,19 @@ commitments:
       specified for COMPLETE data. The recipe page states no rule for a block containing
       null seconds, for a block shorter than 900 seconds, or for blocks whose 900 rows are
       not 900 consecutive seconds. All three occur in this archive.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.reproduction.choose_recipe_2_formula
+      - gcpsig.acquisition.reproduction.check_pipeline_against_published
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.Recipe2Choice
+      - gcpsig.acquisition.reproduction.RECIPE_2_TIE_PER_EVENT
+      - gcpsig.acquisition.validate.evaluate_event
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
+      - tests/acquisition/test_validate.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
       FILED 2026-09-09, `acquisition/` chunk 1, agent 3 (E3 lens). THREE FINDINGS, ONE ROOT:
       the published recipe defines the statistic only for complete data, and Phase 1 is a
@@ -9146,6 +9155,26 @@ commitments:
       Recipe-#2 events x 16.13) shifts Z by +0.79 — against a §11 gate band of +-0.05.
       Pinned meanwhile by `TestRecipe2CountsDataNotShape`, which characterises the bias as
       ~c so any change of estimator fails visibly.
+
+      DECIDED 2026-12-04 by the owner, option (c) of three (docs/amendments.md 2026-12-04,
+      second entry; pre_registration.md §11, check 2). Blocks are consecutive 900-second
+      intervals of each window's clock time (validate._load_recipe_2_array, the loader's
+      clock_grid: a second with no row is a row of NaN, a trailing part-block dropped and
+      counted), which closes (b) and (c). Both formulas are computed
+      (validate._recipe_2_chi2_both: the recipe's Sum z / sqrt(900) and the corrected
+      Sum z / sqrt(k), equal to the bit on a complete block), and for every compared Recipe-#2
+      event check 2 uses the one whose per-event Z lie closer to GCP's published values by the
+      smaller sum of absolute differences, the recipe's where the sums differ by less than
+      0.0005 for each event on which the formulas disagree
+      (reproduction.choose_recipe_2_formula). PipelineCheck.recipe_2 and the report's
+      pipeline.recipe_2 block carry both formulas' per-event Z, the two sums, the tie and the
+      choice. On the pinned snapshot 34 events route to Recipe #2 and 28 are accepted, all on
+      the tuning set (1998: 14, 1999: 14), each one window of whole blocks. Mutation-checked:
+      12 of 12 mutants killed (clock grid, reindex, truncation, corrected formula, off-grid
+      guard, the event's second formula, the tie's count, the smaller-sum condition, the tie,
+      absolute differences, the choice ignored, the choice forced). TestRecipe2CountsDataNotShape
+      still pins the recipe's formula, which check 2 still computes. NOT RUN: check 2 has never
+      read the archive (it runs after K, amendment 2026-11-29, eighth entry).
 
   - id: s1-phase1-window-coverage-disclosure
     study: 1

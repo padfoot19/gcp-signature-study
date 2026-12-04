@@ -394,6 +394,19 @@ validation:
 >
 > Superseded text retained below, as this document's convention is.
 
+> **Recipe #2 under missing data (amendment 2026-12-04, second entry).** `recipe.html` step 5
+> defines Recipe #2's block statistic, `W = Sum[z]/Sqrt[900]` per egg and 15-minute block, for
+> complete data only. §11's check 2 computes it two ways: the recipe's `Σz/√900` with an
+> unmeasured second counted as z = 0, and `Σz/√k` over the block's k measured seconds. The two
+> agree on a complete block. Blocks are consecutive 900-second intervals of each window's clock
+> time (`validate._load_recipe_2_array`); until this amendment they were cut from the rows the
+> archive held, so a gap joined the seconds on either side of it into one block. For all
+> Recipe #2 events, check 2 uses the formula whose per-event Z lie closer to GCP's published
+> values by the smaller sum of absolute differences, and the recipe's where the sums differ by
+> less than 0.0005 for each event on which the formulas disagree
+> (`reproduction.choose_recipe_2_formula`). Both formulas are reported. Every registered
+> Recipe #2 event lies on the tuning set, 1998–1999.
+
 
 For each event in the registry where `accepted == True` and `start_utc / end_utc / analysis_recipe` are present:
 

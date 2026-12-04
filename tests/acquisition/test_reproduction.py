@@ -43,10 +43,13 @@ from gcpsig.acquisition.reproduction import (
     Phase1Reproduction,
     PublishedCorrespondence,
     PublishedResults,
+    Recipe2Event,
+    Recipe2Formula,
     archive_days_held,
     check_pipeline_against_published,
     check_published_record,
     chi2_600_composite,
+    choose_recipe_2_formula,
     compose,
     event_days,
     load_published_results,
@@ -1356,4 +1359,185 @@ class TestTheReport:
         assert isinstance(published_record, dict)
         # A composite of no events is NaN, which JSON has no word for.
         assert published_record["composites"] == {"stouffer": None, "chi2_600": None}
+        json.dumps(report, allow_nan=False)
+
+
+# ---------------------------------------------------------------------------
+# Check 2's Recipe #2 events (amendment 2026-12-04, second entry)
+# ---------------------------------------------------------------------------
+
+
+def _r2(event_id: int, published: float, recipe: float, corrected: float) -> Recipe2Event:
+    return Recipe2Event(
+        event_id=event_id,
+        published_z=published,
+        recipe_z=recipe,
+        corrected_z=corrected,
+        dropped_seconds=0,
+    )
+
+
+class TestChooseRecipe2Formula:
+    """§11: "the formula whose per-event values lie closer to GCP's published ones, by the smaller
+    sum of absolute differences; where the two sums differ by less than the published values'
+    rounding, 0.0005 for each event on which the formulas disagree, it uses the recipe's"."""
+
+    def test_the_corrected_formula_wins_when_closer_by_more_than_the_tie(self) -> None:
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0, 1.0 - 0.0006)])
+        assert choice.formula is Recipe2Formula.CORRECTED
+        assert choice.tie == pytest.approx(0.0005)
+
+    def test_closer_by_less_than_the_tie_is_a_tie_and_takes_the_recipes(self) -> None:
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 1.0, 1.0 - 0.0004)])
+        assert choice.formula is Recipe2Formula.RECIPE
+
+    def test_the_recipes_formula_wins_when_it_is_closer(self) -> None:
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 0.1, 0.5)])
+        assert choice.formula is Recipe2Formula.RECIPE
+
+    def test_formulas_that_agree_everywhere_take_the_recipes_with_no_tie(self) -> None:
+        """Complete data: the formulas agree to the bit, so nothing distinguishes them."""
+        choice = choose_recipe_2_formula([_r2(1, 0.3, 0.2, 0.2), _r2(2, -0.1, 0.4, 0.4)])
+        assert choice.formula is Recipe2Formula.RECIPE
+        assert choice.tie == 0.0
+        assert choice.recipe_sum == choice.corrected_sum == pytest.approx(0.1 + 0.5)
+
+    def test_the_tie_counts_only_the_events_on_which_the_formulas_differ(self) -> None:
+        """One event agrees, one is 0.0006 closer: the tie is 0.0005, not 0.0010."""
+        choice = choose_recipe_2_formula([_r2(1, 0.0, 0.2, 0.2), _r2(2, 0.0, 1.0, 1.0 - 0.0006)])
+        assert choice.tie == pytest.approx(0.0005)
+        assert choice.formula is Recipe2Formula.CORRECTED
+
+    def test_differences_are_absolute(self) -> None:
+        """Published 0: the recipe's −0.002 is farther than the corrected +0.001."""
+        choice = choose_recipe_2_formula([_r2(1, 0.0, -0.002, 0.001)])
+        assert choice.recipe_sum == pytest.approx(0.002)
+        assert choice.corrected_sum == pytest.approx(0.001)
+        assert choice.formula is Recipe2Formula.CORRECTED
+
+    def test_the_events_are_reported_in_order(self) -> None:
+        choice = choose_recipe_2_formula([_r2(9, 0.0, 0.1, 0.1), _r2(2, 0.0, 0.1, 0.1)])
+        assert [e.event_id for e in choice.events] == [2, 9]
+
+
+def _recipe_2_z_by_hand(values: np.ndarray, *, corrected: bool) -> float:
+    """Recipe #2 from ``recipe.html`` step 5, written out on a clock-time array (``NaN`` where a
+    second is unmeasured): each egg's 900-second block W = Σz/√900, or Σz/√k over its k measured
+    seconds; χ² = ΣW² over the cells with a measured second, df their count; the event's Z the
+    normal score of that χ²'s p."""
+    z = (values - 100.0) / math.sqrt(50.0)
+    chi2, df = 0.0, 0
+    for block in range(values.shape[0] // 900):
+        for egg in range(values.shape[1]):
+            cell = z[block * 900 : (block + 1) * 900, egg]
+            measured = cell[~np.isnan(cell)]
+            if measured.size == 0:
+                continue
+            w = measured.sum() / math.sqrt(measured.size if corrected else 900)
+            chi2 += w * w
+            df += 1
+    return float(stats.norm.isf(stats.chi2.sf(chi2, df)))
+
+
+class _ArchiveWithRecipe2(_Archive):
+    """``_Archive``'s four Recipe #1 events, and one Recipe #2 event of 1,800 seconds with gaps.
+
+    Egg 1 has no row for seconds 100–999; egg 28 lacks 30% of its seconds at random. The two
+    formulas then give different Z, which is what lets a published value choose between them.
+    """
+
+    R2_ID = 5
+
+    def __init__(self, tmp_path: Path) -> None:
+        super().__init__(tmp_path)
+        rng = np.random.default_rng(29)
+        start = _DAY + timedelta(days=10, hours=5)
+        values = rng.binomial(200, 0.5, size=(1800, 2)).astype(np.float64)
+        values[100:1000, 0] = np.nan
+        values[rng.random(1800) < 0.3, 1] = np.nan
+        self.r2_values = values
+        rows = [
+            row
+            for row in _trial_rows(start, np.nan_to_num(values, nan=-1.0), eggs=(1, 28))
+            if row["trial_sum"] != -1.0
+        ]
+        event = _event(
+            self.R2_ID,
+            recipe="Sum Variance",
+            windows=((start, start + timedelta(seconds=1799)),),
+        )
+        self.events.append(event)
+        self.recipe_z = _recipe_2_z_by_hand(values, corrected=False)
+        self.corrected_z = _recipe_2_z_by_hand(values, corrected=True)
+        _write_year(tmp_path, 2003, self.rows + rows)
+
+
+class TestCheck2ReadsRecipe2BothWays:
+    """§11, check 2, through ``check_pipeline_against_published``: both formulas are computed, the
+    published values choose one for every Recipe #2 event, and both are reported."""
+
+    def test_the_fixture_separates_the_formulas(self, tmp_path: Path) -> None:
+        archive = _ArchiveWithRecipe2(tmp_path)
+        assert abs(archive.recipe_z - archive.corrected_z) > 0.05
+
+    @pytest.mark.parametrize("formula", [Recipe2Formula.RECIPE, Recipe2Formula.CORRECTED])
+    def test_the_published_values_choose_and_the_composite_uses_the_choice(
+        self, tmp_path: Path, formula: Recipe2Formula
+    ) -> None:
+        archive = _ArchiveWithRecipe2(tmp_path)
+        chosen = archive.corrected_z if formula is Recipe2Formula.CORRECTED else archive.recipe_z
+        published = dict(archive.hand_z) | {archive.R2_ID: chosen}
+        check = _second_check(archive, published)
+
+        assert check.recipe_2 is not None
+        assert check.recipe_2.formula is formula
+        (event,) = check.recipe_2.events
+        assert event.recipe_z == pytest.approx(archive.recipe_z, abs=1e-9)
+        assert event.corrected_z == pytest.approx(archive.corrected_z, abs=1e-9)
+        by_id = {c.event_id: c for c in check.compared}
+        assert by_id[archive.R2_ID].pipeline_z == pytest.approx(chosen, abs=1e-9)
+        assert by_id[archive.R2_ID].recipe_kind is RecipeKind.RECIPE_2
+        for event_id, z in archive.hand_z.items():
+            assert by_id[event_id].pipeline_z == pytest.approx(z, abs=1e-9)
+        hand = np.array([*(archive.hand_z[i] for i in (1, 2, 3, 4)), chosen])
+        assert check.pipeline_composite == pytest.approx(_stouffer_by_definition(hand), abs=1e-9)
+        assert check.passed
+
+    def test_the_chi2_composite_uses_the_choice_too(self, tmp_path: Path) -> None:
+        archive = _ArchiveWithRecipe2(tmp_path)
+        published = dict(archive.hand_z) | {archive.R2_ID: archive.corrected_z}
+        check = _second_check(archive, published, composition=Composition.CHI2_600)
+        assert check.recipe_2 is not None
+        assert check.recipe_2.formula is Recipe2Formula.CORRECTED
+        hand = np.array([*(archive.hand_z[i] for i in (1, 2, 3, 4)), archive.corrected_z])
+        assert check.pipeline_composite == pytest.approx(
+            _chi2_composite_by_definition(hand), abs=1e-9
+        )
+
+    def test_no_recipe_2_event_reports_no_choice(self, tmp_path: Path) -> None:
+        archive = _Archive(tmp_path)
+        check = _second_check(archive, dict(archive.hand_z))
+        assert check.recipe_2 is None
+
+    def test_the_report_carries_both_formulas(self, tmp_path: Path) -> None:
+        archive = _ArchiveWithRecipe2(tmp_path)
+        published = dict(archive.hand_z) | {archive.R2_ID: archive.recipe_z}
+        registry = archive.registry()
+        table = _published(published)
+        record = replace(
+            check_published_record(table, registry, NO_DIFFERENCES),
+            composition=Composition.STOUFFER,
+        )
+        check = check_pipeline_against_published(archive.dir, registry, table, record)
+        report = reproduction_report(Phase1Reproduction(published_record=record, pipeline=check))
+        pipeline = report["pipeline"]
+        assert isinstance(pipeline, dict)
+        block = pipeline["recipe_2"]
+        assert isinstance(block, dict)
+        assert block["formula"] == "recipe"
+        (event,) = block["events"]
+        assert event["event_id"] == archive.R2_ID
+        assert event["recipe_z"] == pytest.approx(archive.recipe_z, abs=1e-9)
+        assert event["corrected_z"] == pytest.approx(archive.corrected_z, abs=1e-9)
+        assert event["published_z"] == archive.recipe_z
         json.dumps(report, allow_nan=False)

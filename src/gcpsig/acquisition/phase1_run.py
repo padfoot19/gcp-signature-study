@@ -1061,7 +1061,7 @@ class Phase1RunResult:
 def _disclosures(
     events: Sequence[EventRecord], coverage: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
-    """Return the open registry items that change a number this step reports, stated, not fixed."""
+    """Return the registry items that bear on a number this step reports, each with its status."""
     recipe_2 = [
         row["event_id"]
         for row in coverage
@@ -1075,13 +1075,17 @@ def _disclosures(
     hedged = sorted(event.id for event in events if event.include_hedged)
     return {
         "s1-recipe2-coverage-bias": {
-            "status": "open: the owner's decision on Recipe #2 under missing data",
+            "status": (
+                "decided: amendment 2026-12-04 (second entry). Check 2 computes Recipe #2 on "
+                "clock-time blocks by both formulas and GCP's published values choose one; the "
+                "pipeline report's recipe_2 block gives both and the choice"
+            ),
             "compared_recipe_2_events": recipe_2,
             "partly_covered": recipe_2_partial,
             "what_it_touches": (
-                "Recipe #2 divides each 900-second block's sum by the nominal 900, so a block "
-                "with an absent or a null second scores low; these events' pipeline Z are "
-                "reported as the code computes them"
+                "these events' pipeline Z: the recipe's formula divides each block's sum by the "
+                "nominal √900 and the corrected one by √k over its k measured seconds, so the two "
+                "differ only on a block with an absent or a null second (the partly covered events)"
             ),
         },
         "s1-hedged-include-verdict": {
