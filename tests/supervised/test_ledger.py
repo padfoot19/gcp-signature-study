@@ -59,6 +59,7 @@ from gcpsig.supervised.ledger import (
     LedgerItem,
     LedgerStatistic,
     MultipleComparisonLedger,
+    Phase5LedgerValues,
     assemble_ledger,
 )
 from gcpsig.supervised.outcome import (
@@ -514,6 +515,38 @@ class TestWhatAnEntryCarries:
         assert entry.p_value is None
         assert entry.no_p_value == NO_P_INVERSE_IPR
         assert _stats(entry) == {"event mean of 1/IPR": 5.5, "baseline mean of 1/IPR": 4.5}
+
+    def test_the_two_phase5_entries_read_the_same_from_the_record_s_values(
+        self, phase5: Phase5Result
+    ) -> None:
+        """The post-lock composer has Phase 5's record, not its result: it gives the ledger the six
+        numbers the record carries (:class:`Phase5LedgerValues`). Oracle: the result's own path,
+        tested above against the fixture's values. The same numbers given as values must give the
+        same two entries, field for field."""
+        values = Phase5LedgerValues(
+            d2_p=0.75,
+            d2_statistic=0.375,
+            d2_event_mean=0.25,
+            d2_baseline_mean=0.125,
+            event_inverse_participation=5.5,
+            baseline_inverse_participation=4.5,
+        )
+        assert Phase5LedgerValues.from_result(phase5) == values
+
+        def entries(given: Phase5Result | Phase5LedgerValues) -> tuple[LedgerEntry, LedgerEntry]:
+            ledger = assemble_ledger(
+                phase5=given,
+                day_of_week=None,
+                spectral_band=None,
+                **_NO_SUPPLEMENTARIES,
+                reported=_confirmatory(),
+            )
+            return _entry(ledger, "d2"), _entry(ledger, "inverse_ipr")
+
+        assert entries(values) == entries(phase5)
+        moved = entries(replace(values, d2_p=0.5, baseline_inverse_participation=4.0))
+        assert moved[0].p_value == 0.5
+        assert _stats(moved[1])["baseline mean of 1/IPR"] == 4.0
 
     def test_day_of_week_carries_its_headline_contrast_and_no_p(self) -> None:
         """§6.9.5: "The weekday/weekend contrast is the headline descriptive comparison", with "no
