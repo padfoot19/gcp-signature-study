@@ -1,0 +1,189 @@
+r"""Run §7.8's supplementaries on the cleaned archive after the Phase-3 run, and write their record.
+
+Why this exists
+---------------
+§7.8's five supplementaries are exploratory, descriptive, and gate no §7.4 outcome, and each is an
+entry of §12.1's ledger, reported whatever its result. A1, A2 and C1 read contrasts no run record
+carries, so this job rebuilds them from the archive through production's own prepare functions
+and runs them (:mod:`gcpsig.supervised.supplementaries_run`); C2 and B1 wait on codings that do not
+exist and are recorded not run, with the reason. The main-set outcome composer reads the record
+(``scripts/study1_outcome.py --supplementaries-record``).
+
+It runs after K and after Phase 3's ``record`` step, from a clone pinned at the registration
+commit R, reading K's ``configs/registered.yaml`` (``--registered``, the repository's own by
+default) through :meth:`gcpsig.supervised.phase3.run.Phase3Config.from_registered` and
+:meth:`gcpsig.network.phase5_run.Phase5Config.from_registered`. It reads the Phase-3 record
+(``--phase3-record``) for the rule that carried Test A, which C1 decomposes, and refuses one that is
+not the same kind of run, released on the same Phase-1 verdict at the same commit, on the same
+span, registry and registered values, with the same period-rule events.
+
+Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the main
+set only after K.
+
+The Phase-1 hold
+----------------
+``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold", which covers the real-archive Phases 3–5
+(amendment 2026-11-29, eighth entry); this job reads the archive as they do, so it is held as they
+are. Each run states its kind: ``--real``, the cleaned archive after K, or ``--synthetic-stand-in``,
+a dry run on a synthetic archive. A real run names its commit (:func:`start_state`, which refuses a
+dirty ``src/``, driver or ``configs/``) and the Phase-1 verdict (``--phase1-verdict``), and is
+refused before it reads any archive file unless that verdict reads ``reproduced``, was written at
+this commit and covers the main set (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`);
+the hold's refusal exits 3, any other refusal 1. Before the record is written a real run checks
+nothing moved while it ran (:func:`unmoved`). A dry run takes no verdict.
+
+Cost (priced 2026-12-04, ``docs/phase3_diagnostics.md``): about 53 to 69 core-hours
+single-threaded. The two prepare steps dominate, Phase 3's (about 40 h) and Phase 5's matching
+(about 6.5 h); A1's lagged nulls are about three times Phase 5's standardised triple a window, 7 to
+22 core-hours; A2's scan about 0.15 s a window. The job file is
+``scripts/hpc/supplementaries/study1_supplementaries_run.pbs``.
+
+Usage::
+
+    python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
+        --phase3-record P3OUT/phase3_record.json --out OUT \
+        --real --phase1-verdict P1OUT/phase1_reproduction.json
+    python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
+        --phase3-record P3OUT/phase3_record.json --out OUT \
+        --synthetic-stand-in --registered SCRATCH/registered.yaml
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.acquisition.registry import load_event_registry
+from gcpsig.config import MAIN_SET
+from gcpsig.controls.runners._verdict import start_state, unmoved
+from gcpsig.eventset.index import build_archive_index
+from gcpsig.network.phase5_run import Phase5Config
+from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
+from gcpsig.supervised import supplementaries_run as sr
+from gcpsig.supervised.phase3.driver import admit_archive_run, prepare_phase3
+from gcpsig.supervised.phase3.run import Phase3Config
+
+#: The Phase-1 hold's exit, apart from every other refusal's 1, as the Phase-3 and Phase-5 jobs have it.
+ORDER_REFUSED = 3
+
+
+def _admit(args: argparse.Namespace) -> tuple[str | None, dict[str, Any] | None]:
+    """Pass the Phase-1 hold before any archive file is read: the run's commit and the verdict seen.
+
+    A real run names the commit its record carries (:func:`start_state`) and must be released by
+    its Phase-1 verdict (:func:`admit_archive_run`); a dry run takes neither.
+    """
+    stand_in = bool(args.synthetic_stand_in)
+    commit: str | None = None
+    if not stand_in:
+        try:
+            commit = start_state(Path(__file__))
+        except RuntimeError as exc:
+            raise SystemExit(f"FATAL: {exc}") from None
+    verdict = Path(args.phase1_verdict) if args.phase1_verdict else None
+    try:
+        return commit, admit_archive_run(verdict, synthetic_stand_in=stand_in, git_head=commit)
+    except Phase1HoldError as held:
+        print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
+    except ValueError as refused:
+        raise SystemExit(f"refused: {refused}") from None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the supplementaries and write their record."""
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    parser.add_argument("--processed", type=Path, required=True)
+    parser.add_argument("--registry", type=Path, required=True)
+    parser.add_argument("--phase3-record", type=Path, required=True)
+    parser.add_argument("--first", default=MAIN_SET[0].isoformat())
+    parser.add_argument("--last", default=MAIN_SET[1].isoformat())
+    parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
+    parser.add_argument("--out", type=Path, required=True)
+    kind = parser.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
+    kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
+    parser.add_argument(
+        "--phase1-verdict",
+        default=None,
+        help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+    )
+    args = parser.parse_args(argv)
+    try:
+        registered = load_registered(args.registered)
+        config = Phase3Config.from_registered(registered)
+        phase5_config = Phase5Config.from_registered(registered)
+    except (OSError, RegisteredValuesError) as refused:
+        sys.exit(f"refused: the registered values: {refused}")
+    path = args.out / sr.RECORD_FILE
+    if path.exists():
+        sys.exit(f"refused before reading: {path} already exists")
+    commit, hold = _admit(args)
+    first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
+    span = {"first_day": first.isoformat(), "last_day": last.isoformat()}
+    # The registry file read, by its sha256, as Phase 3's record carries it (§4.1).
+    registry_seen = {
+        "path": str(Path(args.registry).resolve()),
+        "sha256": hashlib.sha256(Path(args.registry).read_bytes()).hexdigest(),
+    }
+    stand_in = bool(args.synthetic_stand_in)
+    try:
+        carrying = sr.read_carrying_reading(
+            args.phase3_record,
+            synthetic_stand_in=stand_in,
+            phase1_verdict=hold,
+            span=span,
+            registry_sha256=registry_seen["sha256"],
+            config=config,
+        )
+    except sr.Phase3RecordRefused as refused:
+        sys.exit(f"refused: {refused}")
+    registry = load_event_registry(args.registry)
+    index = build_archive_index(args.processed, first, last)
+    prepared = prepare_phase3(
+        args.processed, registry, index=index, first_day=first, last_day=last, config=config
+    )
+    try:
+        run = sr.run_supplementaries(
+            args.processed,
+            registry,
+            prepared,
+            carrying,
+            index=index,
+            first_day=first,
+            last_day=last,
+            config=config,
+            phase5_config=phase5_config,
+        )
+    except sr.Phase3RecordRefused as refused:
+        sys.exit(f"refused: {refused}")
+    if commit is not None:
+        try:
+            unmoved(commit, Path(__file__))
+        except RuntimeError as moved:
+            sys.exit(f"refused: {moved}")
+    body = {
+        **sr.supplementaries_body(run, config=config, phase5_config=phase5_config),
+        "synthetic_stand_in": stand_in,
+        "phase1_verdict": hold,
+        "span": span,
+        "registry": registry_seen,
+    }
+    args.out.mkdir(parents=True, exist_ok=True)
+    try:
+        sr.write_supplementaries_record(body, path, config=config, phase5_config=phase5_config)
+    except (RuntimeError, FileExistsError) as refused:
+        sys.exit(f"refused: {refused}")
+    ran = [key for key in sr.RUN if key in body]
+    print(f"wrote {path}: ran {ran}, not run {sorted(body['not_run'])}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

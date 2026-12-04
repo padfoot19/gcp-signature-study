@@ -10,6 +10,10 @@
 #     directory, after R.
 #   STEP=clean SPAN=archive: the whole §4.1 span cleaned into ARCHIVE after K, once the main set's
 #     pseudorandom clone is built at this commit (CLONE_ARCHIVE, the Phase-4 job's STEP=clone).
+#     ARM=error_list cleans it again, into an ARCHIVE of its own, under §8's error-list arm (GCP's
+#     list with the exclusions errors.html's prose states, amendment 2026-11-05, third entry): the
+#     archive the Phase-3 and Phase-5 jobs take as --error-list. ARM defaults to primary, GCP's
+#     list alone; the tuning set is cleaned under it only.
 #   STEP=reproduce: §11's two checks on ARCHIVE, the pinned registry snapshot (REGISTRY) and
 #     results-page snapshot (PUBLISHED), each event's window coverage reported; the verdict
 #     written once under OUTDIR and read back. It runs after K, once the main-set clone is built
@@ -50,6 +54,7 @@
 #   qsub -v STEP=clean,SPAN=tuning,ARCHIVE=$HOME/s1_phase1_tuning_archive,$V "$J"
 #   ... after K, the main set fetched, and the Phase-4 job's STEP=clone done at this commit ...
 #   qsub -v STEP=clean,SPAN=archive,ARCHIVE=$HOME/s1_phase1_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
+#   qsub -v STEP=clean,SPAN=archive,ARM=error_list,ARCHIVE=$HOME/s1_phase1_error_list_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
 #   ... once the owner settles when §11 may run ...
 #   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
 # ===========================================================================
@@ -76,7 +81,8 @@ export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$REPO/src"
 if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 mkdir -p "$OUTDIR/logs"
-LOG="$OUTDIR/logs/phase1_${STEP}_${SPAN:-none}.log"
+ARM="${ARM:-primary}"
+LOG="$OUTDIR/logs/phase1_${STEP}_${SPAN:-none}_${ARM}.log"
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
 fi
@@ -113,13 +119,13 @@ case "$STEP" in
     case "$SPAN" in
       tuning)
         /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span tuning \
-          2>&1 | tee -a "$LOG"
+          --arm "$ARM" 2>&1 | tee -a "$LOG"
         ;;
       archive)
         # The whole span waits for the built main-set clone: the driver refuses without it.
         : "${CLONE_ARCHIVE:?CLONE_ARCHIVE not set (the main-set clone cleaned archive)}"
         /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span archive \
-          --clone-archive "$CLONE_ARCHIVE" 2>&1 | tee -a "$LOG"
+          --clone-archive "$CLONE_ARCHIVE" --arm "$ARM" 2>&1 | tee -a "$LOG"
         ;;
       *)
         echo "FATAL: SPAN must be tuning or archive; got $SPAN" | tee -a "$LOG"; exit 2

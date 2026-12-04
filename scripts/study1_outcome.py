@@ -21,7 +21,10 @@ Steps
    (:func:`gcpsig.supervised.lock_in_demotions.read_lock_in_demotions`).
 5. **The runs.** Phase 1's verdict, Phase 3's record, Phase 4's verdict and the main-set clone's,
    Phase 5's record: one commit, tied to R, the Phase-1 verdict reading reproduced, each audited
-   by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`).
+   by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`). §7.8's
+   supplementaries' record (``--supplementaries-record``, written by
+   ``scripts/study1_supplementaries_run.py``) is optional: absent, its five ledger entries are listed
+   not run with the reason; given, it is one of the runs, audited and tied to Phases 3 and 5.
 6. **The report**, written once, read back, and summarised.
 
 Usage::
@@ -32,6 +35,7 @@ Usage::
         --phase4-verdict P4OUT/phase4_anomaly_scan.json \
         --phase4-clone-verdict CLONEOUT/phase4_pseudorandom_clone.json \
         --phase5-record P5OUT/phase5_record.json \
+        --supplementaries-record SUPPOUT/supplementaries_record.json \
         --demotions VERDICTS/../lock_in_demotions.json \
         --out OUT
 
@@ -156,6 +160,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--demotions",
     ):
         parser.add_argument(name, type=Path, required=True)
+    parser.add_argument(
+        "--supplementaries-record",
+        type=Path,
+        default=None,
+        help="§7.8's supplementaries' record; absent, the five are listed not run",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=_REPO)
     parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
@@ -200,6 +210,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             registration=registration,
             calibration=calibration,
             blobs_at_r=blobs_at(repo, registration),
+            supplementaries=(
+                None
+                if args.supplementaries_record is None
+                else InputDocument.read(args.supplementaries_record)
+            ),
         )
         report = compose_outcome_report(inputs)
         unmoved(composer, Path(__file__))

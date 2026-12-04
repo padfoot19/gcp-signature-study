@@ -58,6 +58,7 @@ from gcpsig.acquisition.reproduction import (
     reproduce_published_result,
     reproduction_report,
 )
+from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.controls.phase4_run import build_main_set_clone
 from gcpsig.controls.runners._verdict import read_verdict_envelope
 from tests.acquisition.phase1_days import (
@@ -67,6 +68,7 @@ from tests.acquisition.phase1_days import (
     HEAD,
     FakeServer,
     ReachedError,
+    day_bytes,
 )
 
 UTC = timezone.utc
@@ -469,6 +471,160 @@ class TestTheCleaning:
         assert record["lock_state"]["calibration_commit"] == AFTER_K.calibration_commit
 
 
+#: An egg §8's arm excludes for the whole span: errors.html's prose, "All data recorded from egg 223
+#: must be discarded" (amendment 2026-11-05, third entry). GCP's list alone excludes it from
+#: 2000-01-01 (its row ``47,2000-01-01 00:00:00,2005-12-31 23:59:59,223``), so on these four days
+#: the two lists differ on the 1999 days and agree on the 2000 ones.
+PROSE_EGG = 223
+
+
+def _with_prose_egg(server: FakeServer) -> None:
+    """Every day served again with the prose's egg reporting beside the others."""
+    for day, seconds in SECONDS.items():
+        server.served[day] = day_bytes(day, seconds, seed=1, eggs=(1, 2, PROSE_EGG))
+
+
+def _egg_values(archive: Path, egg: int) -> pd.Series:
+    frames = [pq.read_table(p).to_pandas() for p in sorted(archive.glob("*.parquet"))]
+    table = pd.concat(frames, ignore_index=True)
+    return table.loc[table["egg_id"] == egg, "trial_sum"]
+
+
+class TestTheErrorListArm:
+    """§8's error-list arm: the whole span cleaned a second time under the arm's list. Oracles:
+    ``clean_archive`` run directly on the span's files under ``PROSE_ARM_SPEC_PATH``; the prose's
+    egg 223, which the arm must discard on every second and the primary cleaning keep; and the
+    list's bytes, hashed here, for the record."""
+
+    def _clean(self, raw: Path, out: Path, clone: Path, *extra: str) -> int:
+        argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "archive"]
+        return run(*argv, "--clone-archive", str(clone), *extra)
+
+    def test_the_arm_is_the_span_cleaned_under_the_arms_list(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        _with_prose_egg(server)
+        raw, arm, primary = tmp_path / "raw", tmp_path / "arm", tmp_path / "primary"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _at(monkeypatch, AFTER_K)
+        assert self._clean(raw, arm, clone, "--arm", "error_list") == 0
+        assert self._clean(raw, primary, clone) == 0
+        alone = tmp_path / "alone"
+        alone.mkdir()
+        for day in _days((TUNING[0], MAIN[1])):
+            name = f"basketdata-{day.isoformat()}.csv.gz"
+            shutil.copy(raw / name, alone / name)
+        expected = tmp_path / "expected"
+        clean_archive(alone, expected, rotten_egg_spec=PROSE_ARM_SPEC_PATH)
+        for name in ("1999.parquet", "2000.parquet"):
+            pd.testing.assert_frame_equal(
+                pq.read_table(arm / name).to_pandas(), pq.read_table(expected / name).to_pandas()
+            )
+        n_seconds = sum(len(seconds) for seconds in SECONDS.values())
+        only_prose = sum(len(seconds) for day, seconds in SECONDS.items() if day.year == 1999)
+        in_arm, in_primary = _egg_values(arm, PROSE_EGG), _egg_values(primary, PROSE_EGG)
+        assert len(in_arm) == len(in_primary) == n_seconds
+        assert in_arm.isna().all()
+        assert int(in_primary.notna().sum()) == only_prose > 0
+        arm_record = json.loads((arm / CLEAN_RECORD).read_text())
+        primary_record = json.loads((primary / CLEAN_RECORD).read_text())
+        assert (arm_record["arm"], primary_record["arm"]) == ("error_list", "primary")
+        listed = hashlib.sha256(PROSE_ARM_SPEC_PATH.read_bytes()).hexdigest()
+        assert arm_record["rotten_egg_spec"]["sha256"] == listed
+        assert primary_record["rotten_egg_spec"]["sha256"] != listed
+        assert arm_record["counts"]["rotten_egg_seconds"] == (
+            primary_record["counts"]["rotten_egg_seconds"] + only_prose
+        )
+        assert arm_record["raw_sha256"] == primary_record["raw_sha256"]
+        assert arm_record["main_set_clone"] == primary_record["main_set_clone"]
+
+    def test_the_arm_waits_for_k_and_the_clone(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The arm reads the main set's files as the primary cleaning does, so in the same order."""
+        raw = tmp_path / "raw"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _stub(monkeypatch, "clean_archive")
+        out = tmp_path / "out"
+        argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "archive"]
+        _at(monkeypatch, AFTER_R)
+        assert run(*argv, "--arm", "error_list", "--clone-archive", str(clone)) == 3
+        _at(monkeypatch, AFTER_K)
+        assert run(*argv, "--arm", "error_list") == 3
+        with pytest.raises(ReachedError):
+            run(*argv, "--arm", "error_list", "--clone-archive", str(clone))
+
+    def test_the_arm_is_not_a_tuning_cleaning(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        assert run(*argv, "--arm", "error_list") == 1
+        assert not (tmp_path / "out").exists()
+        with pytest.raises(ReachedError):
+            run(*argv, "--arm", "primary")
+
+    def test_an_arm_the_step_does_not_know_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        """The command line offers the two arms; the step refuses any other before it reads."""
+        raw = tmp_path / "raw"
+        _at(monkeypatch, AFTER_R)
+        assert run("fetch", "--raw", str(raw), "--span", "tuning") == 0
+        _stub(monkeypatch, "clean_archive")
+        argv = ["clean", "--raw", str(raw), "--out", str(tmp_path / "out"), "--span", "tuning"]
+        assert run(*argv, "--arm", "prose") == 2
+        with pytest.raises(ValueError):
+            phase1_run.clean_span(
+                raw, tmp_path / "out", "tuning", state=AFTER_R, git_head=HEAD, arm="prose"
+            )
+        with pytest.raises(ReachedError):
+            phase1_run.clean_span(raw, tmp_path / "out", "tuning", state=AFTER_R, git_head=HEAD)
+
+    def test_the_status_names_the_arm(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        server: FakeServer,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        raw, arm = tmp_path / "raw", tmp_path / "arm"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _at(monkeypatch, AFTER_K)
+        assert self._clean(raw, arm, clone, "--arm", "error_list") == 0
+        capsys.readouterr()
+        assert run("status", "--archive", str(arm)) == 0
+        assert json.loads(capsys.readouterr().out)["clean"]["arm"] == "error_list"
+
+    def test_the_records_reader_tells_the_arms_apart(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
+    ) -> None:
+        raw, arm = tmp_path / "raw", tmp_path / "arm"
+        _fetch_all(monkeypatch, raw)
+        clone = _build_clone(raw, tmp_path)
+        _at(monkeypatch, AFTER_K)
+        assert self._clean(raw, arm, clone, "--arm", "error_list") == 0
+        read = phase1_run.read_clean_record(arm, span="archive", git_head=HEAD, arm="error_list")
+        assert read["arm"] == "error_list"
+        with pytest.raises(ValueError):
+            phase1_run.read_clean_record(arm, span="archive", git_head=HEAD)
+        with pytest.raises(ValueError):
+            phase1_run.read_clean_record(arm, span="archive", git_head=HEAD, arm="prose")
+        moved = tmp_path / "moved.json"
+        moved.write_bytes(PROSE_ARM_SPEC_PATH.read_bytes() + b"\n")
+        monkeypatch.setattr(
+            phase1_run, "CLEAN_ARMS", {**phase1_run.CLEAN_ARMS, "error_list": moved}
+        )
+        with pytest.raises(ValueError):
+            phase1_run.read_clean_record(arm, span="archive", git_head=HEAD, arm="error_list")
+
+
 # ------------------------------------------------------------------------------ the reproduction
 
 
@@ -619,7 +775,13 @@ class TestTheReproduction:
         _stub(monkeypatch, "reproduce_published_result")
         record = prepared.archive / CLEAN_RECORD
         original = record.read_text()
-        for change in ({"span": "tuning"}, {"git_head": "f" * 40}, {"complete": False}):
+        for change in (
+            {"span": "tuning"},
+            {"git_head": "f" * 40},
+            {"complete": False},
+            {"arm": "error_list"},
+            {"rotten_egg_spec": {"path": str(PROSE_ARM_SPEC_PATH), "sha256": "0" * 64}},
+        ):
             record.write_text(json.dumps({**json.loads(original), **change}))
             assert run(*prepared.argv()) == 1, change
         record.write_text(original)
@@ -904,7 +1066,18 @@ class TestTheJob:
             str(pinned.tmp / "archive"),
             "--span",
             "tuning",
+            "--arm",
+            "primary",
         ]
+
+    def test_the_error_list_arm_is_passed_through(self, pinned: PinnedJob) -> None:
+        """``ARM`` reaches the driver, which refuses the arm on the tuning set."""
+        code, calls = pinned.run(
+            STEP="clean", SPAN="archive", CLONE_ARCHIVE="/ca", ARM="error_list"
+        )
+        assert code == 0 and calls[0][calls[0].index("--arm") + 1] == "error_list"
+        code, calls = pinned.run(STEP="clean", SPAN="tuning", ARM="error_list")
+        assert code == 0 and calls[0][calls[0].index("--arm") + 1] == "error_list"
 
     def test_the_whole_span_cleaning_names_the_clone(self, pinned: PinnedJob) -> None:
         code, calls = pinned.run(STEP="clean", SPAN="archive")

@@ -2661,3 +2661,32 @@ Under the first rule 180 events admit all twelve weeks, 170 eleven, 73 ten, 20 n
 **What this does not establish.** Which moved tiles fail §4.2's null bar or lack a complete sub-path: that needs the data. Test D's rates under the rule: the tree moved every tile, and the rule keeps at most 27 fewer positions at the four that decide.
 
 **What follows.** The owner chose rule B with the data rules, and, for item (c), the permutation shift as the period reading's interval. Amended the same day (`docs/amendments.md` 2026-11-25, third entry).
+
+## 2026-12-04 — §7.8's supplementaries' post-lock run priced: A1's lagged nulls cost about three times Phase 5's standardised triple a window, 7 to 22 core-hours on the main set; A2's scan is 0.15 s a window; the run is about 53 to 69 core-hours, Phase 3's prepare most of it
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic windows only; no archive file read. **This entry measures; it moves no registered value.** It sizes the job `scripts/hpc/supplementaries/study1_supplementaries_run.pbs` (`gcpsig.supervised.supplementaries_run`, registry `s1-section-7-8-supplementaries`).
+
+**What was run.** At the worktree's tree on 2026-12-04 (the driver uncommitted), on the workstation, one thread (OMP, OpenBLAS and MKL at 1), seed 2026120401 fixed before any draw: binomial 900-second windows with every second valid, at 10, 30, 65, 100 and 138 eggs, three windows each, the median taken. Each window was read by A1's construction, `gcpsig.network.lagged.lag_augmented_triple` at §6.7's 1,000 null draws; by Phase 5's `gcpsig.network.phase5.standardised_triple` as a yardstick; and by A2's `gcpsig.supervised.supplementary.sub_window_profile` at c = 0.5. The workstation was shared with other sessions' suites: Phase 5's triple read 1.69 s at 65 eggs against the 1.25 s recorded on 2026-11-27 (`docs/phase5_diagnostics.md`, second entry), so these are about 1.35 times an idle core's.
+
+| eggs | A1 lagged triple | Phase 5 standardised triple | A2 profile |
+|---|---|---|---|
+| 10 | 1.01 s | 0.28 s | 0.151 s |
+| 30 | 2.11 s | 0.67 s | 0.142 s |
+| 65 | 4.96 s | 1.69 s | 0.149 s |
+| 100 | 10.78 s | 3.36 s | 0.130 s |
+| 138 | 15.64 s | 4.39 s | 0.124 s |
+
+The two prepare steps were timed on the 14-event pseudo-archive of `tests/network/test_phase5_run.py` (four eggs, six weeks): `prepare_phase3` 134 s, `prepare_phase5` 2.1 s. They are priced at archive scale from their own jobs, not from this.
+
+**The run on the main set.** 465 events with ten matched baselines each, so 5,115 central windows for A1 (Phase 5's) and 5,115 for A2 (Test A's at T = 900).
+- **A1:** 5,115 × 4.96 s ≈ 7.0 core-hours at 65 eggs a window, 22.2 at 138 (every egg with a host period open, the bracket's top). About 3.0 to 3.6 times Phase 5's triple, as its 1,000 draws each search nine lags.
+- **A2:** 5,115 × 0.15 s ≈ 13 minutes, flat in the egg count (it reads the network Z series).
+- **Phase 3's prepare** (the five contrasts, the period blocks, the index): about 36 h single-threaded as the Phase-3 job prices it (2026-11-14), about 39.7 h with the 2015 fold's 7% and the period tiles' 1.2 h.
+- **Phase 5's prepare:** the matcher's 50 s a window over 465 events, about 6.5 h.
+- **Window builds** for A1 and A2 (10,230 windows read from the archive) are not measured at archive scale and are not in the total.
+
+So about 53 core-hours at 65 eggs and about 69 at 138, single-threaded; the job's walltime is 168 h. Memory: A1's and A2's windows are each held whole, about 0.3 MB a window at 65 eggs (1.5 GB) and 0.6 MB at 138 (3.2 GB), beside Phase 3's prepared features; the job's 32 GB is a placeholder to replace from a first run's peak.
+
+**What this does not establish.** The window builds' cost; the archive's own egg counts window by window; whether any main-set window makes A1's construction refuse (an egg with no valid second on a lag-shifted span), which the driver records as A1 not run rather than leaving the window out.
+
+**What follows.** The job file exists beside the Phase-3 and Phase-5 jobs, guarded as they are (`PRECOMMIT_SHA` unset, so it refuses to run). Nothing was submitted.

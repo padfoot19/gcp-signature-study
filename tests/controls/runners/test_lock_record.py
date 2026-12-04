@@ -4,6 +4,11 @@ Oracle: the Lock-in clause as amended 2026-11-13 (third entry): K carries "the m
 lock-in verdict file, giving each file's path, SHA-256, the commit it ran at, and its size". Each
 file's digest and size are taken here with ``hashlib`` from the bytes on disk, and its control and
 commit from the JSON the test wrote, not from the module.
+
+The registry snapshot's oracle is §4.1 ("fixed at lock-in by its sha256, recorded in the lock
+record"; amendment 2026-10-08, sixth entry) and the digest ``docs/phase4_diagnostics.md``
+2026-09-26 (second entry) records for that day's snapshot, typed here rather than read from the
+module.
 """
 
 from __future__ import annotations
@@ -17,7 +22,10 @@ from typing import Any
 import pytest
 import yaml
 
+from gcpsig.acquisition import phase1_run
+from gcpsig.controls.runners import lock_record as lock_record_module
 from gcpsig.controls.runners._verdict import write_verdict
+from gcpsig.controls.runners.aggregator import aggregate_verdicts
 from gcpsig.controls.runners.lock_record import (
     DEFAULT_LOCK_RECORD_PATH,
     LOCK_RECORD_SCHEMA_VERSION,
@@ -29,8 +37,15 @@ from gcpsig.controls.runners.lock_record import (
     lock_record_text,
     write_lock_record,
 )
+from tests.controls.runners import test_aggregator as _aggregator_suite
+
+verdict_dir = _aggregator_suite.verdict_dir
 
 R = "a" * 40
+#: The 2026-09-26 ``pred_formal.html`` snapshot's SHA-256, as ``docs/phase4_diagnostics.md``
+#: 2026-09-26 (second entry) records it (``ee5479c1…`` in amendment 2026-10-08, sixth entry).
+SNAPSHOT = "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
+OTHER_SNAPSHOT = "f" * 64
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
 
@@ -113,8 +128,13 @@ class TestTheFile:
     def test_the_text_has_the_documented_form(self, tmp_path: Path) -> None:
         record = build_lock_record(_verdicts(tmp_path), registration=R)
         document = yaml.safe_load(lock_record_text(record))
-        assert list(document) == ["schema_version", "registration_commit", "verdicts"]
-        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 1
+        assert list(document) == [
+            "schema_version",
+            "registration_commit",
+            "registry_snapshot_sha256",
+            "verdicts",
+        ]
+        assert document["schema_version"] == LOCK_RECORD_SCHEMA_VERSION == 2
         assert [list(e) for e in document["verdicts"]] == [
             ["path", "control_id", "sha256", "size", "commit"]
         ] * 2
@@ -155,8 +175,9 @@ def _document(**changes: Any) -> dict[str, Any]:
         "commit": COMMIT_ONE,
     }
     document: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "registration_commit": R,
+        "registry_snapshot_sha256": SNAPSHOT,
         "verdicts": [entry, {**entry, "path": "b.json", "control_id": "§6.8.2"}],
     }
     document["verdicts"][0] = {**entry, **changes.pop("entry", {})}
@@ -173,8 +194,13 @@ class TestAMalformedRecordIsRefused:
     @pytest.mark.parametrize(
         "changes",
         [
-            {"schema_version": 2},
+            {"schema_version": 1},
+            {"schema_version": 3},
             {"schema_version": True},
+            {"registry_snapshot_sha256": None},
+            {"registry_snapshot_sha256": "E" * 64},
+            {"registry_snapshot_sha256": "e" * 63},
+            {"registry_snapshot_sha256": 1},
             {"registration_commit": "abc1234"},
             {"verdicts": []},
             {"entry": {"path": "sub/a.json"}},
@@ -253,3 +279,83 @@ class TestCheckingADirectoryAgainstTheRecord:
         record: CalibrationLockRecord = build_lock_record(d, registration=R)
         assert len(check_lock_record(record, d, registration="c" * 40)) == 1
         assert check_lock_record(record, d) == []
+
+
+class TestTheRegistrySnapshot:
+    """§4.1: the snapshot the analysis reads is fixed at lock-in by its sha256, in the record."""
+
+    def test_the_pin_is_the_recorded_snapshot(self) -> None:
+        """The value the record writes is the one the diagnostics recorded, not a stand-in."""
+        assert phase1_run.REGISTRY_SNAPSHOT_SHA256 == SNAPSHOT
+
+    def test_k_s_record_fixes_the_pinned_snapshot(self, tmp_path: Path) -> None:
+        record = build_lock_record(_verdicts(tmp_path), registration=R)
+        path = tmp_path / "record.yaml"
+        write_lock_record(record, path)
+        assert yaml.safe_load(path.read_text())["registry_snapshot_sha256"] == SNAPSHOT
+        assert load_lock_record(path).registry_snapshot_sha256 == SNAPSHOT
+
+    def test_a_record_of_the_pin_adds_no_failure(self, tmp_path: Path) -> None:
+        d = _verdicts(tmp_path)
+        assert check_lock_record(build_lock_record(d, registration=R), d) == []
+
+    def test_a_record_fixing_another_snapshot_differs(self, tmp_path: Path) -> None:
+        d = _verdicts(tmp_path)
+        record = replace(
+            build_lock_record(d, registration=R), registry_snapshot_sha256=OTHER_SNAPSHOT
+        )
+        failures = check_lock_record(record, d)
+        assert len(failures) == 1 and "registry snapshot" in failures[0]
+
+    def test_a_pin_moved_under_the_record_differs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The comparison is against the pin at check time, not the record against itself."""
+        d = _verdicts(tmp_path)
+        record = build_lock_record(d, registration=R)
+        monkeypatch.setattr(lock_record_module, "REGISTRY_SNAPSHOT_SHA256", OTHER_SNAPSHOT)
+        assert len(check_lock_record(record, d)) == 1
+
+
+def _edit_snapshot(path: Path, snapshot: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    edited = text.replace(
+        f"registry_snapshot_sha256: {SNAPSHOT}", f"registry_snapshot_sha256: {snapshot}"
+    )
+    assert edited != text
+    path.write_text(edited, encoding="utf-8")
+
+
+class TestTheGateReadsTheSnapshot:
+    """Through the lock-in gate's entry point, on K's two files for the all-pass directory
+    (``test_aggregator``'s fixture and writers), the record's snapshot line edited by hand."""
+
+    def test_k_s_own_record_is_permitted(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _aggregator_suite.stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _aggregator_suite._k_files(verdict_dir, tmp_path)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+
+    def test_a_record_fixing_another_snapshot_refuses_lock_in(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _aggregator_suite.stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _aggregator_suite._k_files(verdict_dir, tmp_path)
+        _edit_snapshot(record, OTHER_SNAPSHOT)
+        verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        refused = [
+            r for r in _aggregator_suite._refusals(verdict) if r.startswith("REFUSAL: lock record:")
+        ]
+        assert len(refused) == 1 and "registry snapshot" in refused[0]
+        assert not verdict.lock_in_permitted
+
+    def test_a_record_without_a_snapshot_is_not_a_record(
+        self, verdict_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _aggregator_suite.stand_in_unbuilt_producers(monkeypatch)
+        registered, record = _aggregator_suite._k_files(verdict_dir, tmp_path)
+        _edit_snapshot(record, "not-a-digest")
+        with pytest.raises(ValueError):
+            aggregate_verdicts(verdict_dir, registered, lock_record=record)
