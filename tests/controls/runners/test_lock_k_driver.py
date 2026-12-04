@@ -419,3 +419,133 @@ class TestTheGateReadsWhatIsStaged:
         assert refused.value.cause == "k-appeared"
         assert (tmp_path / "calibration_lock_record.yaml").read_text(encoding="utf-8") == "raced\n"
         assert not (tmp_path / "registered.yaml").exists()
+
+
+# ---------------------------------------------------------------------------
+# The gate's demotions, written beside K for the post-lock outcome report
+# ---------------------------------------------------------------------------
+
+
+def _demoting_directory(verdict_dir: Path) -> None:
+    """§6.8.3's verdict deleted: a pass-through gate that demotes outcomes without blocking."""
+    (verdict_dir / "xor_ablation.json").unlink()
+
+
+class TestTheGatesDemotions:
+    """Oracle: the lock-in gate itself, run here on the K files the step staged
+    (:func:`aggregate_verdicts` with R and the record), whose four fields the file must carry; and
+    the Lock-in clause's "K adds registered.yaml and the record, and nothing else"."""
+
+    def test_the_file_carries_the_gates_four_fields_tied_to_r_and_the_record(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.controls.runners.aggregator import aggregate_verdicts
+        from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions
+
+        stand_in_unbuilt_producers(monkeypatch)
+        _demoting_directory(verdict_dir)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0
+        registered, record = out / "registered.yaml", out / "calibration_lock_record.yaml"
+        gate = aggregate_verdicts(verdict_dir, registered, registration=tied, lock_record=record)
+        assert gate.lock_in_permitted and gate.demoted_by  # the fixture demotes, and permits
+        path = driver.default_demotions_path(verdict_dir)
+        assert path == verdict_dir.resolve().parent / "lock_in_demotions.json"
+        read = read_lock_in_demotions(path, registration=tied, lock_record=record)
+        assert read.lock_in_permitted is True
+        assert dict(read.reachable_outcomes) == gate.reachable_outcomes
+        assert {o: list(r) for o, r in read.unreachable_outcomes.items()} == {
+            o: list(r) for o, r in gate.unreachable_outcomes.items()
+        }
+        assert dict(read.demoted_by) == gate.demoted_by
+        assert read.lock_record_sha256 == hashlib.sha256(record.read_bytes()).hexdigest()
+
+    def test_it_is_neither_a_file_of_k_nor_in_the_verdict_directory(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """K's directory holds its two files and nothing else, and the gate, re-run after the step
+        with the record, still reads the verdict directory as the record pins it."""
+        from gcpsig.controls.runners.aggregator import aggregate_verdicts
+
+        stand_in_unbuilt_producers(monkeypatch)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0
+        assert sorted(p.name for p in out.iterdir()) == [
+            "calibration_lock_record.yaml",
+            "registered.yaml",
+        ]
+        assert driver.default_demotions_path(verdict_dir).is_file()
+        assert not any(p.name == "lock_in_demotions.json" for p in verdict_dir.iterdir())
+        again = aggregate_verdicts(
+            verdict_dir,
+            out / "registered.yaml",
+            registration=tied,
+            lock_record=out / "calibration_lock_record.yaml",
+        )
+        assert again.lock_in_permitted, again.lock_in_failure_reasons
+
+    def test_it_goes_where_demotions_names_and_is_printed(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        elsewhere = tmp_path / "results" / "k.json"
+        elsewhere.parent.mkdir()
+        code, _ = _run(verdict_dir, tmp_path, tied, "--demotions", str(elsewhere))
+        printed = capsys.readouterr().out
+        assert code == 0 and elsewhere.is_file()
+        assert not driver.default_demotions_path(verdict_dir).exists()
+        assert hashlib.sha256(elsewhere.read_bytes()).hexdigest() in printed
+
+    def test_a_demotions_file_already_there_is_kept_and_refused(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refused before the gate runs, at status 2, with K's files unwritten. The mirror is
+        ``test_the_file_carries_the_gates_four_fields_tied_to_r_and_the_record``."""
+        stand_in_unbuilt_producers(monkeypatch)
+        path = driver.default_demotions_path(verdict_dir)
+        path.write_text("kept\n", encoding="utf-8")
+
+        def no_gate(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("the gate ran")
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", no_gate)
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path / "configs", tied)
+        assert (refused.value.code, refused.value.cause) == (2, "demotions-exists")
+        assert path.read_text(encoding="utf-8") == "kept\n"
+        out = tmp_path / "configs"
+        assert not out.exists() or list(out.iterdir()) == []
+
+    def test_a_refused_gate_writes_no_demotions(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        (verdict_dir / "pseudorandom.json").unlink()
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1 and list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+
+    def test_a_demotions_file_appearing_during_the_gate_leaves_nothing_of_the_step(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        real = driver.aggregate_verdicts
+        path = driver.default_demotions_path(verdict_dir)
+
+        def racing(*args: Any, **kwargs: Any) -> Any:
+            path.write_text("raced\n", encoding="utf-8")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", racing)
+        out = tmp_path / "configs"
+        out.mkdir()
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, out, tied)
+        assert refused.value.cause == "k-appeared"
+        assert path.read_text(encoding="utf-8") == "raced\n"
+        assert list(out.iterdir()) == []
