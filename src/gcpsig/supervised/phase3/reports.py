@@ -17,9 +17,25 @@ pair of the lead and lag value channels, ``S^(S_lead, S_lag) − S^(S_lag, S_lea
 parenthetical named until amendment 2026-11-28 (fourth entry), is ``(Σ_t z_net(t))² / 2``, the
 squared total increment, not the variance.
 
+§8's active-egg strata
+----------------------
+§8 reports the primary analysis "stratified by the event window's number of active eggs into
+[4, 15), [15, 40) and 40 or more, each event against its own matched baselines as §6.9.5 reads its
+strata; events with fewer than 4 active eggs enter no stratum, and their count is reported"
+(amendment 2026-10-08, fourth entry). :func:`active_egg_strata` re-reads Test A's headline cell
+(T = 900 s, L = 5, the linear kernel, τ_s = 3) within each stratum. An event's count is §4.5
+criterion 3's, the one its baselines were matched on within ±2: the eggs with a valid trial in its
+headline window, ``Window.egg_ids``. Strata are cut on the event's count, and its baselines travel
+with it. The strata read the central window, since §8's text names the event window and its §4.5
+matches, which only the central rule has. Each stratum draws its permutations from a stream of its
+own (:data:`STRATA_STREAM`). A stratum with fewer than two events or two baselines is not run,
+because the unbiased MMD² is undefined there; the protocol sets no other minimum. The strata
+decide nothing (§8, amendment 2026-11-10, sixth entry).
+
 References
 ----------
-- ``docs/pre_registration.md`` §4.2, §4.5, §5.1, §5.3, §6.4, §7.4 (Outcome 8), §8.
+- ``docs/pre_registration.md`` §4.2, §4.5, §5.1, §5.3, §6.4, §6.9.5, §7.4 (Outcome 8), §8.
+- ``docs/amendments.md`` 2026-10-08 (fourth entry: the strata's edges and the count under 4).
 - Morrill, J., Fermanian, A., Kidger, P. and Lyons, T. (2021). A generalised signature method for
   multivariate time series feature extraction. arXiv:2006.00873 (the lead-lag transform).
 """
@@ -54,10 +70,26 @@ from gcpsig.supervised.test_d import ROBUSTNESS_LABELS, TestDResult
 #: The lead-lag path's channels, ``(τ_lead, S_lead, τ_lag, S_lag)`` (§5.1 step 5).
 _S_LEAD: Final[int] = 1
 _S_LAG: Final[int] = 3
-#: The stream S's label permutations draw from, beside :data:`gcpsig.config.RNG_SEED`'s others.
+#: The stream S's label permutations draw from, beside :data:`gcpsig.config.RNG_SEED`'s others:
+#: the length-1 key ``(7301,)``. The tag is SHARED with
+#: :data:`gcpsig.supervised.phase3.gate.GATE_STREAM`, whose leave-out streams are ``(7301, k)``;
+#: never call ``.spawn()`` on this sequence, whose children would be exactly those streams.
 SIGNED_SHIFT_STREAM: Final[int] = 7_301
 #: §8's active-egg strata: [4, 15), [15, 40) and 40 or more.
 ACTIVE_EGG_STRATA: Final[tuple[tuple[int, int | None], ...]] = ((4, 15), (15, 40), (40, None))
+#: The strata's permutation streams' tag beside :data:`gcpsig.config.RNG_SEED`: stratum ``k``, in
+#: :data:`ACTIVE_EGG_STRATA`'s order, draws from ``SeedSequence(root_seed, spawn_key=
+#: (STRATA_STREAM, k))``. No other stream uses the tag.
+STRATA_STREAM: Final[int] = 7_401
+#: The window rule the strata read: §8 names the event window and its §4.5 matches.
+STRATA_RULE: Final[str] = "central"
+#: Why a stratum holding no event is not run.
+STRATUM_EMPTY: Final[str] = "not run: no event's window has an active-egg count in this stratum"
+#: Why a stratum with one event, or one baseline, is not run.
+STRATUM_TOO_FEW: Final[str] = (
+    "not run: the unbiased MMD² (§6.1) needs at least two events and two baselines; the protocol "
+    "sets no minimum of its own for a stratum"
+)
 #: The level at which an arm and the headline are said to reject, for the arms reading.
 ARMS_ALPHA: Final[float] = 0.05
 
@@ -147,7 +179,11 @@ def signed_shift_seed(config: Phase3Config) -> int:
 
 
 def _headline_test_a(
-    events: npt.NDArray[np.float64], baselines: npt.NDArray[np.float64], config: Phase3Config
+    events: npt.NDArray[np.float64],
+    baselines: npt.NDArray[np.float64],
+    config: Phase3Config,
+    *,
+    seed: int | None = None,
 ) -> TestAResult:
     dim = events.shape[1]
     width = truncated_signature_dim(N_CHANNELS, HEADLINE_DEPTH)
@@ -161,7 +197,7 @@ def _headline_test_a(
         c_phi=config.c_phi,
         kernel=HEADLINE_KERNEL,
         B=config.B,
-        seed=None,
+        seed=seed,
         exploratory_reason=config.exploratory_reason,
     )
 
@@ -289,22 +325,119 @@ def arm_rows_two_rules(
     return rows
 
 
-def _stratum_label(lo: int, hi: int | None) -> str:
-    return f"active eggs [{lo}, {hi})" if hi is not None else f"active eggs >= {lo}"
+def stratum_label(lower: int, upper: int | None) -> str:
+    """Return a stratum's name in §8's table: ``active eggs [4, 15)`` or ``active eggs >= 40``."""
+    return f"active eggs [{lower}, {upper})" if upper is not None else f"active eggs >= {lower}"
 
 
-def strata_rows(
+def strata_seed(config: Phase3Config, stratum: int) -> int:
+    """Return stratum ``stratum``'s permutation seed: its own stream beside the root seed."""
+    sequence = np.random.SeedSequence(config.root_seed, spawn_key=(STRATA_STREAM, stratum))
+    return int(sequence.generate_state(1, dtype=np.uint32)[0])
+
+
+@dataclass(frozen=True)
+class Stratum:
+    """One of §8's active-egg strata: its events, their own baselines, and Test A on them.
+
+    ``statistic`` and ``p_value`` are ``None`` for a stratum not run, and ``not_run`` says why.
+    """
+
+    lower: int
+    #: ``None`` for the open stratum, 40 or more.
+    upper: int | None
+    #: The stratum's events, in the contrast's order.
+    event_ids: tuple[int, ...]
+    #: Their own matched baselines, which travel with them.
+    n_baselines: int
+    #: The stream the stratum's permutations draw from.
+    spawn_key: tuple[int, int]
+    statistic: float | None
+    p_value: float | None
+    not_run: str | None
+
+    @property
+    def label(self) -> str:
+        """The stratum's name in §8's table."""
+        return stratum_label(self.lower, self.upper)
+
+
+@dataclass(frozen=True)
+class ActiveEggStrata:
+    """§8's active-egg strata on the primary analysis's headline contrast, and the count under 4."""
+
+    #: The window rule the strata read (:data:`STRATA_RULE`).
+    rule: str
+    tau: int
+    #: The run's events, in the contrast's order, each with its headline window's active-egg count.
+    active_eggs: tuple[tuple[int, int], ...]
+    #: The events with fewer than 4 active eggs, which enter no stratum.
+    below_4: tuple[int, ...]
+    strata: tuple[Stratum, ...]
+    #: The central rule's headline p, beside which §8 reads each stratum.
+    headline_p: float
+
+    def rows(self) -> list[ArmRow]:
+        """Return the strata run, as rows of §8's table; a stratum not run has none."""
+        return [
+            ArmRow(
+                stratum.label,
+                "A",
+                stratum.statistic,
+                stratum.p_value,
+                len(stratum.event_ids),
+                stratum.n_baselines,
+                self.headline_p,
+                _reading(stratum.p_value, self.headline_p),
+                self.rule,
+            )
+            for stratum in self.strata
+            if stratum.statistic is not None and stratum.p_value is not None
+        ]
+
+    def record(self) -> dict[str, object]:
+        """Return the strata as the Phase-3 record carries them."""
+        return {
+            "rule": self.rule,
+            "T_seconds": HEADLINE_T,
+            "depth": HEADLINE_DEPTH,
+            "kernel": HEADLINE_KERNEL,
+            "tau": self.tau,
+            "n_events": len(self.active_eggs),
+            "events": [{"event": e, "active_eggs": n} for e, n in self.active_eggs],
+            "below_4": {"n_events": len(self.below_4), "event_ids": list(self.below_4)},
+            "strata": [
+                {
+                    "label": stratum.label,
+                    "lower": stratum.lower,
+                    "upper": stratum.upper,
+                    "event_ids": list(stratum.event_ids),
+                    "n_events": len(stratum.event_ids),
+                    "n_baselines": stratum.n_baselines,
+                    "spawn_key": list(stratum.spawn_key),
+                    "statistic": stratum.statistic,
+                    "p_value": stratum.p_value,
+                    "not_run": stratum.not_run,
+                }
+                for stratum in self.strata
+            ],
+            "headline_p": self.headline_p,
+        }
+
+
+def active_egg_strata(
     contrast: ContrastFeatures,
     config: Phase3Config,
     *,
     active_eggs: Mapping[int, int],
     headline_p: float,
-) -> list[ArmRow]:
+) -> ActiveEggStrata:
     """Return §8's active-egg strata: the headline Test A re-read within each stratum.
 
-    An event belongs to the stratum its window's active-egg count falls in, and keeps its own
-    matched baselines. A stratum with no event, or none with a baseline, has no row and is
-    reported with its count by the caller.
+    An event belongs to the stratum its headline window's active-egg count falls in, and keeps its
+    own matched baselines; an event under 4 enters none and is counted. Each stratum draws its
+    permutations from its own stream (:func:`strata_seed`). A stratum with no event, or with fewer
+    than two events or two baselines, is recorded not run with its count and why.
 
     Raises
     ------
@@ -316,32 +449,47 @@ def strata_rows(
     missing = sorted(set(contrast.event_ids) - set(active_eggs))
     if missing:
         raise ValueError(f"no active-egg count for events {missing}")
+    counts = tuple((e, active_eggs[e]) for e in contrast.event_ids)
     events, baselines = contrast.at_depth(HEADLINE_DEPTH)
-    rows = []
-    for lo, hi in ACTIVE_EGG_STRATA:
-        members = {
-            e
-            for e in contrast.event_ids
-            if active_eggs[e] >= lo and (hi is None or active_eggs[e] < hi)
-        }
-        ev_rows = [i for i, e in enumerate(contrast.event_ids) if e in members]
-        bl_rows = [i for i, e in enumerate(contrast.baseline_event_ids) if e in members]
-        if len(ev_rows) < 2 or len(bl_rows) < 2:
+    strata = []
+    for k, (lower, upper) in enumerate(ACTIVE_EGG_STRATA):
+        members = tuple(e for e, n in counts if n >= lower and (upper is None or n < upper))
+        held = set(members)
+        ev_rows = [i for i, e in enumerate(contrast.event_ids) if e in held]
+        bl_rows = [i for i, e in enumerate(contrast.baseline_event_ids) if e in held]
+        key = (STRATA_STREAM, k)
+        if not members:
+            strata.append(Stratum(lower, upper, members, 0, key, None, None, STRATUM_EMPTY))
             continue
-        result = _headline_test_a(events[ev_rows], baselines[bl_rows], config)
-        rows.append(
-            ArmRow(
-                _stratum_label(lo, hi),
-                "A",
+        if len(ev_rows) < 2 or len(bl_rows) < 2:
+            strata.append(
+                Stratum(lower, upper, members, len(bl_rows), key, None, None, STRATUM_TOO_FEW)
+            )
+            continue
+        result = _headline_test_a(
+            events[ev_rows], baselines[bl_rows], config, seed=strata_seed(config, k)
+        )
+        strata.append(
+            Stratum(
+                lower,
+                upper,
+                members,
+                len(bl_rows),
+                key,
                 result.mmd_squared,
                 result.p_value,
-                len(ev_rows),
-                len(bl_rows),
-                headline_p,
-                _reading(result.p_value, headline_p),
+                None,
             )
         )
-    return rows
+    floor = ACTIVE_EGG_STRATA[0][0]
+    return ActiveEggStrata(
+        rule=STRATA_RULE,
+        tau=contrast.tau,
+        active_eggs=counts,
+        below_4=tuple(e for e, n in counts if n < floor),
+        strata=tuple(strata),
+        headline_p=headline_p,
+    )
 
 
 @dataclass(frozen=True)

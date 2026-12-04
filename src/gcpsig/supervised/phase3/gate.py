@@ -64,7 +64,11 @@ from gcpsig.supervised.phase3.period import PERIOD_DEPTH, PeriodBlocks, prepare_
 from gcpsig.supervised.phase3.run import HEADLINE_DEPTH, HEADLINE_T, Phase3Config
 
 #: The gate's matching streams' tag beside ``RNG_SEED``; leave-out k draws from
-#: ``SeedSequence(root_seed, spawn_key=(GATE_STREAM, k))``. No other stream uses it.
+#: ``SeedSequence(root_seed, spawn_key=(GATE_STREAM, k))``. The tag is SHARED with
+#: :data:`gcpsig.supervised.phase3.reports.SIGNED_SHIFT_STREAM`, whose one stream is the
+#: length-1 key ``(7301,)``: distinct from every ``(7301, k)`` here, but only while nothing calls
+#: ``.spawn()`` on that sequence, whose children would be exactly these streams. Do not spawn from
+#: it; a new stream takes a new tag.
 GATE_STREAM: Final[int] = 7_301
 
 Span = tuple[datetime, int]

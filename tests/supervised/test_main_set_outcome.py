@@ -22,9 +22,11 @@ Oracles, by part:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -53,6 +55,7 @@ from gcpsig.supervised.ledger import EntryState
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions, write_lock_in_demotions
 from gcpsig.supervised.outcome import (
+    SECTION_7_5_GATE_NOT_APPLICABLE,
     BaseOutcome,
     GenuinenessGate,
     LockInStanding,
@@ -60,6 +63,7 @@ from gcpsig.supervised.outcome import (
     Phase5Resolution,
     assemble_reported_outcome,
 )
+from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.period import prepare_period_blocks
 from gcpsig.supervised.phase3.run import Phase3Config
@@ -708,6 +712,533 @@ class TestTheLagReading:
         assert lag["read"] is False
 
 
+# ----------------------------------------------- what the report states beside a reading (2026-12-04)
+
+_PREREG = (_ROOT / "docs" / "pre_registration.md").read_text(encoding="utf-8")
+
+
+def _prereg_section(heading: str, until: str) -> str:
+    """The pre-registration's text from the line starting ``heading`` to the one starting ``until``,
+    its Markdown emphasis and code marks removed and its whitespace collapsed."""
+    start = _PREREG.index(f"\n{heading}") + 1
+    text = _PREREG[start : _PREREG.index(f"\n{until}", start)]
+    return " ".join(text.replace("**", "").replace("`", "").replace("*", "").split())
+
+
+#: §9.2's provisional c = 1 profile, (e)'s: the c = 1 column beside each c = 0.5 profile below.
+_SHARES_C1 = (-0.0, 0.05, 0.03, 0.65, 0.27)
+
+
+def _locus_block(shares: tuple[float, ...], odd: float, persistence: float) -> dict[str, Any]:
+    """A carrying-locus block's §7.6 quantities, replacing the fixture's."""
+    return {
+        "total_mmd_squared": 4.2e-4,
+        "level_share": dict(enumerate(shares, 1)),
+        "level_share_unscaled": dict(enumerate(_SHARES_C1, 1)),
+        "odd_share": odd,
+        "persistence_share": persistence,
+    }
+
+
+def _rejecting_with(world: World, monkeypatch: pytest.MonkeyPatch, **body: Any) -> None:
+    """:func:`_rejecting`'s strong rejection, its locus and every other field ``body``'s."""
+    fields: dict[str, Any] = {
+        "zones": ("clean_rejection", "clean_rejection", "clean_null"),
+        "verdict": "strong_rejection",
+        "window_robust": True,
+        "locus": "correlation",
+        "gate": "survived",
+    }
+    world.rewrite_phase3(monkeypatch, **{**fields, **body})
+
+
+class TestTheLocusReading:
+    """§7.6, as amended 2026-09-18 (both entries): a reading is reported with the quantities it was
+    read from; a borderline directional read "with the full level profile, not forced"; a
+    persistent profile reads "neither dominant" with π reported (``s1-level-locus-reporting``).
+
+    The profiles are §7.6's own: the correlational one §9.2(e)'s c = 0.5 shares, the directional
+    one §7.6's measured GCP-scale tilt, and the correlational one with π above 0.5 for "neither".
+    Each sits in its region by §7.6's cuts, read here: level-2 ≥ 0.25 ∧ level-5 ≤ 0.15 ∧ π < 0.5;
+    odd ≥ 0.5."""
+
+    @pytest.mark.parametrize(
+        ("locus", "shares", "odd", "persistence"),
+        [
+            ("correlation", (-0.02, 0.47, 0.08, 0.38, 0.04), 0.02, 0.12),
+            ("directional", (0.43, 0.11, 0.35, 0.05, 0.07), 0.91, 0.66),
+            ("neither", (-0.02, 0.47, 0.08, 0.38, 0.04), 0.02, 0.71),
+        ],
+    )
+    def test_the_reading_carries_the_quantities_it_was_read_from(
+        self,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        locus: str,
+        shares: tuple[float, ...],
+        odd: float,
+        persistence: float,
+    ) -> None:
+        _rejecting_with(
+            world, monkeypatch, locus=locus, carrying_locus=_locus_block(shares, odd, persistence)
+        )
+        block = _phase3_doc(world)["test_b_carrying_locus"]
+        reading = mso.compose_outcome_report(world.inputs())["locus_reading"]
+        assert (reading["read"], reading["locus"], reading["rule"]) == (True, locus, "central")
+        # The record's own values, each in its place: c = 0.5's profile, c = 1's beside it.
+        assert reading["level_share"] == block["level_share"]
+        assert reading["level_share"] == {str(n): v for n, v in enumerate(shares, 1)}
+        assert reading["level_share_c1"] == block["level_share_unscaled"]
+        assert reading["odd_share"] == block["odd_share"] == odd
+        assert reading["persistence_share"] == block["persistence_share"] == persistence
+        assert reading["total_mmd_squared"] == block["total_mmd_squared"]
+        assert (reading["c_phi"], reading["tau"]) == (0.5, 3)
+        assert reading["cuts"] == {
+            "correlation_level2_share_at_least": 0.25,
+            "correlation_level5_share_at_most": 0.15,
+            "correlation_persistence_share_below": 0.5,
+            "directional_odd_share_at_least": 0.5,
+        }
+        assert ("disclosure" in reading) is (locus == "neither")
+        assert "carrying_half" not in reading
+
+    def test_a_neither_reading_carries_section_7_6_s_disclosure(self) -> None:
+        """§7.6: "Neither dominant → reported as 'total MMD elevated, no single mechanism
+        localised'; no mechanistic claim" — the phrase as the document writes it."""
+        section = _prereg_section("### 7.6", "### 7.7")
+        phrase = "total MMD elevated, no single mechanism localised"
+        assert f'"{phrase}"; no mechanistic claim' in section
+        assert f'"{phrase}"; no mechanistic claim' in mso.LOCUS_NEITHER_DISCLOSURE
+
+    def test_under_the_period_rule_the_carrying_half_is_beside_them(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.6, under two window rules (amendment 2026-11-25): "the half that carried the
+        rejection is reported beside them". The record's half is the sign-flipping one here."""
+        _rejecting_with(world, monkeypatch, carrier="period", period_half="flip")
+        reading = mso.compose_outcome_report(world.inputs())["locus_reading"]
+        assert reading["rule"] == "period"
+        assert reading["carrying_half"] == _phase3_doc(world)["period_rule"]["carrying_half"]
+        assert reading["carrying_half"] == "flip"
+
+    def test_it_is_not_read_without_a_test_a_rejection(self, world: World) -> None:
+        reading = mso.compose_outcome_report(world.inputs())["locus_reading"]
+        assert reading["read"] is False
+        assert "level_share" not in reading
+
+
+class TestOutcome8sEffectSize:
+    """§7.4 Outcome 8's detection-margin caveat: an Outcome-8 call is reported with the
+    effect-size proximity to ρ* noted (``s1-outcome-report-obligations``). The oracle is the
+    record's own fields and K's registered values; the values are distinct, so a swap is seen."""
+
+    def test_an_outcome_8_call_states_test_a_against_the_boundary(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The period rule carries Test A's decision, so its floor (the sign-keeping half's) is not
+        # the central one, and the two blocks below cannot be read for each other.
+        world.rewrite_phase3(
+            monkeypatch,
+            carrier="period",
+            decision={"p": 0.7, "statistic": 3e-6, "floor": world.registered.floors.period_keep},
+            grid_p={(900, 5, "linear"): 0.35},
+        )
+        _phase5_relational(world)
+        report = mso.compose_outcome_report(world.inputs())
+        assert (
+            report["outcome"]["outcome"]
+            == BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+        )
+        doc = _phase3_doc(world)
+        central = next(
+            c
+            for c in doc["test_a_grid"]
+            if (c["T_seconds"], c["depth"], c["kernel"]) == (900, 5, "linear")
+        )
+        recorded = doc["test_a_decision"]
+        assert recorded["floor"] == world.registered.floors.period_keep
+        assert recorded["floor"] != world.registered.effect_threshold
+        assert report["outcome_8_reading"] == {
+            "reported": True,
+            "caveat": mso.OUTCOME_8_MARGIN_CAVEAT,
+            "test_a_zone": "clean_null",
+            "decision": {
+                "carrier": "period",
+                "p": 0.7,
+                "statistic": 3e-6,
+                "floor": recorded["floor"],
+            },
+            "central": {
+                "p": 0.35,
+                "statistic": central["mmd_squared"],
+                "floor": world.registered.effect_threshold,
+            },
+            "rho_star": world.registered.rho_star,
+        }
+
+    def test_outcomes_8_and_13_together_state_it_too(self, world: World) -> None:
+        """§7.4's preamble: the §7.5 pattern satisfying both is reported "with both readings
+        stated", Outcome 8's among them."""
+        _phase5_relational(world)
+        _enriched(world)
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] is None
+        assert report["outcome"]["satisfied_outcomes"] == [8, 13]
+        assert report["outcome_8_reading"]["reported"] is True
+
+    def test_it_is_not_stated_without_outcome_8(self, world: World) -> None:
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.FULL_NULL
+        assert report["outcome_8_reading"]["reported"] is False
+
+
+class TestOutcome11sRate:
+    """Amendment 2026-11-06: Outcome 11's sentence is stated on many true nulls, "and the report
+    reads it with this rate beside it" (``s1-outcome-report-obligations``)."""
+
+    def test_an_outcome_11_call_carries_the_rate_a_true_null_reads_it(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world.rewrite_phase3(
+            monkeypatch,
+            zones=("indeterminate", "clean_null", "marginal"),
+            verdict="inconclusive",
+            gate="survived",
+        )
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome"]["outcome"] == BaseOutcome.INSUFFICIENT_RESOLUTION
+        assert report["outcome_11_reading"] == {
+            "reported": True,
+            "true_null_rate": "about 36%",
+            "true_null_replicates": 172,
+            "of": 475,
+            "source": mso.OUTCOME_11_RATE_SOURCE,
+        }
+
+    def test_it_is_not_stated_without_outcome_11(self, world: World) -> None:
+        report = mso.compose_outcome_report(world.inputs())
+        assert report["outcome_11_reading"]["reported"] is False
+
+    def test_the_rate_is_section_7_4_s_and_its_count_the_diagnostics(self) -> None:
+        """§7.4 Outcome 11's note states "about 36% since amendment 2026-11-19 left it empty";
+        the count is ``docs/phase6_diagnostics.md`` 2026-11-09's row for an ignored interval, its
+        percentages of the 475 replicates left after the 2 rejections and 3 Outcome-8 ones."""
+        note = _prereg_section("11. ", "12. ")
+        assert "about 36% since amendment 2026-11-19 left it empty" in note
+        diagnostics = (_ROOT / "docs" / "phase6_diagnostics.md").read_text(encoding="utf-8")
+        assert "| for comparison, the interval ignored | 301 (63.4%) | 172 (36.2%) | 2 |" in (
+            diagnostics
+        )
+        assert "(475 after the 2 rejections and 3 Outcome-8 replicates)" in diagnostics
+        count, of = mso.OUTCOME_11_TRUE_NULL_COUNT
+        assert (count, of) == (172, 475)
+        assert round(100 * count / of, 1) == 36.2
+        assert mso.OUTCOME_11_TRUE_NULL_RATE == "about 36%"
+
+
+class TestTheGateWithNoVerdict:
+    def test_a_rejection_it_has_no_verdict_on_carries_es_full_the_floor_and_the_readings(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§7.7: a rejection §6.8.6's gate has no verdict on "is reported as a mixed pattern
+        (§7.5) with its base pattern and the gate's readings beside it". The base pattern is
+        Outcome 4's, the tree's partial leaf (correlation locus, Phase 5 relational, Test C clean
+        null; amendment 2026-09-18, third entry); the gate's ES_full, floor and
+        per-axis readings are the record's (``s1-outcome-report-obligations``)."""
+        _rejecting_with(world, monkeypatch, gate="not_applicable")
+        _phase5_relational(world)
+        report = mso.compose_outcome_report(world.inputs())
+        outcome = report["outcome"]
+        assert outcome["section_7_5"] == SECTION_7_5_GATE_NOT_APPLICABLE
+        assert outcome["base_pattern"] == BaseOutcome.LOCALISED_TO_CORRELATION
+        recorded = _phase3_doc(world)["gate"]
+        gate = report["genuineness_gate"]
+        assert gate["verdict"] == recorded["verdict"] == "not_applicable"
+        assert (gate["es_full"], gate["es_floor"]) == (recorded["es_full"], recorded["es_floor"])
+        assert [{k: v for k, v in a.items() if k != "reads"} for a in gate["axes"]] == (
+            recorded["axes"]
+        )
+
+
+def _grid_world(world: World, monkeypatch: pytest.MonkeyPatch, **grid_p: float) -> None:
+    """A Phase-3 record whose §6.1 cells' p are ``grid_p``'s, keyed ``"T_depth_kernel"``."""
+    cells = {}
+    for name, p in grid_p.items():
+        t, depth, kernel = name.removeprefix("t").split("_")
+        cells[(int(t), int(depth), kernel)] = p
+    world.rewrite_phase3(monkeypatch, grid_p=cells)
+
+
+def _cells_by_key(doc: dict[str, Any]) -> dict[tuple[int, int, str], dict[str, Any]]:
+    return {(c["T_seconds"], c["depth"], c["kernel"]): c for c in doc["test_a_grid"]}
+
+
+class TestTheGridReading:
+    """§6.1, "How the 24 are read" (amendment 2026-11-19, third entry; ``s1-test-a-grid-reading``).
+    Rule 1: a window's reading is its linear, L = 5 combination, which rejects at p < 0.05; the
+    other five are reported and not counted. Rules 2 and 3: beside a rejecting headline a window is
+    not called replication or fragility; beside a silent one a rejecting window is not a
+    rejection. The headline is the 900-s window's reading (amendment 2026-11-25, its scope)."""
+
+    def test_each_window_s_reading_is_its_linear_l5_cell_and_the_others_are_not_counted(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _grid_world(
+            world,
+            monkeypatch,
+            t60_5_linear=0.3,
+            t300_5_linear=0.02,
+            t900_5_linear=0.6,
+            t3600_5_linear=0.04,
+            t3600_5_rbf=0.01,
+        )
+        recorded = _cells_by_key(_phase3_doc(world))
+        grid = mso.compose_outcome_report(world.inputs())["test_a_grid"]
+        # The table states how many results it holds (§6.1's 4 × 3 × 2) and no count of how many
+        # reject: its keys are exactly these (a change-detector for that absence, by design).
+        assert grid["results"] == 24 == len(recorded)
+        assert set(grid) == {
+            "rule",
+            "results",
+            "headline_rejects",
+            "split_at_the_headline",
+            "windows",
+            "rbf_cells_disclosure",
+            "rates",
+        }
+        assert [w["T_seconds"] for w in grid["windows"]] == [60, 300, 900, 3600]
+        others_expected = {(4, "linear"), (4, "rbf"), (5, "rbf"), (6, "linear"), (6, "rbf")}
+        for window in grid["windows"]:
+            t = window["T_seconds"]
+            cell = recorded[(t, 5, "linear")]
+            reading = window["reading"]
+            assert (reading["depth"], reading["kernel"]) == (5, "linear")
+            assert (reading["mmd_squared"], reading["p_value"]) == (
+                cell["mmd_squared"],
+                cell["p_value"],
+            )
+            assert reading["rejects"] is (cell["p_value"] < 0.05)
+            others = {(o["depth"], o["kernel"]): o for o in window["others_reported_not_counted"]}
+            assert set(others) == others_expected
+            for key, other in others.items():
+                assert other == recorded[(t, *key)]
+        assert [w["reading"]["rejects"] for w in grid["windows"]] == [False, True, False, True]
+        assert grid["windows"][2]["beside_the_headline"] == "the headline"
+
+    def test_beside_a_rejecting_headline_no_window_is_replication_or_fragility(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rejecting window is not called replication, a silent one not fragility; p = 0.05
+        exactly does not reject (rule 1's "p < 0.05"). One of the other five at 900 s is silent,
+        so the six there split, which is stated."""
+        _grid_world(
+            world,
+            monkeypatch,
+            t900_5_linear=0.01,
+            t900_4_linear=0.2,
+            t900_6_linear=0.01,
+            t900_4_rbf=0.01,
+            t900_5_rbf=0.01,
+            t900_6_rbf=0.01,
+            t60_5_linear=0.01,
+            t300_5_linear=0.3,
+            t3600_5_linear=0.05,
+        )
+        grid = mso.compose_outcome_report(world.inputs())["test_a_grid"]
+        assert grid["headline_rejects"] is True
+        beside = {w["T_seconds"]: w["beside_the_headline"] for w in grid["windows"]}
+        assert beside == {
+            60: mso.GRID_REJECTS_BESIDE_A_REJECTING_HEADLINE,
+            300: mso.GRID_SILENT_BESIDE_A_REJECTING_HEADLINE,
+            900: "the headline",
+            3600: mso.GRID_SILENT_BESIDE_A_REJECTING_HEADLINE,
+        }
+        assert grid["split_at_the_headline"] is True
+        assert grid["windows"][2]["split"] == mso.GRID_SPLIT_AT_THE_HEADLINE
+        assert all("section_7_8_limitations_named" not in w for w in grid["windows"])
+
+    def test_six_agreeing_at_900_s_are_no_split(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mirror of the split: all six at 900 s reject beside the rejecting headline. The
+        boundary p = 0.05 is not a rejection, so one of the six at exactly 0.05 is a split."""
+        six = {f"t900_{d}_{k}": 0.01 for d in (4, 5, 6) for k in ("linear", "rbf")}
+        _grid_world(world, monkeypatch, **six)
+        grid = mso.compose_outcome_report(world.inputs())["test_a_grid"]
+        assert grid["split_at_the_headline"] is False
+        assert "split" not in grid["windows"][2]
+        _grid_world(world, monkeypatch, **{**six, "t900_6_rbf": 0.05})
+        assert mso.compose_outcome_report(world.inputs())["test_a_grid"]["split_at_the_headline"]
+
+    @pytest.mark.parametrize("headline_p", [0.3, 0.05])
+    def test_beside_a_silent_headline_a_rejecting_window_is_not_a_rejection(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, headline_p: float
+    ) -> None:
+        """Rule 3, with the §7.8 limitations §6.1 names; no split is stated beside a silent
+        headline, whatever the other five at 900 s read. A headline at p = 0.05 exactly is silent
+        (rule 1's "p < 0.05")."""
+        _grid_world(
+            world,
+            monkeypatch,
+            t900_5_linear=headline_p,
+            t900_4_linear=0.01,
+            t3600_5_linear=0.01,
+        )
+        grid = mso.compose_outcome_report(world.inputs())["test_a_grid"]
+        assert grid["headline_rejects"] is False
+        assert grid["windows"][2]["reading"]["rejects"] is False
+        assert grid["split_at_the_headline"] is None
+        by_t = {w["T_seconds"]: w for w in grid["windows"]}
+        assert by_t[3600]["beside_the_headline"] == mso.GRID_REJECTS_BESIDE_A_SILENT_HEADLINE
+        assert by_t[3600]["section_7_8_limitations_named"] == ["A1", "A2", "A4"]
+        for t in (60, 300):
+            assert by_t[t]["beside_the_headline"] == mso.GRID_SILENT_BESIDE_A_SILENT_HEADLINE
+            assert "section_7_8_limitations_named" not in by_t[t]
+        assert "split" not in by_t[900]
+
+    def test_the_rates_are_printed_with_the_values_they_were_measured_at(
+        self, world: World
+    ) -> None:
+        rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
+        assert rates["sets"] == 400
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+        assert rates["locked"] == {
+            "c_phi": world.registered.c_phi,
+            "n_cal": world.registered.geometry.n_cal,
+        }
+        assert rates["at_the_locked_values"] is True
+        assert rates["rows"] == [dataclasses.asdict(row) for row in mso.GRID_RATES]
+        assert rates["notes"] == list(mso.GRID_RATES_NOTES)
+
+    @pytest.mark.parametrize("field", ["c_phi", "n_cal"])
+    def test_rates_beside_another_locked_value_say_so(
+        self, world: World, monkeypatch: pytest.MonkeyPatch, field: str
+    ) -> None:
+        """§6.1: if §9 locks another c, or an amendment changes N_cal, the rates are measured
+        again. The report states the values they were measured at beside K's, and says when they
+        differ; the record is re-written at K's c, so nothing else refuses."""
+        registered = world.registered
+        if field == "c_phi":
+            registered = dataclasses.replace(registered, c_phi=1.0)
+        else:
+            geometry = dataclasses.replace(registered.geometry, n_cal=31)
+            registered = dataclasses.replace(registered, geometry=geometry)
+        world.registered = registered
+        world.rewrite_phase3(monkeypatch)
+        rates = mso.compose_outcome_report(world.inputs())["test_a_grid"]["rates"]
+        assert rates["at_the_locked_values"] is False
+        assert rates["locked"] == {"c_phi": registered.c_phi, "n_cal": registered.geometry.n_cal}
+        assert rates["measured_at"] == {"c_phi": 0.5, "n_cal": 30}
+
+    def test_the_rates_are_section_6_1_s_table(self) -> None:
+        """The document's own rows (§2.8): each row's five counts, read from the table under "How
+        the 24 are read", in order."""
+        lines = [
+            line
+            for line in _PREREG[_PREREG.index("\n### 6.1") : _PREREG.index("\n### 6.2")].split("\n")
+            if line.startswith("| ") and not line.startswith("| the synthetic set holds")
+        ]
+        rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+        rho = "\N{GREEK SMALL LETTER RHO}"
+        assert [row[0].replace(rho, "rho") for row in rows] == [r.holds for r in mso.GRID_RATES]
+        for row, rate in zip(rows, mso.GRID_RATES, strict=True):
+            counts = [int(c) for c in row[1:]]
+            assert counts == [*(rate.by_window[t] for t in (60, 300, 900, 3600)), rate.all_four]
+
+    def test_the_rates_notes_and_their_values_are_section_6_1_s(self) -> None:
+        section = _prereg_section("### 6.1", "### 6.2")
+        for note in mso.GRID_RATES_NOTES:
+            assert note.removesuffix(".") in section, note
+        assert "The rates are at §9's provisional c = 0.5 and N = 30 eggs." in section
+        assert (mso.GRID_RATES_C, mso.GRID_RATES_N_CAL, mso.GRID_RATES_SETS) == (0.5, 30, 400)
+
+    def test_the_rbf_disclosure_is_the_amendment_s_sentence(self) -> None:
+        """Amendment 2026-11-28, "What it costs": "That is disclosed beside the RBF cells of
+        §6.1's table"."""
+        amendments = (_ROOT / "docs" / "amendments.md").read_text(encoding="utf-8")
+        text = " ".join(amendments.replace("**", "").split())
+        assert (
+            f"{mso.GRID_RBF_DISCLOSURE} That is disclosed beside the RBF cells of §6.1's table."
+            in (text)
+        )
+
+
+class TestTheTauRung:
+    """§7.8-A6: the τ_s = 15 rung "is read at the level decomposition — per level, as power, not
+    as a §7.6 locus", the pooled near-null disclosed as predicted dilution; no lag readout exists
+    at τ_s = 15 (§6.2; ``s1-tau15-rung-reading``)."""
+
+    def test_the_rung_is_reported_per_level_as_the_record_holds_it(self, world: World) -> None:
+        # Distinct p per level and per kind, so a swap between the three is seen.
+        def distinct(d: dict[str, Any]) -> None:
+            block = d["tau_rung"]["test_b"]
+            for i, key in enumerate(
+                (
+                    "level_p_values_max_statistic",
+                    "level_p_values_unadjusted",
+                    "level_p_values_bonferroni",
+                )
+            ):
+                block[key] = {str(n): round(0.1 * i + 0.01 * n, 4) for n in range(1, 6)}
+
+        world.edit("phase3", distinct)
+        recorded = _phase3_doc(world)["tau_rung"]
+        rung = mso.compose_outcome_report(world.inputs())["tau_rung"]
+        b = recorded["test_b"]
+        assert rung["tau"] == recorded["tau"] == 15
+        assert rung["levels"] == [
+            {
+                "level": n,
+                "mmd_squared": b["level_mmd_squared"][str(n)],
+                "p_max_statistic": b["level_p_values_max_statistic"][str(n)],
+                "p_unadjusted": b["level_p_values_unadjusted"][str(n)],
+                "p_bonferroni": b["level_p_values_bonferroni"][str(n)],
+                "share": b["level_share"][str(n)],
+                "share_c1": b["level_share_unscaled"][str(n)],
+            }
+            for n in range(1, 6)
+        ]
+        assert (rung["c_phi"], rung["total_mmd_squared"]) == (b["c_phi"], b["total_mmd_squared"])
+        assert (rung["max_statistic_p_value"], rung["bonferroni_p_value"]) == (
+            b["max_statistic_p_value"],
+            b["bonferroni_p_value"],
+        )
+        assert rung["pooled_test_a"] == {
+            "mmd_squared": recorded["test_a"]["mmd_squared"],
+            "p_value": recorded["test_a"]["p_value"],
+        }
+        assert rung["read_at"] == mso.TAU_RUNG_READ_AT
+        assert rung["disclosure"] == mso.TAU_RUNG_DISCLOSURE
+        assert rung["measured_power_at_rho_w"] == {
+            "pooled_test_a_c1": 0.08,
+            "pooled_test_a_c05": 0.14,
+            "level_2": 0.52,
+            "level_4": 0.58,
+        }
+        # §7.6 is read at τ_s = 3 only and no lag readout exists here: neither is in the block.
+        assert not any("locus" in key or "lag" in key for key in rung)
+
+    def test_the_measured_power_and_the_disclosure_are_a6_s(self) -> None:
+        """§7.8-A6's own numbers and words, read from the document (§2.8)."""
+        a6 = _prereg_section("**A6 —", "**A7 —")
+        found = re.search(
+            r"near-null power — (\d\.\d+) \(c = 1\) / (\d\.\d+) \(c = 0\.5\) — while the "
+            r"level-2 and level-4 coordinates individually retain (\d\.\d+) / (\d\.\d+)",
+            a6,
+        )
+        assert found is not None
+        assert [float(v) for v in found.groups()] == list(mso.TAU_RUNG_MEASURED_POWER.values())
+        assert (
+            "predicted, understood consequence of the coarser sub-window scale (√(T/2τ_s) "
+            "dilution), not unexplained τ-fragility" in a6
+        )
+        assert "per level, as power, not as a §7.6 locus" in a6
+        assert (
+            "predicted, understood consequence of the coarser sub-window scale (√(T/2τ_s) "
+            "dilution), not unexplained τ-fragility" in mso.TAU_RUNG_DISCLOSURE
+        )
+
+
 # ------------------------------------------------------------------- the gate, the arms, the ledger
 
 
@@ -748,6 +1279,63 @@ class TestBesideTheOutcome:
             assert ("agrees" in row["reading"]) is agrees
         assert arms["not_run"]["phase4"] == mso.NOT_BUILT_PHASE4_ARMS
         assert arms["outside_the_ledger"] is True
+
+    def test_the_active_egg_strata_are_stated_beside_the_arms(self, world: World) -> None:
+        """§8: "stratified by the event window's number of active eggs into [4, 15), [15, 40) and
+        40 or more ... events with fewer than 4 active eggs enter no stratum, and their count is
+        reported" (amendment 2026-10-08, fourth entry). Oracle: the fixture's counts cut by hand
+        (``main_set_records.STRATA_EGGS``: 2 and 3 under 4; 4 and 14; 15 and 39; 40 alone), the
+        record's own statistics and p's, and §8's reading of each beside the central rule's p."""
+        recorded = _phase3_doc(world)["active_egg_strata"]
+        report = mso.compose_outcome_report(world.inputs())
+        stated = report["active_egg_strata"]
+        assert stated["below_4"] == {"n_events": 2, "event_ids": [101, 102]}
+        assert stated["n_events"] == 7 == len(recs.STRATA_EGGS)
+        assert stated["cell"] == {"T_seconds": 900, "depth": 5, "kernel": "linear", "tau": 3}
+        assert stated["rule"] == "central"
+        central_p = _phase3_doc(world)["test_a_decision"]["central_p"]
+        assert stated["headline_p"] == central_p == 0.25
+        rows = stated["strata"]
+        assert [(r["label"], r["lower"], r["upper"]) for r in rows] == [
+            ("active eggs [4, 15)", 4, 15),
+            ("active eggs [15, 40)", 15, 40),
+            ("active eggs >= 40", 40, None),
+        ]
+        assert [r["n_events"] for r in rows] == [2, 2, 1]
+        for row, block in zip(rows, recorded["strata"], strict=True):
+            assert (row["statistic"], row["p_value"]) == (block["statistic"], block["p_value"])
+            assert (row["n_baselines"], row["not_run"]) == (block["n_baselines"], block["not_run"])
+        # p = 0.03 rejects where the central p = 0.25 does not; 0.7 agrees; 40 or more not run.
+        assert rows[0]["reading"].startswith("rejects where the headline does not")
+        assert rows[1]["reading"] == "agrees with the headline"
+        assert rows[2]["reading"] is None
+        assert rows[2]["not_run"] == rp.STRATUM_TOO_FEW
+        assert stated["decides"] == mso.STRATA_DECIDE_NOTHING
+        # The strata run are rows of §8's one table too, after the arms'.
+        arms = [r for r in report["arms"]["rows"] if r["arm"].startswith("active eggs")]
+        assert [(r["arm"], r["p_value"]) for r in arms] == [
+            ("active eggs [4, 15)", 0.03),
+            ("active eggs [15, 40)", 0.7),
+        ]
+
+    def test_the_strata_decide_nothing(self, world: World) -> None:
+        """§8: no arm "changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome". Every stratum's p
+        moved to 0.001, in the block and its row alike, leaves the outcome as it was."""
+        before = mso.compose_outcome_report(world.inputs())
+
+        def reject(d: dict[str, Any]) -> None:
+            for block in d["active_egg_strata"]["strata"]:
+                if block["p_value"] is not None:
+                    block["p_value"] = 0.001
+            for row in d["arms"]["rows"]:
+                if row["arm"].startswith("active eggs"):
+                    row["p_value"] = 0.001
+
+        world.edit("phase3", reject)
+        after = mso.compose_outcome_report(world.inputs())
+        assert [r["p_value"] for r in after["active_egg_strata"]["strata"]] == [0.001, 0.001, None]
+        assert after["outcome"] == before["outcome"]
+        assert after["phase3"] == before["phase3"]
 
     def test_the_report_states_phase_5_s_d2_and_1_over_ipr_per_arm(self, world: World) -> None:
         """The primary arm's D² and 1/IPR are the ledger's; §8's arms' are stated beside them,
@@ -861,6 +1449,140 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_locus_without_a_rejection": lambda d: d.update(locus="correlation"),
     "the_gate_on_another_rule": lambda d: d["gate"].update(rule="period"),
     "no_axes_parse": lambda d: d.update(zones={"A": "clean_null", "B": "clean_null"}),
+    # §7.6's quantities: read at c = 0.5 and tau_s = 3, five levels.
+    "the_locus_block_at_another_c": lambda d: d["test_b_carrying_locus"].update(c_phi=1.0),
+    "the_locus_block_at_another_tau": lambda d: d["test_b_carrying_locus"].update(tau=15),
+    "a_locus_profile_short_a_level": lambda d: d["test_b_carrying_locus"]["level_share"].pop("5"),
+    # §6.1's 24: each once, and no other.
+    "a_grid_short_a_cell": lambda d: d["test_a_grid"].pop(),
+    "a_grid_cell_twice": lambda d: d["test_a_grid"].append(dict(d["test_a_grid"][0])),
+    "a_grid_cell_off_the_table": lambda d: d["test_a_grid"][0].update(T_seconds=1800),
+    # §5.1's rung: at tau_s = 15, five levels.
+    "a_rung_at_another_tau": lambda d: d["tau_rung"].update(tau=3),
+    "a_rung_test_b_at_another_tau": lambda d: d["tau_rung"]["test_b"].update(tau=3),
+    "a_rung_short_a_level": lambda d: d["tau_rung"]["test_b"]["level_p_values_unadjusted"].pop("5"),
+    # §8's active-egg strata: each change below is seen by one audit of strata_failures alone.
+    "no_strata_block": lambda d: d.pop("active_egg_strata"),
+    "an_egg_count_as_a_float": lambda d: d["active_egg_strata"]["events"][0].update(
+        active_eggs=2.0
+    ),
+    # Event 101's 2 eggs as True (1) or -1: either is under 4, so only the parse sees it.
+    "an_egg_count_as_a_bool": lambda d: d["active_egg_strata"]["events"][0].update(
+        active_eggs=True
+    ),
+    "a_negative_egg_count": lambda d: d["active_egg_strata"]["events"][0].update(active_eggs=-1),
+    "an_event_counted_twice": lambda d: d["active_egg_strata"]["events"].append(
+        dict(d["active_egg_strata"]["events"][0])
+    ),
+    "a_statistic_as_text": lambda d: d["active_egg_strata"]["strata"][2].update(statistic="none"),
+    "the_strata_beside_no_p": lambda d: d["active_egg_strata"].update(headline_p="0.25"),
+    "a_stratum_row_beside_another_p": lambda d: _stratum_row(d, "active eggs [15, 40)").update(
+        headline_p=0.5
+    ),
+    "a_stratum_twice_in_the_table": lambda d: [
+        d["arms"]["rows"].append(dict(_stratum_row(d, "active eggs [4, 15)"))),
+        d["arms"].update(count=len(d["arms"]["rows"])),
+    ],
+    "a_stratum_row_read_as_test_b": lambda d: _stratum_row(d, "active eggs [4, 15)").update(
+        test="B"
+    ),
+    "a_stratum_row_on_the_period_rule": lambda d: _stratum_row(d, "active eggs [4, 15)").update(
+        carrier="period"
+    ),
+    "the_strata_on_the_period_rule": lambda d: d["active_egg_strata"].update(rule="period"),
+    "the_strata_at_another_t": lambda d: d["active_egg_strata"].update(T_seconds=300),
+    "a_stratum_cut_at_16": lambda d: d["active_egg_strata"]["strata"][1].update(lower=16),
+    "an_event_counted_into_another_stratum": lambda d: _egg_count(d, 104, 15),
+    "an_event_counted_under_4": lambda d: _egg_count(d, 103, 3),
+    "a_stratum_count_off_its_events": lambda d: d["active_egg_strata"]["strata"][0].update(
+        n_events=3
+    ),
+    "the_count_under_4_off_its_events": lambda d: d["active_egg_strata"]["below_4"].update(
+        n_events=3
+    ),
+    "the_run_counts_another_n": lambda d: d["active_egg_strata"].update(n_events=8),
+    "a_small_stratum_with_another_reason": lambda d: d["active_egg_strata"]["strata"][2].update(
+        not_run=rp.STRATUM_EMPTY
+    ),
+    "a_stratum_p_above_1": lambda d: _stratum_field(d, 1, "p_value", 1.5),
+    "a_run_stratum_without_a_statistic": lambda d: _stratum_field(d, 0, "statistic", None),
+    "a_run_stratum_without_a_p": lambda d: _stratum_field(d, 0, "p_value", None),
+    "a_run_stratum_with_a_reason": lambda d: d["active_egg_strata"]["strata"][0].update(
+        not_run=rp.STRATUM_TOO_FEW
+    ),
+    "a_stratum_not_run_with_a_statistic": lambda d: d["active_egg_strata"]["strata"][2].update(
+        statistic=1e-6
+    ),
+    "a_stratum_not_run_with_a_p": lambda d: d["active_egg_strata"]["strata"][2].update(p_value=0.5),
+    "an_empty_stratum_with_the_small_reason": lambda d: _empty_the_top(d, rp.STRATUM_TOO_FEW),
+    "the_strata_at_another_depth": lambda d: d["active_egg_strata"].update(depth=4),
+    "the_strata_with_the_rbf_kernel": lambda d: d["active_egg_strata"].update(kernel="rbf"),
+    "the_strata_at_another_tau": lambda d: d["active_egg_strata"].update(tau=15),
+    "the_count_under_4_names_another_event": lambda d: d["active_egg_strata"]["below_4"].update(
+        event_ids=[101, 103]
+    ),
+    "a_stratum_row_missing_from_the_table": lambda d: _drop_stratum_row(d, "active eggs [4, 15)"),
+    "a_stratum_row_off_its_stratum": lambda d: _stratum_row(d, "active eggs [15, 40)").update(
+        p_value=0.69
+    ),
+    "the_strata_beside_another_p": lambda d: [
+        d["active_egg_strata"].update(headline_p=0.5),
+        *(
+            row.update(headline_p=0.5)
+            for row in d["arms"]["rows"]
+            if row["arm"].startswith("active eggs")
+        ),
+    ],
+}
+
+
+def _egg_count(d: dict[str, Any], event: int, count: int) -> None:
+    """Record ``event``'s active-egg count as ``count``, its stratum lists left as they were."""
+    for entry in d["active_egg_strata"]["events"]:
+        if entry["event"] == event:
+            entry["active_eggs"] = count
+
+
+def _stratum_row(d: dict[str, Any], label: str) -> dict[str, Any]:
+    row: dict[str, Any] = next(r for r in d["arms"]["rows"] if r["arm"] == label)
+    return row
+
+
+def _stratum_field(d: dict[str, Any], k: int, field: str, value: Any) -> None:
+    """Set stratum ``k``'s ``field`` in the block and in its row of §8's table alike."""
+    block = d["active_egg_strata"]["strata"][k]
+    block[field] = value
+    _stratum_row(d, block["label"])[field] = value
+
+
+def _empty_the_top(d: dict[str, Any], reason: str) -> None:
+    """Move event 107 from 40 eggs to 39, so [15, 40) holds three events and 40 or more none, the
+    empty stratum recorded not run with ``reason``. With :data:`rp.STRATUM_EMPTY` it is §8's."""
+    _egg_count(d, 107, 39)
+    middle, top = d["active_egg_strata"]["strata"][1:]
+    middle["event_ids"].append(107)
+    _stratum_field(d, 1, "n_events", 3)
+    top.update(event_ids=[], n_events=0, n_baselines=0, not_run=reason)
+
+
+def _drop_stratum_row(d: dict[str, Any], label: str) -> None:
+    d["arms"]["rows"] = [r for r in d["arms"]["rows"] if r["arm"] != label]
+    d["arms"]["count"] = len(d["arms"]["rows"])
+
+
+def _one_baseline_in_the_middle(d: dict[str, Any]) -> None:
+    """[15, 40)'s two events with one baseline between them, recorded not run, its row gone."""
+    d["active_egg_strata"]["strata"][1].update(
+        n_baselines=1, statistic=None, p_value=None, not_run=rp.STRATUM_TOO_FEW
+    )
+    _drop_stratum_row(d, "active eggs [15, 40)")
+
+
+#: Strata records §8 accepts that differ from the fixture's, each read without a failure.
+_STRATA_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
+    # [15, 40)'s two events with one baseline between them: the unbiased MMD² needs two.
+    "two_events_and_one_baseline_not_run": lambda d: _one_baseline_in_the_middle(d),
+    "an_empty_stratum_not_run": lambda d: _empty_the_top(d, rp.STRATUM_EMPTY),
 }
 
 
@@ -868,6 +1590,16 @@ class TestThePhase3Guards:
     def test_the_unchanged_record_reads(self, world: World) -> None:
         config = Phase3Config.from_registered(world.registered)
         assert mso.phase3_record_failures(_phase3_doc(world), config=config) == []
+
+    @pytest.mark.parametrize("name", sorted(_STRATA_ACCEPTED))
+    def test_a_stratum_not_run_as_section_8_reads_it_is_read(self, world: World, name: str) -> None:
+        """Oracle: the run state §6.1's estimator gives each stratum by its own counts, two events
+        and two baselines or not run. A stratum recorded not run where the estimator is undefined,
+        with its row absent from §8's table, is §8's record and is read."""
+        doc = copy.deepcopy(_phase3_doc(world))
+        _STRATA_ACCEPTED[name](doc)
+        config = Phase3Config.from_registered(world.registered)
+        assert mso.phase3_record_failures(doc, config=config) == []
 
     @pytest.mark.parametrize("name", sorted(_PHASE3_ONE_CHANGE))
     def test_one_change_is_refused(self, world: World, name: str) -> None:
@@ -883,6 +1615,74 @@ class TestThePhase3Guards:
         world.edit("phase3", lambda d: d.update(synthetic_stand_in=True))
         assert script.main(world.argv()) == 1
         assert not world.out.exists()
+
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("the_locus_block_at_another_c", 1),
+            ("a_grid_short_a_cell", 1),
+            ("a_rung_at_another_tau", 1),
+            # The mirror: the same record with one change that each guard accepts (a cell's own
+            # p moved, the locus block re-written at c = 0.5) is read and the report written.
+            ("unchanged", 0),
+        ],
+    )
+    def test_the_new_guards_refuse_through_the_driver(
+        self, world: World, name: str, status: int
+    ) -> None:
+        """Each guard added for the four reporting obligations (2026-12-04), driven through
+        ``scripts/study1_outcome.py``: a refusal exits 1 and writes nothing; the mirror exits 0.
+        Each change is one only that guard sees (``test_one_change_is_refused``)."""
+        if name == "unchanged":
+            world.edit(
+                "phase3",
+                lambda d: (
+                    d["test_a_grid"][0].update(p_value=0.01),
+                    d["test_b_carrying_locus"].update(c_phi=0.5, tau=3),
+                ),
+            )
+        else:
+            world.edit("phase3", _PHASE3_ONE_CHANGE[name])
+        assert script.main(world.argv()) == status
+        assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+
+class TestTheStrataGuardsThroughTheDriver:
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("an_event_counted_into_another_stratum", 1),
+            ("the_run_counts_another_n", 1),
+            ("a_stratum_cut_at_16", 1),
+            ("a_stratum_row_missing_from_the_table", 1),
+            ("no_strata_block", 1),
+            # The mirror: a change every strata audit accepts.
+            ("unchanged", 0),
+        ],
+    )
+    def test_the_strata_audits_refuse_through_the_driver(
+        self, world: World, name: str, status: int
+    ) -> None:
+        """§8's active-egg strata audited through ``scripts/study1_outcome.py``: a record whose
+        strata are not cut by its events' own counts, do not sum to its event count, are not cut
+        at §8's edges, or disagree with §8's table, exits 1 and writes nothing. The mirror moves
+        event 104 from 14 to 4 active eggs, still [4, 15), and stratum [4, 15)'s p in the block and
+        its row alike; it is read, and the report states the moved p."""
+        if name == "unchanged":
+
+            def accepted(d: dict[str, Any]) -> None:
+                _egg_count(d, 104, 4)
+                _stratum_field(d, 0, "p_value", 0.04)
+
+            world.edit("phase3", accepted)
+        else:
+            world.edit("phase3", _PHASE3_ONE_CHANGE[name])
+        assert script.main(world.argv()) == status
+        out = world.out / mso.OUTCOME_REPORT_FILE
+        assert out.exists() is (status == 0)
+        if status == 0:
+            stated = json.loads(out.read_text())["active_egg_strata"]
+            assert stated["strata"][0]["p_value"] == 0.04
 
 
 #: One change each to the Phase-5 record, every one a single audit's.

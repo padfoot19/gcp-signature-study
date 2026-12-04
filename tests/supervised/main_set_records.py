@@ -5,9 +5,13 @@ Where each comes from, so a reader can judge what each test of the composer rest
 hand here):
 
 - **Phase 3.** The record's body is :func:`phase3_body`. Its Test B blocks are the driver's own
-  serialiser (``driver._test_b``) on a real :class:`~gcpsig.supervised.test_b.TestBResult`, its gate
+  serialiser (``driver._test_b``) on a real :class:`~gcpsig.supervised.test_b.TestBResult`, its
+  §6.1 grid the driver's ``driver._test_a`` on a :class:`~gcpsig.supervised.test_a.TestAResult` per
+  cell, its gate
   block the driver's own (``driver._gate_block``) on a real §6.8.6 gate
-  (:func:`gcpsig.controls.genuineness.genuineness_gate`), and it is written by the driver's writer
+  (:func:`gcpsig.controls.genuineness.genuineness_gate`), its §8 active-egg strata the driver's
+  serialiser (``ActiveEggStrata.record``) on strata typed here (:func:`strata`), whose rows in §8's
+  table are the driver's too (``ActiveEggStrata.rows``), and it is written by the driver's writer
   (:func:`gcpsig.supervised.phase3.record.write_phase3_record`). Its other keys are typed here; the
   slow driver test (``tests/supervised/phase3/test_driver.py``,
   ``test_the_composer_fixtures_record_has_the_drivers_shape``) compares this body's shape with the
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -45,7 +50,14 @@ from gcpsig.network.phase5 import Phase5Result
 from gcpsig.network.phase5_run import Phase5Run
 from gcpsig.supervised.phase3 import driver
 from gcpsig.supervised.phase3 import record as rec
-from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.phase3.reports import (
+    STRATA_STREAM,
+    STRATUM_TOO_FEW,
+    ActiveEggStrata,
+    Stratum,
+)
+from gcpsig.supervised.phase3.run import KERNELS, Phase3Config
+from gcpsig.supervised.test_a import TestAResult
 from gcpsig.supervised.test_b import run_test_b_on_features
 from tests.controls.test_genuineness import _gate, _roster
 
@@ -68,6 +80,35 @@ def _test_b_block(seed: int) -> dict[str, Any]:
         tau=3,
     )
     return driver._test_b(result)
+
+
+def grid_cells(p_values: Mapping[tuple[int, int, str], float]) -> list[dict[str, Any]]:
+    """§6.1's 24 cells, each the driver's own serialiser (``driver._test_a``) on a TestAResult.
+
+    Each cell's p is ``p_values``' where it names the cell, else 0.5; its MMD² is a distinct value
+    per cell, so a reader that took one cell for another is seen.
+    """
+    cells = []
+    for i, (t, depth, kernel) in enumerate(
+        (t, depth, kernel)
+        for t in (60, 300, 900, 3600)
+        for depth in (4, 5, 6)
+        for kernel in KERNELS
+    ):
+        result = TestAResult(
+            mmd_squared=1e-6 * (i + 1),
+            p_value=p_values.get((t, depth, kernel), 0.5),
+            permutation_distribution=np.zeros(1),
+            B=10_000,
+            depth=depth,
+            T_seconds=t,
+            c_phi=0.5,
+            kernel=kernel,
+            n_event_paths=14,
+            n_baseline_paths=140,
+        )
+        cells.append(driver._test_a(result))
+    return cells
 
 
 def gate_report(verdict: str = "not_applicable") -> GenuinenessReport:
@@ -100,31 +141,46 @@ def phase3_body(
     lag_excess: dict[int, float] | None = None,
     lag_covariance: list[list[float]] | None = None,
     arms: list[dict[str, Any]] | None = None,
+    grid_p: Mapping[tuple[int, int, str], float] | None = None,
+    carrying_locus: Mapping[str, Any] | None = None,
+    decision: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``."""
+    """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``.
+
+    ``grid_p`` sets §6.1's cells' p (:func:`grid_cells`; the headline cell's defaults to the
+    decision's ``central_p``), ``carrying_locus`` replaces fields of the carrying rule's Test B
+    block, and ``decision`` fields of ``test_a_decision``. ``arms`` replaces §8's arm rows; the
+    active-egg strata's rows (:func:`strata`, read beside the decision's ``central_p``) follow
+    them, as the driver appends them.
+    """
     test_b = _test_b_block(1)
-    carrying = {"rule": carrier, **_test_b_block(2)}
+    carrying = {"rule": carrier, **_test_b_block(2), **(carrying_locus or {})}
+    test_a_decision = {
+        "p": 0.5,
+        "carrier": carrier,
+        "central_p": 0.25,
+        "period_pair_p": period_p,
+        "statistic": 1e-5,
+        "floor": config.effect_threshold,
+        "interval": [-1e-5, 2e-5],
+        **(decision or {}),
+    }
+    grid = grid_cells({(900, 5, "linear"): test_a_decision["central_p"], **(grid_p or {})})
     if lag_excess is not None:
         carrying["lag_excess"] = dict(lag_excess)
     if lag_covariance is not None:
         carrying["lag_excess_covariance"] = lag_covariance
     report = gate_report(gate)
     rows = arms if arms is not None else [_arm_row("out_of_bound_excluded", test) for test in "ABC"]
+    egg_strata = strata(headline_p=test_a_decision["central_p"])
+    rows = [*rows, *(asdict(row) for row in egg_strata.rows())]
     return {
         "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
         "config": asdict(config),
         "zones": dict(zip("ABC", zones, strict=True)),
         "verdict": verdict,
         "window_robust": window_robust,
-        "test_a_decision": {
-            "p": 0.5,
-            "carrier": carrier,
-            "central_p": 0.25,
-            "period_pair_p": period_p,
-            "statistic": 1e-5,
-            "floor": config.effect_threshold,
-            "interval": [-1e-5, 2e-5],
-        },
+        "test_a_decision": test_a_decision,
         "period_rule": {
             "events": len(period_events),
             "event_ids": list(period_events),
@@ -146,7 +202,7 @@ def phase3_body(
             "test_d": {},
         },
         "locus": locus,
-        "test_a_grid": [],
+        "test_a_grid": grid,
         "test_a_interval": [-1e-5, 2e-5],
         "test_b": test_b,
         "test_b_locus_c": _test_b_block(2),
@@ -196,7 +252,41 @@ def phase3_body(
         "null_stratum": None,
         "exclusions": {},
         "arms": {"count": len(rows), "rows": rows, "not_run": {"error_list": "not run"}},
+        "active_egg_strata": egg_strata.record(),
     }
+
+
+#: The strata's events, each with its headline window's active-egg count: 2 and 3 enter no
+#: stratum; 4 and 14 are [4, 15); 15 and 39 are [15, 40); 40 alone is 40 or more, too few to run.
+STRATA_EGGS: tuple[tuple[int, int], ...] = (
+    (101, 2),
+    (102, 3),
+    (103, 4),
+    (104, 14),
+    (105, 15),
+    (106, 39),
+    (107, 40),
+)
+
+
+def strata(*, headline_p: float) -> ActiveEggStrata:
+    """§8's active-egg strata on :data:`STRATA_EGGS`: two run, one too small, two under 4.
+
+    The two run have distinct statistics and p's, one under 0.05, so a reader that took one for
+    the other, or read a stratum beside the wrong p, is seen.
+    """
+    return ActiveEggStrata(
+        rule="central",
+        tau=3,
+        active_eggs=STRATA_EGGS,
+        below_4=(101, 102),
+        strata=(
+            Stratum(4, 15, (103, 104), 20, (STRATA_STREAM, 0), 2e-6, 0.03, None),
+            Stratum(15, 40, (105, 106), 19, (STRATA_STREAM, 1), -1e-6, 0.7, None),
+            Stratum(40, None, (107,), 10, (STRATA_STREAM, 2), None, None, STRATUM_TOO_FEW),
+        ),
+        headline_p=headline_p,
+    )
 
 
 def _arm_row(arm: str, test: str) -> dict[str, Any]:
