@@ -12486,3 +12486,33 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 **Measurements affected:** none. No measurement has been recorded under §6.9.9's validation.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-03.
+
+## 2026-12-04 — §9.4 at lock: the joint false-positive rate is the surviving battery's at its locked minimums, and each event category is a power cell of its own
+
+**Status of analysis at time of amendment:** none on the archive. No main-set file has been read. §9.4's lock-time producer is being built; nothing was run for this entry.
+- **Found by:** building §9.4's lock-in battery driver (`s1-battery-power-calibration`, `s1-battery-joint-fp-fallback`). Amendment 2026-11-30 (second entry) has the ladder raise a failing test's minimums and the fallback re-estimate the joint rate "on the tests that remain", and leaves three things open. The seven nulls are drawn once, and nothing says at which minimums they are read when the ladder raises one. Nothing says whether the first joint rate, at α, leaves out a test the power gate has demoted. And the design runs split the categories at random, so one category's cell stood for all three; at lock each event carries its coding.
+- **Decided:** by the owner on 2026-12-04, the recommended option of two put in each of three questions.
+
+**Sections affected:**
+- `pre_registration.md` §9.4 (the §6.9.3 power bullet; the joint false-positive rate) and Appendix A ("Joint false-positive target").
+- **No cascade into `proposal_v2.tex`:** its battery item states the joint rate, the two readings and the ladder, and none of the minimums the nulls are read at, the tests the rate is read on, or the category cells.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decisions** (the owner, 2026-12-04).
+- **The nulls at the locked minimums.** The joint false-positive rate is read at the minimums each test locks. Where the ladder raises a minimum, the nulls' replicates are re-read at the locked minimums on the same draws (the same seeds), so the rate describes the battery that runs.
+- **Demoted tests left out at both levels.** A test the power gate demotes is left out of §7.7's rules in the joint rate at α = 0.05, as it is in the fallback's re-estimate, as §7.7's rules will run it (§10: "excluded from the §7.7 attribution rules").
+- **A power cell per category.** Each of §6.9.3's categories is a power cell of its own, the injection in each in turn, and §6.9.3 reaches 80% only if every one of them does, on both readings, as §6.9.1's three family cells each must.
+
+**Chosen over:**
+- **The nulls at the provisional minimums,** read once at step 0 as the design runs did: cheapest, and where a minimum rose it rates a battery that differs from the locked one. A stricter minimum plausibly lowers false positives, and that is not measured.
+- **Every test engaged in the first rate,** the amendment's wording read literally: it rates a battery that never runs.
+- **One category cell,** as the design runs had: under the coding the categories differ in size, and one category's power no longer stands for the others.
+
+**What it does not settle.** The cost of the second pass over the nulls when a minimum rises is not measured. At the design runs' counts the period reading's seven nulls run to about 14,000 core-hours if every one goes to 2,000; a second pass at most doubles that, and only when the ladder raises a minimum.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-11-22 (second entry) — **unaffected**. The central reading's gate, a design measurement: its joint rate was read with every test engaged at the provisional minimums and one category cell, and it stands as measured. This entry governs the lock-time reading.
+- `docs/alternatives_diagnostics.md` 2026-11-28 — **unaffected**. The period reading's stage one, a design measurement, read the same way; it stands as measured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.
+
