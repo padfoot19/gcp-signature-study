@@ -39,7 +39,7 @@ from typing import Any, Final
 
 from gcpsig.acquisition.phase1_run import require_reproduced
 from gcpsig.acquisition.registry import EventRegistry
-from gcpsig.controls.genuineness import excluded_by_share_cap
+from gcpsig.controls.genuineness import GenuinenessReport, excluded_by_share_cap
 from gcpsig.eventset.admission import admit_windows
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.eventset.matching import MatchedWindow, match_contrast
@@ -343,6 +343,77 @@ def _test_b(result: TestBResult) -> dict[str, object]:
         "odd_share": result.odd_share,
         "persistence_share": result.persistence_share,
         "lag_excess": result.lag_excess,
+        # §6.2's "with their sampling covariance", which §7.8-C2's lag reading reads beside the
+        # excesses (:func:`gcpsig.supervised.lag_structure.classify_lag_readout`). Empty where the
+        # result has no lag readout.
+        "lag_excess_covariance": result.lag_excess_covariance,
+    }
+
+
+def _gate_axes(gate: GenuinenessReport) -> list[dict[str, object]]:
+    """§6.8.6's per-axis report, as the record carries it (``s1-genuineness-gate-inoperative-axis-report``).
+
+    Each axis with its status, so an axis with no admissible subset reads non-triggering by
+    construction rather than survived; every subset's R_s and admissible flag; the minimum
+    ES_without over its admissible subsets, whether it keeps the cut and clears the floor; and the
+    minimum over all its subsets beside it.
+    """
+    return [
+        {
+            "axis": axis.axis.value,
+            "status": axis.status.value,
+            "rows": [
+                {
+                    "family": row.subset.family.value,
+                    "name": row.subset.name,
+                    "share": row.subset.event_window_share,
+                    "es_without": row.subset.es_without,
+                    "attenuation": row.attenuation,
+                    "admissible": row.admissible,
+                }
+                for row in axis.rows
+            ],
+            "min_es_without": axis.min_es_without,
+            "keeps_cut": axis.keeps_cut,
+            "clears_floor": axis.clears_floor,
+            "min_es_without_all_subsets": axis.min_es_without_all_subsets,
+        }
+        for axis in gate.axes
+    ]
+
+
+def _gate_block(gate: GenuinenessReport, rule: str) -> dict[str, object]:
+    """§6.8.6's gate as the record carries it: the verdict, its inputs, every subset and each axis."""
+    return {
+        "rule": rule,
+        "verdict": gate.verdict.value,
+        "es_full": gate.es_full,
+        "es_floor": gate.es_floor,
+        "triggering_subset": (
+            gate.triggering_subset.name if gate.triggering_subset is not None else None
+        ),
+        "subsets": [
+            {
+                "family": subset.family.value,
+                "name": subset.name,
+                "share": subset.event_window_share,
+                "es_without": subset.es_without,
+            }
+            for subset in gate.subsets
+        ],
+        # Each subset of a triggering family whose share keeps it from triggering, disclosed (the
+        # owner's decision of 2026-12-03): on a period-carried rejection on the registered
+        # calendar, the year 2011, 47 of 464 events.
+        "cap_excluded": [
+            {
+                "family": subset.family.value,
+                "name": subset.name,
+                "share": subset.event_window_share,
+            }
+            for subset in excluded_by_share_cap(gate.subsets, share_cap=gate.share_cap)
+        ],
+        # §6.8.6's "Reporting. Per axis": each axis's status, R_s and flags, and its minima.
+        "axes": _gate_axes(gate),
     }
 
 
@@ -541,6 +612,8 @@ def run_phase3(
     )
     table = ArmsTable(tuple(rows))
     return {
+        # The span the run read, which the post-lock reading checks is the main set (§4.3).
+        "span": {"first_day": first_day.isoformat(), "last_day": last_day.isoformat()},
         "config": asdict(config),
         "zones": {"A": zone_a.value, "B": zone_b.value, "C": zone_c.value},
         "verdict": verdict.verdict.value,
@@ -556,6 +629,9 @@ def run_phase3(
         },
         "period_rule": {
             "events": len(prepared.period.event_ids),
+            # The events in the rule, in block order: Phase 5 builds the same blocks through the
+            # same helper, so the post-lock reading checks its record names these.
+            "event_ids": list(prepared.period.event_ids),
             "tiles": int(prepared.period.sums.n_tiles.sum()),
             "left": {str(e): why for e, why in sorted(prepared.period.left.items())},
             "statistic_keep": period.statistic_keep,
@@ -578,6 +654,11 @@ def run_phase3(
         "test_a_interval": list(interval),
         "test_b": _test_b(test_b),
         "test_b_locus_c": _test_b(locus_b),
+        # The carrying rule's Test B at c = 0.5, the one §7.6's locus read: the central's
+        # (``test_b_locus_c``) or the period rule's on one row a schedule. §7.8-C2's lag reading
+        # reads its lag excesses and their covariance, which do not depend on c (amendment
+        # 2026-11-25: every reading of Test A on the event set reads the carrying reading).
+        "test_b_carrying_locus": {"rule": reading.carrier, **_test_b(locus_result)},
         "test_c": {
             "auc": test_c.full_signature_auc,
             "interval": list(read_c.interval),
@@ -603,39 +684,16 @@ def run_phase3(
         "tau_rung": {
             "tau": TAU_RUNG,
             "test_a": _test_a(rung_a),
-            "test_b": {**_test_b(rung_b), "tau": TAU_RUNG, "lag_excess": "read at tau_s = 3 only"},
+            "test_b": {
+                **_test_b(rung_b),
+                "tau": TAU_RUNG,
+                "lag_excess": "read at tau_s = 3 only",
+                "lag_excess_covariance": "read at tau_s = 3 only",
+            },
         },
         "test_d": {"is_robust": test_d.is_robust, "curve": robustness_curve(test_d)},
         "test_b_locus_rule": reading.carrier,
-        "gate": {
-            "rule": reading.carrier,
-            "verdict": gate.verdict.value,
-            "es_full": gate.es_full,
-            "es_floor": gate.es_floor,
-            "triggering_subset": (
-                gate.triggering_subset.name if gate.triggering_subset is not None else None
-            ),
-            "subsets": [
-                {
-                    "family": subset.family.value,
-                    "name": subset.name,
-                    "share": subset.event_window_share,
-                    "es_without": subset.es_without,
-                }
-                for subset in gate.subsets
-            ],
-            # Each subset of a triggering family whose share keeps it from triggering, disclosed
-            # (the owner's decision of 2026-12-03): on a period-carried rejection on the
-            # registered calendar, the year 2011, 47 of 464 events.
-            "cap_excluded": [
-                {
-                    "family": subset.family.value,
-                    "name": subset.name,
-                    "share": subset.event_window_share,
-                }
-                for subset in excluded_by_share_cap(gate.subsets, share_cap=gate.share_cap)
-            ],
-        },
+        "gate": _gate_block(gate, reading.carrier),
         "signed_shift": shift,
         "echo": echo_report(headline, config),
         "null_stratum": null_stratum_report(prepared.null_stratum, config)

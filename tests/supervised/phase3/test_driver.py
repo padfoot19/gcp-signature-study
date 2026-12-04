@@ -9,6 +9,7 @@ record's provenance as ``write_phase3_record`` states it.
 from __future__ import annotations
 
 import json
+from dataclasses import asdict as dataclasses_asdict
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -152,9 +153,9 @@ def test_preparing_twice_gives_the_same_contrasts(setting: dict[str, Any]) -> No
     assert first.refused_arms == {"error_list": first.refused_arms["error_list"]}
 
 
-def test_the_run_reads_the_blocks_p_and_its_own_zones(
-    setting: dict[str, Any], tmp_path: Path
-) -> None:
+@pytest.fixture(scope="module")
+def ran(setting: dict[str, Any]) -> dict[str, Any]:
+    """Test C's blocks for every contrast, composed, and ``run_phase3``'s body on them."""
     prepared = setting["prepared"]
     headline = prepared.contrasts[900]
     blocks = [
@@ -207,6 +208,29 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         last_day=LAST,
         test_c_reads={"primary": read, "period": period_read, **arm_reads},
     )
+    return {
+        "prepared": prepared,
+        "headline": headline,
+        "observed": observed,
+        "read": read,
+        "p": p,
+        "period_contrast": period_contrast,
+        "period_observed": period_observed,
+        "period_read": period_read,
+        "arm_reads": arm_reads,
+        "body": body,
+    }
+
+
+def test_the_run_reads_the_blocks_p_and_its_own_zones(
+    setting: dict[str, Any], ran: dict[str, Any], tmp_path: Path
+) -> None:
+    from gcpsig.supervised.phase3.run import period_arm_name
+
+    prepared, headline, body = ran["prepared"], ran["headline"], ran["body"]
+    observed, read, p = ran["observed"], ran["read"], ran["p"]
+    period_contrast, period_observed = ran["period_contrast"], ran["period_observed"]
+    period_read, arm_reads = ran["period_read"], ran["arm_reads"]
     assert body["test_c"]["label_permutation_p"] == p
     # §6.3's interval is the permutation shift on the same blocks (amendment 2026-11-19), and the
     # zone reads it: at p ≥ 0.20 Test C is a clean null whatever the per-fold interval says.
@@ -427,6 +451,161 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
     weeks = dict(zip(prepared.period.event_ids, prepared.period.weeks, strict=True))
     assert weeks[1] == (-1, 1, -2, -3, 3)
     assert weeks[2] == (-1, 1, -2, 2, -3)
+
+
+# ------------------------------------------------- what the record carries for the outcome report
+
+
+def test_the_record_carries_the_lag_readout_with_its_covariance(
+    setting: dict[str, Any], ran: dict[str, Any], tmp_path: Path
+) -> None:
+    """§6.2: Test B reports the lag excesses "with their sampling covariance", and §7.8-C2 reads
+    them on the carrying rule's Test B. Oracle: Test B's own results, recomputed here, and the lag
+    reading of the result object, which the record's readout must give again after JSON."""
+    from gcpsig.supervised.lag_structure import classify_lag_readout, classify_lag_structure
+    from gcpsig.supervised.phase3.period import period_locus_result
+    from gcpsig.supervised.phase3.run import LOCUS_C, headline_test_b
+
+    body, prepared, headline = ran["body"], ran["prepared"], ran["headline"]
+    central = headline_test_b(headline, CONFIG, c_phi=CONFIG.c_phi)
+    np.testing.assert_array_equal(
+        body["test_b"]["lag_excess_covariance"], central.lag_excess_covariance
+    )
+    carrier = body["test_a_decision"]["carrier"]
+    locus = (
+        headline_test_b(headline, CONFIG, c_phi=LOCUS_C)
+        if carrier == "central"
+        else period_locus_result(
+            prepared.period,
+            c_phi=LOCUS_C,
+            n_permutations=CONFIG.B,
+            tau=3,
+            exploratory_reason=CONFIG.exploratory_reason,
+        )
+    )
+    carrying = body["test_b_carrying_locus"]
+    assert carrying["rule"] == carrier == body["test_b_locus_rule"]
+    assert carrying["lag_excess"] == locus.lag_excess
+    np.testing.assert_array_equal(carrying["lag_excess_covariance"], locus.lag_excess_covariance)
+    assert np.asarray(carrying["lag_excess_covariance"]).shape == (3, 3)
+    path = tmp_path / "phase3_record.json"
+    rec.write_phase3_record(body, path, config=CONFIG)
+    back = json.loads(path.read_text())
+    readout = back["test_b_carrying_locus"]
+    excess = {int(k): v for k, v in readout["lag_excess"].items()}
+    assert classify_lag_readout(
+        excess, np.asarray(readout["lag_excess_covariance"])
+    ) is classify_lag_structure(locus)
+    assert back["tau_rung"]["test_b"]["lag_excess_covariance"] == "read at tau_s = 3 only"
+
+
+def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> None:
+    """§6.8.6, "Reporting. Per axis". Oracle: the rule read here from the record's own subsets:
+    R_s = ES_without / ES_full; a subset is admissible when its family can trigger and its share
+    is in (0, 10%]; an axis with none admissible is non-triggering by construction, its minimum
+    over admissible subsets undefined."""
+    gate = ran["body"]["gate"]
+    axes = {a["axis"]: a for a in gate["axes"]}
+    assert set(axes) == {"network_composition", "egg_identity", "temporal", "instrumental"}
+    rows = [row for a in gate["axes"] for row in a["rows"]]
+    assert sorted((r["family"], r["name"], r["share"], r["es_without"]) for r in rows) == sorted(
+        (s["family"], s["name"], s["share"], s["es_without"]) for s in gate["subsets"]
+    )
+    triggering = {"single_egg", "calendar_year", "integrity_sliver"}
+    for axis in gate["axes"]:
+        for row in axis["rows"]:
+            assert row["admissible"] is (row["family"] in triggering and 0.0 < row["share"] <= 0.10)
+            if gate["es_full"] > 0.0:
+                assert row["attenuation"] == pytest.approx(row["es_without"] / gate["es_full"])
+        admissible = [r["es_without"] for r in axis["rows"] if r["admissible"]]
+        if admissible:
+            assert axis["min_es_without"] == min(admissible)
+        else:
+            assert axis["status"] == "non_triggering_by_construction"
+            assert axis["min_es_without"] is None
+        assert axis["min_es_without_all_subsets"] == min(r["es_without"] for r in axis["rows"])
+    # Three eggs, each a third of the cells, and one year holding every event: the egg and
+    # temporal axes have no admissible subset on this archive.
+    assert axes["egg_identity"]["status"] == "non_triggering_by_construction"
+    assert axes["temporal"]["status"] == "non_triggering_by_construction"
+
+
+def test_the_record_names_its_span_and_the_period_rules_events(ran: dict[str, Any]) -> None:
+    body = ran["body"]
+    assert body["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
+    assert body["period_rule"]["event_ids"] == list(ran["prepared"].period.event_ids)
+    assert len(body["period_rule"]["event_ids"]) == body["period_rule"]["events"]
+
+
+def test_the_outcome_composers_reader_reads_the_drivers_record(
+    ran: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The composer's Phase-3 reader on the record this driver wrote. The fields a real run writes
+    otherwise are set as it writes them: its kind, the Phase-1 verdict it was released on, the
+    registry it read, K's configuration, the main set's span and a clean manifest. Every other
+    field is the driver's, so the reader reads the driver's own shape (testing_instructions
+    §2.8)."""
+    import gcpsig.controls.runners._verdict as verdict_module
+    from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+    from gcpsig.config import MAIN_SET
+    from gcpsig.supervised.main_set_outcome import read_phase3_record
+
+    body = ran["body"]
+    config = replace(CONFIG, B=10_000, exploratory_reason=None)
+    real = {
+        **body,
+        "config": dataclasses_asdict(config),
+        "span": {"first_day": MAIN_SET[0].isoformat(), "last_day": MAIN_SET[1].isoformat()},
+        "synthetic_stand_in": False,
+        "phase1_verdict": {"git_commit": "a" * 40, "sha256": "b" * 64},
+        "registry": {"path": "/data/raw/pred_formal.html", "sha256": REGISTRY_SNAPSHOT_SHA256},
+    }
+    manifest = {"files": {"src/gcpsig/__init__.py": "c" * 40}, "driver": None, "clean": True}
+    monkeypatch.setattr(verdict_module, "import_manifest", lambda: manifest)
+    path = tmp_path / "phase3_record.json"
+    rec.write_phase3_record(real, path, config=config)
+    reading = read_phase3_record(json.loads(path.read_text()), config=config)
+    assert reading.verdict.value == body["verdict"]
+    assert [z.value for z in (reading.test_a_zone, reading.test_b_zone, reading.test_c_zone)] == [
+        body["zones"][k] for k in "ABC"
+    ]
+    assert reading.carrier == body["test_a_decision"]["carrier"]
+    assert reading.genuineness_gate.value == body["gate"]["verdict"]
+    assert reading.period_event_ids == tuple(body["period_rule"]["event_ids"])
+    assert reading.lag_excess == body["test_b_carrying_locus"]["lag_excess"]
+    assert len(reading.arms) == body["arms"]["count"]
+
+
+def test_the_composer_fixtures_record_has_the_drivers_shape(ran: dict[str, Any]) -> None:
+    """``tests/supervised/main_set_records.phase3_body`` types the Phase-3 record's other keys by
+    hand; this holds it to the driver's: the same top-level keys, and the same shape in every block
+    the composer's reader reads. Shapes, not values: a key the driver does not write, or one it
+    writes that the fixture lacks, fails here."""
+    from tests.supervised.main_set_records import phase3_body, shape, shapes_agree
+
+    real = json.loads(json.dumps(ran["body"], default=rec._jsonable))
+    fake = json.loads(json.dumps(phase3_body(config=CONFIG), default=rec._jsonable))
+    assert set(fake) == set(real)
+    read = (
+        "span",
+        "config",
+        "zones",
+        "verdict",
+        "window_robust",
+        "test_a_decision",
+        "locus",
+        "test_b",
+        "test_b_carrying_locus",
+        "test_b_locus_rule",
+        "gate",
+        "arms",
+    )
+    for key in read:
+        assert shapes_agree(shape(fake[key]), shape(real[key])), key
+    period = {k: v for k, v in real["period_rule"].items() if k != "test_d"}
+    assert shapes_agree(
+        shape({k: v for k, v in fake["period_rule"].items() if k != "test_d"}), shape(period)
+    )
 
 
 def test_blocks_from_another_contrast_or_with_a_gap_are_refused(setting: dict[str, Any]) -> None:
