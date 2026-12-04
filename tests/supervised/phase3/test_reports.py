@@ -227,26 +227,181 @@ class TestTheArms:
                 _contrast(), _period(1.0), CONFIG, headline_p={"A": 0.1, "B": 0.1, "C": 0.1}
             )
 
-    def test_the_strata_re_read_the_headline_within_each(self) -> None:
-        contrast = _contrast(seed=5)
-        eggs = {e: (10 if e < 6 else 30) for e in contrast.event_ids}
-        rows = rp.strata_rows(contrast, CONFIG, active_eggs=eggs, headline_p=0.2)
-        assert [r.arm for r in rows] == ["active eggs [4, 15)", "active eggs [15, 40)"]
-        direct = run_test_a_on_features(
-            contrast.events[:6, :DIM5],
-            contrast.baselines[:24, :DIM5],
+
+#: Ten events, each with the active-egg count set here, and their strata cut by hand from §8's
+#: text, "[4, 15), [15, 40) and 40 or more ... fewer than 4 ... enter no stratum": 2 and 3 enter
+#: none; 4, 14, 13 and 5 are [4, 15); 15, 39 and 16 are [15, 40); 40 alone is 40 or more.
+STRATA_EGGS = {0: 2, 1: 3, 2: 4, 3: 14, 4: 15, 5: 39, 6: 40, 7: 13, 8: 16, 9: 5}
+BY_HAND = {"[4, 15)": (2, 3, 7, 9), "[15, 40)": (4, 5, 8), ">= 40": (6,), "under 4": (0, 1)}
+
+
+def _owned(contrast: ContrastFeatures, baseline_owners: tuple[int, ...]) -> ContrastFeatures:
+    """``contrast`` with its baselines' owners replaced, the rows kept."""
+    from dataclasses import replace
+
+    return replace(contrast, baseline_event_ids=baseline_owners)
+
+
+class TestTheActiveEggStrata:
+    """§8's active-egg strata (amendment 2026-10-08, fourth entry). Oracles: each event's count is
+    set here and its stratum cut by hand from §8's text (:data:`BY_HAND`); each stratum's Test A is
+    ``run_test_a_on_features`` on the stratum's own event rows and the rows of the baselines
+    matched to them, on the seed ``SeedSequence(root_seed, (7401, k))`` derived here."""
+
+    @staticmethod
+    def _direct(contrast: ContrastFeatures, events: tuple[int, ...], k: int) -> tuple[Any, int]:
+        ev = [i for i, e in enumerate(contrast.event_ids) if e in events]
+        bl = [i for i, e in enumerate(contrast.baseline_event_ids) if e in events]
+        sequence = np.random.SeedSequence(CONFIG.root_seed, spawn_key=(7_401, k))
+        result = run_test_a_on_features(
+            contrast.events[ev, :DIM5],
+            contrast.baselines[bl, :DIM5],
             depth=5,
             T_seconds=900,
             c_phi=0.5,
             kernel="linear",
             B=200,
-            seed=None,
+            seed=int(sequence.generate_state(1, dtype=np.uint32)[0]),
             exploratory_reason="unit test",
         )
-        assert (rows[0].p_value, rows[0].n_events, rows[0].n_baselines) == (direct.p_value, 6, 24)
+        return result, len(bl)
+
+    def _strata(self) -> rp.ActiveEggStrata:
+        return rp.active_egg_strata(
+            _contrast(n_e=10, seed=5), CONFIG, active_eggs=STRATA_EGGS, headline_p=0.2
+        )
+
+    def test_each_event_is_in_the_stratum_its_own_count_gives(self) -> None:
+        strata = self._strata()
+        assert [s.label for s in strata.strata] == [
+            "active eggs [4, 15)",
+            "active eggs [15, 40)",
+            "active eggs >= 40",
+        ]
+        assert [s.event_ids for s in strata.strata] == [
+            BY_HAND["[4, 15)"],
+            BY_HAND["[15, 40)"],
+            BY_HAND[">= 40"],
+        ]
+        assert strata.below_4 == BY_HAND["under 4"]
+        assert strata.active_eggs == tuple(STRATA_EGGS.items())
+        assert (strata.rule, strata.tau, strata.headline_p) == ("central", 3, 0.2)
+
+    def test_each_stratum_run_is_test_a_on_its_events_and_their_own_baselines(self) -> None:
+        contrast = _contrast(n_e=10, seed=5)
+        strata = self._strata()
+        for k, key in enumerate(("[4, 15)", "[15, 40)")):
+            stratum = strata.strata[k]
+            direct, n_baselines = self._direct(contrast, BY_HAND[key], k)
+            # Four baselines an event in the fixture: they travel with their events.
+            assert n_baselines == 4 * len(BY_HAND[key]) == stratum.n_baselines
+            assert (stratum.statistic, stratum.p_value) == (direct.mmd_squared, direct.p_value)
+            assert stratum.spawn_key == (7_401, k)
+            assert stratum.not_run is None
+
+    def test_each_stratum_draws_its_own_stream(self) -> None:
+        """Two strata holding the same rows draw different permutations: a stream shared by count
+        (the harness rule, ``SeedSequence([RNG_SEED, n_e, n_b])``) would give them one p."""
+        from dataclasses import replace
+
+        contrast = _contrast(n_e=4, seed=6)
+        twin = replace(
+            contrast,
+            events=np.vstack([contrast.events[:2], contrast.events[:2]]),
+            baselines=np.vstack([contrast.baselines[:8], contrast.baselines[:8]]),
+        )
+        strata = rp.active_egg_strata(
+            twin, CONFIG, active_eggs={0: 5, 1: 6, 2: 20, 3: 21}, headline_p=0.2
+        )
+        first, second = strata.strata[0], strata.strata[1]
+        assert first.statistic == second.statistic
+        assert first.p_value != second.p_value
+        assert rp.STRATA_STREAM not in (6_301, 7_101, 7_201, 7_301, 7_601, 7_801)
+
+    def test_a_stratum_of_one_event_is_not_run_and_says_why(self) -> None:
+        alone = self._strata().strata[2]
+        assert alone.event_ids == BY_HAND[">= 40"]
+        assert (alone.statistic, alone.p_value) == (None, None)
+        assert alone.not_run == rp.STRATUM_TOO_FEW
+        assert alone.n_baselines == 4
+
+    def test_two_events_with_one_baseline_between_them_are_not_run(self) -> None:
+        """The unbiased MMD² needs two of each. Events 1 and 2 ([15, 40)) own one baseline
+        between them; events 0 and 3 ([4, 15)) own three."""
+        contrast = _owned(_contrast(n_e=4, per=1, seed=7), (1, 3, 3, 3))
+        strata = rp.active_egg_strata(
+            contrast, CONFIG, active_eggs={0: 5, 1: 20, 2: 20, 3: 6}, headline_p=0.2
+        )
+        short = strata.strata[1]
+        assert (short.event_ids, short.n_baselines) == ((1, 2), 1)
+        assert (short.statistic, short.p_value, short.not_run) == (None, None, rp.STRATUM_TOO_FEW)
+        assert (strata.strata[0].n_baselines, strata.strata[0].not_run) == (3, None)
+
+    def test_an_empty_stratum_is_not_run_with_its_count(self) -> None:
+        contrast = _contrast(n_e=6, seed=8)
+        eggs = dict.fromkeys(contrast.event_ids, 20)
+        strata = rp.active_egg_strata(contrast, CONFIG, active_eggs=eggs, headline_p=0.2)
+        assert [s.not_run for s in strata.strata] == [rp.STRATUM_EMPTY, None, rp.STRATUM_EMPTY]
+        assert [(len(s.event_ids), s.n_baselines) for s in strata.strata] == [
+            (0, 0),
+            (6, 24),
+            (0, 0),
+        ]
+        assert strata.below_4 == ()
+
+    def test_the_rows_are_the_strata_run_read_beside_the_headline(self) -> None:
+        strata = self._strata()
+        rows = strata.rows()
+        assert [r.arm for r in rows] == ["active eggs [4, 15)", "active eggs [15, 40)"]
+        for row, stratum in zip(rows, strata.strata, strict=False):
+            assert (row.statistic, row.p_value) == (stratum.statistic, stratum.p_value)
+            assert (row.n_events, row.n_baselines) == (
+                len(stratum.event_ids),
+                stratum.n_baselines,
+            )
+            assert (row.test, row.headline_p, row.carrier) == ("A", 0.2, "central")
+            assert row.reading == rp.arms_reading(row.p_value, 0.2)
         assert rp.ArmsTable(tuple(rows)).count == 2
+
+    def test_the_record_carries_every_stratum_and_the_count_under_4(self) -> None:
+        strata = self._strata()
+        record: dict[str, Any] = strata.record()
+        assert (record["rule"], record["T_seconds"], record["depth"]) == ("central", 900, 5)
+        assert (record["kernel"], record["tau"], record["n_events"]) == ("linear", 3, 10)
+        assert record["events"] == [{"event": e, "active_eggs": n} for e, n in STRATA_EGGS.items()]
+        assert record["below_4"] == {"n_events": 2, "event_ids": [0, 1]}
+        assert record["headline_p"] == 0.2
+        by_label = {s["label"]: s for s in record["strata"]}
+        top = by_label["active eggs >= 40"]
+        assert (top["lower"], top["upper"], top["event_ids"], top["n_events"]) == (40, None, [6], 1)
+        assert (top["statistic"], top["p_value"], top["not_run"]) == (
+            None,
+            None,
+            rp.STRATUM_TOO_FEW,
+        )
+        low = by_label["active eggs [4, 15)"]
+        assert (low["lower"], low["upper"], low["n_events"], low["n_baselines"]) == (4, 15, 4, 16)
+        assert low["event_ids"] == list(BY_HAND["[4, 15)"])
+        assert (low["statistic"], low["p_value"], low["not_run"]) == (
+            strata.strata[0].statistic,
+            strata.strata[0].p_value,
+            None,
+        )
+        assert low["spawn_key"] == [7_401, 0]
+        assert by_label["active eggs [15, 40)"]["spawn_key"] == [7_401, 1]
+        assert sum(s["n_events"] for s in record["strata"]) + 2 == record["n_events"]
+
+    def test_another_contrast_or_an_uncounted_event_is_refused(self) -> None:
+        from dataclasses import replace
+
+        for contrast in (
+            _contrast("out_of_bound_excluded", n_e=10),
+            replace(_contrast(n_e=10), duration_seconds=300),
+        ):
+            with pytest.raises(ValueError):
+                rp.active_egg_strata(contrast, CONFIG, active_eggs=STRATA_EGGS, headline_p=0.2)
         with pytest.raises(ValueError):
-            rp.strata_rows(contrast, CONFIG, active_eggs={0: 10}, headline_p=0.2)
+            rp.active_egg_strata(_contrast(n_e=10), CONFIG, active_eggs={0: 10}, headline_p=0.2)
 
 
 def test_the_exclusion_report_counts_what_it_names() -> None:

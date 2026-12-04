@@ -460,11 +460,13 @@ coverage:
                  #   kernel, linear headline and RBF                      s1-test-a-rbf-robustness-arm
                  #   out-of-bound trials retained and excluded            s1-out-of-bound-sensitivity
                  #   the error list alone and with errors.html's prose    s1-rotten-egg-prose-arm
-                 #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity (absent)
+                 #   active-egg strata [4,15) [15,40) 40+, <4 counted     s1-active-egg-count-sensitivity
                  # "Reported as standard alongside primary results": every arm reaches the report
-                 # through the Phase-3 run, which is post-lock; none is wired yet.
+                 # through the Phase-3 run, which is post-lock; none is wired yet. (Stale since
+                 # 2026-11-14: the Phase-3 driver writes the arms' table and the strata; the outcome
+                 # composer reads both, 2026-12-04.)
                  # How the arms are read (amendment 2026-11-10, sixth entry): none decides but
-                 # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading (absent)
+                 # Test D, and every arm result sits in one counted table  s1-robustness-arms-reading
                  # §6.1's other three windows are arms too (2026-11-19)     s1-test-a-grid-reading (implemented)
                  "8",
                  # §9.3 and §9.4, reconciled together 2026-10-08. Two E1s and a code decision, all
@@ -7969,7 +7971,7 @@ commitments:
     status: implemented
     symbols:
       - gcpsig.supervised.phase3.reports.arm_rows_two_rules
-      - gcpsig.supervised.phase3.reports.strata_rows
+      - gcpsig.supervised.phase3.reports.active_egg_strata
       - gcpsig.supervised.phase3.reports.ArmsTable
       - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA
     exercised_by:
@@ -7980,6 +7982,9 @@ commitments:
     note: >
       WIRED 2026-11-14 (the Phase-3 driver, piece 7): phase3.driver.run_phase3 assembles the arms and strata into the table, which scripts/study1_phase3_run.py
       runs after K from a clone pinned at R; nothing has run it on the archive.
+      2026-12-04: reports.strata_rows is replaced by reports.active_egg_strata, whose strata run
+      are the same rows of the table, each now on its own permutation stream; it also records the
+      strata not run and the events under 4 (s1-active-egg-count-sensitivity).
       BUILT 2026-11-14 (the Phase-3 driver, piece 6) for Phase 3's share of the table: the
       out-of-bound and error-list arms' Tests A, B and C at the headline configuration, and the
       active-egg strata's headline Test A, each with its statistic, p, counts and the arms reading
@@ -13026,20 +13031,66 @@ commitments:
       The primary analysis is additionally reported stratified by the event window's active-egg
       count into [4, 15), [15, 40) and 40 or more, each event against its own matched baselines;
       events with fewer than 4 active eggs enter no stratum, and their count is reported.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.phase3.reports.active_egg_strata
+      - gcpsig.supervised.phase3.reports.ActiveEggStrata
+      - gcpsig.supervised.phase3.reports.ACTIVE_EGG_STRATA
+      - gcpsig.supervised.phase3.reports.STRATA_STREAM
+      - gcpsig.supervised.phase3.reports.STRATUM_EMPTY
+      - gcpsig.supervised.phase3.reports.STRATUM_TOO_FEW
+      - gcpsig.supervised.main_set_outcome.strata_failures
+      - gcpsig.supervised.main_set_outcome.active_egg_strata_reading
+    exercised_by:
+      - tests/supervised/phase3/test_reports.py
+      - tests/supervised/phase3/test_driver_strata.py
+      - tests/supervised/phase3/test_driver.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      BUILT AND WIRED 2026-12-04. Found partly built: the Phase-3 driver's sixth piece (f82e479,
+      2026-11-14) had reports.strata_rows, the strata's Test A as rows of §8's table, wired into
+      run_phase3. It did not meet this entry: the count of events under 4 was recorded nowhere; a
+      stratum too small to test was dropped from the record without a word (its docstring said the
+      caller reported it, and the caller did not); its permutations drew from the harness rule
+      SeedSequence([RNG_SEED, n_e, n_b]), shared by any test of the same counts; nothing read the
+      strata after the run; and the driver's slow test, on a three-egg archive, put every event
+      under 4, so no stratum ever ran there. Now reports.active_egg_strata, which replaces
+      strata_rows, cuts the headline contrast's events by their headline window's count (prepare_phase3's
+      active_eggs, index.window(...).active_egg_ids, §4.5 criterion 3's count and Window.egg_ids's)
+      and re-reads Test A's headline cell (T = 900 s, L = 5, linear, tau_s = 3) on each stratum's
+      events against their own matched baselines, each stratum on its own stream
+      SeedSequence(root_seed, (STRATA_STREAM = 7401, k)). run_phase3 writes the record's
+      active_egg_strata block (each event's count, the events under 4 with their count, each
+      stratum's events, counts, statistic, p and stream, or why it was not run, and the central p
+      it is read beside) and puts the strata run in §8's table as before. A stratum with no event,
+      or with fewer than two events or two baselines, is recorded not run with its count: the
+      unbiased MMD² is undefined there, and the protocol sets no other minimum (a question for the
+      owner, 2026-12-04, is whether it should). The outcome composer reads the block, audits it
+      against the record (main_set_outcome.strata_failures: the central window's headline cell;
+      the cuts exactly [4, 15), [15, 40), 40 or more; each stratum holding the events its bounds
+      give by their own counts; the counts summing with the count under 4 to the run's; run exactly
+      when two events and two baselines, else the reason; agreement with §8's table; read beside
+      the central p) and states it beside §8's arms (active_egg_strata_reading), deciding nothing.
+      Exercised on a synthetic archive with one egg count per weekday, 2, 3, 4, 14, 15, 39 and 40
+      (test_driver_strata.py, prepare_phase3 then the strata), and end to end through run_phase3
+      on the driver's archive with a fourth egg Monday to Thursday (test_driver.py), each event's
+      count against build_window's Window.egg_ids. The rule read: the central window, since §8
+      names the event window and its §4.5 matched baselines, which only the central rule has, and
+      s1-period-rule-arms records the strata as the amendment of 2026-11-26 left them; §5.3's
+      "Wherever Test A is read on the event set, it is read on the carrying reading" is put to the
+      owner as a question, 2026-12-04, not decided here. Nothing has run on the archive.
       FILED by the §8 reconciliation (2026-10-08), which found the strata as written overlapping at
-      15 and 40 and leaving fewer than 4 eggs in none; one E1, decided by the owner. Unbuilt, like
-      the rest of the Phase-3 reporting (s1-test-a-reporting-grid): the run is post-lock. The count
+      15 and 40 and leaving fewer than 4 eggs in none; one E1, decided by the owner. The count
       is §4.5 criterion 3's, the one baselines are matched on within ±2 (s1-baseline-matching,
-      absent), and on a built window it is the column axis Window.coverage is computed over,
-      Window.egg_ids. Because a baseline's count may differ from its event's, strata are cut on the
-      event's count and its baselines travel with it. The primary analysis sets no minimum egg
-      count; this rule excludes events under 4 from the strata only. The proposal states the
-      strata twice, in §9's robustness set and §4's roster paragraph, and both were amended.
+      implemented and wired since 2026-11-14; this note read "absent" until 2026-12-04), and on a
+      built window it is the column axis Window.coverage is computed over, Window.egg_ids. Because
+      a baseline's count may differ from its event's, strata are cut on the event's count and its
+      baselines travel with it. The primary analysis sets no minimum egg count; this rule excludes
+      events under 4 from the strata only. The proposal states the strata twice, in §9's
+      robustness set and §4's roster paragraph, and both were amended.
       docs/phase4_diagnostics.md 2026-05-15 queues an exploratory Phase-4 refit on the buckets as
       written before this amendment; it is unscheduled and outside this entry.
 
