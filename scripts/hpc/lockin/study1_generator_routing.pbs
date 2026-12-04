@@ -1,0 +1,159 @@
+#!/bin/bash
+# ===========================================================================
+# Generators (ii), (iii) and (v) routed at the §7.1 zones, at the lock-in re-run (NUS Vanda, PBS Pro)
+#
+# WHY: docs/commitment_registry.yaml, s1-generator-routing-at-zones (lock-in reminder 17; amendment
+#   2026-11-12, decision 4; its readings amendment 2026-11-14, third entry). The §9 calibration and
+#   §6.8(v) verdicts keep aggregates (power, median MMD², the joint-verdict counts), not each
+#   replicate's p, effect and interval, and never run Test C or the bootstraps, so the routing
+#   rebuilds the controls' replicates by their own specs and records every value the zones read.
+#   It gates nothing.
+# WHAT: scripts/study1_generator_routing.py (gcpsig.controls.runners.generator_routing), one step
+#   per submission, chosen by STEP:
+#   STEP=check (one job, light): two tiny replicates against the control's own _run_replicate;
+#     exits 4 unless their shared fields are equal.
+#   STEP=task (array, one pack a subjob): tasks PACK*PER_PACK .. +PER_PACK-1 of the plan, WORKERS
+#     at a time, one record each in OUTDIR/records; a recorded task is skipped, so a resubmitted
+#     pack runs only what is missing. INDICES (space-separated) runs those tasks instead, for the
+#     pilot. The plan is 3,400 tasks in order: the null arm's 800 (Test C's shared null), then
+#     (ii)'s 800, (iii)'s 900 and (v)'s 900 (re-derived 2026-12-05 from `plan`).
+#   STEP=compose (one job, light): ZONES (the lock record's effect_threshold, auc_floor,
+#     phase5_floor, test_b_family_wise, test_c_interval, as JSON) and the records into
+#     OUTDIR/routing.json, written once; it refuses records of two commits or two values of c.
+#   c is §9.1's selection, read by the driver from EVENT_SET_VERDICT (the event-set verdict file):
+#     the job passes the verdict, never a typed c.
+# ORDER: after the registration commit R and the §9 event-set calibration, before K. It reads no
+#   archive file.
+# COST (docs/phase6_diagnostics.md 2026-11-16, the tree pilot on Vanda at 450 events and 4,500
+#   baselines, single-threaded, its "largest" column): the draws with Tests A and B and Phase 5, at
+#   most 90 core-s a replicate; Test C, at most 154 (all six of its nested CVs there; this runs the
+#   full signature's one); the §7.6 locus, run where Test A's p < 0.05, at most 18. A generator
+#   replicate is at most 262 core-s and a null one, the draws and Test C alone, at most 244:
+#   800 x 244 + 2,600 x 262 = 876,400 core-s, about 245 core-hours. Not in that figure: the two
+#   10,000-resample bootstraps (unmeasured; each resamples the event rows alone, a 465 x 465 Gram),
+#   and the geometry's growth since the pilot, to 465 events and 4,650 baselines (about 7% on a
+#   cost quadratic in the windows). Packs hold 36 cores to their last wave. Run the pilot first and
+#   price the rest from its records' provenance (wall_s, peak_rss_self_gb):
+#   INDICES="0 1 800 801 1600 1601 2500 2501", one subjob.
+# MEMORY: 1.10 GB a task at peak without Test D in the tree pilot; 36 tasks at 3 GB each is 108 GB,
+#   under the 160 GB asked for. Replace from the pilot's peak.
+# WALLTIME: 4 h. A pack of 360 tasks is 10 waves of 36, each as long as its longest task: at most
+#   about 10 x 280 s, 47 minutes, so 4 h is about 5 times the measured figure (a full node may run
+#   slower than the pilot's ten tasks). Not a flat 24 h: a job that dies at its walltime can leave
+#   its last debit held (Vanda, 2026-11-30). A walltime kill loses nothing recorded.
+#
+# PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
+# Until then the job refuses to run.
+#
+# SUBMIT (after R and §9's selection, from a clone pinned at R)
+#   J=$HOME/gcpsig-routing/scripts/hpc/lockin/study1_generator_routing.pbs
+#   OUT=$HOME/s1_generator_routing && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-routing,OUTDIR=$OUT,EVENT_SET_VERDICT=<the event-set verdict file>
+#   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=check,$V "$J"
+#   qsub -v STEP=task,PACK=0,INDICES="0 1 800 801 1600 1601 2500 2501",$V "$J"   (the pilot)
+#   qsub -J 0-9 -v STEP=task,$V "$J"
+#   qsub -l select=1:ncpus=1:mem=16gb -l walltime=02:00:00 -v STEP=compose,ZONES=<zones.json>,$V "$J"
+# ===========================================================================
+#PBS -P CFP05-SF-180
+#PBS -l select=1:ncpus=36:mem=160gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -N s1routing
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (check, task or compose)}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+PRECOMMIT_SHA="set-at-R"
+DRIVER=scripts/study1_generator_routing.py
+WORKERS="${WORKERS:-36}"
+PER_PACK="${PER_PACK:-360}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$REPO/src"
+
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/routing_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-${PACK:-0}}").log"
+
+if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
+fi
+
+cd "$REPO"
+# Vanda's compute nodes have no git on PATH; the module puts one there. Not piped: a pipe runs
+# `module` in a subshell and loses its PATH.
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+
+{
+  echo "=== generator routing at the zones, step $STEP, index ${PBS_ARRAY_INDEX:-${PACK:-none}} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+
+# The code that runs must be R's: src/ and the driver unchanged since it, nothing uncommitted, and
+# no untracked module under src/ shadowing a tracked one.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || ! git diff --quiet HEAD -- src "$DRIVER" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$DRIVER")" ]; then
+  echo "FATAL: src/ or $DRIVER differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+
+case "$STEP" in
+  check)
+    "$PY" "$DRIVER" check 2>&1 | tee -a "$LOG"
+    ;;
+  task)
+    if [ ! -f "${EVENT_SET_VERDICT:-}" ]; then
+      echo "FATAL: EVENT_SET_VERDICT ('${EVENT_SET_VERDICT:-}') is not the event-set verdict file" \
+        | tee -a "$LOG"; exit 2
+    fi
+    mkdir -p "$OUTDIR/records"
+    if [ -n "${INDICES:-}" ]; then
+      LIST="$INDICES"
+    else
+      PACK="${PBS_ARRAY_INDEX:-${PACK:?set PACK, INDICES or submit as an array}}"
+      N_TASKS=$("$PY" "$DRIVER" plan --event-set-verdict "$EVENT_SET_VERDICT" | tail -n 1 | cut -d' ' -f1)
+      if ! [[ "$N_TASKS" =~ ^[0-9]+$ ]]; then
+        echo "FATAL: the plan gave no task count" | tee -a "$LOG"; exit 2
+      fi
+      FIRST=$((PACK * PER_PACK))
+      LAST=$((FIRST + PER_PACK - 1))
+      if [ "$LAST" -ge "$N_TASKS" ]; then LAST=$((N_TASKS - 1)); fi
+      if [ "$FIRST" -gt "$LAST" ]; then
+        echo "FATAL: pack $PACK starts past the plan's $N_TASKS tasks" | tee -a "$LOG"; exit 2
+      fi
+      LIST=$(seq "$FIRST" "$LAST")
+    fi
+    echo "tasks: $(echo $LIST | wc -w), $WORKERS at a time, c from $EVENT_SET_VERDICT" | tee -a "$LOG"
+    export PY DRIVER EVENT_SET_VERDICT
+    # Each task single-threaded, its own log; xargs exits nonzero if any task did.
+    printf '%s\n' $LIST | xargs -P "$WORKERS" -I{} sh -c \
+      '"$PY" "$DRIVER" task --index "$1" --event-set-verdict "$EVENT_SET_VERDICT" --out "$0/records" > "$0/logs/task_$1.log" 2>&1' \
+      "$OUTDIR" {}
+    ;;
+  compose)
+    if [ ! -f "${ZONES:-}" ]; then
+      echo "FATAL: ZONES ('${ZONES:-}') is not the zone values' file" | tee -a "$LOG"; exit 2
+    fi
+    "$PY" "$DRIVER" compose --records "$OUTDIR/records" --zones "$ZONES" \
+      --out "$OUTDIR/routing.json" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be check, task or compose; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"

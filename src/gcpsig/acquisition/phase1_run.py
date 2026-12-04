@@ -119,6 +119,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 import numpy as np
@@ -131,7 +132,7 @@ from gcpsig.acquisition._gcp_format import (
     ARCHIVE_START,
     DAILY_FILENAME_TEMPLATE,
 )
-from gcpsig.acquisition.clean import clean_archive
+from gcpsig.acquisition.clean import DEFAULT_ROTTEN_EGG_SPEC, clean_archive
 from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS, download_archive
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
 from gcpsig.acquisition.reproduction import (
@@ -142,6 +143,7 @@ from gcpsig.acquisition.reproduction import (
     reproduce_published_result,
     reproduction_report,
 )
+from gcpsig.acquisition.rotten_list import PROSE_ARM_SPEC_PATH
 from gcpsig.acquisition.validate import RecipeKind, route_recipe
 from gcpsig.audit.post_lock_freeze import (
     PREREG_REL,
@@ -165,6 +167,20 @@ SPANS: Final[dict[str, tuple[date, date]]] = {
 FETCH_SPANS: Final[tuple[str, ...]] = ("tuning", "main")
 #: The spans the cleaning reads: the tuning set, or the whole span the reproduction reads.
 CLEAN_SPANS: Final[tuple[str, ...]] = ("tuning", "archive")
+#: The error lists a span is cleaned under, by the name the Phase-3 and Phase-5 drivers give the
+#: archive each reads: ``"primary"``, §4.2's GCP published list alone, the headline's; and
+#: ``"error_list"``, §8's error-list sensitivity arm, the list with the exclusions the prose of
+#: errors.html states beyond it (amendment 2026-11-05, third entry; ``rotten_list.PROSE_ADDITIONS``).
+#: The arm's archive supplies only the arm's trials: admission, matching and the complete sub-path
+#: are read on the primary archive's cells, so Phase 3 reads both (amendment 2026-11-14).
+CLEAN_ARMS: Final[Mapping[str, Path]] = MappingProxyType(
+    {"primary": DEFAULT_ROTTEN_EGG_SPEC, "error_list": PROSE_ARM_SPEC_PATH}
+)
+#: The spans each arm is cleaned over. The arm's archive is read beside the primary analysis's,
+#: which reads the whole span's cleaning; nothing reads a tuning-set cleaning under the arm.
+ARM_SPANS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
+    {"primary": CLEAN_SPANS, "error_list": ("archive",)}
+)
 
 #: The fetch's append-only record, in the raw directory: one JSON object a line.
 FETCH_MANIFEST: Final[str] = "phase1_fetch_manifest.jsonl"
@@ -196,8 +212,8 @@ KNOWN_UNDERSIZED_DAYS: Final[frozenset[date]] = frozenset({date(2014, 1, 1)})
 #: snapshot the Phase-4 calendar was built from and §11's check 1 was run on
 #: (``docs/phase1_diagnostics.md`` 2026-11-13). Held in ``scripts/study1_phase4_control_sizing.py``
 #: as ``REGISTRY_SHA256`` too; a test keeps the two equal. §4.1 has it "fixed at lock-in by its
-#: sha256, recorded in the lock record", which is not built (``s1-registry-representation-
-#: independence``).
+#: sha256, recorded in the lock record": K's record writes this value, and the lock-in gate refuses a
+#: record naming another (:mod:`gcpsig.controls.runners.lock_record`, 2026-12-05).
 REGISTRY_SNAPSHOT_SHA256: Final[str] = (
     "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
 )
@@ -771,15 +787,22 @@ def clean_span(
     git_head: str,
     clone_archive: Path | None = None,
     before_record: Callable[[], None] = _no_check,
+    arm: str = "primary",
 ) -> dict[str, Any]:
     """Clean the tuning set, or the whole span, into a new directory, from the fetched files.
 
     The files cleaned are exactly the manifest's fetched files for the span, each checked against
     its recorded sha256 first, and staged by link so that :func:`~gcpsig.acquisition.clean.
-    clean_archive` (§4.2, GCP's error list by default) reads no other file of the raw directory.
-    ``out_dir`` must be new or empty, so the directory is exactly this invocation's output.
+    clean_archive` (§4.2) reads no other file of the raw directory, under the arm's error list
+    (:data:`CLEAN_ARMS`). ``out_dir`` must be new or empty, so the directory is exactly this
+    invocation's output.
 
-    The record (:data:`CLEAN_RECORD`) carries the span, the commits, each cleaned file's sha256,
+    §8's error-list arm is the same cleaning of the whole span under the arm's list, into a
+    directory of its own, so the arm's archive is made, checked and recorded as the primary
+    analysis's is, and waits for K and the main-set clone as it does.
+
+    The record (:data:`CLEAN_RECORD`) carries the span, the arm and its list's path and sha256, the
+    commits, each cleaned file's sha256,
     the days the archive did not hold, the cleaning's counts (§4.1 reports the out-of-bound trials
     over the analysed span, and the leap seconds dropped), each year's sidecar, the main-set clone
     the cleaning waited for, and the sha256 of every parquet file written. It is written last, and
@@ -798,6 +821,8 @@ def clean_span(
         As :func:`fetch_span`.
     clone_archive
         For the whole span: the main-set clone's cleaned archive, labelled built at ``git_head``.
+    arm
+        ``"primary"`` (GCP's published list) or ``"error_list"`` (§8's arm, the whole span only).
 
     Raises
     ------
@@ -805,13 +830,19 @@ def clean_span(
         If the Lock-in clause does not yet allow the span, or the whole span is asked for before
         the main-set clone is shown built. Raised before any file is read.
     ValueError
-        If ``span`` is not ``"tuning"`` or ``"archive"``; a clone archive is given for the tuning
-        set; ``out_dir`` holds anything; a day of the span is unrequested, failed or absent other
+        If ``span`` is not ``"tuning"`` or ``"archive"``; ``arm`` is not one of
+        :data:`CLEAN_ARMS`, or is §8's arm on the tuning set; a clone archive is given for the
+        tuning set; ``out_dir`` holds anything; a day of the span is unrequested, failed or absent other
         than as the archive's measured gaps (:func:`completeness_report`); or a file's sha256 is
         not the recorded one.
     """
     if span not in CLEAN_SPANS:
         raise ValueError(f"the cleaning reads the tuning set or the whole span, not {span!r}")
+    if arm not in CLEAN_ARMS:
+        raise ValueError(f"the cleaning's arms are {sorted(CLEAN_ARMS)}, not {arm!r}")
+    if span not in ARM_SPANS[arm]:
+        raise ValueError(f"the {arm!r} arm is cleaned over {ARM_SPANS[arm]}, not the {span!r} span")
+    spec = CLEAN_ARMS[arm]
     contact = _CONTACT[span]
     require_contact(state, contact)
     clone: dict[str, Any] | None = None
@@ -845,7 +876,7 @@ def clean_span(
         for day in fetched:
             source = _day_file(raw, day).resolve()
             (Path(staging) / source.name).symlink_to(source)
-        cleaned = clean_archive(Path(staging), out)
+        cleaned = clean_archive(Path(staging), out, rotten_egg_spec=spec)
     before_record()
     record: dict[str, Any] = {
         "what": (
@@ -854,6 +885,8 @@ def clean_span(
         ),
         "complete": True,
         "span": span,
+        "arm": arm,
+        "rotten_egg_spec": {"path": str(spec), "sha256": _sha256(spec)},
         "first_day": SPANS[span][0].isoformat(),
         "last_day": SPANS[span][1].isoformat(),
         "git_head": git_head,
@@ -888,15 +921,23 @@ def clean_span(
     return record
 
 
-def read_clean_record(archive_dir: Path, *, span: str, git_head: str) -> dict[str, Any]:
-    """Return the cleaning's record, refusing it unless it is this span's, at this commit, intact.
+def read_clean_record(
+    archive_dir: Path, *, span: str, git_head: str, arm: str = "primary"
+) -> dict[str, Any]:
+    """Return the cleaning's record, refusing it unless it is this span's and arm's, intact.
+
+    It must also be this commit's.
 
     Raises
     ------
     ValueError
-        Listing every failure: no record, a record that is not complete, of another span or
-        commit, or whose parquet list is not the parquet beside it, by name and sha256.
+        Listing every failure: no record, a record that is not complete, of another span, arm or
+        commit, cleaned under a list whose sha256 is not the arm's list's now, or whose parquet
+        list is not the parquet beside it, by name and sha256; or ``arm`` is not one of
+        :data:`CLEAN_ARMS`.
     """
+    if arm not in CLEAN_ARMS:
+        raise ValueError(f"the cleaning's arms are {sorted(CLEAN_ARMS)}, not {arm!r}")
     path = Path(archive_dir) / CLEAN_RECORD
     if not path.is_file():
         raise ValueError(
@@ -908,6 +949,11 @@ def read_clean_record(archive_dir: Path, *, span: str, git_head: str) -> dict[st
         failures.append("the record is not complete")
     if doc.get("span") != span:
         failures.append(f"the record is of the {doc.get('span')!r} span, not {span!r}")
+    if doc.get("arm") != arm:
+        failures.append(f"the record is of the {doc.get('arm')!r} arm, not {arm!r}")
+    spec = doc.get("rotten_egg_spec")
+    if not isinstance(spec, dict) or spec.get("sha256") != _sha256(CLEAN_ARMS[arm]):
+        failures.append(f"it was not cleaned under the {arm!r} arm's list as it stands")
     if doc.get("git_head") != git_head:
         failures.append(f"it was cleaned at {doc.get('git_head')!r}, not at {git_head!r}")
     listed = doc.get("parquet_sha256")
@@ -1459,7 +1505,14 @@ def run_status(
             doc = read_record(path)
             status["clean"] = {
                 key: doc.get(key)
-                for key in ("span", "complete", "git_head", "counts", "out_of_bound_disclosure")
+                for key in (
+                    "span",
+                    "arm",
+                    "complete",
+                    "git_head",
+                    "counts",
+                    "out_of_bound_disclosure",
+                )
             }
         else:
             status["clean"] = None
@@ -1470,6 +1523,8 @@ def run_status(
 
 
 __all__ = [
+    "ARM_SPANS",
+    "CLEAN_ARMS",
     "CLEAN_RECORD",
     "CLEAN_SPANS",
     "CONTROL_ID",

@@ -29,7 +29,11 @@ Steps
   completeness: which days are missing, and why. Runs on a login node (Atlas's compute nodes have
   no internet).
 - ``clean``: the span's fetched files, each checked against its sha256, cleaned into a new, empty
-  directory, with a record listing what was read and written.
+  directory, with a record listing what was read and written. ``--arm error_list`` cleans the whole
+  span a second time, into a directory of its own, under §8's error-list arm (GCP's list with the
+  exclusions errors.html's prose states beyond it, amendment 2026-11-05, third entry), the archive
+  the Phase-3 and Phase-5 drivers take as ``--error-list``; the default, ``primary``, is GCP's list
+  alone.
 - ``reproduce``: §11's two checks on the whole span's cleaned archive, the pinned registry and
   results-page snapshots, each event's window coverage reported; the verdict written once and
   read back. A verdict that does not read exits 1.
@@ -43,6 +47,8 @@ Usage::
     python scripts/study1_phase1_run.py fetch --raw RAW --span main --k-osf-update OSF_REF
     python scripts/study1_phase1_run.py clean --raw RAW --out ARCHIVE --span archive \
         --clone-archive CLONE_ARCHIVE
+    python scripts/study1_phase1_run.py clean --raw RAW --out ERROR_LIST_ARCHIVE --span archive \
+        --clone-archive CLONE_ARCHIVE --arm error_list
     python scripts/study1_phase1_run.py reproduce --archive ARCHIVE --registry REG.html \
         --published RESULTS.html --out OUT
     python scripts/study1_phase1_run.py status --raw RAW --archive ARCHIVE --out OUT
@@ -61,6 +67,7 @@ from typing import Any
 
 from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS
 from gcpsig.acquisition.phase1_run import (
+    CLEAN_ARMS,
     CLEAN_SPANS,
     FETCH_SPANS,
     VERDICT_FILE,
@@ -130,10 +137,12 @@ def cmd_clean(args: argparse.Namespace) -> int:
         git_head=commit,
         clone_archive=Path(args.clone_archive) if args.clone_archive else None,
         before_record=lambda: _end_check(commit),
+        arm=args.arm,
     )
     print(
         f"cleaned {len(record['raw_sha256'])} daily files of the {record['span']} span "
-        f"({record['first_day']} to {record['last_day']}) into {args.out}: "
+        f"({record['first_day']} to {record['last_day']}) under the {record['arm']} arm's list "
+        f"into {args.out}: "
         f"{len(record['parquet_sha256'])} parquet files; {record['out_of_bound_disclosure']}; "
         f"{record['counts']['leap_seconds_dropped']} leap-second records dropped"
     )
@@ -204,6 +213,12 @@ def _parser() -> argparse.ArgumentParser:
         "--clone-archive",
         default=None,
         help="the whole span's: the main-set clone's cleaned archive, built at this commit",
+    )
+    c.add_argument(
+        "--arm",
+        default="primary",
+        choices=tuple(CLEAN_ARMS),
+        help="the error list: GCP's alone (primary), or §8's error-list arm (the whole span only)",
     )
     c.set_defaults(fn=cmd_clean)
     r = sub.add_parser("reproduce")
