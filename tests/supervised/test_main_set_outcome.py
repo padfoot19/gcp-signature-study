@@ -1766,6 +1766,7 @@ class TestTheArmsTable:
             "not_recorded",
             "grid_rows",
             "test_d_rows",
+            "test_d_rows_beside",
             "outside_the_ledger",
         }
         assert {frozenset(r) for r in arms["rows"]} == {
@@ -1776,6 +1777,18 @@ class TestTheArmsTable:
             mso.ARMS_GRID_ROWS,
             mso.ARMS_TEST_D_ROWS,
         )
+        # The open fork's built reading, stated with the table.
+        assert arms["test_d_rows_beside"] == "own_rule"
+
+    def test_test_d_rows_beside_another_p_are_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``TEST_D_ROWS_BESIDE`` is an open fork with one reading built: set to the alternative,
+        Test A's two-rule decision p, the composer refuses rather than read the rows beside a p it
+        was not built for. Through its entry point."""
+        monkeypatch.setattr(mso, "TEST_D_ROWS_BESIDE", "decision")
+        with pytest.raises(ValueError):
+            mso.compose_outcome_report(world.inputs())
 
     def test_the_table_s_basis_is_the_pre_registration_s_text(self) -> None:
         """The sentences the table is built on, read from the binding document (§2.8): if an

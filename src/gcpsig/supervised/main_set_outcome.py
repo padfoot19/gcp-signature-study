@@ -2415,6 +2415,18 @@ ARM_OTHER_WINDOWS: Final[str] = "§6.1's other windows"
 #: §8's "Window robustness: Test D, full curve": each of §6.4's twelve perturbations, a row under
 #: each window rule that has a reading.
 ARM_WINDOW: Final[str] = "window robustness"
+#: Which p a Test D row is read beside by §8's rule. FORK (open), recommended ``"own_rule"``: the
+#: unperturbed p of the rule the perturbation moves, the central rule's ``central_p`` or the period
+#: rule's pair p. §6.4 reads a perturbation on its own rule ("The criterion reads the carrying
+#: rule's own p under the four smallest perturbations"), and §6.1's combinations and §8's strata
+#: are read beside the central rule's p, not Test A's two-rule decision, so a row is read beside
+#: the p of the contrast it perturbs. Alternative: ``"decision"``, Test A's two-rule decision p
+#: (twice the smaller, §5.3), which the out-of-bound and error-list arms' rows are read beside
+#: because they re-run the decision (``reports.arm_rows_two_rules``). §8 says an arm is read
+#: against "the headline" and does not say which p that is for a perturbation of one rule. The
+#: carrying rule's four smallest are §6.4's criterion's either way. Only ``"own_rule"`` is built;
+#: the owner has not decided it.
+TEST_D_ROWS_BESIDE: Final[str] = "own_rule"
 #: The reading of each of the carrying rule's four smallest perturbations, the rows of the one arm
 #: that gates (§8: "Window robustness is the one exception: Test D gates the verdict through §7.2,
 #: by §6.4's rule"; §6.4 as amended 2026-11-18 and 2026-11-25).
@@ -2541,11 +2553,21 @@ def window_robustness_rows(phase3: Phase3RecordReading) -> list[ArmsTableRow]:
     §8 lists "Window robustness: Test D, full curve" among its arms, and "Each arm's results enter
     the arms table with the rest" (amendment 2026-11-12); §6.4 runs the twelve "for both rules"
     (amendment 2026-11-25). Each row is read beside its rule's unperturbed p: the central rule's
-    ``central_p``, or the period rule's pair. The carrying rule's four smallest are the criterion's
-    (:data:`TEST_D_DECIDES`); every other perturbation is read by §8's rule
-    (:func:`~gcpsig.supervised.phase3.reports.arms_reading`). The unperturbed run is the headline,
-    and no row. A rule with no reading has no rows.
+    ``central_p``, or the period rule's pair (:data:`TEST_D_ROWS_BESIDE`, an open fork). The
+    carrying rule's four smallest are the criterion's (:data:`TEST_D_DECIDES`); every other
+    perturbation is read by §8's rule (:func:`~gcpsig.supervised.phase3.reports.arms_reading`).
+    The unperturbed run is the headline, and no row. A rule with no reading has no rows.
+
+    Raises
+    ------
+    ValueError
+        If :data:`TEST_D_ROWS_BESIDE` is not ``"own_rule"``, the only reading built.
     """
+    if TEST_D_ROWS_BESIDE != "own_rule":
+        raise ValueError(
+            f"TEST_D_ROWS_BESIDE is {TEST_D_ROWS_BESIDE!r}; only Test D rows read beside their own "
+            "rule's unperturbed p are built"
+        )
     rules: list[tuple[str, float]] = [("central", phase3.decision.central_p)]
     if phase3.period.p is not None:
         rules.append(("period", phase3.period.p))
@@ -2622,6 +2644,7 @@ def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict
         "not_recorded": dict(ARMS_NOT_RECORDED),
         "grid_rows": ARMS_GRID_ROWS,
         "test_d_rows": ARMS_TEST_D_ROWS,
+        "test_d_rows_beside": TEST_D_ROWS_BESIDE,
         "outside_the_ledger": True,
     }
 

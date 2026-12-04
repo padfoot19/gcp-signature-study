@@ -8220,6 +8220,7 @@ commitments:
       - gcpsig.supervised.main_set_outcome.grid_arm_rows
       - gcpsig.supervised.main_set_outcome.window_robustness_rows
       - gcpsig.supervised.main_set_outcome.arms_record_failures
+      - gcpsig.supervised.main_set_outcome.TEST_D_ROWS_BESIDE
     exercised_by:
       - tests/supervised/phase3/test_reports.py
       - tests/supervised/phase3/test_driver.py
@@ -8242,7 +8243,11 @@ commitments:
       both; the other three windows' eighteen), on the central rule (§5.3), each read by §8's
       rule beside the central p; and §6.4's twelve perturbations under each rule with a reading
       (window_robustness_rows), each beside its rule's unperturbed p, the carrying rule's four
-      smallest marked as the criterion's and every other read by §8's rule. On a record with the
+      smallest marked as the criterion's and every other read by §8's rule. Which p a Test D row
+      is read beside is an OPEN FORK the text does not settle (main_set_outcome.TEST_D_ROWS_BESIDE,
+      stated with the table): built and recommended, its own rule's unperturbed p; the
+      alternative, Test A's two-rule decision p, as the out-of-bound and error-list rows are read;
+      any other value is refused. On a record with the
       period rule run, 5 + 23 + 24 + 2 = 54 rows on the composer fixture; the count is the rows'.
       Phase 4's arms stay listed not built. Three guards (arms_record_failures, each one failure):
       the record's table holds only the out-of-bound and error-list arms' A, B and C and the
