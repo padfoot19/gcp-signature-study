@@ -24,13 +24,21 @@ Steps
 4. **K.** Permitted, the two files are copied into place, neither replacing a file, and what the
    owner commits as K is printed: the two paths and their SHA-256s, the gate's warnings, and the
    commands, which add and commit those two paths and nothing else.
+5. **The gate's demotions.** Beside them, and outside K, the gate's four fields the outcome
+   assembly reads (``lock_in_permitted``, ``reachable_outcomes``, ``unreachable_outcomes``,
+   ``demoted_by``) are written once, with R and the lock record's SHA-256
+   (:mod:`gcpsig.supervised.lock_in_demotions`): the post-lock outcome composer reads them there,
+   since it may not import the gate (§7.8-D3). The file goes beside the verdict directory
+   (``--demotions``, by default :data:`~gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE`
+   in the directory holding it), not in it, which the record pins file by file, and not in K, which
+   holds its two files and nothing else.
 
 The driver **never commits**: it runs git read-only (:data:`READ_ONLY_GIT`), and the commit is the
 owner's to make.
 
 Usage::
 
-    python scripts/study1_lock_k.py --verdicts DIR
+    python scripts/study1_lock_k.py --verdicts DIR [--demotions FILE]
 
 Exit status: 0, K staged and printed; 1, refused by a producer or by the gate; 2, a precondition (R,
 the freeze, a file of K already there, a registration that disagrees with the header).
@@ -75,6 +83,7 @@ from gcpsig.controls.runners.registered_writer import (
     compose_registered,
 )
 from gcpsig.registered import write_registered
+from gcpsig.supervised.lock_in_demotions import LOCK_IN_DEMOTIONS_FILE, lock_in_demotions_bytes
 
 _REPO: Final[Path] = Path(__file__).resolve().parents[1]
 
@@ -93,8 +102,9 @@ Cause = Literal[
     "registration-unresolved",  # the header's R is not a commit of the repository
     "freeze",  # committing K at HEAD would break the post-lock freeze
     "k-exists",  # a file of K is in the output directory before the step
+    "demotions-exists",  # the gate's demotions file is there before the step
     "gate",  # the lock-in gate does not permit lock-in
-    "k-appeared",  # a file of K appeared while the gate ran
+    "k-appeared",  # a file of K, or the demotions file, appeared while the gate ran
 ]
 
 
@@ -110,11 +120,18 @@ class KRefused(Exception):  # noqa: N818 -- a refusal, read by its exit status
 
 @dataclass(frozen=True)
 class StagedK:
-    """K's two files, in place, and the gate's verdict on them."""
+    """K's two files, in place, the gate's verdict on them, and its demotions written beside."""
 
     registered: Path
     record: Path
     verdict: LockInVerdict
+    #: The gate's demotions, outside K (:mod:`gcpsig.supervised.lock_in_demotions`).
+    demotions: Path
+
+
+def default_demotions_path(verdict_dir: Path) -> Path:
+    """Where the gate's demotions go by default: beside the verdict directory, not in it."""
+    return Path(verdict_dir).resolve().parent / LOCK_IN_DEMOTIONS_FILE
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -200,16 +217,20 @@ def _blocking(verdict: LockInVerdict) -> list[str]:
     ]
 
 
-def stage_k(verdict_dir: Path, out_dir: Path, registration: str) -> StagedK:
+def stage_k(
+    verdict_dir: Path, out_dir: Path, registration: str, *, demotions: Path | None = None
+) -> StagedK:
     """Compose K's two files, run the lock-in gate on them, and put them in ``out_dir``.
 
-    Nothing is written to ``out_dir`` unless the gate permits lock-in.
+    Nothing is written unless the gate permits lock-in. Then K's two files go in ``out_dir`` and the
+    gate's demotions to ``demotions`` (:func:`default_demotions_path` by default), each written
+    once; if any of the three appears while the gate runs, none is left.
 
     Raises
     ------
     KRefused
-        With status 2 if a file of K exists in ``out_dir``; with status 1 if the gate does not
-        permit lock-in.
+        With status 2 if a file of K exists in ``out_dir`` or the demotions file exists; with
+        status 1 if the gate does not permit lock-in.
     RegisteredCompositionError
         If a producer is missing, failing or not built
         (:func:`gcpsig.controls.runners.registered_writer.compose_registered`).
@@ -219,6 +240,11 @@ def stage_k(verdict_dir: Path, out_dir: Path, registration: str) -> StagedK:
     present = [str(t) for t in targets if t.exists()]
     if present:
         raise KRefused(2, "k-exists", [f"a file of K already exists: {present}"])
+    demotions_path = default_demotions_path(verdict_dir) if demotions is None else demotions
+    if demotions_path.exists():
+        raise KRefused(
+            2, "demotions-exists", [f"the gate's demotions file already exists: {demotions_path}"]
+        )
     values = compose_registered(verdict_dir, registration=registration)
     record = build_lock_record(verdict_dir, registration=registration)
     with tempfile.TemporaryDirectory(prefix="k-stage-") as scratch:
@@ -233,9 +259,17 @@ def stage_k(verdict_dir: Path, out_dir: Path, registration: str) -> StagedK:
                 1, "gate", ["the lock-in gate does not permit lock-in:", *_blocking(verdict)]
             )
         data = [path.read_bytes() for path in staged]
+    # The demotions name the record by the bytes K commits, which are the bytes the gate read.
+    data.append(
+        lock_in_demotions_bytes(
+            verdict,
+            registration=registration,
+            lock_record_sha256=hashlib.sha256(data[1]).hexdigest(),
+        )
+    )
     written: list[Path] = []
     try:
-        for target, content in zip(targets, data, strict=True):
+        for target, content in zip([*targets, demotions_path], data, strict=True):
             with target.open("xb") as handle:
                 handle.write(content)
             written.append(target)
@@ -243,9 +277,13 @@ def stage_k(verdict_dir: Path, out_dir: Path, registration: str) -> StagedK:
         for path in written:
             path.unlink()
         raise KRefused(
-            2, "k-appeared", ["a file of K appeared while the gate ran; nothing is left"]
+            2,
+            "k-appeared",
+            ["a file of K, or the demotions file, appeared while the gate ran; nothing is left"],
         ) from None
-    return StagedK(registered=targets[0], record=targets[1], verdict=verdict)
+    return StagedK(
+        registered=targets[0], record=targets[1], verdict=verdict, demotions=demotions_path
+    )
 
 
 def _shown(path: Path, repo: Path) -> str:
@@ -278,6 +316,10 @@ def k_instructions(staged: StagedK, repo: Path, registration: str, verdict_dir: 
         "Then, before any main-set file is read (the Lock-in clause): file K's hash and the record "
         "on OSF as an update to the registration, and deposit the verdict files of "
         f"{verdict_dir} there.",
+        "The gate's demotions, which the post-lock outcome report reads, are written outside K, "
+        f"tied to R and to the record's sha256: {staged.demotions} "
+        f"(sha256 {hashlib.sha256(staged.demotions.read_bytes()).hexdigest()}). It is not a file "
+        "of K and not a verdict file; keep it with the verdict files.",
     ]
     return "\n".join(lines)
 
@@ -292,6 +334,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
     parser.add_argument("--out-dir", type=Path, default=None, help="default: REPO/configs")
     parser.add_argument("--registration", default=None, help="R; must agree with the header's")
+    parser.add_argument(
+        "--demotions",
+        type=Path,
+        default=None,
+        help=f"the gate's demotions file; default: {LOCK_IN_DEMOTIONS_FILE} beside --verdicts",
+    )
     args = parser.parse_args(argv)
     repo: Path = args.repo
     prereg = args.prereg or repo / PREREG_REL
@@ -303,7 +351,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         failures = freeze_failures(repo, registration)
         if failures:
             raise KRefused(2, "freeze", failures)
-        staged = stage_k(args.verdicts, out_dir, registration)
+        staged = stage_k(args.verdicts, out_dir, registration, demotions=args.demotions)
     except RegisteredCompositionError as refused:
         print("refused: registered.yaml cannot be composed from the verdicts:")
         for problem in refused.problems:

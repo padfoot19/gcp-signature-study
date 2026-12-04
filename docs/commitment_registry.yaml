@@ -578,6 +578,9 @@ coverage:
                  #   the run on the real archive                        s1-phase4-run-driver (absent)
                  # Every entry but the scan's is implemented_unwired: the run that composes them
                  # has no production caller, owed post-lock under s1-phase4-run-driver.
+                 # (Stale: every entry named here is implemented, s1-phase4-run-driver since
+                 # 2026-11-28, s1-phase4-event-set-curation and s1-phase4-calendar since the
+                 # 2026-12-04 re-audit.)
                  "6.6"]
     unreconciled:
       # NOT "these carry no rule" — §2 and §12 are in `carries_commitments` below. The label
@@ -2740,7 +2743,7 @@ commitments:
       floor). In the p >= 0.20 band: whether the effect measure's 95% CI excludes its null value
       (an MMD^2's event-bootstrap CI under the §6.9.5 convention against 0; Test C's reported AUC CI
       against 0.5).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.mmd.bootstrap.event_bootstrap_interval
       - gcpsig.mmd.bootstrap.interval_above_zero
@@ -2748,17 +2751,38 @@ commitments:
       - gcpsig.supervised.phase3.run.zone_test_a
       - gcpsig.supervised.phase3.run.zone_test_b
       - gcpsig.supervised.phase3.run.zone_test_c
+      - gcpsig.supervised.phase3.run.zone_test_a_two_rules
+      - gcpsig.supervised.phase3.run.zone_test_b_two_rules
+      - gcpsig.supervised.phase3.run.read_test_c_two_rules
     exercised_by:
       - tests/mmd/test_bootstrap.py
       - tests/supervised/phase3/test_run.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/supervised/phase3/run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      (run by scripts/hpc/phase3/study1_phase3_run.pbs) calls driver.run_phase3 (line 233), which
+      computes effect_interval (driver.py:384; run.py:334 calls event_bootstrap_interval) and zones
+      Tests A and B through read_two_rules (driver.py:420) into zone_test_a_two_rules and
+      zone_test_b_two_rules, each reading interval_above_zero (run.py:450, 469), and Test C through
+      read_test_c_two_rules (driver.py:395), which reads auc_interval_above_chance. Phase 5's two
+      inputs are network.phase5_run.read_arm's (phase5_run.py:289), reached from
+      scripts/study1_phase5_run.py:116, through network.period's interval flag rather than these
+      symbols, so phase5_run.py is not listed under wired_into (s1-phase5-period-interval
+      registers it). The record carries the zones (driver's "zones" block).
+      NOTE CORRECTED: zone_test_a, zone_test_b and zone_test_c, the single-rule zoners, are now
+      called by their tests alone; since the period rule (amendment 2026-11-25) the driver zones
+      through the three two-rule functions added to the symbols above. "Unwired until the driver's
+      record feeds OutcomeInputs" was a reason about the outcome assembly, which is
+      s1-base-outcome-assembly's; the effect inputs themselves are computed and zoned in
+      production. The history follows.
       BUILT 2026-11-14: amendment 2026-11-14 (second entry) decided the MMD^2 tests' p >= 0.20 cell
       one-sided at 10,000 resamples. mmd.bootstrap holds §6.9.5's event bootstrap (moved from
       alternatives.day_of_week, computed from sums, ledger row 21) and interval_above_zero;
       phase3.run.effect_interval reads it at the headline (T = 900, L = 5, the selected c, linear);
       zone_test_a/b compare the headline total MMD^2 with §9.2's threshold (strictly above) and
-      zone_test_c the AUC with its floor. UNWIRED until the driver's record feeds OutcomeInputs.
+      zone_test_c the AUC with its floor.
       Phase 5's two inputs are computed by network.phase5_run.read_arm (2026-11-29): the carrying
       reading's MMD^2 against its floor, and at p >= 0.20 its interval wholly above 0
       (s1-phase5-period-interval).
@@ -2784,7 +2808,7 @@ commitments:
       the combined verdict is a function of three ZONED tests {A, B, C} and one binary gate
       (Test D) — the rule that turns per-test decision zones into Study 1's single
       confirmatory verdict.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.combination.combined_verdict
       - gcpsig.supervised.combination.zone_of
@@ -2793,13 +2817,22 @@ commitments:
     exercised_by:
       - tests/supervised/test_combination.py
     wired_into:
+      - src/gcpsig/supervised/phase3/run.py
       - src/gcpsig/supervised/outcome.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path:
+      scripts/study1_phase3_run.py:233 calls driver.run_phase3, which calls
+      phase3.run.phase3_verdict (driver.py:442), which calls combined_verdict (run.py:608) on the
+      three zones and Test D's robustness; the zones come from zone_of through the two-rule zoners
+      (run.py:445-470, 532-557). The record carries "verdict". outcome.py is on a production path
+      too: network.phase5_run.read_arm (phase5_run.py:289, from scripts/study1_phase5_run.py:116)
+      calls outcome.read_phase5, whose Phase5Reading calls zone_of. What is still unwired is the
+      layer above, the §7.4 assembly (s1-base-outcome-assembly), not this rule. The history follows.
       BUILT 2026-07-29 from the 2026-07-08 rewritten table (NOT §7.2's original prose — see
       below). All 128 cells are enumerated by a test that reproduces the per-row cell counts
       the pre-registration states (7/7/5/5/4/4/7/7/10/8/32/24/8), so a transcription slip
-      fails the suite rather than changing Study 1's verdict silently. Unwired: no runner
-      composes it, because no Phase-3 test has been run (archive gone).
+      fails the suite rather than changing Study 1's verdict silently. (Until 2026-12-04 this
+      read "Unwired: no runner composes it"; the Phase-3 driver now does.)
       Previously recorded as: This is the CONFIRMATORY study's central decision rule: everything
       upstream produces p-values and zones, and nothing composes them into the verdict the
       protocol commits to. Per-test zoning exists in places; the combination does not. Being
@@ -2934,6 +2967,14 @@ commitments:
       - tests/controls/test_genuineness_control.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED, by design. Checked: two_sided_control and
+      build_injected_archive have no caller in src/ or scripts/ outside
+      controls/genuineness_control.py itself; the registered read of §6.8.6's validation is
+      s1-genuineness-gate-validation-verdict (implemented: scripts/study1_genuineness_validation.py
+      and runners.genuineness_validation, read by the aggregator), which draws its own replicates
+      and does not call this function. So this stays the small-geometry discrimination check its
+      tests run, and no lock-in or main-set driver is owed to it; it would be wired only if the
+      validation runner were rebuilt on it.
       FILED 2026-10-30, the controls/ round, chunk 1, lens 1, K2. Built 2026-07-29 with the
       amendment that corrected its concentrated arm. s1-genuineness-gate recorded it as "NOT built",
       and §6.8.6 read "build deferred" with the pre-amendment generator-(ii) concentrated arm until
@@ -3146,7 +3187,7 @@ commitments:
       year, and the leverage decile, reported only; the three §6.9.4 integrity tertiles on the mean
       of a window's three ranks, and the worst tenth of the worst tertile, excluding windows tied
       with its least-atypical. A roster missing one is refused.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.genuineness.SubsetFamily
       - gcpsig.controls.genuineness.TRIGGERING_FAMILIES
@@ -3155,8 +3196,21 @@ commitments:
     exercised_by:
       - tests/controls/test_genuineness.py
       - tests/controls/test_genuineness_control.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/gate.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path:
+      scripts/study1_phase3_run.py:233 -> driver.run_phase3 -> phase3.gate.central_gate
+      (driver.py:447) or period_gate_on_archive, the carrying rule's. central_gate builds the whole
+      roster on the archive: each egg with its measured cell share, each calendar year,
+      leverage_decile (gate.py:196), the count tertiles from each event's active-egg mean
+      (gate.py:202), integrity_subsets on the §6.9.4 metrics (gate.py:205), each leave-out
+      re-admitted and re-matched on its own stream (GATE_STREAM), then genuineness_gate
+      (gate.py:209), which refuses a roster short of a pre-named subset. The period rule's gate is
+      controls.period_gate.period_gate on the blocks. The record's "gate" block carries every
+      subset's share and ES_without. So the three items the note below says are owed for a real run
+      (the per-window §6.9.4 metrics, Test-D-style re-matched leave-outs, the real-data count
+      tertiles and each egg's measured share) are built in gate.py. The history follows.
       FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K5. genuineness_gate took its
       subsets from the caller and required one per axis, of any share, so a tertile satisfied the
       instrumental axis and an omitted egg read as survived. Owed for a real run: the per-window
@@ -3178,16 +3232,40 @@ commitments:
       flags, the minimum ES_without_s over its admissible subsets and whether it clears the §9.2
       floor, with the minimum over all its subsets beside it. A gate with no admissible subset on
       any axis has no verdict.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.genuineness.AxisReport
       - gcpsig.controls.genuineness.AxisStatus
       - gcpsig.controls.genuineness.SubsetRow
+      - gcpsig.supervised.main_set_outcome.gate_axes
     exercised_by:
       - tests/controls/test_genuineness.py
       - tests/controls/test_genuineness_control.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record's gate block now carries
+      "axes" (driver._gate_axes): per axis its status, every subset's R_s and admissible flag, the
+      minimum over admissible subsets, whether it keeps the cut and clears the floor, and the
+      minimum over all its subsets. main_set_outcome.gate_axes reports them with each axis's
+      reading, an axis with no admissible subset named non-triggering by construction rather than
+      survived (AxisStatus), and whether no axis has an admissible subset. Tested on the real
+      driver's record against §6.8.6's rule read from its own subsets (test_driver.py, slow: the egg
+      and temporal axes non-triggering by construction on three eggs and one year), and in the
+      report (test_main_set_outcome.py).
+      RE-AUDIT 2026-12-04, STILL UNWIRED (the filing gave no reason; this is the current one).
+      Checked: the per-axis report IS computed in production, since genuineness_gate builds GenuinenessReport.axes (one
+      AxisReport per axis, its SubsetRows and AxisStatus) and phase3.gate.central_gate and
+      period_gate_on_archive call it on the Phase-3 path (scripts/study1_phase3_run.py:233 ->
+      driver.run_phase3). But no record carries it: the driver's "gate" block (driver.py, the
+      record body) writes the verdict, ES_full, the floor, the triggering subset, every subset's
+      family, name, share and ES_without, and the cap-excluded subsets, and not "axes", so the
+      axis status (non-triggering by construction), R_s, the admissible flags and the two minima
+      reach no report. Wiring needs either an "axes" field in the Phase-3 record (a driver change)
+      or the main-set outcome composer re-deriving the report with genuineness_gate from the
+      recorded subsets, ES_full and floor. No file the gate can check names these symbols today.
       FILED 2026-10-30 by the controls/ round, chunk 3, lens 1, K3. GenuinenessReport had one verdict
       over all axes and no per-axis field, and four inadmissible subsets read survived, which a test
       pinned at N = 8. This sentence stood in s1-genuineness-gate-validation's statement at
@@ -3205,13 +3283,28 @@ commitments:
       window's date from GCP's own page for that event, where the page states the window and the
       row's date contradicts it; such an entry keeps the row's times of day, changes only the date
       and names the page and its sha256 (#350, #392, #488, #505).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.registry.apply_window_overrides
+      - gcpsig.acquisition.registry.load_event_registry
     exercised_by:
       - tests/acquisition/test_registry.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase3_run.py
+      - scripts/study1_phase5_run.py
+      - scripts/study1_shuffled_event_control.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: load_event_registry applies
+      the committed override table by default (registry.py, `if overrides_path is not None:` ->
+      load_window_overrides -> apply_window_overrides), and every Study-1 real-data driver loads the
+      registry snapshot through it: Phase 1's reproduce (phase1_run.py:1157, from
+      scripts/study1_phase1_run.py, STEP=reproduce), Phase 3 (scripts/study1_phase3_run.py:131),
+      Phase 5 (scripts/study1_phase5_run.py:107) and §6.8.2's lock-in run
+      (scripts/study1_shuffled_event_control.py:155). load_event_registry is added to the symbols
+      as the composition point. The note's "UNWIRED because the only production consumer,
+      validate.reproduce_stouffer_z, is itself unwired" no longer holds: §11's checks are
+      acquisition.reproduction's, called by phase1_run.reproduce (line 1158). The history follows.
       FILED AND FIXED 2026-09-09 (review findings K1 and K6, chunk 3). Nothing checked that
       an overridden id had a matching ParseError. Measured against the COMMITTED
       configs/event_window_overrides.json: a registry with parse_errors=() and a cleanly
@@ -3260,7 +3353,7 @@ commitments:
       order), in whole seconds: a registered window of L seconds starts its T-window
       floor(L/2) - floor(T/2) seconds after its own start, extending into the surrounding
       archive when T > L.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.paths.window.centred_window_start
       - gcpsig.paths.window.centred_registered_window
@@ -3268,8 +3361,20 @@ commitments:
     exercised_by:
       - tests/paths/test_window.py
       - tests/eventset/test_plan.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/phase3/gate.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: driver.prepare_phase3
+      (driver.py:217, from scripts/study1_phase3_run.py:134) and network.phase5_run.prepare_phase5
+      (phase5_run.py:179, from scripts/study1_phase5_run.py) plan every T-window with
+      plan_event_windows, which places each by centred_window_start; the §6.8.6 gate's leave-outs
+      re-plan with plan_event_windows (gate.py:142) and read each period-rule event's year off
+      centred_window_start (gate.py:249). The sub-duration count §5.3 says is
+      reported is in the Phase-3 record's "exclusions" block (reports.exclusion_report, called at
+      driver.py:266). "UNWIRED until the Phase-3 driver exists" no longer holds. The history
+      follows.
       FILED 2026-09-09 (review finding K2, chunk 3). The rule has no implementation
       anywhere: "midpoint"/"centred on" match zero lines in src/ outside Study 2, and
       paths.window.build_window(parquet_dir, t_start, duration_seconds) takes an explicit
@@ -3305,14 +3410,23 @@ commitments:
       repair, it has no well-ordered window, or its Recipe cell is blank or a non-answer ('?',
       'unclear'); the count and IDs are reported. The §11 reproduction follows GCP's own event
       set.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.eventset.plan.plan_event_windows
       - gcpsig.eventset.plan.NON_ANSWER_RECIPES
     exercised_by:
       - tests/eventset/test_plan.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/network/phase5_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: plan_event_windows applies
+      the window and recipe predicates (NON_ANSWER_RECIPES, through plan._unspecified) for Phase 3
+      (driver.prepare_phase3, driver.py:217, from scripts/study1_phase3_run.py:134) and Phase 5
+      (phase5_run.prepare_phase5, phase5_run.py:179, from scripts/study1_phase5_run.py), and the
+      count and IDs are reported: the Phase-3 record's "exclusions" block lists each plan
+      exclusion with its rule (driver.py:265-266, reports.exclusion_report). "UNWIRED until the
+      driver reports the plan's exclusions" no longer holds. The history follows.
       FILED 2026-09-09 (review finding K3, chunk 3). §4.2's other three bullets were
       registered by chunks 1-2; this is the one nobody swept. No predicate implements it.
       Measured through parse_registry_text: rows with a BLANK Recipe, a blank Statistic, a
@@ -3360,16 +3474,39 @@ commitments:
       where the registry HTML for an event is unparseable, the window is resolved from
       configs/event_window_overrides.json — a SCHEMA-VERSIONED, COMMIT-PINNED override table
       transcribing the registry's stated values VERBATIM with a PER-EVENT RATIONALE.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.registry.WindowOverride
       - gcpsig.acquisition.registry.load_window_overrides
       - gcpsig.acquisition.registry.apply_window_overrides
       - gcpsig.acquisition.registry.DEFAULT_WINDOW_OVERRIDES_PATH
+      - gcpsig.acquisition.registry.load_event_registry
     exercised_by:
       - tests/acquisition/test_registry.py
-    wired_into: []
+      - tests/controls/runners/test_start_state_configs.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase3_run.py
+      - scripts/study1_phase5_run.py
+      - scripts/study1_shuffled_event_control.py
     note: >
+      UPDATED 2026-12-04: the observation below is closed. A real run's start and end checks
+      (controls.runners._verdict.start_state, unmoved) now read configs/ clean as they read src/ and
+      the driver, a file ignored there by design excepted; an uncommitted edit to the override table
+      is refused before a run reads the archive, tested through scripts/study1_phase3_run.py run as
+      a program from a scratch repository (tests/controls/runners/ test_start_state_configs.py). And
+      the Phase-3 record names the registry file it read by its sha256, which the outcome composer
+      checks against REGISTRY_SNAPSHOT_SHA256.
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: load_event_registry's
+      default overrides_path is DEFAULT_WINDOW_OVERRIDES_PATH, read by load_window_overrides and
+      applied by apply_window_overrides, and Phase 1's reproduce (phase1_run.py:1157), Phase 3
+      (scripts/study1_phase3_run.py:131), Phase 5 (scripts/study1_phase5_run.py:107) and §6.8.2's
+      lock-in run (scripts/study1_shuffled_event_control.py:155) all load the registry through it,
+      with the default. Wiring is all this re-audit decides; the COMMIT-PINNED and VERBATIM
+      shortfalls below were not re-measured, with one observation: a real run's start check
+      (controls.runners._verdict.start_state) refuses a dirty src/ or driver, not a dirty configs/,
+      so an uncommitted edit to the override table would not be refused by it. The history
+      follows.
       FILED 2026-09-09 (review findings K4, K5, K7, chunk 3). §5.2 had ZERO registry
       entries. Three of the clause's four adjectives were unenforced.
       UPDATED 2026-10-08 (amendments.md 2026-10-08, sixth entry): entries 72 (a repair), 223
@@ -3425,14 +3562,23 @@ commitments:
       On the five leap-second dates in the span, a leap second's record (stamped 23:59:60, or
       a repeat of the 23:59:59 epoch) is dropped so every analysed day has 86,400 seconds, and
       the count is reported; any other form, or any other date, fails acquisition loudly.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.parse.load_raw_day
       - gcpsig.acquisition._gcp_format.LEAP_SECOND_DATES
     exercised_by:
       - tests/acquisition/test_parse.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/clean.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase1_run.py
+      (STEP=clean in scripts/hpc/phase1/study1_phase1_run.pbs) calls phase1_run.clean_span, which
+      calls clean_archive (phase1_run.py:848), which reads every day through load_raw_day
+      (clean.py:457), whose _leap_second_index reads LEAP_SECOND_DATES; the clean record reports
+      leap_seconds_dropped (phase1_run.py:875). NOTE CORRECTED: "the host 404s" below is no longer
+      true. GCP's daily files have been served again since 2026-11-07, so which form the archive
+      uses is answerable by Phase 1's cleaning, which would fail loudly on a form the parser does
+      not take. The history follows.
       ARCHIVE-GATED AND UNDECIDED — filed 2026-09-09 (review finding F1, chunk 2 conformance
       lens). Whether the GCP archive contains a leap-second representation at all cannot be
       established: the host has 404'd since 2026-05-06 and no file in the repository covers
@@ -3488,14 +3634,21 @@ commitments:
       A trial sum outside the Binomial(200, 1/2) support 0-200 is a corrupt byte, not a
       deviant draw: it is nulled and counted per egg and day (the yearly sidecar's
       out_of_support), and §4.2's out-of-bound retention applies to in-range values only.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.clean.clean_archive
       - gcpsig.acquisition.clean.YearSummary
     exercised_by:
       - tests/acquisition/test_clean.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase1_run.py
+      (STEP=clean in scripts/hpc/phase1/study1_phase1_run.pbs) calls phase1_run.clean_span, which
+      calls clean_archive (phase1_run.py:848); its clean record carries out_of_support_trials and
+      each year's sidecar (phase1_run.py:874). The same cleaning runs on the Phase-4 main-set clone
+      (controls.phase4_run.build_main_set_clone, from scripts/study1_phase4_run.py clone).
+      "clean_archive has no production driver" below no longer holds. The history follows.
       PROTOCOL IS SILENT — filed 2026-09-09 (review finding I2, chunk 2 invariants lens), and
       deliberately NOT decided here. §4.2's retention rule is argued and pre-registered; whether
       it extends to values outside the support is an unmade decision, and inventing an answer
@@ -3536,7 +3689,7 @@ commitments:
       "Trials flagged as 'rotten egg' by the GCP's published criteria are excluded." The
       masking machinery, its per-egg time windows, and the provenance record of which spec
       was applied.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.clean.RottenEggPeriod
       - gcpsig.acquisition.clean.clean_archive
@@ -3545,8 +3698,18 @@ commitments:
     exercised_by:
       - tests/acquisition/test_clean.py
       - tests/acquisition/test_rotten_list.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase1_run.py
+      (STEP=clean) calls phase1_run.clean_span, which calls clean_archive(staging, out) with its
+      default rotten_egg_spec, DEFAULT_ROTTEN_EGG_SPEC (phase1_run.py:848); the clean record
+      carries rotten_egg_seconds and each year's sidecar with the spec's digest (phase1_run.py:873).
+      parse_error_list itself runs only where the committed spec is generated
+      (rotten_list.write_specs, which no script calls) and in a Study-2 measurement; production
+      reads the committed configs/rotten_eggs.json. The one-reason "still implemented_unwired"
+      below no longer holds; its second clause stands: no downstream reader checks the sidecar's
+      digest. The history follows.
       CRITERIA SUPPLIED 2026-11-05 (amendments.md 2026-11-05, third entry). GCP publishes the list,
       at global-mind.org/rotteneggs/, linked from errors.html as the "Official Error List" that
       "must be used for formal analyses". configs/rotten_eggs_source.txt holds its bytes, pinned by
@@ -3631,9 +3794,21 @@ commitments:
       - tests/acquisition/test_rotten_list.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED, for a different reason than below. Checked: §8's other
+      arms are now in production (the Phase-3 and Phase-5 drivers run "out_of_bound_excluded" and
+      "error_list" and record both, s1-out-of-bound-sensitivity), and both drivers take this arm's
+      archive (scripts/study1_phase3_run.py --error-list -> prepare_phase3's error_list_dir;
+      scripts/study1_phase5_run.py --error-list). What no production step does is build that
+      archive: phase1_run.clean_span calls clean_archive with the default (published-list) spec
+      only (phase1_run.py:848), and nothing in src/ or scripts/ passes PROSE_ARM_SPEC_PATH;
+      PROSE_ADDITIONS and prose_arm_spec_text are read only by rotten_list.write_specs, the config
+      generator, which no script calls (configs/rotten_eggs_prose_arm.json is committed). Without
+      it both drivers record the arm as not run. Wiring needs a Phase-1 step that cleans the span
+      a second time under PROSE_ARM_SPEC_PATH; the main-set outcome composer cannot supply it.
       The spec is built and clean_archive reads it when passed PROSE_ARM_SPEC_PATH, which produces a
-      second cleaned archive to run the primary analysis over. Unwired as §8's other arms are: every
-      arm reaches the report through the Phase-3 run, which is post-lock. Since amendment 2026-11-14
+      second cleaned archive to run the primary analysis over. (Until 2026-12-04 this read "Unwired
+      as §8's other arms are: every arm reaches the report through the Phase-3 run, which is
+      post-lock".) Since amendment 2026-11-14
       that second archive supplies only the arm's trials: admission, matching and the complete
       sub-path are read on the primary archive's cells, so the driver reads both archives for this
       arm.
@@ -3820,6 +3995,21 @@ commitments:
       - tests/controls/test_pseudorandom_clone.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED as this commitment's control, with the owed list below
+      partly overtaken. Checked: (a) clone_archive's one production caller is Phase 4's main-set
+      clone (controls.phase4_run.build_main_set_clone, from scripts/study1_phase4_run.py clone and
+      fit), a different control's substrate. (b) §6.8.1's replicate on the clone is built
+      (controls.runners.pseudorandom_substrate.pseudorandom_replicate: clone, clean, index, Test A
+      under both rules, Phase 5 under both), its verdict composer is built
+      (null_control_verdict.compose_null_control) and the lock-in gate reads its two arms
+      (aggregator._check_blocking_gates -> null_control_verdict_failures, reached from
+      scripts/study1_lock_k.py). (c) What is missing is the §6.8.1 lock-in driver: nothing in
+      scripts/ or a job file calls pseudorandom_replicate (its module docstring: "Not built here:
+      the driver that runs 200 replicates and writes the verdict the lock-in gate reads"), so no
+      §6.8.1 verdict can exist and the gate refuses lock-in on it as missing. The pseudorandom twin
+      of scripts/study1_shuffled_event_control.py is the one build owed; item (3) below,
+      run_pseudorandom_control's real-substrate path, is superseded by it (the gate no longer reads
+      that runner's single-stream verdict).
       DECIDED 2026-11-10 by the owner (amendment 2026-11-10, fifth entry): GCP's dataset no longer
       exists (docs/phase1_diagnostics.md 2026-11-10, second entry), and the substrate is a clone
       the project builds by the construction GCP's pseudoeggs.html documents.
@@ -3900,17 +4090,39 @@ commitments:
       §5.1 tau_s* = 3 s sub-path expected-signature feature at L = 5, T = 900 s, linear kernel,
       the §9.1-selected c and B = 10,000, so that the K-S verdict, which blocks lock-in on
       failure (§10), calibrates the construction the primary analysis uses.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.uniformity._null_subpath_features
       - gcpsig.controls.runners.uniformity._run_null_simulations
       - gcpsig.supervised.test_a.run_test_a_on_features
       - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
+      - gcpsig.controls.runners.shuffled_event.read_placement
+      - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
     exercised_by:
       - tests/controls/runners/test_uniformity.py
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+      - tests/controls/runners/test_shuffled_event.py
+      - tests/controls/runners/test_pseudorandom_substrate.py
+    wired_into:
+      - src/gcpsig/controls/runners/shuffled_event.py
+      - scripts/study1_shuffled_event_control.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2; §6.8.1's half waits on its driver. Checked through the
+      real call path: scripts/study1_shuffled_event_control.py (job
+      scripts/hpc/lockin/study1_shuffled_event_control.pbs) calls shuffled_event.read_placement
+      (line 252), which builds each placement's contrast through §5.1's production feature entry
+      at tau_s = 3 (contrast_features, shuffled_event.py:372) and runs run_test_a_on_features at
+      HEADLINE_DEPTH = 5, HEADLINE_T = 900, the linear HEADLINE_KERNEL, the event-set verdict's c
+      and B_PREREG (shuffled_event.py:379); lock_in_echo records sub_window_tau for the gate's
+      config audit, which reads PREREGISTERED_DEFAULTS (aggregator._audit_config_echoes, from
+      aggregate_verdicts, from scripts/study1_lock_k.py). §6.8.1's replicate,
+      pseudorandom_substrate.pseudorandom_replicate, runs the same construction but has no driver
+      (s1-pseudorandom-archive-substrate). NOTE CORRECTED: _null_subpath_features and
+      _run_null_simulations now serve only uniformity's stand-in runners (run_pseudorandom_control,
+      run_shuffled_event_control), which no production path calls and whose single-stream verdict
+      the gate no longer reads (s1-null-control-ks-criterion); they are kept in the symbols
+      because the construction they pin is the one production reads. "No production caller" below
+      no longer holds. The history follows.
       FILED AND FIXED 2026-09-26, controls/runners/ chunk 3, commitments lens (K1). The arm
       drew paths with power_sweep._generate_paths and called
       test_a._run_test_a_unchecked_window_size, so Test A saw the whole-window m = 1 echo
@@ -4008,7 +4220,7 @@ commitments:
       combined decision p's rejection rate reported; the Phase-5 arm reads its two readings' p
       at alpha/2 (17 or more of 200). The period rule reads the tuning set as §5.3 reads the main
       set; under §6.8.2 its tiles move with their event's permuted dates.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
       - gcpsig.controls.runners.pseudorandom_substrate.split_level_arm
@@ -4022,8 +4234,26 @@ commitments:
       - tests/controls/runners/test_pseudorandom_substrate.py
       - tests/network/test_inputs.py
       - tests/supervised/test_period_rule.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/controls/runners/shuffled_event.py
+      - src/gcpsig/controls/runners/null_control_verdict.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's replicate waits on its
+      driver. Checked through the real call path: scripts/study1_shuffled_event_control.py (job
+      scripts/hpc/lockin/study1_shuffled_event_control.pbs) reads each placement through
+      shuffled_event.read_placement (line 252), which reads Test A's central window and the period
+      rule's halves on prepare_period_blocks' tiles (shuffled_event.py:390), the tiles admitted by
+      period_rule's shadow weeks of the tuning set, and Phase 5's central windows and period
+      triples (central_windows, period_triples, shuffled_event.py:413, 428); its compose step calls
+      null_control_verdict.compose_null_control (line 383), which reads both arms by
+      read_test_a_arm and read_phase5_arm (null_control_verdict.py:101), each through
+      split_level_arm at alpha/3 and alpha/2. The lock-in gate re-derives both arms from the stored
+      replicates (aggregator._check_blocking_gates -> null_control_verdict_failures,
+      null_control_verdict.py:150), reached from scripts/study1_lock_k.py. NOTE CORRECTED: "the
+      lock-in gate still reads one Test-A stream and one Phase-5 stream at alpha" and "Not built:
+      §6.8.2's runner" below are stale (the split-level gate landed 2026-11-30, §6.8.2's driver
+      af5a3f9). What remains: pseudorandom_replicate has no driver (s1-pseudorandom-archive-substrate).
+      The history follows.
       FILED 2026-11-26 with the amendment; the §6.8.1 replicate on its real substrate and the
       split-level arm BUILT the same day. A replicate clones the tuning span, cleans and indexes
       it, and runs Test A on the tuning set under both rules, the period rule's shadows tuning
@@ -4051,7 +4281,7 @@ commitments:
       Uniform(0, 1) at alpha = 0.05 over at least 200 replicates, and tests the count of
       p-values below 0.05 one-sided against Binomial(n, 0.05) at alpha = 0.05; the arm passes
       iff both pass (the rate conjunct, amendment 2026-09-26, seventh entry).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.uniformity.run_pseudorandom_control
       - gcpsig.controls.runners.uniformity.run_shuffled_event_control
@@ -4070,7 +4300,26 @@ commitments:
       - tests/controls/runners/test_aggregator.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_shuffled_event_control.py
+      - src/gcpsig/controls/runners/pseudorandom_substrate.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: the lock-in gate,
+      aggregate_verdicts, is called by scripts/study1_lock_k.py (stage_k, line 228), and reaches
+      _check_blocking_gates (aggregator.py:1162), which reads the §6.8.1 and §6.8.2 verdicts' floor
+      and re-derives both arms with null_control_verdict_failures (aggregator.py:2322); §6.8.2's
+      lock-in driver writes its verdict with compose_null_control
+      (scripts/study1_shuffled_event_control.py:383) on NULL_CONTROL_REPLICATE_FLOOR placements
+      (line 118), and re-reads it as the gate does (line 389). Each stream is read by
+      null_stream_rule (pseudorandom_substrate.split_level_arm, line 346), K-S
+      (ks_uniformity_test) and the rate conjunct at its split level. §6.8.1's verdict cannot be
+      written until its driver exists (s1-pseudorandom-archive-substrate); the gate refuses
+      lock-in on it as missing. The gate's half is composed, not yet reachable at run time:
+      stage_k calls compose_registered first (line 222), which refuses while §9.4's battery
+      producers are absent. NOTE CORRECTED: the 2026-11-30 paragraph's "(branch
+      s1-fold-2015)" is stale, that branch reached main at 801aea1; and run_pseudorandom_control,
+      run_shuffled_event_control, DEFAULT_KS_ALPHA, TYPE_I_RATE_ALPHA and type_i_rate_check are now
+      read only by uniformity's stand-in runners, which no production path calls. The history
+      follows.
       2026-11-30 (branch s1-fold-2015): THE GATE READS THE SPLIT-LEVEL ARMS. Both controls' lock-in
       verdict is null_control_verdict's: every replicate's five streams stored, the Test-A arm
       (central, keep, flip at alpha/3) and the Phase-5 arm (central, period at alpha/2) composed
@@ -4109,16 +4358,33 @@ commitments:
       and pass the same Type-I rate conjunct as the Test-A arm;
       the exploratory D2 stream is K-S-tested and reported and gates nothing. A failure makes
       Outcomes 1, 4, 6 and 8 unreachable as confirmatory outcomes.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.uniformity.UniformityResult
       - gcpsig.controls.runners.uniformity._ks_verdict
       - gcpsig.controls.runners.aggregator._OUTCOMES_READ_THROUGH_PHASE5
+      - gcpsig.controls.runners.pseudorandom_substrate.read_phase5_arm
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_uniformity.py
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+      - tests/controls/runners/test_null_control_verdict.py
+    wired_into:
+      - src/gcpsig/controls/runners/null_control_verdict.py
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's run waits on its driver.
+      Checked through the real call path: §6.8.2's lock-in driver
+      (scripts/study1_shuffled_event_control.py) pushes each placement through Phase 5 under both
+      rules (shuffled_event.read_placement) and composes the arm with read_phase5_arm
+      (null_control_verdict.py:101), K-S and the rate conjunct on both readings at alpha/2, D2
+      K-S-tested and reported (null_control_verdict.py:102). The gate, aggregate_verdicts, called
+      by scripts/study1_lock_k.py:228, re-derives the arm (null_control_verdict_failures) and
+      demotes _OUTCOMES_READ_THROUGH_PHASE5 = {1, 4, 6, 8} on phase5_passed False or missing
+      (aggregator.py:898, 900, 2652). NOTE CORRECTED: UniformityResult and _ks_verdict are now read
+      only by uniformity's stand-in runners, which no production path calls; read_phase5_arm and
+      aggregate_verdicts are added as the production symbols. "No production caller" below no
+      longer holds. The history follows.
       FILED AND FIXED 2026-09-26, controls/runners/ chunk 3, commitments lens (K4, the
       owner's decision). §6.8 never defined the arm, and the code failed it if either the
       M_b joint stream or the D2 stream failed: measured at dea0f57, a uniform M_b stream
@@ -4347,14 +4613,46 @@ commitments:
       the archive structure, indeterminate or tension that the design cannot tell; the report
       states which Phase-4 rule carried the enrichment. The reading is reported text, routing no
       outcome, so the assembly is unchanged; the report that states it is unbuilt.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
       - gcpsig.supervised.outcome.assemble_base_outcome
+      - gcpsig.supervised.main_set_outcome.outcome_13_reading
+      - gcpsig.supervised.main_set_outcome.phase4_carrying_rule
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_ARCHIVE_STRUCTURE
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_SPREAD_EFFECT
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_CANNOT_TELL
+      - gcpsig.controls.phase4_run.Phase4Reading.full_p_value
+      - gcpsig.controls.phase4_run.Phase4Reading.central_p_value
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), and the reading's text BUILT.
+      main_set_outcome.outcome_13_reading is reported whenever Outcome 13's pattern is satisfied
+      (named, or with Outcome 8 under §7.5): Phase 3's period reading alone, read at §7.1's zones
+      (combination.zone_of on the record's period_rule block: the pair p, the carrying half's
+      statistic against its own §9.2 floor, the permutation-shift interval), gives marginal -> (b)
+      spread effect, clean null -> (a) archive structure, indeterminate, the tension cell or no
+      period reading -> the design cannot tell; a clean rejection there is refused as inconsistent
+      with Outcome 13's conditions (amendment 2026-11-28, third entry, "never a clean rejection").
+      The Phase-4 rule that carried is the one with the smaller own p
+      (main_set_outcome.phase4_carrying_rule), equal p's reported as both; the Phase-4 reading now
+      carries the two rules' p (Phase4Reading.full_p_value, central_p_value, audited as
+      probabilities by phase4_verdict_failures). The tie reading is this build's: §6.6 names the
+      min-p's smaller rule and is silent on a tie. Tested: each zone's reading, the flip half's
+      floor, no period reading, and both carrying rules (TestOutcome13sReading).
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built. Checked: assemble_base_outcome is called only by tests, by measurement scripts
+      (study1_tree_power, study1_period_tree, study1_parity_tree, study1_protocol_null_rate) and by
+      controls.runners.generator_routing (whose driver scripts/study1_generator_routing.py no job
+      file runs); no Phase-3, -4 or -5 driver and no lock-time step calls it. Both inputs it reads
+      exist in production: the Phase-4 run's verdict, read by controls.phase4_run.read_phase4_verdict
+      (enrichment), and the Phase-3 record's zones. The reading the statement calls unbuilt is still
+      unbuilt: no code zones the period reading alone or names the Phase-4 rule that carried, so
+      the composer owes that text as well as the call.
       DECIDED 2026-10-21 (docs/amendments.md 2026-10-21, second entry; the scripts/ round, chunk
       2, lens 1). K7's open E1 below is closed as decided by amendment 2026-10-10 Decision 3: the
       span is padded to 783 whole weeks, so every shift keeps weekday, and the diagnostic is
@@ -4708,7 +5006,7 @@ commitments:
       trials, not events: §4.2's > 30% null bar, and with it which events and §6.4 perturbed
       windows are admitted, reads the primary analysis's cells in both arms (amendment
       2026-11-10, fourth entry), and so do §4.5's matching inputs (2026-11-11, third entry).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.paths.window.Window.out_of_bound
       - gcpsig.paths.window.Window.without_out_of_bound
@@ -4717,8 +5015,21 @@ commitments:
     exercised_by:
       - tests/paths/test_window.py
       - tests/supervised/test_test_d.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/features.py
+      - src/gcpsig/supervised/phase3/period.py
+      - src/gcpsig/network/phase5_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: driver.prepare_phase3 runs
+      ARMS = ("out_of_bound_excluded", "error_list") (driver.py:102, 283) on the headline's own
+      matches, through contrast_features(..., arm=), whose windows drop the out-of-bound trials by
+      without_out_of_bound (features.py:113), and on the period rule's blocks
+      (period.py:128); run_phase3 reads each arm under both rules and records the rows (record
+      "arms", reports.arm_rows_two_rules). Phase 5 does the same (phase5_run.window_source,
+      phase5_run.py:222), from scripts/study1_phase5_run.py. Admission and matching read the
+      primary's cells, as amended. "UNWIRED because nothing composes the two arms into the §8
+      report" no longer holds for the two phases' records; a cross-phase §8 report is the composer's.
+      The history follows.
       NOT previously registered, and until 2026-08-25 NOT RUNNABLE: build_window read three
       columns and dropped the out_of_bound flag, so no Phase 3-5 window could tell which of
       its trials were out-of-bound (external review finding F9). The gap was not theoretical
@@ -4974,7 +5285,12 @@ commitments:
       so the check is available — but s1-combination-rule is `implemented_unwired`, and
       putting a guard in code nothing calls trades a live guard for a promised one, which is
       the exact trap this registry exists to surface. Add it WHEN that entry is wired, not
-      before.
+      before. (2026-12-04 re-audit: s1-combination-rule is now implemented, wired through
+      phase3.run.phase3_verdict from the Phase-3 driver. The floor is held at that verdict layer
+      by driver.run_phase3's require_prereg_permutations(config.B, ...) before any test runs
+      (driver.py:375) and by Phase3Config's own check (run.py:162); combined_verdict itself still
+      takes Zones and checks no B, so a hand-zoned sub-floor result outside the driver is the
+      residual case.)
 
   - id: s1-truncation-depths
     study: 1
@@ -5110,7 +5426,7 @@ commitments:
       Test A additionally reports the unbiased MMD-squared under the RBF kernel with sigma
       chosen by the median heuristic on the pooled sample, as the kernel-robustness arm
       accompanying the linear headline (also §8 "Kernel robustness").
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.mmd.statistic.rbf_mmd_squared
       - gcpsig.mmd.kernels.median_heuristic_sigma
@@ -5120,8 +5436,17 @@ commitments:
       - tests/mmd/test_statistic.py
       - tests/mmd/test_kernels.py
       - tests/supervised/test_test_a.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/run.py
+      - src/gcpsig/supervised/test_a.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      -> driver.run_phase3 -> phase3.run.run_test_a_grid (driver.py:379), which loops over
+      KERNELS = ("linear", "rbf") (run.py:83, 238) at every T and depth and calls
+      run_test_a_on_features; on "rbf" it sets sigma by median_heuristic_sigma on the pooled sample
+      and computes rbf_mmd_squared (test_a.py:390, 393). The record's "test_a_grid" carries all 24
+      cells. This is the §6.1 reporting grid (s1-test-a-reporting-grid, implemented) the note below
+      says closing this needs. The history follows.
       IMPLEMENTED BUT UNREACHED, found 2026-09-01. `_test_a_from_scaled_features` has a
       `kernel="rbf"` branch and it is well tested, but every production call site of the
       Test-A statistic passes `kernel="linear"`: power_sweep.py, uniformity.py, era_uniformity.py,
@@ -5572,6 +5897,15 @@ commitments:
       - tests/alternatives/test_period_battery.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner, which is not
+      built on main. Checked: the period readings' only callers outside their module and tests
+      are scripts/study1_period_battery_calibration.py (§9.4's calibration of these readings on
+      synthetic data, job scripts/hpc/calibration/study1_period_battery_vanda.pbs) and, for
+      compose_stratified, scripts/study1_battery_calibration.py; neither reads the archive. No
+      script, job file or driver runs §6.9.1-§6.9.4 on the main set under either rule, and the
+      Phase-3 driver does not call them. (§6.9.9's coordinate is on branch s1-fold-2015, not main,
+      and is not this entry.) The main-set outcome composer would not wire this: the battery needs
+      its own archive runner.
       FILED 2026-11-26 with the amendment; the four coordinates' period readings BUILT the same
       day as library functions, as the central readings are: §6.9.1/§6.9.3 by a paired bootstrap
       over blocks computed from count-weighted block aggregates (a stratum of every block reads
@@ -5772,15 +6106,24 @@ commitments:
       1) with Z each level centred and scaled by its permuted values' mean and SD, the smallest of
       the FWER-adjusted per-level p-values. It is zoned at the
       headline L = 5, T = 900 s cell with Test B's effect inputs (s1-zone-effect-inputs).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.test_b.TestBResult.max_statistic_p_value
       - gcpsig.supervised.test_b.TestBResult.level_p_values
       - gcpsig.supervised.test_b.TestBResult.permutation_distribution_max
     exercised_by:
       - tests/supervised/test_test_b.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      -> driver.run_phase3 -> read_two_rules (driver.py:420) -> phase3.run.zone_test_b_two_rules,
+      which zones Test B on the carrying rule's family-wise p: for the central rule
+      TestBResult.family_wise_p_value(config.test_b_family_wise), which is max_statistic_p_value
+      under "max_statistic" (test_b.py:359-360) and Bonferroni's under §10's fallback (the control K
+      registers, Phase3Config.from_registered); the record's "test_b" block carries
+      max_statistic_p_value and level_p_values (driver.py, _test_b). NOTE CORRECTED: the note's
+      "s1-test-b-fwer-fallback, absent" is stale; that entry is implemented. The history follows.
       FILED AND BUILT 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K1).
       TestBResult carried the per-level adjusted and unadjusted p-values and the permutation
       maxima but no scalar, and nothing in src/ reduced them: the one reduction was
@@ -5809,7 +6152,7 @@ commitments:
       c and c = 1, so the c-sensitivity of the decomposition stays visible against a
       scaling-free baseline; when the locked c is not 0.5, the c = 0.5 shares §7.6 reads are
       reported beside them (amendment 2026-10-01, second entry).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.test_b.TestBResult.level_share
       - gcpsig.supervised.test_b.TestBResult.level_share_unscaled
@@ -5817,8 +6160,17 @@ commitments:
       - gcpsig.supervised.test_b.run_test_b_on_features
     exercised_by:
       - tests/supervised/test_test_b.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      -> driver.run_phase3 runs Test B at the selected c and at c = 0.5 (headline_test_b,
+      driver.py:381-382) and records both, each with level_share (at its c) and
+      level_share_unscaled (c = 1) beside it (driver.py, _test_b; record keys "test_b" and
+      "test_b_locus_c"), so the c = 0.5 shares §7.6 reads are always in the record, whatever c §9.1
+      locks. odd_share_unscaled is not recorded (odd_share is); the statement does not ask for it.
+      "What is NOT built is the Phase-3 report that prints them" below no longer holds for the
+      record; printing them in the paper is the report's rendering. The history follows.
       CORRECTED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K6). Filed `absent` on
       2026-09-01 in commit 99e812e with a note reading "TestBResult carries ONE level_share
       dict", while the same commit added TestBResult.level_share_unscaled, recovered exactly
@@ -5847,7 +6199,7 @@ commitments:
       cuts both hold, whatever the persistence share (amendment 2026-10-01, fourth entry). The
       level-share cuts are fixed, not recalibrated at lock (amendment 2026-10-06; their lock check
       is s1-level-locus-lock-check).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
       - gcpsig.supervised.level_locus.in_level_share_region
@@ -5860,6 +6212,7 @@ commitments:
       - gcpsig.supervised.test_b.TestBResult.persistence_share
       - gcpsig.paths.features.sign_flip_odd_mask
       - gcpsig.paths.features.level2_persistence_words
+      - gcpsig.supervised.outcome.locus_for
     exercised_by:
       - tests/supervised/test_level_locus.py
       - tests/paths/test_features.py
@@ -5869,7 +6222,18 @@ commitments:
       - tests/supervised/test_outcome.py
     wired_into:
       - src/gcpsig/supervised/outcome.py
+      - src/gcpsig/supervised/phase3/run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      -> driver.run_phase3 -> phase3.run.phase3_verdict (driver.py:442), which calls
+      outcome.locus_for (run.py:612) when Test A is in the clean-rejection or marginal zone, on the
+      carrying rule's Test B at L = 5, c = 0.5, tau_s = 3 (locus_input, driver.py:431; the period
+      rule's through period_locus_result), and locus_for calls classify_level_locus
+      (outcome.py:665), which refuses another c or tau_s. The record carries "locus". So
+      outcome.py's locus_for is on a production path, and the status correction of 2026-11-13
+      below (its caller then had none) no longer holds. locus_for is added to the symbols as the
+      composition point. The §7.4 assembly that reads the locus is still unwired
+      (s1-base-outcome-assembly). The history follows.
       2026-11-14: phase3.run.phase3_verdict reads §7.6 through outcome.locus_for, its first caller,
       when Test A is in the clean-rejection or marginal zone, on Test B at L = 5, c = 0.5, tau_s = 3.
       STATUS CORRECTED 2026-11-13 to implemented_unwired (the supervised/ round, chunk 2, lens 1,
@@ -5908,7 +6272,7 @@ commitments:
       lie in the level-share region; the lock-in gate re-derives the count from the per-replicate
       level MMD^2 and blocks lock-in below it, or when the record is missing or malformed. A
       failure is resolved by a dated amendment, never a silent re-cut.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.level_locus.LEVEL_SHARE_LOCK_MIN_RATE
       - gcpsig.supervised.level_locus.level_share_region_rate
@@ -5921,8 +6285,21 @@ commitments:
       - tests/supervised/test_level_locus.py
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_event_set_calibration.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_lock_k.py
+      (the K step the Lock-in clause names, run on one machine by design) calls aggregate_verdicts
+      (line 228), whose _check_blocking_gates (aggregator.py:1162) calls _level_share_lock_failure
+      (aggregator.py:2372), which re-derives the count from the threshold stage's
+      level_mmds_per_replicate with level_share_region_rate and blocks below
+      LEVEL_SHARE_LOCK_MIN_RATE; the stage is written by scripts/study1_event_set_calibration.py's
+      write-verdicts step. "Unwired as the gate is (s1-lock-in-gate)" no longer holds: the gate has
+      its caller. Composed, not yet reachable at run time: stage_k calls compose_registered first
+      (line 222), which refuses while §9.4's battery producers are unbuilt
+      (s1-battery-power-calibration, s1-battery-joint-fp-fallback, both absent), so the gate is
+      not reached until they are; that absence is theirs. The history follows.
       FILED AND BUILT 2026-10-06 by the §7.6 reconciliation (findings R1, R2; the owner's
       decisions). The cuts had been "§9-calibrated (anchor-gated), not fixed" since 2026-07-14,
       with §9.2(e) their input and no rule for how (e) would set them, while (e) was computed at
@@ -5963,7 +6340,7 @@ commitments:
       uncorrected p and the ledger's total entry count, whatever the result; promoted to
       confirmatory only by amendment; one table in the final paper, mirrored in the released
       results artifact.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.ledger.assemble_ledger
       - gcpsig.supervised.ledger.MultipleComparisonLedger
@@ -5972,8 +6349,30 @@ commitments:
       - gcpsig.supervised.ledger.Category
     exercised_by:
       - tests/supervised/test_ledger.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer): compose_outcome_report calls assemble_ledger
+      with the lock-in join's ReportedOutcome and reports every entry, the total count,
+      count_is_complete and the unread sources, with why each unrun entry was not run
+      (main_set_outcome.ledger_report refuses an unrun entry it has no reason for). What it passes
+      as not run, honestly: Phase 5's D² and 1/IPR (the Phase-5 record carries neither second_moment
+      nor diagnostics; the record is owed them, network.phase5_run belongs to another session; a
+      record that starts carrying them is refused until a reader is written against it), §6.9.5 and
+      §6.9.6 (the battery's archive runner is not built), and §7.8's five supplementaries (no post-
+      lock step rebuilds their contrasts; s1-section-7-8-supplementaries). Tested: the eleven
+      document entries listed with their reasons and states, a demoted outcome an entry, and an
+      outcome a control demotes beside a §7.5 result an entry.
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built. Checked: assemble_ledger has no caller in src/ or scripts/ outside its module and
+      tests. Two input gaps the composer cannot close from the records as written: (1) it takes
+      Phase 5's in-memory Phase5Result for the D2 and 1/IPR entries, and the Phase-5 record
+      (network.phase5_run.phase5_record) carries the joint headline, its interval and the linear
+      companion but not second_moment or diagnostics, so either the record adds them or those two
+      entries read NOT_RUN; (2) its ReportedOutcome comes from assemble_reported_outcome, which
+      needs the gate's demotions (s1-lock-in-exploratory-join). §6.9.5 and §6.9.6 have no archive
+      runner, so they would enter as NOT_RUN, which the ledger lists rather than drops.
       BUILT 2026-11-28, unwired: no main-set runner composes it, as none composes the outcome
       (s1-base-outcome-assembly, s1-lock-in-exploratory-join). assemble_ledger takes Phase 5's
       result, §6.9.5's and §6.9.6's, and the lock-in join's ReportedOutcome, every argument
@@ -6134,6 +6533,27 @@ commitments:
       - tests/supervised/test_ledger.py
     wired_into: []
     note: >
+      UPDATED 2026-12-04 (the main-set outcome composer): still unwired, deliberately, and the
+      composer lists all five as not run in the ledger with the reason
+      (main_set_outcome.NOT_RUN_SUPPLEMENTARIES). The post-lock step that would rebuild A1's, A2's
+      and C1's contrasts through production's prepare functions (prepare_phase3, prepare_phase5) and
+      run them was judged a build of its own and not started: it reads the archive, so it needs its
+      own driver, Phase-1 hold, commit check and synthetic-archive tests, and its results a reader
+      in the composer. C2 and B1 still wait on their codings.
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on a post-lock driver, the main-set outcome
+      composer, which is not built, and for C2 and B1 on two codings. Checked: none of
+      run_lagged_correlation, run_sub_window_scan, per_event_contributions, per_category_level1,
+      origin_type_stratification or headline_contrast has a caller in src/ or scripts/ outside its
+      module and tests; neither the Phase-3 nor the Phase-5 driver calls them. They read more than
+      the run records: A1 needs Phase 5's central windows, A2 Test A's central windows and matched
+      baselines, both re-read from the archive; C1, C2 and B1 read an
+      alternatives.stratified.StratumContrast or a supplementary.PeriodContrast (the period
+      blocks' raw sums and the carrying half), which no run record carries: the Phase-3 prepare
+      step saves only Test C's ContrastFeatures (scripts/study1_phase3_run.py:195), and the record
+      names the carrying rule, not its features. So the composer must rebuild those contrasts from
+      the archive (or the
+      Phase-3 driver must call these analyses itself). C2 still needs a valence coding and B1
+      §6.9.8's origin coding, both unbuilt.
       BUILT 2026-11-29, unwired, with its forks OPEN. A1 is gcpsig.network.lagged (M_b with each
       egg pair at its best lag among §7.8's nine, egg j's series shifted by tau on the seconds both
       lie in the window; the lag-augmented matrix's three §6.7 summaries read against the window's
@@ -6215,7 +6635,7 @@ commitments:
       2026-10-01, second entry). Both thresholds are fixed by argument. No readout exists at
       tau_s = 15. (Corrected 2026-11-13: this said "at a two-sided z of 1.96", the gate amendment
       2026-10-01 (sixth entry) removed; the supervised/ round, chunk 2, lens 1, K5.)
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.lag_structure.classify_lag_structure
       - gcpsig.supervised.lag_structure.lag_contrast
@@ -6224,12 +6644,40 @@ commitments:
       - gcpsig.supervised.test_b.TestBResult.lag_excess
       - gcpsig.supervised.test_b.TestBResult.lag_excess_covariance
       - gcpsig.paths.features.lag_moment_readout
+      - gcpsig.supervised.lag_structure.classify_lag_readout
+      - gcpsig.supervised.lag_structure.lag_readout_contrast
+      - gcpsig.supervised.main_set_outcome.lag_reading
     exercised_by:
       - tests/supervised/test_lag_structure.py
       - tests/supervised/test_test_b.py
       - tests/paths/test_features.py
       - tests/controls/runners/test_lag_structure_verification.py
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record now carries
+      lag_excess_covariance in every Test B block (driver._test_b), and test_b_carrying_locus, the
+      carrying rule's Test B at c = 0.5, the one §7.6 reads (the central's or the period rule's on
+      one row a schedule; amendment 2026-11-25: every reading of Test A reads the carrying reading),
+      with its excesses and covariance; the lag excesses undo c, so they are c's whatever c Test B
+      ran at. main_set_outcome.lag_reading reads it after a Test-A rejection with
+      classify_lag_readout (classify_lag_structure on the readout, which it now calls, so the two
+      cannot read differently) and reports the lag-0 excess, gamma_1's z and the contrast with its
+      SE. Tested: FLAT, DECAYING and both UNRESOLVED cells on known readouts, not read without a
+      rejection (test_main_set_outcome.py); and on the real driver's record, its readout reading
+      after JSON as the result object reads (test_driver.py, slow).
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer (or a line in the
+      Phase-3 driver), and the record as written cannot feed it. Checked: classify_lag_structure
+      and lag_contrast are called only by controls.runners.lag_structure_verification (its
+      verification runner, scripts/study1_lag_structure_verification.py) and tests; the Phase-3
+      driver does not call them. The Phase-3 record's Test B blocks ("test_b", "test_b_locus_c";
+      driver.py, _test_b) carry lag_excess but not lag_excess_covariance, which lag_contrast reads
+      (lag_structure.py:118), so a reader of the record cannot compute the reading. Wiring needs
+      either the driver to record the covariance (or the reading itself, on the carrying rule's
+      Test B, after a Test-A rejection) or the composer to re-run Test B from a saved contrast.
       ADOPTED 2026-09-19, after the verification pre-committed on 2026-09-18 passed. That run was
       Atlas array 1009207[], 16 cells x 200 replicates at the production geometry
       (docs/phase6_diagnostics.md 2026-09-19). Misreading stayed <= 1%, with one cell exactly
@@ -6381,6 +6829,18 @@ commitments:
       - tests/controls/runners/test_era_uniformity.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED, for a narrower reason than below. Checked: run_era_check
+      and merge_small_epochs have no caller in src/ or scripts/ outside era_uniformity.py and its
+      tests (scripts/study1_era_uniformity_validation.py runs the older synthetic harness,
+      run_era_uniformity_check). The two producers the note names as absent are built:
+      s1-shuffled-event-control (§6.8.2's placement on the tuning set, implemented) and
+      s1-baseline-matching (implemented). What is unbuilt is the era check's own driver: the
+      metadata-only epoch freezer, and a per-epoch producer of EpochReplicate stacks (§6.8.2's
+      placements restricted to each epoch's main-set-era non-event windows, matched by §4.5).
+      Nor does anything consume its verdict: the Phase-3 driver reads no era verdict, so a failing
+      epoch could not switch the headline to the era-augmented match (s1-era-augmented-matching is
+      deferred). Post-registration and pre-headline by design; not something the main-set outcome
+      composer, which runs after the headline, could wire.
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2); it had no entry of
       any kind, and D2 stated no criterion, consequence or timing until the owner's decision.
       ARCHIVE-GATED, and post-registration by design (§3.3 confines pre-registration work to
@@ -6469,6 +6929,10 @@ commitments:
       - tests/controls/runners/test_era_uniformity.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED, by design, and the note below is accurate. Checked:
+      block_restricted_level_permutation_test has no caller in src/ or scripts/ outside
+      era_uniformity.py and its tests (mmd/permutation.py names it in a docstring only), and no
+      amendment has elected it. Wiring it is an amendment, not a build.
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K2). Built 2026-07-18 and
       checked draw by draw against a brute-force reference. Unwired by design: nothing elects
       it. Two things an electing amendment would owe, recorded so they are not rediscovered: it
@@ -6488,7 +6952,7 @@ commitments:
       labelled as such and no fitting to the nearest named outcome. One no named outcome anticipates
       is reported as "unanticipated patterns", described in full, with exploratory interpretation
       labelled. The final paper keeps pre-registered decisions and post-hoc discussion distinct.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5_label
@@ -6501,8 +6965,21 @@ commitments:
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The report states, beside the outcome,
+      section_7_5 (the routing's reason), section_7_5_label (mixed or unanticipated patterns),
+      base_pattern and satisfied_outcomes (main_set_outcome.reported_outcome_report), and
+      scripts/study1_outcome.py prints the label. Tested: Outcomes 8 and 13 together read "mixed
+      patterns" with both named (tests/supervised/test_main_set_outcome.py, TestASection75Pattern).
+      The final paper's labelling stays a write-up obligation, as below.
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built. Checked: section_7_5 and section_7_5_label are set only by assemble_base_outcome, whose
+      callers are tests, measurement scripts and controls.runners.generator_routing (no job file
+      runs its driver); no main-set driver or report reads a BaseOutcomeResult. "UNWIRED as the
+      assembly is (s1-base-outcome-assembly)" below still holds.
       UPDATED 2026-11-06 (amendment 2026-11-06): four patterns now, and the counts below are of the
       7,200 cells before the B and C zones, 25 times over in today's 180,000. The two added, both
       "mixed patterns": a clean Test B or C with Test A not rejecting, unless Outcome 5, 8 or 13
@@ -6535,7 +7012,7 @@ commitments:
       the Phase-5 resolution, the §6.8.6 genuineness gate and the §11 reproduction - the gate read
       first, Phase 5 resolving the 1 / 6 / 8 split, and Outcome 1 the conjunction of a rejection,
       enrichment and the relational resolution.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.assemble_base_outcome
       - gcpsig.supervised.outcome.BaseOutcome
@@ -6543,8 +7020,37 @@ commitments:
       - gcpsig.supervised.outcome.BATTERY_OVERLAY_OUTCOMES
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), composed and not yet reachable at run time.
+      gcpsig.supervised.main_set_outcome.compose_outcome_report builds OutcomeInputs from the real
+      runs' records, each read and audited by its reader: Phase 3's record (read_phase3_record:
+      zones, verdict, locus, gate verdict), Phase 4's verdict
+      (controls.phase4_run.read_phase4_verdict: enrichment, event-independent anomalies), Phase 5's
+      record (read_phase5_record: the zone's resolution, re-read with outcome.read_phase5) and Phase
+      1's verdict (reproduced, under the Phase-1 hold); then assemble_reported_outcome, which calls
+      assemble_base_outcome. Its driver is scripts/study1_outcome.py, post-lock, one machine, no job
+      file (it reads records and runs no test). Not reachable until the real runs have written their
+      records. Tested on records the drivers write (tests/supervised/ main_set_records.py says how
+      each is made): the report's outcome is the assembly's on the records' own fields in three
+      cells, Outcome 2 on a full null, Outcome 7 on a triggered gate, §7.5 on Outcomes 8 and 13
+      together. The §6.9 battery overlay is still not applied (battery_overlay_applies is reported);
+      its archive runner is not built.
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built. Checked: assemble_base_outcome's callers are its tests, the measurement scripts
+      study1_tree_power, study1_period_tree, study1_parity_tree and study1_protocol_null_rate,
+      outcome.assemble_reported_outcome (itself uncalled) and controls.runners.generator_routing
+      (driver scripts/study1_generator_routing.py, which no job file runs). Every input now has a
+      production producer: the Phase-3 record's zones, verdict, locus and gate verdict
+      (scripts/study1_phase3_run.py), the Phase-4 verdict read by
+      controls.phase4_run.read_phase4_verdict (enrichment, event-independent anomalies), the
+      Phase-5 record's zone (network.phase5_run, through outcome.read_phase5) and the Phase-1
+      verdict read by acquisition.phase1_run.read_phase1_verdict (§11). What is missing is the
+      post-lock reader that builds OutcomeInputs from them; there is no reader of the Phase-3 or
+      Phase-5 record yet. "No runner composes it, because no Phase-3 test has been run" below is
+      the stale form of that reason.
       UPDATED 2026-11-06 (amendment 2026-11-06): OutcomeInputs requires the B and C zones, so the
       enumerated space is 180,000 cells and five patterns are refused, the fifth a suggestive-null
       or inconclusive verdict §7.2's table does not give for the zones; the 7,200-cell counts below
@@ -6635,7 +7141,19 @@ commitments:
     - tests/alternatives/test_stratified.py
     - tests/alternatives/test_egghosts.py
     wired_into: []
-    note: 'EGG-HOST TABLE FETCHED AND PARSED 2026-11-20 (docs/auxiliary/egghosts_provenance.md): the
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main, and on the locked egg-host file. Checked: run_device_family_test,
+      restrict_to_family and write_device_family_verdict have no caller in src/ or scripts/
+      outside their module and tests; family_contrasts and run_stratified_test (and through it
+      paired_bootstrap) are called only by scripts/study1_battery_calibration.py, the §9.4
+      calibration on synthetic data, and the egghosts functions only by it and two measurement
+      scripts (study1_beta_interval, study1_shuffled_event_study); none reads the main set. The
+      Phase-3 driver does not call the battery. NOTE CORRECTED: configs/device_family_mapping.yaml now
+      exists, as a DRAFT for the owner (its own header says so); data/auxiliary/egghosts_locked.csv
+      lives under data/, outside the repository by rule, and is built from it. The main-set
+      outcome composer would not wire this entry.
+
+      EGG-HOST TABLE FETCHED AND PARSED 2026-11-20 (docs/auxiliary/egghosts_provenance.md): the
       locked file holds one row per egg ID per device-and-site period (amendment 2026-11-20, third
       entry), built by gcpsig.alternatives.egghosts through configs/device_family_mapping.yaml, a
       DRAFT for the owner''s review (23 rows read otherwise than by default). On the snapshot it
@@ -6675,7 +7193,18 @@ commitments:
     exercised_by:
     - tests/alternatives/test_population_density.py
     wired_into: []
-    note: 'UNIT AMENDED 2026-11-20 (third entry): an egg at a site, so an egg that moved is one unit
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main, and on the egg coordinates (data/auxiliary/egghosts_locked.csv, under
+      data/, outside the repository by rule). Checked: egg_effects, egg_site_effects, ols_slope,
+      verify_raster and write_population_density_verdict have no caller in src/ or scripts/
+      outside their module and tests; run_population_density_test, population_within and
+      egghosts.site_of are called only by §9.4 calibration and measurement scripts
+      (study1_battery_calibration, study1_period_battery_calibration,
+      study1_population_power_diagnosis, study1_beta_interval), none of which reads the main set.
+      The Phase-3 driver does not call the battery. The main-set outcome composer would not wire
+      this entry.
+
+      UNIT AMENDED 2026-11-20 (third entry): an egg at a site, so an egg that moved is one unit
       at each site and a span whose site is uncertain leaves the test, counted
       (population_density.egg_site_effects, egghosts.site_of). The 95% interval''s coverage was
       measured under the null on the egg-host periods: classical 0.937, HC3 0.950
@@ -6721,7 +7250,16 @@ commitments:
     - tests/alternatives/test_event_category.py
     - tests/alternatives/test_stratified.py
     wired_into: []
-    note: 'CODING SHEETS WRITTEN 2026-11-20 (scripts/study1_category_sheets.py): 510 events, the
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main, and on the two raters'' coding (data/auxiliary/event_category_locked.csv).
+      Checked: run_event_category_test, reconcile, cohens_kappa and write_event_category_verdict
+      have no caller in src/ or scripts/ outside their module and tests; category_contrasts and
+      run_stratified_test are called only by scripts/study1_battery_calibration.py (the §9.4
+      calibration on synthetic data); coding_sheet_rows and read_coding_sheet by
+      scripts/study1_category_sheets.py, which wrote the sheets and reads no archive. The Phase-3 driver does not call the battery. The main-set outcome
+      composer would not wire this entry.
+
+      CODING SHEETS WRITTEN 2026-11-20 (scripts/study1_category_sheets.py): 510 events, the
       plan''s 42 tuning and 468 main, with the registry fields the rubric allows and no set,
       Include column or result; the key stays with the owner. The raters are the owner and a second
       person the owner names, and the rubric records the owner''s decisions on the audience bar and
@@ -6759,7 +7297,19 @@ commitments:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
     wired_into: []
-    note: 'AT MAIN-SET SCALE (found 2026-11-20 building the §9.4 harness): run_timing_archive_test runs its joint linear, joint RBF and three per-metric tests through mmd.permutation_test, which rebuilds an n² Gram on every permutation; on 5,148 windows 200 permutations did not finish in 20 minutes, so the real run at B = 10,000 needs a sufficient-sum (linear) and pooled-Gram (RBF) path, priced and checked for byte-identity per docs/optimization_ledger.md. The harness computes the deciding joint-linear p from group sums (equal within one count, tested); production is unchanged. AMENDED 2026-09-07, the out-of-bound rare-event diagnostic. (1) Its Poisson CI
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main. Checked: run_timing_archive_test and write_timing_archive_verdict have no
+      caller in src/ or scripts/ outside their module and tests (the §9.4 harness,
+      scripts/study1_battery_calibration.py, computes the deciding joint-linear p from group sums
+      and does not call the test). The adapter the ORIGINALLY paragraph says is missing exists and
+      is in production: from_window and data_handling_feature are read by the Phase-3 driver''s
+      §6.8.6 gate for the integrity tertiles (supervised/phase3/gate.py, integrity_metrics), from
+      scripts/study1_phase3_run.py; that reaches the 3-vector, not this test. NOTE CORRECTED: the
+      §4.5 orchestration named below as absent (s1-baseline-matching) is implemented. The main-set
+      outcome composer would not wire this entry; the runner also owes the sufficient-sum path
+      priced in the first paragraph.
+
+      AT MAIN-SET SCALE (found 2026-11-20 building the §9.4 harness): run_timing_archive_test runs its joint linear, joint RBF and three per-metric tests through mmd.permutation_test, which rebuilds an n² Gram on every permutation; on 5,148 windows 200 permutations did not finish in 20 minutes, so the real run at B = 10,000 needs a sufficient-sum (linear) and pooled-Gram (RBF) path, priced and checked for byte-identity per docs/optimization_ledger.md. The harness computes the deciding joint-linear p from group sums (equal within one count, tested); production is unchanged. AMENDED 2026-09-07, the out-of-bound rare-event diagnostic. (1) Its Poisson CI
       assumes independent counts; measured coverage of a true rate ratio of 1 was 95.0% under
       independent flags and 25.0% under overdispersed ones, and out-of-bound is a ~6.4σ event
       so essentially every flag is a hardware fault that persists across seconds. A
@@ -6822,6 +7372,14 @@ commitments:
     - tests/alternatives/test_attribution.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery's archive runner (not built on
+      main), and then on the main-set outcome composer to read its verdicts. Checked: attribute and
+      BatteryVerdicts are called only by the §9.4 calibration scripts
+      (scripts/study1_battery_calibration.py, scripts/study1_period_battery_calibration.py), on
+      synthetic data; no main-set code builds a BatteryVerdicts, and outcome.assemble_base_outcome's
+      battery_overlay_applies is read by nothing. "No primary test but §6.9.4 has a real verdict"
+      below overstates it: no primary test, §6.9.4 included, has an archive runner. (§6.9.9's
+      coordinate, which a base Outcome 8 is attributed by, is on branch s1-fold-2015, not main.)
       FILED AND BUILT 2026-11-20. Unwired: no primary test but §6.9.4 has a real verdict, and
       gcpsig.supervised.outcome returns the base outcome with battery_overlay_applies set, which
       nothing reads yet. Two readings are the module''s where the text gives one example or none:
@@ -6855,7 +7413,16 @@ commitments:
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     wired_into: []
-    note: 'AMENDED 2026-09-07: the per-stratum bootstrap resampled with replacement into
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main, and then on the main-set outcome composer, whose ledger lists §6.9.5.
+      Checked: run_day_of_week_analysis has no caller in src/ or scripts/ outside its module and
+      tests; supervised/ledger.py names it only in a string table (the result type the ledger
+      takes, DayOfWeekResult, would arrive as None and be listed NOT_RUN). The Phase-3 driver does
+      not call it. NOTE CORRECTED: the "baseline-orchestration block" below is gone, §4.5 matching
+      being implemented (s1-baseline-matching); the archive runner is what remains. Clauses (a)
+      and (b) below were not re-audited.
+
+      AMENDED 2026-09-07: the per-stratum bootstrap resampled with replacement into
       `linear_mmd_squared`, the UNBIASED estimator — ties restore exactly the bias it removes
       (shift = tr(Σ̂_X)/n, confirmed to 4 s.f. at production dimension). On null data the
       reported CI excluded zero FROM ABOVE in 27.7% / 16.0% / 7.0% of replicates at n = 4/8/20
@@ -6909,7 +7476,13 @@ commitments:
     exercised_by:
     - tests/alternatives/test_spectral_band.py
     wired_into: []
-    note: 'AMENDED 2026-09-02, two changes, both from the generic review pass. (1) The periodogram
+    note: 'RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the §6.9 battery''s archive runner, which is
+      not built on main, and then on the main-set outcome composer, whose ledger lists §6.9.6.
+      Checked: run_spectral_band_analysis, window_band_powers and window_band_shares have no caller
+      in src/ or scripts/ outside their module and tests; supervised/ledger.py names
+      run_spectral_band_analysis only in a string table. The Phase-3 driver does not call it.
+
+      AMENDED 2026-09-02, two changes, both from the generic review pass. (1) The periodogram
       was `|rfft|^2/T`, whose area is N/2 x the series variance rather than the variance §6.9.6''s
       Analysis clause specifies — measured 129.07 / 450.47 / 900.39 at N = 256 / 900 / 1800. Because
       the area grew with N so did band power, so a 900s-event / 600s-baseline duration mismatch on
@@ -7226,13 +7799,22 @@ commitments:
       2.239e-3, at rho*_P5 = 2.714e-4, drawn at c = 1; this read 2.82e-3 until 2026-10-30, the
       controls/ round, chunk 1, lens 1, K6) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
       {A, B, C, D} combination.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.read_phase5
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase5_run.py
+      (job scripts/hpc/phase5/study1_phase5_run.pbs) builds Phase5Config.from_registered from K's
+      registered.yaml (line 100), so effect_floor is floors.phase5_joint_rbf (None where rho*_P5 is
+      undefined), and calls run_phase5_on_archive (line 116), whose read_arm zones the carrying
+      reading with read_phase5 on its p, statistic and floor (phase5_run.py:289); the record
+      carries the zone. Both counts of "UNWIRED on two counts" below are closed. NOTE CORRECTED:
+      "Phase 5's config reads it on the s1-fold-2015 branch" is stale; that branch reached main at
+      801aea1. The history follows.
       2026-11-11: THE CONSUMER IS BUILT. gcpsig.supervised.outcome.read_phase5 zones the joint-RBF
       test on its p and this floor (strictly over the floor is "exceeds") and returns what §7.4
       reads (s1-phase5-reading-in-the-outcomes). UNWIRED on two counts: nothing in production
@@ -7392,15 +7974,29 @@ commitments:
       Outcome 5 is read only short of a §7.2 rejection, a fragile signal and Outcome 8, and its
       criterion (Q against 18.42) is reported beside every other outcome. A pattern satisfying both
       Outcome 8 and Outcome 13 is reported under §7.5 as a mixed pattern with both readings stated.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.SECTION_7_5_OUTCOMES_8_AND_13
       - gcpsig.supervised.outcome.BaseOutcomeResult.phase4_q_above_band
       - gcpsig.supervised.outcome.assemble_base_outcome
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The report carries Outcome 5's criterion
+      beside every routed outcome as outcome_5_criterion_q_above_band
+      (BaseOutcomeResult.phase4_q_above_band, read from the audited Phase-4 verdict) and the Phase-4
+      reading's Q beside it, and routes Outcomes 8 and 13 together to §7.5 through the assembly.
+      Tested end to end on the drivers' records (TestASection75Pattern).
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built. Checked: SECTION_7_5_OUTCOMES_8_AND_13 and phase4_q_above_band are set only inside
+      assemble_base_outcome, which no main-set driver or lock-time step calls (its callers are
+      tests, measurement scripts and controls.runners.generator_routing, whose driver no job file
+      runs). Outcome 5's Q reaches production in the Phase-4 verdict
+      (controls.phase4_run.read_phase4_verdict, structure_q); "unwired with the assembly" below
+      still holds.
       FILED, DECIDED AND BUILT 2026-11-13 (the supervised/ round, chunk 2, lens 1, K1; amendment
       2026-11-13, second entry). The assembly had ordered these overlaps with no recorded rule:
       Outcome 5's conjuncts held beside another returned outcome in 2,255 consistent enumerated
@@ -7462,6 +8058,12 @@ commitments:
       - tests/mmd/test_bootstrap.py
     wired_into: []
     note: >
+      RE-AUDIT 2026-12-04, STILL UNWIRED, lock-time by design. Checked: the runner's one caller is
+      its driver, scripts/study1_generator_routing.py, and no job file under scripts/hpc/ runs that
+      driver (no PBS job exists for it yet); no lock-time step (scripts/study1_lock_k.py, the
+      aggregator, the registered.yaml writer) reads its table, which gates nothing by design. It
+      runs at the lock-in re-run, after §9 selects c and sets the floors, and is wired when a job
+      runs it then. The owed pilot below is still owed.
       BUILT 2026-11-14 with the driver scripts/study1_generator_routing.py (plan / task / compose /
       check): 3,400 tasks, the null arm's 800 then (ii) 800, (iii) 900 and (v) 900, priced from the
       parts at roughly 470 core-hours (Test C's nested CV dominates), owed a pilot. Each record holds
@@ -7803,7 +8405,7 @@ commitments:
     statement: >
       Tests A, B and D, whose results §7.4's outcomes read through §7.2, draw their permutation
       streams from gcpsig.config.RNG_SEED, and the Phase-3 run records the seed each one drew from.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.config.RNG_SEED
       - gcpsig.mmd.permutation._resolve_rng
@@ -7811,8 +8413,21 @@ commitments:
       - tests/mmd/test_permutation.py
       - tests/supervised/test_test_b.py
       - tests/supervised/test_test_d.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/phase3/run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
+      -> driver.run_phase3 calls every permutation test with seed=None: Test A's grid (run.py:247),
+      Test B (run.py:268), Test D's headline run (run.py:720) and the tau_s = 15 rung
+      (driver.py:479, 491), and the period rule's readings take the same harness rule
+      (phase3/period.py:358-370, 396), so each draws from SeedSequence([RNG_SEED, n_e, n_b])
+      (mmd.permutation._resolve_rng); Phase3Config.from_registered reads fixed.seed, which the
+      registered.yaml loader requires to equal RNG_SEED (registered.py, "fixed.seed"). The record's
+      provenance carries root_seed and the stream table (phase3.record.write_phase3_record), and
+      run.py's module docstring states the harness rule. What the note below asks beyond that is
+      still not done: TestAResult and TestDResult carry no seed, so the per-test seed is
+      re-derived from the rule and the counts, not read off the record. "Owed with the Phase-3
+      runner" no longer holds. The history follows.
       FILED 2026-11-10 by the supervised/ round, chunk 1, commitments lens (K5). One rule since
       2026-11-12: Test B kept a byte-identical copy of _resolve_rng, and a change to the shared rule
       moved Test A and the §9 fast path and left Test B behind, every test green (reuse lens, R2).
@@ -8418,14 +9033,28 @@ commitments:
       A bare time in a multi-window Begin/End cell takes the date of the most recent token in
       its cell that carries a date; one earlier than the token before it has crossed midnight
       and rolls forward to the first day on which it is not earlier.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.acquisition.registry.parse_registry_text
       - gcpsig.acquisition.registry.parse_registry_html
+      - gcpsig.acquisition.registry.load_event_registry
     exercised_by:
       - tests/acquisition/test_registry.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
+      - scripts/study1_phase3_run.py
+      - scripts/study1_phase5_run.py
+      - scripts/study1_shuffled_event_control.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: load_event_registry parses an
+      .html snapshot with parse_registry_html (and a .txt with parse_registry_text), whose token
+      chain applies the most-recent-anchor rule with its roll past midnight; the registry every
+      Study-1 real-data driver reads is the pinned HTML snapshot (the job files' REGISTRY,
+      "the registry snapshot"; Phase 1's "pinned pred_formal.html"), loaded by Phase 1's reproduce
+      (phase1_run.py:1157), Phase 3 (scripts/study1_phase3_run.py:131), Phase 5
+      (scripts/study1_phase5_run.py:107) and §6.8.2's lock-in run
+      (scripts/study1_shuffled_event_control.py:155). load_event_registry is added to the symbols
+      as the composition point. The history follows.
       FILED 2026-09-09 (review finding I2, chunk 3 round 3). The registry writes multi-window
       events as an absolute anchor plus continuations — event #48 is
       `2000-05-04 04:00:00<br/>+12:00:00<br/>+19:00:00`. `_resolve_token` places a
@@ -8566,18 +9195,37 @@ commitments:
       Phase 4's headline event set drops the events the registry's Include column rejects, and
       sensitivity arm (iii) — the headline rule with the Include column ignored — restores them,
       reported and deciding nothing. Phase 1's reproduction honours the column.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.from_event_registry
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
       - gcpsig.acquisition.validate.reproduce_stouffer_z
+      - gcpsig.controls.runners.phase4_anomaly_scan.compose_phase4_anomaly_scan
+      - gcpsig.acquisition.reproduction.reproduce_published_result
     exercised_by:
       - tests/anomaly/test_enrichment.py
       - tests/controls/runners/test_phase4_anomaly_scan.py
       - tests/controls/test_phase4_run.py
+      - tests/acquisition/test_reproduction.py
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+      - src/gcpsig/controls/phase4_run.py
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, both halves. Checked through the real call path. Phase 4:
+      scripts/study1_phase4_run.py (job scripts/hpc/phase4/study1_phase4_run.pbs) runs fit, scan
+      and compose through controls.phase4_run, which composes the headline and arm (iii) with
+      compose_phase4_anomaly_scan (phase4_run.py:891) on the pinned calendar's accepted and
+      Include-rejected events, checked at fit (check_phase4_inputs, phase4_run.py:694) and against
+      the fit's digests at compose (phase4_run.py:846-853). Phase 1:
+      §11's reproduction is acquisition.reproduction.reproduce_published_result, called by
+      phase1_run.reproduce (phase1_run.py:1158, from scripts/study1_phase1_run.py, STEP=reproduce),
+      and it reads only the events the Include column does not reject (reproduction.py:597-608).
+      NOTE CORRECTED: reproduce_stouffer_z, the symbol the Phase-1 half was registered under, is no
+      longer §11's check (reproduction.py's module docstring: kept for the acquisition spec's 2004
+      waypoint) and has no production caller; reproduce_published_result is added as the Phase-1
+      half's symbol. "Still implemented_unwired for the Phase-1 half" below no longer holds. The
+      history follows.
       PHASE-4 HALF WIRED 2026-11-28 (s1-phase4-run-driver): the post-lock driver composes the
       headline and arm (iii) through the runner's composition, the rejected events read from the
       pinned calendar file and checked against PHASE4_REJECTED_SHA256 at its fit and its compose; on a
@@ -11186,7 +11834,9 @@ commitments:
       symbols are the gate alone and whose status is implemented_unwired. The producer half is wired:
       every driver's default count is derived from replicates_for_cut / replicates_for_step_allowance
       (scripts/study1_event_set_calibration.py, study1_xor_verdict.py, study1_phase4_control_run.py).
-      The refusal half is the gate's, unwired with it (s1-lock-in-gate).
+      The refusal half is the gate's, unwired with it (s1-lock-in-gate). (2026-12-04 re-audit: the
+      gate is wired, called by scripts/study1_lock_k.py; s1-lock-in-gate is implemented, its run
+      held until §9.4's battery producers let compose_registered pass.)
 
   - id: s1-power-monotone-rule
     study: 1
@@ -11416,7 +12066,7 @@ commitments:
       SHA-256, commit, size) of every lock-in verdict file. K's hash and the manifest are filed on
       OSF as an update to the registration, with the verdict files deposited there (amendment
       2026-11-13, third entry).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.lock_record.build_lock_record
       - gcpsig.controls.runners.lock_record.write_lock_record
@@ -11430,7 +12080,18 @@ commitments:
       - tests/controls/runners/test_lock_k_driver.py
     wired_into:
       - scripts/study1_lock_k.py
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
+      real call path: scripts/study1_lock_k.py, the K step the Lock-in clause names (one machine,
+      no PBS job by design), builds the record (build_lock_record, line 223), writes it
+      (write_lock_record, line 227) and passes it to the gate (aggregate_verdicts(...,
+      lock_record=), line 228), which loads and checks it (load_lock_record, check_lock_record,
+      aggregator.py:1120-1121). The status was held at implemented_unwired because K cannot
+      complete; that is a producer's absence, not a missing composition: stage_k's first call,
+      compose_registered (line 222), refuses while §9.4's battery producers are unbuilt
+      (s1-battery-power-calibration and s1-battery-joint-fp-fallback, both absent), so the record
+      is not written until they are. The history follows.
       FILED by the controls/runners/ chunk-1 commitments lens. Lock-time by design:
       configs/registered.yaml is correctly absent pre-lock and no code writes it. The aggregator
       reads its mtime only. controls/runners/_verdict.py describes the verdict files as
@@ -11478,7 +12139,7 @@ commitments:
       lock-in verdict that produced it and the file tied to R; the analysis reads its registered
       values from it; and after K the lock-in gate refuses a file holding a value its producer does
       not give.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.registered.RegisteredValues
       - gcpsig.registered.REGISTERED_KEYS
@@ -11503,6 +12164,20 @@ commitments:
       - scripts/study1_phase3_run.py
       - scripts/study1_phase5_run.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time for K. Checked through
+      the real call paths: the writer runs in the K step (scripts/study1_lock_k.py:222,
+      compose_registered; write_registered at line 226), the gate's content check in
+      aggregate_verdicts (check_registered, aggregator.py:1126, from scripts/study1_lock_k.py:228),
+      and the readers in the main-set drivers (scripts/study1_phase3_run.py and
+      scripts/study1_phase5_run.py:100 call load_registered, then Phase3Config.from_registered /
+      Phase5Config.from_registered); their job files require K's committed, unmodified file. Today
+      compose_registered refuses every verdict directory because §9.4's battery producers are
+      unbuilt (registered_writer.PRODUCERS, "battery.*", owned by s1-battery-power-calibration and
+      s1-battery-joint-fp-fallback, both absent), so no registered.yaml can be written; that is
+      their absence, and this entry's composition is complete. NOTE CORRECTED: Phase5Config's
+      reader is on main (the "branch s1-fold-2015" below reached main at 801aea1), and §9.2's
+      period floors have their producer, so one producer group, not two, is unbuilt. The history
+      follows.
       BUILT 2026-11-29 (the registered.yaml build). gcpsig.registered is the file's schema, its
       table of every value (key, clause, domain, producer, reader; REGISTERED_KEYS, whose phrases
       a test finds in the real pre-registration, and NOT_REGISTERED, which with it places every
@@ -11594,15 +12269,28 @@ commitments:
       count its resolution rule's floor; each verdict's sub-results, the §6.7 and §7.2 floors
       among them, are audited at the registered geometry and grid, M included, and each is tied to
       the ρ it is defined at.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
       - gcpsig.controls.runners.aggregator.LockInVerdict
       - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
     exercised_by:
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
+      real call path: scripts/study1_lock_k.py, the K step, calls aggregate_verdicts on the verdict
+      directory with the staged registered.yaml and lock record (stage_k, line 228) and refuses
+      unless lock_in_permitted; "the gate itself still has no caller" below no longer holds. It is
+      not reached at run time yet: stage_k's compose_registered (line 222) refuses first while
+      §9.4's battery producers are unbuilt (s1-battery-power-calibration,
+      s1-battery-joint-fp-fallback). Two seams for the main-set outcome composer, found here: K
+      does not write the LockInVerdict anywhere (stage_k returns it and prints the warnings), and
+      the aggregator reaches gcpsig.controls.anchor, which a main-set module may not import
+      (tests/controls/test_anchor_quarantine.py), so the outcome join
+      (s1-lock-in-exploratory-join) has no quarantine-safe source for the demotions until K
+      persists them. The history follows.
       §6.8.5 READ FROM ITS RECORD (amendments.md 2026-10-02, fourth entry; chunk-6 S2-S4): (a) is
       re-derived from the recorded counts (_rederive_phase4_type_i), the worse of that and the
       producer's flag demotes, a disagreement is refused, and the four rule constants are audited;
@@ -11644,15 +12332,28 @@ commitments:
       (ii) is at least 0.80 at rho_w(N_cal, 900 s) and monotone by the registered 0.05 rule; a
       failure, or a final curve without its Phase-5 arm, makes Outcomes 1, 4 and 6 unreachable as
       confirmatory outcomes. It does not block lock-in.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_bracket_curve
       - gcpsig.controls.runners.aggregator._event_set_phase5_failure
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_event_set_calibration.py
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_event_set_calibration.py
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, the gate's half composed and not yet reachable at run time.
+      Checked through the real call paths: scripts/study1_event_set_calibration.py (§9's
+      calibration driver) produces the curve with its Phase-5 arm through run_bracket_curve
+      (lines 232, 376) and writes the event-set verdict in its write-verdicts stage
+      (assemble_event_set_result, line 547); the gate, aggregate_verdicts, called by
+      scripts/study1_lock_k.py:228, reads it with _event_set_phase5_failure
+      (aggregator.py:2668, from _collect_pass_through_failures) and demotes 1, 4 and 6.
+      "Unwired because the gate itself has no caller" below no longer holds. The K step reaches
+      the gate only once compose_registered (line 222) stops refusing on §9.4's unbuilt battery
+      producers. The history follows.
       FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K6). A §10 row with a
       demotion set and no registry entry: s1-synthetic-injection-power-gate registers only the
       Test-A arm. The driver produces the curve with its Phase-5 arm and, since K2, writes the
@@ -12070,16 +12771,51 @@ commitments:
       A §7.4 outcome the lock-in gate made unreachable is reported, when the data meet its other
       conditions, as exploratory and naming the controls that demoted it: the outcome assembly
       reads the gate's demotions.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.assemble_reported_outcome
       - gcpsig.supervised.outcome.ReportedOutcome
       - gcpsig.supervised.outcome.LockInStanding
       - gcpsig.supervised.outcome.LockInDemotions
+      - gcpsig.supervised.lock_in_demotions.read_lock_in_demotions
+      - gcpsig.supervised.lock_in_demotions.write_lock_in_demotions
+      - gcpsig.supervised.lock_in_demotions.lock_in_demotions_bytes
+      - gcpsig.supervised.lock_in_demotions.PersistedLockInDemotions
+      - gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE
     exercised_by:
       - tests/supervised/test_outcome_lock_in.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/test_lock_in_demotions.py
+      - tests/controls/runners/test_lock_k_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
+      - scripts/study1_outcome.py
+      - scripts/study1_lock_k.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), with a quarantine-safe source of the gate's
+      demotions. The K step (scripts/study1_lock_k.py, stage_k) writes the gate's four
+      LockInDemotions fields once, with R and the SHA-256 of the lock record it ran the gate with,
+      to lock_in_demotions.json beside the verdict directory (lock_in_demotions_bytes); it is not a
+      file of K (the Lock-in clause: K's two files and nothing else) and not in the verdict
+      directory (the record pins it file by file). It cannot be hashed into the record, which the
+      gate reads; it names the record instead. gcpsig.supervised.lock_in_demotions, which reaches no
+      anchor, reads it back (read_lock_in_demotions), refusing a file not tied to R or to K's record
+      by its bytes; scripts/study1_outcome.py passes it to assemble_reported_outcome through
+      main_set_outcome. Tested: the file the K step writes carries exactly the gate's fields, the
+      gate re-run on the staged K files as oracle; a demotion written there reaches the report
+      through the driver; the reader's guards one change each. Its own integrity rests on the tie,
+      not a hash anywhere committed: re-running the gate at R re-derives it.
+      RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
+      built, and on a quarantine-safe source of the gate's demotions. Checked:
+      assemble_reported_outcome has no caller in src/ or scripts/ outside outcome.py and tests
+      (supervised.ledger names ReportedOutcome as its input type only). "No lock-in composer
+      exists, s1-calibration-lock-record" below is stale: the K step exists
+      (scripts/study1_lock_k.py) and runs the gate. But it does not persist the LockInVerdict, and
+      the aggregator that builds one reaches gcpsig.controls.anchor, which the composer, a main-set
+      module, may not import (tests/controls/test_anchor_quarantine.py). So the composer needs K
+      to write the verdict's four LockInDemotions fields (lock_in_permitted, reachable_outcomes,
+      unreachable_outcomes, demoted_by) to a file it can read, or the gate re-run inside the
+      calibration scope.
       BUILT 2026-11-28, beside the assembly, unwired: no main-set runner composes the outcome
       (s1-base-outcome-assembly is implemented_unwired, and no lock-in composer exists,
       s1-calibration-lock-record). assemble_reported_outcome(inputs, lock_in) assembles the base
@@ -12466,15 +13202,27 @@ commitments:
       §6.8.3's power gate: set-level Test-A power on generator (ii) at rho_w(N_cal, 900 s) is at
       least 0.80 on the §6.8.7 event-set replication at the selected c; power at xi0 is recorded,
       not gated. A failure blocks lock-in.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_event_set_calibration
       - gcpsig.controls.runners.aggregator._event_set_test_a_failure
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_event_set_calibration.py
       - tests/controls/runners/test_aggregator.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
+      real call path: the gate decides §6.8.3 from the event-set verdict's final-curve points,
+      _event_set_test_a_failure (aggregator.py:2368, in _check_blocking_gates, a blocking
+      failure), reached from aggregate_verdicts, which scripts/study1_lock_k.py:228 calls; the
+      verdict is written by scripts/study1_event_set_calibration.py's write-verdicts stage
+      (assemble_event_set_result, line 547). NOTE CORRECTED: "Owed: the verdict writer (chunk 4)"
+      below is stale, that stage is the writer; run_event_set_calibration itself still has no
+      production caller (the driver runs the stages separately), and is kept in the symbols as the
+      in-process reference. The K step reaches the gate only once compose_registered (line 222)
+      stops refusing on §9.4's unbuilt battery producers. The history follows.
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25); chunk 1's K2 seen from
       the protocol side. The gate boolean is computed only in run_event_set_calibration, which no
       production path calls: the calibration driver runs the stages separately and never decides
@@ -13038,15 +13786,23 @@ commitments:
     statement: >
       The lock-in gate refuses a §6.8.5 verdict whose grid is not the main set's whole days:
       2000-01-01, 5,844 days (5,479, to the end of 2014, until amendment 2026-11-15).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.aggregator.MAIN_SET
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_aggregator.py
       - tests/controls/runners/test_phase4_enrichment_control.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
+      real call path: scripts/study1_lock_k.py:228 calls aggregate_verdicts, whose
+      _audit_run_integrity (aggregator.py:1152) calls _phase4_control_span_failures
+      (aggregator.py:1599), which refuses a §6.8.5 verdict off MAIN_SET's whole days. "Unwired as
+      the gate is (s1-lock-in-gate)" no longer holds. The K step reaches the gate only once
+      compose_registered (line 222) stops refusing on §9.4's unbuilt battery producers. The
+      history follows.
       FILED AND BUILT 2026-10-02 (the owner's decision on chunk-6 K4). A §6.8.5 echo on a 60-day
       grid passed the config and run-integrity audits until then. Unwired as the gate is
       (s1-lock-in-gate). The control's own production grid is phase4_control_run.MAIN_SET_START /
@@ -13108,7 +13864,7 @@ commitments:
       the three events the snapshot's Include column rejects (#66, #81, #116), events_digest
       ffef930b90fae78d6396c0139b2d37679e8a96ba92aa20d8b0096ebc47ad4680 (seventh entry). A registry
       that differs at run time needs an amendment and a re-run of (a).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.aggregator.PHASE4_CALENDAR_SHA256
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
@@ -13130,7 +13886,18 @@ commitments:
       - tests/controls/test_phase4_run_driver.py
     wired_into:
       - scripts/study1_phase4_run.py
+      - scripts/study1_lock_k.py
     note: >
+      RE-AUDIT 2026-12-04, WIRED, both halves; the gate's composed and not yet reachable at run
+      time. Checked through the real call paths: the run half as below (scripts/study1_phase4_run.py
+      and its job scripts/hpc/phase4/study1_phase4_run.pbs read the pinned calendar through
+      load_run_calendar / load_main_set_calendar and refuse other events; read_phase4_verdict
+      refuses an echo off the registered digests); the gate's half is aggregate_verdicts, called by
+      scripts/study1_lock_k.py:228, which refuses a §6.8.5 verdict not read on
+      PHASE4_CALENDAR_SHA256 (aggregator.py:1440, in _audit_run_integrity). "The lock-in gate's
+      half has no caller (s1-lock-in-gate)" below no longer holds. The K step reaches the gate only
+      once compose_registered (line 222) stops refusing on §9.4's unbuilt battery producers. The
+      history follows.
       THE POST-LOCK RUN AND ITS READING, 2026-11-28 (s1-phase4-run-driver). A real run of the driver
       reads the calendar file through load_main_set_calendar, which refuses any file but the pinned
       one; its fit and its compose refuse other accepted or rejected events

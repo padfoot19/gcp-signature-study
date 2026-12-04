@@ -59,6 +59,7 @@ jobs:
   gates:
     name: gates (python 3.11)
     runs-on: ubuntu-latest
+    # The full suite moved to the `suite` job below (2026-12-04); what is left here is quick.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -129,11 +130,42 @@ jobs:
       - name: blinding and anchor quarantine
         run: uv run --no-sync pytest -m "blinding or quarantine" -q
 
-      # `not network` keeps CI hermetic: the one live-archive test targets an endpoint
-      # that has returned 404 since 2026-05-06 and is xfail(strict=False), so it can
-      # only add latency and flakiness here. Everything else runs, slow tests included.
-      - name: full test suite
-        run: uv run --no-sync pytest -q -m "not network"
+  # The full suite, in four parts on four runners at once, each single-process.
+  # 2026-12-03: one job single-process outgrew 120 minutes and was cancelled mid-suite (run
+  # 47128359308; it took 63-75 minutes on 2026-11-25/27, 2.5 h locally at -n 2 by 12-03).
+  # 2026-12-04: -n 2 on the private repo's runner (2 vCPUs, about 7 GB) lost the runner, most
+  # likely to memory (run 47257397406, "starves it for CPU/Memory"; no log survived). The parts
+  # together are exactly the suite: each later part ignores the earlier parts' paths.
+  # `not network` keeps CI hermetic: the one live-archive test targets an endpoint that has
+  # returned 404 since 2026-05-06 and is xfail(strict=False). Everything else runs, slow included.
+  suite:
+    name: suite (${{ matrix.part.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: controls-runners
+            paths: tests/controls/runners
+          - name: controls-rest-and-audit
+            paths: tests/controls --ignore=tests/controls/runners tests/audit
+          - name: study2
+            paths: tests/study2
+          - name: the-rest
+            paths: tests --ignore=tests/controls --ignore=tests/audit --ignore=tests/study2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install the pinned environment
+        run: uv sync --locked --extra dev
+
+      - name: test suite part
+        run: uv run --no-sync pytest -q -m "not network" ${{ matrix.part.paths }}
 
   # The check CLAUDE.md's "Library hierarchy" promises: pySigLib as an optional cross-check
   # on iisignature, iisignature the reference where they disagree. Its own job because the

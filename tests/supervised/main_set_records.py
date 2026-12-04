@@ -1,0 +1,293 @@
+"""Records shaped as the real runs write them, for the main-set outcome composer's tests.
+
+Where each comes from, so a reader can judge what each test of the composer rests on
+(``docs/testing_instructions.md`` §2.8: a record shape the driver does not write is not typed by
+hand here):
+
+- **Phase 3.** The record's body is :func:`phase3_body`. Its Test B blocks are the driver's own
+  serialiser (``driver._test_b``) on a real :class:`~gcpsig.supervised.test_b.TestBResult`, its gate
+  block the driver's own (``driver._gate_block``) on a real §6.8.6 gate
+  (:func:`gcpsig.controls.genuineness.genuineness_gate`), and it is written by the driver's writer
+  (:func:`gcpsig.supervised.phase3.record.write_phase3_record`). Its other keys are typed here; the
+  slow driver test (``tests/supervised/phase3/test_driver.py``,
+  ``test_the_composer_fixtures_record_has_the_drivers_shape``) compares this body's shape with the
+  record the real driver writes on a synthetic archive, so a key the driver does not write, or one
+  it writes and this does not, fails there.
+- **Phase 5.** The real driver's record (:func:`gcpsig.network.phase5_run.phase5_record`, written
+  by :func:`~gcpsig.network.phase5_run.write_phase5_record`) on the pseudo-archive of
+  ``tests/network/test_phase5_run.py``, with the fields a real run writes differently set as it
+  writes them: the run's kind, the Phase-1 verdict its hold released it on
+  (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`'s own return), the registered
+  configuration and a clean manifest.
+- **Phase 1.** :func:`tests.acquisition.phase1_days.phase1_envelope`, the verdict's form, with the
+  import manifest :func:`gcpsig.controls.runners._verdict.write_verdict` adds to every verdict.
+- **Phase 4** and the main-set clone: the real driver on its substituted scan
+  (``tests/controls/test_phase4_run_driver.py``), used by the composer's tests directly.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import gcpsig.controls.runners._verdict as verdict_module
+from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
+from gcpsig.controls.genuineness import GenuinenessReport
+from gcpsig.supervised.phase3 import driver
+from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.test_b import run_test_b_on_features
+from tests.controls.test_genuineness import _gate, _roster
+
+
+def tie_manifest(blobs: dict[str, str]) -> dict[str, Any]:
+    """An import manifest tied to R: R's blobs for the modules named, from a clean tree."""
+    return {"files": dict(blobs), "driver": None, "clean": True}
+
+
+def _test_b_block(seed: int) -> dict[str, Any]:
+    rng = np.random.default_rng(seed)
+    result = run_test_b_on_features(
+        rng.normal(size=(6, 1364)),
+        rng.normal(size=(12, 1364)),
+        depth=5,
+        T_seconds=900,
+        c_phi=0.5,
+        B=20,
+        exploratory_reason="a composer fixture",
+        tau=3,
+    )
+    return driver._test_b(result)
+
+
+def gate_report(verdict: str = "not_applicable") -> GenuinenessReport:
+    """A real §6.8.6 gate: every subset healthy, above or below the floor, or one egg carrying."""
+    if verdict == "survived":
+        return _gate(_roster())
+    if verdict == "triggered":
+        from gcpsig.controls.genuineness import SubsetFamily
+        from tests.controls.test_genuineness import FULL, _subset
+
+        carrying = _subset(SubsetFamily.SINGLE_EGG, "egg-1", 0.04, FULL * 0.1)
+        return _gate(_roster(egg1=carrying))
+    return _gate(_roster(), es_full=1e-9)
+
+
+def phase3_body(
+    *,
+    config: Phase3Config,
+    zones: tuple[str, str, str] = ("clean_null", "clean_null", "clean_null"),
+    verdict: str = "suggestive_null",
+    window_robust: bool = False,
+    locus: str | None = None,
+    carrier: str = "central",
+    gate: str = "not_applicable",
+    period_events: tuple[int, ...] = tuple(range(1, 15)),
+    period_p: float = 0.6,
+    period_statistic: float = -1e-6,
+    period_half: str = "keep",
+    period_interval: tuple[float, float] = (-2e-6, 1e-6),
+    lag_excess: dict[int, float] | None = None,
+    lag_covariance: list[list[float]] | None = None,
+    arms: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The body ``run_phase3`` returns, with the script's additions, for a run at ``config``."""
+    test_b = _test_b_block(1)
+    carrying = {"rule": carrier, **_test_b_block(2)}
+    if lag_excess is not None:
+        carrying["lag_excess"] = dict(lag_excess)
+    if lag_covariance is not None:
+        carrying["lag_excess_covariance"] = lag_covariance
+    report = gate_report(gate)
+    rows = arms if arms is not None else [_arm_row("out_of_bound_excluded", test) for test in "ABC"]
+    return {
+        "span": {"first_day": "2000-01-01", "last_day": "2015-12-31"},
+        "config": asdict(config),
+        "zones": dict(zip("ABC", zones, strict=True)),
+        "verdict": verdict,
+        "window_robust": window_robust,
+        "test_a_decision": {
+            "p": 0.5,
+            "carrier": carrier,
+            "central_p": 0.25,
+            "period_pair_p": period_p,
+            "statistic": 1e-5,
+            "floor": config.effect_threshold,
+            "interval": [-1e-5, 2e-5],
+        },
+        "period_rule": {
+            "events": len(period_events),
+            "event_ids": list(period_events),
+            "tiles": 8 * len(period_events),
+            "left": {},
+            "statistic_keep": period_statistic if period_half == "keep" else 0.0,
+            "statistic_flip": period_statistic if period_half == "flip" else 0.0,
+            "p_keep": period_p,
+            "p_flip": period_p,
+            "p_pair": period_p,
+            "carrying_half": period_half,
+            "statistic_whole": period_statistic,
+            "p_whole": period_p,
+            "level_statistics": [0.0] * 5,
+            "level_p_unadjusted": [0.5] * 5,
+            "test_b_p": 0.5,
+            "interval": list(period_interval),
+            "interval_rule": "permutation_shift (amendment 2026-11-25, third entry)",
+            "test_d": {},
+        },
+        "locus": locus,
+        "test_a_grid": [],
+        "test_a_interval": [-1e-5, 2e-5],
+        "test_b": test_b,
+        "test_b_locus_c": _test_b_block(2),
+        "test_b_carrying_locus": carrying,
+        "test_c": {
+            "auc": 0.5,
+            "interval": [0.45, 0.55],
+            "interval_rule": "permutation_shift (amendment 2026-11-19)",
+            "chance_consistent": True,
+            "label_permutation_p": 0.5,
+            "per_level_auc": [0.5] * 5,
+            "period": {
+                "auc": 0.5,
+                "interval": [0.45, 0.55],
+                "label_permutation_p": 0.5,
+                "per_level_auc": [0.5] * 5,
+            },
+            "decision": {
+                "p": 1.0,
+                "carrier": "central",
+                "auc": 0.5,
+                "floor": config.auc_floor,
+                "interval": [0.45, 0.55],
+            },
+        },
+        "tau_rung": {
+            "tau": 15,
+            "test_a": {
+                "T_seconds": 900,
+                "depth": 5,
+                "kernel": "linear",
+                "mmd_squared": 0.0,
+                "p_value": 0.5,
+            },
+            "test_b": {
+                **_test_b_block(3),
+                "tau": 15,
+                "lag_excess": "read at tau_s = 3 only",
+                "lag_excess_covariance": "read at tau_s = 3 only",
+            },
+        },
+        "test_d": {"is_robust": window_robust, "curve": []},
+        "test_b_locus_rule": carrier,
+        "gate": driver._gate_block(report, carrier),
+        "signed_shift": None,
+        "echo": {},
+        "null_stratum": None,
+        "exclusions": {},
+        "arms": {"count": len(rows), "rows": rows, "not_run": {"error_list": "not run"}},
+    }
+
+
+def _arm_row(arm: str, test: str) -> dict[str, Any]:
+    from gcpsig.supervised.phase3.reports import ArmRow, arms_reading
+
+    return asdict(
+        ArmRow(
+            arm=arm,
+            test=test,
+            statistic=1e-6,
+            p_value=0.4,
+            n_events=14,
+            n_baselines=140,
+            headline_p=0.5,
+            reading=arms_reading(0.4, 0.5),
+        )
+    )
+
+
+def write_phase3_record(
+    body: dict[str, Any],
+    path: Path,
+    *,
+    config: Phase3Config,
+    commit: str,
+    phase1_seen: dict[str, Any],
+    manifest: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Write ``body`` as the record step writes a real run's, through the driver's writer."""
+    with monkeypatch.context() as mp:
+        mp.setattr(verdict_module, "import_manifest", lambda: copy.deepcopy(manifest))
+        rec.write_phase3_record(
+            {
+                **body,
+                "synthetic_stand_in": False,
+                "phase1_verdict": {**phase1_seen, "git_commit": commit},
+                "registry": {
+                    "path": "/data/raw/pred_formal.html",
+                    "sha256": REGISTRY_SNAPSHOT_SHA256,
+                },
+            },
+            path,
+            config=config,
+        )
+    return path
+
+
+def realised_phase5(
+    doc: dict[str, Any],
+    *,
+    config: dict[str, Any],
+    commit: str,
+    phase1_seen: dict[str, Any],
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """A dry run's Phase-5 record with the fields a real run writes set as it writes them."""
+    out = copy.deepcopy(doc)
+    out["synthetic_stand_in"] = False
+    out["phase1_verdict"] = {**phase1_seen, "git_commit": commit}
+    out["provenance"]["config"] = copy.deepcopy(config)
+    out["provenance"]["import_manifest"] = copy.deepcopy(manifest)
+    return out
+
+
+def write_json(path: Path, doc: Any) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=2, sort_keys=True))
+    return path
+
+
+def shape(value: Any) -> Any:
+    """A document's shape: its keys, nested; a list by its first element; a leaf as ``"leaf"``.
+
+    ``None`` stands for any shape, since a field the driver leaves empty on one run (a signed shift
+    when Test A does not reject) is filled on another.
+    """
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        return {key: shape(v) for key, v in value.items()}
+    if isinstance(value, list):
+        return [shape(value[0])] if value and isinstance(value[0], (dict, list)) else "list"
+    return "leaf"
+
+
+def shapes_agree(a: Any, b: Any) -> bool:
+    """Whether two shapes agree, ``None`` agreeing with anything."""
+    if a is None or b is None:
+        return True
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(shapes_agree(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return all(shapes_agree(x, y) for x, y in zip(a, b, strict=False))
+    # A list of leaves, or an empty one, beside a list of records: a list either way.
+    if (a == "list" and isinstance(b, list)) or (b == "list" and isinstance(a, list)):
+        return True
+    return bool(a == b)

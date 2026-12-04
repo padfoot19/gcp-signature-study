@@ -96,6 +96,8 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
     monkeypatch.setattr(drv, "start_state", lambda _driver: HEAD)
     monkeypatch.setattr(drv, "load_event_registry", lambda _path: SimpleNamespace())
     monkeypatch.setattr(drv, "build_archive_index", _reached)
+    # The registry file the run hashes for its record; the parse is stubbed above.
+    (tmp_path / "registry.html").write_bytes(b"<html>a registry stand-in</html>")
     return Run(
         registered=_written(_document(), tmp_path),
         verdict=write_phase1_verdict(tmp_path / "p1" / "phase1_reproduction.json", HEAD),
@@ -232,6 +234,12 @@ class TestTheRecordNamesTheVerdict:
             == hashlib.sha256(setup.verdict.read_bytes()).hexdigest()
         )
         assert body["phase1_verdict"]["git_commit"] == HEAD
+        # The registry the run read, by the sha256 of its bytes (§4.1's pin is a file's sha256).
+        registry = setup.tmp / "registry.html"
+        assert body["registry"] == {
+            "path": str(registry.resolve()),
+            "sha256": hashlib.sha256(registry.read_bytes()).hexdigest(),
+        }
         written.clear()
         assert drv.main(setup.argv("record", kind="--synthetic-stand-in")) == 0
         assert written[0]["synthetic_stand_in"] is True and written[0]["phase1_verdict"] is None

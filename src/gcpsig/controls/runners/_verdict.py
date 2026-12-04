@@ -535,14 +535,33 @@ def import_manifest(code_root: Path = _CODE_ROOT) -> dict[str, Any]:
 # them) so that a main-set driver can use them without reaching the calibration anchor.
 
 
+#: The configuration a driver reads beside its code, read clean with it: K's registered values, the
+#: event-window override table, the error list and its prose arm, the device and category tables.
+#: A file ignored there by design (``configs/exploratory.yaml``) is not read as dirty.
+RUN_CONFIG_DIR: Final[str] = "configs"
+
+
+def _run_paths(driver: Path) -> tuple[Path, Path]:
+    """Return the paths a run's cleanliness is read over beside ``src/``: driver, ``configs/``.
+
+    ``configs/`` is the driver's repository's, ``scripts/``'s parent, the repository
+    :func:`driver_repository_mismatch` reads the driver as sitting in.
+    """
+    return driver, driver.resolve().parents[1] / RUN_CONFIG_DIR
+
+
 def start_state(driver: Path, *, code_root: Path | None = None) -> str:
     """Return the commit a §6.8.5 driver's records will name, refusing one that cannot vouch for a run.
 
     The verdict drivers' start check (``scripts/study1_generator_battery.py``): the driver and the
-    ``gcpsig`` it imported must be one checkout, and ``src/`` and the driver clean, untracked files
-    included, which ``git diff`` (the PBS guard) does not see and which can shadow a tracked module.
-    The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1). A record names
-    this commit, after :func:`unmoved` confirms nothing moved while it was computed.
+    ``gcpsig`` it imported must be one checkout, and ``src/``, the driver and ``configs/`` clean,
+    untracked files included, which ``git diff`` (the PBS guard) does not see and which can shadow a
+    tracked module. The §6.8.5 drivers had only the PBS guard (the ``scripts/`` round, lens 5, R1). A
+    record names this commit, after :func:`unmoved` confirms nothing moved while it was computed.
+
+    ``configs/`` is read since 2026-12-04: a run reads the event-window override table and GCP's
+    error list from it, so an uncommitted edit to either was read by a run whose record named a
+    clean commit. Files ignored there by design are not read (:func:`source_state`).
 
     ``code_root`` is the imported code's location, by default this package's.
 
@@ -555,17 +574,17 @@ def start_state(driver: Path, *, code_root: Path | None = None) -> str:
     ------
     RuntimeError
         If the driver's repository is not the imported code's, the commit is unknown, or
-        ``src/`` or the driver is dirty or cannot be read.
+        ``src/``, the driver or ``configs/`` is dirty or cannot be read.
     """
     root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
     mismatch = driver_repository_mismatch(driver.resolve().parents[1], **root)
     if mismatch is not None:
         raise RuntimeError(mismatch)
-    commit, dirty = source_state(also=(driver,), **root)
+    commit, dirty = source_state(also=_run_paths(driver), **root)
     if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
         raise RuntimeError(
-            f"the code to run is at {commit} with src/ or {driver.name} dirty={dirty}; a record "
-            "must name a clean commit"
+            f"the code to run is at {commit} with src/, {driver.name} or {RUN_CONFIG_DIR}/ "
+            f"dirty={dirty}; a record must name a clean commit"
         )
     return commit
 
@@ -581,10 +600,11 @@ def unmoved(commit: str, driver: Path, *, code_root: Path | None = None) -> None
     Raises
     ------
     RuntimeError
-        If the commit, or the cleanliness of ``src/`` and the driver, is not what it was at start.
+        If the commit, or the cleanliness of ``src/``, the driver and ``configs/``, is not what it
+        was at start.
     """
     root: dict[str, Path] = {} if code_root is None else {"code_root": code_root}
-    now = source_state(also=(driver,), **root)
+    now = source_state(also=_run_paths(driver), **root)
     if now != (commit, False):
         raise RuntimeError(
             f"HEAD or src/ moved while the task ran ({commit} -> {now}); the record would not name "
