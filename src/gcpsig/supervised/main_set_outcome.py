@@ -1500,6 +1500,31 @@ OUTCOME_8_MARGIN_CAVEAT: Final[str] = (
 )
 
 
+#: §7.4 Outcome 8's binding consequence (i), quoted.
+OUTCOME_8_BAND_CONSEQUENCE: Final[str] = (
+    "an Outcome-8 call is confined to a narrow, impure band and is reported with that scope"
+)
+#: The band as §7.4 records it from the 2026-07-18 set-scale measurement, quoted.
+OUTCOME_8_BAND_AS_MEASURED: Final[str] = (
+    "The O8 pattern peaks near 9ρ_w (79/100, with 21/100 routing to both); from ≈ 27ρ_w true-(v) "  # noqa: RUF001 (§7.4's rho, verbatim)
+    "routes 93–100% to both"  # noqa: RUF001 (§7.4's dash, verbatim)
+)
+#: Where and how the band was measured.
+OUTCOME_8_BAND_MEASURED_AT: Final[str] = (
+    "docs/phase6_diagnostics.md 2026-07-10, its subsection on the §6.8(v) Outcome-8 control at "
+    "set scale, on the live verdicts (dated 2026-07-18): at the §6.8.7 bracket, the live "
+    "set-level verdicts at "
+    "the selected c, B = 10,000; its routings count a rejection at alpha = 0.05 on each test "
+    "(amendment 2026-11-10, sixth entry)"
+)
+#: The band at the zones this outcome is read on, which is owed and not a composer input.
+OUTCOME_8_BAND_AT_THE_ZONES: Final[str] = (
+    "Not measured: at the zones this outcome is read on, a clean-null Test A beside a clean Phase "
+    "5, the routings are measured before lock (amendment 2026-11-12; the generator-routing run, "
+    "registry s1-generator-routing-at-zones) and reported beside the alpha = 0.05 routings"
+)
+
+
 def _satisfies(reported: ReportedOutcome, outcome: BaseOutcome) -> bool:
     base = reported.base
     return base.outcome is outcome or outcome in base.satisfied_outcomes
@@ -1517,8 +1542,10 @@ def outcome_8_reading(
     Stated when Outcome 8 is called or satisfied with another outcome under §7.5 (Outcomes 8 and
     13 together, "with both readings stated").
 
-    The scope binding consequence (i) asks for, "confined to a narrow, impure band", is not stated
-    here: what it is as a reportable value is with the owner (2026-12-04).
+    Binding consequence (i)'s scope, "confined to a narrow, impure band", is stated as §7.4 records
+    the band, with the scope it was measured at (the owner's decision of 2026-12-04): the
+    2026-07-18 routings at alpha = 0.05. The routings at the decision zones are owed before lock
+    and are not read here.
     """
     if not _satisfies(reported, BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE):
         return {"reported": False, "why": "Outcome 8's pattern is not satisfied"}
@@ -1540,6 +1567,12 @@ def outcome_8_reading(
             "floor": registered.effect_threshold,
         },
         "rho_star": registered.rho_star,
+        "band": {
+            "binding_consequence_i": OUTCOME_8_BAND_CONSEQUENCE,
+            "as_measured": OUTCOME_8_BAND_AS_MEASURED,
+            "measured_at": OUTCOME_8_BAND_MEASURED_AT,
+            "at_the_zones": OUTCOME_8_BAND_AT_THE_ZONES,
+        },
     }
 
 
@@ -1650,8 +1683,20 @@ GRID_SILENT_BESIDE_A_SILENT_HEADLINE: Final[str] = "does not reject, nor does th
 GRID_SPLIT_AT_THE_HEADLINE: Final[str] = (
     "the six at 900 s split beside a rejecting headline: stated, deciding nothing (§6.1, rule 1)"
 )
-#: The §7.8 limitations §6.1 names for a window that rejects beside a silent headline.
-GRID_SECTION_7_8_LIMITATIONS: Final[tuple[str, ...]] = ("A1", "A2", "A4")
+#: The §7.8 limitation each window bears on when it rejects beside a silent headline (§6.1, rule 3,
+#: which names A1, A2 or A4), as §7.8's own mitigation sentences tie each to a window: the owner's
+#: decision of 2026-12-04. 300 s goes with 60 s, the other window shorter than the headline's.
+GRID_SECTION_7_8_LIMITATIONS: Final[dict[int, tuple[str, ...]]] = {
+    60: ("A2",),
+    300: ("A2",),
+    3600: ("A1", "A4"),
+}
+#: Each named limitation's mitigation sentence in §7.8, quoted, stated beside it.
+GRID_SECTION_7_8_LIMITATION_BASIS: Final[dict[str, str]] = {
+    "A1": "catches slower coupling in the larger windows",
+    "A2": "the 60 s windows catch short bursts",
+    "A4": "the 3600 s window captures 4× more of the registered period than the headline 900 s",  # noqa: RUF001 (§7.8's multiplication sign, verbatim)
+}
 #: Disclosed beside the RBF cells of §6.1's table (amendment 2026-11-28, "What it costs";
 #: ``docs/phase3_diagnostics.md`` 2026-11-18).
 GRID_RBF_DISCLOSURE: Final[str] = (
@@ -1684,8 +1729,9 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
        rejecting headline a silent window is not called fragility and a rejecting one not
        replication.
     3. **A window that rejects beside a silent headline is not a rejection**, and is reported with
-       the §7.8 limitation it bears on: §6.1 names A1, A2 or A4, and which one a window bears on is
-       with the owner (2026-12-04), so the three are listed.
+       the §7.8 limitation it bears on: §6.1 names A1, A2 or A4, and the owner tied each window to
+       its own (2026-12-04, :data:`GRID_SECTION_7_8_LIMITATIONS`), each stated with the §7.8
+       sentence that ties it (:data:`GRID_SECTION_7_8_LIMITATION_BASIS`).
 
     The headline is the 900-s window's reading, the central rule's (amendment 2026-11-25, its
     scope: "§6.1's table of 24 ... read the central rule"), as the rates' own "headline" is. The
@@ -1727,7 +1773,11 @@ def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> d
             )
         elif rejects:
             window["beside_the_headline"] = GRID_REJECTS_BESIDE_A_SILENT_HEADLINE
-            window["section_7_8_limitations_named"] = list(GRID_SECTION_7_8_LIMITATIONS)
+            named = GRID_SECTION_7_8_LIMITATIONS[t]
+            window["section_7_8_limitations_named"] = list(named)
+            window["section_7_8_limitations_basis"] = {
+                limitation: GRID_SECTION_7_8_LIMITATION_BASIS[limitation] for limitation in named
+            }
         else:
             window["beside_the_headline"] = GRID_SILENT_BESIDE_A_SILENT_HEADLINE
         windows.append(window)

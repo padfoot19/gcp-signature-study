@@ -874,7 +874,24 @@ class TestOutcome8sEffectSize:
                 "floor": world.registered.effect_threshold,
             },
             "rho_star": world.registered.rho_star,
+            "band": {
+                "binding_consequence_i": mso.OUTCOME_8_BAND_CONSEQUENCE,
+                "as_measured": mso.OUTCOME_8_BAND_AS_MEASURED,
+                "measured_at": mso.OUTCOME_8_BAND_MEASURED_AT,
+                "at_the_zones": mso.OUTCOME_8_BAND_AT_THE_ZONES,
+            },
         }
+
+    def test_the_band_is_stated_as_section_7_4_records_it(self) -> None:
+        """Binding consequence (i) and the band as measured are §7.4's own words (oracle: the
+        pre-registration's §7.4, emphasis removed); the α the routings count at is the one
+        amendment 2026-11-10 (sixth entry) states, and the zones' routings are named as owed."""
+        section = _prereg_section("### 7.4", "### 7.5")
+        assert mso.OUTCOME_8_BAND_CONSEQUENCE in section
+        assert mso.OUTCOME_8_BAND_AS_MEASURED in section
+        assert "count a rejection at α = 0.05 on each test" in section  # noqa: RUF001 (§7.4's alpha, verbatim)
+        assert "alpha = 0.05" in mso.OUTCOME_8_BAND_MEASURED_AT
+        assert "s1-generator-routing-at-zones" in mso.OUTCOME_8_BAND_AT_THE_ZONES
 
     def test_outcomes_8_and_13_together_state_it_too(self, world: World) -> None:
         """§7.4's preamble: the §7.5 pattern satisfying both is reported "with both readings
@@ -1070,6 +1087,39 @@ class TestTheGridReading:
         _grid_world(world, monkeypatch, **{**six, "t900_6_rbf": 0.05})
         assert mso.compose_outcome_report(world.inputs())["test_a_grid"]["split_at_the_headline"]
 
+    def test_the_short_windows_bear_on_a2_beside_a_silent_headline(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The owner's mapping (2026-12-04): 60 s and 300 s, the windows shorter than the
+        headline's, bear on A2 (within-window concentration); 3,600 s does not reject here, so it
+        names none."""
+        _grid_world(world, monkeypatch, t900_5_linear=0.3, t60_5_linear=0.01, t300_5_linear=0.02)
+        by_t = {
+            w["T_seconds"]: w
+            for w in mso.compose_outcome_report(world.inputs())["test_a_grid"]["windows"]
+        }
+        for t in (60, 300):
+            assert by_t[t]["section_7_8_limitations_named"] == ["A2"]
+            assert by_t[t]["section_7_8_limitations_basis"] == {
+                "A2": mso.GRID_SECTION_7_8_LIMITATION_BASIS["A2"]
+            }
+        assert "section_7_8_limitations_named" not in by_t[3600]
+
+    def test_every_window_but_the_headline_is_tied_to_a_limitation_section_7_8_names(
+        self,
+    ) -> None:
+        """The mapping covers exactly the windows rule 3 can reach, each names only §6.1's three,
+        and each limitation's basis is a sentence of its own §7.8 paragraph (oracle: the
+        pre-registration's text, emphasis removed)."""
+        assert set(mso.GRID_SECTION_7_8_LIMITATIONS) == {60, 300, 3600}
+        named = {a for v in mso.GRID_SECTION_7_8_LIMITATIONS.values() for a in v}
+        assert named == set(mso.GRID_SECTION_7_8_LIMITATION_BASIS) == {"A1", "A2", "A4"}
+        section = _prereg_section("### 7.8", "## 8.")
+        for limitation, quote in mso.GRID_SECTION_7_8_LIMITATION_BASIS.items():
+            start = section.index(f"{limitation} — ")
+            paragraph = section[start : section.index(f"A{int(limitation[1]) + 1} — ", start)]
+            assert quote in paragraph, limitation
+
     @pytest.mark.parametrize("headline_p", [0.3, 0.05])
     def test_beside_a_silent_headline_a_rejecting_window_is_not_a_rejection(
         self, world: World, monkeypatch: pytest.MonkeyPatch, headline_p: float
@@ -1090,7 +1140,11 @@ class TestTheGridReading:
         assert grid["split_at_the_headline"] is None
         by_t = {w["T_seconds"]: w for w in grid["windows"]}
         assert by_t[3600]["beside_the_headline"] == mso.GRID_REJECTS_BESIDE_A_SILENT_HEADLINE
-        assert by_t[3600]["section_7_8_limitations_named"] == ["A1", "A2", "A4"]
+        assert by_t[3600]["section_7_8_limitations_named"] == ["A1", "A4"]
+        assert by_t[3600]["section_7_8_limitations_basis"] == {
+            "A1": mso.GRID_SECTION_7_8_LIMITATION_BASIS["A1"],
+            "A4": mso.GRID_SECTION_7_8_LIMITATION_BASIS["A4"],
+        }
         for t in (60, 300):
             assert by_t[t]["beside_the_headline"] == mso.GRID_SILENT_BESIDE_A_SILENT_HEADLINE
             assert "section_7_8_limitations_named" not in by_t[t]
