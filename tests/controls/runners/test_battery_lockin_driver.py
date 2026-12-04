@@ -434,3 +434,19 @@ class TestTheWholeLoop:
         assert result["fallback_adopted"] is False and result["minimums"] == P
         assert result["config_echo"]["c_phi"] == 1.0
         assert result["config_echo"]["synthetic_stand_in"] is True
+
+
+def test_the_job_runs_this_driver_and_its_harnesses_behind_the_lock_in_guards() -> None:
+    """Static: the job pins R, guards src/, this driver and both harnesses it runs, imports gcpsig
+    from its clone, and runs the owed commands with that clone's venv."""
+    job = (_SCRIPT.parents[0] / "hpc" / "lockin" / "study1_battery_lockin.pbs").read_text(
+        encoding="utf-8"
+    )
+    assert "set -euo pipefail" in job and 'PRECOMMIT_SHA="set-at-R"' in job
+    assert "SCRIPT=scripts/study1_battery_lockin.py" in job
+    for harness in ("study1_battery_calibration.py", "study1_period_battery_calibration.py"):
+        assert harness in job.split("HARNESSES=")[1].split("\n")[0]
+    assert 'git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" $HARNESSES' in job
+    assert "gcpsig.__file__" in job and 'PYTHONPATH="$REPO/src"' in job
+    assert 'sed "s|^python |$PY |"' in job and "owed.txt" in job
+    assert "plan --real --event-set-verdict" in job

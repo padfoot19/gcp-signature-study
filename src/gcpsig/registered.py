@@ -66,7 +66,7 @@ producer; reader.
   lock-in verdict (``§7.6 directional cells (§10 Test B trigger)``, s1-test-b-trigger-cells-lock-in).
   ``Phase3Config.test_b_family_wise``.
 
-**§9.4's battery** (every producer not built)
+**§9.4's battery** (its lock-in verdict, ``scripts/study1_battery_lockin.py``, 2026-12-05)
 
 - ``battery.fallback_adopted`` — §9.4. A bool. **s1-battery-joint-fp-fallback.** No reader built.
 - ``battery.joint_false_positive_rate`` — §9.4. In [0, 1], and at most 0.10 unless the fallback
@@ -466,7 +466,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.4",
         "the adopted scheme, the surviving tests and their calibrated joint FP are locked",
         "bool",
-        "not built: s1-battery-joint-fp-fallback",
+        "§9.4 battery (lock-in) result.fallback_adopted",
         "none built",
         ("Bonferroni fallback (battery)",),
     ),
@@ -475,7 +475,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.4",
         "target ≤ 0.10",
         "float in [0, 1], at most 0.10 unless the fallback is adopted",
-        "not built: s1-battery-joint-fp-fallback",
+        "§9.4 battery (lock-in) result.joint_false_positive_rate",
         "reported with any attribution (§9.4)",
         ("Joint false-positive target",),
     ),
@@ -484,7 +484,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.4",
         "A primary test below 80% power on its injection is demoted to exploratory",
         "distinct primary tests, in section order",
-        "not built: s1-battery-power-calibration",
+        "§9.4 battery (lock-in) result.surviving_tests",
         "gcpsig.alternatives.attribution (not wired)",
         ("Battery power target",),
     ),
@@ -493,7 +493,7 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         "§9.4",
         "Any minimum found inadequate is raised until the power target is met",
         "five ints, each at least its provisional value",
-        "not built: s1-battery-power-calibration",
+        "§9.4 battery (lock-in) result.minimums",
         "the battery's module constants (not wired)",
         (
             "Min eggs per family per event",

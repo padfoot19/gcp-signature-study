@@ -45,6 +45,7 @@ from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
     aggregate_verdicts,
 )
+from gcpsig.controls.runners.battery_lockin import CONTROL_ID as BATTERY_LOCKIN_CONTROL_ID
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
 )
@@ -78,8 +79,9 @@ from gcpsig.controls.runners.uniformity import (
     SHUFFLED_EVENT_CONTROL_ID,
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
-from gcpsig.registered import PROVISIONAL_MINIMUMS, RegisteredValuesError, write_registered
+from gcpsig.registered import RegisteredValuesError, write_registered
 from tests.controls.runners import null_records, period_arm_records, reading_records
+from tests.controls.runners.battery_records import passing_envelope as passing_battery_envelope
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.floors_records import passing_envelope as passing_floors_envelope
@@ -1346,6 +1348,8 @@ def verdict_dir(tmp_path: Path) -> Path:
     _write(d / "directional_cells_trigger.json", passing_cells_envelope())
     # §9.2's period floors found at lock: a missing verdict blocks (2026-11-30).
     _write(d / "period_floors.json", passing_floors_envelope())
+    # §9.4's battery at lock: K's writer reads registered.yaml's battery keys from it (2026-12-05).
+    _write(d / "battery.json", passing_battery_envelope())
     # §6.8.6's period arm, read at those floors: a missing verdict demotes {1, 4, 6, 7, 12}
     # (amendment 2026-11-30, third entry).
     _write(d / "genuineness_validation_period.json", period_arm_records.envelope())
@@ -1374,12 +1378,10 @@ def config_path(tmp_path: Path) -> Path:
 #: the gate's after-K reading can be driven end to end. §7.6's cells' Test B readings were stood in
 #: too until 2026-11-29, and §9.2's period floors until 2026-11-30; both are read from the fixture's
 #: own verdicts now.
-STAND_INS: dict[str, Any] = {
-    "battery.fallback_adopted": False,
-    "battery.joint_false_positive_rate": 0.078,
-    "battery.surviving_tests": ["§6.9.1", "§6.9.3"],
-    "battery.minimums": dict(PROVISIONAL_MINIMUMS),
-}
+#: The producers K's writer has not built, each with its stand-in value. Empty since 2026-12-05,
+#: when §9.4's battery keys were read from its lock-in verdict, which the all-pass directory holds
+#: at the values these stand-ins gave (``battery_records``); kept for any producer added unbuilt.
+STAND_INS: dict[str, Any] = {}
 
 
 def stand_in_unbuilt_producers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1462,8 +1464,8 @@ class TestAllPass:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
         # The period floors' joined on 2026-11-30, and §6.8.6's period arm and §6.8.7's period
-        # reading the same day.
-        assert len(verdict.verdict_files_read) == 13
+        # reading the same day; §9.4's battery on 2026-12-05.
+        assert len(verdict.verdict_files_read) == 14
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1481,6 +1483,7 @@ class TestAllPass:
             DIRECTIONAL_CELLS_CONTROL_ID,
             PERIOD_FLOORS_CONTROL_ID,
             PERIOD_READING_CONTROL_ID,
+            BATTERY_LOCKIN_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -6527,20 +6530,21 @@ class TestTheRegisteredValues:
         assert any(r.startswith("REFUSAL: lock record:") for r in _refusals(verdict))
         assert [m.key for m in verdict.registered_mismatches] == ["effect_threshold"]
 
-    def test_with_the_real_producers_every_unbuilt_value_refuses(
+    def test_with_the_real_producers_the_battery_keys_are_its_verdict_s(
         self, verdict_dir: Path, tmp_path: Path
     ) -> None:
-        """No producer gives the battery yet, so a file holding its values cannot pass the gate: four
-        refusals, one a key. Test B's control is not among them, its producer the curve and the
-        cells verdict (2026-11-29), nor are §9.2's period floors, read from their verdict
-        (2026-11-30)."""
-        with pytest.MonkeyPatch.context() as patch:
-            stand_in_unbuilt_producers(patch)
-            registered, record = _k_files(verdict_dir, tmp_path)
+        """Every producer is built since 2026-12-05: K written from the all-pass directory passes
+        the gate, and once §9.4's battery verdict says otherwise, the gate names exactly the key
+        that moved."""
+        registered, record = _k_files(verdict_dir, tmp_path)
         verdict = aggregate_verdicts(verdict_dir, registered, lock_record=record)
-        assert {m.key for m in verdict.registered_mismatches} == set(STAND_INS)
-        assert len(_registered_refusals(verdict)) == len(STAND_INS) == 4
-        assert not verdict.lock_in_permitted
+        assert verdict.registered_mismatches == () and verdict.lock_in_permitted
+        doc = json.loads((verdict_dir / "battery.json").read_text())
+        doc["result"]["surviving_tests"] = ["§6.9.1"]
+        (verdict_dir / "battery.json").write_text(json.dumps(doc))
+        moved = aggregate_verdicts(verdict_dir, registered, lock_record=record)
+        assert [m.key for m in moved.registered_mismatches] == ["battery.surviving_tests"]
+        assert not moved.lock_in_permitted
 
     def test_a_floors_verdict_changed_after_k_refuses_through_both_files(
         self, verdict_dir: Path, k_files: tuple[Path, Path]

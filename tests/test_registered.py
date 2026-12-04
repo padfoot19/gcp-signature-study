@@ -151,13 +151,11 @@ class TestTheTableAgainstThePreRegistration:
 
     def test_every_unbuilt_producer_names_its_registry_entry(self) -> None:
         """§7.6's directional cells left this set on 2026-11-29, when their lock-in verdict was
-        built (s1-test-b-trigger-cells-lock-in), and §9.2's period floors on 2026-11-30
-        (s1-period-rule-floors)."""
+        built (s1-test-b-trigger-cells-lock-in), §9.2's period floors on 2026-11-30
+        (s1-period-rule-floors), and §9.4's battery on 2026-12-05 (s1-battery-power-calibration,
+        s1-battery-joint-fp-fallback): none is left."""
         unbuilt = [k.producer for k in REGISTERED_KEYS if "not built" in k.producer]
-        assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == {
-            "s1-battery-joint-fp-fallback",
-            "s1-battery-power-calibration",
-        }
+        assert {m for p in unbuilt for m in re.findall(r"s1-[a-z0-9-]+", p)} == set()
 
 
 class TestTheConstantsTypedHere:

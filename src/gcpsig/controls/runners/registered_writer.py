@@ -60,7 +60,7 @@ from typing import Any, Final, Literal
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
-from gcpsig.controls.runners import period_floors
+from gcpsig.controls.runners import battery_lockin, period_floors
 from gcpsig.controls.runners._verdict import read_verdict_directory
 from gcpsig.controls.runners.directional_cells_trigger import (
     CONTROL_ID as DIRECTIONAL_CELLS_CONTROL_ID,
@@ -386,12 +386,54 @@ def _constant(value: Any) -> Callable[[Verdicts], Any]:
     return compose
 
 
-_BATTERY_FP: Final[str] = (
-    "no lock-in verdict records §9.4's joint false-positive rate or the fallback it decides"
-)
-_BATTERY_POWER: Final[str] = (
-    "no lock-in verdict records §9.4's per-test power, §6.9.3's κ, or the minimums it verifies"
-)
+def _battery(key: str) -> Callable[[Verdicts], Any]:
+    """One of §9.4's battery keys, from its lock-in verdict at the locked c and N_cal.
+
+    The verdict is ``scripts/study1_battery_lockin.py``'s (:data:`battery_lockin.CONTROL_ID`). A dry
+    run's is refused, as is one run at another (c, N) than the event-set verdict's. A joint
+    false-positive rate still above 0.10 under the fallback refuses the rate's key: lock-in is
+    refused until an amendment resolves it (amendment 2026-11-29, ninth entry).
+    """
+    leaf = key.split(".", 1)[1]
+    producer = battery_lockin.CONTROL_ID
+
+    def compose(verdicts: Verdicts) -> Any:
+        event_set = _event_set(key, verdicts)
+        envelope = verdicts.get(producer)
+        if envelope is None:
+            raise _missing(key, producer, "the directory holds no §9.4 battery verdict")
+        result = envelope.get("result")
+        echo = result.get("config_echo") if isinstance(result, Mapping) else None
+        if not isinstance(result, Mapping) or not isinstance(echo, Mapping):
+            raise _failing(key, producer, "its result or its echo is not an object")
+        if echo.get("synthetic_stand_in") is not False:
+            raise _failing(key, producer, "it is a dry run's, on a synthetic stand-in")
+        selection = event_set.get("selection")
+        c_phi = selection.get("selected_c") if isinstance(selection, Mapping) else None
+        n_cal = _field(key, event_set, "config_echo", "n_eggs")
+        if (echo.get("c_phi"), echo.get("n_cal")) != (c_phi, n_cal):
+            raise _failing(
+                key,
+                producer,
+                f"it ran at (c, N) = ({echo.get('c_phi')}, {echo.get('n_cal')}), not the event-set "
+                f"verdict's ({c_phi}, {n_cal})",
+            )
+        if (
+            leaf == "joint_false_positive_rate"
+            and result.get("joint_false_positive_target_met") is not True
+        ):
+            raise _failing(
+                key,
+                producer,
+                "its joint false-positive rate stays above 0.10 under the fallback (§10: lock-in is "
+                "refused until an amendment resolves it, amendment 2026-11-29, ninth entry)",
+            )
+        if result.get(leaf) is None:
+            raise _failing(key, producer, f"it records no {leaf}")
+        return result[leaf]
+
+    return compose
+
 
 #: Each table key's producer, in the table's order. A test stands in an unbuilt producer by
 #: replacing its entry; the gate and the writer both read this mapping at call time.
@@ -414,18 +456,10 @@ PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
         "rho_w(N_cal, 900 s)",
     ),
     "deliverables.level_mmds_per_replicate": _level_rows,
-    "battery.fallback_adopted": _unbuilt(
-        "battery.fallback_adopted", "s1-battery-joint-fp-fallback", _BATTERY_FP
-    ),
-    "battery.joint_false_positive_rate": _unbuilt(
-        "battery.joint_false_positive_rate", "s1-battery-joint-fp-fallback", _BATTERY_FP
-    ),
-    "battery.surviving_tests": _unbuilt(
-        "battery.surviving_tests", "s1-battery-power-calibration", _BATTERY_POWER
-    ),
-    "battery.minimums": _unbuilt(
-        "battery.minimums", "s1-battery-power-calibration", _BATTERY_POWER
-    ),
+    "battery.fallback_adopted": _battery("battery.fallback_adopted"),
+    "battery.joint_false_positive_rate": _battery("battery.joint_false_positive_rate"),
+    "battery.surviving_tests": _battery("battery.surviving_tests"),
+    "battery.minimums": _battery("battery.minimums"),
     "fixed.B": _constant(int(B_PREREG)),
     "fixed.bootstrap_resamples": _constant(int(BOOTSTRAP_RESAMPLES)),
     "fixed.phase5_null_draws": _constant(int(NULL_DRAWS)),

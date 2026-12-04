@@ -269,18 +269,18 @@ class TestTheWholeStep:
         assert len(commits) == 1 and str(registered) in commits[0] and str(record) in commits[0]
         assert _repo_state() == before  # nothing committed, nothing staged
 
-    def test_while_producers_are_unbuilt_it_refuses_and_names_them(
+    def test_without_the_battery_verdict_it_refuses_and_names_it(
         self, verdict_dir: Path, tied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
+        """Every producer is built since 2026-12-05 (§9.4's battery the last): without the
+        battery's lock-in verdict the step refuses at the composition, names it, and writes
+        nothing."""
+        (verdict_dir / "battery.json").unlink()
         code, out = _run(verdict_dir, tmp_path, tied)
         printed = capsys.readouterr().out
         assert code == 1
         assert list(out.iterdir()) == []
-        for registry_id in (
-            "s1-battery-joint-fp-fallback",
-            "s1-battery-power-calibration",
-        ):
-            assert registry_id in printed
+        assert "§9.4 battery (lock-in)" in printed
 
     def test_without_the_cells_verdict_it_refuses_and_writes_nothing(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

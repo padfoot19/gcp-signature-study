@@ -65,7 +65,7 @@ from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state,
 from gcpsig.controls.runners.phase4_enrichment_control import load_main_set_calendar
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 
-CONTROL_ID = "§9.4 battery (lock-in)"
+CONTROL_ID = bl.CONTROL_ID
 LOCK_FILE = "lock.json"
 VERDICT_FILE = "battery.json"
 OWED_FILE = "owed.txt"

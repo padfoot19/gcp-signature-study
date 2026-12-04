@@ -67,6 +67,8 @@ from gcpsig.alternatives.event_category import UNCLASSIFIABLE
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
+#: The verdict's control id, which the lock-in gate knows and K's writer reads the battery keys from.
+CONTROL_ID: Final[str] = "§9.4 battery (lock-in)"
 READINGS: Final[tuple[str, ...]] = ("central", "period")
 #: §9.4's level, and the fallback's per-test level, α/4 (§7.7).
 LEVEL: Final[float] = ALPHA
