@@ -7,9 +7,12 @@ pre-committed in ``docs/preregistration_design_notes.md`` 2026-09-18 (second ent
 at the production geometry (Atlas array 1009207[], ``docs/phase6_diagnostics.md`` 2026-09-19).
 The reading adds to §7.8-C2's disambiguation. It moves no §7.4 outcome and no §7.6 region.
 
-**Not yet on the confirmatory path.** Its only callers are the verification runner and the tests.
-The Phase-3 reporting layer that will read it off Test B's result is owed with the rest of that
-layer (``docs/commitment_registry.yaml``, ``s1-lag-structure-reading``).
+**On the confirmatory path since 2026-12-04.** The Phase-3 record carries the carrying rule's
+readout (the excesses and their covariance), and the post-lock outcome report reads it after a
+Test-A rejection through :func:`classify_lag_readout`
+(:func:`gcpsig.supervised.main_set_outcome.lag_reading`; ``docs/commitment_registry.yaml``,
+``s1-lag-structure-reading``). The verification runner reads :func:`classify_lag_structure`, which
+is that function on a result object.
 
 The gap it closes
 -----------------
@@ -76,10 +79,12 @@ References
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from enum import Enum
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 
 from gcpsig.supervised.test_b import TestBResult
 
@@ -111,12 +116,25 @@ def lag_contrast(result: TestBResult) -> tuple[float, float]:
     ValueError
         As :func:`classify_lag_structure`.
     """
-    _require_lag_readout(result)
-    weights = np.zeros(len(result.lag_excess), dtype=np.float64)
+    return lag_readout_contrast(result.lag_excess, result.lag_excess_covariance)
+
+
+def lag_readout_contrast(
+    lag_excess: Mapping[int, float], covariance: npt.NDArray[np.float64]
+) -> tuple[float, float]:
+    """:func:`lag_contrast` on the readout itself: the excesses by lag and their covariance.
+
+    Raises
+    ------
+    ValueError
+        As :func:`classify_lag_readout`.
+    """
+    excess, cov = _require_lag_readout(lag_excess, covariance)
+    weights = np.zeros(len(excess), dtype=np.float64)
     weights[1], weights[2] = -LAG_DECAY_THRESHOLD, 1.0
-    contrast = result.lag_excess[2] - LAG_DECAY_THRESHOLD * result.lag_excess[1]
-    variance = float(weights @ result.lag_excess_covariance @ weights)
-    return contrast, math.sqrt(max(variance, 0.0))
+    contrast = excess[2] - LAG_DECAY_THRESHOLD * excess[1]
+    variance = float(weights @ cov @ weights)
+    return float(contrast), math.sqrt(max(variance, 0.0))
 
 
 def classify_lag_structure(result: TestBResult) -> LagStructure:
@@ -142,12 +160,31 @@ def classify_lag_structure(result: TestBResult) -> LagStructure:
         non-finite excess or covariance — refused rather than read as ``UNRESOLVED``, since a
         comparison against ``nan`` is false and would pass as a verdict.
     """
-    _require_lag_readout(result)
-    gamma1 = result.lag_excess[1]
-    se1 = math.sqrt(max(float(result.lag_excess_covariance[1, 1]), 0.0))
+    return classify_lag_readout(result.lag_excess, result.lag_excess_covariance)
+
+
+def classify_lag_readout(
+    lag_excess: Mapping[int, float], covariance: npt.NDArray[np.float64]
+) -> LagStructure:
+    """Return the §7.8-C2 lag reading of a lag readout: :func:`classify_lag_structure`'s reading.
+
+    The readout is :attr:`TestBResult.lag_excess` and :attr:`TestBResult.lag_excess_covariance`
+    as a record carries them (the Phase-3 record's ``test_b_carrying_locus`` block), so the
+    post-lock reading can read it without the result object. :func:`classify_lag_structure` is
+    this on a result, so the two cannot read differently.
+
+    Raises
+    ------
+    ValueError
+        If the readout is empty, carries fewer than three lags, its lags are not ``0 … n − 1``,
+        the covariance is not ``n × n``, or any value is not finite.
+    """
+    excess, cov = _require_lag_readout(lag_excess, covariance)
+    gamma1 = excess[1]
+    se1 = math.sqrt(max(float(cov[1, 1]), 0.0))
     if not gamma1 > LAG_RESOLUTION_Z * se1:
         return LagStructure.UNRESOLVED
-    contrast, se = lag_contrast(result)
+    contrast, se = lag_readout_contrast(lag_excess, covariance)
     if contrast > LAG_RESOLUTION_Z * se:
         return LagStructure.FLAT
     if contrast < -LAG_RESOLUTION_Z * se:
@@ -155,8 +192,11 @@ def classify_lag_structure(result: TestBResult) -> LagStructure:
     return LagStructure.UNRESOLVED
 
 
-def _require_lag_readout(result: TestBResult) -> None:
-    n_lags = len(result.lag_excess)
+def _require_lag_readout(
+    lag_excess: Mapping[int, float], covariance: npt.NDArray[np.float64]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return the readout as a vector indexed by lag and its covariance, refusing one not readable."""
+    n_lags = len(lag_excess)
     if n_lags == 0:
         raise ValueError(
             "result carries no lag readout — pass the sub-path scale (tau) to "
@@ -166,11 +206,12 @@ def _require_lag_readout(result: TestBResult) -> None:
         raise ValueError(
             f"the lag reading needs lags 1 and 2; the readout has lags 0..{n_lags - 1}"
         )
-    if result.lag_excess_covariance.shape != (n_lags, n_lags):
-        raise ValueError(
-            f"lag covariance has shape {result.lag_excess_covariance.shape}; expected "
-            f"({n_lags}, {n_lags})"
-        )
-    values = np.asarray(list(result.lag_excess.values()), dtype=np.float64)
-    if not (np.isfinite(values).all() and np.isfinite(result.lag_excess_covariance).all()):
+    if sorted(lag_excess) != list(range(n_lags)):
+        raise ValueError(f"the readout's lags are {sorted(lag_excess)}, not 0..{n_lags - 1}")
+    cov = np.asarray(covariance, dtype=np.float64)
+    if cov.shape != (n_lags, n_lags):
+        raise ValueError(f"lag covariance has shape {cov.shape}; expected ({n_lags}, {n_lags})")
+    excess = np.asarray([lag_excess[k] for k in range(n_lags)], dtype=np.float64)
+    if not (np.isfinite(excess).all() and np.isfinite(cov).all()):
         raise ValueError("lag readout is not finite")
+    return excess, cov

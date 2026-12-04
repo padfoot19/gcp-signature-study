@@ -3232,16 +3232,29 @@ commitments:
       flags, the minimum ES_without_s over its admissible subsets and whether it clears the §9.2
       floor, with the minimum over all its subsets beside it. A gate with no admissible subset on
       any axis has no verdict.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.genuineness.AxisReport
       - gcpsig.controls.genuineness.AxisStatus
       - gcpsig.controls.genuineness.SubsetRow
+      - gcpsig.supervised.main_set_outcome.gate_axes
     exercised_by:
       - tests/controls/test_genuineness.py
       - tests/controls/test_genuineness_control.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record's gate block now carries
+      "axes" (driver._gate_axes): per axis its status, every subset's R_s and admissible flag, the
+      minimum over admissible subsets, whether it keeps the cut and clears the floor, and the
+      minimum over all its subsets. main_set_outcome.gate_axes reports them with each axis's
+      reading, an axis with no admissible subset named non-triggering by construction rather than
+      survived (AxisStatus), and whether no axis has an admissible subset. Tested on the real
+      driver's record against §6.8.6's rule read from its own subsets (test_driver.py, slow: the egg
+      and temporal axes non-triggering by construction on three eggs and one year), and in the
+      report (test_main_set_outcome.py).
       RE-AUDIT 2026-12-04, STILL UNWIRED (the filing gave no reason; this is the current one).
       Checked: the per-axis report IS computed in production, since genuineness_gate builds GenuinenessReport.axes (one
       AxisReport per axis, its SubsetRows and AxisStatus) and phase3.gate.central_gate and
@@ -3470,12 +3483,20 @@ commitments:
       - gcpsig.acquisition.registry.load_event_registry
     exercised_by:
       - tests/acquisition/test_registry.py
+      - tests/controls/runners/test_start_state_configs.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
       - scripts/study1_phase3_run.py
       - scripts/study1_phase5_run.py
       - scripts/study1_shuffled_event_control.py
     note: >
+      UPDATED 2026-12-04: the observation below is closed. A real run's start and end checks
+      (controls.runners._verdict.start_state, unmoved) now read configs/ clean as they read src/ and
+      the driver, a file ignored there by design excepted; an uncommitted edit to the override table
+      is refused before a run reads the archive, tested through scripts/study1_phase3_run.py run as
+      a program from a scratch repository (tests/controls/runners/ test_start_state_configs.py). And
+      the Phase-3 record names the registry file it read by its sha256, which the outcome composer
+      checks against REGISTRY_SNAPSHOT_SHA256.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: load_event_registry's
       default overrides_path is DEFAULT_WINDOW_OVERRIDES_PATH, read by load_window_overrides and
       applied by apply_window_overrides, and Phase 1's reproduce (phase1_run.py:1157), Phase 3
@@ -4592,14 +4613,37 @@ commitments:
       the archive structure, indeterminate or tension that the design cannot tell; the report
       states which Phase-4 rule carried the enrichment. The reading is reported text, routing no
       outcome, so the assembly is unchanged; the report that states it is unbuilt.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
       - gcpsig.supervised.outcome.assemble_base_outcome
+      - gcpsig.supervised.main_set_outcome.outcome_13_reading
+      - gcpsig.supervised.main_set_outcome.phase4_carrying_rule
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_ARCHIVE_STRUCTURE
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_SPREAD_EFFECT
+      - gcpsig.supervised.main_set_outcome.OUTCOME_13_CANNOT_TELL
+      - gcpsig.controls.phase4_run.Phase4Reading.full_p_value
+      - gcpsig.controls.phase4_run.Phase4Reading.central_p_value
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), and the reading's text BUILT.
+      main_set_outcome.outcome_13_reading is reported whenever Outcome 13's pattern is satisfied
+      (named, or with Outcome 8 under §7.5): Phase 3's period reading alone, read at §7.1's zones
+      (combination.zone_of on the record's period_rule block: the pair p, the carrying half's
+      statistic against its own §9.2 floor, the permutation-shift interval), gives marginal -> (b)
+      spread effect, clean null -> (a) archive structure, indeterminate, the tension cell or no
+      period reading -> the design cannot tell; a clean rejection there is refused as inconsistent
+      with Outcome 13's conditions (amendment 2026-11-28, third entry, "never a clean rejection").
+      The Phase-4 rule that carried is the one with the smaller own p
+      (main_set_outcome.phase4_carrying_rule), equal p's reported as both; the Phase-4 reading now
+      carries the two rules' p (Phase4Reading.full_p_value, central_p_value, audited as
+      probabilities by phase4_verdict_failures). The tie reading is this build's: §6.6 names the
+      min-p's smaller rule and is silent on a tie. Tested: each zone's reading, the flip half's
+      floor, no period reading, and both carrying rules (TestOutcome13sReading).
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: assemble_base_outcome is called only by tests, by measurement scripts
       (study1_tree_power, study1_period_tree, study1_parity_tree, study1_protocol_null_rate) and by
@@ -6296,7 +6340,7 @@ commitments:
       uncorrected p and the ledger's total entry count, whatever the result; promoted to
       confirmatory only by amendment; one table in the final paper, mirrored in the released
       results artifact.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.ledger.assemble_ledger
       - gcpsig.supervised.ledger.MultipleComparisonLedger
@@ -6305,8 +6349,21 @@ commitments:
       - gcpsig.supervised.ledger.Category
     exercised_by:
       - tests/supervised/test_ledger.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer): compose_outcome_report calls assemble_ledger
+      with the lock-in join's ReportedOutcome and reports every entry, the total count,
+      count_is_complete and the unread sources, with why each unrun entry was not run
+      (main_set_outcome.ledger_report refuses an unrun entry it has no reason for). What it passes
+      as not run, honestly: Phase 5's D² and 1/IPR (the Phase-5 record carries neither second_moment
+      nor diagnostics; the record is owed them, network.phase5_run belongs to another session; a
+      record that starts carrying them is refused until a reader is written against it), §6.9.5 and
+      §6.9.6 (the battery's archive runner is not built), and §7.8's five supplementaries (no post-
+      lock step rebuilds their contrasts; s1-section-7-8-supplementaries). Tested: the eleven
+      document entries listed with their reasons and states, a demoted outcome an entry, and an
+      outcome a control demotes beside a §7.5 result an entry.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: assemble_ledger has no caller in src/ or scripts/ outside its module and
       tests. Two input gaps the composer cannot close from the records as written: (1) it takes
@@ -6476,6 +6533,13 @@ commitments:
       - tests/supervised/test_ledger.py
     wired_into: []
     note: >
+      UPDATED 2026-12-04 (the main-set outcome composer): still unwired, deliberately, and the
+      composer lists all five as not run in the ledger with the reason
+      (main_set_outcome.NOT_RUN_SUPPLEMENTARIES). The post-lock step that would rebuild A1's, A2's
+      and C1's contrasts through production's prepare functions (prepare_phase3, prepare_phase5) and
+      run them was judged a build of its own and not started: it reads the archive, so it needs its
+      own driver, Phase-1 hold, commit check and synthetic-archive tests, and its results a reader
+      in the composer. C2 and B1 still wait on their codings.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on a post-lock driver, the main-set outcome
       composer, which is not built, and for C2 and B1 on two codings. Checked: none of
       run_lagged_correlation, run_sub_window_scan, per_event_contributions, per_category_level1,
@@ -6571,7 +6635,7 @@ commitments:
       2026-10-01, second entry). Both thresholds are fixed by argument. No readout exists at
       tau_s = 15. (Corrected 2026-11-13: this said "at a two-sided z of 1.96", the gate amendment
       2026-10-01 (sixth entry) removed; the supervised/ round, chunk 2, lens 1, K5.)
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.lag_structure.classify_lag_structure
       - gcpsig.supervised.lag_structure.lag_contrast
@@ -6580,12 +6644,31 @@ commitments:
       - gcpsig.supervised.test_b.TestBResult.lag_excess
       - gcpsig.supervised.test_b.TestBResult.lag_excess_covariance
       - gcpsig.paths.features.lag_moment_readout
+      - gcpsig.supervised.lag_structure.classify_lag_readout
+      - gcpsig.supervised.lag_structure.lag_readout_contrast
+      - gcpsig.supervised.main_set_outcome.lag_reading
     exercised_by:
       - tests/supervised/test_lag_structure.py
       - tests/supervised/test_test_b.py
       - tests/paths/test_features.py
       - tests/controls/runners/test_lag_structure_verification.py
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/phase3/test_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
+      - src/gcpsig/supervised/phase3/driver.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record now carries
+      lag_excess_covariance in every Test B block (driver._test_b), and test_b_carrying_locus, the
+      carrying rule's Test B at c = 0.5, the one §7.6 reads (the central's or the period rule's on
+      one row a schedule; amendment 2026-11-25: every reading of Test A reads the carrying reading),
+      with its excesses and covariance; the lag excesses undo c, so they are c's whatever c Test B
+      ran at. main_set_outcome.lag_reading reads it after a Test-A rejection with
+      classify_lag_readout (classify_lag_structure on the readout, which it now calls, so the two
+      cannot read differently) and reports the lag-0 excess, gamma_1's z and the contrast with its
+      SE. Tested: FLAT, DECAYING and both UNRESOLVED cells on known readouts, not read without a
+      rejection (test_main_set_outcome.py); and on the real driver's record, its readout reading
+      after JSON as the result object reads (test_driver.py, slow).
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer (or a line in the
       Phase-3 driver), and the record as written cannot feed it. Checked: classify_lag_structure
       and lag_contrast are called only by controls.runners.lag_structure_verification (its
@@ -6869,7 +6952,7 @@ commitments:
       labelled as such and no fitting to the nearest named outcome. One no named outcome anticipates
       is reported as "unanticipated patterns", described in full, with exploratory interpretation
       labelled. The final paper keeps pre-registered decisions and post-hoc discussion distinct.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5
       - gcpsig.supervised.outcome.BaseOutcomeResult.section_7_5_label
@@ -6882,8 +6965,16 @@ commitments:
       - gcpsig.supervised.outcome.BaseOutcomeResult.base_pattern
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The report states, beside the outcome,
+      section_7_5 (the routing's reason), section_7_5_label (mixed or unanticipated patterns),
+      base_pattern and satisfied_outcomes (main_set_outcome.reported_outcome_report), and
+      scripts/study1_outcome.py prints the label. Tested: Outcomes 8 and 13 together read "mixed
+      patterns" with both named (tests/supervised/test_main_set_outcome.py, TestASection75Pattern).
+      The final paper's labelling stays a write-up obligation, as below.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: section_7_5 and section_7_5_label are set only by assemble_base_outcome, whose
       callers are tests, measurement scripts and controls.runners.generator_routing (no job file
@@ -6921,7 +7012,7 @@ commitments:
       the Phase-5 resolution, the §6.8.6 genuineness gate and the §11 reproduction - the gate read
       first, Phase 5 resolving the 1 / 6 / 8 split, and Outcome 1 the conjunction of a rejection,
       enrichment and the relational resolution.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.assemble_base_outcome
       - gcpsig.supervised.outcome.BaseOutcome
@@ -6929,8 +7020,24 @@ commitments:
       - gcpsig.supervised.outcome.BATTERY_OVERLAY_OUTCOMES
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), composed and not yet reachable at run time.
+      gcpsig.supervised.main_set_outcome.compose_outcome_report builds OutcomeInputs from the real
+      runs' records, each read and audited by its reader: Phase 3's record (read_phase3_record:
+      zones, verdict, locus, gate verdict), Phase 4's verdict
+      (controls.phase4_run.read_phase4_verdict: enrichment, event-independent anomalies), Phase 5's
+      record (read_phase5_record: the zone's resolution, re-read with outcome.read_phase5) and Phase
+      1's verdict (reproduced, under the Phase-1 hold); then assemble_reported_outcome, which calls
+      assemble_base_outcome. Its driver is scripts/study1_outcome.py, post-lock, one machine, no job
+      file (it reads records and runs no test). Not reachable until the real runs have written their
+      records. Tested on records the drivers write (tests/supervised/ main_set_records.py says how
+      each is made): the report's outcome is the assembly's on the records' own fields in three
+      cells, Outcome 2 on a full null, Outcome 7 on a triggered gate, §7.5 on Outcomes 8 and 13
+      together. The §6.9 battery overlay is still not applied (battery_overlay_applies is reported);
+      its archive runner is not built.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: assemble_base_outcome's callers are its tests, the measurement scripts
       study1_tree_power, study1_period_tree, study1_parity_tree and study1_protocol_null_rate,
@@ -7806,15 +7913,22 @@ commitments:
       Outcome 5 is read only short of a §7.2 rejection, a fragile signal and Outcome 8, and its
       criterion (Q against 18.42) is reported beside every other outcome. A pattern satisfying both
       Outcome 8 and Outcome 13 is reported under §7.5 as a mixed pattern with both readings stated.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.SECTION_7_5_OUTCOMES_8_AND_13
       - gcpsig.supervised.outcome.BaseOutcomeResult.phase4_q_above_band
       - gcpsig.supervised.outcome.assemble_base_outcome
     exercised_by:
       - tests/supervised/test_outcome.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer). The report carries Outcome 5's criterion
+      beside every routed outcome as outcome_5_criterion_q_above_band
+      (BaseOutcomeResult.phase4_q_above_band, read from the audited Phase-4 verdict) and the Phase-4
+      reading's Q beside it, and routes Outcomes 8 and 13 together to §7.5 through the assembly.
+      Tested end to end on the drivers' records (TestASection75Pattern).
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built. Checked: SECTION_7_5_OUTCOMES_8_AND_13 and phase4_q_above_band are set only inside
       assemble_base_outcome, which no main-set driver or lock-time step calls (its callers are
@@ -12596,16 +12710,40 @@ commitments:
       A §7.4 outcome the lock-in gate made unreachable is reported, when the data meet its other
       conditions, as exploratory and naming the controls that demoted it: the outcome assembly
       reads the gate's demotions.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.outcome.assemble_reported_outcome
       - gcpsig.supervised.outcome.ReportedOutcome
       - gcpsig.supervised.outcome.LockInStanding
       - gcpsig.supervised.outcome.LockInDemotions
+      - gcpsig.supervised.lock_in_demotions.read_lock_in_demotions
+      - gcpsig.supervised.lock_in_demotions.write_lock_in_demotions
+      - gcpsig.supervised.lock_in_demotions.lock_in_demotions_bytes
+      - gcpsig.supervised.lock_in_demotions.PersistedLockInDemotions
+      - gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE
     exercised_by:
       - tests/supervised/test_outcome_lock_in.py
-    wired_into: []
+      - tests/supervised/test_main_set_outcome.py
+      - tests/supervised/test_lock_in_demotions.py
+      - tests/controls/runners/test_lock_k_driver.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
+      - scripts/study1_outcome.py
+      - scripts/study1_lock_k.py
     note: >
+      WIRED 2026-12-04 (the main-set outcome composer), with a quarantine-safe source of the gate's
+      demotions. The K step (scripts/study1_lock_k.py, stage_k) writes the gate's four
+      LockInDemotions fields once, with R and the SHA-256 of the lock record it ran the gate with,
+      to lock_in_demotions.json beside the verdict directory (lock_in_demotions_bytes); it is not a
+      file of K (the Lock-in clause: K's two files and nothing else) and not in the verdict
+      directory (the record pins it file by file). It cannot be hashed into the record, which the
+      gate reads; it names the record instead. gcpsig.supervised.lock_in_demotions, which reaches no
+      anchor, reads it back (read_lock_in_demotions), refusing a file not tied to R or to K's record
+      by its bytes; scripts/study1_outcome.py passes it to assemble_reported_outcome through
+      main_set_outcome. Tested: the file the K step writes carries exactly the gate's fields, the
+      gate re-run on the staged K files as oracle; a demotion written there reaches the report
+      through the driver; the reader's guards one change each. Its own integrity rests on the tie,
+      not a hash anywhere committed: re-running the gate at R re-derives it.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
       built, and on a quarantine-safe source of the gate's demotions. Checked:
       assemble_reported_outcome has no caller in src/ or scripts/ outside outcome.py and tests

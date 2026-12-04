@@ -1171,6 +1171,9 @@ class Phase4Reading:
         but not all (amendment 2026-11-27, second entry).
     git_commit
         The commit the verdict names.
+    full_p_value, central_p_value
+        The headline's two rules' own p, which §6.6 reports beside the min-p: Outcome 13's
+        reading states which rule carried the enrichment (amendment 2026-11-28, third entry).
     """
 
     enrichment: bool
@@ -1182,6 +1185,8 @@ class Phase4Reading:
     n_skipped: int
     n_partial: int
     git_commit: str
+    full_p_value: float
+    central_p_value: float
 
 
 def _number(value: object) -> float | None:
@@ -1265,7 +1270,9 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
       positions, and the headline scored the windows the scan did. A verdict without the partial
       count was scored before amendment 2026-11-27 (second entry) and is refused;
     - its **zone** is the headline p's against 0.01, and **Outcome 5's** reading is Q's against
-      18.42 beside it, re-derived from the numbers rather than read from the producer's flags.
+      18.42 beside it, re-derived from the numbers rather than read from the producer's flags;
+    - each of the headline's two rules, ``full`` and ``central``, reports its own p, which
+      Outcome 13's reading reads (amendment 2026-11-28, third entry).
     """
     failures: list[str] = []
     if envelope.get("control_id") != CONTROL_ID:
@@ -1312,6 +1319,11 @@ def phase4_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
                 f"{headline.get('n_windows_scored')!r}"
             )
 
+    for rule in ("full", "central"):
+        entry = headline.get(rule)
+        rule_p = _number(entry.get("p_value")) if isinstance(entry, dict) else None
+        if rule_p is None or not 0.0 < rule_p <= 1.0:
+            failures.append(f"the headline's {rule} rule reports no p: {entry!r:.80}")
     p = _number(headline.get("p_value"))
     q = _number(result.get("structure_q"))
     if p is None or not 0.0 < p <= 1.0:
@@ -1374,6 +1386,8 @@ def read_phase4_verdict(envelope: Mapping[str, Any]) -> Phase4Reading:
         n_skipped=int(echo["n_skipped"]),
         n_partial=int(echo["n_partial"]),
         git_commit=str(envelope["git_commit"]),
+        full_p_value=float(result["aggregate"]["headline"]["full"]["p_value"]),
+        central_p_value=float(result["aggregate"]["headline"]["central"]["p_value"]),
     )
 
 

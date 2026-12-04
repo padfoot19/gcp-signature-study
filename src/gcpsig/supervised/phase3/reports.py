@@ -184,6 +184,16 @@ class ArmRow:
     carrier: str = "central"
 
 
+def arms_reading(arm_p: float, headline_p: float) -> str:
+    """Return §8's reading of an arm's p beside the headline's on the same test.
+
+    One rule for every row of §8's table, Phase 3's and the cross-phase table's Phase-5 rows
+    (:mod:`gcpsig.supervised.main_set_outcome`): an arm and the headline each reject at
+    ``p < ARMS_ALPHA``.
+    """
+    return _reading(arm_p, headline_p)
+
+
 def _reading(arm_p: float, headline_p: float) -> str:
     arm_rejects, headline_rejects = arm_p < ARMS_ALPHA, headline_p < ARMS_ALPHA
     if arm_rejects and not headline_rejects:

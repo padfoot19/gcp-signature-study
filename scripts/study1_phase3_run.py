@@ -27,7 +27,8 @@ archive, and each states its kind: ``--real``, the cleaned archive after lock-in
 ``reproduced``, was written at this commit and covers the main set
 (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`); the hold's refusal exits 3, any other
 refusal 1. A dry run takes no verdict. The record names the run's kind and the verdict it was
-released on.
+released on, and the registry file it read by its sha256, which the post-lock outcome reading
+checks against §4.1's pinned snapshot (:mod:`gcpsig.supervised.main_set_outcome`).
 
 Steps
 -----
@@ -53,6 +54,7 @@ each reading ``configs/registered.yaml`` unless ``--registered FILE`` names anot
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from datetime import date
@@ -126,8 +128,19 @@ def _admit(args: argparse.Namespace) -> dict[str, Any] | None:
         raise SystemExit(f"refused: {refused}") from None
 
 
+def _registry_seen(path: Path) -> dict[str, str]:
+    """Return the registry file the run reads, by its sha256: the calendar checked after lock.
+
+    §4.1 fixes the registry by its snapshot's sha256 (``REGISTRY_SNAPSHOT_SHA256``, which the
+    Phase-1 verdict is also read against), and the override table is ``configs/``'s at the run's
+    commit (:func:`start_state` refuses a ``configs/`` that is not).
+    """
+    return {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:
     hold = _admit(args)
+    seen = _registry_seen(args.registry)
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
     index = build_archive_index(args.processed, first, last)
@@ -140,7 +153,7 @@ def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPh
         config=config,
         error_list_dir=args.error_list,
     )
-    return prepared, (registry, index, first, last, hold)
+    return prepared, (registry, index, first, last, hold, seen)
 
 
 def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
@@ -214,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(doc, handle)
         print(f"wrote {path}")
         return 0
-    prepared, (registry, index, first, last, hold) = _prepare(args, config)
+    prepared, (registry, index, first, last, hold, seen) = _prepare(args, config)
     test_c_reads = {}
     for name, contrast in _test_c_contrasts(prepared).items():
         block_docs = _blocks(args.out, name)
@@ -240,7 +253,12 @@ def main(argv: list[str] | None = None) -> int:
         last_day=last,
         test_c_reads=test_c_reads,
     )
-    body = {**body, "synthetic_stand_in": bool(args.synthetic_stand_in), "phase1_verdict": hold}
+    body = {
+        **body,
+        "synthetic_stand_in": bool(args.synthetic_stand_in),
+        "phase1_verdict": hold,
+        "registry": seen,
+    }
     path = args.out / "phase3_record.json"
     try:
         rec.write_phase3_record(body, path, config=config)
