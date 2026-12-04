@@ -448,7 +448,9 @@ class ActiveEggStrataReading:
     below_4: tuple[int, ...]
     n_below_4: int
     strata: tuple[StratumReading, ...]
-    headline_p: float
+    #: The p the record reads the strata beside; ``None`` where it is not a number, which
+    #: :func:`strata_failures` refuses as not the central rule's.
+    headline_p: float | None
 
 
 @dataclass(frozen=True, eq=False)
@@ -650,15 +652,12 @@ def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
     Raises
     ------
     ValueError
-        If a count is not a count, an event is counted twice, or the headline p is not a number.
+        If a count is not a count, or an event is counted twice.
     """
     pairs = [(_count(e["event"]), _count(e["active_eggs"])) for e in block["events"]]
     counts = dict(pairs)
     if len(counts) != len(pairs):
         raise ValueError("the strata's events count an event twice")
-    headline_p = _number(block["headline_p"])
-    if headline_p is None:
-        raise ValueError(f"the strata's headline p {block['headline_p']!r} is not a number")
     below = block["below_4"]
     return ActiveEggStrataReading(
         rule=str(block["rule"]),
@@ -671,7 +670,7 @@ def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
         below_4=tuple(_count(e) for e in below["event_ids"]),
         n_below_4=_count(below["n_events"]),
         strata=tuple(_stratum(s) for s in block["strata"]),
-        headline_p=headline_p,
+        headline_p=_number(block["headline_p"]),
     )
 
 
@@ -753,6 +752,11 @@ def _registry_failures(record: Mapping[str, Any], what: str) -> list[str]:
     return []
 
 
+def _stratum_runs(stratum: StratumReading) -> bool:
+    """Whether the unbiased MMD² (§6.1) is defined on the stratum: two events and two baselines."""
+    return len(stratum.event_ids) >= 2 and stratum.n_baselines >= 2
+
+
 def strata_failures(reading: Phase3RecordReading) -> list[str]:
     """Return every way the record's active-egg strata are not §8's; empty is a pass.
 
@@ -769,9 +773,10 @@ def strata_failures(reading: Phase3RecordReading) -> list[str]:
     - a stratum **is run exactly when** it holds two events and two baselines, with a p in [0, 1]
       and no reason; one not run has no p or statistic, and the reason for an empty stratum or one
       too small;
-    - **§8's table** holds a row for each stratum run, with its statistic, p and counts, and no
-      other stratum row;
-    - the strata are read beside the **central rule's p**, Test A's decision's ``central_p``.
+    - **§8's table** holds a row for each stratum that runs, with the statistic, p and counts the
+      block records for it, and no other stratum row;
+    - the strata, and each of their rows in §8's table, are read beside the **central rule's p**,
+      Test A's decision's ``central_p``.
     """
     strata = reading.strata
     failures = []
@@ -812,15 +817,17 @@ def strata_failures(reading: Phase3RecordReading) -> list[str]:
         s.n_events != len(s.event_ids) for s in strata.strata
     ):
         failures.append("a stratum's count, or the count under 4, is not its events' number")
+    # Where the cuts are §8's, membership makes the lists a partition of the events listed, so
+    # their sum is the list's length; what is read here is the count the record states.
     total = sum(len(s.event_ids) for s in strata.strata) + len(strata.below_4)
-    if not total == strata.n_events == len(strata.active_eggs):
+    if total != strata.n_events:
         failures.append(
             f"the strata and the events under 4 hold {total} events, the record counts "
-            f"{strata.n_events} and lists {len(strata.active_eggs)}"
+            f"{strata.n_events}"
         )
     wrong_state = []
     for s in strata.strata:
-        if len(s.event_ids) >= 2 and s.n_baselines >= 2:
+        if _stratum_runs(s):
             correct = (
                 s.statistic is not None
                 and s.p_value is not None
@@ -838,14 +845,14 @@ def strata_failures(reading: Phase3RecordReading) -> list[str]:
             "baselines, with a p, or not run with the reason"
         )
     run = {
-        s.label: (s.statistic, s.p_value, len(s.event_ids), s.n_baselines, strata.headline_p)
+        s.label: (s.statistic, s.p_value, len(s.event_ids), s.n_baselines)
         for s in strata.strata
-        if s.p_value is not None
+        if _stratum_runs(s)
     }
     labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
     table_rows = [row for row in reading.arms if row.arm in labels]
     in_table = {
-        row.arm: (row.statistic, row.p_value, row.n_events, row.n_baselines, row.headline_p)
+        row.arm: (row.statistic, row.p_value, row.n_events, row.n_baselines)
         for row in table_rows
         if row.test == "A" and row.carrier == STRATA_RULE
     }
@@ -853,10 +860,12 @@ def strata_failures(reading: Phase3RecordReading) -> list[str]:
         failures.append(
             "§8's table and the strata disagree: the table's stratum rows are not the strata run"
         )
-    if strata.headline_p != reading.decision.central_p:
+    central_p = reading.decision.central_p
+    beside = [strata.headline_p, *(row.headline_p for row in table_rows)]
+    if any(p != central_p for p in beside):
         failures.append(
-            f"the strata are read beside p = {strata.headline_p}, not the central rule's "
-            f"{reading.decision.central_p}"
+            f"the strata and their rows are read beside p = {beside}, not the central rule's "
+            f"{central_p}"
         )
     return failures
 
@@ -1851,9 +1860,10 @@ def active_egg_strata_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
     The cell they re-read, the run's event count, the events under 4 active eggs with their
     count, and each stratum's counts, statistic, permutation p and §8's reading beside the central
     rule's p, or why it was not run. Every number is the record's, audited by
-    :func:`strata_failures`.
+    :func:`strata_failures`, which holds the p the strata are read beside to the central rule's.
     """
     strata = phase3.strata
+    central_p = phase3.decision.central_p
     return {
         "rule": strata.rule,
         "cell": {
@@ -1864,7 +1874,7 @@ def active_egg_strata_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
         },
         "n_events": strata.n_events,
         "below_4": {"n_events": strata.n_below_4, "event_ids": list(strata.below_4)},
-        "headline_p": strata.headline_p,
+        "headline_p": central_p,
         "strata": [
             {
                 "label": s.label,
@@ -1874,9 +1884,7 @@ def active_egg_strata_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
                 "n_baselines": s.n_baselines,
                 "statistic": s.statistic,
                 "p_value": s.p_value,
-                "reading": None
-                if s.p_value is None
-                else arms_reading(s.p_value, strata.headline_p),
+                "reading": None if s.p_value is None else arms_reading(s.p_value, central_p),
                 "not_run": s.not_run,
             }
             for s in strata.strata
