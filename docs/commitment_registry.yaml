@@ -388,7 +388,7 @@ coverage:
                  #                                                       s1-era-block-restricted-null
                  #   D3: anchor quarantine, CI-enforced                  s1-anchor-quarantine
                  #   D4: positive outcomes reported with GO               s1-go-scope-reporting (absent)
-                 #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (built, unwired)
+                 #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (A1, A2, C1 wired)
                  "7.8",
                  # Reconciled 2026-10-08: the lock-in table was checked row by row against the
                  # aggregator during §6.8's reconciliation, and again here with the §7.6 lock-check
@@ -6453,7 +6453,9 @@ commitments:
       nor diagnostics; the record is owed them, network.phase5_run belongs to another session; a
       record that starts carrying them is refused until a reader is written against it), §6.9.5 and
       §6.9.6 (the battery's archive runner is not built), and §7.8's five supplementaries (no post-
-      lock step rebuilds their contrasts; s1-section-7-8-supplementaries). Tested: the eleven
+      lock step rebuilds their contrasts; s1-section-7-8-supplementaries; SUPERSEDED the same day:
+      given the supplementaries' record, A1, A2 and C1 enter from it and C2 and B1 are listed not
+      run with the record's reasons). Tested: the eleven
       document entries listed with their reasons and states, a demoted outcome an entry, and an
       outcome a control demotes beside a §7.5 result an entry.
       RE-AUDIT 2026-12-04, STILL UNWIRED: waits on the main-set outcome composer, which is not
@@ -6607,7 +6609,7 @@ commitments:
       sliding 120 s sub-window scan against matched maxima (A2); per-category and valence-split
       level-1 MMD (C2); the per-event ranked effect-size figure, read descriptively with no flag
       (C1); and the localised- versus diffuse-origin stratification (B1).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.network.lagged.run_lagged_correlation
       - gcpsig.network.lagged.lag_augmented_matrix
@@ -6619,12 +6621,57 @@ commitments:
       - gcpsig.supervised.supplementary.origin_type_stratification
       - gcpsig.supervised.supplementary.headline_contrast
       - gcpsig.supervised.supplementary.PeriodContrast
+      - gcpsig.supervised.supplementaries_run.run_supplementaries
+      - gcpsig.supervised.main_set_outcome.read_supplementaries_record
     exercised_by:
       - tests/network/test_lagged.py
       - tests/supervised/test_supplementary.py
       - tests/supervised/test_ledger.py
-    wired_into: []
+      - tests/supervised/test_supplementaries_run.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/supplementaries_run.py
+      - scripts/study1_supplementaries_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      WIRED 2026-12-04 (the supplementaries' post-lock driver), three of five; NOT RUN on the
+      archive. scripts/study1_supplementaries_run.py (library gcpsig.supervised.supplementaries_run;
+      job scripts/hpc/supplementaries/study1_supplementaries_run.pbs, PRECOMMIT_SHA unset) runs
+      after K and Phase 3's record step, admitted as the Phase-3 and Phase-5 drivers are (the
+      Phase-1 hold through admit_archive_run, exit 3; start_state with src/, the driver and
+      configs/ clean; unmoved before writing; K's values through Phase3Config.from_registered and
+      Phase5Config.from_registered; the registry by sha256). It rebuilds through production's own
+      prepare functions, never re-implemented: A1 on Phase 5's central windows
+      (network.phase5_run.prepare_phase5 on prepare_phase3's period blocks, then
+      network.inputs.central_windows with Phase 5's primary window source), its null draws K's
+      count from A1's own stream (LAGGED_NULL_STREAM 7801, no other test's); A2 on Test A's
+      central windows at T = 900 and their matched baselines (prepare_phase3's headline matches,
+      each built by build_window as the primary contrast's); C1 on the carrying reading, its rule
+      and half READ from the Phase-3 record rather than recomputed, since a recomputed min-p over
+      B = 10,000 permutations could fall the other way on a near tie on another node, while the
+      record's is the run's own decision: the record is refused unless it is the same kind of run,
+      released on the same Phase-1 verdict at the same commit, on the same span, registry and
+      registered configuration, from a clean tree for a real run, and its period-rule events are
+      the blocks rebuilt here. A window A1's construction refuses (an egg with no valid second on a
+      lag-shifted span) records A1 not run with the refusal; a protocol violation is raised. C2
+      and B1 are recorded not run with their reasons (supplementaries_run.NOT_RUN):
+      per_category_level1 and origin_type_stratification still have no caller, C2 waiting on a
+      valence coding and §6.9.3's locked category coding, B1 on §6.9.8's origin coding. The record
+      is written once with Phase 3's provenance fields. The composer reads it as an OPTIONAL input
+      (main_set_outcome.read_supplementaries_record, scripts/study1_outcome.py
+      --supplementaries-record): absent, all five NOT_RUN with NOT_RUN_SUPPLEMENTARIES; given, it
+      is audited (a real run at the inputs' one commit, released on the Phase-1 verdict given, its
+      manifest tied to R, the main set, the pinned registry, both configurations K's, no
+      exploratory reason, the form exact, A1 at §6.7's draw count) and tied to the other inputs
+      (its Phase-3 record the one given, by sha256, with its rule and half; C1's reading that rule's;
+      A1's events the Phase-5 record's), then A1, A2 and C1 enter the ledger and the report.
+      TWO FORKS OPEN, built at the recommended value and marked, for the owner: A2_WINDOWS (which
+      windows A2 scans; "central", since its statistic is a window against itself, not Test A read
+      on the event set, so §5.3's carrying-reading rule does not reach it; the carrying
+      alternative needs a change to run_sub_window_scan, which reads one window an event) and
+      A1_WINDOWS (which windows A1 reads; "central", as §6.7's D² and 1/IPR are read; the carrying
+      alternative is about 27 times the windows). Priced 2026-12-04 (docs/phase3_diagnostics.md):
+      about 53 to 69 core-hours single-threaded, Phase 3's prepare most of it.
       UPDATED 2026-12-04 (the main-set outcome composer): still unwired, deliberately, and the
       composer lists all five as not run in the ledger with the reason
       (main_set_outcome.NOT_RUN_SUPPLEMENTARIES). The post-lock step that would rebuild A1's, A2's
