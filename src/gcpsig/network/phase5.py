@@ -79,7 +79,6 @@ from gcpsig.mmd.permutation import gram_permutation_test
 from gcpsig.network.matrix import PHASE5_DEPTH
 from gcpsig.network.statistics import (
     correlation_matrix,
-    cosine_normalise,
     leading_eigenvector_participation,
     matrix_summary_triple,
     offdiagonal_mean,
@@ -109,6 +108,7 @@ class _WindowSummary:
     primary_triple: npt.NDArray[np.float64]  # (3,) on M_b
     inverse_participation: float  # 1/IPR of M_b
     second_moment_offdiag: float  # off-diag mean of D⁽²⁾
+    second_moment_pairs_left_out: int  # egg pairs of D⁽²⁾ with no value (amendment 2026-12-04)
 
 
 @dataclass(frozen=True)
@@ -134,6 +134,13 @@ class SecondMomentTest:
     event_mean: float
     baseline_mean: float
     result: PermutationResult
+    #: Per event window, in order: the egg pairs whose D⁽²⁾ entry has no value, because the two
+    #: eggs share no measured second or one of them has a zero sum of squares on those they
+    #: share. They are left out of that window's off-diagonal mean (amendment 2026-12-04,
+    #: third entry).
+    event_pairs_left_out: tuple[int, ...]
+    #: The same per baseline window.
+    baseline_pairs_left_out: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -257,37 +264,55 @@ def _second_moment_offdiag(window: Window) -> float:
     the same cells moves them by nothing (``PR`` separation 11.76 → 11.79). That half is
     a live protocol gap, recorded in ``s1-phase5-coverage-matching`` and deferred to §9.
 
-    **Which estimator this is, and what it costs.** This is **available-case estimation
-    with marginal denominators**: the numerator ``Σ_t u_i u_j`` spans the pair's common
-    measured seconds ``T_ij`` while ``cosine_normalise`` divides by norms taken over each
-    egg's *own* measured seconds ``T_i, T_j ⊇ T_ij``. It is therefore **not** the
-    pairwise-complete estimator of Little & Rubin (2002) §3.4, and not the convention this
-    project froze for the analogous Study-2 object
-    (``docs/gcp3_exploratory_design_notes.md``: "Frozen default: **pairwise-complete
-    estimation**"). The difference is exactly the coverage factor: measured at ``N = 65``,
-    ``T = 900`` with independent per-cell gaps, this estimator divided by the
-    pairwise-complete one is ``0.9498 / 0.8498 / 0.7000`` at ``c = 0.95 / 0.85 / 0.70`` —
-    i.e. ``≈ c`` — while the pairwise-complete value is flat in ``c``. Under the
-    **alternative** (real second-moment coupling), with the archive's independent gap shape
-    and a coverage imbalance of 0.10 — the §4.5 criterion-5 bound — two arms carrying
-    *identical true coupling* separate at **5.6 sd**.
+    **The estimator: pairwise-complete** (amendment 2026-12-04, third entry). Each pair is
+    normalised over the seconds both eggs measured,
+    ``D⁽²⁾_ij = Σ u_i u_j / √(Σ u_i² · Σ u_j²)``, every sum over the pair's common measured
+    seconds ``T_ij``. Until then the numerator spanned ``T_ij`` while ``cosine_normalise``
+    divided by norms over each egg's *own* measured seconds ``T_i, T_j ⊇ T_ij``: available-case
+    estimation with marginal denominators (Little & Rubin 2002 §3.4), which multiplies the
+    correlation by the coverage. Measured at ``N = 65``, ``T = 900`` with independent per-cell
+    gaps, that estimator divided by the pairwise-complete one was ``0.9498 / 0.8498 / 0.7000``
+    at ``c = 0.95 / 0.85 / 0.70``, and two arms carrying *identical true coupling* with a
+    coverage gap of 0.10, the §4.5 criterion-5 bound, separated at **5.6 sd**
+    (``docs/phase5_diagnostics.md`` 2026-09-08, fourth entry). §6.7 calls D⁽²⁾ a correlation,
+    and this makes it one.
 
-    What the choice buys is that ``uᵀu`` stays a genuine Gram matrix, so D⁽²⁾ is PSD by
-    construction — the hazard ``docs/proposal_study2.tex`` names when it says complete-case
-    binning guarantees "the positive-semidefiniteness that pairwise-complete estimation
-    would jeopardise". Only the off-diagonal *mean* is taken here, so PSD is not load-bearing
-    for this statistic, and Study 2's own §15 arm accepts the PSD loss on the ground that
-    "permutation applies the *identical* estimator, so calibration validity is preserved".
-    Left as-is pending a §6.7 decision; recorded in ``docs/phase5_diagnostics.md``
-    2026-09-08 (fourth entry).
+    What it gives up is positive semi-definiteness: a pairwise-complete matrix need not be
+    PSD, where ``uᵀu`` normalised by its own diagonal was. Only the off-diagonal *mean* is
+    read, for which PSD is not load-bearing, and the permutation applies the identical
+    estimator to event and baseline windows, which is the ground Study 2's frozen default
+    (``docs/gcp3_exploratory_design_notes.md``) accepts the same loss on.
+
+    **A pair with no value.** A pair with no common measured second, or whose sum of squares on
+    those seconds is zero for either egg, is left out of the off-diagonal mean, and
+    :func:`_second_moment` counts it. A window in which no pair has a value is refused
+    (``ValueError``), as a window with an egg of fewer than two measured seconds is.
+
+    **At full coverage** every pair's common seconds are all of each egg's, and the norms are
+    taken from the Gram matrix's own diagonal, so the value is the earlier estimator's to the
+    bit (``tests/network/test_phase5.py``). The same holds for a pair whose two eggs measured
+    the same seconds, which is every pair under whole-second gaps.
 
     References
     ----------
     - Little & Rubin (2002), *Statistical Analysis with Missing Data*, §3.4 —
       available-case vs pairwise-complete estimation. Not held in ``docs/papers/``.
     - ``docs/pre_registration.md`` §6.7 (D²); ``docs/amendments.md`` 2026-09-08
-      (second entry); ``docs/gcp3_exploratory_design_notes.md`` (Study 2's frozen
-      pairwise-complete default).
+      (second entry), 2026-12-04 (third entry); ``docs/gcp3_exploratory_design_notes.md``
+      (Study 2's frozen pairwise-complete default).
+    """
+    return _second_moment(window)[0]
+
+
+def _second_moment(window: Window) -> tuple[float, int]:
+    """D⁽²⁾'s off-diagonal mean for one window, and the number of egg pairs with no value.
+
+    The construction is :func:`_second_moment_offdiag`'s, which reads the first value.
+
+    Raises
+    ------
+    ValueError
+        If an egg has fewer than two measured seconds, or no egg pair has a value.
     """
     z = z_score(window.trial_sums)  # (T, N) in window.egg_ids order
     valid = window.valid_mask
@@ -306,7 +331,29 @@ def _second_moment_offdiag(window: Window) -> float:
     mean = (squared * valid).sum(axis=0) / n_valid
     u = np.where(valid, squared - mean, 0.0)
     second_moment = u.T @ u  # ∝ Cov(z_i², z_j²) over pairwise-measured seconds; (N, N)
-    return offdiagonal_mean(cosine_normalise(second_moment))
+    # Each pair's norms over the seconds both eggs measured (amendment 2026-12-04, third
+    # entry): [i, j] = Σ u_i(t)² over t in T_ij, since u_i is zero wherever egg i is unmeasured.
+    measured = valid.astype(np.float64)
+    pair_norm = (u * u).T @ measured
+    # Where T_ij is all of egg i's seconds, that sum is egg i's own, the Gram's diagonal entry:
+    # take it from there, so a full-coverage window is the cosine normalisation to the bit.
+    covers = (measured.T @ measured) == n_valid[:, None]
+    pair_norm = np.where(covers, np.diag(second_moment)[:, None], pair_norm)
+    valued = (pair_norm > 0.0) & (pair_norm.T > 0.0)
+    # A pair with no value is normalised by 1 and never read, so nothing divides by zero.
+    inv_sqrt = 1.0 / np.sqrt(np.where(valued, pair_norm, 1.0))
+    d2 = second_moment * (inv_sqrt * inv_sqrt.T)
+    n = d2.shape[0]
+    left_out = int((~valued)[np.triu_indices(n, k=1)].sum())
+    if left_out == 0:
+        return offdiagonal_mean(d2), 0
+    off = valued & ~np.eye(n, dtype=bool)
+    if not off.any():
+        raise ValueError(
+            f"D⁽²⁾ has no egg pair with a value: each of the {n * (n - 1) // 2} pair(s) shares "
+            "no measured second, or one of its eggs has a zero sum of squares on those it shares"
+        )
+    return float(d2[off].sum() / off.sum()), left_out
 
 
 def registered_triple(window: Window) -> npt.NDArray[np.float64]:
@@ -522,10 +569,12 @@ def _summarise_window(
         triple = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
     else:
         triple = standardised_triple(window, draws=null_draws)
+    d2, d2_left_out = _second_moment(window)
     return _WindowSummary(
         primary_triple=triple,
         inverse_participation=leading_eigenvector_participation(m_b),
-        second_moment_offdiag=_second_moment_offdiag(window),
+        second_moment_offdiag=d2,
+        second_moment_pairs_left_out=d2_left_out,
     )
 
 
@@ -999,6 +1048,8 @@ def run_phase5(
         event_mean=float(event_d2.mean()),
         baseline_mean=float(baseline_d2.mean()),
         result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4]),
+        event_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in event_summaries),
+        baseline_pairs_left_out=tuple(s.second_moment_pairs_left_out for s in baseline_summaries),
     )
 
     diagnostics = Phase5Diagnostics(

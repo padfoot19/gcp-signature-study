@@ -57,6 +57,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
@@ -374,55 +375,75 @@ def _recipe_1_chi2(
 
 
 def _recipe_2_chi2(trial_sums: npt.NDArray[np.floating]) -> tuple[float, int]:
-    """Recipe #2 chi² using 15-minute (900-second) per-egg blocks.
+    """Recipe #2 chi² by the recipe's own formula, ``W = Σz/√900``, and its df.
+
+    The first and third values of :func:`_recipe_2_chi2_both`, kept for the callers that read
+    the recipe's formula alone (the acquisition spec's 2004 waypoint,
+    :func:`reproduce_stouffer_z`). §11's check 2 reads both formulas.
+    """
+    chi2, _, df = _recipe_2_chi2_both(trial_sums)
+    return chi2, df
+
+
+def _recipe_2_chi2_both(
+    trial_sums: npt.NDArray[np.floating],
+) -> tuple[float, float, int]:
+    """Recipe #2 chi² under both of §11's formulas, over 15-minute (900-second) per-egg blocks.
+
+    ``recipe.html`` step 5 scores each egg's block as ``W = Sum[z]/Sqrt[900]`` and defines it
+    for complete data only. Amendment 2026-12-04 (second entry) has check 2 compute it two ways
+    and let GCP's published values choose
+    (:func:`gcpsig.acquisition.reproduction.choose_recipe_2_formula`):
+
+    - **the recipe's**: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``. A block with
+      ``k`` measured seconds then has ``E[W²] = k/900``, so the statistic tracks coverage as well
+      as deviation, and the direction is deflationary (``docs/phase1_diagnostics.md``
+      2026-09-09);
+    - **the corrected**: ``W = Σz/√k`` over the block's ``k`` measured seconds.
+
+    On a complete block ``k = 900`` and the two are the same arithmetic, so they agree to the
+    bit.
 
     Parameters
     ----------
     trial_sums
-        Shape ``(n_seconds, n_eggs)``. ``NaN`` is treated as a zero
-        z-score in the block sum (i.e. ``trial = mean``); this is the
-        most conservative null-handling choice the recipe page leaves
-        unspecified — see ``docs/phase1_diagnostics.md``.
+        Shape ``(n_seconds, n_eggs)``, **one row per second of clock time**: a second the archive
+        does not hold is a row of ``NaN`` (:func:`_load_recipe_2_array` builds it so). Rows are
+        cut into blocks by position, which is clock time only on such an array. Trailing rows
+        that do not fill a block are dropped; :func:`_load_recipe_2_array` cuts each window to
+        whole blocks first and reports what it dropped.
 
     Returns
     -------
-    (chi², df) where chi² ``= Sum[W²]`` over (block × egg) cells and df is the
-    number of those cells **carrying at least one measured second** — not
-    ``n_blocks × n_eggs``, which counts the SHAPE and is the pre-2026-09-09
-    behaviour the comment below repudiates. Trailing seconds that don't fill a full
-    900-second block are dropped (recipe is silent on partial blocks).
+    (chi² by the recipe's formula, chi² by the corrected formula, df)
+        Each chi² is ``Sum[W²]`` over (block × egg) cells, and df is the number of those cells
+        **carrying at least one measured second** — not ``n_blocks × n_eggs``, which counts the
+        shape (until 2026-09-09 an all-NaN window returned ``(0.0, n_blocks × n_eggs)``,
+        byte-identical to perfect data sitting exactly at the mean, and ``evaluate_event``'s
+        ``if df == 0`` guard could not fire).
+
+    References
+    ----------
+    - GCP, ``https://global-mind.org/recipe.html``, step 5 (Recipe #2, "Sum Variance").
+    - ``docs/amendments.md`` 2026-12-04 (second entry); ``docs/pre_registration.md`` §11.
     """
     z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
     n_seconds, n_eggs = z.shape
     n_blocks = n_seconds // RECIPE_2_BLOCK_SECONDS
     if n_blocks == 0 or n_eggs == 0:
-        return 0.0, 0
+        return 0.0, 0.0, 0
     z_block = z[: n_blocks * RECIPE_2_BLOCK_SECONDS].reshape(
         n_blocks, RECIPE_2_BLOCK_SECONDS, n_eggs
     )
-    z_filled = np.nan_to_num(z_block, nan=0.0)
-    w = z_filled.sum(axis=1) / math.sqrt(float(RECIPE_2_BLOCK_SECONDS))
-    chi2 = float((w * w).sum())
-    # df counts only (block, egg) cells carrying at least one measured second.
-    # `n_blocks * n_eggs` counted the SHAPE, so an all-NaN window returned
-    # `(0.0, n_blocks * n_eggs)` — byte-identical to perfect data sitting exactly at
-    # the mean, the healthiest value this statistic can produce. `evaluate_event`'s
-    # `if df == 0` guard exists to stand such an event aside from the composite and
-    # could not fire: it read a shape, while the invariant it protects is a NaN-content
-    # property set three stages upstream. `_recipe_1_chi2` already counts validity
-    # rather than shape; this makes the sibling agree.
-    #
-    # NOT FIXED HERE, and it is the larger half: for a cell with 0 < k < 900 measured
-    # seconds, `W = Σz/√900` divides by the NOMINAL 900 while the sum spans only k
-    # terms, so E[W²] = k/900 — the statistic tracks coverage rather than deviation
-    # (measured chi²/df = 1.02 / 0.92 / 0.49 / 0.11 at coverage 1.0 / 0.9 / 0.5 / 0.1,
-    # against Recipe #1's flat 1.00). Correcting it means dividing by √k, which departs
-    # from `recipe.html`'s literal `Sum[z]/Sqrt[900]`, and §1.3 calls Phase 1 a
-    # mechanical reproduction of the published procedure. Open §9 decision, filed as
-    # `s1-recipe2-coverage-bias`; measurement in `docs/phase1_diagnostics.md` 2026-09-09.
-    measured = np.isfinite(z_block).any(axis=1)
-    df = int(measured.sum())
-    return chi2, df
+    block_sum = np.nan_to_num(z_block, nan=0.0).sum(axis=1)  # (n_blocks, n_eggs)
+    measured = np.isfinite(z_block).sum(axis=1)  # k, per (block, egg) cell
+    w_recipe = block_sum / math.sqrt(float(RECIPE_2_BLOCK_SECONDS))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        w_corrected = np.where(measured > 0, block_sum / np.sqrt(measured.astype(np.float64)), 0.0)
+    chi2_recipe = float((w_recipe * w_recipe).sum())
+    chi2_corrected = float((w_corrected * w_corrected).sum())
+    df = int((measured > 0).sum())
+    return chi2_recipe, chi2_corrected, df
 
 
 def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
@@ -574,6 +595,13 @@ class EventEvaluation:
     df_raw: int | None
     chi2_600_equivalent: float | None
     excluded_reason: str | None = None
+    #: Recipe #2 only: the χ² on 600 df by the corrected formula, ``W = Σz/√k``
+    #: (amendment 2026-12-04, second entry). ``chi2_600_equivalent`` is the recipe's own,
+    #: ``W = Σz/√900``. ``None`` for every other recipe and wherever ``chi2_600_equivalent`` is.
+    recipe_2_corrected_chi2_600: float | None = None
+    #: Recipe #2 only: the seconds dropped from the ends of windows that are not a whole number
+    #: of 900-second blocks. No registered Recipe #2 window has any.
+    dropped_seconds: int = 0
 
 
 def evaluate_event(
@@ -594,12 +622,20 @@ def evaluate_event(
     if kind is RecipeKind.UNSUPPORTED:
         return EventEvaluation(kind=kind, chi2_raw=None, df_raw=None, chi2_600_equivalent=None)
 
-    arr = _load_event_arrays(
-        Path(processed_dir),
-        event,
-        exclude_out_of_bound=exclude_out_of_bound,
-    )
-    if arr.size == 0 or arr.shape[1] == 0:
+    window_seconds = dropped = 0
+    if kind is RecipeKind.RECIPE_2:
+        # Clock-time blocks (amendment 2026-12-04, second entry): one row per second of each
+        # window, a second the archive lacks a row of NaN, each window cut to whole blocks.
+        arr, window_seconds, dropped = _load_recipe_2_array(
+            Path(processed_dir), event, exclude_out_of_bound=exclude_out_of_bound
+        )
+    else:
+        arr = _load_event_arrays(
+            Path(processed_dir),
+            event,
+            exclude_out_of_bound=exclude_out_of_bound,
+        )
+    if arr.shape[1] == 0 or (arr.size == 0 and window_seconds == 0):
         # Three distinguishable producer states reached this one string until 2026-09-09
         # (review finding S8), and one of them has rows: a window whose every trial is
         # §4.2 rotten-masked arrives as `(0, 0)` because `pivot_table` drops all-NaN
@@ -612,25 +648,27 @@ def evaluate_event(
             df_raw=None,
             chi2_600_equivalent=None,
             excluded_reason=_no_statistic_reason(processed_dir, event, exclude_out_of_bound),
+            dropped_seconds=dropped,
         )
 
+    corrected: float | None = None
     if kind in {RecipeKind.RECIPE_1, RecipeKind.RECIPE_1_5}:
         chi2, df = _recipe_1_chi2(arr)
     elif kind is RecipeKind.RECIPE_2:
-        chi2, df = _recipe_2_chi2(arr)
+        chi2, corrected, df = _recipe_2_chi2_both(arr)
     else:  # pragma: no cover - exhaustive above
         raise AssertionError(f"unhandled supported RecipeKind {kind!r}")
 
     if df == 0:
         # Two distinguishable producer states, as `_no_statistic_reason` splits three
-        # a few lines above (S8). `_recipe_2_chi2` returns df = 0 both for an all-NaN
-        # window AND for any window shorter than one 900-second block — measured, a
-        # 600-second window with 600 valid egg-seconds was reported as "no valid
-        # seconds" (review finding L5, 2026-09-09). `excluded_events` is the record a
-        # Phase-1 failure is diagnosed from, so the two must not read alike.
-        if kind is RecipeKind.RECIPE_2 and arr.shape[0] < RECIPE_2_BLOCK_SECONDS:
+        # a few lines above (S8). Recipe #2 has df = 0 both for an all-NaN window AND for
+        # a window too short to hold one 900-second block — measured, a 600-second window
+        # with 600 valid egg-seconds was reported as "no valid seconds" (review finding L5,
+        # 2026-09-09). `excluded_events` is the record a Phase-1 failure is diagnosed
+        # from, so the two must not read alike.
+        if kind is RecipeKind.RECIPE_2 and arr.shape[0] == 0:
             reason = (
-                f"event window(s) span {arr.shape[0]} second(s), shorter than Recipe #2's "
+                f"event window(s) span {window_seconds} second(s), each shorter than Recipe #2's "
                 f"{RECIPE_2_BLOCK_SECONDS}-second block"
             )
         else:
@@ -641,10 +679,20 @@ def evaluate_event(
             df_raw=None,
             chi2_600_equivalent=None,
             excluded_reason=reason,
+            dropped_seconds=dropped,
         )
 
     chi2_600 = chi2_to_equivalent_chi2_600(chi2, df)
-    return EventEvaluation(kind=kind, chi2_raw=chi2, df_raw=df, chi2_600_equivalent=chi2_600)
+    return EventEvaluation(
+        kind=kind,
+        chi2_raw=chi2,
+        df_raw=df,
+        chi2_600_equivalent=chi2_600,
+        recipe_2_corrected_chi2_600=(
+            None if corrected is None else chi2_to_equivalent_chi2_600(corrected, df)
+        ),
+        dropped_seconds=dropped,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -715,7 +763,17 @@ def _load_event_arrays(
             processed_dir, start, end, exclude_out_of_bound=exclude_out_of_bound
         )
         per_window.append((arr, eggs))
-    non_empty = [(arr, eggs) for arr, eggs in per_window if arr.size > 0]
+    return _align_egg_columns(per_window)
+
+
+def _align_egg_columns(
+    per_window: Sequence[tuple[npt.NDArray[np.float64], list[int]]],
+) -> npt.NDArray[np.float64]:
+    """Concatenate windows' arrays over the union of their eggs, an absent egg's cells ``NaN``.
+
+    A window with no column (no row in the archive, or every value null) is left out.
+    """
+    non_empty = [(arr, eggs) for arr, eggs in per_window if arr.shape[1] > 0]
     if not non_empty:
         return np.empty((0, 0), dtype=np.float64)
     all_eggs = sorted({egg for _, eggs in non_empty for egg in eggs})
@@ -729,14 +787,59 @@ def _load_event_arrays(
     return np.concatenate(aligned, axis=0)
 
 
+def _load_recipe_2_array(
+    processed_dir: Path,
+    event: EventRecord,
+    *,
+    exclude_out_of_bound: bool,
+) -> tuple[npt.NDArray[np.float64], int, int]:
+    """Return an event's Recipe #2 array on clock time, each window cut to whole blocks.
+
+    Recipe #2's blocks are consecutive 900-second intervals of each window's clock time, from
+    its start (amendment 2026-12-04, second entry). Until then the blocks were cut from the rows
+    the archive held, so a window spanning a gap had blocks covering far more than 900 seconds:
+    one spanning the four removed days scored as a single block of 346,500 seconds
+    (``docs/phase1_diagnostics.md`` 2026-09-09). Here every second of a window is a row, a second
+    the archive lacks is a row of ``NaN``, and a trailing interval shorter than a block is
+    dropped. Windows are then concatenated, each a whole number of blocks, so no block spans two.
+
+    Returns
+    -------
+    (array, window_seconds, dropped)
+        ``array`` is ``(n_seconds, n_eggs)``, ``n_seconds`` a multiple of 900. ``window_seconds``
+        counts every second of the windows that hold any row, and ``dropped`` the seconds cut
+        from their ends.
+    """
+    per_window: list[tuple[npt.NDArray[np.float64], list[int]]] = []
+    window_seconds = dropped = 0
+    for start, end in event.windows:
+        arr, eggs = _load_window_array(
+            processed_dir, start, end, exclude_out_of_bound=exclude_out_of_bound, clock_grid=True
+        )
+        if arr.shape[0] == 0:
+            continue
+        whole = (arr.shape[0] // RECIPE_2_BLOCK_SECONDS) * RECIPE_2_BLOCK_SECONDS
+        window_seconds += arr.shape[0]
+        dropped += arr.shape[0] - whole
+        per_window.append((arr[:whole], eggs))
+    return _align_egg_columns(per_window), window_seconds, dropped
+
+
 def _load_window_array(
     processed_dir: Path,
     start: datetime,
     end: datetime,
     *,
     exclude_out_of_bound: bool,
+    clock_grid: bool = False,
 ) -> tuple[npt.NDArray[np.float64], list[int]]:
     """Slice the processed parquet to ``[start, end]`` and pivot to ``(n_seconds, n_eggs)``.
+
+    By default the rows are the seconds the archive holds a row for, which is all a per-second
+    statistic needs (Recipe #1). With ``clock_grid`` every whole second of ``[start, end]`` is a
+    row, a second with no row in the archive a row of ``NaN``: Recipe #2's blocks are cut by
+    position, and only then is position clock time (amendment 2026-12-04, second entry). A row
+    off the whole-second grid raises ``ValueError`` there, since reindexing would drop it.
 
     ``rotten`` rows already have ``trial_sum = NaN`` from cleaning;
     ``out_of_bound`` rows retain their raw value and are NaN'd here when
@@ -783,6 +886,17 @@ def _load_window_array(
         values="trial_sum",
         aggfunc="first",
     ).sort_index()
+    if clock_grid:
+        index = pd.DatetimeIndex(pivot.index)
+        grid = pd.date_range(start_ts.ceil("s"), end_ts.floor("s"), freq="s").as_unit(index.unit)
+        off_grid = index.difference(grid)
+        if len(off_grid):
+            raise ValueError(
+                f"{processed_dir}: {len(off_grid)} row(s) in [{start_ts}, {end_ts}] are not on "
+                f"the whole-second grid (first {off_grid[0]}); Recipe #2's clock-time blocks "
+                "cannot place them"
+            )
+        pivot = pivot.reindex(grid)
     eggs = [int(e) for e in pivot.columns]
     return pivot.to_numpy(dtype=np.float64), eggs
 

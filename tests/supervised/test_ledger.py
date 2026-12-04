@@ -261,6 +261,8 @@ def phase5() -> Phase5Result:
                 p_value=planted_p,
                 B=3,
             ),
+            event_pairs_left_out=real.second_moment.event_pairs_left_out,
+            baseline_pairs_left_out=real.second_moment.baseline_pairs_left_out,
         ),
         diagnostics=Phase5Diagnostics(
             event_inverse_participation=5.5, baseline_inverse_participation=4.5

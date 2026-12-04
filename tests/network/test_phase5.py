@@ -35,6 +35,7 @@ from gcpsig.network.phase5 import (
     Phase5Result,
     SummaryTest,
     _child_seeds,
+    _second_moment,
     _second_moment_offdiag,
     run_phase5,
 )
@@ -743,6 +744,10 @@ class TestStudy2D2Agreement:
 class TestD2UnderTheAlternative:
     """The regime all four D⁽²⁾ coverage tests miss, and miss *doubly*.
 
+    *Resolved by amendment 2026-12-04 (third entry):* D⁽²⁾ is now normalised pair by pair over
+    the seconds both eggs measured, so it no longer attenuates by the coverage, and the
+    separation test below, an ``xfail(strict=True)`` until then, passes. The history follows.
+
     ``_gapped`` drops whole SECONDS (shared gaps, so every pair's overlap is 1 and there
     is nothing to attenuate) and every one of those tests uses ``BinomialNullGenerator``
     (ρ = 0, so there is no coupling to attenuate either). The bias in
@@ -783,26 +788,22 @@ class TestD2UnderTheAlternative:
             )
         return out
 
-    def test_the_attenuation_is_the_coverage_factor(self) -> None:
-        """Characterises the CURRENT estimator: D⁽²⁾ scales with c under coupling."""
-        gen = SharedVolatilityGenerator(sigma_log_sd=0.5)
-        full = np.mean([_second_moment_offdiag(w) for w in self._arm(gen, 1.0, 100)])
-        gapped = np.mean([_second_moment_offdiag(w) for w in self._arm(gen, 0.80, 100)])
-        # Available-case with marginal denominators attenuates by ~c; not a correlation
-        # under missingness. Pinned so a change of estimator is visible here.
-        assert gapped / full == pytest.approx(0.80, abs=0.06)
+    def test_the_value_is_flat_in_coverage(self) -> None:
+        """Pairwise-complete normalisation (amendment 2026-12-04, third entry): a correlation.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "§6.7 estimator decision pending: D2 uses available-case normalisation with "
-            "MARGINAL denominators, so it attenuates by the coverage factor c. Two arms "
-            "with identical true coupling and a coverage imbalance inside §4.5's +-0.10 "
-            "separate at ~5.6 sd. Pairwise-complete denominators (Little & Rubin 3.4 — "
-            "the convention this project already froze for the analogous Study-2 object) "
-            "are coverage-invariant. See phase5_diagnostics.md 2026-09-08 (fourth entry)."
-        ),
-    )
+        Oracle: under independent per-cell gaps the pair's common seconds are a random subset,
+        so the correlation estimated on them does not depend on the coverage. The earlier
+        marginal-denominator estimator, computed beside it, scales by ≈ c on the same windows,
+        which is what makes this test able to fail.
+        """
+        gen = SharedVolatilityGenerator(sigma_log_sd=0.5)
+        full_windows, gapped_windows = self._arm(gen, 1.0, 100), self._arm(gen, 0.80, 100)
+        full = np.mean([_second_moment_offdiag(w) for w in full_windows])
+        gapped = np.mean([_second_moment_offdiag(w) for w in gapped_windows])
+        assert gapped / full == pytest.approx(1.0, abs=0.05)
+        earlier = np.mean([_marginal_denominator_d2(w) for w in gapped_windows])
+        assert earlier / full == pytest.approx(0.80, abs=0.06)
+
     def test_equal_coupling_with_unequal_coverage_does_not_separate(self) -> None:
         gen = SharedVolatilityGenerator(sigma_log_sd=0.5)
         event = np.array([_second_moment_offdiag(w) for w in self._arm(gen, 0.82, 100)])
@@ -810,6 +811,133 @@ class TestD2UnderTheAlternative:
         sd = np.sqrt((event.std() ** 2 + baseline.std() ** 2) / 2)
         separation = abs(event.mean() - baseline.mean()) / (sd * np.sqrt(2 / len(event)))
         assert separation < 2.0
+
+
+def _demeaned_squares(window: Window) -> tuple[np.ndarray, np.ndarray]:
+    """§6.7's u_i(t) = z_i(t)² − ⟨z_i²⟩ over egg i's own measured seconds, zero where unmeasured."""
+    z = z_score(window.trial_sums)
+    valid = window.valid_mask
+    squared = z * z
+    mean = (squared * valid).sum(axis=0) / valid.sum(axis=0)
+    return np.where(valid, squared - mean, 0.0), valid
+
+
+def _marginal_denominator_d2(window: Window) -> float:
+    """D⁽²⁾ as it was until amendment 2026-12-04 (third entry): the Gram ``uᵀu`` cosine-normalised
+    by its own diagonal, so each egg's norm runs over its own measured seconds."""
+    u, _ = _demeaned_squares(window)
+    return offdiagonal_mean(cosine_normalise(u.T @ u))
+
+
+def _pairwise_complete_by_hand(window: Window) -> tuple[float, int]:
+    """D⁽²⁾ written out pair by pair from amendment 2026-12-04 (third entry): each pair's
+    correlation Σuᵢuⱼ / √(Σuᵢ² Σuⱼ²), every sum over the seconds both eggs measured; a pair
+    with no such second, or a zero sum of squares for either egg, has no value and is counted."""
+    u, valid = _demeaned_squares(window)
+    values: list[float] = []
+    left_out = 0
+    n = u.shape[1]
+    for i in range(n):
+        for j in range(i + 1, n):
+            common = valid[:, i] & valid[:, j]
+            a = float((u[common, i] ** 2).sum())
+            b = float((u[common, j] ** 2).sum())
+            if not common.any() or a <= 0.0 or b <= 0.0:
+                left_out += 1
+                continue
+            values.append(float((u[common, i] * u[common, j]).sum()) / np.sqrt(a * b))
+    return float(np.mean(values)), left_out
+
+
+def _with_gaps(window: Window, missing: np.ndarray) -> Window:
+    trial_sums = np.array(window.trial_sums, dtype=np.float32)
+    trial_sums[missing] = np.nan
+    return Window(
+        t_start=window.t_start,
+        duration_seconds=window.duration_seconds,
+        egg_ids=window.egg_ids,
+        trial_sums=trial_sums,
+        valid_mask=~missing,
+    )
+
+
+class TestD2IsPairwiseComplete:
+    """§6.7's D⁽²⁾ under amendment 2026-12-04 (third entry): each pair normalised over the seconds
+    both eggs measured, a pair with no value left out of the mean and counted."""
+
+    _GENERATORS = (
+        BinomialNullGenerator(),
+        SharedVolatilityGenerator(sigma_log_sd=0.3),
+        InterEggCorrelationGenerator(rho=0.05),
+    )
+
+    @pytest.mark.parametrize("generator", _GENERATORS, ids=lambda g: type(g).__name__)
+    def test_full_coverage_is_the_earlier_estimator_to_the_bit(
+        self, generator: TrialSumGenerator
+    ) -> None:
+        """Production shape, 65 eggs and 900 s: the norms come from the Gram's own diagonal."""
+        for window in _windows(generator, 3, seed0=41, n_seconds=900, n_eggs=65):
+            assert _second_moment(window) == (_marginal_denominator_d2(window), 0)
+
+    def test_whole_second_gaps_are_the_earlier_estimator_to_the_bit(self) -> None:
+        """Every egg misses the same seconds, so each pair's common seconds are both eggs' own."""
+        rng = np.random.default_rng(5)
+        for window in _windows(
+            SharedVolatilityGenerator(0.3), 3, seed0=7, n_seconds=900, n_eggs=65
+        ):
+            missing = np.repeat(rng.random((900, 1)) < 0.15, 65, axis=1)
+            gapped = _with_gaps(window, missing)
+            assert _second_moment(gapped) == (_marginal_denominator_d2(gapped), 0)
+
+    def test_independent_gaps_give_the_pairwise_complete_value(self) -> None:
+        rng = np.random.default_rng(6)
+        for window in _windows(
+            SharedVolatilityGenerator(0.3), 3, seed0=9, n_seconds=900, n_eggs=20
+        ):
+            gapped = _with_gaps(window, rng.random((900, 20)) < 0.2)
+            value, left_out = _second_moment(gapped)
+            by_hand, hand_left_out = _pairwise_complete_by_hand(gapped)
+            assert value == pytest.approx(by_hand, rel=1e-10, abs=1e-15)
+            assert left_out == hand_left_out == 0
+            assert value != _marginal_denominator_d2(gapped)
+
+    def test_a_pair_with_no_common_second_is_left_out_and_counted(self) -> None:
+        (window,) = _windows(SharedVolatilityGenerator(0.3), 1, seed0=13, n_seconds=600)
+        missing = np.zeros((600, 6), dtype=bool)
+        missing[300:, 0] = True  # egg 1 measures seconds 0-299 only
+        missing[:300, 1] = True  # egg 2 measures seconds 300-599 only
+        gapped = _with_gaps(window, missing)
+        value, left_out = _second_moment(gapped)
+        by_hand, hand_left_out = _pairwise_complete_by_hand(gapped)
+        assert left_out == hand_left_out == 1
+        assert value == pytest.approx(by_hand, rel=1e-10, abs=1e-15)
+        assert _second_moment_offdiag(gapped) == value
+
+    def test_a_window_with_no_pair_that_has_a_value_is_refused(self) -> None:
+        (window,) = _windows(BinomialNullGenerator(), 1, seed0=17, n_seconds=600, n_eggs=2)
+        missing = np.zeros((600, 2), dtype=bool)
+        missing[300:, 0] = True
+        missing[:300, 1] = True
+        with pytest.raises(ValueError):
+            _second_moment(_with_gaps(window, missing))
+
+    def test_run_phase5_reads_the_estimator_and_reports_each_windows_pairs(self) -> None:
+        """Through Phase 5's entry point: the arm means are the windows' pairwise-complete values,
+        and each window's pairs left out are reported in order."""
+        events = _windows(SharedVolatilityGenerator(0.3), 4, seed0=50, n_seconds=600)
+        missing = np.zeros((600, 6), dtype=bool)
+        missing[300:, 0] = True
+        missing[:300, 1] = True
+        events = [_with_gaps(w, missing) if k % 2 == 0 else w for k, w in enumerate(events)]
+        baselines = _windows(SharedVolatilityGenerator(0.3), 5, seed0=950, n_seconds=600)
+        result = run_phase5(events, baselines, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
+        moment = result.second_moment
+        assert moment.event_pairs_left_out == (1, 0, 1, 0)
+        assert moment.baseline_pairs_left_out == (0, 0, 0, 0, 0)
+        hand = np.array([[_pairwise_complete_by_hand(w)[0]] for w in events])
+        assert moment.event_mean == pytest.approx(float(hand.mean()), rel=1e-10)
+        earlier = np.array([[_marginal_denominator_d2(w)] for w in baselines])
+        assert moment.baseline_mean == float(earlier.mean())
 
 
 class TestChildSeedWiring:

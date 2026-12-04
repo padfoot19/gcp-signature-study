@@ -5588,6 +5588,15 @@ commitments:
       rates, owed only if §9 locks a c other than 0.5 or an N other than 30
       (scripts/study1_robustness_grid.py is its driver). A write-up obligation, owed with the
       Phase-3 report.
+      DECIDED 2026-12-04 by the owner (the composer build's grid questions, as recommended): (1) a
+      window rejecting beside a silent headline names the §7.8 limitation its own window bears on,
+      from §7.8's mitigation sentences: 60 s and 300 s, A2; 3,600 s, A1 and A4
+      (main_set_outcome.GRID_SECTION_7_8_LIMITATIONS), each stated with its quoted sentence
+      (GRID_SECTION_7_8_LIMITATION_BASIS, held to §7.8's text by a test); (2) the §6.1 rates are
+      printed with the c and N_cal they were measured at beside K's, the mismatch flagged
+      (at_the_locked_values); a route for re-measured rates (a K value or an input file) is chosen
+      only if §9 locks c other than 0.5 or N_cal changes; (3) the headline in §6.1's rules is the
+      900-s central cell at p < 0.05, as built. Call-site mutants on the mapping: 4 of 4 killed.
 
   - id: s1-permutation-p-value
     study: 1
@@ -5933,6 +5942,9 @@ commitments:
       Phase 5's triple has no sub-paths, so the tile refusal does not arise there. §8's active-egg
       strata read the central window, as
       the amendment leaves them.
+      2026-12-04 (the owner's decision on the strata): §8's active-egg strata read the central rule
+      only, beside §6.1's table and §8's depth and kernel arms; recorded in
+      s1-active-egg-count-sensitivity with the reasoning.
 
   - id: s1-period-rule-battery
     study: 1
@@ -6718,6 +6730,9 @@ commitments:
       FILED by the §7.8 reconciliation (2026-10-07). paths.features.SUBPATH_TAU_ROBUSTNESS = 15 is
       the rung; Test B refuses a lag readout at it (§6.2), and §7.6 refuses to read it. The
       reading itself belongs to the Phase-3 run (s1-test-a-reporting-grid), which is post-lock.
+      DECIDED 2026-12-04 by the owner (as recommended): no level of the tau_s = 15 rung carries a
+      reading label (A6 names no rule), and the predicted-dilution disclosure is stated
+      unconditionally, as built.
 
   - id: s1-lag-structure-reading
     study: 1
@@ -8206,11 +8221,27 @@ commitments:
       confined to a narrow, impure band and is reported with that scope")
     statement: >
       An Outcome-8 call is reported with the narrow, impure band it is confined to.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.supervised.main_set_outcome.outcome_8_reading
+      - gcpsig.supervised.main_set_outcome.OUTCOME_8_BAND_CONSEQUENCE
+      - gcpsig.supervised.main_set_outcome.OUTCOME_8_BAND_AS_MEASURED
+      - gcpsig.supervised.main_set_outcome.OUTCOME_8_BAND_MEASURED_AT
+      - gcpsig.supervised.main_set_outcome.OUTCOME_8_BAND_AT_THE_ZONES
+    exercised_by:
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      DECIDED AND BUILT 2026-12-04 (the owner: the first option now, the second later). An
+      Outcome-8 reading's `band` states binding consequence (i) and the band as §7.4 records it
+      from the 2026-07-18 measurement, both quoted (a test holds each quote to §7.4's text), with
+      the scope it was measured at (the set-level verdicts at the §6.8.7 bracket, routings counted
+      at alpha = 0.05 on each test, amendment 2026-11-10 sixth entry), and states that the
+      routings at the zones this outcome is read on are not measured: they are owed before lock by
+      the generator-routing run (amendment 2026-11-12; s1-generator-routing-at-zones) and are not
+      yet a composer input. When they exist, how they reach the report is to be decided then (a
+      composer input or a K value). Call-site mutants: the band dropped, killed.
       SPLIT 2026-12-04. Three obligations are now reported and moved, with their source
       quotations, to s1-outcome-8-effect-size-and-outcome-11-rate (implemented): the effect size
       against the §9.2 boundary, the readings of a gate with no verdict, and Outcome 11's rate.
@@ -8527,10 +8558,16 @@ commitments:
       by norms over each egg's own measured seconds T_i, T_j. That is a correlation multiplied
       by the coverage, not a correlation. §6.7 does not state which estimator is intended, and
       the choice changes the reported statistic.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.network.phase5._second_moment
+      - gcpsig.network.phase5._second_moment_offdiag
+      - gcpsig.network.phase5.SecondMomentTest
+      - gcpsig.network.phase5.run_phase5
+    exercised_by:
+      - tests/network/test_phase5.py
+    wired_into:
+      - src/gcpsig/network/phase5_run.py
     note: >
       FILED 2026-09-08, `network/` review round, agent 6 (conformance lens — its FIRST firing
       in this project's history). THE PROTOCOL DOES NOT STATE THE ESTIMATOR; this entry records
@@ -8563,6 +8600,22 @@ commitments:
       established. Pinned now by two tests: one characterising the attenuation as ~c, and
       test_equal_coupling_with_unequal_coverage_does_not_separate as xfail(strict=True), so it
       flips to a failure the moment the estimator changes and to a pass the moment it is fixed.
+
+      DECIDED 2026-12-04 by the owner, option (b) of three (docs/amendments.md 2026-12-04,
+      third entry; pre_registration.md §6.7). D2_ij = Sum u_i u_j / sqrt(Sum u_i^2 Sum u_j^2),
+      every sum over the seconds both eggs measured; u_i still de-meaned over egg i's own
+      measured seconds. A pair with no common measured second, or a zero sum of squares for
+      either egg on them, is left out of the off-diagonal mean and counted
+      (SecondMomentTest.event_pairs_left_out / baseline_pairs_left_out, per window); a window
+      with no valued pair is refused. Where a pair's common seconds are all of an egg's own, the
+      norm is the Gram's diagonal entry, so full coverage and whole-second gaps give the earlier
+      value to the bit (tested at 65 eggs, 900 s). Re-measured before it landed
+      (docs/phase5_diagnostics.md 2026-12-04, scripts/diagnostics/d2_pairwise_flatness.py):
+      flat in coverage, and identically coupled arms 0.10 apart in coverage no longer separate.
+      The xfail(strict=True) separation test passes. OPEN, a follow-up: the Phase-5 record
+      (phase5_run, the s1-fold-2015 session's driver) does not yet write the per-window counts;
+      its D2 block is a fixed field set the outcome composer checks exactly, so the two change
+      together.
 
   - id: s1-rng-seed-scope
     study: 1
@@ -9069,10 +9122,19 @@ commitments:
       specified for COMPLETE data. The recipe page states no rule for a block containing
       null seconds, for a block shorter than 900 seconds, or for blocks whose 900 rows are
       not 900 consecutive seconds. All three occur in this archive.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.reproduction.choose_recipe_2_formula
+      - gcpsig.acquisition.reproduction.check_pipeline_against_published
+      - gcpsig.acquisition.reproduction.reproduce_published_result
+      - gcpsig.acquisition.reproduction.Recipe2Choice
+      - gcpsig.acquisition.reproduction.RECIPE_2_TIE_PER_EVENT
+      - gcpsig.acquisition.validate.evaluate_event
+    exercised_by:
+      - tests/acquisition/test_reproduction.py
+      - tests/acquisition/test_validate.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
       FILED 2026-09-09, `acquisition/` chunk 1, agent 3 (E3 lens). THREE FINDINGS, ONE ROOT:
       the published recipe defines the statistic only for complete data, and Phase 1 is a
@@ -9115,6 +9177,26 @@ commitments:
       Recipe-#2 events x 16.13) shifts Z by +0.79 — against a §11 gate band of +-0.05.
       Pinned meanwhile by `TestRecipe2CountsDataNotShape`, which characterises the bias as
       ~c so any change of estimator fails visibly.
+
+      DECIDED 2026-12-04 by the owner, option (c) of three (docs/amendments.md 2026-12-04,
+      second entry; pre_registration.md §11, check 2). Blocks are consecutive 900-second
+      intervals of each window's clock time (validate._load_recipe_2_array, the loader's
+      clock_grid: a second with no row is a row of NaN, a trailing part-block dropped and
+      counted), which closes (b) and (c). Both formulas are computed
+      (validate._recipe_2_chi2_both: the recipe's Sum z / sqrt(900) and the corrected
+      Sum z / sqrt(k), equal to the bit on a complete block), and for every compared Recipe-#2
+      event check 2 uses the one whose per-event Z lie closer to GCP's published values by the
+      smaller sum of absolute differences, the recipe's where the sums differ by less than
+      0.0005 for each event on which the formulas disagree
+      (reproduction.choose_recipe_2_formula). PipelineCheck.recipe_2 and the report's
+      pipeline.recipe_2 block carry both formulas' per-event Z, the two sums, the tie and the
+      choice. On the pinned snapshot 34 events route to Recipe #2 and 28 are accepted, all on
+      the tuning set (1998: 14, 1999: 14), each one window of whole blocks. Mutation-checked:
+      12 of 12 mutants killed (clock grid, reindex, truncation, corrected formula, off-grid
+      guard, the event's second formula, the tie's count, the smaller-sum condition, the tie,
+      absolute differences, the choice ignored, the choice forced). TestRecipe2CountsDataNotShape
+      still pins the recipe's formula, which check 2 still computes. NOT RUN: check 2 has never
+      read the archive (it runs after K, amendment 2026-11-29, eighth entry).
 
   - id: s1-phase1-window-coverage-disclosure
     study: 1
@@ -13210,6 +13292,17 @@ commitments:
       robustness set and §4's roster paragraph, and both were amended.
       docs/phase4_diagnostics.md 2026-05-15 queues an exploratory Phase-4 refit on the buckets as
       written before this amendment; it is unscheduled and outside this entry.
+      DECIDED 2026-12-04 by the owner (the strata build's three questions, as recommended): (1) the
+      strata read the CENTRAL rule only. §8 cuts by "the event window's number of active eggs",
+      "each event against its own matched baselines", and §5.3's second rule says "§4.5's matched
+      baselines are the central window's, and this rule does not read them": a period block spans
+      many tiles whose egg counts differ and whose shadows are not matched on egg count, so
+      stratifying it would need a rule the protocol does not give. No sentence names the strata
+      central-only (§5.3 names §6.1's table and §8's depth and kernel arms), so this is recorded as
+      the owner's reading; (2) the only minimum is the estimator's own, two events and two
+      baselines a stratum (§6.9.5's n >= 8 is for bootstrap intervals, which §8's arms do not use);
+      a smaller stratum is recorded not run with its count; (3) the strata draw from their own
+      stream, tag 7401 (reports.STRATA_STREAM), with no amendment: no protocol text names a stream.
 
   - id: s1-topk-enrichment-retired
     study: 1

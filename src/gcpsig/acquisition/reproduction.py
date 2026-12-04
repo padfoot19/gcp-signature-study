@@ -30,8 +30,15 @@ times in seven (``docs/phase1_diagnostics.md`` 2026-11-10).
 :func:`gcpsig.acquisition.validate.reproduce_stouffer_z` still makes that comparison. It is kept
 for the acquisition spec's 2004 waypoint, and a pass or a fail there is not §11's.
 
-The three cuts, 500 events, 0.002 and 0.05, are module constants and no function here takes one as
-an argument, so none can be moved at a call site.
+**Recipe #2 under missing data** (amendment 2026-12-04, second entry). ``recipe.html`` defines
+Recipe #2's block statistic, ``W = Sum[z]/Sqrt[900]``, for complete data only. Check 2 computes
+it both ways, the recipe's ``Σz/√900`` with an unmeasured second counted as ``z = 0`` and the
+corrected ``Σz/√k`` over the block's ``k`` measured seconds, on clock-time blocks, and uses for
+every Recipe #2 event the formula GCP's published values lie closer to
+(:func:`choose_recipe_2_formula`). Both are reported (:class:`Recipe2Choice`).
+
+The four cuts, 500 events, 0.002, 0.05 and Recipe #2's tie at 0.0005 an event, are module
+constants and no function here takes one as an argument, so none can be moved at a call site.
 
 **State of the reader of GCP's table.** :func:`parse_published_results_html` was written from the
 table's column headers and two example rows, which a page fetch returned on 2026-11-10. It was
@@ -60,7 +67,7 @@ References
 ----------
 - ``docs/pre_registration.md`` §11 (Phase 1 data integrity check), §7.4 Outcome 2, Appendix A
   ("Phase-1 reproduction, the published record"; "Phase-1 reproduction, the pipeline").
-- ``docs/amendments.md`` 2026-11-10 (seventh entry).
+- ``docs/amendments.md`` 2026-11-10 (seventh entry); 2026-12-04 (second entry), Recipe #2.
 - ``docs/phase1_diagnostics.md`` 2026-11-10 (the model the two bands rest on, and what GCP
   publishes).
 - ``https://global-mind.org/results.html`` (Table 1, the total; Table 2, the per-event values) and
@@ -124,6 +131,12 @@ PUBLISHED_RECORD_BAND: Final[float] = 0.002
 #: has stood at 0.05 since the acquisition spec of 2026-05-04 and which §11 fixes for this
 #: comparison.
 PIPELINE_BAND: Final[float] = PHASE1_REPRODUCTION_TOLERANCE
+
+#: Recipe #2's tie (§11, check 2; amendment 2026-12-04, second entry): the two formulas' sums of
+#: absolute differences from the published values are read as equal when they differ by less
+#: than this for each event on which the formulas disagree. It is the published values' rounding:
+#: GCP prints each Z to three decimals, so a printed value lies within 0.0005 of its own.
+RECIPE_2_TIE_PER_EVENT: Final[float] = 0.0005
 
 #: The header cell of the event-number column of GCP's per-event table, case-folded. With
 #: :data:`_Z_HEADER` it identifies the table: the one row of the page that carries both.
@@ -696,6 +709,82 @@ def check_published_record(
     )
 
 
+class Recipe2Formula(str, Enum):
+    """The two ways §11's check 2 computes Recipe #2's block statistic."""
+
+    #: The recipe's own: ``W = Σz/√900``, an unmeasured second counted as ``z = 0``.
+    RECIPE = "recipe"
+    #: ``W = Σz/√k`` over the block's ``k`` measured seconds.
+    CORRECTED = "corrected"
+
+
+@dataclass(frozen=True)
+class Recipe2Event:
+    """One compared Recipe #2 event, by both formulas, beside its published value."""
+
+    event_id: int
+    published_z: float
+    #: The pipeline's Z by the recipe's formula.
+    recipe_z: float
+    #: The pipeline's Z by the corrected formula.
+    corrected_z: float
+    #: Seconds dropped from the ends of windows that are not whole blocks.
+    dropped_seconds: int
+
+
+@dataclass(frozen=True)
+class Recipe2Choice:
+    """Which formula check 2 used for its Recipe #2 events, and everything the choice read."""
+
+    #: The formula used for every compared Recipe #2 event.
+    formula: Recipe2Formula
+    #: ``Σ |recipe_z − published_z|`` over :attr:`events`.
+    recipe_sum: float
+    #: ``Σ |corrected_z − published_z|`` over :attr:`events`.
+    corrected_sum: float
+    #: :data:`RECIPE_2_TIE_PER_EVENT` times the number of events on which the formulas' Z differ.
+    tie: float
+    #: Every compared Recipe #2 event, ascending by number.
+    events: tuple[Recipe2Event, ...]
+
+
+def choose_recipe_2_formula(events: Sequence[Recipe2Event]) -> Recipe2Choice:
+    """§11, check 2: the Recipe #2 formula GCP's published values lie closer to.
+
+    The formula whose per-event Z values have the smaller sum of absolute differences from the
+    published Z is used, for all the events. Where the two sums differ by less than the published
+    values' rounding, :data:`RECIPE_2_TIE_PER_EVENT` for each event on which the two formulas'
+    Z differ, the recipe's own formula is used. On a complete block the formulas agree to the
+    bit, so an event set with no missing second always takes the recipe's.
+
+    Parameters
+    ----------
+    events
+        The compared Recipe #2 events, by both formulas.
+
+    Returns
+    -------
+    Recipe2Choice
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §11, check 2; ``docs/amendments.md`` 2026-12-04 (second entry).
+    """
+    ordered = tuple(sorted(events, key=lambda e: e.event_id))
+    recipe_sum = math.fsum(abs(e.recipe_z - e.published_z) for e in ordered)
+    corrected_sum = math.fsum(abs(e.corrected_z - e.published_z) for e in ordered)
+    differ = sum(1 for e in ordered if e.recipe_z != e.corrected_z)
+    tie = RECIPE_2_TIE_PER_EVENT * differ
+    corrected = corrected_sum < recipe_sum and recipe_sum - corrected_sum >= tie
+    return Recipe2Choice(
+        formula=Recipe2Formula.CORRECTED if corrected else Recipe2Formula.RECIPE,
+        recipe_sum=recipe_sum,
+        corrected_sum=corrected_sum,
+        tie=tie,
+        events=ordered,
+    )
+
+
 @dataclass(frozen=True)
 class EventComparison:
     """One computed event beside its published value."""
@@ -730,6 +819,8 @@ class PipelineCheck:
     left_out: tuple[tuple[int, str], ...]
     #: The cut, echoed.
     band: float = PIPELINE_BAND
+    #: The Recipe #2 formula used and what chose it; ``None`` if no Recipe #2 event was compared.
+    recipe_2: Recipe2Choice | None = None
 
 
 def event_days(event: EventRecord) -> frozenset[date]:
@@ -797,6 +888,10 @@ def check_pipeline_against_published(
     The reproduction follows GCP's own procedure, so out-of-bound trials are removed here, where
     the analysis retains them (§4.2), and the seven unsynchronised eggs are kept.
 
+    A Recipe #2 event is computed on clock-time blocks by both of §11's formulas, and every one
+    takes the formula :func:`choose_recipe_2_formula` picks from the published values
+    (amendment 2026-12-04, second entry); :attr:`PipelineCheck.recipe_2` reports both.
+
     Parameters
     ----------
     processed_dir
@@ -839,9 +934,9 @@ def check_pipeline_against_published(
     years = sorted({day.year for event in events for day in event_days(event)})
     held = archive_days_held(processed_dir, years)
 
-    compared: list[EventComparison] = []
     left_out: list[tuple[int, str]] = []
-    chi2_600_values: list[float] = []
+    # (event, kind, published Z, χ²₆₀₀ by the recipe's formula, by the corrected one or None)
+    evaluated: list[tuple[EventRecord, RecipeKind, float, float, float | None, int]] = []
     for event in events:
         kind = route_recipe(event.recipe)
         if kind is RecipeKind.UNSUPPORTED:
@@ -861,10 +956,43 @@ def check_pipeline_against_published(
         if evaluation.excluded_reason is not None or evaluation.chi2_600_equivalent is None:
             left_out.append((event.id, evaluation.excluded_reason or "no usable statistic"))
             continue
-        chi2_600 = evaluation.chi2_600_equivalent
-        # One event's composite is the normal score of its own p, the quantity GCP prints.
+        if kind is RecipeKind.RECIPE_2 and evaluation.recipe_2_corrected_chi2_600 is None:
+            raise AssertionError(
+                f"event {event.id}: Recipe #2 evaluated without its second formula"
+            )
+        evaluated.append(
+            (
+                event,
+                kind,
+                by_registry[event.id],
+                evaluation.chi2_600_equivalent,
+                evaluation.recipe_2_corrected_chi2_600,
+                evaluation.dropped_seconds,
+            )
+        )
+
+    # One event's composite is the normal score of its own p, the quantity GCP prints.
+    recipe_2_events = [
+        Recipe2Event(
+            event_id=event.id,
+            published_z=published_z,
+            recipe_z=composite_z([recipe_chi2]),
+            corrected_z=composite_z([corrected_chi2]),
+            dropped_seconds=dropped,
+        )
+        for event, kind, published_z, recipe_chi2, corrected_chi2, dropped in evaluated
+        if kind is RecipeKind.RECIPE_2 and corrected_chi2 is not None
+    ]
+    choice = choose_recipe_2_formula(recipe_2_events) if recipe_2_events else None
+    use_corrected = choice is not None and choice.formula is Recipe2Formula.CORRECTED
+
+    compared: list[EventComparison] = []
+    chi2_600_values: list[float] = []
+    for event, kind, published_z, recipe_chi2, corrected_chi2, _ in evaluated:
+        chi2_600 = recipe_chi2
+        if kind is RecipeKind.RECIPE_2 and use_corrected and corrected_chi2 is not None:
+            chi2_600 = corrected_chi2
         pipeline_z = composite_z([chi2_600])
-        published_z = by_registry[event.id]
         chi2_600_values.append(chi2_600)
         compared.append(
             EventComparison(
@@ -889,6 +1017,7 @@ def check_pipeline_against_published(
         difference=pipeline_composite - published_composite,
         compared=tuple(compared),
         left_out=tuple(left_out),
+        recipe_2=choice,
     )
 
 
@@ -994,7 +1123,7 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
         "pipeline": None,
     }
     if pipeline is not None:
-        report["pipeline"] = {
+        pipeline_report: dict[str, object] = {
             "passed": pipeline.passed,
             "composition": pipeline.composition.value,
             "band": pipeline.band,
@@ -1013,5 +1142,30 @@ def reproduction_report(reproduction: Phase1Reproduction) -> dict[str, object]:
                 for c in pipeline.compared
             ],
             "left_out": [{"event_id": i, "reason": reason} for i, reason in pipeline.left_out],
+            "recipe_2": None,
         }
+        choice = pipeline.recipe_2
+        if choice is not None:
+            pipeline_report["recipe_2"] = {
+                "formula": choice.formula.value,
+                "rule": (
+                    "the formula whose per-event Z lie closer to the published Z, by the smaller "
+                    "sum of absolute differences; the recipe's where the sums differ by less than "
+                    "the tie (amendment 2026-12-04, second entry)"
+                ),
+                "recipe_sum": number(choice.recipe_sum),
+                "corrected_sum": number(choice.corrected_sum),
+                "tie": choice.tie,
+                "events": [
+                    {
+                        "event_id": e.event_id,
+                        "published_z": e.published_z,
+                        "recipe_z": number(e.recipe_z),
+                        "corrected_z": number(e.corrected_z),
+                        "dropped_seconds": e.dropped_seconds,
+                    }
+                    for e in choice.events
+                ],
+            }
+        report["pipeline"] = pipeline_report
     return report

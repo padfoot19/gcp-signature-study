@@ -12516,3 +12516,129 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.
 
+## 2026-12-04 (second entry) — §11's check 2 computes Recipe #2 both ways under missing data and uses the one GCP's published values match; its blocks are clock-time blocks
+
+**Status of analysis at time of amendment:** none on the archive. Check 1 ran on 2026-11-13 on GCP's published table, which holds no RNG data. Check 2 has never run, and no Recipe #2 event has been computed on archive data.
+- **Found by:** the `acquisition/` review round, chunk 1, E3 lens (2026-09-09), filed as `s1-recipe2-coverage-bias` and disclosed rather than decided, since Phase 1's reproduction follows GCP's procedure (§1.3) and departing from the recipe's formula is a protocol act.
+- **Decided:** by the owner on 2026-12-04, the recommended option of three put.
+
+**The gap.** `recipe.html` step 5 (Recipe #2, "Sum Variance") scores each egg's 15-minute block as W = Sum[z]/Sqrt[900], with df = blocks × eggs. That defines W for complete data only. The page states no rule for a block with unmeasured seconds.
+- **The formula.** The pipeline counts an unmeasured second as z = 0 and still divides by √900, so E[W²] = k/900 for a block with k measured seconds. Measured on null replicates, χ²/df reads 1.02, 0.92, 0.49 and 0.11 at coverage 1.0, 0.9, 0.5 and 0.1 (`docs/phase1_diagnostics.md` 2026-09-09).
+- **The blocks.** They are cut by row position, not by clock time. A window spanning the four removed days scored as one block covering 346,500 seconds, 385 times its length (the same entry).
+
+**Why it matters.** Check 2's band is 0.05 on the composite. The review priced the formula difference on the one real day: one 3-hour Recipe #2 event moves by +16.13 χ²₆₀₀ units (580.78 against 596.91; `s1-recipe2-coverage-bias`), which over the Recipe #2 events shifts the composite by several tenths in Z. The pricing assumes that day's coverage on every event, and the events' real coverage is unknown until check 2 reads them. Either way, the formula GCP did not use would likely fail check 2 on its own.
+
+**Scope.** On the registry snapshot pinned for lock-in (sha256 `ee5479c1…`), 34 events route to Recipe #2 and 28 of them are accepted, 14 in 1998 and 14 in 1999. All 28 lie on the tuning set, each has one window, and every window is a whole number of 15-minute blocks (0.25 h to 24 h). So this bears on check 2 only. No Phase 3–5 analysis reads a Recipe #2 statistic, and Phase 2's null-trial convention (z = 0 in a sum) is unchanged under either formula.
+
+**Sections affected:**
+- `pre_registration.md` §11, check 2.
+- **No cascade into `proposal_v2.tex`:** its Phase-1 gate states the two checks and their bands, not how a recipe is computed under missing data.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-04):
+1. **Blocks are clock-time blocks.** They are consecutive 900-second intervals of the window, from its start. A block in which an egg measured no second has no cell for that egg and adds nothing to df, as now. A trailing interval shorter than 900 seconds would be dropped and its seconds reported; no registered Recipe #2 window has one.
+2. **Both formulas are computed.** The literal: W = Σz/√900, an unmeasured second counted as z = 0. The corrected: W = Σz/√k, over the block's k measured seconds. They agree on a complete block.
+3. **GCP's published values choose, by a rule fixed in code at R.** Over the Recipe #2 events check 2 computes, the formula whose per-event Z values have the smaller sum of absolute differences from GCP's published Z is used, for all of them. Where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the two formulas' Z differ, the literal formula is used. One choice covers every Recipe #2 event; it is not made event by event.
+4. **Both are reported.** Each formula's per-event Z, the two sums, the choice and the rule appear in check 2's report whatever the result.
+5. **Unchanged:** check 1, check 2's band of 0.05, its event list, and its timing (after K, once the main-set clone is built).
+
+**Why this option.** The open question is factual: what GCP computed. GCP's published per-event values answer it, and §1.3 makes Phase 1's reproduction follow GCP's own procedure. The rule is fixed before any Recipe #2 event is computed, and it reads only tuning-set days and the published table.
+
+**What it costs, stated.** The choice is made on the events check 2 then compares, so on those events the comparison is partly fitted: one binary choice over at most 28 of about 475 events. Check 2 can still fail there, since the chosen formula may still miss, and the other events are untouched by the choice. If neither formula reproduces GCP's values, the per-event differences show it and the failure is diagnosed event by event, as check 2 already requires.
+
+**Chosen over:**
+- **(a) the literal formula only:** what the recipe page reads, possibly not what GCP computed.
+- **(b) the corrected formula only:** the statistically correct one, possibly not what GCP computed.
+
+**The new text** (§11, check 2, inserted after its sentence "Those are the events of check 1 whose recipe the pipeline implements at registration and for every day of whose window the archive holds data."):
+> For the Recipe #2 events ("Sum Variance"), the pipeline computes each egg's 15-minute block statistic two ways: the recipe's W = Σz/√900, an unmeasured second counted as z = 0, and W = Σz/√k over the block's k measured seconds. The two agree on a complete block. Blocks are consecutive 900-second intervals of the window's clock time, and a block in which an egg measured no second has no cell for that egg. The comparison uses, for all these events, the formula whose per-event values lie closer to GCP's published ones, by the smaller sum of absolute differences; where the two sums differ by less than the published values' rounding, 0.0005 for each event on which the formulas disagree, it uses the recipe's. Both formulas' values for every event are reported. *(Amendment 2026-12-04, second entry: the recipe defines W for complete data only.)*
+
+**The original text:** none is replaced; the sentence is inserted.
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.acquisition.validate._load_recipe_2_array` puts each window on clock time and cuts it to whole blocks. `_recipe_2_chi2_both` returns both formulas, and `evaluate_event` carries the corrected one beside the recipe's.
+  - `gcpsig.acquisition.reproduction.choose_recipe_2_formula` is the rule, and `check_pipeline_against_published` applies it. `PipelineCheck.recipe_2` and the report carry both formulas.
+  - The docstring that called zero-filling "the most conservative null-handling choice" is replaced, since the bias is deflationary.
+- **The tests.**
+  - The rule, its tie and its absolute differences.
+  - A gap scored as clock-time blocks, the dropped tail, and the off-grid refusal, through `evaluate_event`.
+  - The choice and the composite under both compositions, and the report, through `check_pipeline_against_published`, against each formula's Z written out by hand.
+  - `TestRecipe2CountsDataNotShape` still pins the recipe's own formula, which check 2 still computes.
+  - Twelve mutants of the new code, each killed.
+- **`phase1_run`'s disclosure** for `s1-recipe2-coverage-bias` now states the decision. The registry entry becomes implemented.
+- **`docs/phase1_acquisition_spec.md`** §9 states both formulas and the rule.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-09-09 — **basis**. It measured the coverage bias and the row-position blocks this entry decides.
+- `docs/phase1_diagnostics.md` 2026-09-09 (second entry) — **unaffected**. Its Recipe #2 row is at full coverage, where the two formulas agree and every row is a second.
+- `docs/phase1_diagnostics.md` 2026-11-10 — **unaffected**. It modelled check 2's band from which events are left out, not from any recipe's arithmetic.
+- `docs/phase1_diagnostics.md` 2026-11-13 — **unaffected**. It is check 1, which reads no RNG data.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.
+
+## 2026-12-04 (third entry) — §6.7's D² is a pairwise-complete correlation: each pair is normalised over the seconds both eggs measured
+
+**Status of analysis at time of amendment:** none on the archive. D² has been computed on synthetic data only.
+- **Found by:** the `network/` review round 6, conformance lens (2026-09-08), filed as `s1-phase5-d2-estimator-convention` and left for the owner, because §6.7 names no estimator.
+- **Decided:** by the owner on 2026-12-04, the recommended option of three put.
+
+**The gap.** §6.7 calls D² "the cross-egg correlation" of the de-meaned squared increments. Under missing data the code is not one. Its numerator spans the seconds both eggs measured, while its normalisation reads each egg's own measured seconds, so the value is the correlation multiplied by the coverage (available-case estimation with marginal denominators; Little & Rubin 2002 §3.4).
+- **Measured** at 65 eggs, T = 900, independent per-cell gaps, real coupling: the code's value over the pairwise-complete one is 0.9498, 0.8498 and 0.7000 at coverage 0.95, 0.85 and 0.70 (`docs/phase5_diagnostics.md` 2026-09-08, fourth entry).
+- **The consequence:** two arms with identical true coupling and a coverage gap of 0.10, the bound of §4.5's fifth criterion, separate at 5.61 sd (the same entry). Under the null there is nothing to attenuate (0.05 sd), so this distorts a reported statistic and does not inflate Type I.
+
+**Why it matters now.** D² enters §12.1's ledger with its p and its event and baseline means, and the outcome report states them. A coverage difference between event and baseline windows would read there as a difference in coupling.
+
+**Sections affected:**
+- `pre_registration.md` §6.7, the D² paragraph.
+- **No cascade into `proposal_v2.tex`:** it names D⁽²⁾ only as the squared-increment matrix, the nonlinear locus, in its erratum of 2026-07-14, and states no estimator.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-04):
+1. **The estimator.** D²ᵢⱼ = Σ uᵢ(t)uⱼ(t) / √(Σ uᵢ(t)² · Σ uⱼ(t)²), every sum over the seconds both eggs measured.
+2. **Unchanged:** uᵢ(t) = zᵢ(t)² − ⟨zᵢ²⟩, de-meaned over egg i's own measured seconds as §6.7 states; the readout, the off-diagonal mean; the permutation test and its stream; and D²'s place as an exploratory ledger entry.
+3. **A pair with no value.** A pair with no common measured second, or whose sum of squares on those seconds is zero for either egg, has no value. It is left out of the off-diagonal mean, and the number of pairs left out is reported per window. A window in which no pair has a value is refused, as a window with an egg of fewer than two measured seconds is refused now.
+4. **At full coverage** every pair's common seconds are all the seconds, so the value equals the earlier one. The tests verify it to the bit at 65 eggs and 900 s, and under whole-second gaps, as the 2026-09-08 change was verified.
+
+**Why this option.**
+- **It is what §6.7 says.** D² becomes a correlation, and the measured pairwise-complete reference is flat in coverage (0.09885 at full coverage, 0.09996 at 0.70, against 0.06997 for the code's value; `docs/phase5_diagnostics.md` 2026-09-08, fourth entry).
+- **What it gives up.** A pairwise-complete matrix need not be positive semi-definite. D²'s only readout is the off-diagonal mean, for which that is not load-bearing. The permutation applies the identical estimator to event and baseline windows, so the calibration stays valid. That is the ground on which Study 2's frozen default (`docs/gcp3_exploratory_design_notes.md`) accepts the same loss.
+- **Why de-meaning stays per egg.** It keeps uᵢ one series per egg. Re-de-meaning over each pair's seconds would make u a per-pair object, and it was not measured.
+
+**Measured before it landed.** The 2026-09-08 reference does not record whether it de-meaned per egg or per pair, so this construction's own flatness was measured at that geometry: 0.09895 at full coverage and 0.09853 at 0.70, half a standard error apart, while the earlier estimator on the same windows falls to 0.7008 of it. Two arms with identical coupling and coverage 0.82 against 0.92 sit +0.07 sd apart, against −4.02 sd for the earlier estimator (`docs/phase5_diagnostics.md` 2026-12-04).
+
+**Chosen over:**
+- **(a) keeping the code's estimator:** positive semi-definite by construction, but it attenuates by the coverage.
+- **(c) reporting both:** two values for one exploratory quantity, and a choice of which to read after seeing them.
+
+**What it does not settle.** M_b's spectral summaries' exposure to coverage (`s1-phase5-coverage-matching`, measured `docs/phase5_diagnostics.md` 2026-11-26) is a separate question and is not decided here. M_b's off-diagonal mean is already coverage-unbiased.
+
+**The new text** (§6.7, inserted after "… and a cell contributing to no cross-product where either egg is unmeasured (amendment 2026-09-08, second entry)."):
+> Each pair is normalised over the seconds both eggs measured, the pairwise-complete estimator: D²ᵢⱼ = Σ uᵢuⱼ / √(Σ uᵢ² · Σ uⱼ²), each sum over those seconds. A pair with no such second, or whose sum of squares on them is zero for either egg, has no value; it is left out of the off-diagonal mean, and the number left out is reported. *(Amendment 2026-12-04, third entry: §6.7 named no estimator, and the code normalised by each egg's own measured seconds, which multiplies the correlation by the coverage.)*
+
+**The original text:** none is replaced; the sentences are inserted.
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.network.phase5._second_moment` normalises each pair over its common measured seconds, and returns the pairs left out. `_second_moment_offdiag` reads its value.
+  - Where a pair's common seconds are all of an egg's own, the norm is taken from the Gram's diagonal, so a full-coverage window gives the earlier value to the bit.
+  - `SecondMomentTest` carries each window's count of pairs left out (`event_pairs_left_out`, `baseline_pairs_left_out`).
+  - The Phase-5 record does not yet write those counts. Its D² block is a fixed field set that the outcome composer checks exactly, so adding them is a follow-up to the record's driver (the s1-fold-2015 session's `phase5_run`) and to the composer together.
+- **The tests** (`tests/network/test_phase5.py`).
+  - At full coverage, the earlier estimator to the bit, at 65 eggs and 900 s under three generators.
+  - The same under whole-second gaps.
+  - Under per-cell gaps, a pair-by-pair reference written out by hand.
+  - A pair left out and counted, a refused window, and both through `run_phase5`.
+  - `test_equal_coupling_with_unequal_coverage_does_not_separate` drops its `xfail(strict=True)` and passes. The attenuation test becomes a flatness test, with the earlier estimator beside it.
+- **The measurement.** `scripts/diagnostics/d2_pairwise_flatness.py` and `docs/phase5_diagnostics.md` 2026-12-04.
+- **The registry.** `s1-phase5-d2-estimator-convention` becomes implemented.
+
+**Measurements affected:**
+- `docs/phase5_diagnostics.md` 2026-09-08 (fourth entry) — **basis**. It measured the attenuation this entry removes.
+- `docs/phase5_diagnostics.md` 2026-12-04 — **basis**. It measured this construction's flatness in coverage and its separation of identically coupled arms, before the change landed.
+- `docs/phase5_diagnostics.md` 2026-09-08 (second entry) — **unaffected**. Its gaps are whole seconds, at which each egg's measured seconds are the pair's, so the two estimators are the same sums. Its real-day comparison read the per-second rule and the imputation, neither of which this touches.
+- `docs/phase5_diagnostics.md` 2026-11-26 — **unaffected**. It does not read D².
+- `docs/phase6_diagnostics.md` 2026-11-28 — **unaffected**. Every egg reports every second there (register S8), where the two estimators agree.
+- `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. Its D² reading is on generator (iv) with every second measured (S8 not varied).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.
