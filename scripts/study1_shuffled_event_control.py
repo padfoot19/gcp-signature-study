@@ -74,6 +74,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import gcpsig.controls.runners.null_control_records as store
 import gcpsig.controls.runners.shuffled_event as se
 from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
@@ -165,7 +166,7 @@ def _span(plan: dict[str, Any]) -> tuple[date, date]:
 
 def record_path(out: Path, placement: int) -> Path:
     """Return where placement ``placement``'s record is written."""
-    return out / RECORDS / f"{placement:03d}.json"
+    return store.record_path(out, RECORDS, placement)
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -266,16 +267,6 @@ def _one(placement: int) -> dict[str, Any]:
     return asdict(replicate)
 
 
-def _recorded(out: Path, placement: int, commit: str) -> bool:
-    path = record_path(out, placement)
-    if not path.exists():
-        return False
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    if doc.get("git_commit") != commit:
-        raise ValueError(f"{path.name} is a record of {doc.get('git_commit')}, not of {commit}")
-    return True
-
-
 def cmd_run(args: argparse.Namespace) -> int:
     """Read this task's placements not yet recorded at this commit."""
     commit = _start()
@@ -284,7 +275,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not 0 <= args.task < args.tasks:
         raise ValueError(f"--task {args.task} is outside 0 .. {args.tasks - 1}")
     mine = [p for p in range(int(plan["placements"])) if p % args.tasks == args.task]
-    todo = [p for p in mine if not _recorded(out, p, commit)]
+    todo = [p for p in mine if not store.recorded(out, RECORDS, p, commit)]
     if args.pilot is not None:
         todo = todo[: args.pilot]
     print(
@@ -307,14 +298,16 @@ def cmd_run(args: argparse.Namespace) -> int:
         planned=planned,
         index=build_archive_index(plan["processed"], first, last),
     )
-    (out / RECORDS).mkdir(exist_ok=True)
     started = time.monotonic()
 
     def write(record: dict[str, Any]) -> None:
-        unmoved(commit, Path(__file__))
-        doc = {"git_commit": commit, "contact": contact, "record": record}
-        write_exclusive(
-            record_path(out, int(record["replicate"])), (json.dumps(doc) + "\n").encode("utf-8")
+        store.write_record(
+            out,
+            RECORDS,
+            record,
+            commit=commit,
+            contact=contact,
+            unmoved=lambda: unmoved(commit, Path(__file__)),
         )
         elapsed = time.monotonic() - started
         print(f"placement {record['replicate']}: recorded at {elapsed:.0f} s", flush=True)
@@ -340,24 +333,8 @@ def read_records(out: Path, plan: dict[str, Any], commit: str) -> list[se.Shuffl
         If a placement is unrecorded, recorded at another commit or as another placement, or the
         records directory holds a file no placement names.
     """
-    n = int(plan["placements"])
-    expected = {record_path(out, p).name for p in range(n)}
-    stray = sorted(p.name for p in (out / RECORDS).glob("*.json") if p.name not in expected)
-    if stray:
-        raise ValueError(f"records no placement names: {stray}")
-    out_records = []
-    for p in range(n):
-        path = record_path(out, p)
-        if not path.exists():
-            raise ValueError(f"placement {p} is not recorded")
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        if doc.get("git_commit") != commit:
-            raise ValueError(f"{path.name} is a record of {doc.get('git_commit')}, not of {commit}")
-        record = doc["record"]
-        if record.get("replicate") != p:
-            raise ValueError(f"{path.name} records placement {record.get('replicate')}")
-        out_records.append(se.ShuffledReplicate(**record))
-    return out_records
+    records = store.read_records(out, RECORDS, int(plan["placements"]), commit)
+    return [se.ShuffledReplicate(**record) for record in records]
 
 
 def lock_in_echo(plan: dict[str, Any]) -> dict[str, Any]:
@@ -403,12 +380,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     """Print how many placements are recorded, by commit."""
     out = Path(args.out)
     plan = _plan(out)
-    commits: dict[str, int] = {}
-    for p in range(int(plan["placements"])):
-        path = record_path(out, p)
-        if path.exists():
-            c = str(json.loads(path.read_text(encoding="utf-8")).get("git_commit"))
-            commits[c] = commits.get(c, 0) + 1
+    commits = store.recorded_by_commit(out, RECORDS, int(plan["placements"]))
     print(json.dumps({"kind": plan["kind"], "placements": plan["placements"], "recorded": commits}))
     return 0
 

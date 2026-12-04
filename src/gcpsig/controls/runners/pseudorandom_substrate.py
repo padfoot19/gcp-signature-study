@@ -25,9 +25,10 @@ two readings' p-values the same way at α/2. This module is both arms' replicate
   because their failures differ: the Test-A arm's blocks lock-in, the Phase-5 arm's demotes
   Outcomes 1, 4, 6 and 8 (§6.8.1, §10).
 
-**Not built here, stated.** The driver that runs 200 replicates and writes the verdict the
-lock-in gate reads, and the gate's reading of these two arms. Nothing here reads an archive file
-but the directory it is given.
+The driver that runs the 200 replicates and writes the verdict the lock-in gate reads is
+``scripts/study1_pseudorandom_control.py``; the gate re-derives both arms from the stored
+replicates (:func:`gcpsig.controls.runners.null_control_verdict.null_control_verdict_failures`).
+Nothing here reads an archive file but the directory it is given.
 
 References
 ----------

@@ -3986,15 +3986,35 @@ commitments:
       before any archive file but the format fixture is read, is tested to depend on its input's
       structure alone, and each replicate's clone is reported with its mean and its chi-square
       against Binomial(200, 1/2).
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.pseudorandom_clone.clone_archive
       - gcpsig.controls.pseudorandom_clone.clone_draws
       - gcpsig.controls.pseudorandom_clone.CloneReport
+      - gcpsig.controls.runners.pseudorandom_substrate.pseudorandom_replicate
     exercised_by:
       - tests/controls/test_pseudorandom_clone.py
-    wired_into: []
+      - tests/controls/runners/test_pseudorandom_substrate.py
+      - tests/controls/runners/test_pseudorandom_control_driver.py
+    wired_into:
+      - src/gcpsig/controls/runners/pseudorandom_substrate.py
+      - scripts/study1_pseudorandom_control.py
     note: >
+      2026-12-04: §6.8.1'S LOCK-IN DRIVER BUILT, NOT RUN. scripts/study1_pseudorandom_control.py
+      (job scripts/hpc/lockin/study1_pseudorandom_control.pbs, pinned at R), the twin of
+      §6.8.2's, calls pseudorandom_substrate.pseudorandom_replicate for each of the 200 replicates
+      on the tuning span's raw files, each replicate's clone drawn on RNG_SEED and the replicate,
+      at the event-set verdict's c, B = 10,000 and the registered null draws, on the pinned
+      registry snapshot; the run step refuses before its first replicate reads the raw files
+      unless the Lock-in clause allows the tuning set's files (require_contact, Contact.TUNING).
+      compose_null_control writes the verdict to pseudorandom.json, the file the gate reads, and
+      it is read back as the gate re-derives it. Both drivers keep their records through one store
+      (controls.runners.null_control_records). The driver's tests run it to a verdict the gate
+      permits with the replicate planted at its call site, check the replicate's arguments against
+      production's, and read two replicates through the real one on synthetic raw days, each equal
+      to the replicate called directly (tests/controls/runners/test_pseudorandom_control_driver.py).
+      Its cost is unmeasured: the job's pilot sizes it.
+      What follows is the record before it, its item (c) now discharged.
       RE-AUDIT 2026-12-04, STILL UNWIRED as this commitment's control, with the owed list below
       partly overtaken. Checked: (a) clone_archive's one production caller is Phase 4's main-set
       clone (controls.phase4_run.build_main_set_clone, from scripts/study1_phase4_run.py clone and
@@ -4106,8 +4126,14 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/shuffled_event.py
       - scripts/study1_shuffled_event_control.py
+      - scripts/study1_pseudorandom_control.py
     note: >
-      RE-AUDIT 2026-12-04, WIRED for §6.8.2; §6.8.1's half waits on its driver. Checked through the
+      2026-12-04: §6.8.1's half WIRED too. scripts/study1_pseudorandom_control.py calls
+      pseudorandom_replicate for each replicate, which runs run_test_a_on_features on the tuning
+      set's §5.1 contrast at tau_s = 3, HEADLINE_DEPTH, HEADLINE_T, the linear kernel, the
+      event-set verdict's c and B_PREREG; its echo (pseudorandom_substrate.lock_in_echo) records
+      sub_window_tau for the gate's config audit. Not run (s1-pseudorandom-archive-substrate).
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2; §6.8.1's half waited on its driver. Checked through the
       real call path: scripts/study1_shuffled_event_control.py (job
       scripts/hpc/lockin/study1_shuffled_event_control.pbs) calls shuffled_event.read_placement
       (line 252), which builds each placement's contrast through §5.1's production feature entry
@@ -4237,8 +4263,12 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/shuffled_event.py
       - src/gcpsig/controls/runners/null_control_verdict.py
+      - scripts/study1_pseudorandom_control.py
     note: >
-      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's replicate waits on its
+      2026-12-04: §6.8.1's replicate WIRED too: scripts/study1_pseudorandom_control.py reads each
+      replicate through pseudorandom_replicate and composes both arms by compose_null_control, as
+      §6.8.2's driver does. Not run (s1-pseudorandom-archive-substrate).
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's replicate waited on its
       driver. Checked through the real call path: scripts/study1_shuffled_event_control.py (job
       scripts/hpc/lockin/study1_shuffled_event_control.pbs) reads each placement through
       shuffled_event.read_placement (line 252), which reads Test A's central window and the period
@@ -4301,8 +4331,13 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_shuffled_event_control.py
+      - scripts/study1_pseudorandom_control.py
       - src/gcpsig/controls/runners/pseudorandom_substrate.py
     note: >
+      2026-12-04: "§6.8.1's verdict cannot be written until its driver exists" below no longer
+      holds: scripts/study1_pseudorandom_control.py writes it with compose_null_control on
+      NULL_CONTROL_REPLICATE_FLOOR replicates and re-reads it as the gate does. Not run
+      (s1-pseudorandom-archive-substrate).
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: the lock-in gate,
       aggregate_verdicts, is called by scripts/study1_lock_k.py (stage_k, line 228), and reaches
       _check_blocking_gates (aggregator.py:1162), which reads the §6.8.1 and §6.8.2 verdicts' floor
@@ -4373,7 +4408,10 @@ commitments:
       - src/gcpsig/controls/runners/null_control_verdict.py
       - scripts/study1_lock_k.py
     note: >
-      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's run waits on its driver.
+      2026-12-04: §6.8.1's run has its driver: scripts/study1_pseudorandom_control.py pushes each
+      replicate through Phase 5 under both rules (pseudorandom_replicate) and composes the arm by
+      compose_null_control. Not run (s1-pseudorandom-archive-substrate).
+      RE-AUDIT 2026-12-04, WIRED for §6.8.2 and at the gate; §6.8.1's run waited on its driver.
       Checked through the real call path: §6.8.2's lock-in driver
       (scripts/study1_shuffled_event_control.py) pushes each placement through Phase 5 under both
       rules (shuffled_event.read_placement) and composes the arm with read_phase5_arm
@@ -13065,7 +13103,10 @@ commitments:
       battery.minimums are where K locks this half (a minimum only raised, never lowered, the
       loader refuses). The writer refuses while this producer is absent, naming it. A raised
       minimum cannot reach the battery as built: its minimums are module constants, and code is
-      frozen between R and K, so the battery's run must read them from the file (owner question).
+      frozen between R and K, so the battery's run must read them from the file. NOTE CORRECTED
+      2026-12-04: "(owner question)" stood here, and it was answered: the owner's decision of
+      2026-11-29 (s1-registered-values, question 4) and amendment 2026-11-30 (second entry) make
+      the battery's run read the locked minimums from registered.yaml, a build owed before R.
 
   - id: s1-structural-blinding
     study: 1

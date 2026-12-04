@@ -21,6 +21,7 @@ import numpy as np
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION
 from gcpsig.controls.runners.null_control_verdict import STREAM_FIELDS, compose_null_control
+from gcpsig.controls.runners.pseudorandom_substrate import SubstrateReplicate
 from gcpsig.controls.runners.shuffled_event import SHUFFLED_STREAM, ShuffledReplicate
 
 #: The echo the gate audits for both controls, at the registered construction.
@@ -76,6 +77,34 @@ def replicates(n: int = 200, *, excess: Mapping[str, int] | None = None) -> list
             redraws={"registered": 1, "placement": 0, "admission": 0, "unmatched": 0},
         )
         for r in range(n)
+    ]
+
+
+def substrate_replicates(
+    n: int = 200, *, excess: Mapping[str, int] | None = None
+) -> list[SubstrateReplicate]:
+    """§6.8.1's records of :func:`replicates`' streams, each with a clone report of its own."""
+    return [
+        SubstrateReplicate(
+            replicate=r.replicate,
+            central_p=r.central_p,
+            keep_p=r.keep_p,
+            flip_p=r.flip_p,
+            pair_p=r.pair_p,
+            combined_p=r.combined_p,
+            n_events=41,
+            n_baselines=410,
+            n_blocks=r.n_blocks,
+            clone={"mean": 100.0 + r.replicate / 1_000, "chi2": 1.0, "files": 518},
+            p5_central_p=r.p5_central_p,
+            p5_period_p=r.p5_period_p,
+            p5_combined_p=r.p5_combined_p,
+            p5_d2_p=r.p5_d2_p,
+            p5_n_events=41,
+            p5_n_baselines=410,
+            p5_fell_back=1,
+        )
+        for r in replicates(n, excess=excess)
     ]
 
 
