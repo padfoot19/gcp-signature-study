@@ -33,6 +33,7 @@ from gcpsig.supervised.lock_in_demotions import (
     write_lock_in_demotions,
 )
 from tests.controls.runners import test_lock_k_driver as _k_suite
+from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
 from tests.supervised.test_lock_in_demotions import _record, _Verdict
 
 verdict_dir = _k_suite.verdict_dir
@@ -274,7 +275,7 @@ class TestFromTheRealKStep:
     def test_the_draft_names_section_10s_row_for_the_failing_control(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _k_suite.stand_in_unbuilt_producers(monkeypatch)
+        stand_in_unbuilt_producers(monkeypatch)
         _k_suite._demoting_directory(verdict_dir)
         code, out = _k_suite._run(verdict_dir, tmp_path, tied)
         assert code == 0
