@@ -13562,11 +13562,36 @@ commitments:
       Each demotion a calibration failure causes at lock-in (a §6.8 control's, a §9.4 battery
       test's, §6.9.3's after its one recode) is recorded in docs/amendments.md, and a calibration
       failure no §10 bullet provides for is resolved by a dated amendment before any main-set run.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.demotion_drafts.failed_controls
+      - gcpsig.supervised.demotion_drafts.draft_entries
+      - gcpsig.supervised.demotion_drafts.next_ordinal
+      - gcpsig.supervised.demotion_drafts.write_drafts
+      - gcpsig.supervised.demotion_drafts.DRAFT_UNIT
+    exercised_by:
+      - tests/supervised/test_demotion_drafts.py
     wired_into: []
     note: >
+      BUILT 2026-12-05, UNWIRED: the drafter. `scripts/study1_demotion_drafts.py` reads the K
+      step's lock_in_demotions.json through read_lock_in_demotions (tied to R and to K's lock
+      record by its bytes) and writes one draft amendment entry per failing control to a new
+      file, never to docs/amendments.md (refused by resolved path; the file is opened exclusive).
+      Each draft carries the log's fields (status of analysis, found by, sections affected with
+      its no-cascade statement, the Lock-in clause's "what the unamended protocol would have
+      produced", measurements affected, DRAFT status) and passes both log gates as written, with a
+      pre-registration locked before the draft's date; each gate is shown to bind by removing its
+      field. The heading ordinal is the next free one on the date, re-derived at commit. A key's
+      reason is read off the gate's reason lists by tail alignment and checked equal across the
+      outcomes it demotes. The draft unit (one entry per failing control, not per demoted outcome)
+      is the owner's fork, held by DRAFT_UNIT. Tested end to end from the real K step with §6.8.4's
+      verdict deleted: the draft names Outcomes 1, 4, 6 and 12, §10's row. Why unwired: nothing
+      runs it at K, and no gate requires an entry in the log for each demotion before the main-set
+      run. Not covered: a §9.4 battery test demoted for power and §6.9.3 demoted after its recode
+      are §10 demotions absent from the gate's file (the battery producer is unbuilt); whether a
+      failure demotes a phase is not in the file either, and each draft lists it to complete; a
+      calibration failure no §10 bullet provides for is not drafted. NOT RUN: post-K.
+
       FILED by the §10 reconciliation (2026-10-08). A lock-time process obligation. The gate
       reports demotions typed (LockInVerdict.demoted_by), and nothing turns them into amendment
       entries; the lock-in composer that would (s1-calibration-lock-record) is unbuilt. The
