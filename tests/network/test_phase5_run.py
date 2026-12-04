@@ -11,6 +11,7 @@ with out-of-bound trials removed, for that arm's windows.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -266,6 +267,19 @@ class TestTheRecord:
         assert doc["primary"]["zone"]["zone"] == primary.zone.zone
         assert doc["primary"]["period"]["p"] == primary.period.p
         assert doc["primary"]["central"]["p"] == float(primary.central.joint_headline.p_value)
+        # D⁽²⁾ and 1/IPR, for §12.1's ledger: the run's own values.
+        d2 = primary.central.second_moment
+        assert doc["primary"]["central"]["second_moment"] == {
+            "p": float(d2.result.p_value),
+            "statistic": float(d2.result.observed),
+            "event_mean": float(d2.event_mean),
+            "baseline_mean": float(d2.baseline_mean),
+        }
+        ipr = primary.central.diagnostics
+        assert doc["primary"]["central"]["diagnostics"] == {
+            "event_inverse_participation": float(ipr.event_inverse_participation),
+            "baseline_inverse_participation": float(ipr.baseline_inverse_participation),
+        }
         assert doc["not_run"] == {"error_list": result.refused_arms["error_list"]}
         assert doc["events"] == list(range(1, 15)) and doc["unmatched"] == []
         assert doc["provenance"]["config"]["exploratory_reason"] == REASON
@@ -326,13 +340,22 @@ def test_the_job_reads_the_blocks_phase_3_reads_and_writes_its_record(
 
     monkeypatch.setattr(run, "prepare_phase5", recording)
     out = tmp_path / "out"
-    argv = ["x", "--processed", str(archive), "--registry", "r", "--registered", str(registered)]
+    registry_file = tmp_path / "registry.html"
+    registry_file.write_bytes(b"a planted registry")
+    argv = ["x", "--processed", str(archive), "--registry", str(registry_file)]
+    argv += ["--registered", str(registered)]
     argv += ["--out", str(out), "--first", FIRST.isoformat(), "--last", LAST.isoformat()]
     monkeypatch.setattr(sys, "argv", [*argv, "--synthetic-stand-in"])
     assert module.main() == 0
     assert [v.floors.period_phase5 for v in loaded] == [1.437e-3]  # the file named, loaded
     doc = json.loads((out / "phase5_record.json").read_text(encoding="utf-8"))
     assert doc["synthetic_stand_in"] is True and doc["phase1_verdict"] is None
+    # The span and the registry read, as Phase 3's record carries them.
+    assert doc["span"] == {"first_day": FIRST.isoformat(), "last_day": LAST.isoformat()}
+    assert doc["registry"] == {
+        "path": str(registry_file.resolve()),
+        "sha256": hashlib.sha256(b"a planted registry").hexdigest(),
+    }
     assert (
         doc["primary"]["reading"]["p"]
         == run.run_phase5_on_archive(setup["prepared"], setup["config"], archive).primary.reading.p
@@ -508,12 +531,14 @@ class TestThePhase1Hold:
         from tests.test_registered import _document, _written
 
         registered = _written(_document(), tmp_path)
+        registry = tmp_path / "registry.html"
+        registry.write_bytes(b"a planted registry")
         argv = [
             "x",
             "--processed",
             str(tmp_path),
             "--registry",
-            "r",
+            str(registry),
             "--registered",
             str(registered),
         ]

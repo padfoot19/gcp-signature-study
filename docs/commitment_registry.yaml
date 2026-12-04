@@ -6354,6 +6354,13 @@ commitments:
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-04, THE DRIVER WRITES THEM: network.phase5_run.phase5_record puts second_moment and
+      diagnostics in every arm's central block, each value float() of the run's own Phase5Result,
+      and scripts/study1_phase5_run.py adds span (its --first and --last) and registry (the file's
+      resolved path and sha256, as Phase 3's script writes it) at the record's top level. The test
+      fixture's check that the driver's blocks equal its own now binds, and passes
+      (tests/supervised/test_main_set_outcome.py); tests/network/test_phase5_run.py checks each
+      field against the run's result and the planted registry's bytes.
       PHASE-5 READER 2026-12-04 (after the composer): D² and 1/IPR are now read from the Phase-5
       record, in the form the driver's owner (session s1-fold-2015) gave the same day: each central
       block's second_moment {p, statistic, event_mean, baseline_mean} and diagnostics
