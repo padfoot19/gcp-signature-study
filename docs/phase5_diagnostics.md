@@ -1295,3 +1295,68 @@ independent window to window: 0.0015 at |z| = 1 and 0.003 at |z| = 2, for K = 1,
 Nothing changes. The construction is most of a null-control replicate's cost, 2,539 of about 2,900
 s on the workstation. Over the protocol it is about a fifth of the period battery's stage one,
 about 3,700 Vanda core-hours.
+
+
+## 2026-12-04 — D² pairwise-complete is flat in coverage at the geometry the attenuation was found at, and identical coupling across a coverage gap of 0.10 no longer separates (amendment 2026-12-04, third entry)
+
+**Status of analysis at time of measurement:** none on the archive. Synthetic throughout.
+**This entry measures the construction the amendment adopts; it moves no cut.**
+
+**Why.** Amendment 2026-12-04 (third entry) makes §6.7's D² a pairwise-complete correlation, each
+egg pair normalised over the seconds both eggs measured, and keeps each egg de-meaned over its own
+measured seconds. The reference the 2026-09-08 (fourth entry) record found flat in coverage did
+not record which de-meaning it used, so the amendment owed this construction's own flatness,
+measured at that record's geometry before it landed.
+
+**What was run.** `scripts/diagnostics/d2_pairwise_flatness.py`, seed `2026120403`, fixed in the
+script before any replicate (amendment 2026-10-08). Workstation, under a minute. It ran on the tree
+the amendment's commit records, before the commit, on `c84ed92` with the change applied. Trial sums
+are float32, as the archive stores them, and a float64 run gave the same output to the digits
+printed.
+- **Flatness:** N = 65, T = 900, generator (iv) (`SharedVolatilityGenerator(sigma_log_sd=0.5)`),
+  each egg-second missing independently. 60 windows at each coverage, the same 60 trial draws at
+  every coverage, only the masks differing. Beside each value, the earlier estimator (the Gram
+  `uᵀu` normalised by its own diagonal) on the same windows.
+- **Separation:** two arms of 12 windows, N = 30, T = 900, identical true coupling, coverage 0.82
+  against 0.92, a gap of 0.10 (§4.5 criterion 5's bound). The arm-mean difference in sd, over 20
+  repetitions, for each estimator under the pure null and under generator (iv).
+
+### Flatness
+
+| coverage | pairwise-complete, mean (se) | earlier estimator | earlier / pairwise-complete | pairs left out |
+|---|---|---|---|---|
+| 1.0000 | 0.09895 (0.00079) | 0.09895 | 1.0000 | 0 |
+| 0.9500 | 0.09880 (0.00080) | 0.09390 | 0.9504 | 0 |
+| 0.9171 | 0.09889 (0.00080) | 0.09069 | 0.9170 | 0 |
+| 0.8500 | 0.09858 (0.00076) | 0.08388 | 0.8508 | 0 |
+| 0.7000 | 0.09853 (0.00082) | 0.06905 | 0.7008 | 0 |
+
+### Separation of two arms with identical coupling, coverage 0.82 against 0.92
+
+| generator | pairwise-complete | earlier estimator |
+|---|---|---|
+| pure null | −0.28 sd (spread 1.02) | −0.27 sd (spread 1.06) |
+| generator (iv), σ 0.5 | **+0.07 sd** (spread 1.05) | **−4.02 sd** (spread 1.19) |
+
+The spread is the sd of the separation over the 20 repetitions, so the standard error of each mean
+is about 0.23.
+
+### Reading
+
+- **Flat.** The pairwise-complete value moves from 0.09895 at full coverage to 0.09853 at 0.70, half
+  a standard error. On the same windows the earlier estimator falls to 0.7008 of it at 0.70, the
+  attenuation by the coverage the 2026-09-08 record found (0.7000 there), reproduced.
+- **The arms no longer separate.** Under generator (iv) the earlier estimator puts identical
+  coupling 4.02 sd apart at a coverage gap of 0.10, in the direction of the lower-coverage arm; the
+  pairwise-complete estimator puts it at +0.07 sd. The 2026-09-08 record measured 5.61 sd for the
+  earlier estimator on its own draws. Under the null the two estimators read alike, as they
+  should, since there is nothing to attenuate.
+- **No pair was left out** at any of these coverages: at T = 900 every pair shares hundreds of
+  seconds.
+
+### Caveats
+
+- One coupled generator (iv) at one σ, independent per-cell gaps only. Whole-second gaps need no
+  measurement: there every pair's common seconds are both eggs' own, and the value equals the
+  earlier estimator's to the bit (`tests/network/test_phase5.py`, `TestD2IsPairwiseComplete`).
+- Gaps placed at random. A gap pattern that depends on the trial values is not modelled.
