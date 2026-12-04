@@ -417,11 +417,14 @@ def gram_permutation_test(
     through :func:`gcpsig.mmd.statistic.unbiased_mmd_squared_from_grams`, as the statistic built
     from the permuted samples does.
 
-    It returns what :func:`permutation_test` returns with that statistic, bit for bit, where each
-    Gram entry depends only on its pair of rows: measured at Phase 5's production geometry,
-    468 + 4,680 windows, on every draw read (``docs/optimization_ledger.md``, the row of
-    2026-12-04). The faster form, each draw from ``z'Kz`` and the Gram's row sums, agreed only to
-    5.5e-11 relative there and is not used.
+    It returns what :func:`permutation_test` returns with that statistic to the last places, and
+    bit for bit where each Gram entry depends only on its pair of rows. That held on the
+    i7-9750H's OpenBLAS kernels at Phase 5's production geometry, 468 + 4,680 windows, on every
+    draw read. On an AVX-512 kernel an entry's last place can depend on where its rows sit in the
+    product: on Vanda's Xeon 8452Y one of Phase 5's nine tests moved by at most two last places
+    on a few draws, and no p moved (``docs/optimization_ledger.md``, row 23, ≤ULP). The faster
+    form, each draw from ``z'Kz`` and the Gram's row sums, agreed only to 5.5e-11 relative there
+    and is not used.
 
     Raises
     ------

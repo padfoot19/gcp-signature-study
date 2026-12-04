@@ -619,8 +619,9 @@ def _rbf_pooled_gram(
     """Return the RBF Gram of ``Z = X ∪ Y`` at the median-heuristic σ, the pooled sample's.
 
     What :func:`_rbf_statistic` builds on every draw, built once (``gram_permutation_test``):
-    σ and every entry are the same under any partition of the pool, bit for bit at Phase 5's
-    production geometry (``docs/optimization_ledger.md``, 2026-12-04).
+    σ is the same under any partition of the pool, and every entry is to the last places, bit
+    for bit on the kernels where an entry depends only on its pair of rows
+    (``docs/optimization_ledger.md``, row 23, ≤ULP).
     """
     pooled = np.vstack([X, Y])
     return rbf_gram(pooled, pooled, median_heuristic_sigma(X, Y))

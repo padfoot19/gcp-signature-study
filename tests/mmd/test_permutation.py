@@ -504,8 +504,15 @@ class TestPowerMonotonicity:
 
 class TestTheGramEngineIsThePermutationEngine:
     """``gram_permutation_test`` against ``permutation_test`` with the statistic that builds the
-    same Gram from the permuted samples: the observed statistic, every draw and the p, bit for
-    bit (docs/optimization_ledger.md, 2026-12-04)."""
+    same Gram from the permuted samples (docs/optimization_ledger.md, row 23).
+
+    Two oracles, because the engines are the same algebra and need not be the same bits: under
+    some BLAS kernels a Gram entry's last place depends on where its rows sit in the product
+    (CI's AVX-512 runner, 2026-12-04), so the Gram gathered from the pool can differ in the last
+    place from the one built on the permuted rows. On integer-valued samples every entry is an
+    exact sum of small integer products under any kernel, so the engines must agree bit for bit:
+    that tests the gathering, not the BLAS. On real-valued samples they agree to the last places,
+    and the p is the same: the ledger's ≤ULP claim."""
 
     @staticmethod
     def _rbf(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
@@ -531,8 +538,8 @@ class TestTheGramEngineIsThePermutationEngine:
         from gcpsig.mmd.statistic import linear_mmd_squared, rbf_mmd_squared
 
         rng = np.random.default_rng(n * 100 + m + d)
-        X = rng.standard_normal((n, d)) + 0.3
-        Y = rng.standard_normal((m, d))
+        X = rng.integers(-3, 4, size=(n, d)).astype(float) + 1.0
+        Y = rng.integers(-3, 4, size=(m, d)).astype(float)
         gram, stat = (
             (self._rbf, lambda a, b: rbf_mmd_squared(a, b, sigma=None))
             if kernel == "rbf"
@@ -542,6 +549,34 @@ class TestTheGramEngineIsThePermutationEngine:
         new = gram_permutation_test(X, Y, gram, 199, seed=seed)
         assert new.observed == old.observed
         assert np.array_equal(new.permutation_distribution, old.permutation_distribution)
+        assert new.p_value == old.p_value and new.B == old.B
+
+    @pytest.mark.parametrize(("n", "m", "d"), [(7, 31, 1), (12, 90, 3), (40, 400, 3)])
+    @pytest.mark.parametrize("kernel", ["rbf", "linear"])
+    def test_on_real_valued_samples_the_p_is_the_same_and_each_draw_to_the_last_places(
+        self, n: int, m: int, d: int, kernel: str
+    ) -> None:
+        """The ≤ULP claim: the p exactly, each statistic within 1e-12 of the draws' scale. A
+        wrongly gathered block moves a statistic by its own order, about 1e12 times the bound;
+        Vanda's AVX-512 kernel moved the production geometry's by at most two last places."""
+        from gcpsig.mmd.permutation import gram_permutation_test
+        from gcpsig.mmd.statistic import linear_mmd_squared, rbf_mmd_squared
+
+        rng = np.random.default_rng(n * 100 + m + d)
+        X = rng.standard_normal((n, d)) + 0.3
+        Y = rng.standard_normal((m, d))
+        gram, stat = (
+            (self._rbf, lambda a, b: rbf_mmd_squared(a, b, sigma=None))
+            if kernel == "rbf"
+            else (self._linear, linear_mmd_squared)
+        )
+        old = permutation_test(X, Y, stat, 199, seed=5)
+        new = gram_permutation_test(X, Y, gram, 199, seed=5)
+        scale = 1e-12 * float(np.max(np.abs(old.permutation_distribution)))
+        assert abs(new.observed - old.observed) <= scale
+        np.testing.assert_allclose(
+            new.permutation_distribution, old.permutation_distribution, rtol=0, atol=scale
+        )
         assert new.p_value == old.p_value and new.B == old.B
 
     def test_a_gram_not_the_pool_s_is_refused(self) -> None:

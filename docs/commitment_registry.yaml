@@ -7726,8 +7726,9 @@ commitments:
       draws in 46 s on 25 cores, about 9.6 core-hours at 1,000,000; its two sets ran out their 3 h
       walltime. A set then cost about 14 core-hours, nearly all in Phase 5, whose four RBF tests
       rebuilt σ and the pooled Gram on every draw. The owner chose to hoist both in production
-      (docs/optimization_ledger.md row 23, byte-identical on every Phase 5 output at this
-      geometry). Each stage now reads only what it reads: the search and the design Phase 5's
+      (docs/optimization_ledger.md row 23: ≤ULP at this geometry, corrected the same day from
+      byte-identical; see s1-phase5-primary-object). Each stage now reads only what it reads: the
+      search and the design Phase 5's
       joint headline alone (network.phase5.phase5_joint_headline), a final run §6.9.9 alone. The
       joint headline costs 0.133 s a draw at 468 + 4,680 windows, about 23 minutes a search set.
 
@@ -7765,7 +7766,11 @@ commitments:
       2026-12-04: THE NINE TESTS RUN ON A GATHERED POOLED GRAM (mmd.permutation.gram_permutation_test,
       docs/optimization_ledger.md row 23): σ and the pooled Gram built once per test, each draw
       permutation_test's own, its statistic off the Gram's blocks gathered in the shuffled order.
-      Byte-identical on every output at 468 + 4,680 windows; network.phase5.phase5_joint_headline
+      CORRECTED the same day: ≤ULP, not byte-identical. Byte-identical on every output at 468 +
+      4,680 windows on the i7-9750H's OpenBLAS kernels; CI's AVX-512 runner failed the bit-identity
+      tests, and on Vanda's Xeon 8452Y (OpenBLAS SkylakeX) the linear joint test moved by at most
+      two last places on 8 of 40 draws, every p unchanged, the nearest draw 3.8e13 times that
+      difference from the observed statistic (ledger row 23). network.phase5.phase5_joint_headline
       reads the joint headline alone through run_phase5's own guards (_read_inputs).
       FILED 2026-09-08, `network/` review round, agent 1. §6.7 had ZERO registry entries of
       any status before this one — the primary object of a primary phase. The four entries

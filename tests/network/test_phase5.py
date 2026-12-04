@@ -1270,10 +1270,14 @@ class TestTheJointInterval:
             self._run(0.0, bootstrap_resamples=300)
 
 
-class TestTheGramHoistMovesNoBit:
+class TestTheGramHoistMovesNoP:
     """Phase 5's nine tests on the gathered-Gram engine against the engine they ran on before,
-    each statistic rebuilt on every draw: every field of every test, bit for bit
-    (docs/optimization_ledger.md, 2026-12-04)."""
+    each statistic rebuilt on every draw (docs/optimization_ledger.md, row 23, ≤ULP): every
+    test's p and B exactly, and its observed statistic and draws within 1e-12 of its draws'
+    scale. Bit for bit on the i7-9750H's OpenBLAS kernels; on an AVX-512 kernel a Gram entry's
+    last place can depend on where its rows sit in the product, and on Vanda's it moved the
+    linear joint test's statistics by at most two last places at the production geometry, and no
+    p (2026-12-04)."""
 
     @staticmethod
     def _old_engine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1302,7 +1306,7 @@ class TestTheGramHoistMovesNoBit:
             r.joint_robustness,
             r.second_moment.result,
         ]
-        return [(t.observed, t.p_value, t.permutation_distribution.tobytes()) for t in tests]
+        return tests
 
     def test_every_test_is_as_before(self, monkeypatch: pytest.MonkeyPatch) -> None:
         events = _windows(BinomialNullGenerator(), 6, seed0=10, n_seconds=60)
@@ -1310,7 +1314,15 @@ class TestTheGramHoistMovesNoBit:
         new = run_phase5(events, baselines, B=99, seed=3, exploratory_reason=_SUB_FLOOR)
         self._old_engine(monkeypatch)
         old = run_phase5(events, baselines, B=99, seed=3, exploratory_reason=_SUB_FLOOR)
-        assert self._fields(new) == self._fields(old)
+        pairs = list(zip(self._fields(new), self._fields(old), strict=True))
+        assert len(pairs) == 9
+        for a, b in pairs:
+            assert (a.p_value, a.B) == (b.p_value, b.B)
+            scale = 1e-12 * float(np.max(np.abs(b.permutation_distribution)))
+            assert abs(a.observed - b.observed) <= scale
+            np.testing.assert_allclose(
+                a.permutation_distribution, b.permutation_distribution, rtol=0, atol=scale
+            )
 
     def test_the_joint_headline_read_alone_is_run_phase5_s(self) -> None:
         from gcpsig.network.phase5 import phase5_joint_headline
