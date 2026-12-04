@@ -70,7 +70,10 @@ from gcpsig.supervised.test_d import ROBUSTNESS_LABELS, TestDResult
 #: The lead-lag path's channels, ``(τ_lead, S_lead, τ_lag, S_lag)`` (§5.1 step 5).
 _S_LEAD: Final[int] = 1
 _S_LAG: Final[int] = 3
-#: The stream S's label permutations draw from, beside :data:`gcpsig.config.RNG_SEED`'s others.
+#: The stream S's label permutations draw from, beside :data:`gcpsig.config.RNG_SEED`'s others:
+#: the length-1 key ``(7301,)``. The tag is SHARED with
+#: :data:`gcpsig.supervised.phase3.gate.GATE_STREAM`, whose leave-out streams are ``(7301, k)``;
+#: never call ``.spawn()`` on this sequence, whose children would be exactly those streams.
 SIGNED_SHIFT_STREAM: Final[int] = 7_301
 #: §8's active-egg strata: [4, 15), [15, 40) and 40 or more.
 ACTIVE_EGG_STRATA: Final[tuple[tuple[int, int | None], ...]] = ((4, 15), (15, 40), (40, None))
