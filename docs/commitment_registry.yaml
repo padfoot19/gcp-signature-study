@@ -6691,6 +6691,14 @@ commitments:
       Phase-3 reporting; the §7.4/§7.7 assembly above it is itself unwired. The reading moves no
       §7.4 outcome and no §7.6 region, so wiring it will change what is reported, not what is
       concluded.
+      DECIDED 2026-12-04 by the owner (the composer build's question 2, as recommended): when the
+      period rule carries Test A, the lag reading reads the period rule's Test B (one row a
+      schedule), as amendment 2026-11-25 reads every Test-A reading on the carrying reading, and
+      the report names the rule. The reading was verified only on the central Test B (1009207[]),
+      and its covariance treats an event's five shadows as independent rows. OWED BEFORE LOCK: a
+      synthetic measurement of the lag reading under the period rule (its rates on the
+      directional and direction-free cells, as the 1009207[] verification read them centrally),
+      recorded as a dated diagnostics entry; until then the reading stands as built.
 
   - id: s1-level-locus-reporting
     study: 1
@@ -7078,12 +7086,17 @@ commitments:
       Phase-5-null cells to Outcome 6 - §7.7's side of the open question, taken silently.
       Unwired above: no runner composes it, because no Phase-3 test has been run (archive gone) -
       the same status s1-combination-rule carries.
+      DECIDED 2026-12-04 by the owner (the composer build's questions 3 and 4, as recommended):
+      the composer requires every input (the Phase 1, 3, 4 and 5 records, the clone's verdict and
+      the demotions) to name ONE commit, R or K, and refuses a mix; and a tie between §6.6's two
+      rules for Outcome 13 is reported as "both".
 
   # ---------------------------------------------------------------- the §6.9 battery
   # Added 2026-09-01 by the first reconciliation of §6.9 — 10 of the 43 commitment-bearing
   # sections. Nine entries covering all ten subsections. Before this, NO registry entry cited
   # any §6.9 section: nine tests, five of them primary, and the battery's own deferral records
   # omitted §6.9.9 entirely because all three were written before it existed.
+
   - id: s1-battery-preamble
     study: 1
     source: 'docs/pre_registration.md §6.9 preamble — the three-criterion inclusion filter, the XOR-channel
@@ -12174,6 +12187,10 @@ commitments:
       BUILT 2026-11-29 (Q2): §7.6's directional cells' lock-in verdict and its two readers
       (s1-test-b-trigger-cells-lock-in); the stand-in the tests put where the cells' readings go is
       gone, so every whole-file composition in the suites reads the cells from a verdict.
+      DECIDED 2026-12-04 by the owner (the composer build's question 5, as recommended): since
+      start_state and unmoved read configs/ clean (dc715f6), a real run reads K's values by running
+      at K (configs/registered.yaml committed), or from an R clone given --registered at a path
+      outside configs/; a registered.yaml copied untracked into an R clone's configs/ is refused.
 
   - id: s1-lock-in-gate
     study: 1
@@ -12789,6 +12806,10 @@ commitments:
       validation names 7 in LockInVerdict.demoted_by, and the join reports 7 exploratory naming it;
       with every gate passing 7 stays undetermined. The reasons for 7, 9 and 10 were stale ("not yet
       implemented"); they now say what is owed: a battery verdict reaching the gate.
+      DECIDED 2026-12-04 by the owner (the composer build's question 1, as recommended): the gate's
+      demotions are persisted by the K step to lock_in_demotions.json BESIDE K, not in it; K stays
+      registered.yaml and the lock record (the Lock-in clause). The file names R and the lock
+      record's sha256 and is re-derivable by re-running the gate at R; no clause text changes.
 
   - id: s1-amendment-format
     study: 1
