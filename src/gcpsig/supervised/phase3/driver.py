@@ -16,8 +16,11 @@ between them:
    :func:`prepare_phase3` builds too (:mod:`gcpsig.supervised.phase3.period`). Tests A, B and D and
    the locus read the carrying rule, and Test C reads the rule's own Test C contrast, one row a
    schedule (``"period"`` in ``test_c_reads``), beside the central one. §6.8.6's gate runs on the
-   carrying reading (:mod:`gcpsig.supervised.phase3.gate`). Phase 5 is not run here, and §8's
-   arms read the central window. It returns the record's body;
+   carrying reading (:mod:`gcpsig.supervised.phase3.gate`). Phase 5 is not run here. §8's
+   out-of-bound and error-list arms re-run both window rules as the headline reads them
+   (amendment 2026-11-26, second entry); its active-egg strata re-read the central window's
+   headline cell within each stratum, beside the count of events under 4 active eggs
+   (:func:`gcpsig.supervised.phase3.reports.active_egg_strata`). It returns the record's body;
    :func:`gcpsig.supervised.phase3.record.write_phase3_record` writes it under its provenance.
 
 Test C's interval is the permutation shift, read off the same label-permutation AUCs as its p
@@ -64,6 +67,7 @@ from gcpsig.supervised.phase3.period import (
 from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.reports import (
     ArmsTable,
+    active_egg_strata,
     arm_rows_two_rules,
     echo_report,
     exclusion_report,
@@ -71,7 +75,6 @@ from gcpsig.supervised.phase3.reports import (
     robustness_curve,
     signed_shift,
     signed_shift_seed,
-    strata_rows,
 )
 from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
@@ -115,6 +118,8 @@ class PreparedPhase3:
     refused_arms: dict[str, str]
     null_stratum: ContrastFeatures | None
     exclusions: dict[int, dict[str, object]]
+    #: Each headline window's active-egg count: §4.5 criterion 3's, the eggs with a valid trial
+    #: in the window (``Window.egg_ids``), which §8's strata and §6.8.6's count tertiles read.
     active_eggs: dict[int, int]
     #: §5.3's second window rule: its blocks, built for the set's planned events at the headline T.
     period: PeriodBlocks
@@ -607,9 +612,11 @@ def run_phase3(
         rows.extend(
             arm_rows_two_rules(contrast, arm_period, config, headline_p=headline_p, test_c=arm_c)
         )
-    rows.extend(
-        strata_rows(headline, config, active_eggs=prepared.active_eggs, headline_p=head_a.p_value)
+    # §8's active-egg strata re-read the central window's headline cell, beside its p.
+    strata = active_egg_strata(
+        headline, config, active_eggs=prepared.active_eggs, headline_p=head_a.p_value
     )
+    rows.extend(strata.rows())
     table = ArmsTable(tuple(rows))
     return {
         # The span the run read, which the post-lock reading checks is the main set (§4.3).
@@ -705,4 +712,8 @@ def run_phase3(
             "rows": [asdict(r) for r in table.rows],
             "not_run": prepared.refused_arms,
         },
+        # §8's active-egg strata: each stratum's events, counts and Test A, the strata not run with
+        # why, and the events under 4 active eggs, which enter none (amendment 2026-10-08, fourth
+        # entry). The strata that run are rows of the table above too.
+        "active_egg_strata": strata.record(),
     }

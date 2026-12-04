@@ -19,7 +19,9 @@ reported beside it:
    enrichment (:func:`outcome_13_reading`);
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not;
-4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`);
+4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`), and beside them
+   §8's active-egg strata with the count of events under 4 active eggs
+   (:func:`active_egg_strata_reading`);
 5. §7.8-C2's lag reading (:func:`lag_reading`) and §6.8.6's per-axis report (:func:`gate_axes`);
 6. what the report states beside a reading (2026-12-04): §7.6's locus with the quantities it was
    read from (:func:`locus_reading`); on an Outcome-8 call, Test A's effect size against §9.2's
@@ -42,8 +44,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   :func:`gcpsig.acquisition.phase1_run.phase1_hold_failures` at the runs' commit, refused as a
   :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`;
 - **Phase 3's record** (:func:`phase3_record_failures`): a real run, its span the main set, its
-  registry the pinned snapshot, its configuration the registered one, and its verdict §7.2's of its
-  own zones;
+  registry the pinned snapshot, its configuration the registered one, its verdict §7.2's of its
+  own zones, and §8's active-egg strata cut on its events' own counts (:func:`strata_failures`);
 - **Phase 4's** verdict and the clone's, by their own readers
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, ``read_clone_verdict``);
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
@@ -108,7 +110,7 @@ from gcpsig.controls.phase4_run import (
 from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
-from gcpsig.paths.features import SUBPATH_TAU_ROBUSTNESS
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS
 from gcpsig.paths.signature import LOCKED_DEPTHS
 from gcpsig.registered import RegisteredValues
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
@@ -146,7 +148,16 @@ from gcpsig.supervised.outcome import (
     read_phase5,
 )
 from gcpsig.supervised.period_rule import N_SHADOWS
-from gcpsig.supervised.phase3.reports import ArmRow, ArmsTable, arms_reading
+from gcpsig.supervised.phase3.reports import (
+    ACTIVE_EGG_STRATA,
+    STRATA_RULE,
+    STRATUM_EMPTY,
+    STRATUM_TOO_FEW,
+    ArmRow,
+    ArmsTable,
+    arms_reading,
+    stratum_label,
+)
 from gcpsig.supervised.phase3.run import (
     HEADLINE_DEPTH,
     HEADLINE_KERNEL,
@@ -403,6 +414,45 @@ class TauRungReading:
     bonferroni_p_value: float
 
 
+@dataclass(frozen=True)
+class StratumReading:
+    """One of §8's active-egg strata as the record carries it (``active_egg_strata``)."""
+
+    label: str
+    lower: int
+    upper: int | None
+    event_ids: tuple[int, ...]
+    #: The count the record states beside the stratum's events.
+    n_events: int
+    n_baselines: int
+    statistic: float | None
+    p_value: float | None
+    not_run: str | None
+
+
+@dataclass(frozen=True)
+class ActiveEggStrataReading:
+    """§8's active-egg strata as the record carries them, with the count of events under 4.
+
+    ``active_eggs`` is each of the run's events with its headline window's active-egg count, the
+    count the strata are cut on; ``n_events`` the run's event count the record states.
+    """
+
+    rule: str
+    T_seconds: int
+    depth: int
+    kernel: str
+    tau: int
+    n_events: int
+    active_eggs: dict[int, int]
+    below_4: tuple[int, ...]
+    n_below_4: int
+    strata: tuple[StratumReading, ...]
+    #: The p the record reads the strata beside; ``None`` where it is not a number, which
+    #: :func:`strata_failures` refuses as not the central rule's.
+    headline_p: float | None
+
+
 @dataclass(frozen=True, eq=False)
 class Phase3RecordReading:
     """What the outcome report reads from the real Phase-3 record, once audited."""
@@ -439,6 +489,8 @@ class Phase3RecordReading:
     grid: dict[tuple[int, int, str], GridCell]
     #: §5.1's τ_s = 15 rung.
     tau_rung: TauRungReading
+    #: §8's active-egg strata.
+    strata: ActiveEggStrataReading
 
 
 #: §6.1's 24 combinations: every locked window, depth and kernel, each once.
@@ -549,6 +601,79 @@ def _period_alone(rule: Mapping[str, Any], config: Phase3Config) -> PeriodReadin
     return PeriodReadingAlone(events, p, statistic, floor, interval, half, zone)
 
 
+def _count(value: object) -> int:
+    """Return a count the record states: a non-negative ``int``, not a ``bool``.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is not one.
+    """
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{value!r} is not a count")
+    return value
+
+
+def _optional_number(value: object) -> float | None:
+    """Return a finite number, or ``None`` where the record states none.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is neither.
+    """
+    if value is None:
+        return None
+    number = _number(value)
+    if number is None:
+        raise ValueError(f"{value!r} is not a finite number")
+    return number
+
+
+def _stratum(block: Mapping[str, Any]) -> StratumReading:
+    upper = block["upper"]
+    not_run = block["not_run"]
+    return StratumReading(
+        label=str(block["label"]),
+        lower=_count(block["lower"]),
+        upper=None if upper is None else _count(upper),
+        event_ids=tuple(_count(e) for e in block["event_ids"]),
+        n_events=_count(block["n_events"]),
+        n_baselines=_count(block["n_baselines"]),
+        statistic=_optional_number(block["statistic"]),
+        p_value=_optional_number(block["p_value"]),
+        not_run=None if not_run is None else str(not_run),
+    )
+
+
+def _strata(block: Mapping[str, Any]) -> ActiveEggStrataReading:
+    """Parse the record's ``active_egg_strata``.
+
+    Raises
+    ------
+    ValueError
+        If a count is not a count, or an event is counted twice.
+    """
+    pairs = [(_count(e["event"]), _count(e["active_eggs"])) for e in block["events"]]
+    counts = dict(pairs)
+    if len(counts) != len(pairs):
+        raise ValueError("the strata's events count an event twice")
+    below = block["below_4"]
+    return ActiveEggStrataReading(
+        rule=str(block["rule"]),
+        T_seconds=_count(block["T_seconds"]),
+        depth=_count(block["depth"]),
+        kernel=str(block["kernel"]),
+        tau=_count(block["tau"]),
+        n_events=_count(block["n_events"]),
+        active_eggs=counts,
+        below_4=tuple(_count(e) for e in below["event_ids"]),
+        n_below_4=_count(below["n_events"]),
+        strata=tuple(_stratum(s) for s in block["strata"]),
+        headline_p=_number(block["headline_p"]),
+    )
+
+
 def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordReading:
     """Parse the record's fields the report reads; any field missing or malformed raises."""
     zones = doc["zones"]
@@ -603,6 +728,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         locus_profile=_locus_profile(carrying),
         grid=_grid(doc["test_a_grid"]),
         tau_rung=_tau_rung(doc["tau_rung"]),
+        strata=_strata(doc["active_egg_strata"]),
     )
 
 
@@ -626,6 +752,124 @@ def _registry_failures(record: Mapping[str, Any], what: str) -> list[str]:
     return []
 
 
+def _stratum_runs(stratum: StratumReading) -> bool:
+    """Whether the unbiased MMD² (§6.1) is defined on the stratum: two events and two baselines."""
+    return len(stratum.event_ids) >= 2 and stratum.n_baselines >= 2
+
+
+def strata_failures(reading: Phase3RecordReading) -> list[str]:
+    """Return every way the record's active-egg strata are not §8's; empty is a pass.
+
+    Each check reads one thing, so a record wrong in one way gives one failure:
+
+    - the strata read the **central window's headline cell** (T = 900 s, L = 5, the linear kernel,
+      τ_s = 3), the rule §8's matched baselines belong to;
+    - the **cuts** are exactly [4, 15), [15, 40) and 40 or more, in that order;
+    - each stratum holds **exactly the events its bounds give** by their own recorded counts, and
+      the events under 4 are exactly those under 4 (read only where the cuts are §8's);
+    - each **count is its list's length**, a stratum's and the events under 4;
+    - the strata's events and the events under 4 **sum to the run's event count**, which is the
+      number of events the record counts;
+    - a stratum **is run exactly when** it holds two events and two baselines, with a p in [0, 1]
+      and no reason; one not run has no p or statistic, and the reason for an empty stratum or one
+      too small;
+    - **§8's table** holds a row for each stratum that runs, with the statistic, p and counts the
+      block records for it, and no other stratum row;
+    - the strata, and each of their rows in §8's table, are read beside the **central rule's p**,
+      Test A's decision's ``central_p``.
+    """
+    strata = reading.strata
+    failures = []
+    cell = (strata.rule, strata.T_seconds, strata.depth, strata.kernel, strata.tau)
+    headline_cell = (
+        STRATA_RULE,
+        HEADLINE_T,
+        HEADLINE_DEPTH,
+        HEADLINE_KERNEL,
+        SUBPATH_TAU_HEADLINE,
+    )
+    if cell != headline_cell:
+        failures.append(
+            f"the strata read (rule, T, L, kernel, tau_s) = {cell}, not the central window's "
+            f"headline cell {headline_cell}"
+        )
+    bounds = [(s.lower, s.upper, s.label) for s in strata.strata]
+    expected = [(lo, hi, stratum_label(lo, hi)) for lo, hi in ACTIVE_EGG_STRATA]
+    if bounds != expected:
+        failures.append(f"the strata are cut {bounds}, not §8's {expected}")
+    else:
+        counts = strata.active_eggs
+        misplaced = [
+            s.label
+            for s, (lo, hi) in zip(strata.strata, ACTIVE_EGG_STRATA, strict=True)
+            if sorted(s.event_ids)
+            != sorted(e for e, n in counts.items() if n >= lo and (hi is None or n < hi))
+        ]
+        floor = ACTIVE_EGG_STRATA[0][0]
+        if sorted(strata.below_4) != sorted(e for e, n in counts.items() if n < floor):
+            misplaced.append(f"under {floor}")
+        if misplaced:
+            failures.append(
+                f"the strata {misplaced} do not hold the events their bounds give by the events' "
+                "own active-egg counts"
+            )
+    if strata.n_below_4 != len(strata.below_4) or any(
+        s.n_events != len(s.event_ids) for s in strata.strata
+    ):
+        failures.append("a stratum's count, or the count under 4, is not its events' number")
+    # Where the cuts are §8's, membership makes the lists a partition of the events listed, so
+    # their sum is the list's length; what is read here is the count the record states.
+    total = sum(len(s.event_ids) for s in strata.strata) + len(strata.below_4)
+    if total != strata.n_events:
+        failures.append(
+            f"the strata and the events under 4 hold {total} events, the record counts "
+            f"{strata.n_events}"
+        )
+    wrong_state = []
+    for s in strata.strata:
+        if _stratum_runs(s):
+            correct = (
+                s.statistic is not None
+                and s.p_value is not None
+                and 0.0 <= s.p_value <= 1.0
+                and s.not_run is None
+            )
+        else:
+            why = STRATUM_EMPTY if not s.event_ids else STRATUM_TOO_FEW
+            correct = s.statistic is None and s.p_value is None and s.not_run == why
+        if not correct:
+            wrong_state.append(s.label)
+    if wrong_state:
+        failures.append(
+            f"the strata {wrong_state} are not run exactly when they hold two events and two "
+            "baselines, with a p, or not run with the reason"
+        )
+    run = {
+        s.label: (s.statistic, s.p_value, len(s.event_ids), s.n_baselines)
+        for s in strata.strata
+        if _stratum_runs(s)
+    }
+    labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
+    table_rows = [row for row in reading.arms if row.arm in labels]
+    in_table = {
+        row.arm: (row.statistic, row.p_value, row.n_events, row.n_baselines)
+        for row in table_rows
+        if row.test == "A" and row.carrier == STRATA_RULE
+    }
+    if in_table != run or len(table_rows) != len(run):
+        failures.append(
+            "§8's table and the strata disagree: the table's stratum rows are not the strata run"
+        )
+    central_p = reading.decision.central_p
+    beside = [strata.headline_p, *(row.headline_p for row in table_rows)]
+    if any(p != central_p for p in beside):
+        failures.append(
+            f"the strata and their rows are read beside p = {beside}, not the central rule's "
+            f"{central_p}"
+        )
+    return failures
+
+
 def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-3 run; empty is a pass.
 
@@ -642,7 +886,9 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     - one **window rule** carries Test A's decision, Test B's locus, the lag readout and the gate;
     - the Test B **§7.6 reads** is at c = 0.5 and τ_s = 3, where its cuts are defined (§7.6;
       amendment 2026-10-01, second entry), so the quantities the report states beside the locus
-      are the ones it was read from.
+      are the ones it was read from;
+    - §8's **active-egg strata** are cut as §8 cuts them, on the events' own counts, and agree
+      with §8's table (:func:`strata_failures`).
 
     A record whose fields the report reads cannot be parsed gives one failure saying so: among
     them, a grid that is not §6.1's 24 combinations each once, and a rung not at τ_s = 15.
@@ -693,6 +939,7 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
             f"{profile.tau}: §7.6 is read at c = {LEVEL_LOCUS_C} and tau_s = {LEVEL_LOCUS_TAU}, "
             "so its quantities would not be the ones the locus was read from"
         )
+    failures.extend(strata_failures(reading))
     return failures
 
 
@@ -1598,6 +1845,54 @@ def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict
     }
 
 
+#: What the report states with §8's active-egg strata.
+STRATA_DECIDE_NOTHING: Final[str] = (
+    "§8's active-egg strata are reported beside its arms and decide nothing: no stratum changes a "
+    "§7.1 zone, a §7.2 verdict or a §7.4 outcome (§8, amendment 2026-11-10, sixth entry). Each "
+    "event is read against its own matched baselines; events with fewer than 4 active eggs enter "
+    "no stratum, and their count is stated (amendment 2026-10-08, fourth entry)."
+)
+
+
+def active_egg_strata_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
+    """Return §8's active-egg strata as the report states them, beside §8's arms.
+
+    The cell they re-read, the run's event count, the events under 4 active eggs with their
+    count, and each stratum's counts, statistic, permutation p and §8's reading beside the central
+    rule's p, or why it was not run. Every number is the record's, audited by
+    :func:`strata_failures`, which holds the p the strata are read beside to the central rule's.
+    """
+    strata = phase3.strata
+    central_p = phase3.decision.central_p
+    return {
+        "rule": strata.rule,
+        "cell": {
+            "T_seconds": strata.T_seconds,
+            "depth": strata.depth,
+            "kernel": strata.kernel,
+            "tau": strata.tau,
+        },
+        "n_events": strata.n_events,
+        "below_4": {"n_events": strata.n_below_4, "event_ids": list(strata.below_4)},
+        "headline_p": central_p,
+        "strata": [
+            {
+                "label": s.label,
+                "lower": s.lower,
+                "upper": s.upper,
+                "n_events": s.n_events,
+                "n_baselines": s.n_baselines,
+                "statistic": s.statistic,
+                "p_value": s.p_value,
+                "reading": None if s.p_value is None else arms_reading(s.p_value, central_p),
+                "not_run": s.not_run,
+            }
+            for s in strata.strata
+        ],
+        "decides": STRATA_DECIDE_NOTHING,
+    }
+
+
 #: Why each ledger entry the composer leaves unrun was not run.
 _NOT_RUN_REASONS: Final[dict[str, str]] = {
     "d2": NOT_RUN_PHASE5_LEDGER,
@@ -1841,6 +2136,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "lag_reading": lag_reading(phase3),
         "genuineness_gate": gate_axes(phase3),
         "arms": arms_table(phase3, phase5),
+        "active_egg_strata": active_egg_strata_reading(phase3),
         "ledger": ledger_report(ledger),
     }
 

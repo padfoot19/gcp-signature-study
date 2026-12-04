@@ -26,6 +26,7 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.supervised.combination import Zone
 from gcpsig.supervised.phase3 import record as rec
+from gcpsig.supervised.phase3 import reports as rp_strata
 from gcpsig.supervised.phase3.driver import prepare_phase3, run_phase3
 from gcpsig.supervised.phase3.run import Phase3Config, headline_test_c, phase3_verdict
 
@@ -56,6 +57,15 @@ EVENT_DAYS = tuple(date(2007, 3, d) for d in (5, 6, 7, 8, 9, 10, 11, 19))
 #: tile, a quarter of it in that span, stays under the bar and stays in the second window rule.
 SPARSE_EVENT = (date(2007, 3, 21), 18 * 3600)
 SPARSE_SECONDS = (18 * 3600 + 3150, 18 * 3600 + 3150 + 900)
+#: Egg 4 reports Monday to Thursday only, so the events of 5 to 8 and 19 March have four active
+#: eggs and §8's stratum [4, 15) runs, while those of 9 to 11 March have three and enter no stratum
+#: (amendment 2026-10-08, fourth entry). Over the headline events it holds about a sixth of the
+#: cells, so §6.8.6's egg axis keeps no admissible subset (a share in (0, 10%]).
+FOURTH_EGG_WEEKDAYS = (0, 1, 2, 3)
+
+
+def _eggs_on(day: date) -> int:
+    return 4 if day.weekday() in FOURTH_EGG_WEEKDAYS else 3
 
 
 def _registry() -> EventRegistry:
@@ -104,10 +114,11 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     writer = pq.ParquetWriter(d / "2007.parquet", PARQUET_SCHEMA)
     day = FIRST
     while day <= LAST:
-        valid = rng.random((86_400, 3)) < 0.98
+        n_eggs = _eggs_on(day)
+        valid = rng.random((86_400, n_eggs)) < 0.98
         if day == SPARSE_EVENT[0]:
             a, b = SPARSE_SECONDS
-            valid[a:b] = rng.random((b - a, 3)) < 0.5
+            valid[a:b] = rng.random((b - a, n_eggs)) < 0.5
         t, e = np.nonzero(valid)
         seconds = pd.date_range(pd.Timestamp(day, tz="UTC"), periods=86_400, freq="s")
         trials = rng.binomial(200, 0.5, size=t.size).astype(np.float32)
@@ -115,7 +126,7 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             pa.table(
                 {
                     "timestamp": pa.array(seconds[t]),
-                    "egg_id": np.asarray((1, 2, 3), dtype=np.int32)[e],
+                    "egg_id": np.asarray((1, 2, 3, 4), dtype=np.int32)[e],
                     "trial_sum": trials,
                     # About 2% of trials flagged, so §8's out-of-bound arm reads other data than
                     # the primary analysis, which keeps them (the flag is synthetic: §4.2's is
@@ -376,6 +387,7 @@ def test_the_run_reads_the_blocks_p_and_its_own_zones(
         "egg-1",
         "egg-2",
         "egg-3",
+        "egg-4",
         "year-2007",
         "leverage-decile",
         "count-tertile-1",
@@ -524,7 +536,8 @@ def test_the_record_carries_the_gates_per_axis_report(ran: dict[str, Any]) -> No
             assert axis["status"] == "non_triggering_by_construction"
             assert axis["min_es_without"] is None
         assert axis["min_es_without_all_subsets"] == min(r["es_without"] for r in axis["rows"])
-    # Three eggs, each a third of the cells, and one year holding every event: the egg and
+    # Four eggs, each above a tenth of the cells (egg 4, Monday to Thursday only, about a sixth),
+    # and one year holding every event: the egg and
     # temporal axes have no admissible subset on this archive.
     assert axes["egg_identity"]["status"] == "non_triggering_by_construction"
     assert axes["temporal"]["status"] == "non_triggering_by_construction"
@@ -574,6 +587,93 @@ def test_the_outcome_composers_reader_reads_the_drivers_record(
     assert reading.period_event_ids == tuple(body["period_rule"]["event_ids"])
     assert reading.lag_excess == body["test_b_carrying_locus"]["lag_excess"]
     assert len(reading.arms) == body["arms"]["count"]
+    # §8's strata pass the reader's audits on the driver's own record: one stratum run, its row
+    # in the table, and the events under 4 counted.
+    strata = body["active_egg_strata"]
+    assert reading.strata.n_below_4 == strata["below_4"]["n_events"] > 0
+    assert [s.p_value is not None for s in reading.strata.strata] == [True, False, False]
+    assert [r.arm for r in reading.arms if r.arm.startswith("active eggs")] == [
+        "active eggs [4, 15)"
+    ]
+
+
+def test_the_record_carries_the_active_egg_strata(
+    setting: dict[str, Any], ran: dict[str, Any]
+) -> None:
+    """§8: the primary analysis stratified by the event window's active-egg count into [4, 15),
+    [15, 40) and 40 or more, each event against its own matched baselines; events under 4 enter
+    none and are counted (amendment 2026-10-08, fourth entry). Oracles: each headline event's
+    count is its window's ``Window.egg_ids`` read by ``build_window``, and the eggs written for
+    its weekday (:data:`FOURTH_EGG_WEEKDAYS`); its stratum is cut by hand on that count; the
+    stratum's Test A is ``run_test_a_on_features`` on its events' rows and their own baselines'
+    rows, on ``SeedSequence(root_seed, (7401, 0))``."""
+    from gcpsig.paths.window import build_window
+    from gcpsig.supervised.test_a import run_test_a_on_features
+
+    body, headline, prepared = ran["body"], ran["headline"], ran["prepared"]
+    block = body["active_egg_strata"]
+    starts = {w.event_id: w.t_start for w, _ in prepared.headline_matched}
+    counts = {}
+    for event in headline.event_ids:
+        window = build_window(setting["dir"], starts[event], 900)
+        counts[event] = len(window.egg_ids)
+        assert counts[event] == _eggs_on(starts[event].date())
+    assert block["events"] == [{"event": e, "active_eggs": counts[e]} for e in headline.event_ids]
+    four = tuple(e for e in headline.event_ids if counts[e] == 4)
+    three = tuple(e for e in headline.event_ids if counts[e] == 3)
+    assert len(four) >= 2 and len(three) >= 2 and len(four) + len(three) == len(headline.event_ids)
+    assert block["below_4"] == {"n_events": len(three), "event_ids": list(three)}
+    assert block["n_events"] == len(headline.event_ids)
+    assert (block["rule"], block["T_seconds"], block["depth"], block["kernel"], block["tau"]) == (
+        "central",
+        900,
+        5,
+        "linear",
+        3,
+    )
+    low, middle, top = block["strata"]
+    assert (low["event_ids"], middle["event_ids"], top["event_ids"]) == (list(four), [], [])
+    assert (middle["not_run"], top["not_run"]) == (rp_strata.STRATUM_EMPTY,) * 2
+    assert (middle["n_baselines"], top["n_baselines"]) == (0, 0)
+    events, baselines = headline.at_depth(5)
+    ev = [i for i, e in enumerate(headline.event_ids) if e in four]
+    bl = [i for i, e in enumerate(headline.baseline_event_ids) if e in four]
+    sequence = np.random.SeedSequence(CONFIG.root_seed, spawn_key=(7_401, 0))
+    direct = run_test_a_on_features(
+        events[ev],
+        baselines[bl],
+        depth=5,
+        T_seconds=900,
+        c_phi=CONFIG.c_phi,
+        kernel="linear",
+        B=CONFIG.B,
+        seed=int(sequence.generate_state(1, dtype=np.uint32)[0]),
+        exploratory_reason=CONFIG.exploratory_reason,
+    )
+    assert (low["statistic"], low["p_value"], low["not_run"]) == (
+        direct.mmd_squared,
+        direct.p_value,
+        None,
+    )
+    assert (low["n_events"], low["n_baselines"]) == (len(four), len(bl))
+    # Read beside the central rule's p, and in §8's table as one row, after the arm's.
+    central_p = body["test_a_decision"]["central_p"]
+    assert block["headline_p"] == central_p
+    rows = [r for r in body["arms"]["rows"] if r["arm"].startswith("active eggs")]
+    assert rows == [
+        {
+            "arm": "active eggs [4, 15)",
+            "test": "A",
+            "statistic": direct.mmd_squared,
+            "p_value": direct.p_value,
+            "n_events": len(four),
+            "n_baselines": len(bl),
+            "headline_p": central_p,
+            "reading": rp_strata.arms_reading(direct.p_value, central_p),
+            "carrier": "central",
+        }
+    ]
+    assert body["arms"]["rows"][-1]["arm"] == "active eggs [4, 15)"
 
 
 def test_the_composer_fixtures_record_has_the_drivers_shape(ran: dict[str, Any]) -> None:
@@ -599,6 +699,11 @@ def test_the_composer_fixtures_record_has_the_drivers_shape(ran: dict[str, Any])
         "test_b_locus_rule",
         "gate",
         "arms",
+        # Read by the composer since 2026-12-04: §6.1's table of 24 and the τ_s = 15 rung; and
+        # §8's active-egg strata.
+        "test_a_grid",
+        "tau_rung",
+        "active_egg_strata",
     )
     for key in read:
         assert shapes_agree(shape(fake[key]), shape(real[key])), key

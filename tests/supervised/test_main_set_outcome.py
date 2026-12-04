@@ -63,6 +63,7 @@ from gcpsig.supervised.outcome import (
     Phase5Resolution,
     assemble_reported_outcome,
 )
+from gcpsig.supervised.phase3 import reports as rp
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.period import prepare_period_blocks
 from gcpsig.supervised.phase3.run import Phase3Config
@@ -1279,6 +1280,63 @@ class TestBesideTheOutcome:
         assert arms["not_run"]["phase4"] == mso.NOT_BUILT_PHASE4_ARMS
         assert arms["outside_the_ledger"] is True
 
+    def test_the_active_egg_strata_are_stated_beside_the_arms(self, world: World) -> None:
+        """§8: "stratified by the event window's number of active eggs into [4, 15), [15, 40) and
+        40 or more ... events with fewer than 4 active eggs enter no stratum, and their count is
+        reported" (amendment 2026-10-08, fourth entry). Oracle: the fixture's counts cut by hand
+        (``main_set_records.STRATA_EGGS``: 2 and 3 under 4; 4 and 14; 15 and 39; 40 alone), the
+        record's own statistics and p's, and §8's reading of each beside the central rule's p."""
+        recorded = _phase3_doc(world)["active_egg_strata"]
+        report = mso.compose_outcome_report(world.inputs())
+        stated = report["active_egg_strata"]
+        assert stated["below_4"] == {"n_events": 2, "event_ids": [101, 102]}
+        assert stated["n_events"] == 7 == len(recs.STRATA_EGGS)
+        assert stated["cell"] == {"T_seconds": 900, "depth": 5, "kernel": "linear", "tau": 3}
+        assert stated["rule"] == "central"
+        central_p = _phase3_doc(world)["test_a_decision"]["central_p"]
+        assert stated["headline_p"] == central_p == 0.25
+        rows = stated["strata"]
+        assert [(r["label"], r["lower"], r["upper"]) for r in rows] == [
+            ("active eggs [4, 15)", 4, 15),
+            ("active eggs [15, 40)", 15, 40),
+            ("active eggs >= 40", 40, None),
+        ]
+        assert [r["n_events"] for r in rows] == [2, 2, 1]
+        for row, block in zip(rows, recorded["strata"], strict=True):
+            assert (row["statistic"], row["p_value"]) == (block["statistic"], block["p_value"])
+            assert (row["n_baselines"], row["not_run"]) == (block["n_baselines"], block["not_run"])
+        # p = 0.03 rejects where the central p = 0.25 does not; 0.7 agrees; 40 or more not run.
+        assert rows[0]["reading"].startswith("rejects where the headline does not")
+        assert rows[1]["reading"] == "agrees with the headline"
+        assert rows[2]["reading"] is None
+        assert rows[2]["not_run"] == rp.STRATUM_TOO_FEW
+        assert stated["decides"] == mso.STRATA_DECIDE_NOTHING
+        # The strata run are rows of §8's one table too, after the arms'.
+        arms = [r for r in report["arms"]["rows"] if r["arm"].startswith("active eggs")]
+        assert [(r["arm"], r["p_value"]) for r in arms] == [
+            ("active eggs [4, 15)", 0.03),
+            ("active eggs [15, 40)", 0.7),
+        ]
+
+    def test_the_strata_decide_nothing(self, world: World) -> None:
+        """§8: no arm "changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome". Every stratum's p
+        moved to 0.001, in the block and its row alike, leaves the outcome as it was."""
+        before = mso.compose_outcome_report(world.inputs())
+
+        def reject(d: dict[str, Any]) -> None:
+            for block in d["active_egg_strata"]["strata"]:
+                if block["p_value"] is not None:
+                    block["p_value"] = 0.001
+            for row in d["arms"]["rows"]:
+                if row["arm"].startswith("active eggs"):
+                    row["p_value"] = 0.001
+
+        world.edit("phase3", reject)
+        after = mso.compose_outcome_report(world.inputs())
+        assert [r["p_value"] for r in after["active_egg_strata"]["strata"]] == [0.001, 0.001, None]
+        assert after["outcome"] == before["outcome"]
+        assert after["phase3"] == before["phase3"]
+
     def test_the_report_states_phase_5_s_d2_and_1_over_ipr_per_arm(self, world: World) -> None:
         """The primary arm's D² and 1/IPR are the ledger's; §8's arms' are stated beside them,
         each its own record block's, outside the ledger as the arms are. The fixture's error-list
@@ -1403,6 +1461,128 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_rung_at_another_tau": lambda d: d["tau_rung"].update(tau=3),
     "a_rung_test_b_at_another_tau": lambda d: d["tau_rung"]["test_b"].update(tau=3),
     "a_rung_short_a_level": lambda d: d["tau_rung"]["test_b"]["level_p_values_unadjusted"].pop("5"),
+    # §8's active-egg strata: each change below is seen by one audit of strata_failures alone.
+    "no_strata_block": lambda d: d.pop("active_egg_strata"),
+    "an_egg_count_as_a_float": lambda d: d["active_egg_strata"]["events"][0].update(
+        active_eggs=2.0
+    ),
+    # Event 101's 2 eggs as True (1) or -1: either is under 4, so only the parse sees it.
+    "an_egg_count_as_a_bool": lambda d: d["active_egg_strata"]["events"][0].update(
+        active_eggs=True
+    ),
+    "a_negative_egg_count": lambda d: d["active_egg_strata"]["events"][0].update(active_eggs=-1),
+    "an_event_counted_twice": lambda d: d["active_egg_strata"]["events"].append(
+        dict(d["active_egg_strata"]["events"][0])
+    ),
+    "a_statistic_as_text": lambda d: d["active_egg_strata"]["strata"][2].update(statistic="none"),
+    "the_strata_beside_no_p": lambda d: d["active_egg_strata"].update(headline_p="0.25"),
+    "a_stratum_row_beside_another_p": lambda d: _stratum_row(d, "active eggs [15, 40)").update(
+        headline_p=0.5
+    ),
+    "a_stratum_twice_in_the_table": lambda d: [
+        d["arms"]["rows"].append(dict(_stratum_row(d, "active eggs [4, 15)"))),
+        d["arms"].update(count=len(d["arms"]["rows"])),
+    ],
+    "a_stratum_row_read_as_test_b": lambda d: _stratum_row(d, "active eggs [4, 15)").update(
+        test="B"
+    ),
+    "a_stratum_row_on_the_period_rule": lambda d: _stratum_row(d, "active eggs [4, 15)").update(
+        carrier="period"
+    ),
+    "the_strata_on_the_period_rule": lambda d: d["active_egg_strata"].update(rule="period"),
+    "the_strata_at_another_t": lambda d: d["active_egg_strata"].update(T_seconds=300),
+    "a_stratum_cut_at_16": lambda d: d["active_egg_strata"]["strata"][1].update(lower=16),
+    "an_event_counted_into_another_stratum": lambda d: _egg_count(d, 104, 15),
+    "an_event_counted_under_4": lambda d: _egg_count(d, 103, 3),
+    "a_stratum_count_off_its_events": lambda d: d["active_egg_strata"]["strata"][0].update(
+        n_events=3
+    ),
+    "the_count_under_4_off_its_events": lambda d: d["active_egg_strata"]["below_4"].update(
+        n_events=3
+    ),
+    "the_run_counts_another_n": lambda d: d["active_egg_strata"].update(n_events=8),
+    "a_small_stratum_with_another_reason": lambda d: d["active_egg_strata"]["strata"][2].update(
+        not_run=rp.STRATUM_EMPTY
+    ),
+    "a_stratum_p_above_1": lambda d: _stratum_field(d, 1, "p_value", 1.5),
+    "a_run_stratum_without_a_statistic": lambda d: _stratum_field(d, 0, "statistic", None),
+    "a_run_stratum_without_a_p": lambda d: _stratum_field(d, 0, "p_value", None),
+    "a_run_stratum_with_a_reason": lambda d: d["active_egg_strata"]["strata"][0].update(
+        not_run=rp.STRATUM_TOO_FEW
+    ),
+    "a_stratum_not_run_with_a_statistic": lambda d: d["active_egg_strata"]["strata"][2].update(
+        statistic=1e-6
+    ),
+    "a_stratum_not_run_with_a_p": lambda d: d["active_egg_strata"]["strata"][2].update(p_value=0.5),
+    "an_empty_stratum_with_the_small_reason": lambda d: _empty_the_top(d, rp.STRATUM_TOO_FEW),
+    "the_strata_at_another_depth": lambda d: d["active_egg_strata"].update(depth=4),
+    "the_strata_with_the_rbf_kernel": lambda d: d["active_egg_strata"].update(kernel="rbf"),
+    "the_strata_at_another_tau": lambda d: d["active_egg_strata"].update(tau=15),
+    "the_count_under_4_names_another_event": lambda d: d["active_egg_strata"]["below_4"].update(
+        event_ids=[101, 103]
+    ),
+    "a_stratum_row_missing_from_the_table": lambda d: _drop_stratum_row(d, "active eggs [4, 15)"),
+    "a_stratum_row_off_its_stratum": lambda d: _stratum_row(d, "active eggs [15, 40)").update(
+        p_value=0.69
+    ),
+    "the_strata_beside_another_p": lambda d: [
+        d["active_egg_strata"].update(headline_p=0.5),
+        *(
+            row.update(headline_p=0.5)
+            for row in d["arms"]["rows"]
+            if row["arm"].startswith("active eggs")
+        ),
+    ],
+}
+
+
+def _egg_count(d: dict[str, Any], event: int, count: int) -> None:
+    """Record ``event``'s active-egg count as ``count``, its stratum lists left as they were."""
+    for entry in d["active_egg_strata"]["events"]:
+        if entry["event"] == event:
+            entry["active_eggs"] = count
+
+
+def _stratum_row(d: dict[str, Any], label: str) -> dict[str, Any]:
+    row: dict[str, Any] = next(r for r in d["arms"]["rows"] if r["arm"] == label)
+    return row
+
+
+def _stratum_field(d: dict[str, Any], k: int, field: str, value: Any) -> None:
+    """Set stratum ``k``'s ``field`` in the block and in its row of §8's table alike."""
+    block = d["active_egg_strata"]["strata"][k]
+    block[field] = value
+    _stratum_row(d, block["label"])[field] = value
+
+
+def _empty_the_top(d: dict[str, Any], reason: str) -> None:
+    """Move event 107 from 40 eggs to 39, so [15, 40) holds three events and 40 or more none, the
+    empty stratum recorded not run with ``reason``. With :data:`rp.STRATUM_EMPTY` it is §8's."""
+    _egg_count(d, 107, 39)
+    middle, top = d["active_egg_strata"]["strata"][1:]
+    middle["event_ids"].append(107)
+    _stratum_field(d, 1, "n_events", 3)
+    top.update(event_ids=[], n_events=0, n_baselines=0, not_run=reason)
+
+
+def _drop_stratum_row(d: dict[str, Any], label: str) -> None:
+    d["arms"]["rows"] = [r for r in d["arms"]["rows"] if r["arm"] != label]
+    d["arms"]["count"] = len(d["arms"]["rows"])
+
+
+def _one_baseline_in_the_middle(d: dict[str, Any]) -> None:
+    """[15, 40)'s two events with one baseline between them, recorded not run, its row gone."""
+    d["active_egg_strata"]["strata"][1].update(
+        n_baselines=1, statistic=None, p_value=None, not_run=rp.STRATUM_TOO_FEW
+    )
+    _drop_stratum_row(d, "active eggs [15, 40)")
+
+
+#: Strata records §8 accepts that differ from the fixture's, each read without a failure.
+_STRATA_ACCEPTED: dict[str, Callable[[dict[str, Any]], Any]] = {
+    # [15, 40)'s two events with one baseline between them: the unbiased MMD² needs two.
+    "two_events_and_one_baseline_not_run": lambda d: _one_baseline_in_the_middle(d),
+    "an_empty_stratum_not_run": lambda d: _empty_the_top(d, rp.STRATUM_EMPTY),
 }
 
 
@@ -1410,6 +1590,16 @@ class TestThePhase3Guards:
     def test_the_unchanged_record_reads(self, world: World) -> None:
         config = Phase3Config.from_registered(world.registered)
         assert mso.phase3_record_failures(_phase3_doc(world), config=config) == []
+
+    @pytest.mark.parametrize("name", sorted(_STRATA_ACCEPTED))
+    def test_a_stratum_not_run_as_section_8_reads_it_is_read(self, world: World, name: str) -> None:
+        """Oracle: the run state §6.1's estimator gives each stratum by its own counts, two events
+        and two baselines or not run. A stratum recorded not run where the estimator is undefined,
+        with its row absent from §8's table, is §8's record and is read."""
+        doc = copy.deepcopy(_phase3_doc(world))
+        _STRATA_ACCEPTED[name](doc)
+        config = Phase3Config.from_registered(world.registered)
+        assert mso.phase3_record_failures(doc, config=config) == []
 
     @pytest.mark.parametrize("name", sorted(_PHASE3_ONE_CHANGE))
     def test_one_change_is_refused(self, world: World, name: str) -> None:
@@ -1455,6 +1645,44 @@ class TestThePhase3Guards:
             world.edit("phase3", _PHASE3_ONE_CHANGE[name])
         assert script.main(world.argv()) == status
         assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+
+class TestTheStrataGuardsThroughTheDriver:
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("an_event_counted_into_another_stratum", 1),
+            ("the_run_counts_another_n", 1),
+            ("a_stratum_cut_at_16", 1),
+            ("a_stratum_row_missing_from_the_table", 1),
+            ("no_strata_block", 1),
+            # The mirror: a change every strata audit accepts.
+            ("unchanged", 0),
+        ],
+    )
+    def test_the_strata_audits_refuse_through_the_driver(
+        self, world: World, name: str, status: int
+    ) -> None:
+        """§8's active-egg strata audited through ``scripts/study1_outcome.py``: a record whose
+        strata are not cut by its events' own counts, do not sum to its event count, are not cut
+        at §8's edges, or disagree with §8's table, exits 1 and writes nothing. The mirror moves
+        event 104 from 14 to 4 active eggs, still [4, 15), and stratum [4, 15)'s p in the block and
+        its row alike; it is read, and the report states the moved p."""
+        if name == "unchanged":
+
+            def accepted(d: dict[str, Any]) -> None:
+                _egg_count(d, 104, 4)
+                _stratum_field(d, 0, "p_value", 0.04)
+
+            world.edit("phase3", accepted)
+        else:
+            world.edit("phase3", _PHASE3_ONE_CHANGE[name])
+        assert script.main(world.argv()) == status
+        out = world.out / mso.OUTCOME_REPORT_FILE
+        assert out.exists() is (status == 0)
+        if status == 0:
+            stated = json.loads(out.read_text())["active_egg_strata"]
+            assert stated["strata"][0]["p_value"] == 0.04
 
 
 #: One change each to the Phase-5 record, every one a single audit's.
