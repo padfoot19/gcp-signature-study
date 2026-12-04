@@ -1713,6 +1713,8 @@ class TestTheArmsTable:
             ("central", label) for label in _SECTION_6_4_PERTURBATIONS
         }
         assert reading.test_d["period"] == {}
+        # The reading holds the twelve and not the curve's unperturbed run, which is the headline.
+        assert set(reading.test_d["central"]) == _SECTION_6_4_PERTURBATIONS
         twelve = copy.deepcopy(_phase3_doc(world)["period_rule"]["test_d"])
         world.edit("phase3", no_events({}))
         with pytest.raises(mso.OutcomeInputError) as read:
