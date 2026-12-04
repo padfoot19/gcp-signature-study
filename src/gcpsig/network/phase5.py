@@ -70,13 +70,12 @@ from gcpsig.config import RNG_SEED
 from gcpsig.mmd import (
     PermutationResult,
     ProtocolViolationError,
-    linear_mmd_squared,
-    permutation_test,
     rbf_mmd_squared,
     require_prereg_permutations,
 )
 from gcpsig.mmd.bootstrap import rbf_event_bootstrap_interval
-from gcpsig.mmd.kernels import median_heuristic_sigma
+from gcpsig.mmd.kernels import linear_gram, median_heuristic_sigma, rbf_gram
+from gcpsig.mmd.permutation import gram_permutation_test
 from gcpsig.network.matrix import PHASE5_DEPTH
 from gcpsig.network.statistics import (
     correlation_matrix,
@@ -614,6 +613,27 @@ def _rbf_statistic(
     return rbf_mmd_squared(X, Y, sigma=None)
 
 
+def _rbf_pooled_gram(
+    X: npt.NDArray[np.float64], Y: npt.NDArray[np.float64]
+) -> npt.NDArray[np.float64]:
+    """Return the RBF Gram of ``Z = X ∪ Y`` at the median-heuristic σ, the pooled sample's.
+
+    What :func:`_rbf_statistic` builds on every draw, built once (``gram_permutation_test``):
+    σ and every entry are the same under any partition of the pool, bit for bit at Phase 5's
+    production geometry (``docs/optimization_ledger.md``, 2026-12-04).
+    """
+    pooled = np.vstack([X, Y])
+    return rbf_gram(pooled, pooled, median_heuristic_sigma(X, Y))
+
+
+def _linear_pooled_gram(
+    X: npt.NDArray[np.float64], Y: npt.NDArray[np.float64]
+) -> npt.NDArray[np.float64]:
+    """Return the linear Gram of ``Z = X ∪ Y``: what ``linear_mmd_squared`` builds each draw."""
+    pooled = np.vstack([X, Y])
+    return linear_gram(pooled, pooled)
+
+
 def _scalar_mmd(
     event_col: npt.NDArray[np.float64],
     baseline_col: npt.NDArray[np.float64],
@@ -621,7 +641,138 @@ def _scalar_mmd(
     seed: int,
 ) -> PermutationResult:
     """Linear-kernel univariate two-sample MMD on a scalar feature column."""
-    return permutation_test(event_col, baseline_col, linear_mmd_squared, B, seed=seed)
+    return gram_permutation_test(event_col, baseline_col, _linear_pooled_gram, B, seed=seed)
+
+
+@dataclass(frozen=True, eq=False)
+class _Inputs:
+    """What :func:`run_phase5`'s guards admit and its summaries read, before any test."""
+
+    event_summaries: list[_WindowSummary]
+    baseline_summaries: list[_WindowSummary]
+    event_triples: npt.NDArray[np.float64]
+    baseline_triples: npt.NDArray[np.float64]
+    n_event: int
+    n_baseline: int
+    active_egg_counts: tuple[int, ...]
+    off_event_set: int | None
+    null_draws: int | None
+
+
+def _read_inputs(
+    event_windows: Sequence[Window],
+    baseline_windows: Sequence[Window],
+    *,
+    B: int,
+    exploratory_reason: str | None,
+    active_set_shortfall_reason: str | None,
+    null_draws: int | None,
+    baseline_events: Sequence[int] | None,
+    null_table: NullTable | None,
+) -> _Inputs:
+    """Apply :func:`run_phase5`'s guards and read its windows' summaries and triples.
+
+    Shared by :func:`run_phase5` and :func:`phase5_joint_headline`, so the joint headline read
+    alone passes the same guards on the same windows. Raises as :func:`run_phase5` does.
+    """
+    if isinstance(exploratory_reason, str) and not exploratory_reason.strip():
+        # `require_prereg_permutations` checks `isinstance(..., str)` and returns, so `""`
+        # walks through the guard that rejects `True` — and this is the sole §6.7 verdict
+        # entry point, so a blank reason runs a reported verdict at B = 50. Checked here
+        # because this function already refuses a blank `active_set_shortfall_reason`, and
+        # an entry point that validates one of its two reason parameters is the defect.
+        # The CANONICAL fix is at `mmd.permutation.require_prereg_permutations`, which would
+        # close the same hole at all ten call sites; when that lands, this becomes redundant.
+        raise ValueError(
+            "exploratory_reason must be a non-blank reason; got "
+            f"{exploratory_reason!r}. Pass a reason, never a placeholder."
+        )
+    require_prereg_permutations(
+        B,
+        context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+        exploratory_reason=exploratory_reason,
+    )
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    n_event = len(event_windows)
+    n_baseline = len(baseline_windows)
+    if n_event < 2 or n_baseline < 2:
+        raise ValueError(
+            "Phase 5 needs ≥2 event and ≥2 baseline windows for the unbiased MMD²; "
+            f"got {n_event} event, {n_baseline} baseline"
+        )
+
+    if active_set_shortfall_reason is not None:
+        if not isinstance(active_set_shortfall_reason, str):
+            raise TypeError(
+                "active_set_shortfall_reason must be a reason string or None; got "
+                f"{type(active_set_shortfall_reason).__name__}"
+            )
+        if not active_set_shortfall_reason.strip():
+            # `""` is the canonical placeholder: exactly as cheap to type as `True`, which
+            # the TypeError above rejects, and it then makes `active_set_shortfall` FALSY —
+            # reinstating the false disclosure the unconditional echo just removed.
+            raise ValueError(
+                "active_set_shortfall_reason must be a non-blank reason; got "
+                f"{active_set_shortfall_reason!r}. Pass a reason, never a placeholder."
+            )
+    active_egg_counts = _active_egg_counts(event_windows, baseline_windows)
+    off_event_set = (
+        None
+        if baseline_events is None
+        else _baselines_off_event_set(event_windows, baseline_windows, baseline_events)
+    )
+    if off_event_set and active_set_shortfall_reason is None:
+        raise ProtocolViolationError(
+            f"Phase 5 (§6.7): {off_event_set} baseline windows' active eggs are not their own "
+            "event's. §6.7 prefers an exact active-egg-set match and requires its shortfall "
+            "flag where an event falls back to the §4.5 ±2 count criterion — pass "
+            "active_set_shortfall_reason to declare that fallback."
+        )
+    if (
+        baseline_events is None
+        and len(active_egg_counts) > 1
+        and active_set_shortfall_reason is None
+    ):
+        raise ProtocolViolationError(
+            "Phase 5 (§6.7) was handed windows carrying "
+            f"{len(active_egg_counts)} different active-egg counts {active_egg_counts}. "
+            "The spectral-radius and participation-ratio summaries are near-deterministic "
+            "in N, so this contrast reports composition, not correlation. §6.7 prefers an "
+            "exact active-egg-set match for exactly this reason and requires its shortfall "
+            "flag when falling back to the §4.5 ±2 count criterion — pass "
+            "active_set_shortfall_reason to declare that fallback."
+        )
+
+    if null_table is None:
+        require_null_draws(
+            null_draws,
+            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+            exploratory_reason=exploratory_reason,
+        )
+    else:
+        require_null_table(
+            null_table,
+            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+            exploratory_reason=exploratory_reason,
+        )
+        null_draws = null_table.draws
+    event_summaries = [_summarise_window(w, null_draws, null_table) for w in event_windows]
+    baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baseline_windows]
+
+    event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
+    baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
+    return _Inputs(
+        event_summaries=event_summaries,
+        baseline_summaries=baseline_summaries,
+        event_triples=event_triples,
+        baseline_triples=baseline_triples,
+        n_event=n_event,
+        n_baseline=n_baseline,
+        active_egg_counts=active_egg_counts,
+        off_event_set=off_event_set,
+        null_draws=null_draws,
+    )
 
 
 def run_phase5(
@@ -780,93 +931,21 @@ def run_phase5(
         Also if ``baseline_events`` does not name one event, in range, for each baseline, or
         leaves an event with no baseline: §4.5 excludes an event with none from the contrast.
     """
-    if isinstance(exploratory_reason, str) and not exploratory_reason.strip():
-        # `require_prereg_permutations` checks `isinstance(..., str)` and returns, so `""`
-        # walks through the guard that rejects `True` — and this is the sole §6.7 verdict
-        # entry point, so a blank reason runs a reported verdict at B = 50. Checked here
-        # because this function already refuses a blank `active_set_shortfall_reason`, and
-        # an entry point that validates one of its two reason parameters is the defect.
-        # The CANONICAL fix is at `mmd.permutation.require_prereg_permutations`, which would
-        # close the same hole at all ten call sites; when that lands, this becomes redundant.
-        raise ValueError(
-            "exploratory_reason must be a non-blank reason; got "
-            f"{exploratory_reason!r}. Pass a reason, never a placeholder."
-        )
-    require_prereg_permutations(
-        B,
-        context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+    inputs = _read_inputs(
+        event_windows,
+        baseline_windows,
+        B=B,
         exploratory_reason=exploratory_reason,
+        active_set_shortfall_reason=active_set_shortfall_reason,
+        null_draws=null_draws,
+        baseline_events=baseline_events,
+        null_table=null_table,
     )
-    if B < 1:
-        raise ValueError(f"B must be ≥ 1; got B={B}")
-    n_event = len(event_windows)
-    n_baseline = len(baseline_windows)
-    if n_event < 2 or n_baseline < 2:
-        raise ValueError(
-            "Phase 5 needs ≥2 event and ≥2 baseline windows for the unbiased MMD²; "
-            f"got {n_event} event, {n_baseline} baseline"
-        )
-
-    if active_set_shortfall_reason is not None:
-        if not isinstance(active_set_shortfall_reason, str):
-            raise TypeError(
-                "active_set_shortfall_reason must be a reason string or None; got "
-                f"{type(active_set_shortfall_reason).__name__}"
-            )
-        if not active_set_shortfall_reason.strip():
-            # `""` is the canonical placeholder: exactly as cheap to type as `True`, which
-            # the TypeError above rejects, and it then makes `active_set_shortfall` FALSY —
-            # reinstating the false disclosure the unconditional echo just removed.
-            raise ValueError(
-                "active_set_shortfall_reason must be a non-blank reason; got "
-                f"{active_set_shortfall_reason!r}. Pass a reason, never a placeholder."
-            )
-    active_egg_counts = _active_egg_counts(event_windows, baseline_windows)
-    off_event_set = (
-        None
-        if baseline_events is None
-        else _baselines_off_event_set(event_windows, baseline_windows, baseline_events)
-    )
-    if off_event_set and active_set_shortfall_reason is None:
-        raise ProtocolViolationError(
-            f"Phase 5 (§6.7): {off_event_set} baseline windows' active eggs are not their own "
-            "event's. §6.7 prefers an exact active-egg-set match and requires its shortfall "
-            "flag where an event falls back to the §4.5 ±2 count criterion — pass "
-            "active_set_shortfall_reason to declare that fallback."
-        )
-    if (
-        baseline_events is None
-        and len(active_egg_counts) > 1
-        and active_set_shortfall_reason is None
-    ):
-        raise ProtocolViolationError(
-            "Phase 5 (§6.7) was handed windows carrying "
-            f"{len(active_egg_counts)} different active-egg counts {active_egg_counts}. "
-            "The spectral-radius and participation-ratio summaries are near-deterministic "
-            "in N, so this contrast reports composition, not correlation. §6.7 prefers an "
-            "exact active-egg-set match for exactly this reason and requires its shortfall "
-            "flag when falling back to the §4.5 ±2 count criterion — pass "
-            "active_set_shortfall_reason to declare that fallback."
-        )
-
-    if null_table is None:
-        require_null_draws(
-            null_draws,
-            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
-            exploratory_reason=exploratory_reason,
-        )
-    else:
-        require_null_table(
-            null_table,
-            context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
-            exploratory_reason=exploratory_reason,
-        )
-        null_draws = null_table.draws
-    event_summaries = [_summarise_window(w, null_draws, null_table) for w in event_windows]
-    baseline_summaries = [_summarise_window(w, null_draws, null_table) for w in baseline_windows]
-
-    event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
-    baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
+    event_summaries, baseline_summaries = inputs.event_summaries, inputs.baseline_summaries
+    event_triples, baseline_triples = inputs.event_triples, inputs.baseline_triples
+    n_event, n_baseline = inputs.n_event, inputs.n_baseline
+    active_egg_counts, off_event_set = inputs.active_egg_counts, inputs.off_event_set
+    null_draws = inputs.null_draws
 
     # One child seed per reported quantity — 3 per-summary tests + joint + D⁽²⁾ — NOT one
     # per permutation_test call: nine calls run on these five streams, because each headline
@@ -884,15 +963,17 @@ def run_phase5(
                 event_mean=float(event_col.mean()),
                 baseline_mean=float(baseline_col.mean()),
                 headline=_scalar_mmd(event_col, baseline_col, B, seeds[col]),
-                robustness=permutation_test(
-                    event_col, baseline_col, _rbf_statistic, B, seed=seeds[col]
+                robustness=gram_permutation_test(
+                    event_col, baseline_col, _rbf_pooled_gram, B, seed=seeds[col]
                 ),
             )
         )
 
     # --- joint triple test on coordinate-standardised M_b triples ---
     event_std, baseline_std = _standardise_pooled(event_triples, baseline_triples)
-    joint_headline = permutation_test(event_std, baseline_std, _rbf_statistic, B, seed=seeds[3])
+    joint_headline = gram_permutation_test(
+        event_std, baseline_std, _rbf_pooled_gram, B, seed=seeds[3]
+    )
     joint_interval = None
     if bootstrap_resamples is not None:
         if bootstrap_seed is None:
@@ -904,8 +985,8 @@ def run_phase5(
             n_boot=bootstrap_resamples,
             seed=bootstrap_seed,
         )
-    joint_robustness = permutation_test(
-        event_std, baseline_std, linear_mmd_squared, B, seed=seeds[3]
+    joint_robustness = gram_permutation_test(
+        event_std, baseline_std, _linear_pooled_gram, B, seed=seeds[3]
     )
 
     # --- exploratory D⁽²⁾ second-moment test (the (iv) / Outcome-8 nonlinear target) ---
@@ -948,3 +1029,42 @@ def run_phase5(
         baselines_off_event_set=off_event_set,
         joint_interval=joint_interval,
     )
+
+
+def phase5_joint_headline(
+    event_windows: Sequence[Window],
+    baseline_windows: Sequence[Window],
+    *,
+    B: int,
+    seed: int | None = None,
+    exploratory_reason: str | None = None,
+    active_set_shortfall_reason: str | None = None,
+    null_draws: int | None = NULL_DRAWS,
+    baseline_events: Sequence[int] | None = None,
+    null_table: NullTable | None = None,
+) -> PermutationResult:
+    """Return Phase 5's joint headline alone, as :func:`run_phase5` reports it.
+
+    The same windows, guards, seed and draws as :func:`run_phase5`'s ``joint_headline``.
+
+    For a calibration that reads only the joint headline's p, as §6.9.9's validation reads
+    Phase 5's (amendment 2026-12-03, second entry), so the other eight tests are not run.
+
+    Raises
+    ------
+    ProtocolViolationError, TypeError, ValueError
+        As :func:`run_phase5`.
+    """
+    inputs = _read_inputs(
+        event_windows,
+        baseline_windows,
+        B=B,
+        exploratory_reason=exploratory_reason,
+        active_set_shortfall_reason=active_set_shortfall_reason,
+        null_draws=null_draws,
+        baseline_events=baseline_events,
+        null_table=null_table,
+    )
+    seeds = _child_seeds(seed, 5)
+    event_std, baseline_std = _standardise_pooled(inputs.event_triples, inputs.baseline_triples)
+    return gram_permutation_test(event_std, baseline_std, _rbf_pooled_gram, B, seed=seeds[3])

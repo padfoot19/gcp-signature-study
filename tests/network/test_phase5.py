@@ -16,6 +16,7 @@ Two layers:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import numpy as np
 import pytest
@@ -1267,3 +1268,70 @@ class TestTheJointInterval:
         assert self._run(0.0).joint_interval is None
         with pytest.raises(ValueError):
             self._run(0.0, bootstrap_resamples=300)
+
+
+class TestTheGramHoistMovesNoBit:
+    """Phase 5's nine tests on the gathered-Gram engine against the engine they ran on before,
+    each statistic rebuilt on every draw: every field of every test, bit for bit
+    (docs/optimization_ledger.md, 2026-12-04)."""
+
+    @staticmethod
+    def _old_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+        from gcpsig.mmd import linear_mmd_squared, permutation_test
+        from gcpsig.network import phase5 as p5
+
+        statistic = {
+            p5._rbf_pooled_gram: p5._rbf_statistic,
+            p5._linear_pooled_gram: linear_mmd_squared,
+        }
+
+        def old(X: Any, Y: Any, gram: Any, B: int, *, seed: int | None = None) -> Any:
+            return permutation_test(X, Y, statistic[gram], B, seed=seed)
+
+        monkeypatch.setattr(p5, "gram_permutation_test", old)
+
+    @staticmethod
+    def _fields(r: Any) -> list[Any]:
+        tests = [
+            *(
+                t
+                for s in (r.offdiagonal_mean, r.spectral_radius, r.participation_ratio)
+                for t in (s.headline, s.robustness)
+            ),
+            r.joint_headline,
+            r.joint_robustness,
+            r.second_moment.result,
+        ]
+        return [(t.observed, t.p_value, t.permutation_distribution.tobytes()) for t in tests]
+
+    def test_every_test_is_as_before(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        events = _windows(BinomialNullGenerator(), 6, seed0=10, n_seconds=60)
+        baselines = _windows(BinomialNullGenerator(), 30, seed0=100, n_seconds=60)
+        new = run_phase5(events, baselines, B=99, seed=3, exploratory_reason=_SUB_FLOOR)
+        self._old_engine(monkeypatch)
+        old = run_phase5(events, baselines, B=99, seed=3, exploratory_reason=_SUB_FLOOR)
+        assert self._fields(new) == self._fields(old)
+
+    def test_the_joint_headline_read_alone_is_run_phase5_s(self) -> None:
+        from gcpsig.network.phase5 import phase5_joint_headline
+
+        events = _windows(BinomialNullGenerator(), 6, seed0=20, n_seconds=60)
+        baselines = _windows(BinomialNullGenerator(), 30, seed0=200, n_seconds=60)
+        whole = run_phase5(events, baselines, B=99, seed=4, exploratory_reason=_SUB_FLOOR)
+        alone = phase5_joint_headline(
+            events, baselines, B=99, seed=4, exploratory_reason=_SUB_FLOOR
+        )
+        assert alone.observed == whole.joint_headline.observed
+        assert np.array_equal(
+            alone.permutation_distribution, whole.joint_headline.permutation_distribution
+        )
+        assert alone.p_value == whole.joint_headline.p_value
+
+    def test_the_joint_headline_read_alone_passes_run_phase5_s_guards(self) -> None:
+        from gcpsig.mmd import ProtocolViolationError
+        from gcpsig.network.phase5 import phase5_joint_headline
+
+        events = _windows(BinomialNullGenerator(), 6, seed0=20, n_seconds=60)
+        baselines = _windows(BinomialNullGenerator(), 30, seed0=200, n_seconds=60)
+        with pytest.raises(ProtocolViolationError):
+            phase5_joint_headline(events, baselines, B=99, seed=4)

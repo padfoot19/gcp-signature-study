@@ -56,7 +56,7 @@ from gcpsig.controls.runners import period_floors as pf
 from gcpsig.controls.runners.event_set_calibration import wilson_ci
 from gcpsig.mmd.permutation import B_PREREG, require_prereg_permutations
 from gcpsig.network.inputs import CentralWindows
-from gcpsig.network.phase5 import NullTable, build_null_table, run_phase5
+from gcpsig.network.phase5 import NullTable, build_null_table, phase5_joint_headline
 from gcpsig.paths.window import Window
 
 #: The lock-in verdict's control id.
@@ -250,48 +250,67 @@ def read_set(
     replicate: int,
     *,
     table: NullTable,
+    phase5: bool = True,
+    mask: bool = True,
     n_permutations: int = B_PREREG,
     exploratory_reason: str | None = None,
 ) -> dict[str, Any]:
-    """Draw one set and read it: Phase 5's central p and §6.9.9's magnitude tier.
+    """Draw one set and read what its stage needs: Phase 5's joint headline p, §6.9.9's tier.
+
+    The search reads Phase 5 alone and the final runs §6.9.9 alone (``phase5``, ``mask``); a field
+    not read is ``None``. Phase 5 is :func:`gcpsig.network.phase5.phase5_joint_headline`, the joint
+    headline :func:`~gcpsig.network.phase5.run_phase5` reports, without its other eight tests.
 
     Raises
     ------
     ProtocolViolationError
         If ``n_permutations`` is below §7's B without an ``exploratory_reason``.
+    ValueError
+        If neither reading is asked for.
     """
+    if not (phase5 or mask):
+        raise ValueError("a set reads Phase 5, §6.9.9, or both")
     # Phase 5 is always handed the table's reason, which it also reads as licence for fewer
     # permutations; so the B floor is held here, before anything is drawn.
     require_prereg_permutations(
         n_permutations, context="§6.9.9's validation set", exploratory_reason=exploratory_reason
     )
     central = draw_set(events, simulation, multiple, replicate)
-    phase5 = run_phase5(
-        central.events,
-        central.baselines,
-        B=n_permutations,
-        seed=int(_seq(replicate, _DRAW_PHASE5).generate_state(1)[0]),
-        exploratory_reason=PHASE5_REASON if exploratory_reason is None else exploratory_reason,
-        null_draws=None,
-        null_table=table,
-        baseline_events=central.baseline_events,
-    )
-    mask = mf.run_mask_family_test(
-        mf.central_excesses(central, family_lookup(events)),
-        seed=_seq(replicate, _DRAW_MASK),
-        n_permutations=n_permutations,
-        exploratory_reason=exploratory_reason,
-        n_boot=100,
-    )
-    return {
+    record: dict[str, Any] = {
         "simulation": simulation,
         "multiple": float(multiple),
         "replicate": int(replicate),
-        "phase5_p": float(phase5.joint_headline.p_value),
-        "mask_p": float(mask.p_value),
-        "mask_fires": bool(mask.magnitude_fires),
-        "mask_statistic": float(mask.statistic),
+        "phase5_p": None,
+        "mask_p": None,
+        "mask_fires": None,
+        "mask_statistic": None,
     }
+    if phase5:
+        headline = phase5_joint_headline(
+            central.events,
+            central.baselines,
+            B=n_permutations,
+            seed=int(_seq(replicate, _DRAW_PHASE5).generate_state(1)[0]),
+            exploratory_reason=PHASE5_REASON if exploratory_reason is None else exploratory_reason,
+            null_draws=None,
+            null_table=table,
+            baseline_events=central.baseline_events,
+        )
+        record["phase5_p"] = float(headline.p_value)
+    if mask:
+        result = mf.run_mask_family_test(
+            mf.central_excesses(central, family_lookup(events)),
+            seed=_seq(replicate, _DRAW_MASK),
+            n_permutations=n_permutations,
+            exploratory_reason=exploratory_reason,
+            n_boot=100,
+        )
+        record.update(
+            mask_p=float(result.p_value),
+            mask_fires=bool(result.magnitude_fires),
+            mask_statistic=float(result.statistic),
+        )
+    return record
 
 
 # ---------------------------------------------------------------------------

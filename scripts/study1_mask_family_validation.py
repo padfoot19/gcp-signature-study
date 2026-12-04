@@ -154,15 +154,19 @@ def cmd_table(args: argparse.Namespace) -> int:
 _WORKER: dict[str, Any] = {}
 
 
-def _one(simulation: str, multiple: float, replicate: int) -> dict[str, Any]:
+def _one(simulation: str, multiple: float, replicate: int, stage: str) -> dict[str, Any]:
+    """Read one set: the search and the design read Phase 5 alone, a final run §6.9.9 alone."""
     w = _WORKER
     started = time.monotonic()
+    final = stage == "final"
     record = mv.read_set(
         w["events"],
         simulation,  # type: ignore[arg-type]
         multiple,
         replicate,
         table=w["table"],
+        phase5=not final,
+        mask=final,
         n_permutations=int(w["plan"]["n_permutations"]),
         exploratory_reason=w["plan"]["exploratory_reason"],
     )
@@ -184,6 +188,7 @@ def _draw(
     multiple: float,
     replicates: Sequence[int],
     workers: int,
+    stage: str,
 ) -> None:
     def append(record: dict[str, Any]) -> None:
         unmoved(commit, Path(__file__))
@@ -193,11 +198,11 @@ def _draw(
 
     if workers <= 1:
         for r in replicates:
-            append(_one(simulation, multiple, r))
+            append(_one(simulation, multiple, r, stage))
         return
     context = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-        futures = [pool.submit(_one, simulation, multiple, r) for r in replicates]
+        futures = [pool.submit(_one, simulation, multiple, r, stage) for r in replicates]
         for future in as_completed(futures):
             append(future.result())
 
@@ -218,7 +223,7 @@ def cmd_design(args: argparse.Namespace) -> int:
         path = out / "design" / f"genuine_{multiple:g}.jsonl"
         done = {line["record"]["replicate"] for line in _read_lines(path)}
         todo = [r for r in range(args.sets) if r not in done]
-        _draw(path, commit, "genuine", multiple, todo, args.workers)
+        _draw(path, commit, "genuine", multiple, todo, args.workers, "design")
     return 0
 
 
@@ -265,7 +270,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     done = {line["record"]["replicate"] for line in _read_lines(path)}
     todo = [r for r in range(sets) if r not in done]
     print(f"{spec.name}: {len(done)} recorded, {len(todo)} to draw", flush=True)
-    _draw(path, commit, spec.simulation, spec.multiple, todo, args.workers)
+    _draw(path, commit, spec.simulation, spec.multiple, todo, args.workers, spec.stage)
     return 0
 
 

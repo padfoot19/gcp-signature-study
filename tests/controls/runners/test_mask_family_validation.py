@@ -350,3 +350,89 @@ def test_a_set_below_b_without_a_reason_is_refused_before_it_is_drawn(
             events, "genuine", 1.0, 0, table=mv.null_table(events, draws=10), n_permutations=999
         )
     assert drawn == []
+
+
+class TestEachStageReadsItsOwn:
+    EVENTS = tuple(_event(i, FAMS) for i in range(8))
+
+    def test_phase5_s_p_is_run_phase5_s_joint_headline_on_the_same_set(self) -> None:
+        from gcpsig.network.phase5 import run_phase5
+
+        table = mv.null_table(self.EVENTS, draws=200)
+        got = mv.read_set(
+            self.EVENTS,
+            "genuine",
+            20.0,
+            2,
+            table=table,
+            mask=False,
+            n_permutations=99,
+            exploratory_reason=REASON,
+        )
+        central = mv.draw_set(self.EVENTS, "genuine", 20.0, 2)
+        whole = run_phase5(
+            central.events,
+            central.baselines,
+            B=99,
+            seed=int(mv._seq(2, mv._DRAW_PHASE5).generate_state(1)[0]),
+            exploratory_reason=REASON,
+            null_draws=None,
+            null_table=table,
+            baseline_events=central.baseline_events,
+        )
+        assert got["phase5_p"] == whole.joint_headline.p_value
+        assert got["mask_p"] is None and got["mask_fires"] is None
+
+    def test_a_final_set_reads_the_mask_tier_alone_and_a_set_reading_neither_is_refused(
+        self,
+    ) -> None:
+        table = mv.null_table(self.EVENTS, draws=50)
+        got = mv.read_set(
+            self.EVENTS,
+            "instrumental",
+            20.0,
+            0,
+            table=table,
+            phase5=False,
+            n_permutations=99,
+            exploratory_reason=REASON,
+        )
+        assert got["phase5_p"] is None and got["mask_fires"] is (got["mask_p"] <= 0.05)
+        with pytest.raises(ValueError):
+            mv.read_set(
+                self.EVENTS,
+                "genuine",
+                1.0,
+                0,
+                table=table,
+                phase5=False,
+                mask=False,
+                n_permutations=99,
+                exploratory_reason=REASON,
+            )
+
+    def test_the_driver_reads_phase5_in_the_search_and_design_and_the_tier_in_a_final(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import importlib.util
+        from pathlib import Path
+
+        script = Path(__file__).parents[3] / "scripts" / "study1_mask_family_validation.py"
+        spec = importlib.util.spec_from_file_location("study1_mask_family_validation", script)
+        assert spec is not None and spec.loader is not None
+        drv = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, "study1_mask_family_validation", drv)
+        spec.loader.exec_module(drv)
+        seen: list[tuple[bool, bool]] = []
+
+        def read(*a: Any, phase5: bool, mask: bool, **kw: Any) -> dict[str, Any]:
+            seen.append((phase5, mask))
+            return {"replicate": a[3]}
+
+        monkeypatch.setattr(mv, "read_set", read)
+        drv._WORKER.update(
+            plan={"n_permutations": 99, "exploratory_reason": REASON}, events=(), table=None
+        )
+        for stage in ("design", "search", "extension", "final"):
+            drv._one("genuine", 1.0, 0, stage)
+        assert seen == [(True, False), (True, False), (True, False), (False, True)]

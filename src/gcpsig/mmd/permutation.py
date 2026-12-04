@@ -74,6 +74,7 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.kernels import _validate_sample
+from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 
 #: Pre-registered permutation count for headline tests
 #: (``docs/pre_registration.md`` Appendix A). Re-exported here so
@@ -350,6 +351,15 @@ def permutation_test(
         Yp = Z[indices[n:]]
         perm_stats[b] = float(statistic_func(Xp, Yp))
 
+    return _result(observed, perm_stats, B)
+
+
+def _result(observed: float, perm_stats: npt.NDArray[np.float64], B: int) -> PermutationResult:
+    """Refuse a non-finite statistic, then count: the right-tail p ``(1 + #{T* ≥ T}) / (B + 1)``.
+
+    Shared by :func:`permutation_test` and :func:`gram_permutation_test`, so the two engines
+    refuse and count alike.
+    """
     if not np.isfinite(observed) or not np.isfinite(perm_stats).all():
         # A non-finite statistic does not merely give a wrong p-value — it gives the
         # SMALLEST ATTAINABLE one. `nan >= nan` is False for every permutation, so
@@ -382,3 +392,67 @@ def permutation_test(
         p_value=p_value,
         B=B,
     )
+
+
+def gram_permutation_test(
+    X: npt.NDArray[np.floating],
+    Y: npt.NDArray[np.floating],
+    pooled_gram: Callable[
+        [npt.NDArray[np.float64], npt.NDArray[np.float64]], npt.NDArray[np.float64]
+    ],
+    B: int,
+    *,
+    seed: int | None = None,
+) -> PermutationResult:
+    """Run :func:`permutation_test` for a kernel MMD² whose pooled Gram is built once.
+
+    The statistic is the unbiased MMD² of a kernel whose pooled Gram does not change under
+    relabelling.
+
+    ``pooled_gram(X, Y)`` returns the kernel Gram of ``Z = X ∪ Y``, rows in that order: for the
+    RBF kernel at the median-heuristic σ, which is computed on the pooled sample and so is the
+    same for every partition of it, and for the linear kernel. Each draw is
+    :func:`permutation_test`'s own (the same seed resolution and the same in-place shuffles of one
+    index array); its statistic reads the Gram's three blocks, gathered in the shuffled order,
+    through :func:`gcpsig.mmd.statistic.unbiased_mmd_squared_from_grams`, as the statistic built
+    from the permuted samples does.
+
+    It returns what :func:`permutation_test` returns with that statistic, bit for bit, where each
+    Gram entry depends only on its pair of rows: measured at Phase 5's production geometry,
+    468 + 4,680 windows, on every draw read (``docs/optimization_ledger.md``, the row of
+    2026-12-04). The faster form, each draw from ``z'Kz`` and the Gram's row sums, agreed only to
+    5.5e-11 relative there and is not used.
+
+    Raises
+    ------
+    ValueError
+        As :func:`permutation_test` raises; and if ``pooled_gram`` does not return the pooled
+        sample's square Gram.
+    """
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    Xa = _validate_sample("X", X)
+    Ya = _validate_sample("Y", Y)
+    if Xa.shape[1] != Ya.shape[1]:
+        raise ValueError(
+            f"X and Y must share feature dimension; got X.shape={Xa.shape}, Y.shape={Ya.shape}"
+        )
+    n = Xa.shape[0]
+    m = Ya.shape[0]
+    K = np.asarray(pooled_gram(Xa, Ya), dtype=np.float64)
+    if K.shape != (n + m, n + m):
+        raise ValueError(f"the pooled Gram is {K.shape}, not ({n + m}, {n + m})")
+    rng = _resolve_rng(seed, n, m)
+
+    def statistic(x: npt.NDArray[np.intp], y: npt.NDArray[np.intp]) -> float:
+        return float(
+            unbiased_mmd_squared_from_grams(K[np.ix_(x, x)], K[np.ix_(y, y)], K[np.ix_(x, y)])
+        )
+
+    indices = np.arange(n + m)
+    observed = statistic(indices[:n].copy(), indices[n:].copy())
+    perm_stats = np.empty(B, dtype=np.float64)
+    for b in range(B):
+        rng.shuffle(indices)
+        perm_stats[b] = statistic(indices[:n], indices[n:])
+    return _result(observed, perm_stats, B)

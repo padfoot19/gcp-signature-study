@@ -500,3 +500,60 @@ class TestPowerMonotonicity:
             assert nxt + 0.10 >= prev
         assert rejections[0] < 0.20  # Type-I near alpha (with slack)
         assert rejections[-1] > 0.80  # power high at δ=1.0
+
+
+class TestTheGramEngineIsThePermutationEngine:
+    """``gram_permutation_test`` against ``permutation_test`` with the statistic that builds the
+    same Gram from the permuted samples: the observed statistic, every draw and the p, bit for
+    bit (docs/optimization_ledger.md, 2026-12-04)."""
+
+    @staticmethod
+    def _rbf(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+        from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
+
+        Z = np.vstack([X, Y])
+        return rbf_gram(Z, Z, median_heuristic_sigma(X, Y))
+
+    @staticmethod
+    def _linear(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+        from gcpsig.mmd.kernels import linear_gram
+
+        Z = np.vstack([X, Y])
+        return linear_gram(Z, Z)
+
+    @pytest.mark.parametrize(("n", "m", "d"), [(7, 31, 1), (12, 90, 3), (40, 400, 3)])
+    @pytest.mark.parametrize("seed", [None, 5])
+    @pytest.mark.parametrize("kernel", ["rbf", "linear"])
+    def test_every_draw_is_the_permutation_engine_s(
+        self, n: int, m: int, d: int, seed: int | None, kernel: str
+    ) -> None:
+        from gcpsig.mmd.permutation import gram_permutation_test
+        from gcpsig.mmd.statistic import linear_mmd_squared, rbf_mmd_squared
+
+        rng = np.random.default_rng(n * 100 + m + d)
+        X = rng.standard_normal((n, d)) + 0.3
+        Y = rng.standard_normal((m, d))
+        gram, stat = (
+            (self._rbf, lambda a, b: rbf_mmd_squared(a, b, sigma=None))
+            if kernel == "rbf"
+            else (self._linear, linear_mmd_squared)
+        )
+        old = permutation_test(X, Y, stat, 199, seed=seed)
+        new = gram_permutation_test(X, Y, gram, 199, seed=seed)
+        assert new.observed == old.observed
+        assert np.array_equal(new.permutation_distribution, old.permutation_distribution)
+        assert new.p_value == old.p_value and new.B == old.B
+
+    def test_a_gram_not_the_pool_s_is_refused(self) -> None:
+        from gcpsig.mmd.permutation import gram_permutation_test
+
+        X, Y = np.zeros((3, 1)), np.ones((4, 1))
+        with pytest.raises(ValueError):
+            gram_permutation_test(X, Y, lambda a, b: np.eye(6), 9, seed=1)
+
+    def test_a_non_finite_gram_is_refused_as_the_engine_refuses(self) -> None:
+        from gcpsig.mmd.permutation import gram_permutation_test
+
+        X, Y = np.zeros((3, 1)), np.ones((4, 1))
+        with pytest.raises(ValueError):
+            gram_permutation_test(X, Y, lambda a, b: np.full((7, 7), np.nan), 9, seed=1)

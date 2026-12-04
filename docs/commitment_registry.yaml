@@ -7650,6 +7650,14 @@ commitments:
       precedent). 15 planted faults, all caught. UNWIRED: the lock-in gate does not yet read its
       verdict, so a failure does not yet demote §6.9.9 under §10. Owed: the provisional point, by a
       design measurement before R (the driver's design step), and a pilot to size the run.
+      2026-12-04: the first pilot (Vanda 1687053-5, personal) timed the table, 25 keys at 20,000
+      draws in 46 s on 25 cores, about 9.6 core-hours at 1,000,000; its two sets ran out their 3 h
+      walltime. A set then cost about 14 core-hours, nearly all in Phase 5, whose four RBF tests
+      rebuilt σ and the pooled Gram on every draw. The owner chose to hoist both in production
+      (docs/optimization_ledger.md row 23, byte-identical on every Phase 5 output at this
+      geometry). Each stage now reads only what it reads: the search and the design Phase 5's
+      joint headline alone (network.phase5.phase5_joint_headline), a final run §6.9.9 alone. The
+      joint headline costs 0.133 s a draw at 468 + 4,680 windows, about 23 minutes a search set.
 
   - id: s1-phase5-primary-object
     study: 1
@@ -7682,6 +7690,11 @@ commitments:
       - src/gcpsig/controls/runners/uniformity.py
       - src/gcpsig/controls/runners/event_set_calibration.py
     note: >
+      2026-12-04: THE NINE TESTS RUN ON A GATHERED POOLED GRAM (mmd.permutation.gram_permutation_test,
+      docs/optimization_ledger.md row 23): σ and the pooled Gram built once per test, each draw
+      permutation_test's own, its statistic off the Gram's blocks gathered in the shuffled order.
+      Byte-identical on every output at 468 + 4,680 windows; network.phase5.phase5_joint_headline
+      reads the joint headline alone through run_phase5's own guards (_read_inputs).
       FILED 2026-09-08, `network/` review round, agent 1. §6.7 had ZERO registry entries of
       any status before this one — the primary object of a primary phase. The four entries
       that name src/gcpsig/network/phase5.py all belong to OTHER sections (Appendix A's
@@ -8624,10 +8637,10 @@ commitments:
       the hold, 1 on any other refusal. The job files pass PHASE1_VERDICT and refuse it unset or empty before the
       interpreter runs (scripts/hpc/phase3/study1_phase3_run.pbs, now KIND=real|dry, a real run
       on K's file only; scripts/hpc/phase4/study1_phase4_run.pbs, the real fit only). 28 call-site
-      and predicate mutants each fail a test. STILL OWED: Phase 5's real-run driver is on the
-      unmerged s1-fold-2015 branch and calls nothing yet; it is to call
-      phase1_run.require_reproduced before its first archive read, as the other two do. The
-      earlier record follows.
+      and predicate mutants each fail a test. Phase 5's real-run driver was then on the unmerged
+      s1-fold-2015 branch (corrected 2026-12-04: it merged in 801aea1 on 2026-11-30, and its
+      Phase-1 hold is the 2026-11-30 paragraph above, scripts/study1_phase5_run.py's _admit).
+      The earlier record follows.
 
 
       2026-11-29: THE TRIGGER IS COMPOSED; THE CONSEQUENCE IS STILL ABSENT, so the status stays
