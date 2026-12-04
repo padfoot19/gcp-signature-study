@@ -19,9 +19,11 @@ reported beside it:
    enrichment (:func:`outcome_13_reading`);
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not;
-4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`), and beside them
-   §8's active-egg strata with the count of events under 4 active eggs
-   (:func:`active_egg_strata_reading`);
+4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`): the Phase-3
+   record's out-of-bound, error-list and strata rows, §6.1's 23 combinations beside the headline
+   (the depth and kernel arms and the other windows), Test D's twelve perturbations under each
+   rule, and Phase 5's joint test on its two arms, each once; and beside them §8's active-egg
+   strata with the count of events under 4 active eggs (:func:`active_egg_strata_reading`);
 5. §7.8-C2's lag reading (:func:`lag_reading`) and §6.8.6's per-axis report (:func:`gate_axes`);
 6. what the report states beside a reading (2026-12-04): §7.6's locus with the quantities it was
    read from (:func:`locus_reading`); on an Outcome-8 call, Test A's effect size against §9.2's
@@ -159,13 +161,13 @@ from gcpsig.supervised.outcome import (
     read_phase5,
 )
 from gcpsig.supervised.period_rule import N_SHADOWS
+from gcpsig.supervised.phase3.driver import ARMS as RECORD_ARMS
 from gcpsig.supervised.phase3.reports import (
     ACTIVE_EGG_STRATA,
     STRATA_RULE,
     STRATUM_EMPTY,
     STRATUM_TOO_FEW,
     ArmRow,
-    ArmsTable,
     arms_reading,
     stratum_label,
 )
@@ -179,6 +181,8 @@ from gcpsig.supervised.phase3.run import (
 )
 from gcpsig.supervised.supplementaries_run import SCHEMA_VERSION as SUPPLEMENTARIES_SCHEMA_VERSION
 from gcpsig.supervised.supplementary import EventScan, PerEventContributions, SubWindowScanResult
+from gcpsig.supervised.test_d import PERTURBATION_LABELS, ROBUSTNESS_LABELS
+from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 
 #: The report's form; a report of another version is not this module's.
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 1
@@ -406,6 +410,20 @@ class GridCell:
 
 
 @dataclass(frozen=True)
+class PerturbationReading:
+    """One of §6.4's twelve perturbations under one window rule, as the record carries it.
+
+    The central rule's curve (``test_d.curve``) records the perturbed Test A's MMD² and p and no
+    count; the period rule (``period_rule.test_d``) records its pair p and the blocks the move
+    kept, and no statistic. What the record does not carry is ``None``.
+    """
+
+    statistic: float | None
+    p_value: float
+    n_blocks: int | None
+
+
+@dataclass(frozen=True)
 class TauRungReading:
     """§5.1's τ_s = 15 robustness rung as the record carries it (``tau_rung``).
 
@@ -505,6 +523,9 @@ class Phase3RecordReading:
     tau_rung: TauRungReading
     #: §8's active-egg strata.
     strata: ActiveEggStrataReading
+    #: §6.4's twelve perturbations under each window rule, by rule then label; the period rule's
+    #: are empty for an event set with no period reading.
+    test_d: dict[str, dict[str, PerturbationReading]]
 
 
 #: §6.1's 24 combinations: every locked window, depth and kernel, each once.
@@ -590,6 +611,57 @@ def _tau_rung(rung: Mapping[str, Any]) -> TauRungReading:
         max_statistic_p_value=float(test_b["max_statistic_p_value"]),
         bonferroni_p_value=float(test_b["bonferroni_p_value"]),
     )
+
+
+#: The label of the curve's first row, the unperturbed run, which is the headline and no arm
+#: (:func:`gcpsig.supervised.phase3.reports.robustness_curve`).
+TEST_D_UNPERTURBED: Final[str] = "registered"
+
+
+def _test_d_central(block: Mapping[str, Any]) -> dict[str, PerturbationReading]:
+    """Parse the record's ``test_d`` curve: the central rule's twelve perturbations.
+
+    Raises
+    ------
+    ValueError
+        If the curve does not hold the unperturbed row and each of §6.4's twelve, each once.
+    """
+    curve = block["curve"]
+    labels = [str(row["perturbation"]) for row in curve]
+    expected = [TEST_D_UNPERTURBED, *PERTURBATION_LABELS]
+    if sorted(labels) != sorted(expected):
+        raise ValueError(
+            f"Test D's curve holds {sorted(labels)}, not the unperturbed run and §6.4's twelve "
+            "perturbations, each once"
+        )
+    return {
+        str(row["perturbation"]): PerturbationReading(
+            float(row["mmd_squared"]), float(row["p_value"]), None
+        )
+        for row in curve
+        if row["perturbation"] != TEST_D_UNPERTURBED
+    }
+
+
+def _test_d_period(rule: Mapping[str, Any]) -> dict[str, PerturbationReading]:
+    """Parse the record's ``period_rule.test_d``: the period rule's twelve perturbations.
+
+    Raises
+    ------
+    ValueError
+        If it does not hold §6.4's twelve where the rule has events, or holds any where it has none.
+    """
+    moves = rule["test_d"]
+    expected = set(PERTURBATION_LABELS) if rule["events"] else set()
+    if set(moves) != expected:
+        raise ValueError(
+            f"the period rule's Test D holds {sorted(moves)} with {rule['events']!r} events, not "
+            "§6.4's twelve perturbations where the rule has events and none where it has none"
+        )
+    return {
+        str(label): PerturbationReading(None, float(move["p_pair"]), _count(move["n_blocks"]))
+        for label, move in moves.items()
+    }
 
 
 def _period_alone(rule: Mapping[str, Any], config: Phase3Config) -> PeriodReadingAlone:
@@ -743,6 +815,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         grid=_grid(doc["test_a_grid"]),
         tau_rung=_tau_rung(doc["tau_rung"]),
         strata=_strata(doc["active_egg_strata"]),
+        test_d={"central": _test_d_central(doc["test_d"]), "period": _test_d_period(rule)},
     )
 
 
@@ -884,6 +957,63 @@ def strata_failures(reading: Phase3RecordReading) -> list[str]:
     return failures
 
 
+#: The tests §8's out-of-bound and error-list arms re-run in Phase 3 (amendment 2026-11-12,
+#: decision 3: "Tests A, B and C"), the only ones the record's table holds for them.
+RECORD_ARM_TESTS: Final[frozenset[str]] = frozenset({"A", "B", "C"})
+
+
+def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
+    """Return every way the record cannot give §8's table what :func:`arms_table` reads from it.
+
+    Each check reads one thing, so a record wrong in one way gives one failure:
+
+    - the record's table holds **only** the out-of-bound and error-list arms' Tests A, B and C
+      and the active-egg strata (whose rows :func:`strata_failures` audits). :func:`arms_table`
+      adds §6.1's combinations and Test D's perturbations itself, so a row of either in the
+      record's table would be counted twice;
+    - §6.1's **headline cell** is Test A's decision's ``central_p``: the record carries the central
+      rule's p twice, and the table reads every central-rule row beside one p;
+    - the record's **window robustness** is §6.4's criterion on the carrying rule's p under the
+      four smallest perturbations (amendment 2026-11-25: "The criterion reads the carrying rule's
+      own p"), so the four rows the table marks as deciding are the ones that decided.
+    """
+    failures = []
+    strata_labels = {stratum_label(lo, hi) for lo, hi in ACTIVE_EGG_STRATA}
+    foreign = sorted(
+        {
+            (row.arm, row.test)
+            for row in reading.arms
+            if row.arm not in strata_labels
+            and not (row.arm in RECORD_ARMS and row.test in RECORD_ARM_TESTS)
+        }
+    )
+    if foreign:
+        failures.append(
+            f"the record's §8 table holds rows {foreign}, beside the out-of-bound and error-list "
+            "arms' Tests A, B and C and the strata; the report adds §6.1's combinations and Test "
+            "D's perturbations itself, so they would be counted twice"
+        )
+    headline = reading.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)].p_value
+    if headline != reading.decision.central_p:
+        failures.append(
+            f"§6.1's headline cell has p = {headline}, Test A's decision a central p of "
+            f"{reading.decision.central_p}: the central rule's p is one number"
+        )
+    carrying = reading.test_d.get(reading.carrier, {})
+    try:
+        robust: bool | None = section_6_4_criterion(
+            {label: point.p_value for label, point in carrying.items()}
+        )
+    except (KeyError, ValueError):
+        robust = None
+    if robust is not reading.window_robust:
+        failures.append(
+            f"the record reads window_robust = {reading.window_robust}, where §6.4's criterion on "
+            f"the {reading.carrier} rule's four smallest perturbations reads {robust}"
+        )
+    return failures
+
+
 def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-3 run; empty is a pass.
 
@@ -902,10 +1032,13 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
       amendment 2026-10-01, second entry), so the quantities the report states beside the locus
       are the ones it was read from;
     - §8's **active-egg strata** are cut as §8 cuts them, on the events' own counts, and agree
-      with §8's table (:func:`strata_failures`).
+      with §8's table (:func:`strata_failures`);
+    - what §8's table reads from it is the record's once: its own rows, §6.1's headline cell and
+      Test D's deciding perturbations (:func:`arms_record_failures`).
 
     A record whose fields the report reads cannot be parsed gives one failure saying so: among
-    them, a grid that is not §6.1's 24 combinations each once, and a rung not at τ_s = 15.
+    them, a grid that is not §6.1's 24 combinations each once, a rung not at τ_s = 15, and a Test
+    D that does not hold §6.4's twelve perturbations under each rule that has a reading.
     """
     failures = _real_run_failures(doc, "the Phase-3 record")
     provenance = doc.get("provenance")
@@ -954,6 +1087,7 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
             "so its quantities would not be the ones the locus was read from"
         )
     failures.extend(strata_failures(reading))
+    failures.extend(arms_record_failures(reading))
     return failures
 
 
@@ -2269,19 +2403,225 @@ def tau_rung_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
     }
 
 
-def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict[str, Any]:
-    """Return §8's arms in one counted table: Phase 3's rows, then Phase 5's joint test's.
+#: §8's arms among §6.1's 23 combinations beside the headline, named as §8 names them. At the
+#: headline's 900 s a combination moves the depth ("Depth robustness: Test A results at
+#: L ∈ {4, 5, 6}"), the kernel ("Kernel robustness: Test A under linear and RBF kernels"), or both;
+#: at the other three windows it is one of "§6.1's combinations at the other three windows", which
+#: §8 names arms too (amendment 2026-11-19, third entry, decision 4). Each combination is one row.
+ARM_DEPTH: Final[str] = "depth robustness"
+ARM_KERNEL: Final[str] = "kernel robustness"
+ARM_DEPTH_AND_KERNEL: Final[str] = "depth and kernel robustness"
+ARM_OTHER_WINDOWS: Final[str] = "§6.1's other windows"
+#: §8's "Window robustness: Test D, full curve": each of §6.4's twelve perturbations, a row under
+#: each window rule that has a reading.
+ARM_WINDOW: Final[str] = "window robustness"
+#: Which p a Test D row is read beside by §8's rule. FORK (open), recommended ``"own_rule"``: the
+#: unperturbed p of the rule the perturbation moves, the central rule's ``central_p`` or the period
+#: rule's pair p. §6.4 reads a perturbation on its own rule ("The criterion reads the carrying
+#: rule's own p under the four smallest perturbations"), and §6.1's combinations and §8's strata
+#: are read beside the central rule's p, not Test A's two-rule decision, so a row is read beside
+#: the p of the contrast it perturbs. Alternative: ``"decision"``, Test A's two-rule decision p
+#: (twice the smaller, §5.3), which the out-of-bound and error-list arms' rows are read beside
+#: because they re-run the decision (``reports.arm_rows_two_rules``). §8 says an arm is read
+#: against "the headline" and does not say which p that is for a perturbation of one rule. The
+#: carrying rule's four smallest are §6.4's criterion's either way. Only ``"own_rule"`` is built;
+#: the owner has not decided it.
+TEST_D_ROWS_BESIDE: Final[str] = "own_rule"
+#: The reading of each of the carrying rule's four smallest perturbations, the rows of the one arm
+#: that gates (§8: "Window robustness is the one exception: Test D gates the verdict through §7.2,
+#: by §6.4's rule"; §6.4 as amended 2026-11-18 and 2026-11-25).
+TEST_D_DECIDES: Final[str] = (
+    "one of the four smallest perturbations on the carrying rule, which §6.4's criterion reads: "
+    "the result is window-robust if the p under each of the four is under 0.05, and §7.2 reads "
+    "that where Test A rejects"
+)
+#: What the table states of its rows from §6.1's table of 24.
+ARMS_GRID_ROWS: Final[str] = (
+    "The 23 combinations of §6.1's table beside its headline are arms in §8's sense (§6.1, 'How "
+    "the 24 are read'): at 900 s the depth and kernel arms, at 60, 300 and 3,600 s §6.1's other "
+    "windows, each a row here once, on the central rule (§5.3). Each is read by §8's rule beside "
+    "the central rule's p, as every row is; what they are taken to show is §6.1's (this report's "
+    "test_a_grid): one reading a window, the other five reported and not counted, no count of how "
+    "many reject, and agreement among a window's six not offered as support."
+)
+#: What the table states of its rows from Test D.
+ARMS_TEST_D_ROWS: Final[str] = (
+    "Test D's twelve perturbations under each window rule are §8's window-robustness arm, each "
+    "read beside its rule's unperturbed p. Only the carrying rule's four smallest decide (§6.4), "
+    "and their rows say so; every other perturbation, under either rule, gates nothing and is "
+    "read by §8's rule."
+)
+#: What the Phase-3 record does not carry for some of the table's rows, stated with the table: each
+#: such row states ``None`` there. §8 asks for each result's statistic and permutation p.
+ARMS_NOT_RECORDED: Final[dict[str, str]] = {
+    "grid_counts": (
+        "§6.1's combinations in the Phase-3 record (test_a_grid) carry no event or baseline count, "
+        "so their rows state none."
+    ),
+    "test_d_central_counts": (
+        "Test D's curve in the Phase-3 record (test_d.curve) carries no event or baseline count "
+        "for a perturbation, only the events it excluded, so the central rule's Test D rows state "
+        "none."
+    ),
+    "test_d_period_statistic": (
+        "The period rule's Test D in the Phase-3 record (period_rule.test_d) carries each "
+        "perturbation's pair p and the blocks it kept, and no statistic, so its rows state none."
+    ),
+}
 
-    Appendix A's "§8 arms" row: "every arm result in one counted table, outside the §12.1 ledger".
-    Phase 5's arm rows are read as Phase 3's are
-    (:func:`gcpsig.supervised.phase3.reports.arms_reading`), beside the primary's decision p.
-    Phase 4's arms are listed not built (:data:`NOT_BUILT_PHASE4_ARMS`).
+
+@dataclass(frozen=True)
+class ArmsTableRow:
+    """One row of §8's table as the report states it.
+
+    The fields of :class:`~gcpsig.supervised.phase3.reports.ArmRow`, the form the Phase-3 record's
+    rows take, and which of §6.1's combinations (``grid_cell``) or §6.4's perturbations
+    (``perturbation``) the row is, where it is one. A statistic or count the record does not carry
+    is ``None`` (:data:`ARMS_NOT_RECORDED`).
     """
-    rows = list(phase3.arms)
+
+    arm: str
+    test: str
+    statistic: float | None
+    p_value: float
+    n_events: int | None
+    n_baselines: int | None
+    headline_p: float
+    reading: str
+    carrier: str
+    grid_cell: dict[str, Any] | None = None
+    perturbation: str | None = None
+
+
+def grid_arm(t: int, depth: int, kernel: str) -> str:
+    """Return the §8 arm §6.1's combination ``(t, depth, kernel)`` is (:data:`ARM_DEPTH` …).
+
+    Raises
+    ------
+    ValueError
+        If it is the headline combination, which is no arm.
+    """
+    if t != HEADLINE_T:
+        return ARM_OTHER_WINDOWS
+    depth_moved, kernel_moved = depth != HEADLINE_DEPTH, kernel != HEADLINE_KERNEL
+    if depth_moved and kernel_moved:
+        return ARM_DEPTH_AND_KERNEL
+    if depth_moved:
+        return ARM_DEPTH
+    if kernel_moved:
+        return ARM_KERNEL
+    raise ValueError("the headline combination is no arm")
+
+
+def grid_arm_rows(phase3: Phase3RecordReading) -> list[ArmsTableRow]:
+    """Return §6.1's 23 combinations beside the headline as rows of §8's table, each once.
+
+    §6.1: "The 23 combinations beside the headline are arms in §8's sense and are read by its
+    rule"; §8: "Every arm result is reported with its statistic and its permutation p, whatever
+    they are, in one table". They read the central rule (§5.3), and each is read beside the central
+    rule's p, Test A's decision's ``central_p``, which :func:`arms_record_failures` holds to the
+    headline cell's.
+    """
+    central_p = phase3.decision.central_p
+    rows = []
+    for t in LOCKED_DURATIONS:
+        for depth in sorted(LOCKED_DEPTHS):
+            for kernel in KERNELS:
+                if (t, depth, kernel) == (HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL):
+                    continue
+                cell = phase3.grid[(t, depth, kernel)]
+                rows.append(
+                    ArmsTableRow(
+                        arm=grid_arm(t, depth, kernel),
+                        test="A",
+                        statistic=cell.mmd_squared,
+                        p_value=cell.p_value,
+                        n_events=None,
+                        n_baselines=None,
+                        headline_p=central_p,
+                        reading=arms_reading(cell.p_value, central_p),
+                        carrier="central",
+                        grid_cell={"T_seconds": t, "depth": depth, "kernel": kernel},
+                    )
+                )
+    return rows
+
+
+def window_robustness_rows(phase3: Phase3RecordReading) -> list[ArmsTableRow]:
+    """Return §6.4's twelve perturbations under each window rule as rows of §8's table.
+
+    §8 lists "Window robustness: Test D, full curve" among its arms, and "Each arm's results enter
+    the arms table with the rest" (amendment 2026-11-12); §6.4 runs the twelve "for both rules"
+    (amendment 2026-11-25). Each row is read beside its rule's unperturbed p: the central rule's
+    ``central_p``, or the period rule's pair (:data:`TEST_D_ROWS_BESIDE`, an open fork). The
+    carrying rule's four smallest are the criterion's (:data:`TEST_D_DECIDES`); every other
+    perturbation is read by §8's rule (:func:`~gcpsig.supervised.phase3.reports.arms_reading`).
+    The unperturbed run is the headline, and no row. A rule with no reading has no rows.
+
+    Raises
+    ------
+    ValueError
+        If :data:`TEST_D_ROWS_BESIDE` is not ``"own_rule"``, the only reading built.
+    """
+    if TEST_D_ROWS_BESIDE != "own_rule":
+        raise ValueError(
+            f"TEST_D_ROWS_BESIDE is {TEST_D_ROWS_BESIDE!r}; only Test D rows read beside their own "
+            "rule's unperturbed p are built"
+        )
+    rules: list[tuple[str, float]] = [("central", phase3.decision.central_p)]
+    if phase3.period.p is not None:
+        rules.append(("period", phase3.period.p))
+    rows = []
+    for rule, headline_p in rules:
+        points = phase3.test_d[rule]
+        for label in PERTURBATION_LABELS:
+            point = points[label]
+            decides = rule == phase3.carrier and label in ROBUSTNESS_LABELS
+            blocks = point.n_blocks
+            rows.append(
+                ArmsTableRow(
+                    arm=ARM_WINDOW,
+                    test="D",
+                    statistic=point.statistic,
+                    p_value=point.p_value,
+                    n_events=blocks,
+                    n_baselines=None if blocks is None else blocks * N_SHADOWS,
+                    headline_p=headline_p,
+                    reading=TEST_D_DECIDES if decides else arms_reading(point.p_value, headline_p),
+                    carrier=rule,
+                    perturbation=label,
+                )
+            )
+    return rows
+
+
+def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict[str, Any]:
+    """Return §8's arms in one counted table: every arm result, each once.
+
+    Appendix A's "§8 arms" row: "every arm result in one counted table, outside the §12.1 ledger";
+    §8: "Every arm result is reported with its statistic and its permutation p, whatever they are,
+    in one table that states how many results it holds". The rows, in order:
+
+    1. the Phase-3 record's own: the out-of-bound and error-list arms' Tests A, B and C and the
+       active-egg strata run (amendment 2026-11-12, decision 3; §8's strata);
+    2. §6.1's 23 combinations beside the headline (:func:`grid_arm_rows`): §8's depth and kernel arms
+       at 900 s, and the other three windows, which §8 names arms too (amendment 2026-11-19, third
+       entry);
+    3. §8's window robustness, Test D's twelve perturbations under each rule
+       (:func:`window_robustness_rows`);
+    4. Phase 5's joint test on the two arms, read as Phase 3's rows are
+       (:func:`gcpsig.supervised.phase3.reports.arms_reading`), beside the primary's decision p.
+
+    The count is the rows'. Phase 4's arms are listed not built (:data:`NOT_BUILT_PHASE4_ARMS`),
+    and what the record does not carry for a row is stated (:data:`ARMS_NOT_RECORDED`).
+    """
+    rows = [ArmsTableRow(**asdict(row)) for row in phase3.arms]
+    rows += grid_arm_rows(phase3)
+    rows += window_robustness_rows(phase3)
     headline_p = phase5.primary.p
     for name, arm in sorted(phase5.arms.items()):
         rows.append(
-            ArmRow(
+            ArmsTableRow(
                 arm=name,
                 test="Phase 5 joint",
                 statistic=arm.statistic,
@@ -2293,15 +2633,18 @@ def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict
                 carrier=arm.carrier,
             )
         )
-    table = ArmsTable(tuple(rows))
     return {
-        "count": table.count,
-        "rows": [asdict(row) for row in table.rows],
+        "count": len(rows),
+        "rows": [asdict(row) for row in rows],
         "not_run": {
             "phase3": dict(sorted(phase3.arms_not_run.items())),
             "phase5": dict(sorted(phase5.arms_not_run.items())),
             "phase4": NOT_BUILT_PHASE4_ARMS,
         },
+        "not_recorded": dict(ARMS_NOT_RECORDED),
+        "grid_rows": ARMS_GRID_ROWS,
+        "test_d_rows": ARMS_TEST_D_ROWS,
+        "test_d_rows_beside": TEST_D_ROWS_BESIDE,
         "outside_the_ledger": True,
     }
 
