@@ -13812,11 +13812,43 @@ commitments:
       the units of the design measurements' fixed-date model, against the tolerances they set for
       the replaced test. It decides nothing: the headline's New-Year exclusion is unconditional.
       Its construction is fixed in full before lock-in.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.day_of_year.in_new_year_window
+      - gcpsig.acquisition.day_of_year.day_statistic
+      - gcpsig.acquisition.day_of_year.archive_day_statistics
+      - gcpsig.acquisition.day_of_year.new_year_departure
+      - gcpsig.acquisition.day_of_year.read_against
+      - gcpsig.acquisition.day_of_year.calendar_profile
+      - gcpsig.acquisition.day_of_year.BASELINE
+      - gcpsig.acquisition.day_of_year.CLUSTER
+      - gcpsig.acquisition.day_of_year.READING
+      - gcpsig.acquisition.day_of_year.TOLERANCES
+    exercised_by:
+      - tests/acquisition/test_day_of_year.py
     wired_into: []
     note: >
+      BUILT 2026-12-05, UNWIRED, NOT RUN. gcpsig.acquisition.day_of_year: per UTC day, the sum of
+      the squared network z (Window.network_z_series, §4.2's unsynchronised eggs excluded) over
+      the seconds some egg reports; the window is the days within three days of 1 January by
+      calendar date (leap years counted); the departure is r = V_W / V_R - 1 of the two pooled
+      per-second variances, read as s = r / A_W, the fixed-date model's own parameter; a
+      day-clustered delta-method 95% interval; each tolerance (0.3, 0.1) read as within, beyond or
+      unresolved by that interval; per-season departures and the calendar-date profile beside it.
+      Tested on synthetic days drawn as the fixed-date model's law (oracle: the planted size,
+      recovered at s = 0, 0.3, 1, 3; the interval covers at its nominal rate under day-level
+      structure, and a per-second interval is shown to under-cover it), the window against §6.6's words, and the reader against a hand computation on clean_archive's output. Reads no
+      event label and nothing that reaches gcpsig.controls.anchor (tested in a subprocess). Mutation
+      check 19/19 after one survivor (the baseline's share of the interval) was closed by a test at
+      a balanced baseline. FOUR FORKS, the owner's, none settled by the binding documents: BASELINE
+      (rest of the span, built; or the flanking weeks), CLUSTER (the day, built; or the second, or
+      the year), READING (the 95% interval in or out of the band, built; or the point estimate),
+      and the unit A_W, which is built from GCP's published Z0 and which §7.8-D3 keeps off the
+      real-data path except through registered.yaml: the module takes it as an argument and holds
+      no copy. No production caller exists because none can supply A_W until that fork is decided
+      (a script under scripts/ would need the anchor quarantine's allow-list, or a registered.yaml
+      key written by the registered.yaml writer, which is outside this change). Not run on any
+      archive day.
       FILED 2026-10-21 by the scripts/ round, chunk 2, lens 1 (finding K7): six records called a
       "Phase-1 day-of-year diagnostic" owed, and nothing in the protocol or the registry named it.
       The owner adopted it as a reported diagnostic. It discloses whether the window the headline
