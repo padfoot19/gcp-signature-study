@@ -20,7 +20,14 @@ reported beside it:
 3. the §12.1 ledger (:func:`gcpsig.supervised.ledger.assemble_ledger`), every entry listed with why
    it was not run where it was not;
 4. §8's arms in one counted table across Phases 3 and 5 (:func:`arms_table`);
-5. §7.8-C2's lag reading (:func:`lag_reading`) and §6.8.6's per-axis report (:func:`gate_axes`).
+5. §7.8-C2's lag reading (:func:`lag_reading`) and §6.8.6's per-axis report (:func:`gate_axes`);
+6. what the report states beside a reading (2026-12-04): §7.6's locus with the quantities it was
+   read from (:func:`locus_reading`); on an Outcome-8 call, Test A's effect size against §9.2's
+   boundary (:func:`outcome_8_reading`); on an Outcome-11 call, the rate at which a true null
+   reads it (:func:`outcome_11_reading`); §6.1's table of 24 read one window at a time
+   (:func:`grid_reading`); and the τ_s = 15 rung per level (:func:`tau_rung_reading`). A
+   rejection §6.8.6's gate has no verdict on is reported under §7.5 with its base pattern
+   (item 1) and ES_full, the floor and the gate's readings (item 5), as §7.7 asks.
 
 The audits
 ----------
@@ -57,11 +64,14 @@ post-lock step does yet, and C2 and B1 need codings that do not exist.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.4, §7.5, §7.6, §7.7, §7.8 (C2, the supplementaries), §6.8.6
+- ``docs/pre_registration.md`` §6.1 ("How the 24 are read"), §7.4 (Outcome 8's detection-margin
+  caveat, Outcome 11's note), §7.5, §7.6, §7.7, §7.8 (A6, C2, the supplementaries), §6.8.6
   ("Reporting. Per axis"), §8 (the arms' table), §10, §11, §12.1, the Lock-in clause.
-- ``docs/amendments.md`` 2026-11-13 (third entry: R, K and the verdicts' tie), 2026-11-28 (third
-  entry: Outcome 13's reading; sixth and seventh: the ledger and §7.5's demotions), 2026-11-29
-  (eighth entry: the Phase-1 hold).
+- ``docs/amendments.md`` 2026-09-18 (both entries: §7.6's reporting), 2026-11-06 (Outcome 11's
+  rate), 2026-11-13 (third entry: R, K and the verdicts' tie), 2026-11-19 (third entry: the
+  table of 24), 2026-11-28 (first entry: the RBF cells' disclosure; third: Outcome 13's reading;
+  sixth and seventh: the ledger and §7.5's demotions), 2026-11-29 (eighth entry: the Phase-1
+  hold).
 """
 
 from __future__ import annotations
@@ -95,8 +105,11 @@ from gcpsig.controls.phase4_run import (
     read_clone_verdict,
     read_phase4_verdict,
 )
+from gcpsig.eventset.plan import LOCKED_DURATIONS
 from gcpsig.mmd.bootstrap import interval_above_zero
 from gcpsig.network.phase5_run import INTERVAL_P, Phase5Config
+from gcpsig.paths.features import SUBPATH_TAU_ROBUSTNESS
+from gcpsig.paths.signature import LOCKED_DEPTHS
 from gcpsig.registered import RegisteredValues
 from gcpsig.supervised.combination import Verdict, Zone, combined_verdict, zone_of
 from gcpsig.supervised.lag_structure import (
@@ -111,7 +124,16 @@ from gcpsig.supervised.ledger import (
     Phase5LedgerValues,
     assemble_ledger,
 )
-from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.level_locus import (
+    CORRELATION_LEVEL2_MIN,
+    CORRELATION_LEVEL5_MAX,
+    DIRECTIONAL_ODD_SHARE_MIN,
+    LEVEL_LOCUS_C,
+    LEVEL_LOCUS_DEPTH,
+    LEVEL_LOCUS_TAU,
+    PERSISTENCE_SHARE_MAX,
+    LevelLocus,
+)
 from gcpsig.supervised.outcome import (
     BaseOutcome,
     GenuinenessGate,
@@ -125,7 +147,14 @@ from gcpsig.supervised.outcome import (
 )
 from gcpsig.supervised.period_rule import N_SHADOWS
 from gcpsig.supervised.phase3.reports import ArmRow, ArmsTable, arms_reading
-from gcpsig.supervised.phase3.run import TEST_A_REJECTING_ZONES, Phase3Config
+from gcpsig.supervised.phase3.run import (
+    HEADLINE_DEPTH,
+    HEADLINE_KERNEL,
+    HEADLINE_T,
+    KERNELS,
+    TEST_A_REJECTING_ZONES,
+    Phase3Config,
+)
 
 #: The report's form; a report of another version is not this module's.
 OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 1
@@ -309,6 +338,71 @@ class PeriodReadingAlone:
     zone: Zone | None
 
 
+@dataclass(frozen=True)
+class LocusProfile:
+    """The quantities §7.6's locus was read from: the carrying rule's Test B at c = 0.5, τ_s = 3.
+
+    As the record carries them (``test_b_carrying_locus``): the level profile at c = 0.5 and at
+    c = 1, the sign-breaking (odd) share and the persistence share, beside the total they divide.
+    """
+
+    c_phi: float
+    tau: int
+    total_mmd_squared: float
+    level_share: dict[int, float]
+    level_share_unscaled: dict[int, float]
+    odd_share: float
+    persistence_share: float
+
+
+@dataclass(frozen=True)
+class TestADecision:
+    """Test A's decision as the record carries it (``test_a_decision``; amendment 2026-11-25).
+
+    ``statistic`` and ``floor`` are the carrying reading's, the pair §7.1's effect conjunct
+    compared; ``central_p`` is the central rule's own p, the grid's headline cell.
+    """
+
+    p: float
+    carrier: str
+    statistic: float
+    floor: float
+    central_p: float
+
+    __test__ = False
+
+
+@dataclass(frozen=True)
+class GridCell:
+    """One of §6.1's 24 combinations as the record carries it: its MMD² and permutation p."""
+
+    mmd_squared: float
+    p_value: float
+
+
+@dataclass(frozen=True)
+class TauRungReading:
+    """§5.1's τ_s = 15 robustness rung as the record carries it (``tau_rung``).
+
+    The pooled Test A at the headline cell, and Test B's level decomposition at the selected c:
+    each level's MMD², its three p-values and its shares at that c and at c = 1.
+    """
+
+    tau: int
+    test_a_mmd_squared: float
+    test_a_p_value: float
+    c_phi: float
+    total_mmd_squared: float
+    level_mmd_squared: dict[int, float]
+    level_p_max_statistic: dict[int, float]
+    level_p_unadjusted: dict[int, float]
+    level_p_bonferroni: dict[int, float]
+    level_share: dict[int, float]
+    level_share_unscaled: dict[int, float]
+    max_statistic_p_value: float
+    bonferroni_p_value: float
+
+
 @dataclass(frozen=True, eq=False)
 class Phase3RecordReading:
     """What the outcome report reads from the real Phase-3 record, once audited."""
@@ -337,6 +431,99 @@ class Phase3RecordReading:
     gate: dict[str, Any]
     arms: tuple[ArmRow, ...]
     arms_not_run: dict[str, str]
+    #: Test A's decision: the carrying reading's p, statistic and floor, and the central p.
+    decision: TestADecision
+    #: §7.6's quantities, the carrying rule's Test B at c = 0.5 and τ_s = 3.
+    locus_profile: LocusProfile
+    #: §6.1's 24 combinations, by ``(T, depth, kernel)``.
+    grid: dict[tuple[int, int, str], GridCell]
+    #: §5.1's τ_s = 15 rung.
+    tau_rung: TauRungReading
+
+
+#: §6.1's 24 combinations: every locked window, depth and kernel, each once.
+GRID_CELLS: Final[frozenset[tuple[int, int, str]]] = frozenset(
+    (t, depth, kernel) for t in LOCKED_DURATIONS for depth in LOCKED_DEPTHS for kernel in KERNELS
+)
+
+
+def _levels(block: Mapping[str, Any], key: str) -> dict[int, float]:
+    """Return a per-level field of a recorded Test B block, keyed by level 1 … 5.
+
+    Raises
+    ------
+    ValueError
+        If its levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
+    """
+    levels = {int(k): float(v) for k, v in block[key].items()}
+    if sorted(levels) != list(range(1, LEVEL_LOCUS_DEPTH + 1)):
+        raise ValueError(f"{key} holds levels {sorted(levels)}, not 1 … {LEVEL_LOCUS_DEPTH}")
+    return levels
+
+
+def _locus_profile(block: Mapping[str, Any]) -> LocusProfile:
+    return LocusProfile(
+        c_phi=float(block["c_phi"]),
+        tau=int(block["tau"]),
+        total_mmd_squared=float(block["total_mmd_squared"]),
+        level_share=_levels(block, "level_share"),
+        level_share_unscaled=_levels(block, "level_share_unscaled"),
+        odd_share=float(block["odd_share"]),
+        persistence_share=float(block["persistence_share"]),
+    )
+
+
+def _grid(cells: Sequence[Mapping[str, Any]]) -> dict[tuple[int, int, str], GridCell]:
+    """Parse the record's ``test_a_grid``.
+
+    Raises
+    ------
+    ValueError
+        If it does not hold §6.1's 24 combinations, each once.
+    """
+    grid: dict[tuple[int, int, str], GridCell] = {}
+    for cell in cells:
+        key = (int(cell["T_seconds"]), int(cell["depth"]), str(cell["kernel"]))
+        if key in grid:
+            raise ValueError(f"Test A's grid holds {key} twice")
+        grid[key] = GridCell(float(cell["mmd_squared"]), float(cell["p_value"]))
+    if set(grid) != GRID_CELLS:
+        raise ValueError(
+            f"Test A's grid holds {len(grid)} combinations, not §6.1's {len(GRID_CELLS)}: missing "
+            f"{sorted(GRID_CELLS - set(grid))}, extra {sorted(set(grid) - GRID_CELLS)}"
+        )
+    return grid
+
+
+def _tau_rung(rung: Mapping[str, Any]) -> TauRungReading:
+    """Parse the record's ``tau_rung``.
+
+    Raises
+    ------
+    ValueError
+        If the rung or its Test B is not at τ_s = 15 (§5.1's rung, which §7.8-A6 reads).
+    """
+    test_a, test_b = rung["test_a"], rung["test_b"]
+    if rung["tau"] != SUBPATH_TAU_ROBUSTNESS or test_b["tau"] != SUBPATH_TAU_ROBUSTNESS:
+        raise ValueError(
+            f"the rung is at tau_s = {rung['tau']!r} with its Test B at {test_b['tau']!r}, not "
+            f"§5.1's {SUBPATH_TAU_ROBUSTNESS}"
+        )
+    return TauRungReading(
+        tau=SUBPATH_TAU_ROBUSTNESS,
+        test_a_mmd_squared=float(test_a["mmd_squared"]),
+        test_a_p_value=float(test_a["p_value"]),
+        c_phi=float(test_b["c_phi"]),
+        total_mmd_squared=float(test_b["total_mmd_squared"]),
+        level_mmd_squared=_levels(test_b, "level_mmd_squared"),
+        level_p_max_statistic=_levels(test_b, "level_p_values_max_statistic"),
+        level_p_unadjusted=_levels(test_b, "level_p_values_unadjusted"),
+        level_p_bonferroni=_levels(test_b, "level_p_values_bonferroni"),
+        level_share=_levels(test_b, "level_share"),
+        level_share_unscaled=_levels(test_b, "level_share_unscaled"),
+        max_statistic_p_value=float(test_b["max_statistic_p_value"]),
+        bonferroni_p_value=float(test_b["bonferroni_p_value"]),
+    )
 
 
 def _period_alone(rule: Mapping[str, Any], config: Phase3Config) -> PeriodReadingAlone:
@@ -384,6 +571,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
     rows = tuple(ArmRow(**row) for row in arms["rows"])
     if arms["count"] != len(rows):
         raise ValueError(f"§8's table states {arms['count']} results and holds {len(rows)}")
+    decision = doc["test_a_decision"]
     # Audited by _released_on, which owns the refusal of a record naming none.
     seen = doc.get("phase1_verdict") or {}
     return Phase3RecordReading(
@@ -396,7 +584,7 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         window_robust=window_robust,
         locus=None if locus_raw is None else LevelLocus(locus_raw),
         genuineness_gate=GenuinenessGate(GateVerdict(gate["verdict"]).value),
-        carrier=str(doc["test_a_decision"]["carrier"]),
+        carrier=str(decision["carrier"]),
         period=_period_alone(rule, config),
         period_event_ids=event_ids,
         lag_rule=str(carrying["rule"]),
@@ -405,6 +593,16 @@ def _parse_phase3(doc: Mapping[str, Any], config: Phase3Config) -> Phase3RecordR
         gate=gate,
         arms=rows,
         arms_not_run={str(k): str(v) for k, v in arms["not_run"].items()},
+        decision=TestADecision(
+            p=float(decision["p"]),
+            carrier=str(decision["carrier"]),
+            statistic=float(decision["statistic"]),
+            floor=float(decision["floor"]),
+            central_p=float(decision["central_p"]),
+        ),
+        locus_profile=_locus_profile(carrying),
+        grid=_grid(doc["test_a_grid"]),
+        tau_rung=_tau_rung(doc["tau_rung"]),
     )
 
 
@@ -441,9 +639,13 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
       (:data:`~gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`);
     - its **verdict** is §7.2's of its own three zones and Test D's robustness, and it holds a
       §7.6 locus exactly when Test A rejects;
-    - one **window rule** carries Test A's decision, Test B's locus, the lag readout and the gate.
+    - one **window rule** carries Test A's decision, Test B's locus, the lag readout and the gate;
+    - the Test B **§7.6 reads** is at c = 0.5 and τ_s = 3, where its cuts are defined (§7.6;
+      amendment 2026-10-01, second entry), so the quantities the report states beside the locus
+      are the ones it was read from.
 
-    A record whose fields the report reads cannot be parsed gives one failure saying so.
+    A record whose fields the report reads cannot be parsed gives one failure saying so: among
+    them, a grid that is not §6.1's 24 combinations each once, and a rung not at τ_s = 15.
     """
     failures = _real_run_failures(doc, "the Phase-3 record")
     provenance = doc.get("provenance")
@@ -484,6 +686,13 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     }
     if len(set(rules.values())) != 1:
         failures.append(f"the carrying rule is not one rule: {rules}")
+    profile = reading.locus_profile
+    if (profile.c_phi, profile.tau) != (LEVEL_LOCUS_C, LEVEL_LOCUS_TAU):
+        failures.append(
+            f"the carrying rule's Test B §7.6 reads is at c = {profile.c_phi}, tau_s = "
+            f"{profile.tau}: §7.6 is read at c = {LEVEL_LOCUS_C} and tau_s = {LEVEL_LOCUS_TAU}, "
+            "so its quantities would not be the ones the locus was read from"
+        )
     return failures
 
 
@@ -978,6 +1187,380 @@ def gate_axes(phase3: Phase3RecordReading) -> dict[str, Any]:
     }
 
 
+#: §7.6's "neither dominant" reading, as the report states it beside the quantities.
+LOCUS_NEITHER_DISCLOSURE: Final[str] = (
+    '§7.6: neither dominant. Reported as "total MMD elevated, no single mechanism localised"; no '
+    "mechanistic claim. A profile both regions claim reads neither (amendment 2026-09-18), and "
+    'structure the persistence conjunct removes from the correlation region reads "neither '
+    'dominant" with its persistence share reported (amendment 2026-09-18, second entry).'
+)
+
+
+def _by_level(values: Mapping[int, float]) -> dict[str, float]:
+    return {str(n): values[n] for n in sorted(values)}
+
+
+def locus_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
+    """Return §7.6's reading with the quantities it was read from, after a Test-A rejection.
+
+    §7.6: a borderline directional read "is reported with the full level profile, not forced", and
+    structure the persistence conjunct removes reads "neither dominant" with π reported. Every
+    reading carries all of them, which discharges both without a threshold for "borderline"
+    (registry ``s1-level-locus-reporting``): the level profile at c = 0.5, where §7.6 reads it,
+    and at c = 1; the sign-breaking (odd) share; the persistence share; the total they divide; and
+    §7.6's cuts. Under the period rule the half that carried the rejection is reported beside them
+    (§7.6, amendment 2026-11-25). A "neither" reading carries §7.6's disclosure.
+    """
+    if phase3.locus is None:
+        return {
+            "read": False,
+            "why": (
+                f"Test A is in the {phase3.test_a_zone.value} zone: §7.6's locus is read only "
+                "after a Test-A rejection"
+            ),
+        }
+    profile = phase3.locus_profile
+    reading: dict[str, Any] = {
+        "read": True,
+        "locus": phase3.locus.value,
+        "rule": phase3.carrier,
+        "c_phi": profile.c_phi,
+        "tau": profile.tau,
+        "total_mmd_squared": profile.total_mmd_squared,
+        "level_share": _by_level(profile.level_share),
+        "level_share_c1": _by_level(profile.level_share_unscaled),
+        "odd_share": profile.odd_share,
+        "persistence_share": profile.persistence_share,
+        "cuts": {
+            "correlation_level2_share_at_least": CORRELATION_LEVEL2_MIN,
+            "correlation_level5_share_at_most": CORRELATION_LEVEL5_MAX,
+            "correlation_persistence_share_below": PERSISTENCE_SHARE_MAX,
+            "directional_odd_share_at_least": DIRECTIONAL_ODD_SHARE_MIN,
+        },
+    }
+    if phase3.carrier == "period":
+        reading["carrying_half"] = phase3.period.carrying_half
+    if phase3.locus is LevelLocus.NEITHER:
+        reading["disclosure"] = LOCUS_NEITHER_DISCLOSURE
+    return reading
+
+
+#: §7.4 Outcome 8's detection-margin caveat, which the effect-size block discharges.
+OUTCOME_8_MARGIN_CAVEAT: Final[str] = (
+    "§7.4 Outcome 8, its detection-margin caveat: an Outcome-8 call near the §9.2 clean-rejection "
+    "boundary is reported with the effect-size proximity to rho* noted, distinguishing genuine "
+    "aggregate-invisible structure from a marginally-powered aggregate-visible effect."
+)
+
+
+def _satisfies(reported: ReportedOutcome, outcome: BaseOutcome) -> bool:
+    base = reported.base
+    return base.outcome is outcome or outcome in base.satisfied_outcomes
+
+
+def outcome_8_reading(
+    reported: ReportedOutcome, phase3: Phase3RecordReading, registered: RegisteredValues
+) -> dict[str, Any]:
+    """Return Test A's effect size against §9.2's clean-rejection boundary on an Outcome-8 call.
+
+    §7.4 Outcome 8's detection-margin caveat (:data:`OUTCOME_8_MARGIN_CAVEAT`). Test A's decision is
+    stated as §7.1 compared it, the carrying reading's statistic against its own floor (amendment
+    2026-11-25), and the central reading beside it against the ρ*-derived threshold, since ρ* is
+    defined on the central rule (§9.2), with ρ* itself. Every number is the record's or K's.
+    Stated when Outcome 8 is called or satisfied with another outcome under §7.5 (Outcomes 8 and
+    13 together, "with both readings stated").
+
+    The scope binding consequence (i) asks for, "confined to a narrow, impure band", is not stated
+    here: what it is as a reportable value is with the owner (2026-12-04).
+    """
+    if not _satisfies(reported, BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE):
+        return {"reported": False, "why": "Outcome 8's pattern is not satisfied"}
+    decision = phase3.decision
+    central = phase3.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
+    return {
+        "reported": True,
+        "caveat": OUTCOME_8_MARGIN_CAVEAT,
+        "test_a_zone": phase3.test_a_zone.value,
+        "decision": {
+            "carrier": decision.carrier,
+            "p": decision.p,
+            "statistic": decision.statistic,
+            "floor": decision.floor,
+        },
+        "central": {
+            "p": central.p_value,
+            "statistic": central.mmd_squared,
+            "floor": registered.effect_threshold,
+        },
+        "rho_star": registered.rho_star,
+    }
+
+
+#: The rate at which a true null reads Outcome 11, as §7.4 Outcome 11's note states it: "about 36%
+#: since amendment 2026-11-19 left it empty" (amendment 2026-11-06: "the report reads it with this
+#: rate beside it").
+OUTCOME_11_TRUE_NULL_RATE: Final[str] = "about 36%"
+#: The same rate's count: Outcome 11's replicates, of the recorded null run's replicates 0–479
+#: less its 2 rejections and 3 Outcome-8 replicates, with Test C's tension cell empty
+#: (``docs/phase6_diagnostics.md`` 2026-11-09, its row "for comparison, the interval ignored",
+#: whose percentages are of those 475).
+OUTCOME_11_TRUE_NULL_COUNT: Final[tuple[int, int]] = (172, 475)
+#: Where the rate comes from, stated with it.
+OUTCOME_11_RATE_SOURCE: Final[str] = (
+    "§7.4 Outcome 11's note (amendment 2026-11-06, as re-measured by amendments 2026-11-09 and "
+    "2026-11-19): docs/phase6_diagnostics.md 2026-11-09, the row 'for comparison, the interval "
+    "ignored', which Test C's empty tension cell reads; counted over the recorded null run's "
+    "replicates 0-479 less its 2 rejections and 3 Outcome-8 replicates"
+)
+
+
+def outcome_11_reading(reported: ReportedOutcome) -> dict[str, Any]:
+    """Return the rate at which a true null reads Outcome 11, beside an Outcome-11 call.
+
+    Amendment 2026-11-06, its cost: Outcome 11's sentence that the tests "do not have enough
+    resolution" is stated on many true nulls, "and the report reads it with this rate beside it".
+    """
+    if reported.base.outcome is not BaseOutcome.INSUFFICIENT_RESOLUTION:
+        return {"reported": False, "why": "Outcome 11 is not called"}
+    count, of = OUTCOME_11_TRUE_NULL_COUNT
+    return {
+        "reported": True,
+        "true_null_rate": OUTCOME_11_TRUE_NULL_RATE,
+        "true_null_replicates": count,
+        "of": of,
+        "source": OUTCOME_11_RATE_SOURCE,
+    }
+
+
+@dataclass(frozen=True)
+class GridRateRow:
+    """One row of §6.1's rates: what the synthetic sets hold, and in how many each reading rejects."""
+
+    holds: str
+    #: Sets of :data:`GRID_RATES_SETS` in which each window's reading rejects, by T.
+    by_window: dict[int, int]
+    #: Sets in which all four windows' readings reject.
+    all_four: int
+
+
+#: The sets each of §6.1's rates is counted over.
+GRID_RATES_SETS: Final[int] = 400
+#: The c and N_cal §6.1's rates were measured at (§6.1: "§9's provisional c = 0.5 and N = 30").
+GRID_RATES_C: Final[float] = 0.5
+GRID_RATES_N_CAL: Final[int] = 30
+#: §6.1's table of rates (amendment 2026-11-19, third entry; ``docs/phase3_diagnostics.md``
+#: 2026-11-17, and 2026-11-19 for the counts by window), printed with the table.
+GRID_RATES: Final[tuple[GridRateRow, ...]] = (
+    GridRateRow("no effect", {60: 22, 300: 25, 900: 24, 3600: 36}, 1),
+    GridRateRow(
+        "rho_w in the analysed 900 s and nowhere else", {60: 44, 300: 213, 900: 395, 3600: 149}, 13
+    ),
+    GridRateRow("rho_w at every second", {60: 43, 300: 218, 900: 396, 3600: 400}, 35),
+    GridRateRow(
+        "the claimed per-event total over the registered seconds",
+        {60: 23, 300: 30, 900: 36, 3600: 102},
+        0,
+    ),
+)
+#: §6.1's sentences under its table of rates, printed with it.
+GRID_RATES_NOTES: Final[tuple[str, ...]] = (
+    "With no effect the test is exact, and 800 further sets read 45 at 900 s and 46 at 3,600 s.",
+    "At least one of the four readings rejects in 90 sets of 400, and at least one of the 24 "
+    "combinations in 112.",
+    "Where the headline is silent, another window's reading rejects in 66 of 376 sets.",
+    "A window's six combinations agree in 82% to 100% of sets, with an effect or without one.",
+    "With no effect, a headline that rejects by chance has the other five at 900 s rejecting with "
+    "it in 21 to 23 of 24 sets.",
+    "The six at 900 s split beside a rejecting headline in 1 of 395 sets with the claimed effect "
+    "and in 3 of 24 chance rejections.",
+)
+#: How the table is read, stated with it (§6.1, "How the 24 are read"; §8).
+GRID_READING_RULE: Final[str] = (
+    "§6.1's table of 24, read one window at a time (amendment 2026-11-19, third entry). A window's "
+    "reading is its linear, L = 5 combination, which rejects at p < 0.05; the other five at that "
+    "window are reported beside it and not counted. The table states how many results it holds "
+    "and no count of how many reject, and agreement among a window's six is not offered as "
+    "support for the headline. The combinations beside the headline are arms in §8's sense: none "
+    "changes a §7.1 zone, a §7.2 verdict or a §7.4 outcome. The headline is the 900-s window's "
+    "reading, the central rule's (amendment 2026-11-25: §6.1's table reads the central rule)."
+)
+#: Each window's reading beside the headline's (§6.1, rules 2 and 3).
+GRID_REJECTS_BESIDE_A_REJECTING_HEADLINE: Final[str] = (
+    "rejects beside a rejecting headline: not called replication (§6.1, rule 2), and read against "
+    "the rates printed with the table"
+)
+GRID_SILENT_BESIDE_A_REJECTING_HEADLINE: Final[str] = (
+    "does not reject beside a rejecting headline: not called fragility, which is Test D's to read "
+    "(§6.1, rule 2; §6.4), and read against the rates printed with the table"
+)
+GRID_REJECTS_BESIDE_A_SILENT_HEADLINE: Final[str] = (
+    "rejects beside a headline that does not: not a rejection (§6.1, rule 3; §8), and it founds no "
+    "claim of an effect at another time scale. §6.1 reports it with the §7.8 limitation it bears "
+    "on, naming A1, A2 or A4"
+)
+GRID_SILENT_BESIDE_A_SILENT_HEADLINE: Final[str] = "does not reject, nor does the headline"
+#: The split rule at the headline's window (§6.1, rule 1).
+GRID_SPLIT_AT_THE_HEADLINE: Final[str] = (
+    "the six at 900 s split beside a rejecting headline: stated, deciding nothing (§6.1, rule 1)"
+)
+#: The §7.8 limitations §6.1 names for a window that rejects beside a silent headline.
+GRID_SECTION_7_8_LIMITATIONS: Final[tuple[str, ...]] = ("A1", "A2", "A4")
+#: Disclosed beside the RBF cells of §6.1's table (amendment 2026-11-28, "What it costs";
+#: ``docs/phase3_diagnostics.md`` 2026-11-18).
+GRID_RBF_DISCLOSURE: Final[str] = (
+    "The RBF report at τ_s = 3 can run at 0.09–0.10 under a total imbalance of 3/60."  # noqa: RUF001 (the amendment's dash, verbatim)
+)
+#: The p below which a window's reading rejects (§6.1, rule 1: "rejects at p < 0.05").
+GRID_READING_ALPHA: Final[float] = 0.05
+
+
+def _grid_cell(t: int, depth: int, kernel: str, cell: GridCell) -> dict[str, Any]:
+    return {
+        "T_seconds": t,
+        "depth": depth,
+        "kernel": kernel,
+        "mmd_squared": cell.mmd_squared,
+        "p_value": cell.p_value,
+    }
+
+
+def grid_reading(phase3: Phase3RecordReading, registered: RegisteredValues) -> dict[str, Any]:
+    """Return §6.1's table of 24 as §6.1 reads it: by window, each window's reading marked.
+
+    Amendment 2026-11-19 (third entry), decided by the owner:
+
+    1. **One reading a window**, its linear L = 5 combination at p < 0.05; the other five are
+       reported and not counted. The table states how many results it holds and **no count of how
+       many reject**, so this block holds none. A split among the six at 900 s beside a rejecting
+       headline is stated.
+    2. **The other windows are read against measured rates**, printed with the table: beside a
+       rejecting headline a silent window is not called fragility and a rejecting one not
+       replication.
+    3. **A window that rejects beside a silent headline is not a rejection**, and is reported with
+       the §7.8 limitation it bears on: §6.1 names A1, A2 or A4, and which one a window bears on is
+       with the owner (2026-12-04), so the three are listed.
+
+    The headline is the 900-s window's reading, the central rule's (amendment 2026-11-25, its
+    scope: "§6.1's table of 24 ... read the central rule"), as the rates' own "headline" is. The
+    rates are §6.1's, at its provisional c and N_cal, stated beside K's values: §6.1 has them
+    measured again when §9 locks another c or an amendment changes N_cal.
+    """
+    headline_cell = phase3.grid[(HEADLINE_T, HEADLINE_DEPTH, HEADLINE_KERNEL)]
+    headline_rejects = headline_cell.p_value < GRID_READING_ALPHA
+    windows = []
+    split: bool | None = None
+    for t in LOCKED_DURATIONS:
+        reading = phase3.grid[(t, HEADLINE_DEPTH, HEADLINE_KERNEL)]
+        rejects = reading.p_value < GRID_READING_ALPHA
+        others = [
+            _grid_cell(t, depth, kernel, phase3.grid[(t, depth, kernel)])
+            for depth in sorted(LOCKED_DEPTHS)
+            for kernel in KERNELS
+            if (depth, kernel) != (HEADLINE_DEPTH, HEADLINE_KERNEL)
+        ]
+        window: dict[str, Any] = {
+            "T_seconds": t,
+            "reading": {
+                **_grid_cell(t, HEADLINE_DEPTH, HEADLINE_KERNEL, reading),
+                "rejects": rejects,
+            },
+            "others_reported_not_counted": others,
+        }
+        if t == HEADLINE_T:
+            window["beside_the_headline"] = "the headline"
+            if headline_rejects:
+                split = any(cell["p_value"] >= GRID_READING_ALPHA for cell in others)
+                if split:
+                    window["split"] = GRID_SPLIT_AT_THE_HEADLINE
+        elif headline_rejects:
+            window["beside_the_headline"] = (
+                GRID_REJECTS_BESIDE_A_REJECTING_HEADLINE
+                if rejects
+                else GRID_SILENT_BESIDE_A_REJECTING_HEADLINE
+            )
+        elif rejects:
+            window["beside_the_headline"] = GRID_REJECTS_BESIDE_A_SILENT_HEADLINE
+            window["section_7_8_limitations_named"] = list(GRID_SECTION_7_8_LIMITATIONS)
+        else:
+            window["beside_the_headline"] = GRID_SILENT_BESIDE_A_SILENT_HEADLINE
+        windows.append(window)
+    locked = {"c_phi": registered.c_phi, "n_cal": registered.geometry.n_cal}
+    return {
+        "rule": GRID_READING_RULE,
+        "results": len(phase3.grid),
+        "headline_rejects": headline_rejects,
+        "split_at_the_headline": split,
+        "windows": windows,
+        "rbf_cells_disclosure": GRID_RBF_DISCLOSURE,
+        "rates": {
+            "sets": GRID_RATES_SETS,
+            "measured_at": {"c_phi": GRID_RATES_C, "n_cal": GRID_RATES_N_CAL},
+            "locked": locked,
+            "at_the_locked_values": locked == {"c_phi": GRID_RATES_C, "n_cal": GRID_RATES_N_CAL},
+            "rows": [asdict(row) for row in GRID_RATES],
+            "notes": list(GRID_RATES_NOTES),
+        },
+    }
+
+
+#: §7.8-A6's measured power at ρ_w, stated beside the rung (``docs/phase6_diagnostics.md``, the
+#: amendment-design τ-sweep at full production geometry, B = 2,000).
+TAU_RUNG_MEASURED_POWER: Final[dict[str, float]] = {
+    "pooled_test_a_c1": 0.08,
+    "pooled_test_a_c05": 0.14,
+    "level_2": 0.52,
+    "level_4": 0.58,
+}
+#: How §7.8-A6 reads the rung.
+TAU_RUNG_READ_AT: Final[str] = (
+    "§7.8-A6: the τ_s = 15 s robustness is read at Test B's level decomposition, per level, as "
+    "power; it is not read as a §7.6 locus, which is read at τ_s = 3 s only (§7.6; amendment "
+    "2026-10-01, second entry), and no lag readout exists at τ_s = 15 (§6.2)."
+)
+#: §7.8-A6's disclosure of the pooled statistic at the rung.
+TAU_RUNG_DISCLOSURE: Final[str] = (
+    "§7.8-A6: at rho_w the pooled Test-A statistic at τ_s = 15 has near-null power, 0.08 (c = 1) / "
+    "0.14 (c = 0.5), while the level-2 and level-4 coordinates individually retain 0.52 / 0.58. "
+    "A pooled near-null at this rung is the predicted, understood consequence of the coarser "
+    "sub-window scale (√(T/2τ_s) dilution), not unexplained τ-fragility."
+)
+
+
+def tau_rung_reading(phase3: Phase3RecordReading) -> dict[str, Any]:
+    """Return §5.1's τ_s = 15 rung as §7.8-A6 reads it: per level, beside the pooled Test A.
+
+    Each level's MMD², its three recorded p-values (single-step max-statistic, unadjusted and
+    Bonferroni) and its shares at the selected c and at c = 1, then the pooled Test A, with
+    §7.8-A6's measured powers and its disclosure that a pooled near-null here is predicted
+    dilution. It carries no §7.6 locus and no lag readout. Whether a level is read against a
+    cut, and on which of its p-values, is with the owner (2026-12-04): no level is labelled.
+    """
+    rung = phase3.tau_rung
+    return {
+        "tau": rung.tau,
+        "read_at": TAU_RUNG_READ_AT,
+        "levels": [
+            {
+                "level": n,
+                "mmd_squared": rung.level_mmd_squared[n],
+                "p_max_statistic": rung.level_p_max_statistic[n],
+                "p_unadjusted": rung.level_p_unadjusted[n],
+                "p_bonferroni": rung.level_p_bonferroni[n],
+                "share": rung.level_share[n],
+                "share_c1": rung.level_share_unscaled[n],
+            }
+            for n in sorted(rung.level_mmd_squared)
+        ],
+        "c_phi": rung.c_phi,
+        "total_mmd_squared": rung.total_mmd_squared,
+        "max_statistic_p_value": rung.max_statistic_p_value,
+        "bonferroni_p_value": rung.bonferroni_p_value,
+        "pooled_test_a": {"mmd_squared": rung.test_a_mmd_squared, "p_value": rung.test_a_p_value},
+        "measured_power_at_rho_w": dict(TAU_RUNG_MEASURED_POWER),
+        "disclosure": TAU_RUNG_DISCLOSURE,
+    }
+
+
 def arms_table(phase3: Phase3RecordReading, phase5: Phase5RecordReading) -> dict[str, Any]:
     """Return §8's arms in one counted table: Phase 3's rows, then Phase 5's joint test's.
 
@@ -1105,14 +1688,6 @@ def reported_outcome_report(reported: ReportedOutcome) -> dict[str, Any]:
     }
 
 
-def _satisfies_outcome_13(reported: ReportedOutcome) -> bool:
-    base = reported.base
-    return (
-        base.outcome is BaseOutcome.LABEL_FREE_ENRICHMENT
-        or BaseOutcome.LABEL_FREE_ENRICHMENT in base.satisfied_outcomes
-    )
-
-
 # --------------------------------------------------------------------------------- the report
 
 
@@ -1206,7 +1781,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     )
     outcome_13 = (
         outcome_13_reading(phase3.period, phase4)
-        if _satisfies_outcome_13(reported)
+        if _satisfies(reported, BaseOutcome.LABEL_FREE_ENRICHMENT)
         else {"reported": False, "why": "Outcome 13's pattern is not satisfied"}
     )
     return {
@@ -1258,6 +1833,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 }
             ),
         },
+        "outcome_8_reading": outcome_8_reading(reported, phase3, inputs.registered),
+        "outcome_11_reading": outcome_11_reading(reported),
+        "locus_reading": locus_reading(phase3),
+        "test_a_grid": grid_reading(phase3, inputs.registered),
+        "tau_rung": tau_rung_reading(phase3),
         "lag_reading": lag_reading(phase3),
         "genuineness_gate": gate_axes(phase3),
         "arms": arms_table(phase3, phase5),
