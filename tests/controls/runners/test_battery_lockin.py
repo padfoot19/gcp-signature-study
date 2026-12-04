@@ -237,6 +237,13 @@ class TestTheComposition:
         assert c.category_events == {"x": 2, "y": 1}
         assert sorted(c.unit_events) == [1, 2, 3]
 
+    def test_an_unclassifiable_event_counts_toward_no_category(self) -> None:
+        events = [
+            {"families": ["A"], "units": [None], "category": "x"},
+            {"families": ["A"], "units": [None], "category": "unclassifiable"},
+        ]
+        assert bl.composition_of(events).category_events == {"x": 1}
+
     def test_section_6_9_1_needs_two_families_reaching_both_minimums(self) -> None:
         c = bl.Composition({"A": [4] * 30, "B": [4] * 30, "C": [3] * 99}, {}, [])
         assert not bl.underpowered_by_composition(c, "device_family", P)

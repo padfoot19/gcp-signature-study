@@ -63,6 +63,7 @@ from gcpsig.alternatives.attribution import (
     Coordinate,
     attribute,
 )
+from gcpsig.alternatives.event_category import UNCLASSIFIABLE
 from gcpsig.registered import PROVISIONAL_MINIMUMS
 from gcpsig.supervised.outcome import BaseOutcome
 
@@ -165,7 +166,8 @@ def composition_of(events: Sequence[Mapping[str, Any]]) -> Composition:
     """Return a geometry's composition from its events as the central harness writes them.
 
     Each event names its roster's ``families`` and ``units`` (a site per egg, or ``None``) and its
-    ``category``.
+    ``category``. An event coded ``unclassifiable`` is in no category's contrast (§6.9.3), so it
+    counts toward none.
     """
     family_eggs: dict[str, list[int]] = {}
     category_events: dict[str, int] = {}
@@ -177,7 +179,8 @@ def composition_of(events: Sequence[Mapping[str, Any]]) -> Composition:
         for family, n in counts.items():
             family_eggs.setdefault(family, []).append(n)
         category = str(event["category"])
-        category_events[category] = category_events.get(category, 0) + 1
+        if category != UNCLASSIFIABLE:
+            category_events[category] = category_events.get(category, 0) + 1
         for unit in event["units"]:
             if unit is not None:
                 key = tuple(unit)

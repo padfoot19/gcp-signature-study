@@ -1131,7 +1131,12 @@ def geometry_from_json(raw: Mapping[str, Any]) -> Geometry:
 
 
 def build_plan(args: argparse.Namespace) -> dict[str, Any]:
-    """Read the registry, the egg-host periods and the raster into the geometries."""
+    """Read the registry, the egg-host periods and the raster into the geometries.
+
+    ``args.seed`` thins the rosters and splits the categories, and every draw is spread from it;
+    without one, the design runs' :data:`SEED`.
+    """
+    seed = int(getattr(args, "seed", SEED))
     import rasterio
 
     from gcpsig.acquisition.registry import load_event_registry
@@ -1164,8 +1169,8 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
             e: tuple(sorted({p.egg_id for p in periods if p.covers(t)})) for e, t in starts.items()
         }
         if g_name == "main_thinned":
-            rosters = thin_rosters(rosters, {e: t.year for e, t in starts.items()}, sizes, SEED + 7)
-        categories = assign_categories(sorted(starts), SEED + 11)
+            rosters = thin_rosters(rosters, {e: t.year for e, t in starts.items()}, sizes, seed + 7)
+        categories = assign_categories(sorted(starts), seed + 11)
         events = []
         for e in sorted(starts):
             t = starts[e]
@@ -1186,7 +1191,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
                 if pop > 0.0:
                     log_population[r][u] = math.log10(pop)
     out = {
-        "seed": SEED,
+        "seed": seed,
         "replicates": {"null": args.null_replicates, "power": args.power_replicates},
         "block": args.block,
         "threshold": THRESHOLD,
@@ -1636,6 +1641,12 @@ def main() -> None:
     p.add_argument("--null-replicates", type=int, default=2_000)
     p.add_argument("--power-replicates", type=int, default=500)
     p.add_argument("--block", type=int, default=10)
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=SEED,
+        help="the plan's seed: the design runs' own by default; §9.4's lock run names RNG_SEED's",
+    )
     p.add_argument("--out", type=Path, required=True)
     n = sub.add_parser("count")
     n.add_argument("--plan", type=Path, required=True)

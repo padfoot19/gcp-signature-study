@@ -1065,3 +1065,73 @@ class TestACellPerCategory:
         bc.main()
         (record,) = json.loads(next((tmp_path / "rec").glob("*.json")).read_text("utf-8"))
         assert record["replicate"] == 0 and "skipped" not in record
+
+
+def test_the_plan_step_thins_and_splits_on_its_own_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """build_plan, its readers stood in: the rosters are thinned and the categories split on the
+    plan's seed, which the plan records, the design runs' own by default (§9.4's lock run names
+    RNG_SEED's)."""
+    import argparse
+    import types
+    from datetime import UTC, datetime
+
+    from gcpsig.alternatives import egghosts as eh
+
+    t = datetime(2005, 6, 1, tzinfo=UTC)
+    period = types.SimpleNamespace(egg_id=7, covers=lambda when: True)
+    windows = [types.SimpleNamespace(event_id=1, t_start=t)]
+    monkeypatch.setattr(eh, "load_mapping", lambda path: types.SimpleNamespace(snapshot_sha256="s"))
+    monkeypatch.setattr(eh, "snapshot_sha256", lambda path: "s")
+    monkeypatch.setattr(eh, "parse_markers", lambda text: [])
+    monkeypatch.setattr(eh, "build_periods", lambda markers, mapping: [period])
+    monkeypatch.setattr(eh, "family_of", lambda periods: lambda g, when: "Orion")
+    monkeypatch.setattr(eh, "site_of", lambda periods: lambda g, when: None)
+    import gcpsig.acquisition.registry as registry
+    import gcpsig.eventset.plan as eplan
+
+    monkeypatch.setattr(registry, "load_event_registry", lambda path: None)
+    monkeypatch.setattr(
+        eplan,
+        "plan_event_windows",
+        lambda reg: types.SimpleNamespace(of=lambda s, duration: windows),
+    )
+
+    class _Raster:
+        def __enter__(self) -> _Raster:
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+    monkeypatch.setitem(sys.modules, "rasterio", types.SimpleNamespace(open=lambda p: _Raster()))
+    seen: dict[str, list[int]] = {"thin": [], "split": []}
+    real_thin, real_split = bc.thin_rosters, bc.assign_categories
+
+    def thin(rosters: Any, years: Any, sizes: Any, seed: int) -> Any:
+        seen["thin"].append(seed)
+        return real_thin(rosters, years, sizes, seed)
+
+    def split(ids: Any, seed: int) -> Any:
+        seen["split"].append(seed)
+        return real_split(ids, seed)
+
+    monkeypatch.setattr(bc, "thin_rosters", thin)
+    monkeypatch.setattr(bc, "assign_categories", split)
+    snapshot = tmp_path / "snapshot.txt"
+    snapshot.write_text("", encoding="utf-8")
+    common = {
+        "registry": tmp_path / "r",
+        "snapshot": snapshot,
+        "raster": tmp_path / "g",
+        "network_size": "",
+        "null_replicates": 250,
+        "power_replicates": 400,
+        "block": 10,
+    }
+    plan = bc.build_plan(argparse.Namespace(**common, seed=12345))
+    assert plan["seed"] == 12345
+    assert seen == {"thin": [12345 + 7], "split": [12345 + 11] * 3}
+    default = bc.build_plan(argparse.Namespace(**common))
+    assert default["seed"] == bc.SEED
