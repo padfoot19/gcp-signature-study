@@ -560,29 +560,56 @@ GRID_CELLS: Final[frozenset[tuple[int, int, str]]] = frozenset(
 )
 
 
+def _recorded_number(value: object, where: str) -> float:
+    """Return a number a recorded Test B block states, finite or not: not a ``bool`` or a string.
+
+    A non-finite value is returned, not refused: :func:`locus_profile_failures` names it.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is not an ``int`` or a ``float``, or is a ``bool``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{where} {value!r} is not a number")
+    return float(value)
+
+
 def _levels(block: Mapping[str, Any], key: str) -> dict[int, float]:
     """Return a per-level field of a recorded Test B block, keyed by level 1 … 5.
 
     Raises
     ------
     ValueError
-        If its levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
+        If the field is not an object, a value is not a number (:func:`_recorded_number`), or its
+        levels are not 1 … 5 (the depth §7.6 and §7.8-A6 read).
     """
-    levels = {int(k): float(v) for k, v in block[key].items()}
+    raw = block[key]
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{key} {raw!r} is not an object keyed by level")
+    levels = {int(k): _recorded_number(v, f"{key}[{k}]") for k, v in raw.items()}
     if sorted(levels) != list(range(1, LEVEL_LOCUS_DEPTH + 1)):
         raise ValueError(f"{key} holds levels {sorted(levels)}, not 1 … {LEVEL_LOCUS_DEPTH}")
     return levels
 
 
 def _locus_profile(block: Mapping[str, Any]) -> LocusProfile:
+    """Return §7.6's quantities as the record carries them.
+
+    Raises
+    ------
+    ValueError
+        If a number is not one (:func:`_recorded_number`), τ_s is not a count (:func:`_count`), or
+        a per-level field is not (:func:`_levels`).
+    """
     return LocusProfile(
-        c_phi=float(block["c_phi"]),
-        tau=int(block["tau"]),
-        total_mmd_squared=float(block["total_mmd_squared"]),
+        c_phi=_recorded_number(block["c_phi"], "c_phi"),
+        tau=_count(block["tau"]),
+        total_mmd_squared=_recorded_number(block["total_mmd_squared"], "total_mmd_squared"),
         level_share=_levels(block, "level_share"),
         level_share_unscaled=_levels(block, "level_share_unscaled"),
-        odd_share=float(block["odd_share"]),
-        persistence_share=float(block["persistence_share"]),
+        odd_share=_recorded_number(block["odd_share"], "odd_share"),
+        persistence_share=_recorded_number(block["persistence_share"], "persistence_share"),
     )
 
 

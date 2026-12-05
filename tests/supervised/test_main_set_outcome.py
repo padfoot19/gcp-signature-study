@@ -1905,6 +1905,11 @@ def _phase3_doc(world: World) -> dict[str, Any]:
     return doc
 
 
+def _as_text(block: dict[str, Any], key: str) -> None:
+    """Spell ``block[key]``, a number, as the text ``float()`` and ``int()`` read back exactly."""
+    block[key] = repr(block[key])
+
+
 #: One change each to the Phase-3 record, every one a single audit's.
 _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "a_dry_run": lambda d: d.update(synthetic_stand_in=True),
@@ -1927,6 +1932,23 @@ _PHASE3_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
     "the_locus_block_at_another_c": lambda d: d["test_b_carrying_locus"].update(c_phi=1.0),
     "the_locus_block_at_another_tau": lambda d: d["test_b_carrying_locus"].update(tau=15),
     "a_locus_profile_short_a_level": lambda d: d["test_b_carrying_locus"]["level_share"].pop("5"),
+    # Its numbers spelled as text or a bool, which float() and int() read as numbers: text as the
+    # very value the record holds, and a bool where no audit reads the value (this record reads
+    # no locus, so no cut reads its shares), so only the parse can see either.
+    "the_locus_block_c_as_text": lambda d: _as_text(d["test_b_carrying_locus"], "c_phi"),
+    "the_locus_block_tau_as_text": lambda d: _as_text(d["test_b_carrying_locus"], "tau"),
+    "the_locus_total_as_text": lambda d: _as_text(d["test_b_carrying_locus"], "total_mmd_squared"),
+    "a_locus_level_share_as_text": lambda d: _as_text(
+        d["test_b_carrying_locus"]["level_share"], "2"
+    ),
+    "an_unscaled_level_share_as_a_bool": lambda d: d["test_b_carrying_locus"][
+        "level_share_unscaled"
+    ].update({"1": True}),
+    "the_odd_share_as_a_bool": lambda d: d["test_b_carrying_locus"].update(odd_share=True),
+    "the_persistence_share_as_text": lambda d: _as_text(
+        d["test_b_carrying_locus"], "persistence_share"
+    ),
+    "a_rung_level_as_text": lambda d: _as_text(d["tau_rung"]["test_b"]["level_mmd_squared"], "1"),
     # §6.1's 24: each once, and no other.
     "a_grid_short_a_cell": lambda d: d["test_a_grid"].pop(),
     "a_grid_cell_twice": lambda d: d["test_a_grid"].append(dict(d["test_a_grid"][0])),
@@ -2154,6 +2176,83 @@ class TestThePhase3Guards:
             world.edit("phase3", _PHASE3_ONE_CHANGE[name])
         assert script.main(world.argv()) == status
         assert (world.out / mso.OUTCOME_REPORT_FILE).exists() is (status == 0)
+
+
+def _written_locus_block() -> dict[str, Any]:
+    """§7.6's block as the Phase-3 driver writes it (``driver._test_b``), read back from JSON."""
+    written = json.dumps(driver._test_b(recs.locus_test_b("correlation")), default=rec._jsonable)
+    block: dict[str, Any] = json.loads(written)
+    return block
+
+
+#: One change each to §7.6's block that puts text, a bool or a non-object where the driver writes a
+#: number or a per-level object. Oracle: ``driver._test_b`` writes ``TestBResult``'s floats, its
+#: ``int`` τ_s and its per-level dicts, which JSON keeps as numbers and objects; ``float()`` and
+#: ``int()`` would read each change below as a number, and ``.items()`` would fail on a non-object
+#: as an ``AttributeError``, so a ``ValueError`` here is the parse's own refusal.
+_LOCUS_BLOCK_NOT_A_NUMBER: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "c_as_text": lambda b: b.update(c_phi="0.5"),
+    "tau_as_text": lambda b: b.update(tau="3"),
+    "tau_as_a_bool": lambda b: b.update(tau=True),
+    # τ_s is a count (:func:`mso._count`, as §8's strata read theirs): int() would truncate 3.9.
+    "tau_as_a_float": lambda b: b.update(tau=3.9),
+    "total_as_text": lambda b: _as_text(b, "total_mmd_squared"),
+    "odd_share_as_a_bool": lambda b: b.update(odd_share=False),
+    "persistence_share_as_text": lambda b: _as_text(b, "persistence_share"),
+    "a_level_share_as_text": lambda b: _as_text(b["level_share"], "2"),
+    "a_level_share_as_a_bool": lambda b: b["level_share"].update({"5": True}),
+    "an_unscaled_level_share_as_a_bool": lambda b: b["level_share_unscaled"].update({"1": False}),
+    "the_level_shares_as_text": lambda b: b.update(level_share=json.dumps(b["level_share"])),
+    "the_level_shares_as_a_list": lambda b: b.update(level_share=list(b["level_share"].values())),
+}
+
+#: What the parse must still read: a number that is not finite, which ``locus_profile_failures``
+#: names rather than the parse (its docstring), and an ``int`` where a float is written.
+_LOCUS_BLOCK_STILL_NUMBERS: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "a_nan_odd_share": lambda b: b.update(odd_share=float("nan")),
+    "an_infinite_total": lambda b: b.update(total_mmd_squared=float("inf")),
+    "a_nan_level_share": lambda b: b["level_share"].update({"1": float("nan")}),
+    "an_int_share": lambda b: b["level_share_unscaled"].update({"1": 0}),
+}
+
+
+class TestTheLocusBlockStatesNumbers:
+    """``_locus_profile`` and ``_levels`` read numbers, not text or bools (agent 6's leftover)."""
+
+    def test_the_written_block_reads(self) -> None:
+        """The mirror: the driver's own block parses, so the refusals below are not of everything."""
+        profile = mso._locus_profile(_written_locus_block())
+        assert profile.tau == 3
+        assert profile.c_phi == 0.5
+
+    @pytest.mark.parametrize("name", sorted(_LOCUS_BLOCK_NOT_A_NUMBER))
+    def test_a_field_not_a_number_is_refused(self, name: str) -> None:
+        block = _written_locus_block()
+        _LOCUS_BLOCK_NOT_A_NUMBER[name](block)
+        with pytest.raises(ValueError):
+            mso._locus_profile(block)
+
+    @pytest.mark.parametrize("name", sorted(_LOCUS_BLOCK_STILL_NUMBERS))
+    def test_a_number_that_is_not_finite_is_still_read(self, name: str) -> None:
+        block = _written_locus_block()
+        _LOCUS_BLOCK_STILL_NUMBERS[name](block)
+        mso._locus_profile(block)
+
+    @pytest.mark.parametrize("value", ["0.25", True, False, None, [0.25]])
+    def test_levels_refuses_a_level_that_is_not_a_number(self, value: object) -> None:
+        """``_levels`` read through the τ_s = 15 rung too; ``None`` was refused before, by float()."""
+        block = {"level_mmd_squared": {"1": value, "2": 0.1, "3": 0.1, "4": 0.1, "5": 0.1}}
+        with pytest.raises(ValueError):
+            mso._levels(block, "level_mmd_squared")
+
+    def test_a_locus_block_spelled_as_text_is_refused_through_the_driver(
+        self, world: World
+    ) -> None:
+        """The real entry point, ``scripts/study1_outcome.py``: exits 1 and writes no report. The
+        unchanged record's exit 0 is ``test_the_new_guards_refuse_through_the_driver``'s mirror."""
+        world.edit("phase3", _PHASE3_ONE_CHANGE["the_locus_block_c_as_text"])
+        assert script.main(world.argv()) == 1
+        assert not (world.out / mso.OUTCOME_REPORT_FILE).exists()
 
 
 # ------------------------------------------------------ §7.6's locus, re-read from its own profile

@@ -642,9 +642,12 @@ def locus_for(test_b: TestBResult | None, *, test_a_rejected: bool) -> LevelLocu
     §7.6 is headed "conditional on rejection", so the locus exists only where Test A rejects.
     This is the one place :func:`gcpsig.supervised.level_locus.classify_level_locus` is called for
     the outcome layer, so the assembly reads the rule rather than a transcription of its thresholds.
-    Nothing calls it yet: :func:`assemble_base_outcome` takes the locus from its caller, and the
-    Phase-3 runner that would call this is unbuilt (``s1-level-locus-rule``, implemented and
-    unwired; the ``supervised/`` round's chunk 2, lens 1, K3).
+    Its caller is the real Phase-3 run, :func:`gcpsig.supervised.phase3.run.phase3_verdict`
+    (through ``phase3.driver.run_phase3``, ``scripts/study1_phase3_run.py``), whose record carries
+    the locus; :func:`assemble_base_outcome` takes the locus from its own caller, the main-set
+    outcome composer (:mod:`gcpsig.supervised.main_set_outcome`), which reads it from that record
+    and re-reads it from the record's quantities (``s1-level-locus-rule``). Until 2026-11-14 it had
+    no caller (the ``supervised/`` round's chunk 2, lens 1, K3).
 
     Parameters
     ----------
