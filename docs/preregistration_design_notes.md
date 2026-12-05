@@ -2244,3 +2244,100 @@ the seeds.
 6. **Its interval and reading (`day_of_year.CLUSTER`, `day_of_year.READING`): a day the independent unit, and the 95% interval read against each tolerance band, as recommended.** The module's tests show an interval by the second under-covers under day-level structure, and a point estimate alone would read noise as a verdict.
 7. **Its unit A_W, the fixed-date model's (`day_of_year.new_year_departure`'s `fixed_date_unit`): from `configs/registered.yaml`, as recommended.** A_W is anchor-derived, Z0·√(2/900) with Z0 = 0.334 (`scripts/study1_phase4_targeted_power.py`), and §7.8-D3 lets an anchor-derived value reach a real-data path only through `registered.yaml`. `registered_writer` writes it from `gcpsig.controls.phase4_fields.A_W`, and the diagnostic's caller reads it through `fixed_date_unit`. *(Corrected the same day: this read "from `gcpsig.controls.anchor`'s Z0". Appendix A's §6.8.5 row fixes the unit "at 0.334, not §6.8.7's Z₀" (amendment 2026-10-22, second entry), so only `phase4_fields`' copy stays in the design measurements' units if Z₀ is ever amended. The two agree today. Found by the s1-fold-2015 session when it built the key.)* The writer, loader and schema change is the s1-fold-2015 session's, agreed 2026-12-05; the caller is unwired until then.
 8. **Which p a Test D row is read beside in §8's table (`main_set_outcome.TEST_D_ROWS_BESIDE`): its own rule's unperturbed p, as recommended.** §6.4 reads each perturbation on its own rule. The choice moves only the reading on the twenty rows that decide nothing.
+
+## 2026-12-05 (second entry) — The §7.6 / §7.8-C2 follow-up measurement: four owed rates in one run; the design, fixed before any replicate
+
+*Built 2026-12-05 on branch `s1-level-locus-followup`; not run, not pushed, nothing submitted.* This entry is the design that goes to the owner before any replicate runs. Every value below is fixed in code at the commit the job pins. The forks at the end are built at the value named, and the owner may change any of them before the run.
+
+**What it measures.** The registry owes four synthetic measurements (`docs/commitment_registry.yaml`), each reported and none gating. The registry asks for them in one follow-up run.
+1. **Conditional specificity** (`s1-level-locus-conditional-specificity`; amendment 2026-10-01, second entry). This is how often the adopted §7.6 rule reads a direction-free injection as directional, counting only replicates where Test A rejects. It is measured for generator (ii) at ρ* = 4.11 × 10⁻⁴ and for the sign-mixed push at the size matched to it (δ = 0.012750 SD; `docs/phase6_diagnostics.md` 2026-09-17). The persistence verification (Atlas 1008810[]) read them directional on 4 of 198 and 2 of 157 live replicates. It counted every live replicate and recorded no Test A, but §7.6 is read only after Test A rejects.
+2. **The random-sign push** (`s1-level-locus-random-sign-push`; third entry, C2). This is the directional rate when each event window's sign is an independent fair coin, at the netvar-matched size δ = 0.02291 SD. The verification's sign-mixed cell split its windows exactly half up and half down. That is the most favourable case: the odd part's expectation is −‖a‖²/(n − 1), where under independent signs it is zero.
+3. **The removed population** (`s1-lag-reading-removed-population`; third entry, C1). This is the §7.8-C2 lag reading among the replicates the persistence conjunct actually removes. A replicate is removed when the 2026-08-24 correlation region holds, with its cuts frozen at level-2 share ≥ 0.25 and level-5 share ≤ 0.15, and its persistence share is ≥ 0.5. It is read on the seven push-like cells of the lag verification (1009207[]'s FLAT cells), whose records carried no base region.
+4. **The lag reading under the period rule** (`s1-lag-structure-reading`; the owner's decision of 2026-12-04). When the period rule carries Test A, the lag reading reads the period rule's Test B, which has one row per schedule. Its covariance treats an event's five shadows as independent rows. 1009207[] verified the reading only on the central Test B. Here its sixteen cells are read through the period rule's construction and counted as that verification counted them.
+
+**The arms.** One harness (`gcpsig.controls.runners.level_locus_followup`) and one job, in two arms.
+- **Central: nine cells.** These are the seven push-like cells, generator (ii) at ρ*, and the new random-sign cell. The ρ*-matched sign-mixed push is one of the seven, so it serves measurements 1 and 3.
+  - *Geometry:* each replicate is 465 event windows and 4,650 baselines (§6.8.7's M since amendment 2026-11-30, third entry), N = 30 eggs and T = 900 s. The §5.1 feature is taken at τ_s = 3 and L = 5.
+  - *Test B:* run through its own entry point at c = 0.5 with B = 100. No quantity read here enters a permutation, as in the three verifications.
+  - *Readings:* the §7.6 locus (`classify_level_locus`), the lag reading (`classify_lag_structure`), and the 2026-08-24 region with its cuts frozen (`retired_region_2026_08_24`).
+  - *Test A:* the event-set engine's linear level permutation at B = 10,000 (`fast_linear_level_permutation_test`). Its p is read at every c of §9.1's grid {0.25, 0.5, 1, 1.5, 2, 3} from one pass.
+  - *Draws:* each lag cell comes from its source verification's own generator; only the seed differs.
+- **Period: the sixteen cells of 1009207[].**
+  - *Construction:* each replicate runs the period rule on the pinned main-set calendar. That is the 464 events the rule admits (#223 is left, amendment 2026-11-25, item 2), each with its §5.3 tiles (23,235 in all) and five shadow schedules of the same tile count.
+  - *Tiles:* every event tile is a 900-s window of the cell's generator, and every shadow tile is the binomial null.
+  - *Signs:* in a sign-mixed cell, all of an event's tiles share the event's sign. The first ⌊464/2⌋ events rise and the rest fall, as the central cell splits its windows.
+  - *Test B:* each schedule's mean tile feature is one row (production's `period_rule.block_sums`). Test B reads the 464 event rows against the 2,320 shadow rows at c = 0.5 and τ_s = 3, as `period_locus_result` reads them.
+  - The period arm has no Test A.
+
+**Seed.** 2026120501 (`level_locus_followup.SEED`), fixed in code before any replicate (amendment 2026-10-08). It is distinct from the three verifications' seeds (2026091703, 2026091704, 2026091805) and from `RNG_SEED`.
+- A replicate's root is `[2026120501, arm (1 central, 2 period), blake2b-32(label), replicate]`.
+- A central replicate's children are, in order: the event windows, the baselines, Test B's permutations and Test A's permutations.
+- A period replicate's children are its draws and Test B's permutations. Its draws have one child per event, and each event's child has one child per schedule, the event's own first.
+
+**Replicates.** 200 a cell, the three verifications' count. That is 25 cells and 5,000 tasks: tasks 0–1,799 are central and 1,800–4,999 are period. Task k is replicate k mod 200 of cell k // 200.
+
+**The reading rule, fixed here.** Every count is reported with its two-sided 95% Clopper–Pearson interval.
+1. **Conditional specificity, per cell.** Count the replicates whose Test-A p is strictly below α. Among them, count those §7.6 reads directional. Both counts are taken at every c and at two values of α:
+   - α = 0.05, §6.1's level;
+   - α/2 = 0.025, the level at which the combined decision rejects when the central rule carries it (twice the smaller of the central p and the period pair, §5.3 item 6).
+
+   The headline is c = 0.5 at α = 0.05. Beside it is the unconditional rate over live replicates (a positive total), as 1008810[] counted it.
+2. **The random-sign push.** The same counts as measurement 1. Also reported are the quantiles of the live replicates' odd shares and of each replicate's count of rising windows.
+3. **The removed population, per cell and pooled over the seven.** Reported for each cell:
+   - how many replicates are removed;
+   - their FLAT, DECAYING and UNRESOLVED counts;
+   - how many have persistence share ≥ 0.5;
+   - how many have the live level-share predicate disagreeing with the frozen region (zero while the cuts are 0.25 and 0.15).
+4. **The period lag reading, per cell.** Reported for each cell:
+   - the reading's counts, overall and among the persistent replicates, in `lag_structure_verification.summarise_cell`'s form;
+   - the removed population, as in 3;
+   - the §7.6 locus counts.
+
+   1009207[]'s four criteria are then applied to the sixteen cells and reported as whether they would pass, with their failures. They decide nothing here.
+
+**What it may change.** Nothing, by itself. A rate outside what §7.6 or §7.8-C2 states is a disclosure to the owner. Any re-cut is a separate, dated amendment, made after the mechanism is diagnosed (CLAUDE.md's do-not list). The summary is written under the measurement's own id (`MEASUREMENT_ID`), never a control's, so the lock-in gate refuses it among the verdicts. The result goes into `docs/phase6_diagnostics.md` as a dated entry, with the seed.
+
+**Cost.** Measured on the workstation on 2026-12-05, with one BLAS thread and another session running.
+- *Central replicate:* 264 s and a 1.79 GB peak. Of that, the events take 10 s, the baselines 111 s, Test B 109 s and Test A 34 s.
+- *Period replicate:* 139,410 tile features (23,235 event tiles × 6 schedules) at 23.6 ms each (measured earlier the same day) to 38.6 ms each (on the calendar's largest event, 892 tiles), plus about a minute of Test B. That is 0.93–1.51 h, with a 0.51 GB peak.
+- *Atlas, at 3× the workstation* (as the pilot jobs' headers read the event-set engine): about 400 core-hours for the central arm and 8,900–14,500 for the period arm. Counting the packs' idle cores, about 9,500–15,100 core-hours are charged, about $95–151.
+- *Vanda:* the period floors' figure of 0.79 core-hours per six-schedule set of these tiles (`scripts/hpc/lockin/study1_period_floors.pbs`) gives about 2,500 for the period arm.
+
+The arithmetic, packs and memory are in the job's header.
+
+**Where it runs.** `scripts/hpc/calibration/study1_level_locus_followup.pbs`, pinned to the commit that holds the harness. Its steps are plan, then the central packs, then the period packs, then summary, and the submit lines are in its header. The job refuses any `src/` or driver that differs from the pin. A cluster run needs a branch push that the owner approves.
+
+**The forks, decided by the owner on 2026-12-05, before any replicate.** Each was built at the value named below, and the owner kept every one:
+- The period arm runs on Atlas at 200 replicates a cell, as built (fork 1).
+- Generator (ii)'s cell runs now at the provisional ρ* = 4.11 × 10⁻⁴, the value every pre-lock harness uses. It was measured at M = 450, and §9's calibration fixes the 465-event ρ* only at lock. That ρ* was an unlisted seventh fork: the session reviewing this build raised it, and the owner chose to run now rather than wait for K. The diagnostics entry records it as provisional, and a re-run at K's ρ* stays open.
+- Forks 2–6 stand as built.
+
+The forks as built:
+1. **The period arm's size, which is 96% of the cost.** Built: 200 replicates for each of the sixteen cells, about 8,900–14,500 Atlas core-hours. Alternatives:
+   - (a) run it on Vanda, about 2,500 core-hours;
+   - (b) 100 replicates a cell, half the cost, with a 2-in-100 rate's interval at 0.24–7.0% against 200's 0.55–5.0% for 4 in 200;
+   - (c) drop the two report-only cells (AR 0.5 and AR 0.9), cutting the cost by 2/16;
+   - (d) share one draw of the five shadow schedules across the sixteen cells within a replicate index. This cuts the draws to about a fifth. Each cell's rate stays unbiased, but the cells become correlated. Not built.
+2. **The conditional rate's headline c: 0.5,** §9.1's provisional selection (`scripts/study1_period_reading.py`, `PROVISIONAL`). Every c is recorded, so the headline can follow the c that K locks without a re-run.
+3. **The α at which Test A "rejects": 0.05 as the headline,** with 0.025 reported beside it.
+4. **The conditional rate is conditioned on the central Test A.** When the period rule carries the decision, §7.6 reads the period rule's Test B. Its conditional rate would need the period rule's Test A at B = 10,000 in the period arm, which this build does not have. Measurement 4 reports the period arm's locus counts unconditionally.
+5. **The period arm's sign split is by event,** with all of an event's tiles sharing its sign, mirroring the central cell's split by window. A sign drawn per tile would be a different injection.
+6. **Replicates a cell: 200,** the verifications' count.
+
+**Tests** (`tests/controls/runners/test_level_locus_followup.py` and `…_driver.py`), each with its oracle named in the test:
+- **The plan:**
+  - the cell labels, typed by hand;
+  - the seed, which no other run uses;
+  - the task table, every task exactly once.
+- **The draws:**
+  - every random-sign window reads its own sign back;
+  - the rising-window count spreads as binomial(n, ½), not as a balanced split;
+  - the blend's first half equals the persistence plan's own draw;
+  - a raised and a lowered blend at one seed differ by exactly 2δ√50.
+- **Test A:** equal to the reference permutation test on the φ-scaled features, at the replicate's fourth child seed, on a fixture whose p sits off the floor.
+- **Period Test B:** equal to `period_locus_result` on every quantity read.
+- **The reading rule:**
+  - its boundaries, including a persistence share of exactly 0.5 and p = α;
+  - the Clopper–Pearson interval against the registry's 4 of 198 → 0.55–5.1%.
+- **The driver:** the real 5,000-task table is composed from planted records to hand-counted totals, and every guard is driven through `main`.
+- **The job:** its steps are run against a stand-in clone.

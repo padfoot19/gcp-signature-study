@@ -109,6 +109,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     _N_CHANNELS,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
+    LevelPermResult,
     _c_weights,
     fast_linear_level_permutation_test,
 )
@@ -403,6 +404,31 @@ def retired_region_2026_08_24(level_share: Mapping[int, float], total: float) ->
     return "neither"
 
 
+def level_permutation(
+    ev: npt.NDArray[np.float64],
+    bl: npt.NDArray[np.float64],
+    replicate_seq: np.random.SeedSequence,
+) -> LevelPermResult:
+    """Run a replicate's level permutation at B = 10,000 on its fourth child seed.
+
+    ``replicate_seq`` is the replicate's seed after its three children (event, baseline, Test B)
+    are spawned; its fourth child seeds :func:`~gcpsig.controls.runners.event_set_calibration.
+    fast_linear_level_permutation_test`. One pass serves Test A at every c
+    (:meth:`~gcpsig.controls.runners.event_set_calibration.LevelPermResult.p_value_at_c`) and Test
+    B's per-level p-values. Split out of :func:`directional_level_test` on 2026-12-05 so the §7.6
+    follow-up measurement (:mod:`gcpsig.controls.runners.level_locus_followup`) reads Test A at
+    every c of the grid on the same convention; the draws are unchanged.
+    """
+    (fallback_seq,) = replicate_seq.spawn(1)
+    return fast_linear_level_permutation_test(
+        ev,
+        bl,
+        offsets=_level_offsets(_N_CHANNELS, LEVEL_LOCUS_DEPTH),
+        B=B_PREREG,
+        seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
+    )
+
+
 def directional_level_test(
     ev: npt.NDArray[np.float64],
     bl: npt.NDArray[np.float64],
@@ -411,21 +437,13 @@ def directional_level_test(
     """Run a directional replicate's level permutation at B = 10,000 on its fourth child seed.
 
     ``replicate_seq`` is the replicate's seed after its three children (event, baseline, Test B)
-    are spawned; its fourth child seeds :func:`~gcpsig.controls.runners.event_set_calibration.
-    fast_linear_level_permutation_test`. Returns the observed per-level MMD² at c = 0.5 (the
-    statistic the p-values are computed on) and the three fields §10's fallback trigger reads:
-    Test A's p and Test B's per-level unadjusted and standardised-maxT p-values (amendment
-    2026-11-14, third entry).
+    are spawned; its fourth child seeds :func:`level_permutation`. Returns the observed per-level
+    MMD² at c = 0.5 (the statistic the p-values are computed on) and the three fields §10's
+    fallback trigger reads: Test A's p and Test B's per-level unadjusted and standardised-maxT
+    p-values (amendment 2026-11-14, third entry).
     """
-    (fallback_seq,) = replicate_seq.spawn(1)
     depth = LEVEL_LOCUS_DEPTH
-    level = fast_linear_level_permutation_test(
-        ev,
-        bl,
-        offsets=_level_offsets(_N_CHANNELS, depth),
-        B=B_PREREG,
-        seed=int(fallback_seq.generate_state(1, dtype=np.uint32)[0]),
-    )
+    level = level_permutation(ev, bl, replicate_seq)
     w = _c_weights(LEVEL_LOCUS_C, depth)
     unadjusted, adjusted = level_permutation_p_values(
         level.level_observed * w, level.level_permuted * w

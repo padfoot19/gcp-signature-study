@@ -239,6 +239,9 @@ _RUNS_AGAIN = frozenset(
         # The pre-R pilots of §6.8.6's period arm and §6.8.7's period reading (the owner's decision
         # of 2026-12-03), written to these rules from the start.
         "study1_genuineness_validation_period_pilot.pbs",
+        # The §7.6 / §7.8-C2 follow-up measurement (design notes 2026-12-05, second entry),
+        # written to these rules from the start.
+        "study1_level_locus_followup.pbs",
         "study1_period_reading_pilot.pbs",
         "study1_phase4_control_run.pbs",
         "study1_phase4_control_sizing.pbs",

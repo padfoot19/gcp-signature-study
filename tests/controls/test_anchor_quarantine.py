@@ -159,6 +159,10 @@ _CALIBRATION_SCRIPTS = frozenset(
         # §6.9.9's validation (amendment 2026-12-03): generator (v) at multiples of rho_w(N, 900),
         # on synthetic sets at the battery geometry; it reads no archive file.
         "study1_mask_family_validation.py",
+        # The §7.6 / §7.8-C2 follow-up measurement (design notes 2026-12-05, second entry): through
+        # the directional verification's pushes, multiples of Z0, on synthetic windows and tiles;
+        # it reads no archive file.
+        "study1_level_locus_followup.py",
         "study1_level_locus_parity.py",
         "study1_level_locus_persistence_verification.py",
         "study1_level_locus_verification.py",

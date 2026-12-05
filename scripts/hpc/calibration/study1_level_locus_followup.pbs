@@ -1,0 +1,148 @@
+#!/bin/bash
+# ===========================================================================
+# The §7.6 / §7.8-C2 follow-up measurement (NUS Atlas, PBS Pro): a dated synthetic measurement, one
+# replicate a task
+#
+# WHY: four reported measurements are owed, each gating nothing, and the registry asks for them in
+#   one follow-up run (docs/commitment_registry.yaml: s1-level-locus-conditional-specificity,
+#   s1-level-locus-random-sign-push, s1-lag-reading-removed-population, and the period-rule
+#   measurement s1-lag-structure-reading owes). The design, seed, cells and reading rule are fixed
+#   before any replicate in docs/preregistration_design_notes.md 2026-12-05 (second entry), which
+#   goes to the owner before this job is submitted. It reads no archive file.
+# WHAT: scripts/study1_level_locus_followup.py (gcpsig.controls.runners.level_locus_followup), one
+#   step per submission, by STEP:
+#   STEP=plan (one light job): plan on the pinned main-set calendar (CALENDAR): the run's
+#     construction and the tiles of the 464 events the period rule admits (#223 left), written once
+#     to OUTDIR/plan.json under the measurement's own id.
+#   STEP=run (one task a core, PBS_ARRAY_INDEX = the task, 0-4999): run, the record written once to
+#     OUTDIR/records/ with its seed, commit, wall time and peak memory. Tasks 0-1799 are the central
+#     arm's nine cells, 1800-4999 the period arm's sixteen; task k is replicate k mod 200 of cell
+#     k // 200 (level_locus_followup.task_of). Run packed (pack_parallel.pbs, below). A recorded
+#     task exits 0 at once.
+#   STEP=summary (one light job): summary, every record read, audited and composed by the reading
+#     rule to OUTDIR/followup_summary.json, under the measurement's id, never a control's: the
+#     lock-in gate refuses it among the verdicts.
+# SEED: 2026120501, fixed in code before any replicate (level_locus_followup.SEED) and recorded in
+#   every record and the summary; the verifications' 2026091703/04/05 and RNG_SEED are not drawn.
+# COST, measured on the workstation 2026-12-05 (one BLAS thread, another session running):
+#   central task 264 s at M = 465 and 4,650 baselines (events 10 s, baselines 111 s, Test B 109 s,
+#   Test A at B = 10,000 34 s); period task 23.6-38.6 ms a tile feature x 139,410 (23,235 event
+#   tiles x 6 schedules) = 0.91-1.49 h, plus about a minute of Test B: 0.93-1.51 h. At 3x the
+#   workstation (Atlas, as the pilot jobs' headers read the event-set engine): central 0.22 h a task
+#   x 1,800 = about 400 core-hours; period 2.8-4.5 h a task x 3,200 = about 8,900-14,500. Charged,
+#   with the packs' idle cores in their last round: central 4 x 24 x 4.2 h = about 400; period
+#   8 x 24 x (17 x 2.8-4.5 h) = about 9,100-14,700; about 9,500-15,100 in all, $95-151 at $0.01 a
+#   core-hour: budget the upper bound. The period arm is 96% of it, the design entry's first open
+#   fork (on Vanda, where a six-schedule set of these tiles reads 0.79 core-hours, scaled in
+#   scripts/hpc/lockin/study1_period_floors.pbs from docs/phase3_diagnostics.md 2026-11-23, third
+#   entry: about 2,500 for the period arm).
+# MEMORY: measured 1.79 GB a central task; a period task measured 0.51 GB on the calendar's largest
+#   event (892 tiles), its Test B reading 2,784 rows to the central's 5,115. 1.79 GB plus about 50%
+#   is 2.7 GB, 65 GB for 24 tasks at once: 72gb a pack.
+# WALLTIME: a 24-core pack runs its tasks in rounds of 24. Central: 4 packs of 450, 19 rounds x
+#   0.22 h = 4.2 h, requested 16 h (about 4x). Period: 8 packs of 400, 17 rounds x 2.8-4.5 h =
+#   48-77 h, requested 240 h (3x the upper, 5x the lower). Atlas runs 4 parallel jobs and 96 cores
+#   a user, so the period packs run four at a time. A walltime kill loses only the tasks running;
+#   re-run `packs` for the tasks still due and resubmit.
+#
+# PRECOMMIT_SHA is the commit holding the harness; the job refuses any other src/ or driver. Run it
+# from a clone checked out at the commit that added this file, whose src/ and driver are
+# PRECOMMIT_SHA's. Nothing is fetched at run time.
+#
+# SUBMIT (on Atlas, after the owner approves the design and a branch push; nothing submitted until
+# then)
+#   R=$HOME/gcpsig-followup   # cd $R && git fetch origin && git checkout --detach <this file's commit>
+#   S=$R/scripts/study1_level_locus_followup.py
+#   J=$R/scripts/hpc/calibration/study1_level_locus_followup.pbs
+#   OUT=/hpctmp/$USER/s1_level_locus_followup && mkdir -p "$OUT/logs" && cd "$OUT/logs"
+#   CAL=$OUT/calendar.json   # a copy of the pinned calendar already on Atlas (pw_stage2's):
+#   cp /hpctmp/$USER/pw_stage2/calendar.json "$CAL" && sha256sum "$CAL"   # 6fac79fc6905ddc8...
+#   V=REPO=$R,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   PY() { (cd $R && PYTHONPATH=$R/src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python "$@"); }
+#   PK=$HOME/hpc-packers/<sha>   # pack_parallel.{sh,pbs} copied from the clone at its commit
+#   1. plan:
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=01:00:00 \
+#        -v STEP=plan,$V,CALENDAR=$CAL "$J"
+#   2. the central arm, four packs:
+#   PY $S packs --out $OUT --packs 4 --arm central > $OUT/packs_central.txt
+#   qsub -J 0-3 -P gcp_gdelt_probe -q parallel -l select=1:ncpus=24:mem=72gb -l walltime=16:00:00 \
+#        -N s1followC \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_central.txt,LOGDIR=$OUT/packs_central,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   3. the period arm, eight packs, once the central packs have finished:
+#   PY $S packs --out $OUT --packs 8 --arm period > $OUT/packs_period.txt
+#   qsub -J 0-7 -P gcp_gdelt_probe -q parallel -l select=1:ncpus=24:mem=72gb -l walltime=240:00:00 \
+#        -N s1followP \
+#        -v "PACKER=$PK/pack_parallel.sh,TASK_SCRIPT=$J,PACK_FILE=$OUT/packs_period.txt,LOGDIR=$OUT/packs_period,STEP=run,$V" \
+#        "$PK/pack_parallel.pbs"
+#   4. summary, once all 5,000 are recorded:
+#   qsub -P gcp_gdelt_probe -q serial -l select=1:ncpus=1:mem=4gb -l walltime=02:00:00 \
+#        -v STEP=summary,$V "$J"
+#   Read: followup_summary.json (the four measurements, and each arm's cost) and each task's
+#   /usr/bin/time -v lines (Maximum resident set size) in the pack logs. Record them in
+#   docs/phase6_diagnostics.md, dated, with the seed.
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -N s1follow
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STEP:?STEP not set (plan, run or summary)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="2001f73"
+SCRIPT=scripts/study1_level_locus_followup.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: the pure-Python packages the micromamba env lacks, pinned to uv.lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/followup_${STEP}_$(printf %04d "${PBS_ARRAY_INDEX:-0}").log"
+cd "$REPO"
+module load git/2.40.0 2>/dev/null || true
+command -v git >/dev/null || { echo "FATAL: no git on this node" | tee -a "$LOG"; exit 3; }
+PY="$CAL_VENV/bin/python"
+{
+  echo "=== §7.6 / §7.8-C2 follow-up (a dated measurement), step $STEP, task ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# An untracked file under src/ (a module shadowing a tracked one) is refused too: `git diff` sees
+# only tracked paths.
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT" \
+   || [ -n "$(git status --porcelain --untracked-files=all -- src "$SCRIPT")" ]; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+# sys.exit, not assert, which `python -O` strips, and a separator, so `src2/` does not pass.
+if ! "$PY" -c "import os, sys, gcpsig; sys.exit(0 if os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src') + os.sep) else 1)"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  plan)
+    : "${CALENDAR:?CALENDAR not set}"
+    "$PY" "$SCRIPT" plan --calendar "$CALENDAR" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  run)
+    : "${PBS_ARRAY_INDEX:?the run step is one task: PBS_ARRAY_INDEX is its index (pack_parallel sets it)}"
+    /usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+    ;;
+  summary)
+    "$PY" "$SCRIPT" summary --out "$OUTDIR" \
+      --notes "§7.6 / §7.8-C2 follow-up, a dated measurement, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be plan, run or summary; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+echo "finished: $(date -Is)" | tee -a "$LOG"
