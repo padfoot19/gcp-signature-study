@@ -1,0 +1,50 @@
+#!/bin/bash
+# The test gate's job on a Vanda free-queue node (owner's decision of 2026-12-05). Submitted by
+# scripts/hpc/gate/vanda_gate.sh, which copies the commit under test to Vanda by git bundle and
+# passes:
+#   RUN   the run's directory: tree/ (the commit's checkout, data/ linked in) and args.N files,
+#         one pytest invocation each, one argument a line
+#   REPO  the clone whose .venv runs the tests (the gate refuses a commit whose uv.lock differs)
+# Outputs in RUN: node.txt, pytest.N.log, junit.N.xml, time.N.txt, exit.txt.
+#
+# Measured 2026-12-05 (jobs 1699174, 1699428): the suite at 36 workers took 18 min on an A40 node,
+# the longest test about 11 min (the Phase-3 driver's module fixture); 16 workers peaked at 12.3 GiB
+# of resident memory in all, one worker at 6.4 GiB. The free queue's IN-* nodes have no git on PATH,
+# which failed about 600 tests in 1699428: hence the module below.
+#PBS -q auto_free
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#PBS -N s1gate
+set -u
+: "${RUN:?RUN not set: submit through vanda_gate.sh}"
+: "${REPO:?REPO not set: submit through vanda_gate.sh}"
+module load git/2.45.1-GCCcore-13.3.0
+cd "$RUN/tree" || exit 3
+# One BLAS thread a worker. And numpy's dispatch held to the X86_V3 kernels, as CI holds it
+# (.github/workflows/gates.yml): Vanda's Sapphire Rapids cores would otherwise take the AVX-512
+# kernels, which move bit-equal goldens by one ULP.
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"
+export PY_COLORS=0 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$RUN/tree/src"
+PY="$REPO/.venv/bin/python"
+N=${NCPUS:-16}
+{
+  hostname
+  echo "ncpus $N, queue ${PBS_QUEUE:-?}, job ${PBS_JOBID:-?}"
+  git rev-parse HEAD
+  "$PY" -c "import gcpsig; print(gcpsig.__file__)"
+  date -Is
+} > "$RUN/node.txt" 2>&1
+worst=0
+start=$(date +%s)
+for args in "$RUN"/args.*; do
+  i=${args##*.}
+  mapfile -t ARGV < "$args"
+  /usr/bin/time -v -o "$RUN/time.$i.txt" "$PY" -m pytest -n "$N" -p no:cacheprovider -q -rfEs \
+    --durations=25 --junitxml="$RUN/junit.$i.xml" "${ARGV[@]}" > "$RUN/pytest.$i.log" 2>&1
+  rc=$?
+  echo "invocation $i rc=$rc" >> "$RUN/exit.txt"
+  [ "$rc" -gt "$worst" ] && worst=$rc
+done
+echo "rc=$worst wall_s=$(( $(date +%s) - start ))" >> "$RUN/exit.txt"
+date -Is >> "$RUN/node.txt"
