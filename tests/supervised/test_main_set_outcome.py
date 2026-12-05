@@ -3074,6 +3074,20 @@ class TestThePhase4Arms:
         assert set(arms["phase4_rules"]) == {"out_of_bound_excluded"}
         assert arms["count"] == 5 + 23 + 24 + 2 + 2
 
+    def test_the_report_is_of_the_form_the_arms_gave_it(self, world: World) -> None:
+        """The arms changed the arms table's form (rows without a p, a band, the Phase-4 rules, a
+        refused block), and the report's version moved to 2 with it (the owner's decision,
+        ``docs/preregistration_design_notes.md`` 2026-12-06). Oracle: the decision's number, read
+        from the file the driver writes, beside the keys that changed. A pin by design: moving the
+        version is a decision of its own, and this names the one that set it."""
+        _phase4_arms(world, "out_of_bound_excluded")
+        _phase4_arm_refusal(world, "error_list")
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 2
+        assert {"refused", "phase4_rows", "phase4_rules"} <= set(written["arms"])
+        assert isinstance(written["arms"]["not_run"]["phase4"], dict)
+
     def test_the_driver_reads_the_arms(self, world: World) -> None:
         _phase4_arms(world)
         assert script.main(world.argv()) == 0

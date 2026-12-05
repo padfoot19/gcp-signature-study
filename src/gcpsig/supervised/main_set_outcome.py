@@ -218,8 +218,13 @@ from gcpsig.supervised.supplementary import EventScan, PerEventContributions, Su
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, ROBUSTNESS_LABELS
 from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 
-#: The report's form; a report of another version is not this module's.
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 1
+#: The report's form; a report of another version is not this module's. 2 since 2026-12-06 (the
+#: owner's decision, docs/preregistration_design_notes.md 2026-12-06): §8's Phase-4 arms changed the
+#: arms table's shape (``not_run.phase4`` a dict; ``phase4_rows``, ``phase4_rules`` and ``refused``
+#: added; ``ArmsTableRow.p_value`` and ``headline_p`` optional, ``band`` and
+#: ``headline_statistic`` added) while it stayed at 1. Nothing reads the report's version: the
+#: report is the run's last output, written once and read back whole (:func:`write_outcome_report`).
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 2
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
