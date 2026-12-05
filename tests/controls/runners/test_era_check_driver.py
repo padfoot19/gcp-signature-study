@@ -26,6 +26,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -592,10 +593,14 @@ def _profiled(fn: Any) -> set[Called]:
         fn()
     finally:
         sys.setprofile(None)
+    # Both sides resolved: _ROOT is, and a code object's filename is the import path as found.
+    # Vanda's home is a symlink (/home/svu -> /nfs/home/svu), so an unresolved filename matched
+    # nothing there, and the positive control below failed with an empty profile.
     src = str(_ROOT / "src") + "/"
+    resolved = {(os.path.realpath(f), n) for f, n in seen}
     return {
         Called(f[len(src) :].removesuffix(".py").replace("/", "."), n)
-        for f, n in seen
+        for f, n in resolved
         if f.startswith(src)
     }
 
