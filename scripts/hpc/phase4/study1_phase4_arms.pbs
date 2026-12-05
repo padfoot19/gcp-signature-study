@@ -21,13 +21,15 @@
 #   STEP=compose (one job): the arm's §6.6 test on the headline set and Q, beside the primary run's
 #     verdict, written once and read back. The outcome composer reads it
 #     (scripts/study1_outcome.py --phase4-arm-verdict).
-# ORDER: after the primary run's compose (the arm's compose reads its verdict and refuses without
-#   it); the arm's fit needs only the primary's fit, and its compose the main-set clone's verdict
-#   (CLONE_OUTDIR), as the primary's does. The error-list arm's archive is Phase 1's error-list
-#   cleaning at this commit (scripts/hpc/phase1/study1_phase1_run.pbs, STEP=clean SPAN=archive
-#   ARM=error_list).
+# ORDER: after the primary run's compose (the arm's fit reads its verdict and refuses without it,
+#   so a refusal under §8 can be tied to it; the arm's compose reads it again); the arm's compose
+#   also needs the main-set clone's verdict (CLONE_OUTDIR), as the primary's does. The error-list
+#   arm's archive is Phase 1's error-list cleaning at this commit
+#   (scripts/hpc/phase1/study1_phase1_run.pbs, STEP=clean SPAN=archive ARM=error_list).
 #   A window the primary scores and the arm's removal leaves short refuses the arm's run (§8): the
-#   step exits 4 and writes no verdict.
+#   step exits 4, writes no verdict, and records the refusal in OUTDIR
+#   (phase4_section8_arm_refusal.json), which the outcome composer reads
+#   (scripts/study1_outcome.py --phase4-arm-refusal); every later step of the arm refuses.
 #
 # PRICE (nothing has been run to price it; every figure is a recorded measurement scaled):
 #   Measured: fit_holdout_scorer 0.54 s a holdout window; run_scan 0.90 s a window, reading a full

@@ -40,6 +40,15 @@ reading that computes no number either reading would dispute: a run that meets s
 and names it, and no such run has been made. **An open reading, for the owner**; nothing else in an
 arm turns on it.
 
+**A refused arm leaves a record.** §8's refusal (:class:`ArmWindowLeftShortError`) is the one
+refusal of an arm that is an outcome rather than a fault: a correct re-run on the same inputs meets
+the same window. So the step it stops, the fit or a scan block, records it
+(:func:`write_arm_refusal`, under :data:`ARM_REFUSAL_CONTROL_ID`), tied to the primary's verdict, the
+commit and R as an arm's verdict is, and :func:`read_arm_refusal` audits it for the outcome
+composer, which reports the arm refused, with the window and the rule, apart from an arm not run.
+Every other refusal is operational (an input, commit, directory or order that a correct re-run does
+not meet) and writes nothing.
+
 **Not re-run: §6.6's own three sensitivity arms** (all events, the headline less Peace-Day events,
 the Include-rejected events added). §8 re-runs the tests that place a result in a §7.4 outcome;
 those three decide nothing in the primary run and place nothing, so an arm composes the headline
@@ -57,29 +66,33 @@ Steps
 -----
 1. :func:`fit_arm` — refusals before any archive is read: an arm that is not §8's; a primary run
    that is not this run's (a real run, fitted at this commit, on the main set and the registered
-   calendar the events are); the real run's gates, as the primary's fit applies them (the Phase-1
+   calendar the events are, and composed: its verdict reads at this commit); the real run's gates, as the primary's fit applies them (the Phase-1
    hold, :func:`gcpsig.acquisition.phase1_run.require_reproduced`, on the verdict that released the
    primary; the main-set clone built first, :func:`~gcpsig.controls.phase4_run.read_clone_label`, the
    clone the primary waited for); an archive that is not the arm's (the out-of-bound arm reads the
    primary's archive; the error-list arm reads Phase 1's error-list cleaning, at this commit, and
    not the primary's); an archive labelled a pseudorandom clone; and a holdout draw that is not the
    primary's, read from the primary run's own cache and checked against its fit's windows. Then the
-   arm's scorer is fitted on that draw and written once with its record.
+   arm's scorer is fitted on that draw and written once with its record; a holdout window §8
+   refuses is recorded instead (:func:`write_arm_refusal`).
 2. :func:`scan_arm_block` — one block of chunks on the arm's fit, as the primary's
    :func:`~gcpsig.controls.phase4_run.scan_block` scans, through
-   :func:`~gcpsig.controls.phase4_scan_run.scan_and_save_chunks` with the arm's features.
-3. :func:`compose_arm` — the main-set clone's verdict required as the real run's composition
+   :func:`~gcpsig.controls.phase4_scan_run.scan_and_save_chunks` with the arm's features; a scored
+   window §8 refuses is recorded (:func:`write_arm_refusal`).
+3. :func:`compose_arm` — refused for a refused arm; the main-set clone's verdict required as the real run's composition
    requires it (the Lock-in clause); the primary run's verdict read by its own reader
    (:func:`~gcpsig.controls.phase4_run.read_phase4_verdict`), at this commit, on the primary's
    archive, and its sha256 kept; the arm's chunks formed into its field as the primary's are; its
    counts the primary's; then §6.6's test on the headline set and Q (:func:`compose_arm_field`).
    :func:`write_arm_verdict` writes it once under :data:`ARM_CONTROL_ID`.
 4. :func:`read_arm_verdict` — the composer's reading, refusing a verdict its audit does not pass
-   (:func:`arm_verdict_failures`).
+   (:func:`arm_verdict_failures`); and :func:`read_arm_refusal` a refusal record's
+   (:func:`arm_refusal_failures`).
 
 Layout under the arm's directory: ``cache/`` (the primary's draw, copied), ``rep00/arm_fit.pkl``
 and ``rep00/arm_fit.json``, ``rep00/chunk_NNN.parquet`` with ``rep00/chunk_NNN.json``,
-``rep00/block_II_<stamp>.json``, and the verdict :data:`ARM_VERDICT_FILE`. The fit's files are
+``rep00/block_II_<stamp>.json``, and the verdict :data:`ARM_VERDICT_FILE` or the refusal record
+:data:`ARM_REFUSAL_FILE`. The fit's files are
 named apart from the primary run's (:data:`ARM_FIT_RECORD`), so neither driver steps on the
 other's directory: the primary's driver finds no fit in an arm's, and this module none in the
 primary's.
@@ -104,11 +117,13 @@ References
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final
 
@@ -158,6 +173,7 @@ from gcpsig.controls.phase4_run import (
     _run_field,
     _sha256,
     _span_failures,
+    main_set_grid,
     plan_from_record,
     plan_record,
     read_fit_record,
@@ -232,6 +248,59 @@ SENSITIVITY_ARMS_NOT_RERUN: Final[str] = (
 )
 
 
+#: A refused arm's record, under the arm's directory beside where its verdict would be: its control
+#: id is its own, so neither the verdict's reader nor the refusal's reads the other.
+ARM_REFUSAL_CONTROL_ID: Final[str] = "phase4_section8_arm_refusal"
+ARM_REFUSAL_FILE: Final[str] = f"{ARM_REFUSAL_CONTROL_ID}.json"
+#: The steps a refusal under §8 can stop: the fit (a holdout window) and the scan (a scored one).
+REFUSAL_STEPS: Final[tuple[str, ...]] = ("fit", "scan")
+#: What a refusal record says of the rule that refused the arm.
+ARM_REFUSAL_RULE: Final[str] = (
+    "Refused under §8: 'a window the removal leaves with no complete sub-path refuses the arm's "
+    "run'. The window named is one the primary analysis scores, every sub-path complete on its "
+    "cells, and the arm's removal leaves a sub-path of it not complete; a window left with some "
+    "complete sub-paths but not all is refused too, the build's reading (ArmWindowFeatures), open "
+    "for the owner. A refused arm has no §6.6 test and no Q, and its refusal decides nothing."
+)
+
+
+class ArmWindowLeftShortError(ArmRunRefusedError):
+    """§8's refusal of an arm's run, at the window it names: the one refusal that is an outcome.
+
+    Raised by :class:`ArmWindowFeatures` when the primary analysis scores a window (every sub-path
+    complete on the primary's cells) and the arm's removal leaves a sub-path of it not complete. It
+    is the protocol's outcome on these inputs, not a fault in them: a correct re-run meets a short
+    window again. So it is recorded (:func:`write_arm_refusal`) by the step it stops, the arm's fit
+    or scan, before it reaches the driver, which exits ``ARM_REFUSED``. Every other refusal of an
+    arm is operational (a wrong input, commit, directory or order, which a correct re-run does not
+    meet) and writes nothing.
+
+    Attributes
+    ----------
+    arm
+        The arm refused.
+    window_start
+        The window's start, ISO 8601.
+    n_complete, n_subpaths
+        The window's complete sub-paths after the removal, and all of its sub-paths.
+    """
+
+    def __init__(self, arm: str, window_start: str, n_complete: int, n_subpaths: int) -> None:
+        self.arm = arm
+        self.window_start = window_start
+        self.n_complete = n_complete
+        self.n_subpaths = n_subpaths
+        super().__init__(
+            f"the {arm} arm leaves the window at {window_start}, which the primary analysis "
+            f"scores, with {n_complete} of {n_subpaths} sub-paths complete: §8 refuses the arm's "
+            "run rather than run it without the window"
+        )
+
+    def __reduce__(self) -> tuple[type[ArmWindowLeftShortError], tuple[str, str, int, int]]:
+        """Pickle by the fields, so a refusal in the scan's worker pool reaches the step as itself."""
+        return (type(self), (self.arm, self.window_start, self.n_complete, self.n_subpaths))
+
+
 def _no_check() -> None:
     return None
 
@@ -274,7 +343,8 @@ class ArmWindowFeatures:
        trials removed, the error-list arm's is built from ``arm_archive``, Phase 1's error-list
        cleaning;
     3. a window the removal leaves with a sub-path not complete refuses the arm's run
-       (:class:`~gcpsig.supervised.phase3.features.ArmRunRefusedError`); see the module's note on
+       (:class:`ArmWindowLeftShortError`, an
+       :class:`~gcpsig.supervised.phase3.features.ArmRunRefusedError`); see the module's note on
        the open reading;
     4. otherwise the §5.1 feature of the arm's window, as the primary's is computed (L = 5,
        τ_s* = 3 s).
@@ -308,7 +378,7 @@ class ArmWindowFeatures:
 
         Raises
         ------
-        ArmRunRefusedError
+        ArmWindowLeftShortError
             If the primary scores the window and the arm's removal leaves a sub-path of it not
             complete.
         """
@@ -325,10 +395,8 @@ class ArmWindowFeatures:
         )
         left = complete_subpaths(window.reported_seconds(), tau=SUBPATH_TAU_HEADLINE)
         if not left.all():
-            raise ArmRunRefusedError(
-                f"the {self.arm} arm leaves the window at {t_start.isoformat()}, which the primary "
-                f"analysis scores, with {int(left.sum())} of {left.size} sub-paths complete: §8 "
-                "refuses the arm's run rather than run it without the window"
+            raise ArmWindowLeftShortError(
+                self.arm, t_start.isoformat(), int(left.sum()), int(left.size)
             )
         return window_feature(window, tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH)
 
@@ -495,13 +563,17 @@ def fit_arm(
     3. the Phase-1 hold: ``phase1_verdict`` releases a real run at ``git_head``
        (:func:`gcpsig.acquisition.phase1_run.require_reproduced`), and is the verdict that released
        the primary, by sha256;
-    4. the holdout draw is the primary's (:func:`_primary_draw`);
-    5. the arm's directory is not the primary's, and holds no arm's fit;
-    6. the archive is a directory, and the arm's: the primary's for the out-of-bound arm; for the
-       error-list arm another, Phase 1's error-list cleaning of the whole span at ``git_head``
+    4. the primary run is composed: its verdict reads by its own reader, at ``git_head``, on its
+       archive (:func:`_primary_verdict_seen`), so a refusal under §8 can be recorded beside it
+       (:func:`write_arm_refusal`);
+    5. the holdout draw is the primary's (:func:`_primary_draw`);
+    6. the arm's directory is not the primary's, and holds no arm's fit and no refusal record;
+    7. the archive is a directory, and the arm's: the primary's for the out-of-bound arm (which the
+       primary's fit read as Phase 1's primary cleaning, by its record); for the error-list arm
+       another, Phase 1's error-list cleaning of the whole span at ``git_head``
        (:func:`gcpsig.acquisition.phase1_run.read_clean_record`); and not labelled a pseudorandom
        clone (:func:`~gcpsig.controls.phase4_run._clone_label_of`, as a real run's fit refuses);
-    7. the main-set clone is built (``clone_archive``,
+    8. the main-set clone is built (``clone_archive``,
        :func:`~gcpsig.controls.phase4_run.read_clone_label`), and is the clone the primary waited
        for, by its label's sha256.
 
@@ -511,21 +583,29 @@ def fit_arm(
     key and windows) and fitted on as many holdout windows as the primary's, since which are fitted
     is read on the primary's cells. The record is written last, after ``before_record``.
 
+    A holdout window the primary fits that the arm's removal leaves short refuses the arm's run
+    (:class:`ArmWindowLeftShortError`): the refusal is recorded beside the primary's verdict
+    (:func:`write_arm_refusal`, after ``before_record``) and raised. Every other refusal writes
+    nothing before the fit; the two after it (another draw, another count) write no fit record.
+
     Raises
     ------
     ValueError
         For any refusal above but the hold; if the fit did not read the primary's draw or fitted on
-        another count; and :class:`~gcpsig.supervised.phase3.features.ArmRunRefusedError` (a
-        ``ValueError``) if a holdout window the primary fits is left short by the arm's removal.
+        another count; and if a refusal under §8 cannot be recorded (the primary's verdict no longer
+        reads, or another record is there).
+    ArmWindowLeftShortError
+        A ``ValueError``: if a holdout window the primary fits is left short by the arm's removal,
+        once its refusal is recorded.
     TypeError, ValueError
         As :func:`~gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs`.
     Phase1HoldError
         If the Phase-1 verdict is missing or does not release a real run
         (:class:`gcpsig.acquisition.phase1_run.Phase1HoldError`), before the archive is touched.
     FileNotFoundError
-        If the primary run is not fitted, or ``archive_dir`` is not a directory.
+        If the primary run is not fitted or not composed, or ``archive_dir`` is not a directory.
     FileExistsError
-        If the arm is fitted already.
+        If the arm is fitted already, or refused.
     """
     require_built_holdout_fit()
     _require_arm(arm)
@@ -548,6 +628,8 @@ def fit_arm(
             f"the Phase-1 verdict {phase1_seen['sha256']} is not the one that released the primary "
             f"run ({_seen_sha(primary_doc, 'phase1_verdict_seen', 'sha256')!r})"
         )
+    primary_archive = Path(str(primary_doc.get("archive")))
+    _primary_verdict_seen(primary_out, primary_archive, git_head=git_head)
     key, draw, held = _primary_draw(primary_out, primary_doc, plan)
     out = Path(out_dir)
     if out.resolve() == primary_out.resolve():
@@ -555,10 +637,10 @@ def fit_arm(
     rep = run_dir(out)
     if (rep / ARM_FIT_RECORD).exists():
         raise FileExistsError(f"the arm is fitted already: {rep / ARM_FIT_RECORD}")
+    _require_not_refused(out)
     archive = Path(archive_dir)
     if not archive.is_dir():
         raise FileNotFoundError(f"archive_dir does not exist: {archive}")
-    primary_archive = Path(str(primary_doc.get("archive")))
     failures, cleaning = _arm_archive_failures(arm, archive, primary_archive, git_head=git_head)
     if failures:
         raise ValueError(f"{archive} is not the {arm} arm's archive: " + "; ".join(failures))
@@ -574,18 +656,36 @@ def fit_arm(
     rep.mkdir(parents=True, exist_ok=True)
     (rep / ARM_FIT_PICKLE).unlink(missing_ok=True)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
-    fit = scan_module.fit_holdout_scorer(
-        archive,
-        plan.grid.start,
-        plan.grid.end,
-        holdout_cache_dir=out / CACHE_DIR,
-        seed=RNG_SEED,
-        window_seconds=WINDOW_SECONDS,
-        stride_seconds=STRIDE_SECONDS,
-        holdout_fraction=HOLDOUT_FRACTION,
-        k_neighbors=K_NEIGHBORS,
-        features=ArmWindowFeatures(arm, primary_archive, archive),
-    )
+    try:
+        fit = scan_module.fit_holdout_scorer(
+            archive,
+            plan.grid.start,
+            plan.grid.end,
+            holdout_cache_dir=out / CACHE_DIR,
+            seed=RNG_SEED,
+            window_seconds=WINDOW_SECONDS,
+            stride_seconds=STRIDE_SECONDS,
+            holdout_fraction=HOLDOUT_FRACTION,
+            k_neighbors=K_NEIGHBORS,
+            features=ArmWindowFeatures(arm, primary_archive, archive),
+        )
+    except ArmWindowLeftShortError as refused:
+        _record_refusal(
+            out,
+            refused,
+            _RefusalContext(
+                arm=arm,
+                step="fit",
+                block=None,
+                archive=archive,
+                primary_archive=primary_archive,
+                primary_run=primary_out,
+                primary_fit_record_sha256=_sha256(run_dir(primary_out) / FIT_RECORD),
+            ),
+            git_head=git_head,
+            before_record=before_record,
+        )
+        raise
     if not fit.cache_hit or fit.cache_key != key or fit.holdout_window_starts != held:
         raise ValueError(
             f"the arm's fit did not read the primary's holdout draw {key}: cache hit "
@@ -645,16 +745,26 @@ def scan_arm_block(
     chunk is saved with its record as it finishes and a resubmitted block scans only what is
     missing.
 
+    A scored window the arm's removal leaves short refuses the arm's run
+    (:class:`ArmWindowLeftShortError`): the refusal is recorded beside the primary's verdict
+    (:func:`write_arm_refusal`, after ``before_record``) and raised; the chunks finished before it
+    stay. Every other refusal is raised before a chunk is scanned, and writes nothing.
+
     Raises
     ------
     FileNotFoundError
         If the arm is not fitted.
+    FileExistsError
+        If the arm's run is refused already (its refusal record): nothing more is scanned.
     ValueError
         If ``index`` is not a block of the plan, ``archive_dir`` is not the archive the arm was
-        fitted on, or the fit was made at another commit than ``git_head``; and
-        :class:`~gcpsig.supervised.phase3.features.ArmRunRefusedError` if a scored window is left
-        short by the arm's removal.
+        fitted on, or the fit was made at another commit than ``git_head``; and if a refusal under
+        §8 cannot be recorded.
+    ArmWindowLeftShortError
+        A ``ValueError``: if a scored window is left short by the arm's removal, once its refusal is
+        recorded.
     """
+    _require_not_refused(out_dir)
     fit_doc = read_arm_fit_record(out_dir)
     require_built_holdout_fit(fit_doc.get("holdout_fit"))
     plan = plan_from_record(fit_doc)
@@ -669,17 +779,35 @@ def scan_arm_block(
     features = _features_of(fit_doc)
     fit = load_fit(run_dir(out_dir) / ARM_FIT_PICKLE)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
-    skipped = scan_and_save_chunks(
-        archive,
-        fit,
-        plan.grid,
-        blocks[index].chunks,
-        out_dir,
-        RUN_REPLICATE,
-        workers=workers,
-        git_head=git_head,
-        features=features,
-    )
+    try:
+        skipped = scan_and_save_chunks(
+            archive,
+            fit,
+            plan.grid,
+            blocks[index].chunks,
+            out_dir,
+            RUN_REPLICATE,
+            workers=workers,
+            git_head=git_head,
+            features=features,
+        )
+    except ArmWindowLeftShortError as refused:
+        _record_refusal(
+            Path(out_dir),
+            refused,
+            _RefusalContext(
+                arm=features.arm,
+                step="scan",
+                block=index,
+                archive=archive,
+                primary_archive=Path(str(fit_doc.get("primary_archive"))),
+                primary_run=Path(str(fit_doc.get("primary_run"))),
+                primary_fit_record_sha256=str(fit_doc.get("primary_fit_record_sha256")),
+            ),
+            git_head=git_head,
+            before_record=before_record,
+        )
+        raise
     before_record()
     doc = {
         "arm": features.arm,
@@ -822,9 +950,9 @@ _SHARED_COUNTS: Final[tuple[str, ...]] = ("holdout_size", "n_scored", "n_skipped
 
 
 def _primary_verdict_failures(
-    envelope: Mapping[str, Any], fit_doc: Mapping[str, Any], *, git_head: str
+    envelope: Mapping[str, Any], primary_archive: object, *, git_head: str
 ) -> list[str]:
-    """Why the primary run's verdict is not the one this arm is composed beside."""
+    """Why the primary run's verdict is not the one this arm is composed or refused beside."""
     try:
         read_phase4_verdict(envelope)
     except ValueError as refused:
@@ -838,15 +966,48 @@ def _primary_verdict_failures(
     echo = envelope["result"]["config_echo"]
     recorded = echo.get("archive_dir")
     if not isinstance(recorded, str) or (
-        Path(recorded).resolve() != Path(str(fit_doc.get("primary_archive"))).resolve()
+        Path(recorded).resolve() != Path(str(primary_archive)).resolve()
     ):
         failures.append(
             f"the primary verdict read {recorded!r}, not the archive the arm's primary fit read "
-            f"({fit_doc.get('primary_archive')!r})"
+            f"({primary_archive!r})"
         )
     # The calendar is not compared here: the primary's reader holds its echo to the registered
     # calendar, and the arm's fit held its events there (check_phase4_inputs), so the two agree.
     return failures
+
+
+def _primary_verdict_seen(
+    primary_run: Path, primary_archive: object, *, git_head: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read the primary run's verdict an arm's result or refusal is tied to; return it and its tie.
+
+    The verdict is ``VERDICT_FILE`` in the primary run's directory, read by its own reader
+    (:func:`~gcpsig.controls.phase4_run.read_phase4_verdict`), composed at ``git_head`` on
+    ``primary_archive`` (:func:`_primary_verdict_failures`). The tie is what an arm's verdict and a
+    refusal record carry of it: its run directory, the sha256 of its bytes and its commit.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the primary run has no verdict.
+    ValueError
+        If the verdict is not the one this arm is tied to.
+    """
+    primary_path = Path(primary_run) / VERDICT_FILE
+    if not primary_path.is_file():
+        raise FileNotFoundError(f"the primary run has no verdict: {primary_path}")
+    envelope = read_verdict_envelope(primary_path)
+    failures = _primary_verdict_failures(envelope, primary_archive, git_head=git_head)
+    if failures:
+        raise ValueError(
+            "the primary run's verdict is not the one this arm is tied to: " + "; ".join(failures)
+        )
+    return envelope, {
+        "run": str(primary_path.parent.resolve()),
+        "verdict_sha256": _sha256(primary_path),
+        "git_commit": str(envelope["git_commit"]),
+    }
 
 
 def compose_arm(
@@ -861,6 +1022,7 @@ def compose_arm(
 
     Refused before a score is read, in this order:
 
+    0. the arm is not refused: its directory holds no refusal record (:data:`ARM_REFUSAL_FILE`);
     1. the arm's record names the built holdout fit, and §8's arm;
     2. the main-set clone's verdict admits a real run's composition at ``git_head``, on another
        archive than the arm's, and is the clone the arm's fit waited for (the Lock-in clause; as the
@@ -878,12 +1040,15 @@ def compose_arm(
 
     Raises
     ------
+    FileExistsError
+        If the arm's run is refused (its refusal record): a refused arm has no result.
     FileNotFoundError
         If the arm is not fitted, or the primary run has no verdict.
     ValueError
         For any refusal above, a record or chunk :func:`~gcpsig.controls.phase4_run._run_field`
         refuses, or counts that are not the primary's.
     """
+    _require_not_refused(out_dir)
     fit_doc = read_arm_fit_record(out_dir)
     require_built_holdout_fit(fit_doc.get("holdout_fit"))
     arm = _require_arm(fit_doc.get("arm"))
@@ -892,17 +1057,9 @@ def compose_arm(
         clone_verdict, git_head=git_head, real_archive=Path(str(fit_doc.get("archive")))
     )
     _require_the_clone_the_fit_saw(fit_doc, clone_verdict)
-    primary_path = Path(str(fit_doc.get("primary_run"))) / VERDICT_FILE
-    if not primary_path.is_file():
-        raise FileNotFoundError(f"the primary run has no verdict: {primary_path}")
-    envelope = read_verdict_envelope(primary_path)
-    failures = _primary_verdict_failures(envelope, fit_doc, git_head=git_head)
-    if failures:
-        raise ValueError(
-            "the primary run's verdict is not the one this arm is composed beside: "
-            + "; ".join(failures)
-        )
-    primary_sha = _sha256(primary_path)
+    envelope, primary = _primary_verdict_seen(
+        Path(str(fit_doc.get("primary_run"))), fit_doc.get("primary_archive"), git_head=git_head
+    )
     run = _run_field(out_dir, fit_doc, plan, events, rejected_events, git_head=git_head)
     echo = envelope["result"]["config_echo"]
     counts = {
@@ -940,11 +1097,7 @@ def compose_arm(
         structure_empty_days=empty,
         synthetic_stand_in=False,
         config_echo=arm_echo,
-        primary={
-            "run": str(primary_path.parent.resolve()),
-            "verdict_sha256": primary_sha,
-            "git_commit": str(envelope["git_commit"]),
-        },
+        primary=primary,
         sensitivity_arms=SENSITIVITY_ARMS_NOT_RERUN,
     )
 
@@ -969,11 +1122,180 @@ def write_arm_verdict(
     )
 
 
+# ------------------------------------------------------------------------------- the refusal
+
+
+@dataclass(frozen=True)
+class Phase4ArmRefusal:
+    """A §8 arm's refused run, as its refusal record keeps it (:data:`ARM_REFUSAL_CONTROL_ID`).
+
+    Written once by the step §8's rule stopped (:func:`fit_arm` or :func:`scan_arm_block`), in the
+    arm's directory, tied to the primary run's verdict as an arm's verdict is tied
+    (:attr:`primary`), and read by the outcome composer as the arm refused, with this reason, apart
+    from an arm not run.
+
+    Attributes
+    ----------
+    arm
+        ``"out_of_bound_excluded"`` or ``"error_list"``.
+    holdout_fit
+        :data:`ARM_HOLDOUT_FIT`.
+    step
+        ``"fit"`` (a holdout window) or ``"scan"`` (a scored window): :data:`REFUSAL_STEPS`.
+    block
+        The scan block that met the window; ``None`` at the fit.
+    window_start
+        The window's start, ISO 8601, a position of the main set's grid.
+    n_complete, n_subpaths
+        The window's complete sub-paths after the removal, and all its sub-paths.
+    reason
+        The refusal's own words (:class:`ArmWindowLeftShortError`).
+    rule
+        :data:`ARM_REFUSAL_RULE`.
+    synthetic_stand_in
+        ``False``: an arm is the real run's.
+    archive, primary_archive
+        The arm's archive and the primary's, resolved.
+    primary_fit_record_sha256
+        The primary run's fit record, by sha256.
+    primary
+        The primary run's verdict: its run directory, the sha256 of its bytes and its commit.
+    """
+
+    arm: str
+    holdout_fit: str
+    step: str
+    block: int | None
+    window_start: str
+    n_complete: int
+    n_subpaths: int
+    reason: str
+    rule: str
+    synthetic_stand_in: bool
+    archive: str
+    primary_archive: str
+    primary_fit_record_sha256: str
+    primary: dict[str, Any]
+
+
+def write_arm_refusal(
+    refusal: Phase4ArmRefusal, out_dir: Path, *, git_commit: str
+) -> VerdictPayload:
+    """Write the arm's refusal record once, under :data:`ARM_REFUSAL_CONTROL_ID`, naming ``git_commit``.
+
+    The record is written whole beside its final name and linked into place, so of two scan blocks
+    refusing at once exactly one record lands (as :func:`~gcpsig.controls.phase4_scan_run.write_exclusive`
+    writes a chunk); :func:`~gcpsig.controls.runners._verdict.write_verdict` alone checks and then
+    replaces.
+
+    Raises
+    ------
+    FileExistsError
+        If the arm's refusal record exists.
+    """
+    path = Path(out_dir) / ARM_REFUSAL_FILE
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    os.close(fd)
+    staged = Path(name)
+    try:
+        payload = write_verdict(
+            refusal,
+            staged,
+            control_id=ARM_REFUSAL_CONTROL_ID,
+            allow_overwrite=True,
+            git_commit=git_commit,
+        )
+        os.link(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return payload
+
+
+def _require_not_refused(out_dir: Path) -> None:
+    path = Path(out_dir) / ARM_REFUSAL_FILE
+    if path.exists():
+        raise FileExistsError(f"the arm's run is refused (§8), by its record {path}")
+
+
+@dataclass(frozen=True)
+class _RefusalContext:
+    """What the step §8 stopped knows of the arm's run, for its refusal record."""
+
+    arm: str
+    step: str
+    block: int | None
+    archive: Path
+    primary_archive: Path
+    primary_run: Path
+    primary_fit_record_sha256: str
+
+
+def _record_refusal(
+    out_dir: Path,
+    refused: ArmWindowLeftShortError,
+    context: _RefusalContext,
+    *,
+    git_head: str,
+    before_record: Callable[[], None],
+) -> None:
+    """Record §8's refusal of the arm's run beside the primary's verdict, and read it back.
+
+    The code is checked unmoved (``before_record``) and the primary's verdict re-read and tied
+    (:func:`_primary_verdict_seen`) before the record is written; either failing raises its own
+    refusal, which records nothing. A record already there, another block's, is kept: the arm is
+    refused once.
+
+    Raises
+    ------
+    ValueError
+        If the primary's verdict does not read or tie, the arm's record does not read
+        (:func:`read_arm_refusal`), or it names another arm.
+    """
+    before_record()
+    _, primary = _primary_verdict_seen(
+        context.primary_run, context.primary_archive, git_head=git_head
+    )
+    refusal = Phase4ArmRefusal(
+        arm=context.arm,
+        holdout_fit=ARM_HOLDOUT_FIT,
+        step=context.step,
+        block=context.block,
+        window_start=refused.window_start,
+        n_complete=refused.n_complete,
+        n_subpaths=refused.n_subpaths,
+        reason=str(refused),
+        rule=ARM_REFUSAL_RULE,
+        synthetic_stand_in=False,
+        archive=str(Path(context.archive).resolve()),
+        primary_archive=str(Path(context.primary_archive).resolve()),
+        primary_fit_record_sha256=context.primary_fit_record_sha256,
+        primary=primary,
+    )
+    try:
+        write_arm_refusal(refusal, out_dir, git_commit=git_head)
+    except FileExistsError:
+        pass
+    reading = read_arm_refusal(read_verdict_envelope(Path(out_dir) / ARM_REFUSAL_FILE))
+    if reading.arm != context.arm:
+        raise ValueError(
+            f"the refusal record in {out_dir} is the {reading.arm} arm's, not the {context.arm} "
+            "arm's"
+        )
+
+
 def arm_status(out_dir: Path) -> dict[str, Any]:
-    """Return the arm's progress: its arm, fitted, chunks done of the plan's, verdict written."""
+    """Return the arm's progress: its arm, fitted, chunks done, verdict written, refused."""
     rep = run_dir(out_dir)
+    refused = (Path(out_dir) / ARM_REFUSAL_FILE).exists()
     if not (rep / ARM_FIT_RECORD).exists():
-        return {"arm": None, "fitted": False, "chunks_done": 0, "chunks": None, "verdict": False}
+        return {
+            "arm": None,
+            "fitted": False,
+            "chunks_done": 0,
+            "chunks": None,
+            "verdict": False,
+            "refused": refused,
+        }
     fit_doc = read_record(rep / ARM_FIT_RECORD)
     plan = plan_from_record(fit_doc)
     recorded = recorded_chunks(out_dir, RUN_REPLICATE)
@@ -988,6 +1310,7 @@ def arm_status(out_dir: Path) -> dict[str, Any]:
         "chunks": len(chunks),
         "blocks": len(plan.blocks()),
         "verdict": (Path(out_dir) / ARM_VERDICT_FILE).exists(),
+        "refused": refused,
     }
 
 
@@ -1180,26 +1503,180 @@ def read_arm_verdict(envelope: Mapping[str, Any]) -> Phase4ArmReading:
     )
 
 
+@dataclass(frozen=True)
+class Phase4ArmRefusalReading:
+    """What the outcome composer reads from one §8 arm's refusal record, once audited.
+
+    Attributes
+    ----------
+    arm, step, block, window_start, n_complete, n_subpaths, reason, rule
+        As :class:`Phase4ArmRefusal`.
+    primary_verdict_sha256, primary_git_commit
+        The primary verdict the refusal is tied to.
+    git_commit
+        The commit the record names.
+    """
+
+    arm: str
+    step: str
+    block: int | None
+    window_start: str
+    n_complete: int
+    n_subpaths: int
+    reason: str
+    rule: str
+    primary_verdict_sha256: str
+    primary_git_commit: str
+    git_commit: str
+
+
+#: A window's sub-paths at §5.1's headline scale: the count a refusal's window is read against.
+N_SUBPATHS: Final[int] = WINDOW_SECONDS // SUBPATH_TAU_HEADLINE
+
+
+def _window_failures(value: object) -> list[str]:
+    """Why ``value`` is not a position of the main set's grid, ISO 8601 in UTC."""
+    try:
+        start = datetime.fromisoformat(str(value))
+    except ValueError:
+        return [f"the window {value!r} is not a time"]
+    if not isinstance(value, str) or start.tzinfo is None or start.utcoffset() != timedelta(0):
+        return [f"the window {value!r} is not a UTC time"]
+    grid = main_set_grid()
+    offset = (start - grid.start).total_seconds()
+    if not (0 <= offset < grid.n_windows * STRIDE_SECONDS and offset % STRIDE_SECONDS == 0):
+        return [f"the window {value!r} is not a position of the main set's grid"]
+    return []
+
+
+def arm_refusal_failures(envelope: Mapping[str, Any]) -> list[str]:
+    """Return every reason ``envelope`` cannot be read as a §8 arm's refusal; empty is a pass.
+
+    - it is an arm's refusal record (:data:`ARM_REFUSAL_CONTROL_ID`), at a known commit, of one of
+      §8's arms, fitted by the built holdout fit, and real (``synthetic_stand_in`` ``False``);
+    - its step is the fit (no block) or the scan (a block); its window is a position of the main
+      set's grid, left with fewer complete sub-paths than its :data:`N_SUBPATHS`;
+    - it states §8's rule (:data:`ARM_REFUSAL_RULE`) and gives a reason;
+    - its archive is the arm's: the primary's for the out-of-bound arm, another for the error-list
+      arm; and it names the primary's fit record and verdict by sha256, that verdict at its own
+      commit.
+    """
+    if envelope.get("control_id") != ARM_REFUSAL_CONTROL_ID:
+        return [f"control_id {envelope.get('control_id')!r} is not {ARM_REFUSAL_CONTROL_ID!r}"]
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        return ["the record has no result"]
+    failures = _commit_failures(envelope)
+    arm = result.get("arm")
+    if arm not in SECTION_8_ARMS:
+        failures.append(f"the arm {arm!r} is not one of §8's {SECTION_8_ARMS}")
+    if result.get("holdout_fit") != ARM_HOLDOUT_FIT:
+        failures.append(
+            f"the arm was fitted by {result.get('holdout_fit')!r}, not by {ARM_HOLDOUT_FIT!r}"
+        )
+    if result.get("synthetic_stand_in") is not False:
+        failures.append(
+            f"the refusal is not the real archive's: {result.get('synthetic_stand_in')!r}"
+        )
+    step, block = result.get("step"), result.get("block")
+    if not ((step == "fit" and block is None) or (step == "scan" and _count(block))):
+        failures.append(f"the step {step!r} and block {block!r} are not a fit's or a scan's")
+    failures.extend(_window_failures(result.get("window_start")))
+    n_complete, n_subpaths = result.get("n_complete"), result.get("n_subpaths")
+    if not (_count(n_complete) and n_subpaths == N_SUBPATHS and type(n_subpaths) is int):
+        failures.append(
+            f"the window's sub-paths {n_complete!r} of {n_subpaths!r} are not counts of "
+            f"{N_SUBPATHS}"
+        )
+    elif n_complete >= n_subpaths:
+        failures.append(f"the window keeps all its {n_subpaths} sub-paths: nothing was refused")
+    if result.get("rule") != ARM_REFUSAL_RULE:
+        failures.append("the record does not state §8's rule as built")
+    reason = result.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        failures.append(f"the record gives no reason: {reason!r}")
+    archive, primary_archive = result.get("archive"), result.get("primary_archive")
+    if not (isinstance(archive, str) and archive and isinstance(primary_archive, str)):
+        failures.append(f"the archives {archive!r} and {primary_archive!r} are not paths")
+    elif (archive == primary_archive) is not (arm == "out_of_bound_excluded"):
+        failures.append(
+            f"the {arm} arm's archive {archive!r} is not the arm's beside the primary's "
+            f"{primary_archive!r}"
+        )
+    fit_sha = result.get("primary_fit_record_sha256")
+    if not isinstance(fit_sha, str) or _SHA256_HEX.fullmatch(fit_sha) is None:
+        failures.append(f"the record names no primary fit record sha256: {fit_sha!r}")
+    primary = result.get("primary")
+    primary = primary if isinstance(primary, dict) else {}
+    sha = primary.get("verdict_sha256")
+    if not isinstance(sha, str) or _SHA256_HEX.fullmatch(sha) is None:
+        failures.append(f"the record names no primary verdict sha256: {sha!r}")
+    if primary.get("git_commit") != envelope.get("git_commit"):
+        failures.append(
+            f"the arm was refused beside a primary verdict at {primary.get('git_commit')!r}, not "
+            f"at its own commit {envelope.get('git_commit')!r}"
+        )
+    return failures
+
+
+def read_arm_refusal(envelope: Mapping[str, Any]) -> Phase4ArmRefusalReading:
+    """Read one §8 arm's refusal record, refusing it unless it passes :func:`arm_refusal_failures`.
+
+    Raises
+    ------
+    ValueError
+        Listing every audit that fails.
+    """
+    failures = arm_refusal_failures(envelope)
+    if failures:
+        raise ValueError("the §8 arm's refusal record cannot be read: " + "; ".join(failures))
+    result = envelope["result"]
+    return Phase4ArmRefusalReading(
+        arm=str(result["arm"]),
+        step=str(result["step"]),
+        block=None if result["block"] is None else int(result["block"]),
+        window_start=str(result["window_start"]),
+        n_complete=int(result["n_complete"]),
+        n_subpaths=int(result["n_subpaths"]),
+        reason=str(result["reason"]),
+        rule=str(result["rule"]),
+        primary_verdict_sha256=str(result["primary"]["verdict_sha256"]),
+        primary_git_commit=str(result["primary"]["git_commit"]),
+        git_commit=str(envelope["git_commit"]),
+    )
+
+
 __all__ = [
     "ARM_CONTROL_ID",
     "ARM_FIT_PICKLE",
     "ARM_FIT_RECORD",
     "ARM_HOLDOUT_FIT",
+    "ARM_REFUSAL_CONTROL_ID",
+    "ARM_REFUSAL_FILE",
+    "ARM_REFUSAL_RULE",
     "ARM_VERDICT_FILE",
     "HOLDOUT_FIT_OPTIONS",
+    "N_SUBPATHS",
+    "REFUSAL_STEPS",
     "SECTION_8_ARMS",
     "SENSITIVITY_ARMS_NOT_RERUN",
     "ArmWindowFeatures",
+    "ArmWindowLeftShortError",
     "Phase4ArmReading",
+    "Phase4ArmRefusal",
+    "Phase4ArmRefusalReading",
     "Phase4ArmResult",
+    "arm_refusal_failures",
     "arm_status",
     "arm_verdict_failures",
     "compose_arm",
     "compose_arm_field",
     "fit_arm",
     "read_arm_fit_record",
+    "read_arm_refusal",
     "read_arm_verdict",
     "require_built_holdout_fit",
     "scan_arm_block",
+    "write_arm_refusal",
     "write_arm_verdict",
 ]

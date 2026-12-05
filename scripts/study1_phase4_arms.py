@@ -18,7 +18,8 @@ main-set clone built (its fit) and scanned (its composition).
 Steps
 -----
 - ``fit --arm ARM``: refuse, before any archive is read, an arm that is not §8's, a primary run that
-  is not this run's (real, at this commit, on the pinned calendar), a Phase-1 verdict that does not
+  is not this run's (real, at this commit, on the pinned calendar, and composed: its verdict reads
+  at this commit), a Phase-1 verdict that does not
   release a real run or is not the one that released the primary (``--phase1-verdict``; the hold
   exits 3), a holdout draw that is not the primary's, an archive that is not the arm's (the
   out-of-bound arm's is the primary's; the error-list arm's is Phase 1's error-list cleaning,
@@ -34,8 +35,15 @@ Steps
 - ``status``: the arm's progress.
 
 A window the primary scores and the arm's removal leaves with a sub-path not complete refuses the
-arm's run (§8; :class:`gcpsig.controls.phase4_arms.ArmWindowFeatures`): the step exits
-:data:`ARM_REFUSED` and names the window, and the arm writes no verdict.
+arm's run (§8; :class:`gcpsig.controls.phase4_arms.ArmWindowFeatures`), at the fit or a scan block:
+the step records the refusal in the arm's directory
+(:data:`gcpsig.controls.phase4_arms.ARM_REFUSAL_FILE`, tied to the primary's verdict and read back
+by :func:`gcpsig.controls.phase4_arms.read_arm_refusal`), exits :data:`ARM_REFUSED` and names the
+window; the arm writes no verdict, and every later step refuses. The outcome composer reads the
+record (``scripts/study1_outcome.py --phase4-arm-refusal``) as the arm refused, not as not run. It is
+the one refusal that leaves a record: it is the protocol's outcome on these inputs, which a correct
+re-run meets again. Every other refusal (status 1 or 3) is of an input, commit, directory or order,
+and writes nothing.
 
 Usage::
 
@@ -63,8 +71,10 @@ from pathlib import Path
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.controls.phase4_arms import (
+    ARM_REFUSAL_FILE,
     ARM_VERDICT_FILE,
     SECTION_8_ARMS,
+    ArmWindowLeftShortError,
     arm_status,
     compose_arm,
     fit_arm,
@@ -75,13 +85,13 @@ from gcpsig.controls.phase4_arms import (
 )
 from gcpsig.controls.phase4_run import CLONE_VERDICT_FILE, load_run_calendar, plan_from_record
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, unmoved
-from gcpsig.supervised.phase3.features import ArmRunRefusedError
 
 #: The refusals the library raises; each exits with its message and status 1.
 _REFUSED = (ValueError, TypeError, FileExistsError, FileNotFoundError, RuntimeError)
 #: The exit status of a step the Phase-1 hold refuses (the Phase-4 driver's).
 ORDER_REFUSED = 3
-#: The exit status of a step §8 refuses: the arm's removal leaves a scored window short.
+#: The exit status of a step §8 refuses: the arm's removal leaves a scored window short, and the
+#: refusal is recorded in the arm's directory (``ARM_REFUSAL_FILE``).
 ARM_REFUSED = 4
 
 
@@ -223,8 +233,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None
-    except ArmRunRefusedError as refused:
-        print(f"the arm's run is refused (§8): {refused}", file=sys.stderr)
+    except ArmWindowLeftShortError as refused:
+        print(
+            f"the arm's run is refused (§8): {refused}; recorded in {ARM_REFUSAL_FILE}",
+            file=sys.stderr,
+        )
         raise SystemExit(ARM_REFUSED) from None
     except _REFUSED as exc:
         raise SystemExit(f"refused: {type(exc).__name__}: {exc}") from None

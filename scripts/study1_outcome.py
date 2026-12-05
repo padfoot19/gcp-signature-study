@@ -27,7 +27,9 @@ Steps
    not run with the reason; given, it is one of the runs, audited and tied to Phases 3 and 5. §8's
    Phase-4 arms' verdicts (``--phase4-arm-verdict``, once an arm, written by
    ``scripts/study1_phase4_arms.py``) are optional likewise: an arm without one is listed not run in
-   §8's table; given, each is audited by its reader and tied to the Phase-4 verdict.
+   §8's table; given, each is audited by its reader and tied to the Phase-4 verdict. An arm §8
+   refused gives its refusal record instead (``--phase4-arm-refusal``, the same script's), audited
+   by its reader and tied likewise, and is listed refused with its window and reason.
 6. **The report**, written once, read back, and summarised.
 
 Usage::
@@ -41,6 +43,7 @@ Usage::
         --supplementaries-record SUPPOUT/supplementaries_record.json \
         --phase4-arm-verdict OOB/phase4_section8_arm.json \
         --phase4-arm-verdict EL/phase4_section8_arm.json \
+        [--phase4-arm-refusal EL/phase4_section8_arm_refusal.json, for an arm §8 refused] \
         --demotions VERDICTS/../lock_in_demotions.json \
         --out OUT
 
@@ -178,6 +181,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         help="one of §8's Phase-4 arms' verdicts, once an arm; an arm without one is listed not run",
     )
+    parser.add_argument(
+        "--phase4-arm-refusal",
+        type=Path,
+        action="append",
+        default=[],
+        help="the refusal record of one of §8's Phase-4 arms, once an arm; listed refused",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=_REPO)
     parser.add_argument("--prereg", type=Path, default=None, help="default: REPO/" + PREREG_REL)
@@ -228,6 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else InputDocument.read(args.supplementaries_record)
             ),
             phase4_arms=tuple(InputDocument.read(path) for path in args.phase4_arm_verdict),
+            phase4_arm_refusals=tuple(InputDocument.read(path) for path in args.phase4_arm_refusal),
         )
         report = compose_outcome_report(inputs)
         unmoved(composer, Path(__file__))

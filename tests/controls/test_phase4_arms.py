@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import pickle
 import shutil
 import subprocess
 import sys
@@ -62,12 +63,19 @@ from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_arms import (
     ARM_FIT_PICKLE,
     ARM_FIT_RECORD,
+    ARM_REFUSAL_CONTROL_ID,
+    ARM_REFUSAL_FILE,
+    ARM_REFUSAL_RULE,
     ARM_VERDICT_FILE,
     HOLDOUT_FIT_OPTIONS,
+    N_SUBPATHS,
     SECTION_8_ARMS,
     ArmWindowFeatures,
+    ArmWindowLeftShortError,
+    arm_refusal_failures,
     arm_verdict_failures,
     compose_arm_field,
+    read_arm_refusal,
     read_arm_verdict,
 )
 from gcpsig.controls.phase4_run import CACHE_DIR, FIT_PICKLE, VERDICT_FILE, run_dir
@@ -403,6 +411,36 @@ def _stop_at_the_composition(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(arms, "compose_arm_field", reached)
 
 
+# ----------------------------------------------------------------------------- §8's refusal
+
+
+def grid_window(k: int = 7) -> str:
+    """The ``k``-th position of the main set's grid (the fixture's span, read when called), ISO
+    8601: a window a refusal can name."""
+    return (run.main_set_grid().start + timedelta(seconds=k * STRIDE_SECONDS)).isoformat()
+
+
+def refusing(arm: str, *, k: int = 7, n_complete: int = 299) -> Callable[..., Any]:
+    """A substituted fit or scan that meets a window §8 refuses, raised as
+    :class:`ArmWindowFeatures` raises it (that it does is :class:`TestTheArmsWindowFeatures`')."""
+
+    def refuses(*args: Any, **kwargs: Any) -> Any:
+        raise ArmWindowLeftShortError(arm, grid_window(k), n_complete, N_SUBPATHS)
+
+    return refuses
+
+
+def refuse_arm_at_fit(s: Setup, arm: str, out: Path, archive: Path) -> dict[str, Any]:
+    """One arm's fit through its driver, refused by §8 at a holdout window; its refusal record."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(scan_module, "fit_holdout_scorer", refusing(arm))
+        with pytest.raises(SystemExit) as stopped:
+            adrv.main(arm_fit_args(s, arm, out, archive))
+    assert stopped.value.code == adrv.ARM_REFUSED
+    envelope: dict[str, Any] = json.loads((out / ARM_REFUSAL_FILE).read_text())
+    return envelope
+
+
 # ------------------------------------------------------------------------------- the constants
 
 
@@ -547,17 +585,38 @@ class TestTheFit:
         _refused(a.fit_args(EL))
         assert not a.arm_fit(EL).exists()
 
-    def test_a_window_the_arm_leaves_short_refuses_the_arms_fit(
-        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("arm", SECTION_8_ARMS)
+    def test_a_window_the_arm_leaves_short_refuses_the_arms_fit_and_is_recorded(
+        self, arms_setup: Arms, arm: str
     ) -> None:
-        """§8: the removal refuses the arm's run; the step exits with §8's own status."""
+        """§8: the removal refuses the arm's run. The step exits with §8's own status, writes no
+        fit, and records the refusal beside the primary's verdict, as an arm's verdict is tied.
 
-        def refuses(*args: Any, **kwargs: Any) -> Any:
-            raise ArmRunRefusedError("a window left short")
-
-        monkeypatch.setattr(scan_module, "fit_holdout_scorer", refuses)
-        assert _refused(arms_setup.fit_args(OOB)) == adrv.ARM_REFUSED
-        assert not arms_setup.arm_fit(OOB).exists()
+        Oracles: the window and counts the refusal raised; the primary run's verdict and fit
+        record, hashed here; the arm's archive and the primary's, resolved here."""
+        a = arms_setup
+        envelope = refuse_arm_at_fit(a.s, arm, a.out(arm), a.archive(arm))
+        assert not a.arm_fit(arm).exists()
+        reading = read_arm_refusal(envelope)
+        assert (
+            reading.arm,
+            reading.step,
+            reading.block,
+            reading.window_start,
+            reading.n_complete,
+            reading.n_subpaths,
+        ) == (arm, "fit", None, grid_window(), 299, 300)
+        assert reading.primary_verdict_sha256 == _sha256(a.primary_verdict)
+        assert reading.git_commit == reading.primary_git_commit == HEAD
+        assert reading.rule == ARM_REFUSAL_RULE
+        assert envelope["control_id"] == ARM_REFUSAL_CONTROL_ID
+        result = envelope["result"]
+        assert result["primary"]["run"] == str(a.s.out.resolve())
+        assert result["primary_fit_record_sha256"] == _sha256(a.primary_fit)
+        assert result["archive"] == str(a.archive(arm).resolve())
+        assert result["primary_archive"] == str(a.s.archive.resolve())
+        assert arms.arm_status(a.out(arm))["refused"] is True
+        assert not (a.out(arm) / ARM_VERDICT_FILE).exists()
 
 
 #: Each refusal of the fit before it runs: a name, how the inputs are broken, the exit expected
@@ -762,6 +821,33 @@ def _break_a_clone_the_primary_did_not_wait_for(a: Arms, mp: pytest.MonkeyPatch)
     return a.fit_args(OOB)
 
 
+@_fit_break()
+def _break_the_primary_not_composed(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """A refusal under §8 is tied to the primary's verdict, so the arm's fit waits for it."""
+    a.primary_verdict.unlink()
+    return a.fit_args(OOB)
+
+
+@_fit_break()
+def _break_a_primary_verdict_its_reader_refuses(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    _edit(a.primary_verdict, lambda d: d["result"].update(synthetic_stand_in=True))
+    return a.fit_args(OOB)
+
+
+@_fit_break()
+def _break_a_primary_verdict_at_another_commit(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    _edit(a.primary_verdict, lambda d: d.update(git_commit="f" * 40))
+    return a.fit_args(EL)
+
+
+@_fit_break()
+def _break_an_arm_refused_already(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """The arm's directory holds §8's refusal, a real one: the arm is not fitted again."""
+    mp.setattr(scan_module, "fit_holdout_scorer", refusing(OOB))
+    assert _refused(a.fit_args(OOB)) == adrv.ARM_REFUSED
+    return a.fit_args(OOB)
+
+
 def _tree(root: Path) -> dict[str, tuple[int, int]]:
     """Every file under ``root``: its size and its modification time, to the nanosecond."""
     return {
@@ -830,6 +916,7 @@ class TestTheScan:
             "chunks": 5,
             "blocks": 3,
             "verdict": False,
+            "refused": False,
         }
 
     def test_the_unbroken_scan_reaches_the_scan(
@@ -883,18 +970,23 @@ class TestTheScan:
             drv.main(a.s.scan_args(0, out=a.out(OOB)))
         assert stopped.value.code not in (0, None)
 
-    def test_a_window_the_arm_leaves_short_refuses_the_arms_scan(
-        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("workers", [1, 2])
+    def test_a_window_the_arm_leaves_short_refuses_the_arms_scan_and_is_recorded(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch, workers: int
     ) -> None:
-        """§8: "a window the removal leaves with no complete sub-path refuses the arm's run"."""
-        a = arms_setup.fitted(OOB)
-
-        def refuses(chunk: ScanChunk) -> ScanResult:
-            raise ArmRunRefusedError("a window left short")
-
-        monkeypatch.setattr(scan_run, "_scan_one", refuses)
-        assert _refused(a.scan_args(OOB, 0)) == adrv.ARM_REFUSED
-        assert not list(run_dir(a.out(OOB)).glob("chunk_*"))
+        """§8: "a window the removal leaves with no complete sub-path refuses the arm's run". The
+        block's step exits with §8's status and records the refusal, naming the scan and its block;
+        with two workers the refusal crosses the scan's process pool as itself. Oracles: the window
+        raised, and the primary verdict's file, hashed here."""
+        a = arms_setup.fitted(EL)
+        monkeypatch.setattr(scan_run, "_scan_one", refusing(EL, k=11, n_complete=0))
+        argv = [*a.scan_args(EL, 1), "--workers", str(workers)]
+        assert _refused(argv) == adrv.ARM_REFUSED
+        assert not list(run_dir(a.out(EL)).glob("chunk_*"))
+        reading = read_arm_refusal(json.loads((a.out(EL) / ARM_REFUSAL_FILE).read_text()))
+        assert (reading.arm, reading.step, reading.block) == (EL, "scan", 1)
+        assert (reading.window_start, reading.n_complete) == (grid_window(11), 0)
+        assert reading.primary_verdict_sha256 == _sha256(a.primary_verdict)
 
 
 # ------------------------------------------------------------------------------ the compose
@@ -1176,6 +1268,185 @@ class TestTheVerdictAudit:
             read_arm_verdict(envelope)
 
 
+# ----------------------------------------------------------------------------- a refused arm
+
+
+class TestARefusedArm:
+    """§8's refusal is the one refusal of an arm that leaves a record; every other writes nothing.
+
+    The substantive refusal is :class:`ArmWindowLeftShortError` (§8: "a window the removal leaves
+    with no complete sub-path refuses the arm's run"), the protocol's outcome on these inputs. A
+    refusal of an input, commit, directory or order is operational: a correct re-run does not meet
+    it, so it writes nothing, including when it is met at the moment a refusal would be recorded."""
+
+    def test_every_later_step_of_a_refused_arm_is_refused_writing_nothing(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """After a scan block's refusal, another block and the composition each stop before their
+        work, by the record; their mirrors reach it (:class:`TestTheScan`, :class:`TestTheCompose`).
+        The fit's case is :class:`TestTheFitRefuses`' ``an_arm_refused_already``."""
+        a = arms_setup.fitted(OOB)
+        monkeypatch.setattr(scan_run, "_scan_one", refusing(OOB))
+        assert _refused(a.scan_args(OOB, 0)) == adrv.ARM_REFUSED
+        before = _tree(a.root)
+        _stop_at_the_arm_scan(monkeypatch)
+        assert isinstance(_refused(a.scan_args(OOB, 2)), str)
+        _stop_at_the_first_score(monkeypatch)
+        assert isinstance(_refused(a.compose_args(OOB)), str)
+        assert _tree(a.root) == before
+        assert not (a.out(OOB) / ARM_VERDICT_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "kind", ["the_primary_verdict_changed", "the_code_moved", "another_kind_of_refusal"]
+    )
+    def test_an_operational_refusal_met_at_the_recording_writes_nothing(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        """A refusal under §8 is recorded only beside the primary's verdict as it reads now, by code
+        that did not move, and only for §8's rule: a primary verdict changed under the fit, a commit
+        moved, or another refusal of the base class (which nothing in Phase 4 raises) exits 1 and
+        records nothing. The mirror is the fit's recorded refusal (:class:`TestTheFit`)."""
+        a = arms_setup
+        if kind == "the_primary_verdict_changed":
+
+            def refuses(*args: Any, **kwargs: Any) -> Any:
+                _edit(a.primary_verdict, lambda d: d["result"].update(synthetic_stand_in=True))
+                raise ArmWindowLeftShortError(OOB, grid_window(), 299, N_SUBPATHS)
+
+            monkeypatch.setattr(scan_module, "fit_holdout_scorer", refuses)
+        elif kind == "the_code_moved":
+
+            def moved(_commit: str, _driver: Path) -> None:
+                raise RuntimeError("the code moved")
+
+            monkeypatch.setattr(scan_module, "fit_holdout_scorer", refusing(OOB))
+            monkeypatch.setattr(adrv, "unmoved", moved)
+        else:
+
+            def another(*args: Any, **kwargs: Any) -> Any:
+                raise ArmRunRefusedError("a refusal of another kind")
+
+            monkeypatch.setattr(scan_module, "fit_holdout_scorer", another)
+        assert isinstance(_refused(a.fit_args(OOB)), str)
+        assert not (a.out(OOB) / ARM_REFUSAL_FILE).exists()
+        assert not a.arm_fit(OOB).exists()
+
+    def test_a_record_another_block_landed_first_is_kept(
+        self, arms_setup: Arms, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two blocks of one arm refusing at once: the record that lands first is the arm's, and the
+        second block still exits with §8's status. Oracle: the first record's bytes."""
+        a = arms_setup.fitted(OOB)
+        monkeypatch.setattr(scan_run, "_scan_one", refusing(OOB, k=3))
+        assert _refused(a.scan_args(OOB, 0)) == adrv.ARM_REFUSED
+        record = a.out(OOB) / ARM_REFUSAL_FILE
+        first = record.read_bytes()
+        record.unlink()
+
+        def lands_first_then_refuses(chunk: ScanChunk) -> ScanResult:
+            record.write_bytes(first)
+            raise ArmWindowLeftShortError(OOB, grid_window(5), 1, N_SUBPATHS)
+
+        monkeypatch.setattr(scan_run, "_scan_one", lands_first_then_refuses)
+        assert _refused(a.scan_args(OOB, 1)) == adrv.ARM_REFUSED
+        assert record.read_bytes() == first
+        assert read_arm_refusal(json.loads(first))
+
+    def test_the_refusal_crosses_a_process_boundary_as_itself(self) -> None:
+        """The scan's workers send an exception back pickled: §8's refusal must arrive as itself,
+        with its fields, or the step cannot record it."""
+        refused = ArmWindowLeftShortError(EL, "2000-09-15T00:35:00+00:00", 7, N_SUBPATHS)
+        back = pickle.loads(pickle.dumps(refused))
+        assert type(back) is ArmWindowLeftShortError
+        assert (back.arm, back.window_start, back.n_complete, back.n_subpaths) == (
+            EL,
+            "2000-09-15T00:35:00+00:00",
+            7,
+            300,
+        )
+        assert str(back) == str(refused)
+
+
+def _refusal_envelope(a: Arms, arm: str = OOB) -> dict[str, Any]:
+    return refuse_arm_at_fit(a.s, arm, a.out(arm), a.archive(arm))
+
+
+#: Every audit of an arm's refusal record, as an edit that breaks it (:func:`arm_refusal_failures`),
+#: on the out-of-bound arm's record of a refusal at its fit. The composer's tests run them through
+#: :func:`compose_outcome_report`.
+REFUSAL_AUDIT_EDITS: list[Any] = [
+    pytest.param(lambda d: d.update(control_id=arms.ARM_CONTROL_ID), id="control_id"),
+    pytest.param(lambda d: d.update(git_commit="not-a-commit"), id="commit"),
+    pytest.param(lambda d: d["result"].update(arm="strata"), id="arm"),
+    pytest.param(lambda d: d["result"].update(holdout_fit="reuse_primary"), id="fork"),
+    pytest.param(lambda d: d["result"].update(synthetic_stand_in=True), id="synthetic"),
+    pytest.param(lambda d: d["result"].update(step="compose"), id="step"),
+    pytest.param(lambda d: d["result"].update(block=0), id="a_fit_with_a_block"),
+    pytest.param(lambda d: d["result"].update(step="scan"), id="a_scan_with_no_block"),
+    pytest.param(lambda d: d["result"].update(window_start="not a time"), id="window"),
+    pytest.param(
+        lambda d: d["result"].update(window_start=d["result"]["window_start"][:19]),
+        id="window_naive",
+    ),
+    pytest.param(
+        lambda d: d["result"].update(
+            window_start=(
+                datetime.fromisoformat(d["result"]["window_start"]) + timedelta(seconds=1)
+            ).isoformat()
+        ),
+        id="window_off_the_grid",
+    ),
+    pytest.param(
+        lambda d: d["result"].update(window_start="1999-01-01T00:00:00+00:00"),
+        id="window_off_the_span",
+    ),
+    pytest.param(lambda d: d["result"].update(n_complete=N_SUBPATHS), id="nothing_refused"),
+    pytest.param(lambda d: d["result"].update(n_complete=-1), id="n_complete"),
+    pytest.param(lambda d: d["result"].update(n_subpaths=299), id="n_subpaths"),
+    pytest.param(lambda d: d["result"].update(rule=""), id="rule"),
+    pytest.param(lambda d: d["result"].update(reason=" "), id="reason"),
+    pytest.param(lambda d: d["result"].update(archive="/elsewhere"), id="archive"),
+    pytest.param(
+        lambda d: d["result"].update(primary_fit_record_sha256="xyz"), id="primary_fit_sha"
+    ),
+    pytest.param(lambda d: d["result"]["primary"].update(verdict_sha256="xyz"), id="primary_sha"),
+    pytest.param(lambda d: d["result"]["primary"].update(git_commit="f" * 40), id="primary_commit"),
+]
+
+
+class TestTheRefusalAudit:
+    """:func:`arm_refusal_failures`, which the composer and the step's read-back both call
+    (:func:`read_arm_refusal`); its cases through the composer are in
+    ``tests/supervised/test_main_set_outcome.py``."""
+
+    @pytest.mark.parametrize("arm", SECTION_8_ARMS)
+    def test_the_arms_own_record_passes(self, arms_setup: Arms, arm: str) -> None:
+        assert arm_refusal_failures(_refusal_envelope(arms_setup, arm)) == []
+
+    def test_the_error_list_arm_on_the_primarys_archive_is_refused(self, arms_setup: Arms) -> None:
+        envelope = _refusal_envelope(arms_setup, EL)
+        envelope["result"]["archive"] = envelope["result"]["primary_archive"]
+        assert arm_refusal_failures(envelope)
+
+    @pytest.mark.parametrize("change", REFUSAL_AUDIT_EDITS)
+    def test_each_audit_refuses(
+        self, arms_setup: Arms, change: Callable[[dict[str, Any]], Any]
+    ) -> None:
+        envelope = _refusal_envelope(arms_setup)
+        change(envelope)
+        assert arm_refusal_failures(envelope)
+        with pytest.raises(ValueError):
+            read_arm_refusal(envelope)
+
+    def test_an_arms_verdict_is_not_a_refusal_nor_a_refusal_a_verdict(
+        self, arms_setup: Arms
+    ) -> None:
+        """Each reader refuses the other's document by its control id."""
+        verdict = arms_setup.run(EL)
+        refusal = _refusal_envelope(arms_setup, OOB)
+        assert arm_refusal_failures(verdict) and arm_verdict_failures(refusal)
+
+
 # ------------------------------------------------------------------------- the window features
 
 
@@ -1287,8 +1558,16 @@ class TestTheArmsWindowFeatures:
             primary = _feature_archive(tmp_path / "p")
             arm_archive = _feature_archive(tmp_path / "el", gone=second)
         assert not isinstance(scan_module._signature_for_window(primary, DAY, W), Unscored)
-        with pytest.raises(ArmRunRefusedError):
+        with pytest.raises(ArmWindowLeftShortError) as refused:
             ArmWindowFeatures(arm, primary, arm_archive)(DAY, W)
+        # §5.1's 3-second sub-paths: the one second removed leaves one of the 300 not complete.
+        assert isinstance(refused.value, ArmRunRefusedError)
+        assert (
+            refused.value.arm,
+            refused.value.window_start,
+            refused.value.n_complete,
+            refused.value.n_subpaths,
+        ) == (arm, DAY.isoformat(), 299, 300)
 
     def test_one_egg_removed_in_a_second_leaves_the_window_scored(self, tmp_path: Path) -> None:
         """The mirror: another egg reports in that second, so every sub-path stays complete."""

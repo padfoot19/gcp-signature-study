@@ -57,7 +57,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   ``scripts/study1_phase4_arms.py``: read by their own reader
   (:func:`gcpsig.controls.phase4_arms.read_arm_verdict`), at the one commit, tied to R, one verdict
   an arm, and tied to the Phase-4 verdict given here by its sha256 and its two unscored counts. An
-  arm without a verdict is listed not run with :data:`NOT_RUN_PHASE4_ARM`;
+  arm §8 refused gives its refusal record instead (:func:`phase4_arm_refusal_failures`), read by
+  its own reader (:func:`gcpsig.controls.phase4_arms.read_arm_refusal`), at the one commit, tied to
+  R and to the Phase-4 verdict by its sha256, one record an arm and none beside a verdict; it is
+  listed refused with its window and reason, apart from an arm not run. An arm with neither is
+  listed not run with :data:`NOT_RUN_PHASE4_ARM`;
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
   registered one, its span the main set and its registry the pinned snapshot (as Phase 3's), its
   zone §7.4's of its carrying reading, and its period-rule events Phase 3's. Its D² test and 1/IPR
@@ -127,7 +131,13 @@ from gcpsig.acquisition.phase1_run import (
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.genuineness import AxisStatus, GateVerdict
-from gcpsig.controls.phase4_arms import SECTION_8_ARMS, Phase4ArmReading, read_arm_verdict
+from gcpsig.controls.phase4_arms import (
+    SECTION_8_ARMS,
+    Phase4ArmReading,
+    Phase4ArmRefusalReading,
+    read_arm_refusal,
+    read_arm_verdict,
+)
 from gcpsig.controls.phase4_run import (
     Phase4CloneReading,
     Phase4Reading,
@@ -238,10 +248,11 @@ NOT_RUN_SUPPLEMENTARIES: Final[str] = (
 )
 #: Why one of §8's arms has no Phase-4 rows in the table.
 NOT_RUN_PHASE4_ARM: Final[str] = (
-    "Not run: no verdict of this arm's Phase-4 run was given (scripts/study1_phase4_arms.py, which "
-    "re-runs §6.6's test with Q on the arm, amendment 2026-11-12, decision 3). An arm run that meets "
-    "a window the primary scores and the arm's removal leaves short is refused (§8) and writes "
-    "none. The Phase-4 verdict's own sensitivity arms are §6.6's, not §8's."
+    "Not run: neither a verdict nor a refusal record of this arm's Phase-4 run was given "
+    "(scripts/study1_phase4_arms.py, which re-runs §6.6's test with Q on the arm, amendment "
+    "2026-11-12, decision 3). An arm run that meets a window the primary scores and the arm's "
+    "removal leaves short is refused (§8), writes no verdict and records its refusal, which is "
+    "reported as refused, not here. The Phase-4 verdict's own sensitivity arms are §6.6's, not §8's."
 )
 
 
@@ -2072,6 +2083,9 @@ class MainSetInputs:
     #: §8's Phase-4 arms' verdicts (``scripts/study1_phase4_arms.py``), at most one an arm; an arm
     #: with none is listed not run with :data:`NOT_RUN_PHASE4_ARM`.
     phase4_arms: tuple[InputDocument, ...] = ()
+    #: §8's refusal records of Phase-4 arms (the same script), at most one an arm and none for an arm
+    #: whose verdict is given; each such arm is listed refused, with its window and reason.
+    phase4_arm_refusals: tuple[InputDocument, ...] = ()
 
 
 def _released_runs(inputs: MainSetInputs) -> tuple[str, ...]:
@@ -2095,24 +2109,35 @@ def _commits(inputs: MainSetInputs) -> dict[str, object]:
     }
     if inputs.supplementaries is not None:
         commits["supplementaries"] = released(inputs.supplementaries.document)
-    for i, doc in enumerate(inputs.phase4_arms):
-        commits[_phase4_arm_key(doc, i)] = doc.document.get("git_commit")
+    for name, doc in _phase4_arm_documents(inputs):
+        commits[name] = doc.document.get("git_commit")
     return commits
 
 
-def _phase4_arm_key(doc: InputDocument, index: int) -> str:
-    """Return an arm verdict's name among the inputs: its arm's, or its place if it names none."""
+def _phase4_arm_key(doc: InputDocument, index: int, *, kind: str = "phase4_arm") -> str:
+    """Return an arm verdict's or refusal record's input name: by its arm, or its place."""
     result = doc.document.get("result")
     arm = result.get("arm") if isinstance(result, dict) else None
-    return f"phase4_arm:{arm}" if isinstance(arm, str) else f"phase4_arm:#{index}"
+    return f"{kind}:{arm}" if isinstance(arm, str) else f"{kind}:#{index}"
+
+
+def _phase4_arm_documents(inputs: MainSetInputs) -> list[tuple[str, InputDocument]]:
+    """§8's Phase-4 arms' verdicts and refusal records, each by its name among the inputs."""
+    return [
+        *((_phase4_arm_key(doc, i), doc) for i, doc in enumerate(inputs.phase4_arms)),
+        *(
+            (_phase4_arm_key(doc, i, kind="phase4_arm_refusal"), doc)
+            for i, doc in enumerate(inputs.phase4_arm_refusals)
+        ),
+    ]
 
 
 def commit_failures(inputs: MainSetInputs) -> list[str]:
     """Return why the inputs are not one run's at R or K, tied to R; empty when they are.
 
     - every input names **one commit**, and it is R, or K where K exists (K differs from R in its
-      two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts name it as Phase
-      4's does;
+      two files alone, which the freeze check holds); §8's Phase-4 arms' verdicts and refusal
+      records name it as Phase 4's does;
     - Phases 3 and 5, and the supplementaries where given, were released on **the Phase-1 verdict
       given here**, by its sha256;
     - every input's **import manifest** is clean and R's (:func:`import_tie_failures`).
@@ -2149,8 +2174,8 @@ def commit_failures(inputs: MainSetInputs) -> list[str]:
         manifests["supplementaries"] = _manifest_of(
             inputs.supplementaries.document, in_provenance=True
         )
-    for i, doc in enumerate(inputs.phase4_arms):
-        manifests[_phase4_arm_key(doc, i)] = _manifest_of(doc.document, in_provenance=False)
+    for name, doc in _phase4_arm_documents(inputs):
+        manifests[name] = _manifest_of(doc.document, in_provenance=False)
     for name, manifest in manifests.items():
         failures.extend(import_tie_failures(name, manifest, inputs.blobs_at_r))
     return failures
@@ -3029,6 +3054,7 @@ def arms_table(
     phase5: Phase5RecordReading,
     phase4: Phase4Reading,
     phase4_arms: Mapping[str, Phase4ArmReading],
+    phase4_arm_refusals: Mapping[str, Phase4ArmRefusalReading] | None = None,
 ) -> dict[str, Any]:
     """Return §8's arms in one counted table: every arm result, each once.
 
@@ -3048,10 +3074,12 @@ def arms_table(
     5. Phase 4's §6.6 test and Q on each arm whose verdict is given (:func:`phase4_arm_rows`), beside
        the primary Phase-4 verdict's.
 
-    The count is the rows'. An arm with no Phase-4 verdict is listed not run
-    (:data:`NOT_RUN_PHASE4_ARM`), and what the record does not carry for a row is stated
-    (:data:`ARMS_NOT_RECORDED`).
+    The count is the rows'. An arm §8 refused in Phase 4 is listed refused, with the window, the
+    step that met it, its complete sub-paths and the rule (``refused``); it has no row. An arm with
+    neither a Phase-4 verdict nor a refusal is listed not run (:data:`NOT_RUN_PHASE4_ARM`), and what
+    the record does not carry for a row is stated (:data:`ARMS_NOT_RECORDED`).
     """
+    refusals = dict(phase4_arm_refusals or {})
     rows = [ArmsTableRow(**asdict(row)) for row in phase3.arms]
     rows += grid_arm_rows(phase3)
     rows += window_robustness_rows(phase3)
@@ -3077,7 +3105,25 @@ def arms_table(
         "not_run": {
             "phase3": dict(sorted(phase3.arms_not_run.items())),
             "phase5": dict(sorted(phase5.arms_not_run.items())),
-            "phase4": {arm: NOT_RUN_PHASE4_ARM for arm in SECTION_8_ARMS if arm not in phase4_arms},
+            "phase4": {
+                arm: NOT_RUN_PHASE4_ARM
+                for arm in SECTION_8_ARMS
+                if arm not in phase4_arms and arm not in refusals
+            },
+        },
+        "refused": {
+            "phase4": {
+                arm: {
+                    "reason": refusal.reason,
+                    "step": refusal.step,
+                    "block": refusal.block,
+                    "window_start": refusal.window_start,
+                    "n_complete": refusal.n_complete,
+                    "n_subpaths": refusal.n_subpaths,
+                    "rule": refusal.rule,
+                }
+                for arm, refusal in sorted(refusals.items())
+            },
         },
         "not_recorded": dict(ARMS_NOT_RECORDED),
         "grid_rows": ARMS_GRID_ROWS,
@@ -3274,13 +3320,49 @@ def phase4_arm_failures(
     return readings, failures
 
 
+def phase4_arm_refusal_failures(
+    inputs: MainSetInputs, verdicts: Mapping[str, Phase4ArmReading]
+) -> tuple[dict[str, Phase4ArmRefusalReading], list[str]]:
+    """Read §8's Phase-4 arms' refusal records; return them by arm, and every reason one cannot be read.
+
+    Each must pass its own reader (:func:`gcpsig.controls.phase4_arms.read_arm_refusal`); one record
+    an arm, and none for an arm whose verdict is given (``verdicts``, :func:`phase4_arm_failures`'):
+    a refused arm has no result; and each must be tied to the Phase-4 verdict given here, refused
+    beside it, by its sha256. The commit and the tie to R are :func:`commit_failures`', as an arm
+    verdict's are.
+    """
+    readings: dict[str, Phase4ArmRefusalReading] = {}
+    failures: list[str] = []
+    for doc in inputs.phase4_arm_refusals:
+        try:
+            refusal = read_arm_refusal(doc.document)
+        except ValueError as refused:
+            failures.append(f"{doc.path}: {refused}")
+            continue
+        if refusal.arm in readings:
+            failures.append(f"{doc.path}: a second refusal record of the {refusal.arm} arm")
+            continue
+        if refusal.arm in verdicts:
+            failures.append(
+                f"{doc.path}: the {refusal.arm} arm is given both a verdict and a refusal record"
+            )
+        if refusal.primary_verdict_sha256 != inputs.phase4.sha256:
+            failures.append(
+                f"{doc.path}: the {refusal.arm} arm was refused beside the Phase-4 verdict "
+                f"{refusal.primary_verdict_sha256}, not the one given ({inputs.phase4.sha256})"
+            )
+        readings[refusal.arm] = refusal
+    return readings, failures
+
+
 def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
     The order: the registered values' R; the inputs' commits and their tie to R
     (:func:`commit_failures`); the Phase-1 hold at that commit; Phases 3 and 5 against K's
-    registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms tied to
-    the first (:func:`phase4_arm_failures`); Phase 5's period events against Phase 3's; then the
+    registered values; Phase 4's two verdicts by their own readers, and §8's Phase-4 arms' verdicts
+    and refusal records tied to the first (:func:`phase4_arm_failures`,
+    :func:`phase4_arm_refusal_failures`); Phase 5's period events against Phase 3's; then the
     assembly (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`) with the gate's
     demotions, and the readings reported beside it.
 
@@ -3329,8 +3411,9 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     except ValueError as refused:
         raise OutcomeInputError("phase4_clone", [str(refused)]) from None
     phase4_arms, refused_arms = phase4_arm_failures(inputs, phase4)
-    if refused_arms:
-        raise OutcomeInputError("phase4_arms", refused_arms)
+    phase4_arm_refusals, refused_records = phase4_arm_refusal_failures(inputs, phase4_arms)
+    if refused_arms or refused_records:
+        raise OutcomeInputError("phase4_arms", [*refused_arms, *refused_records])
     if phase5.period_event_ids != phase3.period_event_ids:
         raise OutcomeInputError(
             "phase5",
@@ -3395,7 +3478,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     if inputs.supplementaries is not None
                     else ()
                 ),
-                *((_phase4_arm_key(doc, i), doc) for i, doc in enumerate(inputs.phase4_arms)),
+                *_phase4_arm_documents(inputs),
             )
         },
         "outcome": reported_outcome_report(reported),
@@ -3444,7 +3527,7 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         "tau_rung": tau_rung_reading(phase3),
         "lag_reading": lag_reading(phase3),
         "genuineness_gate": gate_axes(phase3),
-        "arms": arms_table(phase3, phase5, phase4, phase4_arms),
+        "arms": arms_table(phase3, phase5, phase4, phase4_arms, phase4_arm_refusals),
         "active_egg_strata": active_egg_strata_reading(phase3),
         # §7.8: exploratory, descriptive, gating no §7.4 outcome.
         "supplementaries": supplementaries_report(supplementaries),

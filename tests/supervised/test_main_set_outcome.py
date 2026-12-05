@@ -41,9 +41,12 @@ import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.controls.phase4_arms import (
+    ARM_REFUSAL_FILE,
+    ARM_REFUSAL_RULE,
     ARM_VERDICT_FILE,
     SECTION_8_ARMS,
     Phase4ArmReading,
+    arm_refusal_failures,
     arm_verdict_failures,
 )
 from gcpsig.controls.phase4_run import CLONE_VERDICT_FILE, VERDICT_FILE, Phase4Reading
@@ -247,6 +250,9 @@ class World:
     supplementaries: Path | None = None
     #: §8's Phase-4 arms' verdicts, run only by the tests that read them (:func:`_phase4_arms`).
     phase4_arms: tuple[Path, ...] = ()
+    #: §8's Phase-4 arms' refusal records, written only by the tests that read them
+    #: (:func:`_phase4_arm_refusal`).
+    phase4_arm_refusals: tuple[Path, ...] = ()
 
     def edit(self, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
         """Change one input on disk. Phase 1's verdict is named by Phases 3 and 5 by its sha256,
@@ -296,12 +302,23 @@ class World:
                 else mso.InputDocument.read(self.supplementaries)
             ),
             phase4_arms=tuple(mso.InputDocument.read(path) for path in self.phase4_arms),
+            phase4_arm_refusals=tuple(
+                mso.InputDocument.read(path) for path in self.phase4_arm_refusals
+            ),
         )
 
     def argv(self) -> list[str]:
         given = [] if self.supplementaries is None else [str(self.supplementaries)]
         arms = [a for path in self.phase4_arms for a in ("--phase4-arm-verdict", str(path))]
-        return [*(["--supplementaries-record", *given] if given else []), *arms, *self._argv()]
+        refusals = [
+            a for path in self.phase4_arm_refusals for a in ("--phase4-arm-refusal", str(path))
+        ]
+        return [
+            *(["--supplementaries-record", *given] if given else []),
+            *arms,
+            *refusals,
+            *self._argv(),
+        ]
 
     def _argv(self) -> list[str]:
         return [
@@ -1835,6 +1852,7 @@ class TestTheArmsTable:
             "count",
             "rows",
             "not_run",
+            "refused",
             "not_recorded",
             "grid_rows",
             "test_d_rows",
@@ -2943,6 +2961,22 @@ def _arm_edit(path: Path, change: Callable[[dict[str, Any]], Any]) -> None:
     path.write_text(json.dumps(doc))
 
 
+def _phase4_arm_refusal(world: World, arm: str) -> Path:
+    """Refuse one of §8's Phase-4 arms at its fit (§8's rule, at a holdout window) through its
+    driver on the world's Phase-4 run, after its verdict is final, and give the record to the
+    composer. It carries the manifest every input carries. Returns its path."""
+    s = world.phase4_setup
+    el = world.tmp / "p4arm_error_list_archive"
+    if not el.exists():
+        p4arms.write_error_list_archive(el, git_head=world.repo.registration)
+    out = world.tmp / f"p4arm_refused_{arm}"
+    p4arms.refuse_arm_at_fit(s, arm, out, s.archive if arm == p4arms.OOB else el)
+    path = out / ARM_REFUSAL_FILE
+    _arm_edit(path, lambda d: d.update(import_manifest=recs.tie_manifest(world.repo.blobs)))
+    world.phase4_arm_refusals = (*world.phase4_arm_refusals, path)
+    return path
+
+
 class TestThePhase4Arms:
     """§8 (amendment 2026-11-12, decision 3): the out-of-bound and error-list arms each re-run
     "Phase 4's §6.6 enrichment test, with Outcome 5's Box–Pierce Q from the same scan, reported
@@ -3106,6 +3140,132 @@ class TestThePhase4Arms:
         self, world: World, change: str
     ) -> None:
         [path] = _phase4_arms(world, "out_of_bound_excluded").values()
+
+        def edit(d: dict[str, Any]) -> None:
+            if change == "commit":
+                d["git_commit"] = "d" * 40
+                d["result"]["primary"]["git_commit"] = "d" * 40
+            else:
+                d["import_manifest"]["files"] = {}
+
+        _arm_edit(path, edit)
+        assert len(mso.commit_failures(world.inputs())) == 1
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+
+
+class TestARefusedPhase4Arm:
+    """§8: "a window the removal leaves with no complete sub-path refuses the arm's run". A refused
+    arm's record is read by its own reader, tied as an arm's verdict is, and reported as the arm
+    refused, with the window and the rule, apart from an arm not run; it decides nothing.
+
+    Oracles: the record's file, read here by hand, for every value the report carries of it; the
+    Phase-4 verdict's file for the tie."""
+
+    def test_a_refused_arm_is_reported_refused_not_not_run(self, world: World) -> None:
+        _phase4_arms(world, "out_of_bound_excluded")
+        path = _phase4_arm_refusal(world, "error_list")
+        report = mso.compose_outcome_report(world.inputs())
+        arms = report["arms"]
+        result = json.loads(path.read_text())["result"]
+        assert arms["refused"]["phase4"] == {
+            "error_list": {
+                "reason": result["reason"],
+                "step": "fit",
+                "block": None,
+                "window_start": result["window_start"],
+                "n_complete": result["n_complete"],
+                "n_subpaths": 300,
+                "rule": ARM_REFUSAL_RULE,
+            }
+        }
+        assert arms["not_run"]["phase4"] == {}
+        assert {r["arm"] for r in arms["rows"] if r["test"].startswith("Phase 4")} == {
+            "out_of_bound_excluded"
+        }
+        assert set(arms["phase4_rules"]) == {"out_of_bound_excluded"}
+        assert arms["count"] == 5 + 23 + 24 + 2 + 2
+        assert report["inputs"]["phase4_arm_refusal:error_list"] == {
+            "path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+
+    def test_an_arm_with_neither_is_still_not_run(self, world: World) -> None:
+        _phase4_arm_refusal(world, "out_of_bound_excluded")
+        arms = mso.compose_outcome_report(world.inputs())["arms"]
+        assert arms["not_run"]["phase4"] == {"error_list": mso.NOT_RUN_PHASE4_ARM}
+        assert set(arms["refused"]["phase4"]) == {"out_of_bound_excluded"}
+
+    def test_a_refusal_decides_nothing(self, world: World) -> None:
+        """Oracle: the composition without it. Only the arms table and the inputs move, and in the
+        table only the refusal and what is not run."""
+        before = mso.compose_outcome_report(world.inputs())
+        _phase4_arm_refusal(world, "out_of_bound_excluded")
+        after = mso.compose_outcome_report(world.inputs())
+        assert set(before) == set(after)
+        for key in set(before) - {"arms", "inputs"}:
+            assert after[key] == before[key], key
+        for key in set(before["arms"]) - {"refused", "not_run"}:
+            assert after["arms"][key] == before["arms"][key], key
+
+    def test_the_driver_reads_the_refusal(self, world: World) -> None:
+        _phase4_arm_refusal(world, "error_list")
+        assert script.main(world.argv()) == 0
+        written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
+        assert set(written["arms"]["refused"]["phase4"]) == {"error_list"}
+        assert written["arms"]["not_run"]["phase4"] == {
+            "out_of_bound_excluded": mso.NOT_RUN_PHASE4_ARM
+        }
+
+    def test_a_refusal_beside_another_phase4_verdict_is_refused(self, world: World) -> None:
+        """The record names the Phase-4 verdict it was refused beside by sha256. Mirror: the
+        unchanged verdict reads (the tests above)."""
+        _phase4_arm_refusal(world, "error_list")
+        world.edit("phase4", lambda d: d.update(notes="composed again"))
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+        assert script.main(world.argv()) == 1
+
+    def test_an_arm_given_a_verdict_and_a_refusal_is_refused(self, world: World) -> None:
+        _phase4_arms(world, "out_of_bound_excluded")
+        _phase4_arm_refusal(world, "out_of_bound_excluded")
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+
+    def test_a_second_refusal_of_one_arm_is_refused(self, world: World) -> None:
+        path = _phase4_arm_refusal(world, "error_list")
+        world.phase4_arm_refusals = (path, path)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "phase4_arms"
+
+    def test_every_audit_of_a_refusal_refuses_it(self, world: World) -> None:
+        """Each edit of ``tests/controls/test_phase4_arms.REFUSAL_AUDIT_EDITS`` through the
+        composer: the record's own reader refuses it, or, for its commit, the one-commit check
+        does."""
+        path = _phase4_arm_refusal(world, "out_of_bound_excluded")
+        original = path.read_bytes()
+        assert arm_refusal_failures(json.loads(original)) == []
+        mso.compose_outcome_report(world.inputs())
+        for param in p4arms.REFUSAL_AUDIT_EDITS:
+            [change] = param.values
+            path.write_bytes(original)
+            _arm_edit(path, change)
+            with pytest.raises(mso.OutcomeInputError) as refused:
+                mso.compose_outcome_report(world.inputs())
+            want = "inputs" if param.id == "commit" else "phase4_arms"
+            assert refused.value.source == want, param.id
+        path.write_bytes(original)
+        mso.compose_outcome_report(world.inputs())
+
+    @pytest.mark.parametrize("change", ["commit", "manifest"])
+    def test_a_refusal_off_the_one_commit_or_not_tied_to_r_is_refused(
+        self, world: World, change: str
+    ) -> None:
+        path = _phase4_arm_refusal(world, "error_list")
 
         def edit(d: dict[str, Any]) -> None:
             if change == "commit":
