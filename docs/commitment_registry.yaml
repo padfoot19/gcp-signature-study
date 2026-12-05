@@ -13040,6 +13040,14 @@ commitments:
       start_state and unmoved read configs/ clean (dc715f6), a real run reads K's values by running
       at K (configs/registered.yaml committed), or from an R clone given --registered at a path
       outside configs/; a registered.yaml copied untracked into an R clone's configs/ is refused.
+      UPDATED 2026-12-05. The RE-AUDIT's unbuilt producer group is built: §9.4's battery keys are
+      read from the battery's lock-in verdict (registered_writer._battery, from
+      scripts/study1_battery_lockin.py's verdict, merged at 6d08b1a), so no producer is unbuilt and
+      a directory holding every lock-in verdict composes. The same day the table gained
+      day_of_year.fixed_date_unit, the unit of §6.6's day-of-year diagnostic (design notes
+      2026-12-05, item 7): a constant of the code, controls.phase4_fields.A_W, which the writer
+      writes and the loader holds finite and > 0. Its reader is not wired
+      (s1-phase4-day-of-year-diagnostic).
 
   - id: s1-lock-in-gate
     study: 1
@@ -14344,6 +14352,14 @@ commitments:
       configs/registered.yaml, written by registered_writer from controls.phase4_fields.A_W
       (Appendix A's §6.8.5 row: 0.334·√(2/900), fixed at 0.334, not §6.8.7's Z₀). The writer, loader and schema key is the s1-fold-2015 session's (agreed
       2026-12-05); the diagnostic stays unwired until it exists and a caller reads it.
+      KEY BUILT 2026-12-05 (the s1-fold-2015 session, branch s1-aw-key): configs/registered.yaml's
+      day_of_year.fixed_date_unit (gcpsig.registered.DayOfYear; REGISTERED_KEYS' row, clause §6.6),
+      written by registered_writer from gcpsig.controls.phase4_fields.A_W, the design
+      measurements' unit, and held finite and > 0 by the loader. A test holds it equal to
+      scripts/study1_phase4_targeted_power.py's A_W, evaluated from its source. The decision first
+      read "from controls.anchor's Z0"; the build found Appendix A's §6.8.5 row, which keeps the
+      unit at 0.334 under an amendment of Z0, and the decision was corrected to it (main 5be2bdd).
+      The caller is still unwired.
 
   - id: s1-phase4-enrichment-control
     study: 1

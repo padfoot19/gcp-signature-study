@@ -215,6 +215,11 @@ class TestComposition:
         )
         assert values.fixed.seed == RNG_SEED
         assert values.fixed.c_grid == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+        # Oracle: the design measurement's own A_W, its source expression evaluated
+        # (scripts/study1_phase4_targeted_power.py); §6.6 reports in its units.
+        from tests.controls.test_phase4_port_provenance import _script_constants
+
+        assert values.day_of_year.fixed_date_unit == _script_constants()["A_W"]
         # §9.2's period floors are the fixture's own verdict's, not stand-ins (2026-11-30).
         floors = _verdicts(verdict_dir)[PERIOD_FLOORS_CONTROL_ID]["result"]["floors"]
         assert values.floors.period_flip == floors["period_flip"]

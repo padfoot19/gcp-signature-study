@@ -36,12 +36,18 @@ from their own lock-in verdict (:mod:`gcpsig.controls.runners.period_floors`), r
 absent, did not pass, or was measured at a c or an N other than the event-set verdict's selected c
 and N_cal: §9.2 has the floors measured at the locked values.
 
-**Producers not built** (each refuses, naming the registry entry that owns it):
+**§9.4's battery** (the fallback, the joint false-positive rate, the surviving tests and the
+minimums) is read from its lock-in verdict (:data:`battery_lockin.CONTROL_ID`,
+``scripts/study1_battery_lockin.py``), refused where it is absent, a dry run's, or run at a c or an
+N other than the event-set verdict's, and the rate's key where the rate stays above 0.10 under the
+fallback (amendment 2026-11-29, ninth entry). *(Until 2026-12-05 this paragraph listed the battery
+among producers not built; none is left.)*
 
-- §9.4's battery outcome, the fallback, the joint false-positive rate, the surviving tests and the
-  minimums: ``s1-battery-joint-fp-fallback`` and ``s1-battery-power-calibration``.
-
-So no verdict directory composes today, and the gate refuses every registered.yaml it reads.
+**The day-of-year diagnostic's unit** (``day_of_year.fixed_date_unit``) is a constant of the code,
+:data:`gcpsig.controls.phase4_fields.A_W`: the design measurements' unit, which §6.6's diagnostic
+reports in. It is anchor-derived, so the diagnostic reads it from this file and not from the module
+(§7.8-D3; ``docs/preregistration_design_notes.md`` 2026-12-05, item 7). It is fixed at 0.334 and
+does not follow §6.8.7's Z₀ (Appendix A, §6.8.5 structured-model sizes).
 
 References
 ----------
@@ -59,6 +65,7 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls import phase4_fields
 from gcpsig.controls.anchor import GCP_ANCHOR_XI0, rho_window_equivalent
 from gcpsig.controls.runners import battery_lockin, period_floors
 from gcpsig.controls.runners._verdict import read_verdict_directory
@@ -467,6 +474,7 @@ PRODUCERS: Final[dict[str, Callable[[Verdicts], Any]]] = {
     "fixed.c_grid": _constant([float(c) for c in LOCKED_PHI_C_GRID]),
     "geometry.n_cal": _scalar("geometry.n_cal", "config_echo", "n_eggs"),
     "geometry.m_events": _scalar("geometry.m_events", "config_echo", "m_events"),
+    "day_of_year.fixed_date_unit": _constant(float(phase4_fields.A_W)),
 }
 
 

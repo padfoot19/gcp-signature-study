@@ -85,6 +85,17 @@ producer; reader.
 - ``fixed.seed`` — §11. ``RNG_SEED``. Both configs' ``root_seed``, and Test C's seed.
 - ``fixed.c_grid`` — §9.1. ``LOCKED_PHI_C_GRID``. ``c_phi``'s domain.
 
+**The day-of-year diagnostic's unit**
+
+- ``day_of_year.fixed_date_unit`` — §6.6's day-of-year diagnostic (amendment 2026-10-21, second
+  entry), reported "in the units of the design measurements' fixed-date model". Finite, > 0. The
+  code: ``gcpsig.controls.phase4_fields.A_W``, 0.334·√(2/900) per second, the design
+  measurements' unit (``scripts/study1_phase4_targeted_power.py``), fixed at 0.334 and not
+  §6.8.7's Z₀ (Appendix A, §6.8.5 structured-model sizes; amendment 2026-10-22, second entry).
+  Anchor-derived, so it reaches the real-data path only through this file (§7.8-D3;
+  ``docs/preregistration_design_notes.md`` 2026-12-05, item 7).
+  ``gcpsig.acquisition.day_of_year.new_year_departure``'s ``fixed_date_unit``, not wired.
+
 **The calibration's geometry, and R**
 
 - ``geometry.n_cal``, ``geometry.m_events`` — §6.8.7. Ints ≥ 1. The event-set verdict's
@@ -128,6 +139,7 @@ The file's form
     battery: {fallback_adopted, joint_false_positive_rate, surviving_tests, minimums: {...}}
     fixed: {B, bootstrap_resamples, phase5_null_draws, seed, c_grid}
     geometry: {n_cal, m_events}
+    day_of_year: {fixed_date_unit}
 
 **YAML hazards.** PyYAML reads an unquoted ``yes``, ``on`` or ``no`` as a bool, ``1e-4`` (no
 point) as a string, ``0755`` as an octal integer, and keeps the last of two equal keys. The writer
@@ -284,6 +296,13 @@ class Geometry:
 
 
 @dataclass(frozen=True)
+class DayOfYear:
+    """The day-of-year diagnostic's unit: A_W, the design measurements' fixed-date unit (§6.6)."""
+
+    fixed_date_unit: float
+
+
+@dataclass(frozen=True)
 class RegisteredValues:
     """``configs/registered.yaml``, loaded and validated."""
 
@@ -298,6 +317,7 @@ class RegisteredValues:
     battery: Battery
     fixed: Fixed
     geometry: Geometry
+    day_of_year: DayOfYear
 
 
 # ---------------------------------------------------------------------------
@@ -567,6 +587,15 @@ REGISTERED_KEYS: Final[tuple[RegisteredKey, ...]] = (
         ("Calibration egg count / event count",),
     ),
     RegisteredKey(
+        "day_of_year.fixed_date_unit",
+        "§6.6",
+        "in the units of the design measurements' fixed-date model",
+        "float, finite and > 0",
+        "the code: gcpsig.controls.phase4_fields.A_W (0.334·√(2/900), not §6.8.7's Z0)",
+        "gcpsig.acquisition.day_of_year.new_year_departure's fixed_date_unit (not wired)",
+        (),
+    ),
+    RegisteredKey(
         "registration_commit",
         "Lock-in clause",
         "R, the registration commit",
@@ -685,6 +714,7 @@ def registered_document(values: RegisteredValues) -> dict[str, Any]:
             "c_grid": list(values.fixed.c_grid),
         },
         "geometry": {"n_cal": values.geometry.n_cal, "m_events": values.geometry.m_events},
+        "day_of_year": {"fixed_date_unit": values.day_of_year.fixed_date_unit},
     }
 
 
@@ -988,13 +1018,14 @@ LEAF_CHECKS: Final[dict[str, Callable[[Any], list[str]]]] = {
     "fixed.c_grid": _c_grid_problems,
     "geometry.n_cal": _count,
     "geometry.m_events": _count,
+    "day_of_year.fixed_date_unit": _positive,
     "registration_commit": _commit_problems,
 }
 
 #: The groups the file nests keys under, and each group's keys.
 _GROUPS: Final[dict[str, tuple[str, ...]]] = {
     group: tuple(k.key.split(".", 1)[1] for k in REGISTERED_KEYS if k.key.startswith(f"{group}."))
-    for group in ("floors", "deliverables", "battery", "fixed", "geometry")
+    for group in ("floors", "deliverables", "battery", "fixed", "geometry", "day_of_year")
 }
 
 #: The file's top-level keys, in order.
@@ -1104,6 +1135,9 @@ def _build(document: Mapping[str, Any]) -> RegisteredValues:
         geometry=Geometry(
             n_cal=int(document["geometry"]["n_cal"]),
             m_events=int(document["geometry"]["m_events"]),
+        ),
+        day_of_year=DayOfYear(
+            fixed_date_unit=float(document["day_of_year"]["fixed_date_unit"]),
         ),
     )
 
