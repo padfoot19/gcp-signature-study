@@ -6875,8 +6875,9 @@ commitments:
       one given by sha256 and carrier, refuses a period half run where the central reading carried
       or read on other blocks than that record's period-rule events, reads a not-run half's stated
       reason, and reports the period half beside the central under A1's one ledger entry (reported
-      where either half ran). Hand-rolled mutants over the guards and the weighting: see the
-      build's report.
+      where either half ran). 25 hand-rolled mutants over the new guards (driver, runner, composer,
+      job) and the weighting (power, shadow divisor, schedule index) and the shared tile iteration:
+      25 killed, each at the test aimed at it, after an unmutated control.
 
   - id: s1-tau15-rung-reading
     study: 1
