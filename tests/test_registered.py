@@ -247,6 +247,7 @@ def _document() -> dict[str, Any]:
             "c_grid": [0.25, 0.5, 1.0, 1.5, 2.0, 3.0],
         },
         "geometry": {"n_cal": 30, "m_events": 465},
+        "day_of_year": {"fixed_date_unit": 1.5745e-2},
     }
 
 
@@ -398,6 +399,9 @@ _REFUSED: list[tuple[str, Any]] = [
     ("fixed.c_grid", [1.0, 1.5, 2.0, 3.0]),
     ("geometry.n_cal", 0),
     ("geometry.m_events", True),
+    ("day_of_year.fixed_date_unit", 0.0),
+    ("day_of_year.fixed_date_unit", -1.5745e-2),
+    ("day_of_year.fixed_date_unit", "1.5745e-2"),
     ("registration_commit", _R[:12]),
     ("registration_commit", _R.upper()),
 ]
