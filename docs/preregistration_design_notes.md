@@ -2469,3 +2469,74 @@ generator a job.
 **What it may change.** Nothing registered. A (i) finding demotes nothing. If the owner decides
 fork 1, 2 or 3 otherwise, the built value moves in `event_set_calibration` (`generator_i_grid`,
 `derive_generator_battery`), and the gate follows it, since it reads the producer.
+
+## 2026-12-05 (sixth entry) — The pre-R pilot of the generator routing at the zones: a dated measurement on Vanda, fixed before any replicate
+
+*The owner's decision of 2026-12-05:* "Pilot now on Vanda — one small pack, a few core-hours; it
+reads each record and times the bootstraps, so the lock-in run's sizing rests on a measurement;
+recorded as a dated diagnostics entry." The lock-in job (`scripts/hpc/lockin/study1_generator_routing.pbs`,
+registry `s1-generator-routing-at-zones`) refuses until R. Its price, about 245 core-hours for
+3,400 tasks, is assembled from the tree pilot's parts (`docs/phase6_diagnostics.md` 2026-11-16),
+and the two 10,000-resample event bootstraps each generator replicate runs are not in it: they
+have never been timed. This entry fixes the pilot before any replicate, on the pattern of the
+2026-12-03 entry.
+
+**Purpose.** Two things, and only these.
+- The lock-in run's price from measurement: each task's wall time and peak resident memory, by
+  arm, and the wall time of each piece of a replicate: the draws, the control's own Tests A and B
+  and Phase 5, Test C's nested CV, the linear event bootstrap of the effect interval, Phase 5's
+  RBF event bootstrap, and §7.6's locus where it runs.
+- An end-to-end check: a replicate of every arm runs at the full construction, writes its record,
+  and the record passes the composer's own record audit.
+
+**Seed.** 2026120503 (`generator_routing.MEASUREMENT_SEED`), fixed in code here before any
+replicate and recorded in every record the pilot writes (`measurement_seed`), as CLAUDE.md's seed
+rule allows a dated measurement (amendment 2026-10-08). Grepped across the repository and every
+branch on 2026-12-05: no other use. 2026120501 (the §7.6 / §7.8-C2 follow-up), 2026120301 and
+2026120302 (the 2026-12-03 pilots) are taken. A replicate's root is
+`[2026120503, the arm's slot, ρ, c, replicate]`, where the lock-in run's is
+`[RNG_SEED = 20260506, …]`, so the pilot draws none of the lock-in run's streams (tested against
+roots written out by hand). The driver refuses any other measurement seed, `RNG_SEED` included.
+
+**c = 0.5, typed.** No event-set verdict exists before R, and the lock-in job reads c from it. The
+pilot types c = 0.5, as the 2026-12-03 pilots' dry runs did. c does not move the cost: it weights
+signature levels already computed. The null arm runs at c = 1 by construction either way.
+
+**Tasks.** Eight: the lock-in plan's tasks 0, 1, 800, 801, 1600, 1601, 2500 and 2501, which are
+replicates 0 and 1 of the null arm, (ii), (iii) and (v), the indices the lock-in job's header
+names for its pilot. Every other value is the lock-in construction: M = 465 events, ten baselines
+an event, N = 30, T = 900 s, τ_s = 3, L = 5, B = 10,000, both bootstraps at 10,000 resamples, and
+the locus at its B = 100 where Test A's p < 0.05. One Vanda job of eight cores, one task a core,
+each task under `/usr/bin/time -v`.
+
+**What is read.**
+- Each task's provenance: `wall_s`, `cpu_s` and `peak_rss_self_gb` (`ru_maxrss` of the task's own
+  process), the host, and `piece_wall_s`, each piece's wall seconds, added to the record's
+  provenance for this purpose. The job log's `/usr/bin/time -v` lines are the cross-check on time
+  and peak memory. Wall time is read beside CPU time: a Vanda node shared with stray processes ran
+  a pilot at half speed (2026-11-18).
+- Whether every record passes the composer's own record audit: each record well formed for its
+  arm (`generator_routing.record_failures`), and the records one run's (one commit, one c across
+  the generator arms, one seed). The driver's `audit` step reads it and writes
+  `pilot_audit.json`: the failures, and each arm's cost and pieces. An empty failure list is the
+  check passing.
+
+**What it may change.** The lock-in job header's memory, walltime and cost figures, and nothing
+else, by the 2026-12-03 rule. A request is re-set to the measured peak plus about 50% only if a
+measured peak reads above the header's sizing (1.10 GB a task measured in the tree pilot; 3 GB a
+task, 160 GB for 36 tasks, sized). The walltime and cost estimates are re-read from the measured
+times. It moves no registered value.
+
+**What is not read.** Any p, power, interval or routing count. Two replicates an arm learn nothing
+about a rate, and `pilot_audit.json` carries none of them. The routing is never composed from the
+pilot's records: `compose` refuses any record that carries a measurement seed, so a pilot record
+cannot enter the lock-in routing, mixed with the lock-in run's records or alone.
+
+**It gates nothing.** It is not the routing and writes no verdict. The lock-in run stays as built:
+at R, drawn from `RNG_SEED`, at the event-set verdict's c.
+
+**Where it runs.** NUS Vanda, charged to `personal-e1353371`:
+`scripts/hpc/calibration/study1_generator_routing_pilot.pbs`, pinned to the commit holding the
+measurement mode, from a fresh clone at that pin (`~/gcpsig-routing-pilot`), output under
+`/scratch/e1353371/s1_routing_pilot`. The submit lines are in the job's header. The result goes in
+`docs/phase6_diagnostics.md` as a dated entry, with the seed.
