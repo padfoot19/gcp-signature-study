@@ -55,9 +55,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   zone §7.4's of its carrying reading, and its period-rule events Phase 3's. Its D² test and 1/IPR
   means are read from each central block's ``second_moment`` and ``diagnostics``, in the form the
   Phase-5 driver's owner gave on 2026-12-04, and enter the ledger from the primary arm's block
-  (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). A record carrying neither, in every
-  block, has them listed not run with the reason; one carrying them anywhere else, one without the
-  other, in some blocks and not others, or in another form, is refused.
+  (:class:`~gcpsig.supervised.ledger.Phase5LedgerValues`). D²'s block also carries each window's
+  count of pairs left out, which the report states per window (:class:`D2PairsLeftOut`; amendment
+  2026-12-04, third entry). A record carrying neither, in every block, has them listed not run
+  with the reason; one carrying them anywhere else, one without the other, in some blocks and not
+  others, or in another form, is refused.
 - **§7.8's supplementaries' record**, optional (:func:`supplementaries_record_failures`), written
   by ``scripts/study1_supplementaries_run.py``: absent, all five are listed not run with
   :data:`NOT_RUN_SUPPLEMENTARIES`; given, it is audited as Phase 5's is (a real run, at the one
@@ -1136,12 +1138,38 @@ class Phase5RecordReading:
     ledger_values: Phase5LedgerValues | None
     #: §8's arms' own D² and 1/IPR, reported beside them and outside the ledger, as the arms are.
     arms_exploratory: dict[str, Phase5LedgerValues]
+    #: Each central block's per-window counts of D² pairs left out, by arm (``"primary"`` or the
+    #: arm's name); empty when the record carries no D² block.
+    d2_pairs_left_out: dict[str, D2PairsLeftOut]
+
+
+@dataclass(frozen=True)
+class D2PairsLeftOut:
+    """Each window's count of pairs with no D² value, in the record's window order.
+
+    §6.7: a pair with no common measured second, or a zero sum of squares on them for either egg,
+    "has no value; it is left out of the off-diagonal mean, and the number left out is reported"
+    (amendment 2026-12-04, third entry), per window
+    (:attr:`gcpsig.network.phase5.SecondMomentTest.event_pairs_left_out`).
+    """
+
+    event: tuple[int, ...]
+    baseline: tuple[int, ...]
 
 
 #: The two exploratory blocks a Phase-5 central block carries, and each one's fields exactly
-#: (the form the driver's owner gave, 2026-12-04).
-_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = frozenset(
+#: (the form the driver's owner gave, 2026-12-04; D²'s two per-window counts added 2026-12-05,
+#: amendment 2026-12-04, third entry). Each count list holds one entry a window: the block's
+#: ``n_events`` and ``n_baselines``.
+_SECOND_MOMENT_SCALARS: Final[frozenset[str]] = frozenset(
     {"p", "statistic", "event_mean", "baseline_mean"}
+)
+_SECOND_MOMENT_COUNTS: Final[dict[str, str]] = {
+    "event_pairs_left_out": "n_events",
+    "baseline_pairs_left_out": "n_baselines",
+}
+_SECOND_MOMENT_FIELDS: Final[frozenset[str]] = _SECOND_MOMENT_SCALARS | frozenset(
+    _SECOND_MOMENT_COUNTS
 )
 _DIAGNOSTICS_FIELDS: Final[frozenset[str]] = frozenset(
     {"event_inverse_participation", "baseline_inverse_participation"}
@@ -1184,7 +1212,7 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         raise ValueError(f"{where}.second_moment is not {sorted(_SECOND_MOMENT_FIELDS)}")
     if not isinstance(diagnostics, dict) or set(diagnostics) != _DIAGNOSTICS_FIELDS:
         raise ValueError(f"{where}.diagnostics is not {sorted(_DIAGNOSTICS_FIELDS)}")
-    numbers = {f"second_moment.{k}": _number(v) for k, v in moment.items()}
+    numbers = {f"second_moment.{k}": _number(moment[k]) for k in sorted(_SECOND_MOMENT_SCALARS)}
     numbers.update({f"diagnostics.{k}": _number(v) for k, v in diagnostics.items()})
     missing = sorted(k for k, v in numbers.items() if v is None)
     if missing:
@@ -1201,7 +1229,50 @@ def _exploratory_values(where: str, central: Mapping[str, Any]) -> Phase5LedgerV
         raise ValueError(f"{where}.second_moment.p {values.d2_p!r} is not a probability")
     if values.event_inverse_participation <= 0 or values.baseline_inverse_participation <= 0:
         raise ValueError(f"{where}.diagnostics: a mean of 1/IPR is not positive")
+    for key, n_key in _SECOND_MOMENT_COUNTS.items():
+        counts = moment[key]
+        # bool is an int subclass and JSON has no integer-valued float: a count is an int exactly.
+        if not isinstance(counts, list) or any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError(f"{where}.second_moment.{key} is not a list of non-negative counts")
+        if len(counts) != central[n_key]:
+            raise ValueError(
+                f"{where}.second_moment.{key} holds {len(counts)} windows, the block's {n_key} "
+                f"{central[n_key]!r}"
+            )
     return values
+
+
+def _d2_pairs_left_out(doc: Mapping[str, Any]) -> dict[str, D2PairsLeftOut]:
+    """Return every central block's per-window counts by arm, from a record already audited.
+
+    Read only after :func:`phase5_exploratory` found no failure, so each block is in its form.
+    """
+    out: dict[str, D2PairsLeftOut] = {}
+    for where, central in _central_blocks(doc).items():
+        if isinstance(central, dict) and "second_moment" in central:
+            moment = central["second_moment"]
+            name = (
+                "primary"
+                if where == "primary.central"
+                else where.removeprefix("arms.").removesuffix(".central")
+            )
+            out[name] = D2PairsLeftOut(
+                event=tuple(moment["event_pairs_left_out"]),
+                baseline=tuple(moment["baseline_pairs_left_out"]),
+            )
+    return out
+
+
+def d2_pairs_left_out_report(counts: D2PairsLeftOut) -> dict[str, Any]:
+    """Return what the report states of one arm's D² pairs left out: per window, and in sum."""
+    return {
+        "event_windows": list(counts.event),
+        "baseline_windows": list(counts.baseline),
+        "event_total": sum(counts.event),
+        "baseline_total": sum(counts.baseline),
+        "event_windows_with_any": sum(1 for n in counts.event if n > 0),
+        "baseline_windows_with_any": sum(1 for n in counts.baseline if n > 0),
+    }
 
 
 def phase5_exploratory(
@@ -1353,6 +1424,7 @@ def read_phase5_record(doc: Mapping[str, Any], *, config: Phase5Config) -> Phase
             period_event_ids=tuple(int(e) for e in doc["period_events"]),
             ledger_values=ledger_values,
             arms_exploratory=arms_exploratory,
+            d2_pairs_left_out=_d2_pairs_left_out(doc),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as unreadable:
         raise OutcomeInputError(
@@ -2942,6 +3014,11 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                     "second_moment_and_diagnostics": _plain(asdict(phase5.ledger_values)),
                     "arms_second_moment_and_diagnostics": {
                         name: _plain(asdict(v)) for name, v in phase5.arms_exploratory.items()
+                    },
+                    # §6.7: the number of D² pairs left out, per window, for every arm.
+                    "d2_pairs_left_out": {
+                        name: d2_pairs_left_out_report(counts)
+                        for name, counts in phase5.d2_pairs_left_out.items()
                     },
                 }
             ),

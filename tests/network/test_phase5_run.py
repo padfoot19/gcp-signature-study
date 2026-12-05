@@ -274,7 +274,13 @@ class TestTheRecord:
             "statistic": float(d2.result.observed),
             "event_mean": float(d2.event_mean),
             "baseline_mean": float(d2.baseline_mean),
+            "event_pairs_left_out": list(d2.event_pairs_left_out),
+            "baseline_pairs_left_out": list(d2.baseline_pairs_left_out),
         }
+        # §6.7's per-window count (amendment 2026-12-04, third entry): one a window, as counted.
+        central = doc["primary"]["central"]
+        assert len(central["second_moment"]["event_pairs_left_out"]) == central["n_events"]
+        assert len(central["second_moment"]["baseline_pairs_left_out"]) == central["n_baselines"]
         ipr = primary.central.diagnostics
         assert doc["primary"]["central"]["diagnostics"] == {
             "event_inverse_participation": float(ipr.event_inverse_participation),

@@ -1473,6 +1473,36 @@ class TestBesideTheOutcome:
             assert arms[name] == stated(arm["central"])
         assert arms["error_list"]["d2_p"] == 0.125 != block["second_moment_and_diagnostics"]["d2_p"]
 
+    def test_the_report_states_each_arm_s_d2_pairs_left_out_per_window(self, world: World) -> None:
+        """§6.7 reports the number of D² pairs left out per window (amendment 2026-12-04, third
+        entry). The synthetic run measures every egg every second, so the record's counts are all
+        0; a pattern is written into the error-list arm's block, and the report must state that
+        block's own windows and sums, and the primary's zeros beside it."""
+
+        def leave_out(d: dict[str, Any]) -> None:
+            moment = d["arms"]["error_list"]["central"]["second_moment"]
+            moment["event_pairs_left_out"][0] = 3
+            moment["event_pairs_left_out"][2] = 1
+            moment["baseline_pairs_left_out"][1] = 2
+
+        doc = json.loads(world.phase5.read_text())
+        primary = doc["primary"]["central"]
+        assert set(primary["second_moment"]["event_pairs_left_out"]) == {0}
+        world.edit("phase5", leave_out)
+        stated = mso.compose_outcome_report(world.inputs())["phase5"]["d2_pairs_left_out"]
+        assert set(stated) == {"primary", "out_of_bound_excluded", "error_list"}
+        arm = stated["error_list"]
+        n_events = doc["arms"]["error_list"]["central"]["n_events"]
+        n_baselines = doc["arms"]["error_list"]["central"]["n_baselines"]
+        assert arm["event_windows"] == [3, 0, 1] + [0] * (n_events - 3)
+        assert arm["baseline_windows"] == [0, 2] + [0] * (n_baselines - 2)
+        assert (arm["event_total"], arm["baseline_total"]) == (4, 2)
+        assert (arm["event_windows_with_any"], arm["baseline_windows_with_any"]) == (2, 1)
+        zeros = stated["primary"]
+        assert zeros["event_windows"] == [0] * primary["n_events"]
+        assert zeros["baseline_windows"] == [0] * primary["n_baselines"]
+        assert zeros["event_total"] == zeros["baseline_total"] == 0
+
     def test_a_record_without_d2_and_1_over_ipr_lists_both_not_run_with_the_reason(
         self, world: World
     ) -> None:
@@ -1489,6 +1519,7 @@ class TestBesideTheOutcome:
             assert by_key[key]["why_not_run"] == mso.NOT_RUN_PHASE5_LEDGER
         assert report["phase5"]["not_in_record"] == ["second_moment (D²)", "diagnostics (1/IPR)"]
         assert "second_moment_and_diagnostics" not in report["phase5"]
+        assert "d2_pairs_left_out" not in report["phase5"]
 
     def test_the_ledger_lists_every_entry_and_why_each_unrun_one_was_not_run(
         self, world: World
@@ -2193,6 +2224,25 @@ _PHASE5_ONE_CHANGE: dict[str, Callable[[dict[str, Any]], Any]] = {
         n_events=3
     ),
     "a_d2_p_not_a_probability": lambda d: d["primary"]["central"]["second_moment"].update(p=1.5),
+    # §6.7's per-window counts of D² pairs left out (amendment 2026-12-04, third entry).
+    "a_d2_count_list_one_window_long": lambda d: d["primary"]["central"]["second_moment"][
+        "event_pairs_left_out"
+    ].append(0),
+    "a_d2_count_list_one_window_short": lambda d: d["arms"]["error_list"]["central"][
+        "second_moment"
+    ]["baseline_pairs_left_out"].pop(),
+    "a_negative_d2_count": lambda d: d["primary"]["central"]["second_moment"][
+        "baseline_pairs_left_out"
+    ].__setitem__(0, -1),
+    "a_d2_count_not_an_integer": lambda d: d["arms"]["out_of_bound_excluded"]["central"][
+        "second_moment"
+    ]["event_pairs_left_out"].__setitem__(0, 1.0),
+    "a_d2_count_a_boolean": lambda d: d["primary"]["central"]["second_moment"][
+        "event_pairs_left_out"
+    ].__setitem__(0, True),
+    "d2_counts_not_a_list": lambda d: d["primary"]["central"]["second_moment"].update(
+        baseline_pairs_left_out=0
+    ),
     # NaN, which JSON carries and float() accepts: only the finite check sees it.
     "a_1_over_ipr_not_a_number": lambda d: d["arms"]["out_of_bound_excluded"]["central"][
         "diagnostics"

@@ -359,6 +359,12 @@ def _arm_record(arm: Phase5Arm) -> dict[str, Any]:
                 "statistic": float(c.second_moment.result.observed),
                 "event_mean": float(c.second_moment.event_mean),
                 "baseline_mean": float(c.second_moment.baseline_mean),
+                # Each window's count of pairs with no D² value, in window order: §6.7 reports
+                # the number left out per window (amendment 2026-12-04, third entry).
+                "event_pairs_left_out": [int(n) for n in c.second_moment.event_pairs_left_out],
+                "baseline_pairs_left_out": [
+                    int(n) for n in c.second_moment.baseline_pairs_left_out
+                ],
             },
             "diagnostics": {
                 "event_inverse_participation": float(c.diagnostics.event_inverse_participation),

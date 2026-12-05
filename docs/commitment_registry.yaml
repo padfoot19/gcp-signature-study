@@ -8742,10 +8742,15 @@ commitments:
       - gcpsig.network.phase5._second_moment_offdiag
       - gcpsig.network.phase5.SecondMomentTest
       - gcpsig.network.phase5.run_phase5
+      - gcpsig.supervised.main_set_outcome.D2PairsLeftOut
+      - gcpsig.supervised.main_set_outcome.d2_pairs_left_out_report
     exercised_by:
       - tests/network/test_phase5.py
+      - tests/network/test_phase5_run.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/network/phase5_run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
       FILED 2026-09-08, `network/` review round, agent 6 (conformance lens — its FIRST firing
       in this project's history). THE PROTOCOL DOES NOT STATE THE ESTIMATOR; this entry records
@@ -8790,10 +8795,14 @@ commitments:
       value to the bit (tested at 65 eggs, 900 s). Re-measured before it landed
       (docs/phase5_diagnostics.md 2026-12-04, scripts/diagnostics/d2_pairwise_flatness.py):
       flat in coverage, and identically coupled arms 0.10 apart in coverage no longer separate.
-      The xfail(strict=True) separation test passes. OPEN, a follow-up: the Phase-5 record
-      (phase5_run, the s1-fold-2015 session's driver) does not yet write the per-window counts;
-      its D2 block is a fixed field set the outcome composer checks exactly, so the two change
-      together.
+      The xfail(strict=True) separation test passes. CLOSED 2026-12-05, the follow-up that was
+      open here: the Phase-5 record writes each window's count in every central block's
+      second_moment (event_pairs_left_out, baseline_pairs_left_out; phase5_run, changed with its
+      owner's agreement), and the outcome composer checks them exactly (a list of non-negative
+      ints, one a window: the block's n_events and n_baselines) and states them per window and
+      in sum for every arm (main_set_outcome.D2PairsLeftOut, d2_pairs_left_out_report), changed
+      in the same commit. Tested in tests/network/test_phase5_run.py and
+      tests/supervised/test_main_set_outcome.py.
 
   - id: s1-rng-seed-scope
     study: 1
