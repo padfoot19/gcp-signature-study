@@ -40,6 +40,9 @@
 #   task. A 12-core pack 40gb, a 24-core pack 80gb. The pilot's `/usr/bin/time -v` lines (Maximum
 #   resident set size, in each task's log) set the run's request at measured + ~50% if they read
 #   above this.
+#   MEASURED by the pre-R pilot on Atlas (docs/phase6_diagnostics.md 2026-12-05): 0.73-0.88 GiB a
+#   task, below 3, so the request stands; 0.59-0.63 h a replicate, below the 0.7-0.8 budget: the
+#   run about 1,950 core-hours, about 21 h a 24-core pack.
 # WALLTIME: a task cannot be split; 24 h covers one many times over. A pack: 96 h for 34 rounds,
 #   over-requested. A walltime kill loses only the tasks running, and a resubmitted pack skips the
 #   rest.

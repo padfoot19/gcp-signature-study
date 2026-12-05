@@ -5667,3 +5667,52 @@ archives × 200 placements, computed inline with the script's own functions (`po
 §6.8.2's replicate scheme, overlap for every stream, goes into the amendment fixing §6.8.2's
 specification, with the scheme's open question recorded there: the pooled interval above.
 
+
+## 2026-12-05 — the pre-R pilots of §6.8.6's period arm and §6.8.7's period reading read: every task ran and its record reads; 15.7 h and 2.2 GiB a §6.8.6 task, 37 min and 0.9 GiB a §6.8.7 task, both inside the lock-in jobs' sizing
+
+**Status of analysis at time of measurement:** none on the archive. This is the dated measurement the owner chose on 2026-12-03, fixed before any replicate in `docs/preregistration_design_notes.md` 2026-12-03 (its purpose, seeds, what is read and what it may change). It gates nothing. It is not §10's verdict for §6.8.6, nor §6.8.7's reading, and it draws none of the lock-in run's streams.
+
+**What ran.**
+- **Code:** commit `0e433b9` (the measurement mode), run from Atlas's clone at `71ccc3e` (the pilots' jobs, pinned to it). Both summaries' import manifests are clean.
+- **§6.8.6's period arm:**
+  - seed 2026120301, stream 6861;
+  - pack 1052890 (one 12-core parallel node): 4 tasks, replicates 0 and 1 of each half;
+  - summary 1053312: `/hpctmp/e1353371/s1_gvper_pilot/pilot_summary.json`.
+- **§6.8.7's period reading:**
+  - seed 2026120302, arms 6871/6872;
+  - pack 1052891: 8 tasks, replicates 0 and 1 of each of the four points;
+  - summary 1053313: `/hpctmp/e1353371/s1_reading_pilot/pilot_summary.json`.
+- **The plans were the dry runs':**
+  - c = 0.5, N = 30, depth 5, τ_s = 3, B = 10,000, the calendar `6fac79fc…`;
+  - §6.8.6 reads 464 events, with #223 left out for "fewer_than_five_weeks", and floors 4.528 × 10⁻⁶ (keep) and 7.403 × 10⁻⁶ (flip);
+  - §6.8.7 reads 465 events, the period rule's 464, ten baselines an event, and ρ* = 4.11 × 10⁻⁴.
+
+**Each task's wall time and peak memory.** The in-process figure is `ru_maxrss` of the task's own process. The job-log figure is `/usr/bin/time -v`'s "Maximum resident set size" and "Elapsed", read from each task's `packs/pack_0/task_<k>.out`. The two agree.
+
+| | tasks | wall a task | peak RSS a task (in-process) | peak RSS (`time -v`, KiB) | host |
+|---|---|---|---|---|---|
+| §6.8.6 period arm | 4 | 56,482–56,713 s (15.69–15.75 h) | 2.217–2.232 GiB | 2,325,208–2,340,560 kB | cnode-33-43-25 |
+| §6.8.7 period reading | 8 | 2,126–2,255 s (35.4–37.6 min) | 0.732–0.881 GiB | 767,344–924,072 kB | cnode-33-43-37 |
+
+**The audit.** Every task's record was read by the verdict's own audit of a record:
+- §6.8.6: the gate recomposed from the record's subsets through `genuineness_gate`;
+- §6.8.7: the decision re-derived from its three p by `pair_p` and `combined_p`.
+
+`record_failures` is empty in both summaries, so every replicate ran end to end at the full construction and its record reads.
+
+**Not read.** These counts are recorded and nothing is learnt from them. Two replicates a half, or a point, learn no pass rate and no power (the 2026-12-03 entry).
+- §6.8.6: both uniform replicates survived, and both carrier replicates triggered, on `egg-0`.
+- §6.8.7: decision rejections 0, 2, 2 and 0 of 2 at ξ₀ (window), ρ*, ρ_w and ξ₀ (field).
+
+**Against the lock-in jobs' sizing.** The 2026-12-03 entry's rule: a request is re-set at measured + ~50% only if a measured peak reads above the job header's sizing, and the walltime and cost estimates are re-read from the measured hours.
+
+- **§6.8.6** (`scripts/hpc/lockin/study1_genuineness_validation_period.pbs`):
+  - **Memory:** sized at 2.5 GB a task (PBS's `gb`, binary), and the measured peak is 2.23 GiB by both readings (`time -v`'s 2,340,560 counts KiB). It is below the sizing, so the request does not move. The margin is thin, about 12%. It is a whole replicate's peak, and it barely varies across the four tasks (2.217–2.232 GiB), so a stage-1 task is not expected to read far above it. The header's 1.5 GB estimate was low by half: the task's accumulated block sums cost more than it priced.
+  - **Time:** 15.7 h a replicate, inside the header's 13–20 core-hour budget. Stage 1's 396 replicates are about 6,220 core-hours (budget 5,200–8,000). Five rounds of 15.7 h is about 79 h a 24-core pack, inside its 240-h walltime. A half's stage 2 is about 26,700 core-hours (budget 22,100–34,000). The 48-h walltime of a task covers 3.0× its measured time.
+- **§6.8.7** (`scripts/hpc/lockin/study1_period_reading.pbs`):
+  - **Memory:** sized at 3 GB a task, and the measured peak is 0.88 GiB. The request does not move.
+  - **Time:** 0.59–0.63 h a replicate, below the header's 0.7–0.8 budget. The run's 3,192 replicates are about 1,950 core-hours (budget 2,240–2,560, allocation budgeted at 7,700). Thirty-four rounds of at most 0.63 h is about 21 h a 24-core pack, inside its 96-h walltime.
+
+**What it moves.** No request. Both measured peaks are below their sizing, and every measured time sits inside its budget. The two job headers' estimates now cite this entry beside the workstation figures they were sized from.
+
+**What follows.** The lock-in jobs stay as sized. They run at R, from `RNG_SEED`, as the 2026-12-03 entry fixed. Both pilots' outputs stay on Atlas's `/hpctmp`, and the summaries are copied into no repository path.
