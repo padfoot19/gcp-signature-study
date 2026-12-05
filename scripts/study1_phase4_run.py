@@ -28,8 +28,9 @@ Steps
   before the fit otherwise; a real run refuses an archive labelled a clone, and the clone's run
   refuses one that is not the main-set clone's; a real run is held until it is given a Phase-1
   verdict that reads reproduced at this commit on an archive covering the main set
-  (``--phase1-verdict``, the Phase-1 hold) — then fit the scorer on the 10% holdout and write the
-  fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
+  (``--phase1-verdict``, the Phase-1 hold), and reads only Phase 1's primary cleaning of the whole
+  span at this commit, by its clean record (``scripts/study1_phase1_run.py clean --span archive``)
+  — then fit the scorer on the 10% holdout and write the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
   and calendar; one of the three is required.
 - ``blocks``: print the scan array's table.
 - ``scan --index K``: one block of chunks, each saved with its record as it finishes; a resubmitted
@@ -60,9 +61,10 @@ Usage::
     python scripts/study1_phase4_run.py compose --calendar C --out OUT --clone-run COUT
     python scripts/study1_phase4_run.py status --out OUT
 
-What this does not do: it cannot tell which archive it read (the archive is a path, recorded and
-compared between steps). A real run refuses an archive the clone step labelled, but a clone cleaned
-by hand, unlabelled, would pass it. Nor does it check that the clone's build was the first read of
+What this does not do: past the fit, it compares the archive by path (the scan and compose steps do
+not read its cleaning record again), and it does not compare the cleaning with the one the Phase-1
+verdict reproduced on. A real run refuses an archive the clone step labelled, and an archive Phase
+1's primary cleaning did not write. Nor does it check that the clone's build was the first read of
 the main set's files after K: only that the clone's scan was recorded before the real one's result.
 """
 

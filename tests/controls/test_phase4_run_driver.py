@@ -13,7 +13,9 @@ The main-set clone (§6.8 item 5 (a-iv), the Lock-in clause) is built for real t
 ``clone`` step, from raw days written in GCP's format (``tests/controls/gcp_days.py``): cloned by
 ``gcpsig.controls.pseudorandom_clone`` and cleaned by ``gcpsig.acquisition.clean_archive``. Its
 substituted scan draws other scores than the real run's (seeded by whether the archive is labelled a
-clone), so a test can tell which field a number was read on.
+clone), so a test can tell which field a number was read on. The real run's archive is Phase 1's
+primary cleaning of the same raw days, made by Phase 1's own fetch and cleaning after the clone
+(``Setup.cleaned``), since a real fit reads its record.
 
 Oracles: the pre-registration's text for the order ("The real scan's result is read after it", the
 Lock-in clause) and for what the clone's verdict carries (§6.8 item 5 (a-iv): "Its single-replicate
@@ -50,6 +52,7 @@ import pytest
 
 import gcpsig.anomaly.scan as scan_module
 from gcpsig.acquisition import clean_archive, phase1_run
+from gcpsig.acquisition.phase1_run import CLEAN_RECORD
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
 from gcpsig.config import RNG_SEED
@@ -84,7 +87,7 @@ from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, a
 from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import write_phase1_verdict
+from tests.acquisition.phase1_days import clean_whole_span, write_phase1_verdict
 from tests.controls.gcp_days import write_gcp_day
 
 UTC = timezone.utc
@@ -173,9 +176,27 @@ class Setup:
 
     def built(self) -> Setup:
         """Build the main-set clone's archive, which a real fit waits for (the Lock-in clause; the
-        owner's decision, 2026-11-28). A real-fit test starts from it, so that only the guard it
-        names can refuse its input (``docs/testing_instructions.md`` §2.6)."""
+        owner's decision, 2026-11-28), then Phase 1's primary cleaning of the span, which a real fit
+        reads (:meth:`cleaned`). A real-fit test starts from it, so that only the guard it names can
+        refuse its input (``docs/testing_instructions.md`` §2.6)."""
         assert drv.main(self.clone_args()) == 0
+        return self.cleaned()
+
+    def cleaned(self) -> Setup:
+        """Clean the fixture's raw days into ``archive`` as Phase 1 cleans the whole span for the
+        primary analysis, by Phase 1's own fetch and cleaning, after the main-set clone and at its
+        commit (:func:`tests.acquisition.phase1_days.clean_whole_span`): the archive a real fit
+        reads, its record Phase 1's. Once; the clone must be built."""
+        if not (self.archive / CLEAN_RECORD).exists():
+            label = json.loads((self.clone_archive / CLONE_MARKER_NAME).read_text())
+            clean_whole_span(
+                self.raw,
+                self.archive,
+                first=FIRST,
+                last=LAST,
+                clone_archive=self.clone_archive,
+                git_head=label["git_head"],
+            )
         return self
 
     def clone_args(self, *, archive: Path | None = None) -> list[str]:
@@ -362,8 +383,11 @@ def _stop_at_the_first_score(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _run_clone(s: Setup) -> dict[str, Any]:
-    """The main-set clone's run through the driver: clone, fit, scan, compose; its verdict."""
+    """The main-set clone's run through the driver: clone, fit, scan, compose; its verdict. Phase
+    1's primary cleaning of the span follows the clone's build, as the whole span's cleaning waits
+    for it (:meth:`Setup.cleaned`)."""
     assert drv.main(s.clone_args()) == 0
+    s.cleaned()
     assert drv.main(s.clone_fit_args()) == 0
     for index in range(3):
         assert drv.main(s.clone_scan_args(index)) == 0
@@ -812,6 +836,144 @@ class TestTheRealFitWaitsForPhase1:
                 clone_archive=setup.clone_archive,
             )
         assert setup.fits == []
+
+
+def _tree(root: Path) -> list[str]:
+    """Every file under ``root``, relative: what a step wrote there."""
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+
+def _break_no_record(s: Setup, tmp: Path) -> Path:
+    (s.archive / CLEAN_RECORD).unlink()
+    return s.archive
+
+
+def _break_the_error_list_arms_cleaning(s: Setup, tmp: Path) -> Path:
+    """Phase 1's own cleaning of the span under §8's error-list arm's list: a genuine Phase-1
+    cleaning, of the other arm."""
+    return clean_whole_span(
+        s.raw,
+        tmp / "error_list_archive",
+        first=FIRST,
+        last=LAST,
+        clone_archive=s.clone_archive,
+        git_head=HEAD,
+        arm="error_list",
+    )
+
+
+def _record_edit(change: Callable[[dict[str, Any]], Any]) -> Callable[[Setup, Path], Path]:
+    def breaker(s: Setup, tmp: Path) -> Path:
+        _edit(s.archive / CLEAN_RECORD, change)
+        return s.archive
+
+    return breaker
+
+
+def _break_an_unlisted_parquet(s: Setup, tmp: Path) -> Path:
+    shutil.copyfile(s.archive / "2000.parquet", s.archive / "2001.parquet")
+    return s.archive
+
+
+def _break_a_parquet_rewritten(s: Setup, tmp: Path) -> Path:
+    listed = s.archive / "2000.parquet"
+    listed.write_bytes(listed.read_bytes() + b"\0")
+    return s.archive
+
+
+#: One way each that the archive a real fit is given is not Phase 1's primary cleaning of the whole
+#: span at this commit, by its record (``read_clean_record``).
+_CLEANING_BREAKS: dict[str, Callable[[Setup, Path], Path]] = {
+    "no_record": _break_no_record,
+    "the_error_list_arms_cleaning": _break_the_error_list_arms_cleaning,
+    "incomplete": _record_edit(lambda d: d.update(complete=False)),
+    "the_tuning_sets": _record_edit(lambda d: d.update(span="tuning")),
+    "another_arm_named": _record_edit(lambda d: d.update(arm="error_list")),
+    "another_list": _record_edit(lambda d: d["rotten_egg_spec"].update(sha256="0" * 64)),
+    "another_commit": _record_edit(lambda d: d.update(git_head="d" * 40)),
+    "no_parquet_listed": _record_edit(lambda d: d.update(parquet_sha256={})),
+    "an_unlisted_parquet": _break_an_unlisted_parquet,
+    "a_parquet_rewritten": _break_a_parquet_rewritten,
+}
+
+
+class TestTheRealFitReadsPhase1sCleaning:
+    """A real run reads the archive Phase 1 cleans for the primary analysis: the whole span under
+    §4.2's list, at this commit, its parquet the parquet its record lists (the owner's decision of
+    2026-12-06, ``docs/preregistration_design_notes.md``; read as Phase 1's reproduction reads its
+    archive, ``read_clean_record``). §8's out-of-bound arm reads the primary's archive, so it reads a
+    checked one.
+
+    Oracle: Phase 1's own fetch and cleaning, run here on the fixture's raw days
+    (:meth:`Setup.cleaned`), for the archive that passes; the record, hashed here, for what the fit
+    records; and one change each to that archive for the refusals. A refusal is shown by where the
+    fit stopped (before the substituted fit, exit 1, the hold's being 3) and by the run's directory,
+    which holds nothing; its mirror, the archive Phase 1 wrote, reaches the fit."""
+
+    def test_phase1s_primary_cleaning_reaches_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        setup.built()
+        _stop_at_the_fit(monkeypatch)
+        with pytest.raises(_ReachedError):
+            drv.main(setup.fit_args())
+
+    @pytest.mark.parametrize("name", sorted(_CLEANING_BREAKS))
+    def test_an_archive_that_is_not_phase1s_primary_cleaning_is_refused_writing_nothing(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+    ) -> None:
+        setup.built()
+        archive = _CLEANING_BREAKS[name](setup, tmp_path)
+        _stop_at_the_fit(monkeypatch)
+        assert _exit_code(setup.fit_args(archive=archive)) == 1
+        assert setup.fits == []
+        assert _tree(setup.out) == []
+
+    def test_the_library_refuses_it_too(self, setup: Setup) -> None:
+        """``fit_run`` itself, not only the command line, reads the record."""
+        setup.built()
+        (setup.archive / CLEAN_RECORD).unlink()
+        plan = run.Phase4RunPlan(grid=run.main_set_grid(), synthetic_stand_in=False)
+        with pytest.raises(ValueError):
+            run.fit_run(
+                setup.archive,
+                setup.out,
+                plan,
+                EVENTS,
+                REJECTED,
+                git_head=HEAD,
+                clone_archive=setup.clone_archive,
+                phase1_verdict=setup.phase1_verdict,
+            )
+        assert setup.fits == []
+
+    def test_the_record_names_the_cleaning_it_read(self, setup: Setup) -> None:
+        """Oracle: the cleaning's record, hashed and read here."""
+        setup.built()
+        assert drv.main(setup.fit_args()) == 0
+        doc = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        record = json.loads((setup.archive / CLEAN_RECORD).read_text())
+        assert doc["phase1_cleaning_seen"] == {
+            "record_sha256": _sha256(setup.archive / CLEAN_RECORD),
+            "span": "archive",
+            "arm": "primary",
+            "git_head": HEAD,
+            "first_day": FIRST.isoformat(),
+            "last_day": LAST.isoformat(),
+        }
+        assert (record["span"], record["arm"], record["git_head"]) == ("archive", "primary", HEAD)
+
+    @pytest.mark.parametrize("kind", ["--pseudorandom-clone", "--synthetic-stand-in"])
+    def test_the_clone_and_a_dry_run_read_no_cleaning(self, setup: Setup, kind: str) -> None:
+        """The clone's archive is the clone step's cleaning, labelled; a dry run's is synthetic.
+        Neither carries Phase 1's record, and neither fit reads one."""
+        assert drv.main(setup.clone_args()) == 0
+        archive = setup.clone_archive if kind == "--pseudorandom-clone" else setup.archive
+        out = setup.clone_out if kind == "--pseudorandom-clone" else setup.out
+        assert not (archive / CLEAN_RECORD).exists()
+        assert drv.main(setup.fit_args(kind=kind, archive=archive, out=out)) == 0
+        doc = json.loads((run_dir(out) / FIT_RECORD).read_text())
+        assert doc["phase1_cleaning_seen"] is None
 
 
 class TestTheFitReadsTheArchivesKind:

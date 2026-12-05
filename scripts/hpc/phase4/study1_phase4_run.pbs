@@ -14,8 +14,9 @@
 #     unmeasured at the main set's 5,844 days.
 #   STEP=fit (one job): the inputs checked (the main set, the pinned calendar; a real run refuses
 #     an archive labelled a clone, waits for the built clone's archive, CLONE_ARCHIVE, and is held
-#     until Phase 1 has reproduced, PHASE1_VERDICT; the clone's run refuses an archive that is not
-#     the main-set clone's and takes no Phase-1 verdict), then the
+#     until Phase 1 has reproduced, PHASE1_VERDICT, and reads only Phase 1's primary cleaning of
+#     the whole span at this commit, by its clean record; the clone's run refuses an archive that is
+#     not the main-set clone's and takes no Phase-1 verdict), then the
 #     10% holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg
 #     replicates, about 25 h, unmeasured on the real archive.
 #   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, each
@@ -51,7 +52,7 @@
 #   qsub -J 0-5 -v STEP=scan,$C "$J"
 #   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$C "$J"
 #   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
-#   V=KIND=real,REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<the cleaned main-set archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   V=KIND=real,REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<Phase 1's primary cleaning of the whole span>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   ... once the Phase-1 verdict is written at this commit (scripts/hpc/phase1/study1_phase1_run.pbs) ...
 #   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the Phase-1 run's phase1_reproduction.json>,$V "$J"
 #   ... once `status` shows the run fitted, and `blocks` prints six blocks ...

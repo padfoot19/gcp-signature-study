@@ -1,14 +1,15 @@
 """The §6.6 Phase-4 run in steps (``gcpsig.controls.phase4_run``), on a real scan of a small archive.
 
-One synthetic archive, nine days and three eggs, with three outages cut into it, is run two ways at
-the production defaults: by the one-process runner (``run_phase4_anomaly_scan``), and by the
-driver's steps (``scripts/study1_phase4_run.py``: fit, three scan blocks of two two-day chunks,
-compose). Both run as real runs, the registered pins moved onto the fixture's span and calendar.
+One synthetic archive, nine days and three eggs, with three outages cut into it, is written as GCP
+daily files and cleaned by Phase 1's own fetch and cleaning of the whole span (the archive a real
+fit reads, by its record), then run two ways at the production defaults: by the one-process runner
+(``run_phase4_anomaly_scan``), and by the driver's steps (``scripts/study1_phase4_run.py``: fit,
+three scan blocks of two two-day chunks, compose). Both run as real runs, the registered pins moved
+onto the fixture's span and calendar.
 
 Before the driver's real run, the main-set clone's run (§6.8 item 5 (a-iv), the Lock-in clause): the
-archive's days written back as GCP daily files, cloned and cleaned by the driver's ``clone`` step,
-and pushed through the same real scan with ``--pseudorandom-clone``; the real run's ``compose``
-reads its verdict.
+same daily files cloned and cleaned by the driver's ``clone`` step, and pushed through the same real
+scan with ``--pseudorandom-clone``; the real run's ``compose`` reads its verdict.
 
 Oracles:
 
@@ -83,7 +84,7 @@ from gcpsig.controls.runners.phase4_anomaly_scan import (
 )
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
-from tests.acquisition.phase1_days import write_phase1_verdict
+from tests.acquisition.phase1_days import clean_whole_span, write_phase1_verdict
 from tests.controls.gcp_days import raw_days_from_parquet
 
 pytestmark = pytest.mark.slow
@@ -266,10 +267,9 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
     """The archive run both ways, as real runs; the driver's steps through its command line, after
     the main-set clone's run through the same real scan."""
     root = tmp_path_factory.mktemp("phase4_run")
-    archive = _emit(root / "archive").resolve()
     calendar = write_calendar(root / "calendar.json", EVENTS, REJECTED)
     out = root / "out"
-    raw_days_from_parquet(archive, root / "raw")
+    raw_days_from_parquet(_emit(root / "emitted"), root / "raw")
     clone_raw, clone_archive, clone_out = root / "clone_raw", root / "clone_archive", root / "cout"
     with pytest.MonkeyPatch.context() as mp:
         register(mp, calendar)
@@ -278,6 +278,16 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Built:
         clone = ["clone", "--raw", str(root / "raw"), "--clone", str(clone_raw)]
         assert drv.main([*clone, "--archive", str(clone_archive)]) == 0
         _steps(clone_archive, clone_out, calendar, "--pseudorandom-clone")
+        # The archive a real run reads: Phase 1's primary cleaning of the raw days, by Phase 1's
+        # own fetch and cleaning, after the clone (a real fit reads its record).
+        archive = clean_whole_span(
+            root / "raw",
+            root / "archive",
+            first=FIRST,
+            last=LAST,
+            clone_archive=clone_archive,
+            git_head=HEAD,
+        ).resolve()
         one = run_phase4_anomaly_scan(
             archive_dir=archive,
             start_date=START,

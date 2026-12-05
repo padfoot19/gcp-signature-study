@@ -5,6 +5,11 @@ reproduce` writes, read against the pins as they stand when it is called, for th
 Phase-1 hold in Phases 3 and 4 as well as this one's. Its default reproduces, at the commit given,
 on the §4.1 span, which covers the main set.
 
+:func:`clean_whole_span` makes the archive a real Phase-4 fit reads, Phase 1's primary cleaning
+of the whole span (or the error-list arm's), by Phase 1's own fetch and cleaning (``fetch_span``,
+``clean_span``) over raw daily files a test wrote, so the record the fit checks is the one Phase 1
+writes.
+
 No test of the Phase-1 run reaches the network. The fetcher the run calls,
 ``gcpsig.acquisition.phase1_run.download_archive``, is replaced by :class:`FakeServer`, which
 serves synthetic daily files written in GCP's format (``tests/controls/gcp_days.py``) and gzipped
@@ -26,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
@@ -192,3 +198,51 @@ def write_phase1_verdict(path: Path, git_commit: str, **changes: Any) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(phase1_envelope(git_commit, **changes), indent=2) + "\n")
     return path
+
+
+def clean_whole_span(
+    raw_csv_dir: Path,
+    out: Path,
+    *,
+    first: date,
+    last: date,
+    clone_archive: Path,
+    git_head: str,
+    arm: str = "primary",
+) -> Path:
+    """Clean the days ``first`` to ``last`` into ``out`` as Phase 1 cleans the whole span; return it.
+
+    The days are the GCP daily files in ``raw_csv_dir`` (``basketdata-<day>.csv``, as
+    ``tests/controls/gcp_days.write_gcp_day`` writes them), served gzipped by :class:`FakeServer`.
+    With the spans moved onto those days for the call alone, they are fetched by Phase 1's fetch
+    (:func:`~gcpsig.acquisition.phase1_run.fetch_span`, the main set, after K) into a raw directory
+    beside ``out``, and cleaned by Phase 1's cleaning of the whole span under ``arm``'s list
+    (:func:`~gcpsig.acquisition.phase1_run.clean_span`, ``span="archive"``; ``"primary"``, §4.2's,
+    or ``"error_list"``, §8's arm), at ``git_head``, after the main-set clone built at
+    ``clone_archive``. So ``out`` holds Phase 1's parquet and Phase 1's
+    record of it, written by Phase 1's code, which a real Phase-4 fit reads
+    (:func:`gcpsig.acquisition.phase1_run.read_clean_record`).
+    """
+    server = FakeServer()
+    for csv in sorted(Path(raw_csv_dir).glob("basketdata-*.csv")):
+        day = date.fromisoformat(csv.name.removeprefix("basketdata-").removesuffix(".csv"))
+        if first <= day <= last:
+            server.served[day] = gzip.compress(csv.read_bytes(), mtime=0)
+    raw = Path(out).parent / f"{Path(out).name}_phase1_raw"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(phase1_run, "download_archive", server)
+        mp.setitem(phase1_run.SPANS, "main", (first, last))
+        mp.setitem(phase1_run.SPANS, "archive", (first, last))
+        phase1_run.fetch_span(
+            raw, "main", state=AFTER_K, git_head=git_head, osf_k_update="osf.io/abcde, the test's K"
+        )
+        phase1_run.clean_span(
+            raw,
+            out,
+            "archive",
+            state=AFTER_K,
+            git_head=git_head,
+            clone_archive=clone_archive,
+            arm=arm,
+        )
+    return Path(out)
