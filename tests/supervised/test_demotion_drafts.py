@@ -20,6 +20,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import ClassVar
 
 import pytest
 
@@ -294,3 +295,76 @@ class TestFromTheRealKStep:
         assert "§6.8.4" in entries[0].heading
         assert amendments_gate.check_all(drafts, _locked_prereg(tmp_path)) == []
         assert measurement_cascade.check_all(drafts) == []
+
+
+class TestTheTestDrafts:
+    """One draft per primary battery test the gate demoted, after the controls' drafts, the
+    ordinals running on. Oracles: the file's ``demoted_tests`` written by hand, §10's battery bullets,
+    §7.7's rule 4 for §6.9.9 (a base Outcome 8 engages it alone), and the log's two gates."""
+
+    TESTS: ClassVar[dict[str, tuple[str, ...]]] = {
+        "§6.9.9": ("§6.9.9 (validation)",),
+        "§6.9.2": ("§9.4 battery (lock-in).§6.9.2",),
+    }
+    REASONS: ClassVar[dict[str, list[str]]] = {
+        "§6.9.9": ["validation failed"],
+        "§6.9.2": ["§6.9.2 demoted: below 80%"],
+    }
+
+    def _written(self, tmp_path: Path, verdict: _Verdict) -> tuple[Path, Path]:
+        record = _record(tmp_path, R)
+        path = tmp_path / "lock_in_demotions.json"
+        write_lock_in_demotions(
+            verdict,
+            path,
+            registration=R,
+            lock_record_sha256=hashlib.sha256(record.read_bytes()).hexdigest(),
+            demoted_tests=self.TESTS,
+            demoted_test_reasons=self.REASONS,
+        )
+        return path, record
+
+    def test_the_tests_are_read_in_section_order(self) -> None:
+        demotions = _demotions(demoted_tests=self.TESTS, demoted_test_reasons=self.REASONS)
+        assert dd.demoted_tests(demotions) == (
+            dd.DemotedTest("§6.9.2", self.TESTS["§6.9.2"], tuple(self.REASONS["§6.9.2"])),
+            dd.DemotedTest("§6.9.9", self.TESTS["§6.9.9"], tuple(self.REASONS["§6.9.9"])),
+        )
+
+    def test_a_refused_lock_in_has_no_test_to_record(self) -> None:
+        with pytest.raises(ValueError):
+            dd.demoted_tests(
+                _demotions(
+                    lock_in_permitted=False,
+                    demoted_tests=self.TESTS,
+                    demoted_test_reasons=self.REASONS,
+                )
+            )
+
+    def test_controls_then_tests_at_the_next_free_ordinals_through_both_gates(
+        self, tmp_path: Path
+    ) -> None:
+        path, record = self._written(tmp_path, _two_failures())
+        log = tmp_path / "log.md"
+        log.write_text("## 2026-12-05 — an entry already there\n", encoding="utf-8")
+        text = dd.draft_entries(path, registration=R, lock_record=record, date=DATE, amendments=log)
+        drafts = tmp_path / "drafts.md"
+        dd.write_drafts(text, drafts)
+        entries = amendments_gate.load_entries(drafts)
+        assert [e.heading.split(" — ")[0] for e in entries] == [
+            "2026-12-05 (second entry)",
+            "2026-12-05 (third entry)",
+            "2026-12-05 (fourth entry)",
+            "2026-12-05 (fifth entry)",
+        ]
+        assert "§6.9.2" in entries[2].heading and "§6.9.9" in entries[3].heading
+        assert "§7.5" in entries[3].body and "§7.5" not in entries[2].body
+        assert amendments_gate.check_all(drafts, _locked_prereg(tmp_path)) == []
+        assert measurement_cascade.check_all(drafts) == []
+
+    def test_tests_alone_are_drafted(self, tmp_path: Path) -> None:
+        path, record = self._written(tmp_path, _Verdict(demoted_by={}))
+        text = dd.draft_entries(path, registration=R, lock_record=record, date=DATE)
+        drafts = tmp_path / "drafts.md"
+        dd.write_drafts(text, drafts)
+        assert len(amendments_gate.load_entries(drafts)) == 2

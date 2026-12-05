@@ -64,3 +64,15 @@ def mask_demoted_envelope(**overrides: Any) -> dict[str, Any]:
     fields: dict[str, Any] = {"surviving_tests": list(SECTIONS.values()), "outcomes": outcomes}
     fields.update(overrides)
     return passing_envelope(**fields)
+
+
+def one_demoted_envelope(section: str, outcome: str, **overrides: Any) -> dict[str, Any]:
+    """The verdict :func:`~gcpsig.controls.runners.battery_lockin.decide` writes where one of
+    §6.9.1-§6.9.4 is demoted with ``outcome`` (one of its ``"demoted: …"`` strings) and the rest
+    survive: the section is out of ``surviving_tests``."""
+    outcomes = dict.fromkeys([*SECTIONS.values(), MASK_SECTION], "survives")
+    outcomes[section] = outcome
+    surviving = [t for t in [*SECTIONS.values(), MASK_SECTION] if t != section]
+    fields: dict[str, Any] = {"surviving_tests": surviving, "outcomes": outcomes}
+    fields.update(overrides)
+    return passing_envelope(**fields)

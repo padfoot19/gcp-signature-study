@@ -1500,20 +1500,21 @@ class TestAllPass:
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Seven warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
-        # (§6.9.9) is unbuilt, (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4),
-        # §6.8(v)(a)'s per-summary breakdown, reported on every set-level §6.8(v) verdict (amendment
-        # 2026-10-07), and the import tie not read before registration (amendment 2026-11-13, third
-        # entry). Otherwise the set-level §6.8(v), §6.8.5, (i) and (iii) controls are present and
-        # passed, so they add nothing. The eighth is §6.8.7's period reading, which gates nothing
-        # and is reported whenever it reads (amendment 2026-11-30, third entry).
+        # Six warnings on a clean run: 7, 9 and 10 demoted, (iv)'s D⁽²⁾ reading, reported on every
+        # (iv) verdict (S4), §6.8(v)(a)'s per-summary breakdown, reported on every set-level
+        # §6.8(v) verdict (amendment 2026-10-07), and the import tie not read before registration
+        # (amendment 2026-11-13, third entry). Otherwise the set-level §6.8(v), §6.8.5, (i) and
+        # (iii) controls are present and passed, so they add nothing. The seventh is §6.8.7's
+        # period reading, which gates nothing and is reported whenever it reads (amendment
+        # 2026-11-30, third entry). Until 2026-12-06 an eighth said §6.9.9 was unbuilt; its
+        # validation passes here, so no warning names it (TestMaskFamilyValidationRow).
         warnings = _warnings(verdict)
-        assert len(warnings) == 8, warnings
+        assert len(warnings) == 7, warnings
         (period_reading,) = [w for w in warnings if PERIOD_READING_CONTROL_ID in w]
         assert "reported, gating nothing" in period_reading, period_reading
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
-        assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
+        assert not any("§6.9.9" in w for w in warnings)
         (breakdown,) = [w for w in warnings if "per-summary breakdown" in w]
         assert "offdiagonal_mean" in breakdown, breakdown
         assert not any(
@@ -7516,3 +7517,80 @@ class TestMaskFamilyValidationRow:
         assert not verdict.lock_in_permitted
         (refusal,) = _refusals(verdict)
         assert BATTERY_LOCKIN_CONTROL_ID in refusal and "§6.9.9" in refusal
+
+
+class TestBatteryTestDemotions:
+    """§10: "A primary battery test fails its §9.4 power target ... The test is demoted to
+    exploratory", and "§6.9.3 inter-rater κ < 0.6 ... if κ remains below 0.6, §6.9.3 is demoted";
+    each is recorded in the log. §9.4's battery verdict records each test's outcome
+    (``battery_lockin.decide``: ``"survives"`` or ``"demoted: …"``), and the gate carries each
+    demotion into :attr:`LockInVerdict.demoted_tests` under the test's own key.
+
+    Oracles: §10's two bullets, read on battery verdicts in the form ``decide`` writes
+    (``battery_records.one_demoted_envelope``, whose demotion strings are ``decide``'s); the
+    sixth entry of 2026-09-25 for a missing verdict; and K's two readings of one test, which must
+    agree. All through :func:`aggregate_verdicts`; the mirror is the all-pass directory.
+    """
+
+    POWER = "demoted: below 80% at 0.05 with no minimum to raise"
+    KAPPA = "demoted: final κ 0.550 below 0.6 (§10)"
+
+    @pytest.mark.parametrize(
+        ("section", "outcome"), [("§6.9.2", POWER), ("§6.9.3", KAPPA), ("§6.9.4", POWER)]
+    )
+    def test_a_demoted_test_is_carried_under_its_own_key_and_lock_in_proceeds(
+        self, verdict_dir: Path, config_path: Path, section: str, outcome: str
+    ) -> None:
+        from gcpsig.controls.runners.aggregator import battery_test_key
+
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        _write(verdict_dir / "battery.json", battery_records.one_demoted_envelope(section, outcome))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.demoted_tests == {section: (battery_test_key(section),)}
+        ((reason,),) = verdict.demoted_test_reasons.values()
+        assert outcome in reason
+        assert verdict.reachable_outcomes == clean.reachable_outcomes
+        assert verdict.demoted_by == clean.demoted_by
+        assert [w for w in _warnings(verdict) if w.startswith(f"{_WARNING_PREFIX} {section} ")]
+
+    def test_each_test_has_its_own_key(self) -> None:
+        from gcpsig.controls.runners.aggregator import battery_test_key
+        from gcpsig.supervised.lock_in_demotions import BATTERY_PRIMARY_TESTS
+
+        keys = [battery_test_key(t) for t in BATTERY_PRIMARY_TESTS[:4]]
+        assert len(set(keys)) == 4 and MASK_FAMILY_VALIDATION_CONTROL_ID not in keys
+
+    def test_without_the_battery_verdict_every_one_of_its_tests_is_demoted(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """K cannot be written without it (registered_writer refuses); the gate alone reads its
+        absence as no better than four failures, and leaves §6.9.9 to its own validation."""
+        (verdict_dir / "battery.json").unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert set(verdict.demoted_tests) == {"§6.9.1", "§6.9.2", "§6.9.3", "§6.9.4"}
+
+    @pytest.mark.parametrize(
+        "change",
+        ["kept-while-demoted", "dropped-while-surviving", "outcome-not-recorded"],
+    )
+    def test_a_battery_verdict_disagreeing_with_itself_is_refused(
+        self, verdict_dir: Path, config_path: Path, change: str
+    ) -> None:
+        """registered.yaml locks the surviving tests and the demotions file the gate's demotions:
+        a test in both, or in neither, is refused. Mirror: the all-pass directory, and the demoted
+        verdict ``decide`` writes (above), each read clean."""
+        if change == "kept-while-demoted":
+            doc = battery_records.one_demoted_envelope("§6.9.2", self.POWER)
+            doc["result"]["surviving_tests"].insert(1, "§6.9.2")
+        elif change == "dropped-while-surviving":
+            doc = battery_records.passing_envelope()
+            doc["result"]["surviving_tests"].remove("§6.9.4")
+        else:
+            doc = battery_records.passing_envelope()
+            del doc["result"]["outcomes"]["§6.9.1"]
+        _write(verdict_dir / "battery.json", doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (refusal,) = _refusals(verdict)
+        assert BATTERY_LOCKIN_CONTROL_ID in refusal

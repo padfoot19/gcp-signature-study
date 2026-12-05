@@ -605,3 +605,168 @@ class TestTheGatesDemotions:
         assert refused.value.cause == "k-appeared"
         assert path.read_text(encoding="utf-8") == "raced\n"
         assert list(out.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# The drafts: §10 records each demotion in docs/amendments.md (2026-12-06)
+# ---------------------------------------------------------------------------
+
+
+class TestTheDrafts:
+    """The K step drafts the log entries for the gate's demotions beside the demotions file, and
+    never writes the log. Oracles: §10's bullets (each demotion "is recorded in
+    ``docs/amendments.md``"), the drafter's unit (one entry per failing control or demoted test),
+    and the log's two gates, run on the file K wrote. Each guard through ``stage_k`` or ``main``.
+    """
+
+    DATE = "2026-12-06"
+
+    @staticmethod
+    def _drafts(verdict_dir: Path) -> Path:
+        return Path(
+            driver.default_demotions_path(verdict_dir).parent / driver.LOCK_IN_DEMOTION_DRAFTS_FILE
+        )
+
+    def test_k_writes_one_draft_a_demotion_and_names_it(
+        self,
+        verdict_dir: Path,
+        tied: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """§6.8.3's verdict deleted and §6.9.9's validation failing: one control and one test, so two
+        drafts, each passing the log's two gates, and the file is named with its sha256."""
+        from gcpsig.audit import amendments as amendments_gate
+        from gcpsig.audit import measurement_cascade
+        from tests.supervised.test_demotion_drafts import _locked_prereg
+
+        stand_in_unbuilt_producers(monkeypatch)
+        _demoting_directory(verdict_dir)
+        _failing_mask_validation(verdict_dir, battery_agrees=True)
+        before = hashlib.sha256((_ROOT / "docs" / "amendments.md").read_bytes()).hexdigest()
+        code, _ = _run(verdict_dir, tmp_path, tied)
+        printed = capsys.readouterr().out
+        assert code == 0, printed
+        drafts = self._drafts(verdict_dir)
+        entries = amendments_gate.load_entries(drafts)
+        assert len(entries) == 2
+        assert "§6.9.9" in entries[1].heading and "§6.9.9" not in entries[0].heading
+        assert amendments_gate.check_all(drafts, _locked_prereg(tmp_path, "2026-01-01")) == []
+        assert measurement_cascade.check_all(drafts) == []
+        assert hashlib.sha256(drafts.read_bytes()).hexdigest() in printed
+        after = hashlib.sha256((_ROOT / "docs" / "amendments.md").read_bytes()).hexdigest()
+        assert after == before
+
+    def test_with_nothing_demoted_the_drafts_say_so(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.audit import amendments as amendments_gate
+
+        stand_in_unbuilt_producers(monkeypatch)
+        staged = driver.stage_k(verdict_dir, tmp_path, tied, drafted_on=self.DATE)
+        assert staged.drafts == self._drafts(verdict_dir)
+        assert amendments_gate.load_entries(staged.drafts) == []
+
+    def test_a_drafts_file_already_there_is_kept_and_refused(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refused before the gate, at status 2, nothing written."""
+        stand_in_unbuilt_producers(monkeypatch)
+        drafts = self._drafts(verdict_dir)
+        drafts.write_text("kept\n", encoding="utf-8")
+
+        def no_gate(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("the gate ran")
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", no_gate)
+        out = tmp_path / "configs"
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, out, tied)
+        assert (refused.value.code, refused.value.cause) == (2, "drafts-exists")
+        assert drafts.read_text(encoding="utf-8") == "kept\n"
+        assert not out.exists() or list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+
+    def test_the_log_named_as_the_drafts_is_refused_and_unchanged(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through ``main`` with the repository's own log, and through ``stage_k`` with a log that
+        does not exist yet, which only the path comparison can refuse: without it the step would
+        fail later, at drafting, with another cause."""
+        stand_in_unbuilt_producers(monkeypatch)
+        log = _ROOT / "docs" / "amendments.md"
+        before = hashlib.sha256(log.read_bytes()).hexdigest()
+        code, out = _run(verdict_dir, tmp_path, tied, "--drafts", str(log))
+        assert code == 2 and list(out.iterdir()) == []
+        assert hashlib.sha256(log.read_bytes()).hexdigest() == before
+        fresh = tmp_path / "fresh_log.md"
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, tmp_path / "k", tied, drafts=fresh, amendments=fresh)
+        assert (refused.value.code, refused.value.cause) == (2, "drafts-exists")
+        assert not fresh.exists()
+
+    def test_a_log_the_drafter_cannot_number_refuses_and_leaves_nothing(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An ordinal the drafter does not know on the drafts' date: refused at status 2, after the
+        gate, with none of the four files left."""
+        stand_in_unbuilt_producers(monkeypatch)
+        log = tmp_path / "log.md"
+        log.write_text(f"## {self.DATE} (zillionth entry) — x\n", encoding="utf-8")
+        out = tmp_path / "configs"
+        out.mkdir()
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, out, tied, drafted_on=self.DATE, amendments=log)
+        assert (refused.value.code, refused.value.cause) == (2, "drafts")
+        assert list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+        assert not self._drafts(verdict_dir).exists()
+
+    def test_a_drafts_file_appearing_during_the_gate_leaves_nothing_of_the_step(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stand_in_unbuilt_producers(monkeypatch)
+        real = driver.aggregate_verdicts
+        drafts = self._drafts(verdict_dir)
+
+        def racing(*args: Any, **kwargs: Any) -> Any:
+            drafts.write_text("raced\n", encoding="utf-8")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(driver, "aggregate_verdicts", racing)
+        out = tmp_path / "configs"
+        out.mkdir()
+        with pytest.raises(driver.KRefused) as refused:
+            driver.stage_k(verdict_dir, out, tied)
+        assert refused.value.cause == "k-appeared"
+        assert drafts.read_text(encoding="utf-8") == "raced\n"
+        assert list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
+
+    def test_a_battery_test_demoted_for_power_reaches_the_file_and_the_drafts(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§9.4's battery verdict demoting §6.9.2, as ``decide`` writes it: K's registered.yaml
+        leaves §6.9.2 out, the demotions file carries it under its own key, and one draft names it."""
+        from gcpsig.audit import amendments as amendments_gate
+        from gcpsig.controls.runners.aggregator import battery_test_key
+        from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions
+
+        stand_in_unbuilt_producers(monkeypatch)
+        _rewrite_tied(
+            verdict_dir / "battery.json",
+            battery_records.one_demoted_envelope(
+                "§6.9.2", "demoted: below 80% at 0.05 with no minimum to raise"
+            ),
+        )
+        out = tmp_path / "configs"
+        out.mkdir()
+        staged = driver.stage_k(verdict_dir, out, tied, drafted_on=self.DATE)
+        assert "§6.9.2" not in load_registered(staged.registered).battery.surviving_tests
+        read = read_lock_in_demotions(
+            staged.demotions, registration=tied, lock_record=staged.record
+        )
+        assert dict(read.demoted_tests) == {"§6.9.2": (battery_test_key("§6.9.2"),)}
+        (entry,) = amendments_gate.load_entries(staged.drafts)
+        assert "§6.9.2" in entry.heading
