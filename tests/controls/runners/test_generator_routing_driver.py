@@ -5,7 +5,13 @@ What is checked here is the run's plumbing, not the routing (``test_generator_ro
 - **c is the event-set verdict's.** Oracle: the ``selected_c`` written into a stand-in verdict; the
   record ``task`` writes must carry it, and a verdict of another control, or one without a
   selection, must write nothing.
-- **compose reads one run.** Records of two commits or two values of c are refused before routing.
+- **compose reads one run, the lock-in run's.** Records of two commits, two values of c across the
+  generator arms, or a record the record audit fails, are refused before routing, and so is any
+  record drawn at a measurement seed; the null arm at its own c = 1 beside the generators is one
+  run.
+- **The pre-R pilot's measurement mode** (design notes 2026-12-05, sixth entry): the seed written
+  out by hand reaches the arms through ``main``; any other is refused; the lock-in task's spec and
+  record are what they were; ``audit`` reads cost and no p.
 - **The job** (``scripts/hpc/lockin/study1_generator_routing.pbs``) at a stand-in R: an interpreter
   that records each call it gets is the oracle for what the job runs, and for what it refuses to.
 """
@@ -58,11 +64,22 @@ def _verdict(path: Path, *, control_id: str = CONTROL_ID, result: Any = None) ->
 
 
 @pytest.fixture
-def driver(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+def drawn() -> list[Any]:
+    """The specs the stubbed replicate was given, in order."""
+    return []
+
+
+@pytest.fixture
+def driver(monkeypatch: pytest.MonkeyPatch, drawn: list[Any]) -> ModuleType:
     """The driver with the replicate stubbed to echo its spec's c, and the code-state reads off."""
     module = _driver()
 
-    def replicate(spec: Any, *, label: str) -> dict[str, Any]:
+    def replicate(
+        spec: Any, *, label: str, timings: dict[str, float] | None = None
+    ) -> dict[str, Any]:
+        drawn.append(spec)
+        if timings is not None:
+            timings["draws"] = 0.25
         return {"arm": label, "replicate": spec.replicate, "c_phi": spec.c_phi}
 
     monkeypatch.setattr(module.gr, "routing_replicate", replicate)
@@ -126,52 +143,371 @@ class TestTheSelectedC:
         assert capsys.readouterr().out.splitlines()[-1] == "3400 tasks"
 
 
-class TestCompose:
-    def _records(self, tmp_path: Path, rows: list[tuple[str, float]]) -> Path:
-        records = tmp_path / "records"
-        records.mkdir()
-        for i, (commit, c) in enumerate(rows):
-            doc = {
-                "record": {"arm": "null", "replicate": i, "c_phi": c, "test_c_fold_aucs": [0.5]},
-                "provenance": {"git_head": commit},
-            }
-            (records / f"routing_null_{i:04d}.json").write_text(json.dumps(doc))
-        return records
+#: The two master seeds, written out by hand: the pilot's, and RNG_SEED's (gcpsig.config).
+PILOT_SEED = 2026120503
+LOCK_IN_SEED = 20_260_506
+COMMIT = "a" * 40
 
-    @pytest.mark.parametrize(
-        "rows",
-        [
-            [("a" * 40, 0.5), ("a" * 40, 1.0)],
-            [("a" * 40, 0.5), ("b" * 40, 0.5)],
-        ],
-        ids=["two values of c", "two commits"],
+
+def _null_record(replicate: int) -> dict[str, Any]:
+    """A null record as the producer writes it: ρ = 0, c = 1, five outer-fold AUCs."""
+    aucs = [0.45, 0.5, 0.55, 0.5, 0.5] if replicate % 2 else [0.5, 0.52, 0.48, 0.5, 0.5]
+    return {
+        "arm": "null",
+        "replicate": replicate,
+        "rho": 0.0,
+        "c_phi": 1.0,
+        "test_c_fold_aucs": aucs,
+    }
+
+
+def _generator_record(replicate: int, *, arm: str = "ii", c: float = 0.5) -> dict[str, Any]:
+    """A generator record every test rejects cleanly, the locus run, as the producer writes it."""
+    return {
+        "arm": arm,
+        "replicate": replicate,
+        "rho": 4e-4,
+        "c_phi": c,
+        "test_c_fold_aucs": [0.62, 0.60, 0.61, 0.63, 0.59],
+        "test_a_p": 1e-4,
+        "test_a_mmd": 1e-3,
+        "level_mmds": [1e-4] * 5,
+        "test_b_p_unadjusted": [0.5, 1e-4, 0.5, 0.5, 0.5],
+        "test_b_p_fwer": [0.6, 2e-4, 0.6, 0.6, 0.6],
+        "effect_interval": [5e-4, 2e-3],
+        "p5_joint_p": 1e-4,
+        "p5_joint_mmd": 5e-3,
+        "p5_summary_ps": [0.5, 0.5, 0.5],
+        "p5_interval": [1e-3, 9e-3],
+        "locus": "correlation",
+    }
+
+
+def _provenance(commit: str = COMMIT, wall_s: float = 300.0) -> dict[str, Any]:
+    return {
+        "git_head": commit,
+        "host": "cn-001",
+        "started": "2026-12-05T00:00:00+00:00",
+        "wall_s": wall_s,
+        "workers": 1,
+        "peak_rss_self_gb": 1.1,
+        "peak_rss_worker_gb": 0.0,
+        "cpu_s": wall_s - 1.0,
+        "piece_wall_s": {"draws": 60.0, "test_c": 150.0},
+    }
+
+
+def _write(
+    records: Path,
+    record: dict[str, Any],
+    *,
+    commit: str = COMMIT,
+    seed: int | None = None,
+    wall_s: float = 300.0,
+) -> None:
+    records.mkdir(exist_ok=True)
+    if seed is not None:
+        record = {**record, "measurement_seed": seed}
+    name = f"routing_{record['arm']}_{record['replicate']:04d}.json"
+    doc = {"record": record, "provenance": _provenance(commit, wall_s)}
+    (records / name).write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _one_run(tmp_path: Path, *, seed: int | None = None) -> Path:
+    """Two null and two (ii) records of one run, at one commit and one seed."""
+    records = tmp_path / "records"
+    for r in (0, 1):
+        _write(records, _null_record(r), seed=seed, wall_s=100.0 + r)
+        _write(records, _generator_record(r), seed=seed, wall_s=300.0 + r)
+    return records
+
+
+def _zones(tmp_path: Path) -> Path:
+    zones = tmp_path / "zones.json"
+    zones.write_text(
+        json.dumps({"effect_threshold": 1e-4, "auc_floor": 0.55, "phase5_floor": None})
     )
-    def test_records_of_two_runs_are_refused(
-        self, driver: ModuleType, tmp_path: Path, rows: list[tuple[str, float]]
-    ) -> None:
-        records = self._records(tmp_path, rows)
-        zones = tmp_path / "zones.json"
-        zones.write_text(
-            json.dumps({"effect_threshold": 0.1, "auc_floor": 0.55, "phase5_floor": None})
-        )
-        out = tmp_path / "routing.json"
-        argv = ["compose", "--records", str(records), "--zones", str(zones), "--out", str(out)]
-        with pytest.raises(SystemExit) as refused:
-            driver.main(argv)
-        assert refused.value.code not in (0, None)
-        assert not out.exists()
+    return zones
+
+
+def _compose(driver: ModuleType, records: Path, tmp_path: Path) -> tuple[int | str | None, Path]:
+    """Run ``compose``; return its exit code (0 when it returns) and where it writes."""
+    out = tmp_path / "routing.json"
+    argv = [
+        "compose",
+        "--records",
+        str(records),
+        "--zones",
+        str(_zones(tmp_path)),
+        "--out",
+        str(out),
+    ]
+    try:
+        return driver.main(argv), out
+    except SystemExit as refused:
+        return refused.code, out
+
+
+class TestCompose:
+    """Oracle: the producer's record shapes (``generator_routing.record_failures`` passes each
+    helper's record, checked below) and the run the lock-in routing reads, one commit, one c across
+    the generator arms, the null arm at its own c = 1, and ``RNG_SEED``."""
+
+    def test_the_helpers_records_are_well_formed(self, driver: ModuleType) -> None:
+        assert driver.gr.record_failures(_null_record(0)) == []
+        assert driver.gr.record_failures(_generator_record(0)) == []
 
     def test_records_of_one_run_compose(self, driver: ModuleType, tmp_path: Path) -> None:
-        """The control for the refusal above: the same records at one commit and one c pass."""
-        records = self._records(tmp_path, [("a" * 40, 0.5), ("a" * 40, 0.5)])
-        zones = tmp_path / "zones.json"
-        zones.write_text(
-            json.dumps({"effect_threshold": 0.1, "auc_floor": 0.55, "phase5_floor": None})
-        )
-        out = tmp_path / "routing.json"
-        argv = ["compose", "--records", str(records), "--zones", str(zones), "--out", str(out)]
+        """The null arm at c = 1 beside the generators at c = 0.5 is one run. Until 2026-12-05 the c
+        check read the null records too and refused it, as it would every lock-in run at c != 1."""
+        code, out = _compose(driver, _one_run(tmp_path), tmp_path)
+        assert code == 0
+        doc = json.loads(out.read_text())
+        assert doc["n_null"] == 2 and set(doc["arms"]) == {"ii"}
+        assert doc["arms"]["ii"]["n"] == 2
+
+    @pytest.mark.parametrize("fault", ["two values of c", "two commits"])
+    def test_records_of_two_runs_are_refused(
+        self, driver: ModuleType, tmp_path: Path, fault: str
+    ) -> None:
+        records = _one_run(tmp_path)
+        if fault == "two values of c":
+            _write(records, _generator_record(1, c=1.0))
+        else:
+            _write(records, _generator_record(1), commit="b" * 40)
+        code, out = _compose(driver, records, tmp_path)
+        assert code not in (0, None)
+        assert not out.exists()
+
+    @pytest.mark.parametrize("where", ["alone", "among the lock-in run's"])
+    def test_a_measurement_record_is_refused(
+        self, driver: ModuleType, tmp_path: Path, where: str
+    ) -> None:
+        """A pilot's records never enter the lock-in routing: alone, or one of them mixed in."""
+        if where == "alone":
+            records = _one_run(tmp_path, seed=PILOT_SEED)
+        else:
+            records = _one_run(tmp_path)
+            _write(records, _generator_record(1), seed=PILOT_SEED)
+        code, out = _compose(driver, records, tmp_path)
+        assert code not in (0, None)
+        assert not out.exists()
+
+    def test_a_pilots_records_alone_raise_on_their_seed(
+        self, driver: ModuleType, tmp_path: Path
+    ) -> None:
+        """The run audit passes a pilot's records (one run, one seed); the lock-in rule refuses
+        them. Oracle: the audit's verdict on the same records, read first."""
+        records = _one_run(tmp_path, seed=PILOT_SEED)
+        assert driver.run_failures(driver.read_records(records)) == []
+        with pytest.raises(ValueError):
+            driver.compose(records, _zones(tmp_path))
+
+    def test_a_record_the_audit_fails_is_refused(self, driver: ModuleType, tmp_path: Path) -> None:
+        """A locus present at Test A's p = 0.3, which the routing would read past without a word."""
+        records = _one_run(tmp_path)
+        _write(records, {**_generator_record(1), "test_a_p": 0.3})
+        code, out = _compose(driver, records, tmp_path)
+        assert code not in (0, None)
+        assert not out.exists()
+
+
+# ------------------------------------------------------------- the pre-R pilot's measurement mode
+
+
+class TestTheMeasurementMode:
+    """``--measurement-seed`` through the driver's own ``main``, the replicate stubbed. Oracle: the
+    seed written out by hand, which the spec handed to the replicate must carry, and the lock-in
+    task's spec built independently at ``RNG_SEED``'s value."""
+
+    def _task(self, tmp_path: Path, index: int, *seed: str) -> list[str]:
+        out = str(tmp_path / "records")
+        return ["task", "--index", str(index), "--c-phi", "0.5", *seed, "--out", out]
+
+    def test_a_task_draws_at_the_pilots_seed_and_records_it(
+        self, driver: ModuleType, drawn: list[Any], tmp_path: Path
+    ) -> None:
+        argv = self._task(tmp_path, 800, "--measurement-seed", str(PILOT_SEED))
         assert driver.main(argv) == 0
-        assert json.loads(out.read_text())["n_null"] == 2
+        (spec,) = drawn
+        assert spec.master_seed == PILOT_SEED
+        doc = json.loads((tmp_path / "records" / "routing_ii_0000.json").read_text())
+        assert doc["record"] == {
+            "arm": "ii",
+            "replicate": 0,
+            "c_phi": 0.5,
+            "measurement_seed": PILOT_SEED,
+        }
+        assert doc["provenance"]["piece_wall_s"] == {"draws": 0.25}
+        assert doc["provenance"]["cpu_s"] >= 0.0
+
+    def test_the_lock_in_task_draws_and_records_as_before(
+        self, driver: ModuleType, drawn: list[Any], tmp_path: Path
+    ) -> None:
+        """Without the option: the spec at ``RNG_SEED``, and the record the replicate returned,
+        byte for byte, with no seed in it."""
+        assert driver.main(self._task(tmp_path, 900)) == 0
+        (spec,) = drawn
+        assert spec.master_seed == LOCK_IN_SEED
+        assert (
+            spec == driver.gr.arm_specs("ii", c_phi=0.5, seed=LOCK_IN_SEED, n_replicates=101)[100]
+        )
+        text = (tmp_path / "records" / "routing_ii_0100.json").read_text()
+        doc = json.loads(text)
+        assert set(doc) == {"record", "provenance"}
+        record = json.dumps({"arm": "ii", "replicate": 100, "c_phi": 0.5})
+        assert text.startswith('{"record": ' + record + ', "provenance": ')
+
+    def test_the_plan_draws_at_the_pilots_seed(
+        self, driver: ModuleType, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        seen: list[Any] = []
+        real = driver.gr.arm_specs
+
+        def arm_specs(label: str, **kw: Any) -> Any:
+            seen.append(kw.get("seed"))
+            return real(label, **kw)
+
+        driver.gr.arm_specs = arm_specs
+        try:
+            assert driver.main(["plan", "--measurement-seed", str(PILOT_SEED)]) == 0
+            assert driver.main(["plan"]) == 0
+        finally:
+            driver.gr.arm_specs = real
+        assert seen == [PILOT_SEED] * 4 + [None] * 4
+        assert capsys.readouterr().out.splitlines()[-1] == "3400 tasks"
+
+    @pytest.mark.parametrize("step", ["plan", "task"])
+    @pytest.mark.parametrize("seed", [LOCK_IN_SEED, 2026120502, 0])
+    def test_another_seed_draws_nothing(
+        self, driver: ModuleType, drawn: list[Any], tmp_path: Path, step: str, seed: int
+    ) -> None:
+        """The seed is the one fixed in code before any replicate; ``RNG_SEED`` is not a
+        measurement's."""
+        called: list[str] = []
+        real = driver.gr.arm_specs
+
+        def arm_specs(label: str, **kw: Any) -> Any:
+            called.append(label)
+            return real(label, **kw)
+
+        driver.gr.arm_specs = arm_specs
+        argv = (
+            ["plan", "--measurement-seed", str(seed)]
+            if step == "plan"
+            else self._task(tmp_path, 800, "--measurement-seed", str(seed))
+        )
+        try:
+            with pytest.raises(SystemExit) as refused:
+                driver.main(argv)
+        finally:
+            driver.gr.arm_specs = real
+        assert refused.value.code not in (0, None)
+        assert called == [] and drawn == []
+        assert not (tmp_path / "records").exists()
+
+    @pytest.mark.parametrize(
+        ("held", "seed"), [(None, PILOT_SEED), (PILOT_SEED, None)], ids=["lock-in", "pilot"]
+    )
+    def test_a_task_held_at_another_seed_is_refused_not_skipped(
+        self,
+        driver: ModuleType,
+        drawn: list[Any],
+        tmp_path: Path,
+        held: int | None,
+        seed: int | None,
+    ) -> None:
+        """A lock-in record in a pilot's directory is not the pilot's task done, nor the reverse."""
+        records = tmp_path / "records"
+        _write(records, _generator_record(0), seed=held)
+        before = (records / "routing_ii_0000.json").read_bytes()
+        option = [] if seed is None else ["--measurement-seed", str(seed)]
+        with pytest.raises(SystemExit) as refused:
+            driver.main(self._task(tmp_path, 800, *option))
+        assert refused.value.code not in (0, None)
+        assert drawn == []
+        assert (records / "routing_ii_0000.json").read_bytes() == before
+
+    @pytest.mark.parametrize("seed", [None, PILOT_SEED], ids=["lock-in", "pilot"])
+    def test_a_task_held_at_its_own_seed_is_skipped(
+        self, driver: ModuleType, drawn: list[Any], tmp_path: Path, seed: int | None
+    ) -> None:
+        """The control for the refusal above."""
+        _write(tmp_path / "records", _generator_record(0), seed=seed)
+        option = [] if seed is None else ["--measurement-seed", str(seed)]
+        assert driver.main(self._task(tmp_path, 800, *option)) == 0
+        assert drawn == []
+
+    def test_an_unreadable_held_task_is_refused(
+        self, driver: ModuleType, drawn: list[Any], tmp_path: Path
+    ) -> None:
+        records = tmp_path / "records"
+        records.mkdir()
+        (records / "routing_ii_0000.json").write_text("{not json")
+        with pytest.raises(SystemExit) as refused:
+            driver.main(self._task(tmp_path, 800))
+        assert refused.value.code not in (0, None)
+        assert drawn == []
+
+
+def _keys(node: Any) -> set[str]:
+    """Every key anywhere in a JSON tree."""
+    if isinstance(node, dict):
+        return set(node).union(*(_keys(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(_keys(v) for v in node))
+    return set()
+
+
+class TestTheAudit:
+    """The pilot's reading: the record audit's failures and each arm's cost. Oracle: the planted
+    provenance, and the design note's rule that no p, effect, interval or routing count is read."""
+
+    def _audit(self, driver: ModuleType, records: Path, tmp_path: Path) -> tuple[int, Any]:
+        out = tmp_path / "pilot_audit.json"
+        code = driver.main(["audit", "--records", str(records), "--out", str(out)])
+        return code, json.loads(out.read_text())
+
+    def test_the_audit_reads_the_cost_and_no_p(self, driver: ModuleType, tmp_path: Path) -> None:
+        code, doc = self._audit(driver, _one_run(tmp_path, seed=PILOT_SEED), tmp_path)
+        assert code == 0
+        assert doc["kind"] == driver.AUDIT_KIND
+        assert doc["record_failures"] == []
+        assert doc["records"] == 4 and doc["seeds"] == [PILOT_SEED] and doc["commits"] == [COMMIT]
+        assert set(doc["arms"]) == {"null", "ii"}
+        ii = doc["arms"]["ii"]
+        assert ii["replicates"] == [0, 1]
+        assert ii["cost"]["tasks"] == 2
+        assert ii["cost"]["wall_s"] == {"min": 300.0, "median": 300.5, "max": 301.0}
+        assert ii["cpu_s"] == {"n": 2, "min": 299.0, "median": 299.5, "max": 300.0}
+        assert ii["piece_wall_s"]["test_c"] == {"n": 2, "min": 150.0, "median": 150.0, "max": 150.0}
+        read = driver.gr.GENERATOR_RECORD_KEYS - {"arm", "replicate"}
+        assert _keys(doc).isdisjoint(read)
+
+    def test_the_audit_names_two_seeds(self, driver: ModuleType, tmp_path: Path) -> None:
+        """Every record well formed and one commit: the mix of seeds alone is the failure."""
+        records = _one_run(tmp_path)
+        _write(records, _generator_record(1, arm="v"), seed=PILOT_SEED)
+        code, doc = self._audit(driver, records, tmp_path)
+        assert code == 1
+        assert len(doc["record_failures"]) == 1
+        assert sorted(doc["seeds"], key=str) == [PILOT_SEED, "RNG_SEED"]
+
+    def test_the_audit_names_a_malformed_record(self, driver: ModuleType, tmp_path: Path) -> None:
+        records = _one_run(tmp_path, seed=PILOT_SEED)
+        _write(records, {**_generator_record(1), "p5_interval": [None, None]}, seed=PILOT_SEED)
+        code, doc = self._audit(driver, records, tmp_path)
+        assert code == 1 and len(doc["record_failures"]) == 1
+
+    def test_the_audit_is_written_once(self, driver: ModuleType, tmp_path: Path) -> None:
+        records = _one_run(tmp_path, seed=PILOT_SEED)
+        self._audit(driver, records, tmp_path)
+        out = tmp_path / "pilot_audit.json"
+        before = out.read_bytes()
+        with pytest.raises(SystemExit) as refused:
+            driver.main(["audit", "--records", str(records), "--out", str(out)])
+        assert refused.value.code not in (0, None)
+        assert out.read_bytes() == before
 
 
 # ------------------------------------------------------------------------------------ the job file
@@ -303,6 +639,8 @@ class TestTheJob:
         assert "DRIVER=scripts/study1_generator_routing.py" in code
         assert code.index('mkdir -p "$OUTDIR/logs"') < code.index("tee ")
         assert "--c-phi" not in code  # c is read from the verdict, never typed
+        # The lock-in run draws at RNG_SEED: no measurement seed reaches its tasks.
+        assert "--measurement-seed" not in code
 
     def test_a_pack_runs_its_tasks_at_the_verdict(self, pinned: PinnedJob) -> None:
         """The last pack, 3,240 .. 3,399: each task once, each passed the verdict."""
