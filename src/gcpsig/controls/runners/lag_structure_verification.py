@@ -101,7 +101,7 @@ from gcpsig.supervised.level_locus import (
     in_correlation_region,
     in_level_share_region,
 )
-from gcpsig.supervised.test_b import run_test_b_on_features
+from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 
 #: Seed of the verification. Fixed here, before any replicate; distinct from 2026091703/04.
 SEED: Final[int] = 2026091805
@@ -234,11 +234,19 @@ def measure_replicate(
         exploratory_reason=EXPLORATORY_REASON,
         tau=SUBPATH_TAU_HEADLINE,
     )
+    return {"cell": cell.label, "replicate": replicate, **lag_fields(res)}
+
+
+def lag_fields(res: TestBResult) -> dict[str, Any]:
+    """Return what a replicate's record reads off its Test B: the lag reading and the regions.
+
+    Split out of :func:`measure_replicate` on 2026-12-05 so the §7.6 / §7.8-C2 follow-up
+    measurement (:mod:`gcpsig.controls.runners.level_locus_followup`) records the same fields, read
+    the same way, on the central and the period rule's Test B; the record is unchanged.
+    """
     contrast, contrast_se = lag_contrast(res)
     cov = res.lag_excess_covariance
     return {
-        "cell": cell.label,
-        "replicate": replicate,
         "reading": classify_lag_structure(res).value,
         "lag_excess": [res.lag_excess[k] for k in sorted(res.lag_excess)],
         "lag_se": [float(np.sqrt(cov[k, k])) for k in range(cov.shape[0])],
