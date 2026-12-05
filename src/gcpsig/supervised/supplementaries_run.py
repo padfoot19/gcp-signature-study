@@ -11,11 +11,26 @@ prepare functions, runs the three that can run, and returns the record's body. T
 main-set outcome composer reads it into §12.1's ledger
 (:func:`gcpsig.supervised.main_set_outcome.read_supplementaries_record`).
 
-- **A1, the lagged correlation:** Phase 5's central windows and their matched baselines, built as
-  Phase 5's primary arm builds them: :func:`gcpsig.network.phase5_run.prepare_phase5` on the period
-  blocks Phase 3's prepare built, then :func:`gcpsig.network.inputs.central_windows` on the archive
-  (:data:`A1_WINDOWS`). Its null draws come from its own stream
-  (:data:`gcpsig.network.lagged.LAGGED_NULL_STREAM`), K's §6.7 count of them.
+- **A1, the lagged correlation, on both window sets** (:data:`A1_WINDOWS`):
+
+  - **its central half**, always: Phase 5's central windows and their matched baselines, built as
+    Phase 5's primary arm builds them: :func:`gcpsig.network.phase5_run.prepare_phase5` on the
+    period blocks Phase 3's prepare built, then :func:`gcpsig.network.inputs.central_windows` on the
+    archive;
+  - **its period half**, when Phase 5's period reading carried (the Phase-5 record's ``carrier``,
+    read from ``--phase5-record`` by :func:`read_phase5_carrier`): Phase 5's period tiles, each
+    block's kept positions on the event's schedule and its five shadows, read through the tile
+    iteration Phase 5's own period reading reads
+    (:func:`gcpsig.network.inputs.block_tile_starts`, :func:`~gcpsig.network.inputs.block_triples`),
+    each tile against its own lagged null, then the event schedule's tiles against the shadows'
+    (:func:`gcpsig.network.lagged.lagged_period_reading`). It runs over a process pool spawned once
+    over blocks (:func:`lagged_period_triples`), holding only triples. Otherwise it is recorded not
+    run with the reason: the central reading carried, Phase 5 was not run, or its record names no
+    carrier.
+
+  Its null draws come from its own stream (:data:`gcpsig.network.lagged.LAGGED_NULL_STREAM`), K's
+  §6.7 count of them, keyed by each window's start, so the draws do not depend on the order or the
+  process a window is read in.
 - **A2, the sub-window scan:** Test A's central windows at the headline T and their matched
   baselines, from :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s headline matches, each
   window built as Test A's contrast builds it (:data:`A2_WINDOWS`). It draws nothing.
@@ -37,6 +52,14 @@ the record is shown to be that run's: the same kind of run, released on the same
 period-rule events as the blocks rebuilt here (:func:`phase3_record_failures`). The record's
 sha256 is carried, so the composer ties it to the Phase-3 record it reads.
 
+**A1's period half reads Phase 5's carrier from the Phase-5 record, not recomputed,** for the same
+reason: the carrying reading is twice the smaller of two permutation p's
+(:func:`gcpsig.network.period.phase5_two_rules`), and a near tie could fall the other way. The
+record is read only if it is this run's, checked as the Phase-3 record is
+(:func:`phase5_record_failures`), and its events and period-rule events are the ones rebuilt here
+(:func:`lagged_correlation`). Its sha256 is carried, so the composer ties it to the Phase-5 record
+it reads.
+
 Nothing here carries a p: §7.8 names no test of any supplementary (§12.1, amendment 2026-11-28,
 sixth entry).
 
@@ -49,34 +72,47 @@ References
   own null), 2026-11-28 (sixth entry: no p where no test is named), 2026-11-29 (eighth entry: the
   Phase-1 hold).
 - ``docs/commitment_registry.yaml``: ``s1-section-7-8-supplementaries``.
-- ``docs/phase3_diagnostics.md`` 2026-12-04: the run's cost on the main set, measured.
+- ``docs/phase3_diagnostics.md`` 2026-12-04: the run's cost on the main set, measured; 2026-12-05:
+  A1 on both window sets, priced.
+- ``docs/preregistration_design_notes.md`` 2026-12-05, item 1: A1 on both window sets.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
+import multiprocessing
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Final, cast
+
+import numpy as np
+import numpy.typing as npt
 
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.eventset.index import ArchiveIndex
 from gcpsig.mmd.permutation import ProtocolViolationError
-from gcpsig.network.inputs import central_windows
+from gcpsig.network.inputs import block_tile_starts, block_triples, central_windows
 from gcpsig.network.lagged import (
     LAGGED_NULL_STREAM,
     LaggedCorrelationResult,
+    LaggedPeriodResult,
+    lag_augmented_triple,
+    lagged_period_reading,
+    require_lagged_reading,
     run_lagged_correlation,
 )
-from gcpsig.network.phase5_run import Phase5Config, prepare_phase5, window_source
+from gcpsig.network.phase5_run import Phase5Config, PreparedPhase5, prepare_phase5, window_source
 from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised.period_rule import Half, Rule
 from gcpsig.supervised.phase3.driver import PreparedPhase3
+from gcpsig.supervised.phase3.period import PeriodBlocks
 from gcpsig.supervised.phase3.run import HEADLINE_T, Phase3Config
 from gcpsig.supervised.supplementary import (
     SUPPLEMENTARY_DEPTH,
@@ -90,23 +126,24 @@ from gcpsig.supervised.supplementary import (
 
 #: The record's file name, under the driver's ``--out``.
 RECORD_FILE: Final[str] = "supplementaries_record.json"
-#: The record's form; a record of another version is not this module's.
-SCHEMA_VERSION: Final[int] = 1
+#: The record's form; a record of another version is not this module's. Version 2 (2026-12-05)
+#: adds A1's period half and the Phase-5 record its carrier was read from.
+SCHEMA_VERSION: Final[int] = 2
 
-#: Which windows A1 reads. A fork, decided below; recommended ``"central"``: Phase 5's central windows and
-#: their matched baselines, the input :func:`gcpsig.network.lagged.run_lagged_correlation` names,
-#: and the reading §6.7's other two exploratory entries, D² and 1/IPR, are read from (the primary
-#: arm's central block; :class:`gcpsig.supervised.ledger.Phase5LedgerValues`). §7.8 reports A1
-#: "alongside the zero-lag Phase 5 result", which since amendment 2026-11-25 has a period reading
-#: of its own, and §5.3's carrying-reading rule names Test A's readings, not Phase 5's or §7.8's.
-#: Alternatives: ``"carrying"``, Phase 5's period tiles and their shadows where its period reading
-#: carries (about 27 times the windows, each tile against its own lagged null); ``"both"``.
-#: DECIDED 2026-12-05 by the owner: ``"both"``, the central windows always and Phase 5's period
-#: tiles against their shadows when Phase 5's period reading carries
-#: (``docs/preregistration_design_notes.md`` 2026-12-05, item 1; priced in
-#: ``docs/phase3_diagnostics.md`` 2026-12-05). Only the central half is built, so the value stays
-#: ``"central"`` until the period half is: the post-lock run owes that half before it runs.
-A1_WINDOWS: Final[str] = "central"
+#: Which windows A1 reads. A fork; the recommended value was ``"central"``: Phase 5's central
+#: windows and their matched baselines, the input
+#: :func:`gcpsig.network.lagged.run_lagged_correlation` names, and the reading §6.7's other two
+#: exploratory entries, D² and 1/IPR, are read from (the primary arm's central block;
+#: :class:`gcpsig.supervised.ledger.Phase5LedgerValues`). Alternatives: ``"carrying"``, Phase 5's
+#: period tiles and their shadows where its period reading carries (about 27 times the windows, each
+#: tile against its own lagged null); ``"both"``. DECIDED 2026-12-05 by the owner: ``"both"``, the
+#: central windows always and Phase 5's period tiles against their shadows when Phase 5's period
+#: reading carries (``docs/preregistration_design_notes.md`` 2026-12-05, item 1; priced in
+#: ``docs/phase3_diagnostics.md`` 2026-12-05). §7.8 reports A1 "alongside the zero-lag Phase 5
+#: result", which since amendment 2026-11-25 has a period reading of its own, so a central-only A1
+#: could sit beside a reading that did not decide. Built 2026-12-05: :func:`lagged_correlation`
+#: refuses any other value before a window is read.
+A1_WINDOWS: Final[str] = "both"
 
 #: Which windows A2 scans. A fork, decided below; recommended ``"central"``: Test A's central windows at the
 #: headline T and their matched baselines, the input
@@ -139,8 +176,27 @@ NOT_RUN: Final[dict[str, str]] = {
 }
 #: The three the run runs, by ledger key.
 RUN: Final[tuple[str, ...]] = ("lagged_correlation", "sub_window_scan", "per_event_distribution")
-#: The streams the run draws from beside the root seed: A1's null draws, its own.
+#: The streams the run draws from beside the root seed: A1's null draws, its own, for both halves.
 STREAMS: Final[dict[str, int]] = {"lagged_null": LAGGED_NULL_STREAM}
+
+#: Why A1's period half is not run: Phase 5's central reading carried.
+NOT_RUN_A1_PERIOD_CENTRAL_CARRIED: Final[str] = (
+    "Not run: Phase 5's central reading carried (the Phase-5 record's carrier is central), so A1 "
+    "reads the central windows alone; its period half reads Phase 5's period tiles only when Phase "
+    "5's period reading carries (docs/preregistration_design_notes.md 2026-12-05, item 1)."
+)
+#: Why A1's period half is not run: no Phase-5 record was given.
+NOT_RUN_A1_PERIOD_NO_PHASE5: Final[str] = (
+    "Not run: Phase 5 was not run (no Phase-5 record was given), so which of its readings carried "
+    "is not known; A1's period half reads Phase 5's period tiles only when Phase 5's period reading "
+    "carries (docs/preregistration_design_notes.md 2026-12-05, item 1)."
+)
+#: Why A1's period half is not run: the Phase-5 record names no carrier.
+NOT_RUN_A1_PERIOD_NO_CARRIER: Final[str] = (
+    "Not run: the Phase-5 record names no carrier, so which of its readings carried is not known; "
+    "A1's period half reads Phase 5's period tiles only when Phase 5's period reading carries "
+    "(docs/preregistration_design_notes.md 2026-12-05, item 1)."
+)
 
 
 class Phase3RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
@@ -149,6 +205,62 @@ class Phase3RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other 
     def __init__(self, failures: Sequence[str]) -> None:
         super().__init__("; ".join(failures))
         self.failures = tuple(failures)
+
+
+class Phase5RecordRefused(ValueError):  # noqa: N818 -- a refusal, as the other drivers name theirs
+    """The Phase-5 record cannot be read as this run's, with every reason found."""
+
+    def __init__(self, failures: Sequence[str]) -> None:
+        super().__init__("; ".join(failures))
+        self.failures = tuple(failures)
+
+
+def _identity_failures(
+    doc: Mapping[str, Any],
+    what: str,
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+) -> list[str]:
+    """Return why ``doc`` is not a record of this run's kind, Phase-1 verdict, span and registry."""
+    failures: list[str] = []
+    kind = doc.get("synthetic_stand_in")
+    if kind is not synthetic_stand_in:
+        failures.append(
+            f"{what}'s synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
+        )
+    seen = doc.get("phase1_verdict")
+    if phase1_verdict is None:
+        if seen is not None:
+            failures.append(f"{what} names a Phase-1 verdict, this dry run none: {seen!r}")
+    elif not isinstance(seen, dict) or any(
+        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
+    ):
+        failures.append(
+            f"{what} was released on another Phase-1 verdict or at another commit: "
+            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
+        )
+    if doc.get("span") != dict(span):
+        failures.append(f"{what} read the span {doc.get('span')!r}, this run {span}")
+    registry = doc.get("registry")
+    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
+    if recorded_sha != registry_sha256:
+        failures.append(f"{what} read the registry {recorded_sha!r}, this run {registry_sha256}")
+    return failures
+
+
+def _manifest_failures(
+    provenance: Mapping[str, Any], what: str, *, synthetic_stand_in: bool
+) -> list[str]:
+    """Return why a real run's record was not written from a clean tree; a dry run's passes."""
+    manifest = provenance.get("import_manifest")
+    if not synthetic_stand_in and not (
+        isinstance(manifest, dict) and manifest.get("clean") is True
+    ):
+        return [f"{what} was written from a tree that was not clean"]
+    return []
 
 
 @dataclass(frozen=True)
@@ -190,33 +302,14 @@ def phase3_record_failures(
     The period rule's events are checked against the blocks rebuilt here once they are built
     (:func:`per_event_reading`).
     """
-    failures: list[str] = []
-    kind = doc.get("synthetic_stand_in")
-    if kind is not synthetic_stand_in:
-        failures.append(
-            f"the Phase-3 record's synthetic_stand_in reads {kind!r}, this run's {synthetic_stand_in}"
-        )
-    seen = doc.get("phase1_verdict")
-    if phase1_verdict is None:
-        if seen is not None:
-            failures.append(
-                f"the Phase-3 record names a Phase-1 verdict, this dry run none: {seen!r}"
-            )
-    elif not isinstance(seen, dict) or any(
-        seen.get(key) != phase1_verdict.get(key) for key in ("sha256", "git_commit")
-    ):
-        failures.append(
-            "the Phase-3 record was released on another Phase-1 verdict or at another commit: "
-            f"{seen!r}, this run's {dict(phase1_verdict)!r}"
-        )
-    if doc.get("span") != dict(span):
-        failures.append(f"the Phase-3 record read the span {doc.get('span')!r}, this run {span}")
-    registry = doc.get("registry")
-    recorded_sha = registry.get("sha256") if isinstance(registry, dict) else None
-    if recorded_sha != registry_sha256:
-        failures.append(
-            f"the Phase-3 record read the registry {recorded_sha!r}, this run {registry_sha256}"
-        )
+    failures = _identity_failures(
+        doc,
+        "the Phase-3 record",
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+    )
     # The composer's comparison, exact by value and type: imported here, since the composer
     # imports this module.
     from gcpsig.supervised.main_set_outcome import _json_equal
@@ -232,11 +325,11 @@ def phase3_record_failures(
                 f"the Phase-3 record's exploratory reason is {provenance.get('exploratory_reason')!r}, "
                 f"this run's {config.exploratory_reason!r}"
             )
-        manifest = provenance.get("import_manifest")
-        if not synthetic_stand_in and not (
-            isinstance(manifest, dict) and manifest.get("clean") is True
-        ):
-            failures.append("the Phase-3 record was written from a tree that was not clean")
+        failures.extend(
+            _manifest_failures(
+                provenance, "the Phase-3 record", synthetic_stand_in=synthetic_stand_in
+            )
+        )
     try:
         _carrying(doc, path="", sha256="")
     except (KeyError, TypeError, ValueError) as unreadable:
@@ -299,6 +392,130 @@ def read_carrying_reading(
     if failures:
         raise Phase3RecordRefused(failures)
     return _carrying(doc, path=str(Path(path).resolve()), sha256=hashlib.sha256(data).hexdigest())
+
+
+@dataclass(frozen=True)
+class Phase5Carrier:
+    """What A1 reads from the Phase-5 record: the reading that carried Phase 5, and whom it read."""
+
+    #: The primary arm's carrying reading; ``None`` where the record names none.
+    carrier: Rule | None
+    #: Phase 5's matched events, in its order: A1's central half reads the same matches.
+    event_ids: tuple[int, ...]
+    #: The period rule's events in block order: A1's period half reads the same blocks.
+    period_event_ids: tuple[int, ...]
+    path: str
+    sha256: str
+
+
+def phase5_record_failures(
+    doc: Mapping[str, Any],
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> list[str]:
+    """Return every reason ``doc`` is not the Phase-5 record of the run this one rebuilds.
+
+    The Phase-3 record's checks (:func:`phase3_record_failures`), on what the Phase-5 driver
+    writes (``scripts/study1_phase5_run.py``):
+
+    - its **kind**, the **Phase-1 verdict** its hold released it on (by sha256 and commit), its
+      **span** and its **registry** by sha256: this run's;
+    - its **configuration**, which its provenance carries: K's registered values as this run reads
+      them (:meth:`gcpsig.network.phase5_run.Phase5Config.from_registered`), compared exactly, the
+      exploratory reason among them;
+    - a real run's **import manifest** is clean;
+    - its primary **carrier** is central, period or none, and its events and period-rule events
+      are lists of event ids.
+
+    Its events and period-rule events are checked against Phase 5's matches and the blocks
+    rebuilt here once they are built (:func:`lagged_correlation`).
+    """
+    failures = _identity_failures(
+        doc,
+        "the Phase-5 record",
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+    )
+    from gcpsig.supervised.main_set_outcome import _json_equal
+
+    provenance = doc.get("provenance")
+    if not isinstance(provenance, dict):
+        failures.append("the Phase-5 record carries no provenance")
+    else:
+        if not _json_equal(provenance.get("config"), asdict(config)):
+            failures.append(
+                "the Phase-5 record's configuration is not this run's registered values"
+            )
+        failures.extend(
+            _manifest_failures(
+                provenance, "the Phase-5 record", synthetic_stand_in=synthetic_stand_in
+            )
+        )
+    try:
+        _phase5_carrier(doc, path="", sha256="")
+    except (KeyError, TypeError, ValueError) as unreadable:
+        failures.append(f"the Phase-5 record's carrier cannot be read: {unreadable!r}")
+    return failures
+
+
+def _phase5_carrier(doc: Mapping[str, Any], *, path: str, sha256: str) -> Phase5Carrier:
+    reading = doc["primary"]["reading"]
+    if not isinstance(reading, dict):
+        raise TypeError(f"the primary reading {reading!r} is not an object")
+    carrier = reading.get("carrier")
+    if carrier not in (None, "central", "period"):
+        raise ValueError(f"the carrying reading {carrier!r} is neither central nor period")
+    return Phase5Carrier(
+        carrier=cast("Rule | None", carrier),
+        event_ids=tuple(int(e) for e in doc["events"]),
+        period_event_ids=tuple(int(e) for e in doc["period_events"]),
+        path=path,
+        sha256=sha256,
+    )
+
+
+def read_phase5_carrier(
+    path: Path,
+    *,
+    synthetic_stand_in: bool,
+    phase1_verdict: Mapping[str, Any] | None,
+    span: Mapping[str, str],
+    registry_sha256: str,
+    config: Phase5Config,
+) -> Phase5Carrier:
+    """Read the Phase-5 record's carrier, refusing a record that is not this run's.
+
+    Raises
+    ------
+    Phase5RecordRefused
+        If the file cannot be read as JSON, or :func:`phase5_record_failures` finds anything.
+    """
+    try:
+        data = Path(path).read_bytes()
+        doc = json.loads(data)
+    except (OSError, ValueError) as unreadable:
+        raise Phase5RecordRefused([f"the Phase-5 record cannot be read: {unreadable}"]) from None
+    if not isinstance(doc, dict):
+        raise Phase5RecordRefused([f"the Phase-5 record {path} is not a JSON object"])
+    failures = phase5_record_failures(
+        doc,
+        synthetic_stand_in=synthetic_stand_in,
+        phase1_verdict=phase1_verdict,
+        span=span,
+        registry_sha256=registry_sha256,
+        config=config,
+    )
+    if failures:
+        raise Phase5RecordRefused(failures)
+    return _phase5_carrier(
+        doc, path=str(Path(path).resolve()), sha256=hashlib.sha256(data).hexdigest()
+    )
 
 
 # ------------------------------------------------------------------------------- the analyses
@@ -400,16 +617,175 @@ def sub_window_scan(
     return result, windows.event_ids
 
 
+F64 = npt.NDArray[np.float64]
+#: One block of A1's period half, as a worker is given it: the archive, the block's schedule, its
+#: shadow weeks, its kept positions, and the null draws.
+_PeriodTask = tuple[str, tuple[datetime, ...], tuple[int, ...], npt.NDArray[np.bool_], int | None]
+
+
+def _lagged_period_block(task: _PeriodTask) -> F64:
+    """Return one block's ``(6, kept tiles, 3)`` lag-augmented triples, read from the archive.
+
+    Each tile is :func:`gcpsig.network.inputs.block_tile_starts`'s, built by Phase 5's primary
+    arm's window source and read by :func:`gcpsig.network.lagged.lag_augmented_triple` against its
+    own lagged null, seeded from the tile's start, one window held at a time.
+    """
+    processed_dir, starts, weeks, keep, null_draws = task
+    return block_triples(
+        window_source(processed_dir),
+        block_tile_starts(starts, weeks, keep),
+        functools.partial(lag_augmented_triple, null_draws=null_draws),
+    )
+
+
+def lagged_period_triples(
+    processed_dir: Path | str,
+    blocks: PeriodBlocks,
+    *,
+    null_draws: int | None,
+    workers: int = 1,
+) -> list[F64]:
+    """Return each block's ``(6, kept tiles, 3)`` lag-augmented triples: A1's period half's tiles.
+
+    The tiles are Phase 5's period tiles, the same seconds :func:`gcpsig.network.inputs.period_triples`
+    reads. With ``workers`` above 1 the blocks are read over one process pool, spawned once and
+    never recycled (``max_tasks_per_child`` hangs on 3.11 after workers × N tasks), each worker
+    returning a block's triples and holding one window at a time; the results come back in block
+    order. Each tile's null is seeded from its start (:func:`gcpsig.network.lagged.lagged_null_seed`),
+    so the triples do not depend on ``workers``.
+
+    Raises
+    ------
+    ValueError
+        If ``workers`` is below 1, or as :func:`gcpsig.network.lagged.lag_augmented_matrix` raises
+        on a tile; a refusal cancels the blocks not yet started.
+    """
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1; got {workers}")
+    tasks: list[_PeriodTask] = [
+        (str(processed_dir), tuple(starts), tuple(weeks), np.asarray(keep, dtype=bool), null_draws)
+        for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True)
+    ]
+    if workers == 1 or len(tasks) < 2:
+        return [_lagged_period_block(task) for task in tasks]
+    pool = ProcessPoolExecutor(
+        max_workers=min(workers, len(tasks)), mp_context=multiprocessing.get_context("spawn")
+    )
+    try:
+        futures = [pool.submit(_lagged_period_block, task) for task in tasks]
+        return [future.result() for future in futures]
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+@dataclass(frozen=True)
+class LaggedPeriodReading:
+    """A1's period half: its result, or why it was not run."""
+
+    result: LaggedPeriodResult | None
+    #: Why the period half was not run: Phase 5's carrier, or a tile its construction refuses.
+    not_run: str | None
+
+
 @dataclass(frozen=True)
 class LaggedReading:
-    """A1's result with the Phase-5 events it read, or why it was not run."""
+    """A1's two halves with the Phase-5 events the central one read, or why each was not run."""
 
     result: LaggedCorrelationResult | None
     #: Phase 5's matched events, in its order: the composer ties them to the Phase-5 record's.
     event_ids: tuple[int, ...]
     n_baselines: int
-    #: Why A1 was not run: a window its construction refuses.
+    #: Why the central half was not run: a window its construction refuses.
     not_run: str | None
+    #: The period half (:data:`A1_WINDOWS`).
+    period: LaggedPeriodReading
+
+
+def _lagged_central(
+    processed_dir: Path | str, matches: PreparedPhase5, config: Phase5Config
+) -> tuple[LaggedCorrelationResult | None, tuple[int, ...], int, str | None]:
+    """A1's central half; its windows are dropped when it returns, before the period half."""
+    central = central_windows(None, matches.matched, window_of=window_source(processed_dir))
+    try:
+        result = run_lagged_correlation(
+            central.events,
+            central.baselines,
+            null_draws=config.null_draws,
+            exploratory_reason=config.exploratory_reason,
+        )
+    except ProtocolViolationError:
+        raise
+    except ValueError as refused:
+        return (
+            None,
+            central.event_ids,
+            len(central.baselines),
+            f"Not run: the lag-augmented construction refused a window on the archive: {refused}",
+        )
+    return result, central.event_ids, len(central.baselines), None
+
+
+def period_half_not_run(phase5: Phase5Carrier | None) -> str | None:
+    """Return why A1's period half is not run under ``phase5``'s carrier, or ``None`` if it runs.
+
+    It runs only when the Phase-5 record's carrier is the period reading
+    (``docs/preregistration_design_notes.md`` 2026-12-05, item 1). Otherwise the reason is that
+    the central reading carried (:data:`NOT_RUN_A1_PERIOD_CENTRAL_CARRIED`), that no Phase-5 record
+    was given (:data:`NOT_RUN_A1_PERIOD_NO_PHASE5`), or that it names no carrier
+    (:data:`NOT_RUN_A1_PERIOD_NO_CARRIER`).
+    """
+    if phase5 is None:
+        return NOT_RUN_A1_PERIOD_NO_PHASE5
+    if phase5.carrier is None:
+        return NOT_RUN_A1_PERIOD_NO_CARRIER
+    if phase5.carrier == "central":
+        return NOT_RUN_A1_PERIOD_CENTRAL_CARRIED
+    return None
+
+
+def lagged_period(
+    processed_dir: Path | str,
+    blocks: PeriodBlocks,
+    *,
+    phase5: Phase5Carrier | None,
+    config: Phase5Config,
+    workers: int = 1,
+) -> LaggedPeriodReading:
+    """Return A1's period half where Phase 5's period reading carried, or why it was not run.
+
+    It runs only when the Phase-5 record's carrier is the period reading; otherwise it is recorded
+    not run with :func:`period_half_not_run`'s reason. A tile the lag-augmented construction
+    refuses records it not run with the refusal, as a central window does.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If K's null draws are below §6.7's without a reason.
+    """
+    why = period_half_not_run(phase5)
+    if why is not None:
+        return LaggedPeriodReading(None, why)
+    require_lagged_reading(
+        config.null_draws,
+        context="§7.8 lagged-correlation supplementary, its period half",
+        exploratory_reason=config.exploratory_reason,
+    )
+    try:
+        triples = lagged_period_triples(
+            processed_dir, blocks, null_draws=config.null_draws, workers=workers
+        )
+        result = lagged_period_reading(
+            triples, event_ids=blocks.event_ids, null_draws=config.null_draws
+        )
+    except ProtocolViolationError:
+        raise
+    except ValueError as refused:
+        return LaggedPeriodReading(
+            None,
+            f"Not run: the lag-augmented construction refused a period tile on the archive: "
+            f"{refused}",
+        )
+    return LaggedPeriodReading(result, None)
 
 
 def lagged_correlation(
@@ -421,23 +797,43 @@ def lagged_correlation(
     first_day: date,
     last_day: date,
     config: Phase5Config,
+    phase5: Phase5Carrier | None,
+    workers: int = 1,
 ) -> LaggedReading:
-    """Return A1 on Phase 5's central windows, prepared as Phase 5 prepares them.
+    """Return A1 on Phase 5's central windows, and on its period tiles where its period reading carried.
 
-    The windows are :func:`gcpsig.network.phase5_run.prepare_phase5`'s matches on Phase 3's period
-    blocks (the one helper both phases build them with), each built by Phase 5's primary arm's
-    window source. A window :func:`gcpsig.network.lagged.lag_augmented_matrix` refuses (an egg
-    with no valid second on a lag-shifted span, whose correlation is undefined) refuses the
-    analysis, which is then recorded not run with the refusal rather than ending the run.
+    The central windows are :func:`gcpsig.network.phase5_run.prepare_phase5`'s matches on Phase 3's
+    period blocks (the one helper both phases build them with), each built by Phase 5's primary
+    arm's window source; the period tiles are those blocks' (:func:`lagged_period`). A window
+    :func:`gcpsig.network.lagged.lag_augmented_matrix` refuses (an egg with no valid second on a
+    lag-shifted span, whose correlation is undefined) refuses its half, which is then recorded not
+    run with the refusal rather than ending the run.
+
+    ``phase5`` is the Phase-5 record's (:func:`read_phase5_carrier`), or ``None`` where none was
+    given. Its events and period-rule events must be the ones rebuilt here, before either half
+    reads a window.
 
     Raises
     ------
+    ValueError
+        If :data:`A1_WINDOWS` is not ``"both"``, before Phase 5's matches are drawn.
+    Phase5RecordRefused
+        If the Phase-5 record's events or period-rule events are not the ones rebuilt here: the
+        record was not written on this archive, or by this code.
     ProtocolViolationError
         If K's null draws are below §6.7's without a reason.
     """
-    if A1_WINDOWS != "central":
-        raise ValueError(f"A1_WINDOWS is {A1_WINDOWS!r}; only the central windows are built")
-    phase5 = prepare_phase5(
+    if A1_WINDOWS != "both":
+        raise ValueError(f"A1_WINDOWS is {A1_WINDOWS!r}; only 'both' is built")
+    if phase5 is not None and prepared.period.event_ids != phase5.period_event_ids:
+        raise Phase5RecordRefused(
+            [
+                "the period rule's events rebuilt here are not the Phase-5 record's: "
+                f"{list(prepared.period.event_ids)[:5]}... against "
+                f"{list(phase5.period_event_ids)[:5]}..."
+            ]
+        )
+    matches = prepare_phase5(
         registry,
         prepared.period,
         index=index,
@@ -445,24 +841,19 @@ def lagged_correlation(
         last_day=last_day,
         config=config,
     )
-    central = central_windows(None, phase5.matched, window_of=window_source(processed_dir))
-    try:
-        result = run_lagged_correlation(
-            central.events,
-            central.baselines,
-            null_draws=config.null_draws,
-            exploratory_reason=config.exploratory_reason,
+    rebuilt = tuple(planned.event_id for planned, _ in matches.matched)
+    if phase5 is not None and rebuilt != phase5.event_ids:
+        raise Phase5RecordRefused(
+            [
+                "Phase 5's events rebuilt here are not the Phase-5 record's: "
+                f"{list(rebuilt)[:5]}... against {list(phase5.event_ids)[:5]}..."
+            ]
         )
-    except ProtocolViolationError:
-        raise
-    except ValueError as refused:
-        return LaggedReading(
-            None,
-            central.event_ids,
-            len(central.baselines),
-            f"Not run: the lag-augmented construction refused a window on the archive: {refused}",
-        )
-    return LaggedReading(result, central.event_ids, len(central.baselines), None)
+    result, event_ids, n_baselines, not_run = _lagged_central(processed_dir, matches, config)
+    period = lagged_period(
+        processed_dir, matches.period, phase5=phase5, config=config, workers=workers
+    )
+    return LaggedReading(result, event_ids, n_baselines, not_run, period)
 
 
 @dataclass(frozen=True)
@@ -474,6 +865,8 @@ class SupplementariesRun:
     scan: SubWindowScanResult
     scan_event_ids: tuple[int, ...]
     lagged: LaggedReading
+    #: The Phase-5 record A1's period half read its carrier from; ``None`` where none was given.
+    phase5: Phase5Carrier | None
 
 
 def run_supplementaries(
@@ -487,16 +880,23 @@ def run_supplementaries(
     last_day: date,
     config: Phase3Config,
     phase5_config: Phase5Config,
+    phase5: Phase5Carrier | None,
+    workers: int = 1,
 ) -> SupplementariesRun:
     """Run C1, A2 and A1, in that order, on what ``prepared`` and Phase 5's prepare rebuilt.
 
     ``prepared`` is :func:`gcpsig.supervised.phase3.driver.prepare_phase3`'s on the archive at
-    ``config``; ``carrying`` the Phase-3 record's (:func:`read_carrying_reading`).
+    ``config``; ``carrying`` the Phase-3 record's (:func:`read_carrying_reading`); ``phase5`` the
+    Phase-5 record's (:func:`read_phase5_carrier`), or ``None``. ``workers`` reads A1's period
+    half over that many processes (:func:`lagged_period_triples`).
 
     Raises
     ------
     Phase3RecordRefused
         If the period rule's events are not the Phase-3 record's (:func:`per_event_reading`).
+    Phase5RecordRefused
+        If Phase 5's events or the period rule's are not the Phase-5 record's
+        (:func:`lagged_correlation`).
     ProtocolViolationError
         If K's null draws are below §6.7's without a reason (A1).
     """
@@ -510,8 +910,10 @@ def run_supplementaries(
         first_day=first_day,
         last_day=last_day,
         config=phase5_config,
+        phase5=phase5,
+        workers=workers,
     )
-    return SupplementariesRun(carrying, per_event, scan, scan_ids, lagged)
+    return SupplementariesRun(carrying, per_event, scan, scan_ids, lagged, phase5)
 
 
 # ---------------------------------------------------------------------------------- the record
@@ -523,17 +925,25 @@ def supplementaries_body(
     """Return the record's body: each supplementary that ran, each not run with why, what was read.
 
     Every key of §12.1's five supplementaries is in exactly one of the analyses' blocks and
-    ``not_run``.
+    ``not_run``. A1's period half is its own block, ``lagged_correlation_period``: its result, or
+    why it was not run, exactly one of the two; ``phase5_record`` is the Phase-5 record its carrier
+    was read from, or ``None``.
     """
     not_run = dict(NOT_RUN)
+    period = run.lagged.period
     body: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "windows": {"lagged_correlation": A1_WINDOWS, "sub_window_scan": A2_WINDOWS},
         "config": asdict(config),
         "phase5_config": asdict(phase5_config),
         "phase3_record": asdict(run.carrying),
+        "phase5_record": None if run.phase5 is None else asdict(run.phase5),
         "per_event_distribution": {"result": asdict(run.per_event)},
         "sub_window_scan": {"result": asdict(run.scan), "event_ids": list(run.scan_event_ids)},
+        "lagged_correlation_period": {
+            "result": None if period.result is None else asdict(period.result),
+            "not_run": period.not_run,
+        },
     }
     lagged = run.lagged
     if lagged.result is None:

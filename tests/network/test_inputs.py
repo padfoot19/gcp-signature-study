@@ -4,7 +4,8 @@ The archive is a pseudo-archive of four eggs, three reporting from 01:00 to 02:0
 the fourth all day, since a second with no egg is not written. Oracles:
 ``build_window`` at each start the test names by hand, the period rule's schedule written out
 (a tile every 900 s from the event's first, each shadow whole weeks from it), and
-``tile_triple`` on those windows.
+``tile_triple`` on those windows. The tile iteration shared with §7.8-A1's period half is held to
+``period_triples`` as it stood before the refactor, kept verbatim in this file, byte for byte.
 """
 
 from __future__ import annotations
@@ -14,19 +15,28 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
+from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import ProtocolViolationError
-from gcpsig.network.inputs import central_windows, period_triples
+from gcpsig.network.inputs import (
+    _source,
+    block_tile_starts,
+    block_triples,
+    central_windows,
+    period_triples,
+)
 from gcpsig.network.period import tile_triple
-from gcpsig.paths.window import build_window
+from gcpsig.network.phase5 import NULL_DRAWS, NullTable
+from gcpsig.paths.window import Window, build_window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.features import contrast_features
+from gcpsig.supervised.phase3.features import WindowSource, contrast_features
 from gcpsig.supervised.phase3.period import PeriodBlocks, prepare_period_blocks
 
 FIRST, LAST = date(2010, 1, 4), date(2010, 2, 14)
@@ -216,3 +226,151 @@ class TestTheWindowSource:
             central_windows(None, contrast)
         with pytest.raises(ValueError):
             period_triples(None, blocks, **kw)
+
+
+# ------------------------------------------------------------------- the shared tile iteration
+
+
+def _period_triples_before_2026_12_05(
+    processed_dir: Path | str | None,
+    blocks: PeriodBlocks,
+    *,
+    null_draws: int | None = NULL_DRAWS,
+    exploratory_reason: str | None = None,
+    excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
+    null_table: NullTable | None = None,
+    window_of: WindowSource | None = None,
+) -> list[npt.NDArray[np.float64]]:
+    """``period_triples`` as it stood at cbe3819, before its tile iteration was shared with
+    §7.8-A1's period half: kept verbatim as the oracle that the refactor moved no byte."""
+    window = _source(processed_dir, excluded_eggs, window_of)
+    out: list[npt.NDArray[np.float64]] = []
+    for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
+        schedules = [starts, *(pr.moved(starts, k) for k in weeks)]
+        out.append(
+            np.stack(
+                [
+                    np.stack(
+                        [
+                            tile_triple(
+                                window(t, pr.TILE_SECONDS),
+                                null_draws=null_draws,
+                                exploratory_reason=exploratory_reason,
+                                null_table=null_table,
+                            )
+                            for t, kept in zip(schedule, keep, strict=True)
+                            if kept
+                        ]
+                    )
+                    for schedule in schedules
+                ]
+            )
+        )
+    return out
+
+
+def _synthetic_window(start: datetime, seconds: int) -> Window:
+    """A window drawn from a seed keyed on its start: three to six binomial eggs, a twentieth of
+    the cells null, so each tile's own null reads a different valid mask and egg count."""
+    rng = np.random.default_rng([2026_12_05, int(start.timestamp())])
+    n_eggs = int(rng.integers(3, 7))
+    sums = rng.binomial(200, 0.5, size=(seconds, n_eggs)).astype(np.float32)
+    valid = rng.random((seconds, n_eggs)) > 0.05
+    sums[~valid] = np.nan
+    return Window(start, seconds, tuple(range(1, n_eggs + 1)), sums, valid)
+
+
+def _seeded_blocks(seed: int) -> PeriodBlocks:
+    """Five blocks of one to five tiles, at random starts, weeks and kept positions, with at least
+    one tile kept in every block."""
+    rng = np.random.default_rng(seed)
+    candidates = [k for k in range(-6, 7) if k != 0]
+    starts, weeks, kept = [], [], []
+    for _ in range(5):
+        n = int(rng.integers(1, 6))
+        first = datetime(2010, 3, 1, tzinfo=UTC) + timedelta(
+            days=int(rng.integers(0, 60)), seconds=900 * int(rng.integers(0, 90))
+        )
+        starts.append(tuple(first + timedelta(seconds=900 * i) for i in range(n)))
+        weeks.append(tuple(int(k) for k in rng.choice(candidates, size=5, replace=False)))
+        keep = rng.random(n) < 0.6
+        keep[int(rng.integers(n))] = True
+        kept.append(keep)
+    return PeriodBlocks(
+        event_ids=tuple(range(1, 6)),
+        weeks=tuple(weeks),
+        tile_starts=tuple(starts),
+        kept=tuple(kept),
+        sums=pr.BlockSums(
+            sums=np.zeros((5, 6, 1)), squares=np.zeros((5, 6, 1)), n_tiles=np.ones(5, np.int64)
+        ),
+    )
+
+
+class TestTheSharedTileIteration:
+    """``period_triples`` reads its tiles through ``block_tile_starts`` and ``block_triples``, which
+    §7.8-A1's period half reads through too. Phase 5's output must not move a byte."""
+
+    @pytest.mark.parametrize("seed", [11, 12, 13])
+    @pytest.mark.parametrize("draws", [DRAWS, None])
+    def test_period_triples_is_byte_identical_to_the_function_before_the_refactor(
+        self, seed: int, draws: int | None
+    ) -> None:
+        """Oracle: the pre-refactor function, verbatim above, on the same seeded blocks and the
+        same synthetic window source; ``None`` is the registered triple's path."""
+        blocks = _seeded_blocks(seed)
+        assert any(not k.all() for k in blocks.kept), "no tile is dropped: the case is untested"
+        kw: dict[str, Any] = {"null_draws": draws, "exploratory_reason": REASON}
+        got = period_triples(None, blocks, window_of=_synthetic_window, **kw)
+        want = _period_triples_before_2026_12_05(None, blocks, window_of=_synthetic_window, **kw)
+        assert len(got) == len(want) == 5
+        for g, w, keep in zip(got, want, blocks.kept, strict=True):
+            assert g.dtype == w.dtype and g.shape == w.shape == (6, int(keep.sum()), 3)
+            assert g.tobytes() == w.tobytes()
+
+    def test_a_block_with_every_tile_dropped_is_refused_by_both(self) -> None:
+        blocks = _seeded_blocks(11)
+        kept = (np.zeros_like(blocks.kept[0]), *blocks.kept[1:])
+        empty = PeriodBlocks(blocks.event_ids, blocks.weeks, blocks.tile_starts, kept, blocks.sums)
+        kw: dict[str, Any] = {"null_draws": DRAWS, "exploratory_reason": REASON}
+        with pytest.raises(ValueError):
+            _period_triples_before_2026_12_05(None, empty, window_of=_synthetic_window, **kw)
+        with pytest.raises(ValueError):
+            period_triples(None, empty, window_of=_synthetic_window, **kw)
+
+    def test_the_tiles_are_the_period_rule_s_schedule_written_out(self) -> None:
+        """Oracle: §5.3's schedule by hand: a tile every 900 s from the event's first, each shadow
+        the same schedule whole weeks away, in the weeks' order, at the kept positions only."""
+        first = datetime(2010, 3, 3, 1, tzinfo=UTC)
+        starts = (first, first + timedelta(seconds=900), first + timedelta(seconds=1_800))
+        weeks = (1, -1, 2, -3, 6)
+        tiles = block_tile_starts(starts, weeks, np.asarray([True, False, True]))
+        assert tiles == tuple(
+            (first + timedelta(weeks=k), first + timedelta(weeks=k, seconds=1_800))
+            for k in (0, 1, -1, 2, -3, 6)
+        )
+        with pytest.raises(ValueError):
+            block_tile_starts(starts, weeks, np.asarray([True, False]))
+
+    def test_each_tile_is_read_by_the_triple_given_one_window_at_a_time(self) -> None:
+        """``block_triples`` hands ``triple`` each tile's window at its start and 900 s, in the
+        schedules' order, and builds a window only after the one before was read."""
+        tiles = block_tile_starts(
+            (datetime(2010, 3, 3, 1, tzinfo=UTC),), (1, 2, 3, 4, 5), np.asarray([True])
+        )
+        built: list[datetime] = []
+        read: list[int] = []
+
+        def window_of(start: datetime, seconds: int) -> Window:
+            assert seconds == pr.TILE_SECONDS
+            assert len(read) == len(built), "a window was built before the last one was read"
+            built.append(start)
+            return _synthetic_window(start, seconds)
+
+        def triple(window: Window) -> npt.NDArray[np.float64]:
+            read.append(len(built))
+            return np.full(3, float(len(built)))
+
+        got = block_triples(window_of, tiles, triple)
+        assert built == [t for schedule in tiles for t in schedule]
+        assert got.shape == (6, 1, 3) and got[:, 0, 0].tolist() == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]

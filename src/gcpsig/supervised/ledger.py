@@ -85,7 +85,7 @@ from typing import Final
 
 from gcpsig.alternatives.day_of_week import DayOfWeekResult
 from gcpsig.alternatives.spectral_band import SpectralBandResult
-from gcpsig.network.lagged import LaggedCorrelationResult
+from gcpsig.network.lagged import LaggedCorrelationResult, LaggedPeriodResult
 from gcpsig.network.phase5 import Phase5Result
 from gcpsig.supervised.outcome import LockInStanding, ReportedOutcome
 from gcpsig.supervised.supplementary import (
@@ -461,12 +461,26 @@ def _supplementary_statistics(result: Supplementary) -> tuple[LedgerStatistic, .
     )
 
 
+def _lagged_period_statistics(result: LaggedPeriodResult) -> tuple[LedgerStatistic, ...]:
+    """Return A1's period half's statistics: each summary's event and shadow means and difference."""
+    return tuple(
+        stat
+        for s in result.summaries
+        for stat in (
+            _stat(f"lag-augmented {s.name}, period tiles: event mean", s.event_mean),
+            _stat(f"lag-augmented {s.name}, period tiles: shadow mean", s.shadow_mean),
+            _stat(f"lag-augmented {s.name}, period tiles: event less shadow", s.difference),
+        )
+    )
+
+
 def assemble_ledger(
     *,
     phase5: Phase5Result | Phase5LedgerValues | None,
     day_of_week: DayOfWeekResult | None,
     spectral_band: SpectralBandResult | None,
     lagged_correlation: LaggedCorrelationResult | None,
+    lagged_correlation_period: LaggedPeriodResult | None,
     sub_window_scan: SubWindowScanResult | None,
     per_category_level1: CategoryLevel1 | None,
     per_event_distribution: PerEventContributions | None,
@@ -491,6 +505,12 @@ def assemble_ledger(
         :func:`gcpsig.supervised.supplementary.run_sub_window_scan`,
         :func:`~gcpsig.supervised.supplementary.per_category_level1` and
         :func:`~gcpsig.supervised.supplementary.per_event_contributions`); ``None`` if not run.
+    lagged_correlation_period
+        A1's period half (:func:`gcpsig.network.lagged.lagged_period_reading`), run where Phase
+        5's period reading carried (``docs/preregistration_design_notes.md`` 2026-12-05, item 1);
+        ``None`` if not run. It is A1's entry, not one of its own: §7.8 names one analysis, read
+        on both window sets, so its statistics join the central half's under A1's one entry, which
+        is reported where either half ran.
     origin_type_stratification
         §7.8's B1 (:func:`gcpsig.supervised.supplementary.origin_type_stratification`); ``None``
         if not run.
@@ -529,6 +549,13 @@ def assemble_ledger(
             raise TypeError(
                 f"{key}: expected {_SUPPLEMENTARY_TYPES[key].__name__}, got {type(value).__name__}"
             )
+    if lagged_correlation_period is not None and not isinstance(
+        lagged_correlation_period, LaggedPeriodResult
+    ):
+        raise TypeError(
+            "lagged_correlation_period: expected LaggedPeriodResult, got "
+            f"{type(lagged_correlation_period).__name__}"
+        )
     values = Phase5LedgerValues.from_result(phase5) if isinstance(phase5, Phase5Result) else phase5
     entries: list[LedgerEntry] = []
     for item in LEDGER_ITEMS:
@@ -567,6 +594,24 @@ def assemble_ledger(
                     ),
                     no_p_value=NO_P_EXPLORATORY_BATTERY,
                 )
+            )
+        elif item.key == "lagged_correlation":
+            statistics = (
+                *(
+                    ()
+                    if lagged_correlation is None
+                    else _supplementary_statistics(lagged_correlation)
+                ),
+                *(
+                    ()
+                    if lagged_correlation_period is None
+                    else _lagged_period_statistics(lagged_correlation_period)
+                ),
+            )
+            entries.append(
+                _reported(item, statistics, no_p_value=NO_P_SUPPLEMENTARY)
+                if statistics
+                else _listed(item, EntryState.NOT_RUN)
             )
         elif item.category is Category.SUPPLEMENTARY and item.key in supplementaries:
             result = supplementaries[item.key]

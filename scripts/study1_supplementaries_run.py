@@ -15,7 +15,13 @@ default) through :meth:`gcpsig.supervised.phase3.run.Phase3Config.from_registere
 :meth:`gcpsig.network.phase5_run.Phase5Config.from_registered`. It reads the Phase-3 record
 (``--phase3-record``) for the rule that carried Test A, which C1 decomposes, and refuses one that is
 not the same kind of run, released on the same Phase-1 verdict at the same commit, on the same
-span, registry and registered values, with the same period-rule events.
+span, registry and registered values, with the same period-rule events. It reads the Phase-5
+record (``--phase5-record``) for the reading that carried Phase 5, checked as this run's in the same
+way, with the same events and period-rule events: A1 reads Phase 5's central windows always, and
+Phase 5's period tiles against their shadows only when Phase 5's period reading carried
+(``docs/preregistration_design_notes.md`` 2026-12-05, item 1). Without a Phase-5 record, or where
+the central reading carried or the record names no carrier, A1's period half is recorded not run
+with the reason.
 
 Reading a day of the archive before lock-in is RNG contact (``CLAUDE.md``): this is run on the main
 set only after K.
@@ -32,20 +38,22 @@ this commit and covers the main set (:func:`gcpsig.supervised.phase3.driver.admi
 the hold's refusal exits 3, any other refusal 1. Before the record is written a real run checks
 nothing moved while it ran (:func:`unmoved`). A dry run takes no verdict.
 
-Cost (priced 2026-12-04, ``docs/phase3_diagnostics.md``): about 53 to 69 core-hours
-single-threaded. The two prepare steps dominate, Phase 3's (about 40 h) and Phase 5's matching
-(about 6.5 h); A1's lagged nulls are about three times Phase 5's standardised triple a window, 7 to
-22 core-hours; A2's scan about 0.15 s a window. The job file is
+Cost (``docs/phase3_diagnostics.md`` 2026-12-04 and 2026-12-05, workstation core-hours): about 53
+to 69 single-threaded, the two prepare steps most of it, Phase 3's (about 40 h) and Phase 5's
+matching (about 6.5 h), then A1's central half (7 to 22) and A2's scan (0.15 s a window); and, where
+Phase 5's period reading carried, A1's period half, about 130 to 330 more, which ``--workers N``
+reads over one process pool spawned once over blocks (``lagged_period_triples``). The record does
+not depend on ``N``. The job file is
 ``scripts/hpc/supplementaries/study1_supplementaries_run.pbs``.
 
 Usage::
 
     python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
-        --phase3-record P3OUT/phase3_record.json --out OUT \
-        --real --phase1-verdict P1OUT/phase1_reproduction.json
+        --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
+        --out OUT --workers 8 --real --phase1-verdict P1OUT/phase1_reproduction.json
     python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
-        --phase3-record P3OUT/phase3_record.json --out OUT \
-        --synthetic-stand-in --registered SCRATCH/registered.yaml
+        --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
+        --out OUT --synthetic-stand-in --registered SCRATCH/registered.yaml
 """
 
 from __future__ import annotations
@@ -102,6 +110,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--processed", type=Path, required=True)
     parser.add_argument("--registry", type=Path, required=True)
     parser.add_argument("--phase3-record", type=Path, required=True)
+    parser.add_argument(
+        "--phase5-record",
+        type=Path,
+        default=None,
+        help="the Phase-5 record of the same kind, whose carrier decides A1's period half",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=1, help="processes A1's period half reads its blocks over"
+    )
     parser.add_argument("--first", default=MAIN_SET[0].isoformat())
     parser.add_argument("--last", default=MAIN_SET[1].isoformat())
     parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
@@ -115,6 +132,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
     )
     args = parser.parse_args(argv)
+    if args.workers < 1:
+        sys.exit(f"refused: --workers must be at least 1; got {args.workers}")
     try:
         registered = load_registered(args.registered)
         config = Phase3Config.from_registered(registered)
@@ -144,6 +163,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except sr.Phase3RecordRefused as refused:
         sys.exit(f"refused: {refused}")
+    phase5 = None
+    if args.phase5_record is not None:
+        try:
+            phase5 = sr.read_phase5_carrier(
+                args.phase5_record,
+                synthetic_stand_in=stand_in,
+                phase1_verdict=hold,
+                span=span,
+                registry_sha256=registry_seen["sha256"],
+                config=phase5_config,
+            )
+        except sr.Phase5RecordRefused as refused:
+            sys.exit(f"refused: {refused}")
     registry = load_event_registry(args.registry)
     index = build_archive_index(args.processed, first, last)
     prepared = prepare_phase3(
@@ -160,8 +192,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             last_day=last,
             config=config,
             phase5_config=phase5_config,
+            phase5=phase5,
+            workers=args.workers,
         )
-    except sr.Phase3RecordRefused as refused:
+    except (sr.Phase3RecordRefused, sr.Phase5RecordRefused) as refused:
         sys.exit(f"refused: {refused}")
     if commit is not None:
         try:
@@ -181,7 +215,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (RuntimeError, FileExistsError) as refused:
         sys.exit(f"refused: {refused}")
     ran = [key for key in sr.RUN if key in body]
-    print(f"wrote {path}: ran {ran}, not run {sorted(body['not_run'])}")
+    period = "ran" if run.lagged.period.result is not None else "not run"
+    print(f"wrote {path}: ran {ran}, not run {sorted(body['not_run'])}; A1's period half {period}")
     return 0
 
 

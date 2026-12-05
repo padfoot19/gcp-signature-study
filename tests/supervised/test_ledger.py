@@ -41,7 +41,12 @@ from gcpsig.controls.runners.aggregator import OUTCOME8_SET_CONTROL_ID
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.mmd import PermutationResult
-from gcpsig.network.lagged import LaggedCorrelationResult, SummaryComparison
+from gcpsig.network.lagged import (
+    LaggedCorrelationResult,
+    LaggedPeriodResult,
+    ShadowComparison,
+    SummaryComparison,
+)
 from gcpsig.network.phase5 import Phase5Diagnostics, Phase5Result, SecondMomentTest, run_phase5
 from gcpsig.paths.window import Window
 from gcpsig.supervised import ledger as ledger_module
@@ -81,9 +86,11 @@ from .test_outcome_lock_in import _EIGHT_AND_THIRTEEN, _inputs, _pattern, _recor
 
 _PREREG = Path(__file__).resolve().parents[2] / "docs" / "pre_registration.md"
 
-#: The five §7.8 supplementaries, none of them run; a test supplying one overrides its key.
+#: The five §7.8 supplementaries, none of them run, and A1's period half not run; a test supplying
+#: one overrides its key.
 _NO_SUPPLEMENTARIES: dict[str, Any] = {
     "lagged_correlation": None,
+    "lagged_correlation_period": None,
     "sub_window_scan": None,
     "per_category_level1": None,
     "per_event_distribution": None,
@@ -374,6 +381,35 @@ _SUPPLEMENTARIES: dict[str, Any] = {
     ),
 }
 
+#: A1's period half (the owner's decision of 2026-12-05), its values distinct from the central
+#: half's and from one another.
+_LAGGED_PERIOD = LaggedPeriodResult(
+    lags_seconds=(-15, 0, 15),
+    summaries=(
+        ShadowComparison("offdiagonal_mean", 0.75, 0.125, 0.625),
+        ShadowComparison("spectral_radius", 4.5, 3.0, 1.5),
+        ShadowComparison("participation_ratio", -2.5, 0.375, -2.875),
+    ),
+    event_ids=(4, 6),
+    n_blocks=2,
+    n_tiles=(1, 3),
+    null_draws=1_000,
+    maximum="signed",
+)
+
+#: What A1's period half adds to A1's entry, read off the planted values above.
+_PERIOD_STATISTICS: dict[str, float | None] = {
+    "lag-augmented offdiagonal_mean, period tiles: event mean": 0.75,
+    "lag-augmented offdiagonal_mean, period tiles: shadow mean": 0.125,
+    "lag-augmented offdiagonal_mean, period tiles: event less shadow": 0.625,
+    "lag-augmented spectral_radius, period tiles: event mean": 4.5,
+    "lag-augmented spectral_radius, period tiles: shadow mean": 3.0,
+    "lag-augmented spectral_radius, period tiles: event less shadow": 1.5,
+    "lag-augmented participation_ratio, period tiles: event mean": -2.5,
+    "lag-augmented participation_ratio, period tiles: shadow mean": 0.375,
+    "lag-augmented participation_ratio, period tiles: event less shadow": -2.875,
+}
+
 #: What each supplementary's entry carries, read off the planted values above.
 _SUPPLEMENTARY_STATISTICS: dict[str, dict[str, float | None]] = {
     "lagged_correlation": {
@@ -458,6 +494,71 @@ class TestTheSupplementaries:
                 day_of_week=None,
                 spectral_band=None,
                 **swapped,
+                reported=_confirmatory(),
+            )
+
+    @pytest.mark.parametrize(
+        ("central", "period", "expected"),
+        [
+            pytest.param(True, True, "both", id="both-halves"),
+            pytest.param(False, True, "period", id="the-period-half-alone"),
+            pytest.param(True, False, "central", id="the-central-half-alone"),
+        ],
+    )
+    def test_a1_s_period_half_joins_a1_s_one_entry(
+        self, central: bool, period: bool, expected: str
+    ) -> None:
+        """Oracle: the planted values' statistics written out, the central half's then the
+        period half's, under A1's one entry; reported where either half ran."""
+        ledger = assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **(
+                _NO_SUPPLEMENTARIES
+                | {
+                    "lagged_correlation": _SUPPLEMENTARIES["lagged_correlation"]
+                    if central
+                    else None,
+                    "lagged_correlation_period": _LAGGED_PERIOD if period else None,
+                }
+            ),
+            reported=_confirmatory(),
+        )
+        entry = _entry(ledger, "lagged_correlation")
+        want = {
+            "both": [
+                *_SUPPLEMENTARY_STATISTICS["lagged_correlation"].items(),
+                *_PERIOD_STATISTICS.items(),
+            ],
+            "period": list(_PERIOD_STATISTICS.items()),
+            "central": list(_SUPPLEMENTARY_STATISTICS["lagged_correlation"].items()),
+        }[expected]
+        assert entry.state is EntryState.REPORTED
+        assert entry.p_value is None and entry.no_p_value == NO_P_SUPPLEMENTARY
+        assert [(s.name, s.value) for s in entry.statistics] == want
+        assert len(ledger.entries) == len(LEDGER_ITEMS)
+
+    def test_with_neither_half_a1_is_not_run(self) -> None:
+        ledger = assemble_ledger(
+            phase5=None,
+            day_of_week=None,
+            spectral_band=None,
+            **_NO_SUPPLEMENTARIES,
+            reported=_confirmatory(),
+        )
+        assert _entry(ledger, "lagged_correlation").state is EntryState.NOT_RUN
+
+    def test_a_central_result_given_as_the_period_half_is_refused(self) -> None:
+        with pytest.raises(TypeError):
+            assemble_ledger(
+                phase5=None,
+                day_of_week=None,
+                spectral_band=None,
+                **(
+                    _NO_SUPPLEMENTARIES
+                    | {"lagged_correlation_period": _SUPPLEMENTARIES["lagged_correlation"]}
+                ),
                 reported=_confirmatory(),
             )
 
@@ -657,6 +758,7 @@ class TestEveryEntryIsListed:
             day_of_week=_day_of_week(),
             spectral_band=_spectral_band(),
             **_SUPPLEMENTARIES,
+            lagged_correlation_period=_LAGGED_PERIOD,
             reported=_confirmatory(),
         )
         owed = [e.key for e in ledger.entries if e.state is EntryState.OWED]
@@ -790,6 +892,7 @@ class TestTheAmendedRuleIsTheDocuments:
             day_of_week=_day_of_week(),
             spectral_band=_spectral_band(),
             **_SUPPLEMENTARIES,
+            lagged_correlation_period=_LAGGED_PERIOD,
             reported=_confirmatory(),
         )
         assert not any(e.state is EntryState.NOT_RUN for e in ledger.entries)

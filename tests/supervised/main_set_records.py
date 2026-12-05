@@ -36,8 +36,11 @@ hand here):
   (``tests/controls/test_phase4_run_driver.py``), used by the composer's tests directly.
 - **§7.8's supplementaries.** The body is the driver's own serialiser
   (:func:`gcpsig.supervised.supplementaries_run.supplementaries_body`) on each analysis's own result
-  on synthetic windows (:func:`supplementaries_run`), written by the driver's writer, with the
-  fields its script adds set as a real run sets them (:func:`write_supplementaries_record`).
+  on synthetic windows (:func:`supplementaries_run`; A1's period half is
+  :func:`gcpsig.network.lagged.lagged_period_reading` on
+  :func:`~gcpsig.network.lagged.lag_augmented_triple`'s triples), written by the driver's writer,
+  with the fields its script adds set as a real run sets them, and the Phase-3 and Phase-5 records
+  read as the driver reads them (:func:`write_supplementaries_record`).
   ``tests/supervised/test_supplementaries_run.py`` reads the record the real driver writes on the
   pseudo-archive with the composer's reader, so a form the two disagree on fails there.
 """
@@ -63,7 +66,12 @@ from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.alternatives.stratified import StratumContrast
 from gcpsig.controls.genuineness import GenuinenessReport
 from gcpsig.controls.synthetic import BinomialNullGenerator
-from gcpsig.network.lagged import run_lagged_correlation
+from gcpsig.network.lagged import (
+    LaggedPeriodResult,
+    lag_augmented_triple,
+    lagged_period_reading,
+    run_lagged_correlation,
+)
 from gcpsig.network.phase5 import Phase5Result
 from gcpsig.network.phase5_run import Phase5Config, Phase5Run
 from gcpsig.paths.features import subpath_expected_signature
@@ -82,7 +90,12 @@ from gcpsig.supervised.phase3.reports import (
     robustness_curve,
 )
 from gcpsig.supervised.phase3.run import KERNELS, Phase3Config
-from gcpsig.supervised.supplementaries_run import CarryingReading, LaggedReading, SupplementariesRun
+from gcpsig.supervised.supplementaries_run import (
+    CarryingReading,
+    LaggedPeriodReading,
+    LaggedReading,
+    SupplementariesRun,
+)
 from gcpsig.supervised.supplementary import (
     per_event_contributions,
     run_sub_window_scan,
@@ -686,17 +699,49 @@ def _supplementary_window(k: int, seed: int) -> Window:
     return Window(start, 900, (1, 2, 3, 4), trials, np.ones(trials.shape, dtype=bool))
 
 
+def lagged_period_half(
+    period_event_ids: Sequence[int], *, null_draws: int, seed: int = 7
+) -> LaggedPeriodResult:
+    """A1's period half on synthetic tiles: a block a period-rule event, six schedules each.
+
+    Block b holds ``1 + b % 2`` tiles a schedule, so the blocks' weights differ. Each tile's triple
+    is :func:`gcpsig.network.lagged.lag_augmented_triple` at ``null_draws`` on one of twelve
+    synthetic windows, reused across blocks in a fixed pattern (each costs half a second at §6.7's
+    draws); the reading is :func:`gcpsig.network.lagged.lagged_period_reading`'s.
+    """
+    pool = [
+        lag_augmented_triple(_supplementary_window(200 + k, seed), null_draws=null_draws)
+        for k in range(12)
+    ]
+    blocks = [
+        np.stack(
+            [np.stack([pool[(b + 3 * j + 5 * i) % 12] for i in range(1 + b % 2)]) for j in range(6)]
+        )
+        for b in range(len(period_event_ids))
+    ]
+    return lagged_period_reading(blocks, event_ids=tuple(period_event_ids), null_draws=null_draws)
+
+
 def supplementaries_run(
-    event_ids: Sequence[int], *, c_phi: float, null_draws: int, seed: int = 7
+    event_ids: Sequence[int],
+    *,
+    period_event_ids: Sequence[int],
+    c_phi: float,
+    null_draws: int,
+    seed: int = 7,
 ) -> SupplementariesRun:
     """The three supplementaries' results, each by its own function on synthetic windows.
 
     One 900-s window an event in ``event_ids`` and two baselines each. A1 reads them at
     ``null_draws`` (:func:`gcpsig.network.lagged.run_lagged_correlation`, K's count when it is
-    §6.7's), A2 scans them (:func:`gcpsig.supervised.supplementary.run_sub_window_scan`), and C1
-    decomposes the central contrast of their mean sub-path signatures, Test A's feature
+    §6.7's), and its period half a block for each of ``period_event_ids``
+    (:func:`lagged_period_half`); A2 scans them
+    (:func:`gcpsig.supervised.supplementary.run_sub_window_scan`), and C1 decomposes the central
+    contrast of their mean sub-path signatures, Test A's feature
     (:func:`gcpsig.supervised.supplementary.per_event_contributions`). The carrying reading is the
-    central rule's, until the record is written (:func:`write_supplementaries_record`).
+    central rule's, and no Phase-5 record is read, until the record is written
+    (:func:`write_supplementaries_record`), which also keeps the period half or records it not run
+    as the Phase-5 record's carrier decides.
     """
     events = [_supplementary_window(k, seed) for k in range(len(event_ids))]
     baselines = [_supplementary_window(100 + k, seed) for k in range(2 * len(event_ids))]
@@ -727,7 +772,16 @@ def supplementaries_run(
             c_phi=c_phi,
         ),
         scan_event_ids=tuple(event_ids),
-        lagged=LaggedReading(lagged, tuple(event_ids), len(baselines), None),
+        lagged=LaggedReading(
+            lagged,
+            tuple(event_ids),
+            len(baselines),
+            None,
+            LaggedPeriodReading(
+                lagged_period_half(period_event_ids, null_draws=null_draws, seed=seed), None
+            ),
+        ),
+        phase5=None,
     )
 
 
@@ -738,6 +792,7 @@ def write_supplementaries_record(
     config: Phase3Config,
     phase5_config: Phase5Config,
     phase3: Path,
+    phase5: Path | None,
     commit: str,
     phase1_seen: dict[str, Any],
     manifest: dict[str, Any],
@@ -748,7 +803,11 @@ def write_supplementaries_record(
     The body is :func:`gcpsig.supervised.supplementaries_run.supplementaries_body`'s, with the
     fields ``scripts/study1_supplementaries_run.py`` adds set as a real run sets them: its kind,
     the Phase-1 verdict its hold released it on, the main set's span and the pinned registry; the
-    carrying reading is the Phase-3 record's at ``phase3``, read as the driver reads it.
+    carrying reading is the Phase-3 record's at ``phase3``, read as the driver reads it. The
+    Phase-5 record at ``phase5`` (``None``: none given) is read as the driver reads it
+    (``sr._phase5_carrier``, with its sha256), and A1's period half is kept where its carrier is
+    the period reading and otherwise recorded not run with the driver's reason
+    (:func:`gcpsig.supervised.supplementaries_run.period_half_not_run`).
     """
     doc = json.loads(phase3.read_text(encoding="utf-8"))
     carrying = CarryingReading(
@@ -759,7 +818,19 @@ def write_supplementaries_record(
         path=str(phase3.resolve()),
         sha256=hashlib.sha256(phase3.read_bytes()).hexdigest(),
     )
-    run = replace(run, carrying=carrying)
+    carrier5 = None
+    if phase5 is not None:
+        doc5 = json.loads(phase5.read_text(encoding="utf-8"))
+        carrier5 = sr._phase5_carrier(
+            doc5,
+            path=str(phase5.resolve()),
+            sha256=hashlib.sha256(phase5.read_bytes()).hexdigest(),
+        )
+    why = sr.period_half_not_run(carrier5)
+    period = run.lagged.period if why is None else LaggedPeriodReading(None, why)
+    run = replace(
+        run, carrying=carrying, phase5=carrier5, lagged=replace(run.lagged, period=period)
+    )
     body = {
         **sr.supplementaries_body(run, config=config, phase5_config=phase5_config),
         "synthetic_stand_in": False,

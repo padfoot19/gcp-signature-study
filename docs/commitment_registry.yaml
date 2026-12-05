@@ -6720,8 +6720,17 @@ commitments:
       - gcpsig.supervised.supplementary.PeriodContrast
       - gcpsig.supervised.supplementaries_run.run_supplementaries
       - gcpsig.supervised.main_set_outcome.read_supplementaries_record
+      - gcpsig.network.lagged.lagged_period_reading
+      - gcpsig.network.inputs.block_tile_starts
+      - gcpsig.network.inputs.block_triples
+      - gcpsig.supervised.supplementaries_run.lagged_period
+      - gcpsig.supervised.supplementaries_run.lagged_period_triples
+      - gcpsig.supervised.supplementaries_run.period_half_not_run
+      - gcpsig.supervised.supplementaries_run.read_phase5_carrier
+      - gcpsig.supervised.main_set_outcome.supplementaries_tie_failures
     exercised_by:
       - tests/network/test_lagged.py
+      - tests/network/test_inputs.py
       - tests/supervised/test_supplementary.py
       - tests/supervised/test_ledger.py
       - tests/supervised/test_supplementaries_run.py
@@ -6841,10 +6850,34 @@ commitments:
       2): A1_WINDOWS is "both" — Phase 5's central windows always, and Phase 5's period tiles
       against their shadow schedules when Phase 5's period reading carries; A2_WINDOWS is "central",
       as recommended. Priced in docs/phase3_diagnostics.md 2026-12-05: about 135 to 340 workstation
-      core-hours for A1 on both, the period tiles nearly all of it. OWED: A1's period half is
-      unbuilt (task splitting, tile streaming, and a tile-against-shadow reading after Phase 5's
-      period reading), so A1_WINDOWS stays "central" until it is built, and the post-lock run owes
-      that half before it runs.
+      core-hours for A1 on both, the period tiles nearly all of it.
+      BUILT 2026-12-05, A1's period half; A1_WINDOWS is "both" and refuses any other value; NOT RUN
+      on the archive. Its tiles are Phase 5's period tiles, each block's kept positions on the
+      event schedule and its five shadows, read through the iteration network.inputs.period_triples
+      now shares (block_tile_starts, block_triples; Phase 5's output byte-identical to the function
+      before the refactor, kept verbatim as tests/network/test_inputs.py's oracle). Each tile is
+      network.lagged.lag_augmented_triple at Phase 5's null draws against its own lagged null; the
+      reading (network.lagged.lagged_period_reading) is each summary's event-schedule and shadow
+      means, a tile of block b weighing n_b ** period_rule.TILE_WEIGHT_POWER (Phase 5's period
+      statistic's weights), and their difference; no p; the blocks, tile counts and draws recorded.
+      It runs only when the Phase-5 record's carrier is the period reading
+      (supplementaries_run.period_half_not_run; otherwise recorded not run with the reason: the
+      central reading carried, no Phase-5 record was given, or it names no carrier). The driver
+      takes --phase5-record (read_phase5_carrier, checked as the Phase-3 record is: kind, verdict,
+      commit, span, registry, K's configuration, a clean manifest for a real run; its period-rule
+      events the blocks rebuilt here before Phase 5's matches are drawn, its events the matches
+      after) and --workers N (lagged_period_triples: one spawn pool over blocks, no task limit,
+      triples alone held; the record byte-identical at one worker and two). The job runs at
+      ncpus=8 with --workers "$NCPUS", requires PHASE5_RECORD, keeps the 168-h walltime, and is
+      re-priced from the 2026-12-04 and 2026-12-05 measurements (about 97 to 154 h of wall on
+      Vanda where the period half runs). The record (schema 2) carries the Phase-5 record read and
+      the period half or why not; the composer validates its form, ties the Phase-5 record to the
+      one given by sha256 and carrier, refuses a period half run where the central reading carried
+      or read on other blocks than that record's period-rule events, reads a not-run half's stated
+      reason, and reports the period half beside the central under A1's one ledger entry (reported
+      where either half ran). 25 hand-rolled mutants over the new guards (driver, runner, composer,
+      job) and the weighting (power, shadow divisor, schedule index) and the shared tile iteration:
+      25 killed, each at the test aimed at it, after an unmutated control.
 
   - id: s1-tau15-rung-reading
     study: 1
