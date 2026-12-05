@@ -8279,18 +8279,43 @@ commitments:
       (v on every egg, random balanced signs) are read there; §6.9.9 passes when its magnitude
       tier fires on >= 0.80 of the instrumental sets and its genuine rate is not shown above 0.05
       by a one-sided exact binomial test at 0.05. A failure demotes §6.9.9 under §10.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.mask_family_validation.draw_set
       - gcpsig.controls.runners.mask_family_validation.read_set
       - gcpsig.controls.runners.mask_family_validation.next_runs
       - gcpsig.controls.runners.mask_family_validation.compose_validation
       - gcpsig.controls.runners.mask_family_validation.events_from_battery_plan
+      - gcpsig.controls.runners.mask_family_validation.validation_verdict_failures
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
     exercised_by:
       - tests/controls/runners/test_mask_family_validation.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_lock_k_driver.py
     wired_into:
       - scripts/study1_mask_family_validation.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_lock_k.py
     note: >
+      2026-12-06, WIRED INTO THE GATE AND K: the lock-in gate reads the verdict
+      (aggregator._mask_family_validation_failure, from _battery_test_demotions in
+      aggregate_verdicts) through an auditing reader, validation_verdict_failures, which replays
+      the search, extension and final schedule from the records at the echo's provisional point,
+      checks each run's sets (count, replicate order, simulation, the multiple the schedule gives
+      it, the reading its stage takes), recomposes the verdict and compares its curve, point, two
+      rates, passed and reasons. Tied as the gate's other verdicts are: the git-commit audit, the
+      import tie at R, KNOWN_CONTROL_IDS, and a config-audit row (PREREGISTERED_DEFAULTS: B =
+      10,000, no exploratory reason, the table's 1,000,000 draws, stream 9,909 and the provisional
+      point 8.739 fixed before R, a REFUSAL on any other). A failing, missing or unreadable verdict
+      demotes §6.9.9 under §10 (amendment 2026-09-25, sixth entry: missing is no better than
+      failed) into LockInVerdict.demoted_tests, typed as demoted_by is; lock-in proceeds and a
+      WARNING says what it means (§7.7 rule 4: a base Outcome 8 has no engaged test and goes to
+      §7.5 with the battery's caveat; Outcome 8 stays reachable). The battery's lock-in verdict,
+      whose surviving_tests K locks, must agree with the gate on §6.9.9, or the gate refuses
+      (_battery_survivors_failures). K writes the demotion to the demotions file
+      (gcpsig.supervised.lock_in_demotions form 2, demoted_tests and demoted_test_reasons). Not
+      checked: that the battery verdict's mask_family_sha256 is the deposited validation file's
+      bytes, and that the validation read the battery plan K's battery read.
       FILED 2026-12-03 with the amendment. 2026-12-03: THE PRODUCER IS BUILT, NOT RUN
       (gcpsig.controls.runners.mask_family_validation, scripts/study1_mask_family_validation.py):
       the battery calibration plan's main_thinned geometry (468 events, rosters 37 to 65), generator
@@ -13321,6 +13346,16 @@ commitments:
     wired_into:
       - scripts/study1_lock_k.py
     note: >
+      2026-12-06, BATTERY-TEST DEMOTIONS: §10 demotes a primary battery test that misses its §9.4
+      target, and lock-in proceeds. The gate now reads §6.9.9's validation verdict through its
+      auditing reader (s1-battery-mask-family-validation) and puts a failing, missing or unreadable
+      one into LockInVerdict.demoted_tests and demoted_test_reasons (typed as demoted_by, keyed by
+      section, not by outcome: Outcome 8 stays reachable, §7.7 rule 4 sends a base Outcome 8 to
+      §7.5), with a WARNING; it refuses when §9.4's battery verdict, whose surviving_tests K locks,
+      disagrees with it on §6.9.9. K writes both fields to the demotions file (form 2). Of the
+      2026-12-04 re-audit below, two statements no longer hold: §9.4's battery producers are built
+      (compose_registered now refuses only on §9.5's E, unbuilt), and K does write the gate's
+      demotions (gcpsig.supervised.lock_in_demotions, since 2026-12-05).
       RE-AUDIT 2026-12-04, WIRED, composed and not yet reachable at run time. Checked through the
       real call path: scripts/study1_lock_k.py, the K step, calls aggregate_verdicts on the verdict
       directory with the staged registered.yaml and lock record (stage_k, line 228) and refuses

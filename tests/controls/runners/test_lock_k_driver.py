@@ -34,6 +34,7 @@ from gcpsig.audit.post_lock_freeze import CALIBRATION_RECORD_REL, REGISTERED_REL
 from gcpsig.controls.runners.lock_record import load_lock_record
 from gcpsig.controls.runners.registered_writer import compose_registered
 from gcpsig.registered import load_registered
+from tests.controls.runners import battery_records, mask_family_records
 from tests.controls.runners import test_aggregator as _aggregator_suite
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
 from tests.controls.runners.test_aggregator import stand_in_unbuilt_producers
@@ -431,6 +432,23 @@ def _demoting_directory(verdict_dir: Path) -> None:
     (verdict_dir / "xor_ablation.json").unlink()
 
 
+def _rewrite_tied(path: Path, envelope: dict[str, Any]) -> None:
+    """Replace a verdict of the tied directory, keeping the import manifest that ties it to R."""
+    manifest = json.loads(path.read_text())["import_manifest"]
+    path.write_text(json.dumps({**envelope, "import_manifest": manifest}))
+
+
+def _failing_mask_validation(verdict_dir: Path, *, battery_agrees: bool) -> None:
+    """§6.9.9's validation failing (the instrumental tier at 300 of 400 sets), with the battery
+    verdict ``decide`` writes for it, or the passing one that still keeps §6.9.9."""
+    _rewrite_tied(
+        verdict_dir / "mask_family_validation.json",
+        mask_family_records.envelope(instrumental=300),
+    )
+    if battery_agrees:
+        _rewrite_tied(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+
+
 class TestTheGatesDemotions:
     """Oracle: the lock-in gate itself, run here on the K files the step staged
     (:func:`aggregate_verdicts` with R and the record), whose four fields the file must carry; and
@@ -458,7 +476,45 @@ class TestTheGatesDemotions:
             o: list(r) for o, r in gate.unreachable_outcomes.items()
         }
         assert dict(read.demoted_by) == gate.demoted_by
+        assert dict(read.demoted_tests) == gate.demoted_tests == {}
         assert read.lock_record_sha256 == hashlib.sha256(record.read_bytes()).hexdigest()
+
+    def test_a_failed_6_9_9_validation_is_carried_to_the_file(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§10 demotes §6.9.9 on its validation's shortfall, and lock-in proceeds: K is staged, and
+        the file the composer and the drafter read carries the gate's test demotion. Mirror:
+        ``test_the_file_carries_the_gates_four_fields_tied_to_r_and_the_record``, no test demoted."""
+        from gcpsig.controls.runners.aggregator import aggregate_verdicts
+        from gcpsig.controls.runners.mask_family_validation import CONTROL_ID
+        from gcpsig.supervised.lock_in_demotions import read_lock_in_demotions
+
+        stand_in_unbuilt_producers(monkeypatch)
+        _failing_mask_validation(verdict_dir, battery_agrees=True)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 0
+        registered, record = out / "registered.yaml", out / "calibration_lock_record.yaml"
+        gate = aggregate_verdicts(verdict_dir, registered, registration=tied, lock_record=record)
+        assert gate.demoted_tests == {"§6.9.9": (CONTROL_ID,)}
+        read = read_lock_in_demotions(
+            driver.default_demotions_path(verdict_dir), registration=tied, lock_record=record
+        )
+        assert dict(read.demoted_tests) == gate.demoted_tests
+        assert {t: list(r) for t, r in read.demoted_test_reasons.items()} == (
+            gate.demoted_test_reasons
+        )
+        assert "§6.9.9" not in load_registered(registered).battery.surviving_tests
+
+    def test_a_battery_verdict_keeping_a_demoted_6_9_9_refuses_k(
+        self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """registered.yaml would lock §6.9.9 among the surviving tests while the gate demotes it:
+        the step refuses at the gate (status 1) and writes nothing."""
+        stand_in_unbuilt_producers(monkeypatch)
+        _failing_mask_validation(verdict_dir, battery_agrees=False)
+        code, out = _run(verdict_dir, tmp_path, tied)
+        assert code == 1 and list(out.iterdir()) == []
+        assert not driver.default_demotions_path(verdict_dir).exists()
 
     def test_it_is_neither_a_file_of_k_nor_in_the_verdict_directory(
         self, verdict_dir: Path, tied: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

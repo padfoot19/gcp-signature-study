@@ -12,6 +12,7 @@ Oracles:
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from datetime import UTC, datetime
@@ -436,3 +437,127 @@ class TestEachStageReadsItsOwn:
         for stage in ("design", "search", "extension", "final"):
             drv._one("genuine", 1.0, 0, stage)
         assert seen == [(True, False), (True, False), (True, False), (False, True)]
+
+
+class TestTheGatesReading:
+    """The lock-in gate's reader (:func:`mv.validation_verdict_failures`): a verdict is read only
+    where its records compose to it under the schedule. Oracle: the schedule's rules (seven search
+    multiples from the provisional point, then one final run of each simulation at the crossing;
+    200 and 400 sets, replicates in order) and the verdict's two lines, each broken once on planted
+    records the producer composed (``mask_family_records``), with the unbroken verdict as the
+    mirror."""
+
+    def test_a_composed_verdict_reads(self) -> None:
+        from tests.controls.runners import mask_family_records as records
+
+        for instrumental in (330, 300):
+            assert mv.validation_verdict_failures(records.envelope(instrumental=instrumental)) == []
+
+    @staticmethod
+    def _flip_passed(r: dict[str, Any]) -> None:
+        r["passed"] = not r["passed"]
+
+    @staticmethod
+    def _fire_more(r: dict[str, Any]) -> None:
+        # The planted run fires on replicates 0-329: the last 40 did not.
+        for s in r["runs"]["final_instrumental_+0"][-40:]:
+            s["mask_fires"] = True
+
+    @staticmethod
+    def _shift_run(r: dict[str, Any]) -> None:
+        for s in r["runs"]["search_genuine_+3"]:
+            s["multiple"] *= 1.01
+
+    @staticmethod
+    def _reorder(r: dict[str, Any]) -> None:
+        run = r["runs"]["final_genuine_+0"]
+        run[0], run[1] = run[1], run[0]
+
+    @staticmethod
+    def _stray(r: dict[str, Any]) -> None:
+        r["runs"]["extension_genuine_+4"] = [
+            {**s, "multiple": mv.multiple_at(mv.PROVISIONAL_POINT, 4)}
+            for s in r["runs"]["search_genuine_+3"]
+        ]
+
+    @staticmethod
+    def _due(r: dict[str, Any]) -> None:
+        del r["runs"]["final_genuine_+0"]
+
+    @staticmethod
+    def _short(r: dict[str, Any]) -> None:
+        r["runs"]["final_genuine_+0"].pop()
+
+    @staticmethod
+    def _other_simulation(r: dict[str, Any]) -> None:
+        r["runs"]["final_genuine_+0"][5]["simulation"] = "instrumental"
+
+    @staticmethod
+    def _no_reading(r: dict[str, Any]) -> None:
+        r["runs"]["search_genuine_+0"][7]["phase5_p"] = None
+
+    @staticmethod
+    def _moved_provisional(r: dict[str, Any]) -> None:
+        r["config_echo"]["provisional"] = 9.49
+
+    @staticmethod
+    def _reasons(r: dict[str, Any]) -> None:
+        r["reasons"] = ["a reason the runs do not give"]
+
+    _BREAKS = (
+        "_flip_passed",
+        "_fire_more",
+        "_shift_run",
+        "_reorder",
+        "_stray",
+        "_due",
+        "_short",
+        "_other_simulation",
+        "_no_reading",
+        "_moved_provisional",
+        "_reasons",
+    )
+
+    @pytest.mark.parametrize("brk", _BREAKS)
+    def test_one_break_is_found(self, brk: str) -> None:
+        from tests.controls.runners import mask_family_records as records
+
+        doc = records.envelope()
+        getattr(self, brk)(doc["result"])
+        assert mv.validation_verdict_failures(doc) != []
+
+    def test_a_run_off_its_scheduled_multiple_is_found_where_its_verdict_agrees_with_it(
+        self,
+    ) -> None:
+        """A search run read at another multiple than the schedule gives it, with the stored curve,
+        point, rates and decision recomposed from the moved runs, so that only the schedule's
+        multiple can find it."""
+        from tests.controls.runners import mask_family_records as records
+
+        doc = records.envelope()
+        r = doc["result"]
+        self._shift_run(r)
+        echo = {k: v for k, v in r["config_echo"].items() if k != "provisional"}
+        moved = mv.compose_validation(r["runs"], provisional=mv.PROVISIONAL_POINT, config_echo=echo)
+        plain = json.loads(json.dumps(mv.asdict_verdict(moved)))
+        for key in ("curve", "point", "instrumental", "genuine", "passed", "reasons"):
+            r[key] = plain[key]
+        assert mv.validation_verdict_failures(doc) != []
+
+    def test_another_control_is_not_read(self) -> None:
+        from tests.controls.runners import mask_family_records as records
+
+        doc = records.envelope()
+        doc["control_id"] = "§9.4 battery (lock-in)"
+        assert mv.validation_verdict_failures(doc) != []
+
+    def test_the_registered_echo_is_the_constructions(self) -> None:
+        """The provisional point is the design measurement's (docs/alternatives_diagnostics.md
+        2026-12-04, 8.739), B is §7's and the reason a pilot's: none."""
+        assert mv.REGISTERED_ECHO == {
+            "n_permutations": 10_000,
+            "exploratory_reason": None,
+            "table_draws": 1_000_000,
+            "stream": 9_909,
+            "provisional": 8.739,
+        }

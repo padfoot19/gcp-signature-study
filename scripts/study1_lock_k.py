@@ -26,7 +26,9 @@ Steps
    commands, which add and commit those two paths and nothing else.
 5. **The gate's demotions.** Beside them, and outside K, the gate's four fields the outcome
    assembly reads (``lock_in_permitted``, ``reachable_outcomes``, ``unreachable_outcomes``,
-   ``demoted_by``) are written once, with R and the lock record's SHA-256
+   ``demoted_by``), and the primary battery tests it demotes (``demoted_tests``,
+   ``demoted_test_reasons``: §6.9.9 by its validation), are written once, with R and the lock
+   record's SHA-256
    (:mod:`gcpsig.supervised.lock_in_demotions`): the post-lock outcome composer reads them there,
    since it may not import the gate (§7.8-D3). The file goes beside the verdict directory
    (``--demotions``, by default :data:`~gcpsig.supervised.lock_in_demotions.LOCK_IN_DEMOTIONS_FILE`
@@ -265,6 +267,8 @@ def stage_k(
             verdict,
             registration=registration,
             lock_record_sha256=hashlib.sha256(data[1]).hexdigest(),
+            demoted_tests=verdict.demoted_tests,
+            demoted_test_reasons=verdict.demoted_test_reasons,
         )
     )
     written: list[Path] = []

@@ -30,6 +30,11 @@ own draws: every window here is all-valid, so a window's own null is the table's
 and the table is §6.7's standardised construction's limit for such windows (amendment
 2026-11-27). Phase 5 reads it as a calibration's, with :data:`PHASE5_REASON`.
 
+**At lock-in** the gate reads the verdict through :func:`validation_verdict_failures`, which
+replays the schedule from the verdict's own records and recomposes it, and audits its echo against
+:data:`REGISTERED_ECHO`. A verdict that fails, does not read, or is missing demotes §6.9.9 under
+§10 (``gcpsig.controls.runners.aggregator``, ``LockInVerdict.demoted_tests``).
+
 References
 ----------
 - ``docs/pre_registration.md`` §6.9.9 ("The validation"), §9.4, §10, §6.7.
@@ -39,11 +44,13 @@ References
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, TypeGuard
 
 import numpy as np
 import numpy.typing as npt
@@ -80,6 +87,10 @@ TARGET: Final[float] = pf.TARGET
 ALPHA: Final[float] = 0.05
 #: Draws a key of the null table: the §6.8.2 study's (docs/phase6_diagnostics.md 2026-11-28).
 TABLE_DRAWS: Final[int] = 1_000_000
+#: The provisional point the search is centred on, fixed before R by the design measurement
+#: (``docs/alternatives_diagnostics.md`` 2026-12-04): Phase 5's central reading's 0.80 crossing for
+#: the genuine simulation at the battery geometry, 8.739 × ρ_w. The lock plan is written at it.
+PROVISIONAL_POINT: Final[float] = 8.739
 PHASE5_REASON: Final[str] = (
     "§6.9.9's validation (amendment 2026-12-03): a calibration set of all-valid windows, Phase 5 "
     "read against a null table keyed by egg count, each key the window's own null at its count"
@@ -500,3 +511,116 @@ def _scheduled(runs: Runs, provisional: float) -> list[str]:
 def asdict_verdict(verdict: ValidationVerdict) -> dict[str, Any]:
     """Return the verdict as an envelope stores it."""
     return asdict(verdict)
+
+
+# ---------------------------------------------------------------------------
+# The lock-in gate's reading
+# ---------------------------------------------------------------------------
+
+#: The construction a lock-in verdict echoes, which the lock-in gate's config audit reads: §7's B
+#: with no exploratory reason, the null table's draws, the run's stream and the provisional point.
+#: The battery plan's digest and its event count are the run's, and are not fixed here.
+REGISTERED_ECHO: Final[dict[str, Any]] = {
+    "n_permutations": int(B_PREREG),
+    "exploratory_reason": None,
+    "table_draws": TABLE_DRAWS,
+    "stream": STREAM,
+    "provisional": PROVISIONAL_POINT,
+}
+
+_RUN_NAME = re.compile(r"(search|extension|final)_(genuine|instrumental)_([+-]\d+)")
+
+
+def _number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _record_failures(name: str, records: object) -> list[str]:
+    """Return why a run's records are not the sets its name's stage reads; ``[]`` if they are."""
+    match = _RUN_NAME.fullmatch(name)
+    if match is None:
+        return [f"{name}: not a run the schedule names"]
+    stage, simulation = match.group(1), match.group(2)
+    want = FINAL_SETS if stage == "final" else SEARCH_SETS
+    if not isinstance(records, list) or len(records) != want:
+        held = len(records) if isinstance(records, list) else 0
+        return [f"{name}: it holds {held} sets, not {want}"]
+    if not all(isinstance(r, Mapping) for r in records):
+        return [f"{name}: a set is not a record"]
+    failures = []
+    if [r.get("replicate") for r in records] != list(range(want)):
+        failures.append(f"{name}: its sets are not replicates 0 to {want - 1} in order")
+    if any(r.get("simulation") != simulation for r in records):
+        failures.append(f"{name}: a set is not of the {simulation} simulation")
+    multiples = {r.get("multiple") for r in records}
+    if len(multiples) != 1 or not all(_number(m) for m in multiples):
+        failures.append(f"{name}: its sets are not of one multiple")
+    if stage == "final":
+        if any(type(r.get("mask_fires")) is not bool for r in records):
+            failures.append(f"{name}: a set lacks §6.9.9's reading")
+    elif any(not _number(r.get("phase5_p")) for r in records):
+        failures.append(f"{name}: a set lacks Phase 5's p")
+    return failures
+
+
+def _specs(runs: Runs, provisional: float) -> dict[str, RunSpec]:
+    """Return every run the schedule makes, by name, replayed from the records."""
+    made: dict[str, Sequence[Mapping[str, Any]]] = {}
+    specs: dict[str, RunSpec] = {}
+    while True:
+        due = next_runs(made, provisional)
+        if not due:
+            return specs
+        for spec in due:
+            specs[spec.name] = spec
+            if spec.name not in runs:
+                return specs
+            made[spec.name] = runs[spec.name]
+
+
+def _plain(value: Any) -> Any:
+    """Return ``value`` as JSON reads it back: tuples as lists."""
+    return json.loads(json.dumps(value))
+
+
+def validation_verdict_failures(envelope: Mapping[str, Any]) -> list[str]:
+    """Return every way ``envelope`` is not a verdict :func:`compose_validation` wrote.
+
+    Its control id is :data:`CONTROL_ID`. Each run holds the sets its stage names, replicates 0 to
+    n − 1, each of the run's simulation and of the multiple the schedule gives it, replayed from
+    the records at the echo's provisional point, with the reading its stage takes. Its curve, its
+    point, its two rates, ``passed`` and its reasons are what the runs compose to. Empty if none.
+    The echo's agreement with :data:`REGISTERED_ECHO` is the gate's config audit.
+    """
+    if envelope.get("control_id") != CONTROL_ID:
+        return [f"its control id is {envelope.get('control_id')!r}, not {CONTROL_ID!r}"]
+    result = envelope.get("result")
+    if not isinstance(result, Mapping):
+        return ["it has no result"]
+    echo, runs = result.get("config_echo"), result.get("runs")
+    if not isinstance(echo, Mapping) or not isinstance(runs, Mapping):
+        return ["its result lacks the echo or the runs"]
+    provisional = echo.get("provisional")
+    if not _number(provisional) or not provisional > 0:
+        return [f"its echo's provisional point {provisional!r} is not a positive number"]
+    failures = [f for name, records in runs.items() for f in _record_failures(str(name), records)]
+    if failures:
+        return failures
+    try:
+        specs = _specs(runs, float(provisional))
+        recomposed = compose_validation(
+            runs,
+            provisional=float(provisional),
+            config_echo={k: v for k, v in echo.items() if k != "provisional"},
+        )
+    except (KeyError, ValueError, TypeError) as unreadable:
+        return [f"its runs cannot be composed ({unreadable})"]
+    # A run the schedule did not make, or one still due, is refused by the composition above.
+    for name, records in runs.items():
+        if records[0]["multiple"] != specs[name].multiple:
+            failures.append(f"{name}: its multiple is not the one the schedule gives it")
+    stored = _plain(asdict_verdict(recomposed))
+    for key in ("curve", "point", "instrumental", "genuine", "passed", "reasons"):
+        if _plain(result.get(key)) != stored[key]:
+            failures.append(f"its {key} is not what its runs compose to")
+    return failures

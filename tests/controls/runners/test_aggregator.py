@@ -67,6 +67,9 @@ from gcpsig.controls.runners.genuineness_validation_period import (
     CONTROL_ID as GENUINENESS_PERIOD_CONTROL_ID,
 )
 from gcpsig.controls.runners.lock_record import build_lock_record, write_lock_record
+from gcpsig.controls.runners.mask_family_validation import (
+    CONTROL_ID as MASK_FAMILY_VALIDATION_CONTROL_ID,
+)
 from gcpsig.controls.runners.period_floors import CONTROL_ID as PERIOD_FLOORS_CONTROL_ID
 from gcpsig.controls.runners.period_reading import CONTROL_ID as PERIOD_READING_CONTROL_ID
 from gcpsig.controls.runners.phase4_enrichment_control import (
@@ -81,7 +84,13 @@ from gcpsig.controls.runners.uniformity import (
 )
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 from gcpsig.registered import RegisteredValuesError, write_registered
-from tests.controls.runners import null_records, period_arm_records, reading_records
+from tests.controls.runners import (
+    battery_records,
+    mask_family_records,
+    null_records,
+    period_arm_records,
+    reading_records,
+)
 from tests.controls.runners.battery_records import passing_envelope as passing_battery_envelope
 from tests.controls.runners.cells_records import envelope_of
 from tests.controls.runners.cells_records import passing_envelope as passing_cells_envelope
@@ -1405,6 +1414,9 @@ def verdict_dir(tmp_path: Path) -> Path:
     _write(d / "period_floors.json", passing_floors_envelope())
     # §9.4's battery at lock: K's writer reads registered.yaml's battery keys from it (2026-12-05).
     _write(d / "battery.json", passing_battery_envelope())
+    # §6.9.9's validation: a missing verdict demotes §6.9.9 (2026-12-06), and the battery's
+    # surviving tests, §6.9.9 among them, must agree with it.
+    _write(d / "mask_family_validation.json", mask_family_records.envelope())
     # §6.8.6's period arm, read at those floors: a missing verdict demotes {1, 4, 6, 7, 12}
     # (amendment 2026-11-30, third entry).
     _write(d / "genuineness_validation_period.json", period_arm_records.envelope())
@@ -1513,6 +1525,8 @@ class TestAllPass:
         assert iv.endswith("Bonferroni over its points)") and "not monotone" not in iv, iv
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
+        # Every primary battery test survives: §6.9.9's validation passes (2026-12-06).
+        assert verdict.demoted_tests == {} and verdict.demoted_test_reasons == {}
         # Before registration the import tie is not read, and the gate says so.
         assert verdict.import_tie_passed is None
         assert any("import tie not read" in w for w in warnings)
@@ -1521,8 +1535,9 @@ class TestAllPass:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
         # The period floors' joined on 2026-11-30, and §6.8.6's period arm and §6.8.7's period
-        # reading the same day; §9.4's battery on 2026-12-05, and §6.8 item 3's (i) the same day.
-        assert len(verdict.verdict_files_read) == 15
+        # reading the same day; §9.4's battery on 2026-12-05, and §6.8 item 3's (i) the same day;
+        # §6.9.9's validation on 2026-12-06.
+        assert len(verdict.verdict_files_read) == 16
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1542,6 +1557,7 @@ class TestAllPass:
             PERIOD_FLOORS_CONTROL_ID,
             PERIOD_READING_CONTROL_ID,
             BATTERY_LOCKIN_CONTROL_ID,
+            MASK_FAMILY_VALIDATION_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -4704,6 +4720,15 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "sub_window_tau",
     },
     TIMING_ARCHIVE_CONTROL_ID: {"alpha", "B"},
+    # §6.9.9's validation (2026-12-06): B with no exploratory reason, the table, its stream and the
+    # provisional point fixed before R.
+    MASK_FAMILY_VALIDATION_CONTROL_ID: {
+        "n_permutations",
+        "exploratory_reason",
+        "table_draws",
+        "stream",
+        "provisional",
+    },
 }
 
 
@@ -7379,3 +7404,115 @@ class TestADatedPilotIsNotTheVerdict:
         assert entry.startswith(_WARNING_PREFIX) and "does not read" in entry
         if how == "composed":
             assert "seed" in entry
+
+
+# ---------------------------------------------------------------------------
+# §6.9.9's validation: §10 demotes §6.9.9 on a shortfall (2026-12-06)
+# ---------------------------------------------------------------------------
+
+
+class TestMaskFamilyValidationRow:
+    """§10: "A primary battery test fails its §9.4 power target ... The test is demoted to
+    exploratory: reported descriptively, excluded from the §7.7 attribution rules", and §9.4 makes
+    §6.9.9's own validation its target (amendment 2026-12-03). A missing verdict never scores
+    better than a failed one (amendment 2026-09-25, sixth entry).
+
+    Oracles: the protocol's two lines, read on planted runs (``mask_family_records``: the
+    instrumental tier at 330 of 400 sets passes, at 300 fails, 0.75 < 0.80); the gate's typed field
+    :attr:`LockInVerdict.demoted_tests`, which names the test, not an outcome, since the demotion
+    removes a base Outcome 8's attribution and leaves Outcome 8 reachable (§7.7, rule 4); and the
+    battery's own reading of §6.9.9, which K locks as ``battery.surviving_tests``. Every case runs
+    through :func:`aggregate_verdicts`, the gate's entry point; the mirror is the all-pass
+    directory, which demotes no test (``TestAllPass``).
+    """
+
+    PATH = "mask_family_validation.json"
+
+    def _demoting(self, verdict_dir: Path, envelope: dict[str, Any] | None) -> None:
+        """Write ``envelope`` as §6.9.9's verdict (or delete it), and the battery verdict
+        ``decide`` writes when §6.9.9's validation fails."""
+        if envelope is None:
+            (verdict_dir / self.PATH).unlink()
+        else:
+            _write(verdict_dir / self.PATH, envelope)
+        _write(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+
+    def _unreadable(self) -> dict[str, Any]:
+        """A failing record whose stored verdict reads passed."""
+        doc = mask_family_records.envelope(instrumental=300)
+        doc["result"]["passed"] = True
+        doc["result"]["reasons"] = []
+        return doc
+
+    @pytest.mark.parametrize("case", ["failing", "missing", "unreadable"])
+    def test_a_shortfall_demotes_6_9_9_and_lock_in_proceeds(
+        self, verdict_dir: Path, config_path: Path, case: str
+    ) -> None:
+        clean = aggregate_verdicts(verdict_dir, config_path)
+        envelope = {
+            "failing": mask_family_records.envelope(instrumental=300),
+            "missing": None,
+            "unreadable": self._unreadable(),
+        }[case]
+        self._demoting(verdict_dir, envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert verdict.demoted_tests == {"§6.9.9": (MASK_FAMILY_VALIDATION_CONTROL_ID,)}
+        (reasons,) = verdict.demoted_test_reasons.values()
+        assert len(reasons) == 1
+        # A test's demotion leaves every outcome where it was: Outcome 8 stays reachable.
+        assert verdict.reachable_outcomes == clean.reachable_outcomes
+        assert verdict.demoted_by == clean.demoted_by
+        assert [w for w in _warnings(verdict) if w.startswith(f"{_WARNING_PREFIX} §6.9.9 ")]
+
+    def test_a_failing_verdict_is_read_as_failing_not_as_unreadable(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The failing case's reason is the verdict's own line, not the reader's refusal: the
+        reader finds nothing wrong with an honest failing record."""
+        from gcpsig.controls.runners.mask_family_validation import validation_verdict_failures
+
+        failing = mask_family_records.envelope(instrumental=300)
+        assert validation_verdict_failures(failing) == []
+        assert validation_verdict_failures(self._unreadable()) != []
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("n_permutations", 999), ("exploratory_reason", "a pilot"), ("provisional", 9.49)],
+    )
+    def test_a_verdict_off_its_registered_construction_is_refused(
+        self, verdict_dir: Path, config_path: Path, key: str, value: Any
+    ) -> None:
+        """The config audit's row: B, a pilot's reason and the provisional point fixed before R
+        (docs/alternatives_diagnostics.md 2026-12-04). A verdict at 9.49, the plan's old
+        placeholder, composed honestly at that point, is refused, not demoted."""
+        if key == "provisional":
+            doc = mask_family_records.envelope(provisional=value)
+        else:
+            doc = mask_family_records.envelope()
+            doc["result"]["config_echo"][key] = value
+        _write(verdict_dir / self.PATH, doc)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (refusal,) = _refusals(verdict)
+        assert f"{MASK_FAMILY_VALIDATION_CONTROL_ID}.{key}" in refusal
+
+    def test_its_id_is_known(self) -> None:
+        assert MASK_FAMILY_VALIDATION_CONTROL_ID in KNOWN_CONTROL_IDS
+
+    @pytest.mark.parametrize("validation", ["failing", "passing"])
+    def test_the_battery_disagreeing_with_the_gate_on_6_9_9_is_refused(
+        self, verdict_dir: Path, config_path: Path, validation: str
+    ) -> None:
+        """K locks the battery's surviving tests beside the gate's demotions: a §6.9.9 kept by one
+        and demoted by the other is refused. Mirror: each validation with the battery verdict
+        ``decide`` writes for it reads clean (``TestAllPass``,
+        ``test_a_shortfall_demotes_6_9_9_and_lock_in_proceeds``)."""
+        if validation == "failing":
+            _write(verdict_dir / self.PATH, mask_family_records.envelope(instrumental=300))
+        else:
+            _write(verdict_dir / "battery.json", battery_records.mask_demoted_envelope())
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        (refusal,) = _refusals(verdict)
+        assert BATTERY_LOCKIN_CONTROL_ID in refusal and "§6.9.9" in refusal
