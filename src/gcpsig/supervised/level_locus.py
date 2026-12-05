@@ -11,7 +11,8 @@ Each was verified before adoption and each is separately reversible: the regions
 predicates, :func:`in_correlation_region` and :func:`in_directional_region`. Since 2026-12-05 each
 cut is applied in one place: the rule is :class:`LocusQuantities`, which the predicates and
 :func:`classify_level_locus` read, its level-share cuts are ``_level_share_region``, which
-:func:`level_share_region_rate` reads too. The §7.4 outcome
+:func:`level_share_region_rate` reads too, and the main-set outcome composer audits a Phase-3
+record's locus through it against the quantities the record carries. The §7.4 outcome
 assembly's module, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` through
 ``locus_for``, which nothing calls yet: the assembly takes the locus from its caller (registry:
 ``s1-level-locus-rule``, implemented and unwired; it said implemented until the ``supervised/``
@@ -149,13 +150,17 @@ class LocusQuantities:
     """The four quantities §7.6 reads, and §7.6's rule on them.
 
     The one copy of the rule. :func:`classify_level_locus` and the three region predicates read a
-    :class:`~gcpsig.supervised.test_b.TestBResult` through it (:meth:`of`). Factored out of the four
+    :class:`~gcpsig.supervised.test_b.TestBResult` through it (:meth:`of`), and the main-set
+    outcome composer re-reads a Phase-3 record's own profile through it
+    (:func:`gcpsig.supervised.main_set_outcome.locus_profile_failures`), so the rule a record's locus
+    was read by and the rule it is audited by cannot drift apart. Factored out of the four
     functions on 2026-12-05, with their behaviour unchanged: ``tests/supervised/test_level_locus.py``
     holds the pre-refactor functions as its oracle.
 
     It refuses nothing. That the quantities are at the point the cuts are defined (L = 5, c = 0.5,
     τ_s = 3) and carry a sign-flip and persistence split is the caller's to establish:
-    :func:`classify_level_locus` refuses a Test-B result that is not.
+    :func:`classify_level_locus` refuses a Test-B result that is not, and the composer a record
+    profile that is not, or that is not finite.
 
     Attributes
     ----------

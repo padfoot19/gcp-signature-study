@@ -6341,6 +6341,7 @@ commitments:
       - gcpsig.supervised.level_locus.in_level_share_region
       - gcpsig.supervised.level_locus.in_correlation_region
       - gcpsig.supervised.level_locus.in_directional_region
+      - gcpsig.supervised.level_locus.LocusQuantities
       - gcpsig.supervised.level_locus.LEVEL_LOCUS_C
       - gcpsig.supervised.level_locus.LEVEL_LOCUS_TAU
       - gcpsig.supervised.test_b.TestBResult.sub_window_tau
@@ -6356,10 +6357,32 @@ commitments:
       - tests/controls/runners/test_level_locus_verification.py
       - tests/controls/runners/test_level_locus_persistence_verification.py
       - tests/supervised/test_outcome.py
+      - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/outcome.py
       - src/gcpsig/supervised/phase3/run.py
+      - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-05, ONE COPY OF THE RULE. The four functions each applied the cuts themselves;
+      they now read level_locus.LocusQuantities, a classifier over the total, the level shares,
+      the odd share and the persistence share, and level_share_region_rate reads its level-share
+      cuts (_level_share_region), so each cut is compared in one place. Behaviour unchanged:
+      tests/supervised/test_level_locus.py (TestTheRuleIsOneCopy) holds the functions as they
+      stood at 46a23cc as its oracle and compares every entry point's value and exact type, or
+      exception type, on 20,000 seeded random results, on hand-built cases on each cut's boundary
+      (each one representable step either side, total 0 and -0.0, the tie-break at every
+      persistence share) and on _require_readable's refusals, and the lock check's count on rows
+      by hand and 2,000 random batches. The main-set composer reads the rule through it to audit
+      a Phase-3 record's locus against the quantities the record carries
+      (main_set_outcome.locus_profile_failures; s1-level-locus-reporting), so the rule a record
+      was read by and the rule it is audited by cannot drift apart. Both window rules' loci come
+      from classify_level_locus (phase3.run.locus_input chooses the Test B, phase3_verdict reads
+      it through locus_for), tested on each rule's own producer function
+      (TestTheLocusIsItsProfiles). Comparisons the refactor did not touch remain outside
+      level_locus.py: the level-share cuts in scripts/study1_period_rule.py (its own
+      in_level_share_region, a measurement script) and the persistence cut's complement in
+      level_locus_persistence_verification.py ("removed"); level_locus_verification.py's retired
+      cuts are frozen on purpose.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_phase3_run.py
       -> driver.run_phase3 -> phase3.run.phase3_verdict (driver.py:442), which calls
       outcome.locus_for (run.py:612) when Test A is in the clean-rejection or marginal zone, on the
@@ -6425,6 +6448,12 @@ commitments:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_lock_k.py
     note: >
+      2026-12-05: level_share_region_rate applies the level-share cuts through
+      level_locus._level_share_region, the code in_level_share_region applies them through (the
+      refactor recorded on s1-level-locus-rule), in place of its own copy of the comparisons. Its
+      count is unchanged: tests/supervised/test_level_locus.py compares it with the function as it
+      stood at 46a23cc on rows by hand, including each cut exactly (a level-5 share of exactly
+      0.15 had no row before), and on 2,000 seeded random batches.
       RE-AUDIT 2026-12-04, WIRED. Checked through the real call path: scripts/study1_lock_k.py
       (the K step the Lock-in clause names, run on one machine by design) calls aggregate_verdicts
       (line 228), whose _check_blocking_gates (aggregator.py:1162) calls _level_share_lock_failure
@@ -6941,11 +6970,32 @@ commitments:
       - gcpsig.supervised.main_set_outcome.locus_reading
       - gcpsig.supervised.main_set_outcome.LocusProfile
       - gcpsig.supervised.main_set_outcome.LOCUS_NEITHER_DISCLOSURE
+      - gcpsig.supervised.main_set_outcome.locus_profile_failures
     exercised_by:
       - tests/supervised/test_main_set_outcome.py
     wired_into:
       - src/gcpsig/supervised/main_set_outcome.py
     note: >
+      2026-12-05, THE LOCUS AUDITED AGAINST ITS OWN QUANTITIES. The "Not built" below is built:
+      phase3_record_failures calls locus_profile_failures whenever the record carries a locus,
+      which re-applies §7.6 to the record's own profile (test_b_carrying_locus: the total, the
+      five level shares at c = 0.5, the odd and persistence shares) through the rule's one copy,
+      level_locus.LocusQuantities (s1-level-locus-rule), and refuses a record whose locus its
+      numbers do not give, so a wrong locus is never printed beside the numbers that contradict
+      it. A profile the rule cannot read (a quantity not finite) is one failure, not a crash; a
+      missing level was already the parse's; a total at or below zero reads neither, so another
+      locus beside it is refused. The same rule under both window rules: phase3.run.locus_input
+      only chooses the carrying Test B, and both go through phase3_verdict -> outcome.locus_for ->
+      classify_level_locus. JSON carries each finite float exactly, so a driver's record re-reads
+      to its own locus bit for bit: TestTheLocusIsItsProfiles runs the producer's own functions
+      (headline_test_b and period_locus_result on §5.1 features built to give each locus,
+      locus_input, phase3_verdict), the driver's serialiser and the writer's encoder, and reads
+      the result back through the composer's parser. The fixtures' carrying block
+      (tests/supervised/main_set_records.py, locus_test_b) is now a real Test B whose producer
+      reading is the record's locus. Each wrong record gives one failure (14 changes, among them
+      each cut one step past its boundary, the tie-break, a zero and a negative total, and a NaN
+      in each quantity; 5 accepted mirrors on the cuts' own values), through compose_outcome_report
+      and through scripts/study1_outcome.py.
       BUILT AND WIRED 2026-12-04 (the main-set outcome composer). The Phase-3 record already held
       every quantity on the carrying rule's Test B (the driver's test_b_carrying_locus: level_share
       at the reading's c, level_share_unscaled at c = 1, odd_share, persistence_share,

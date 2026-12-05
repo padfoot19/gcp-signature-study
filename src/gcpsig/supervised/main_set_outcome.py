@@ -47,7 +47,9 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`;
 - **Phase 3's record** (:func:`phase3_record_failures`): a real run, its span the main set, its
   registry the pinned snapshot, its configuration the registered one, its verdict §7.2's of its
-  own zones, and §8's active-egg strata cut on its events' own counts (:func:`strata_failures`);
+  own zones, its §7.6 locus the rule's on the quantities it carries
+  (:func:`locus_profile_failures`), and §8's active-egg strata cut on its events' own counts
+  (:func:`strata_failures`);
 - **Phase 4's** verdict and the clone's, by their own readers
   (:func:`gcpsig.controls.phase4_run.read_phase4_verdict`, ``read_clone_verdict``);
 - **Phase 5's record** (:func:`phase5_record_failures`): a real run, its configuration the
@@ -69,7 +71,8 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
 
 What it does not do
 -------------------
-It recomputes no statistic: every number is the record's. It applies no §6.9 battery overlay, whose
+It recomputes no statistic: every number is the record's, and the one rule it re-applies, §7.6's,
+it applies to the record's own numbers. It applies no §6.9 battery overlay, whose
 archive runner is not built; ``battery_overlay_applies`` says where one is owed. §7.8's
 supplementaries are not run here: their record is a run of its own, and C2 and B1 need codings that
 do not exist.
@@ -148,6 +151,7 @@ from gcpsig.supervised.level_locus import (
     LEVEL_LOCUS_TAU,
     PERSISTENCE_SHARE_MAX,
     LevelLocus,
+    LocusQuantities,
 )
 from gcpsig.supervised.outcome import (
     BaseOutcome,
@@ -1014,6 +1018,49 @@ def arms_record_failures(reading: Phase3RecordReading) -> list[str]:
     return failures
 
 
+def locus_profile_failures(locus: LevelLocus, profile: LocusProfile) -> list[str]:
+    """Return why ``locus`` is not §7.6's rule on ``profile``; empty when it is.
+
+    The record's locus is the Phase-3 run's reading of the carrying rule's Test B at c = 0.5 and
+    τ_s = 3 (``phase3.run.phase3_verdict`` → ``outcome.locus_for`` → ``classify_level_locus``,
+    under either window rule: ``phase3.run.locus_input`` only chooses which Test B), and its
+    profile is that Test B as the driver records it (``test_b_carrying_locus``). The report prints
+    the two side by side (:func:`locus_reading`), so it re-applies the rule to the profile, through
+    the rule's one copy (:class:`~gcpsig.supervised.level_locus.LocusQuantities`), and refuses a
+    record whose locus its own numbers do not give. JSON carries every finite float exactly, so a
+    record the driver wrote re-reads to its own locus bit for bit.
+
+    A profile the rule cannot read gives one failure in place of the comparison: the total, a level
+    share at c = 0.5, the odd share or the persistence share not finite. A missing level is the
+    parse's to refuse (:func:`_levels`). A total at or below zero is readable: §7.6 reads it
+    neither, so a record claiming another locus beside it is refused by the comparison.
+    """
+    quantities = {
+        "total_mmd_squared": profile.total_mmd_squared,
+        **{f"level_share[{n}]": share for n, share in sorted(profile.level_share.items())},
+        "odd_share": profile.odd_share,
+        "persistence_share": profile.persistence_share,
+    }
+    unreadable = [name for name, value in quantities.items() if not math.isfinite(value)]
+    if unreadable:
+        return [
+            f"the record's locus is {locus.value}, beside a profile §7.6's rule cannot read: "
+            f"{', '.join(unreadable)} not finite"
+        ]
+    read = LocusQuantities(
+        total_mmd_squared=profile.total_mmd_squared,
+        level_share=profile.level_share,
+        odd_share=profile.odd_share,
+        persistence_share=profile.persistence_share,
+    ).locus()
+    if read is not locus:
+        return [
+            f"the record's locus is {locus.value}, where §7.6's rule on the record's own profile "
+            f"(the carrying rule's Test B at c = 0.5) reads {read.value}"
+        ]
+    return []
+
+
 def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> list[str]:
     """Return every reason the report cannot read ``doc`` as the real Phase-3 run; empty is a pass.
 
@@ -1031,6 +1078,9 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
     - the Test B **§7.6 reads** is at c = 0.5 and τ_s = 3, where its cuts are defined (§7.6;
       amendment 2026-10-01, second entry), so the quantities the report states beside the locus
       are the ones it was read from;
+    - where it holds a **locus**, §7.6's rule on those quantities gives it
+      (:func:`locus_profile_failures`): a locus its own numbers do not give, or numbers the rule
+      cannot read, would be reported beside each other unchallenged;
     - §8's **active-egg strata** are cut as §8 cuts them, on the events' own counts, and agree
       with §8's table (:func:`strata_failures`);
     - what §8's table reads from it is the record's once: its own rows, §6.1's headline cell and
@@ -1086,6 +1136,8 @@ def phase3_record_failures(doc: Mapping[str, Any], *, config: Phase3Config) -> l
             f"{profile.tau}: §7.6 is read at c = {LEVEL_LOCUS_C} and tau_s = {LEVEL_LOCUS_TAU}, "
             "so its quantities would not be the ones the locus was read from"
         )
+    if reading.locus is not None:
+        failures.extend(locus_profile_failures(reading.locus, profile))
     failures.extend(strata_failures(reading))
     failures.extend(arms_record_failures(reading))
     return failures
