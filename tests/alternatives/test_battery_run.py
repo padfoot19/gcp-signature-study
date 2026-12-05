@@ -298,9 +298,11 @@ class TestSection699sEntry:
         assert entry["verdict"] == "demoted" and "§9.4" in entry["demoted"]
         assert entry["result"]["p_value"] == 0.004
 
-    def test_an_undefined_statistic_carries_no_verdict_unless_demoted(
+    def test_an_undefined_statistic_reads_demoted_with_its_reason(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The owner's decision of 2026-12-05: not evaluable reads demoted, never not_supported."""
+
         def undefined(*a: Any, **kw: Any) -> Any:
             raise ValueError("§6.9.9 reads no deterministic pair or no any-Mindsong pair")
 
@@ -308,11 +310,15 @@ class TestSection699sEntry:
         kept = br.mask_family_entry(
             [], surviving_tests=self.SURVIVING, seed=1, exploratory_reason=None
         )
-        assert kept["verdict"] is None and kept["undefined"] and "result" not in kept
+        assert kept["verdict"] == "demoted" and "result" not in kept
+        assert kept["demoted"] == br.UNDEFINED_READING
+        assert kept["undefined"] == "§6.9.9 reads no deterministic pair or no any-Mindsong pair"
+        # K's demotion, where there is one, is the reason recorded; the undefined beside it.
         demoted = br.mask_family_entry(
             [], surviving_tests=("§6.9.1",), seed=1, exploratory_reason=None
         )
-        assert demoted["verdict"] == "demoted" and demoted["undefined"]
+        assert demoted["verdict"] == "demoted" and "§9.4" in demoted["demoted"]
+        assert demoted["undefined"]
 
 
 CONFIG5 = Phase5Config(

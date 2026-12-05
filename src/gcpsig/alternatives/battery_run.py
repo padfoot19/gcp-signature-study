@@ -95,6 +95,13 @@ SCHEMA_VERSION: Final[int] = 1
 CONTROL_ID: Final[str] = "§6.9 battery (archive)"
 #: §6.9.9's primary test, read on Phase 5's carrying reading for a base Outcome 8 (§7.7).
 MASK_SECTION: Final[str] = "§6.9.9"
+#: How §6.9.9 reads where its statistic is undefined (no event holds a read pair of one class): the
+#: protocol is silent, and the owner decided it reads demoted, as §10 reads a test that cannot be
+#: evaluated (``docs/preregistration_design_notes.md`` 2026-12-05, battery-runner forks, item 1).
+UNDEFINED_READING: Final[str] = (
+    "§6.9.9 not evaluable: its statistic is undefined on this reading, so a base Outcome 8 stands "
+    "with no mask-route attribution (the owner's decision of 2026-12-05)"
+)
 #: The run's seeds, each drawn from the root seed on its own stream: the stratified tests' paired
 #: bootstrap, §6.9.4's permutations, §6.9.9's permutations and bootstrap, and the bootstraps of
 #: §6.9.5 (its per-stratum offsets taken from this base) and §6.9.6 (its per-band spawns).
@@ -566,8 +573,9 @@ def mask_family_entry(
 
     The test is read at B = 10,000 in every case. A §6.9.9 K demoted reads ``demoted``, its result
     kept beside the reason. Where no event holds a read pair of one class the statistic is
-    undefined; the entry says so and carries no verdict, since the protocol does not say how that
-    is read.
+    undefined, and the entry reads ``demoted`` too, with the reason: §6.9.9 not evaluable, so a base
+    Outcome 8 stands with no mask-route attribution and no claim that it survived §6.9.9
+    (:data:`UNDEFINED_READING`).
     """
     demoted = (
         None
@@ -581,8 +589,8 @@ def mask_family_entry(
     except ValueError as undefined:
         return {
             "section": MASK_SECTION,
-            "verdict": MaskFamily.DEMOTED.value if demoted else None,
-            "demoted": demoted,
+            "verdict": MaskFamily.DEMOTED.value,
+            "demoted": demoted or UNDEFINED_READING,
             "undefined": str(undefined),
             "n_events": len(excesses),
         }

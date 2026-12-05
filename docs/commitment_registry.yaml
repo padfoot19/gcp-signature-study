@@ -7976,7 +7976,9 @@ commitments:
       result, and reads demoted, with the reason, where K''s surviving tests leave §6.9.9 out.
       Where no event reads a pair of one class the test raises, and the entry reads verdict
       None with the reason: the protocol does not say how an undefined statistic reads, a
-      question raised with the owner. Oracle: the end-to-end test rebuilds the excesses
+      question raised with the owner. DECIDED 2026-12-05 by the owner: it reads demoted, with
+      battery_run.UNDEFINED_READING as the reason (docs/preregistration_design_notes.md
+      2026-12-05, battery-runner forks, item 1). Oracle: the end-to-end test rebuilds the excesses
       through carrying_excesses on Phase 5''s prepare and calls run_mask_family_test itself,
       for both carriers. 8 planted faults at the new call sites, all caught, with the
       unmutated control passing. Still owed: the composer''s §7.7 reading of the verdict
