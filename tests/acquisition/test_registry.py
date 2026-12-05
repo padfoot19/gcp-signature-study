@@ -19,6 +19,7 @@ from typing import cast, get_args
 
 import pytest
 
+import gcpsig.acquisition.registry as registry_module
 from gcpsig.acquisition import (
     EventRecord,
     EventRegistry,
@@ -2220,19 +2221,13 @@ def test_minute_and_second_get_the_same_located_diagnostic_as_hour() -> None:
     assert len(parse_registry_text(legal, strict=True).events) == 1
 
 
-def test_a_hedged_yes_is_distinguishable_from_a_bare_yes() -> None:
-    """The `?` in `Yes?` is preserved rather than discarded at parse time.
+def test_a_hedged_yes_is_an_acceptance_with_a_note() -> None:
+    """§4.2 as amended 2026-12-05: a hedged `Yes?` is an acceptance with a note.
 
-    Until 2026-09-10 a bare `Yes?` produced `include_status="accepted"`,
-    `include_note=None` — byte-identical to a bare `Yes` — so a hedged acceptance was
-    unrecoverable from the record. `Yes?` is a real registry value: the committed fixture
-    carries `Yes? Post Facto Analysis`, scraped from the live page on 2026-05-05.
-
-    This test does NOT assert what a hedged verdict should mean. Whether it is admissible
-    under §4.2 is the open question `s1-hedged-include-verdict`, and the 2026-05-05 scrape
-    recorded recipe and resolution vocabularies but no Include-column counts, so the
-    frequency is unknown. The flag exists so the question can be answered by counting when
-    the full page is reachable; `include_status` is deliberately unchanged.
+    The oracle is the amendment's text: a `Yes?` is admitted as `Yes` is, its comment is its
+    note, or the token `Yes?` where it has none, and the hedge stays on the record. Until the
+    amendment a bare `Yes?` read as a plain acceptance with no note (the routing was the open
+    question `s1-hedged-include-verdict`; the `?` itself was kept from 2026-09-10).
     """
     tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight"
 
@@ -2240,19 +2235,106 @@ def test_a_hedged_yes_is_distinguishable_from_a_bare_yes() -> None:
         line = f"1|x|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}|{include}"
         return parse_registry_text(line, strict=True).events[0]
 
-    plain, hedged = parsed("Yes"), parsed("Yes?")
-    assert plain.include_hedged is False
-    assert hedged.include_hedged is True
-    # The routing is untouched — that is the part left open.
-    assert plain.include_status == hedged.include_status == "accepted"
-    assert plain.include_note is hedged.include_note is None
-    assert plain.is_excluded is hedged.is_excluded is False
-
-    # It survives the sidecar round trip, so a count is recoverable from a stored registry.
-    assert parsed("Yes? Post Facto Analysis").include_hedged is True
+    plain, bare, commented = parsed("Yes"), parsed("Yes?"), parsed("Yes? Post Facto Analysis")
+    assert (plain.include_status, plain.include_note, plain.include_hedged) == (
+        "accepted",
+        None,
+        False,
+    )
+    assert (bare.include_status, bare.include_note, bare.include_hedged) == (
+        "accepted_with_note",
+        "Yes?",
+        True,
+    )
+    assert (commented.include_status, commented.include_note, commented.include_hedged) == (
+        "accepted_with_note",
+        "Post Facto Analysis",
+        True,
+    )
+    # Admitted as `Yes` is: no hedge excludes an event.
+    assert plain.is_excluded is bare.is_excluded is commented.is_excluded is False
+    # A trailing delimiter is no comment.
+    assert parsed("Yes?.").include_note == "Yes?"
     assert parsed("No, Redundant").include_hedged is False
-    registry = EventRegistry(events=(hedged,))
-    assert _registry_from_json(registry_to_json(registry)).events[0].include_hedged is True
+
+    # It survives the sidecar round trip, and the record it gives is a consistent one.
+    registry = EventRegistry(events=(bare,))
+    back = _registry_from_json(registry_to_json(registry)).events[0]
+    assert (back.include_status, back.include_note, back.include_hedged) == (
+        "accepted_with_note",
+        "Yes?",
+        True,
+    )
+
+
+def _include_before_2026_12_05(cell: str, line_no: int) -> tuple[str, str | None, bool]:
+    """The Include parser as it stood before amendment 2026-12-05, kept verbatim as the oracle."""
+    s = cell.strip()
+    match = registry_module._INCLUDE_RE.match(s)
+    if match is None:
+        raise ValueError(f"line {line_no}: cannot parse Include cell {cell!r}")
+    verdict = match.group("verdict")
+    note_raw = match.group("note")
+    note = note_raw.strip() if note_raw is not None else None
+    if note == "":
+        note = None
+    hedged = verdict == "Yes?"
+    if verdict.startswith("No"):
+        return ("rejected", note, hedged)
+    if note is None:
+        return ("accepted", None, hedged)
+    return ("accepted_with_note", note, hedged)
+
+
+def _parse_before_and_after(
+    monkeypatch: pytest.MonkeyPatch, html: str
+) -> tuple[dict[str, object], dict[str, object]]:
+    after = registry_to_json(parse_registry_html(html))
+    with monkeypatch.context() as m:
+        m.setattr(registry_module, "_parse_include", _include_before_2026_12_05)
+        before = registry_to_json(parse_registry_html(html))
+    return before, after
+
+
+def test_the_amendment_moves_only_a_bare_hedged_yes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Amendment 2026-12-05 changes the parse of a bare `Yes?` and of nothing else.
+
+    The oracle is the pre-amendment parser, verbatim. Every Include form the grammar admits
+    parses identically under both, except a bare `Yes?`; the committed fixture, whose one
+    hedged row carries a comment, parses identically as a whole.
+    """
+    forms = ["Yes", "Yes.", "Yes ,;:. ", "Yes, Bad data period", "No", "No, Redundant", "Yes?"]
+    forms += ["Yes? Post Facto Analysis", "Yes?.", "No pe"]
+    moved = [
+        f for f in forms if registry_module._parse_include(f, 1) != _include_before_2026_12_05(f, 1)
+    ]
+    assert moved == ["Yes?", "Yes?."]
+
+    html = (Path(__file__).resolve().parents[1] / "fixtures" / "registry_sample.html").read_text()
+    before, after = _parse_before_and_after(monkeypatch, html)
+    assert before == after
+
+
+_SNAPSHOT = (
+    Path(__file__).resolve().parents[2] / "data" / "registry" / "pred_formal_2026-09-26.html"
+)
+
+
+@pytest.mark.skipif(not _SNAPSHOT.exists(), reason="GCP's registry page is not in the repository")
+def test_the_amendment_changes_no_record_of_the_pinned_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Amendment 2026-12-05's claim on the snapshot the analysis reads: no record changes.
+
+    Its one hedged row is #17, which carries a comment, so it read as an acceptance with a note
+    before the amendment. The oracle is the pre-amendment parser on the same bytes.
+    """
+    html = _SNAPSHOT.read_text(errors="replace")
+    before, after = _parse_before_and_after(monkeypatch, html)
+    assert before == after
+    events = parse_registry_html(html).events
+    hedged = [(e.id, e.include_status, e.include_note) for e in events if e.include_hedged]
+    assert hedged == [(17, "accepted_with_note", "Post Facto Analysis")]
 
 
 def test_the_committed_fixture_is_the_source_of_the_hedged_verdict() -> None:

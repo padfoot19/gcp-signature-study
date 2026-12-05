@@ -172,10 +172,13 @@ class EventRecord:
     include_status
         Derived from the ``Include`` cell: ``"accepted"`` for a bare
         ``Yes``, ``"rejected"`` for any ``No``-prefixed value, and
-        ``"accepted_with_note"`` for a ``Yes`` carrying a trailing comment.
+        ``"accepted_with_note"`` for a ``Yes`` carrying a trailing comment and for every
+        hedged ``Yes?`` (§4.2, amendment 2026-12-05).
     include_note
         The trailing free-text annotation if present (e.g.
         ``"Bad data period"``, ``"Indp Part"``, ``"Noted as post hoc"``).
+        A hedged ``Yes?`` with no comment takes the source's own token, ``"Yes?"``, as its
+        note (§4.2, amendment 2026-12-05), so the note holds only what the registry says.
         ``None`` when the *parser* derives ``"accepted"`` from a bare ``Yes`` —
         a fact about the parser, not an invariant of this type (corrected
         2026-09-09, review finding C5). The JSON path carries whatever the file
@@ -191,12 +194,11 @@ class EventRecord:
         a real registry value (``tests/fixtures/registry_sample.html`` carries
         ``Yes? Post Facto Analysis``, scraped 2026-05-05).
 
-        **This field decides nothing.** Whether a hedged verdict should be admissible under
-        §4.2 is the open question ``s1-hedged-include-verdict``; §4.2 enumerates its
-        exclusions and says nothing about a hedged verdict, and the 2026-05-05 scrape
-        recorded recipe and resolution vocabularies but no Include-column counts, so the
-        *frequency* is unknown. Keeping the flag makes the question answerable by counting
-        when the full page is reachable again; nothing reads it yet.
+        A hedged acceptance is an acceptance with a note (§4.2, amendment 2026-12-05, the
+        owner's decision on ``s1-hedged-include-verdict``): it is admitted as ``Yes`` is, and
+        ``include_status`` carries the routing. This flag keeps the hedge itself, which Phase
+        1's report lists by event id. On the 2026-09-26 snapshot the one hedged row is #17,
+        ``Yes? Post Facto Analysis``.
     is_excluded
         Convenience boolean, derived as ``include_status == "rejected"`` by both
         constructors that build a record from source cells or an override.
@@ -1381,14 +1383,14 @@ def _parse_include(cell: str, line_no: int) -> tuple[IncludeStatus, str | None, 
     note = note_raw.strip() if note_raw is not None else None
     if note == "":
         note = None
-    # The `?` in a hedged `Yes?` is kept rather than discarded (2026-09-10). It is NOT
-    # folded into `include_status`: whether a hedged verdict should route to `accepted`, to
-    # `accepted_with_note`, or to a status of its own is an OPEN protocol question
-    # (`s1-hedged-include-verdict`), and inventing a status here would decide it. A separate
-    # flag preserves what the source said without choosing what it means.
+    # A hedged `Yes?` is an acceptance with a note (§4.2, amendment 2026-12-05): its comment
+    # is the note, or, where it has none, the source's own token `Yes?`, so the note holds only
+    # what the registry says. The hedge itself stays on the record as `include_hedged`.
     hedged = verdict == "Yes?"
     if verdict.startswith("No"):
         return ("rejected", note, hedged)
+    if hedged:
+        return ("accepted_with_note", verdict if note is None else note, hedged)
     if note is None:
         return ("accepted", None, hedged)
     return ("accepted_with_note", note, hedged)

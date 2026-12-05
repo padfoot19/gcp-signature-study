@@ -1137,9 +1137,15 @@ def _disclosures(
             ),
         },
         "s1-hedged-include-verdict": {
-            "status": "open: how a hedged 'Yes?' in the Include column routes",
+            "status": (
+                "decided: amendment 2026-12-05. A hedged 'Yes?' in the Include column is an "
+                "acceptance with a note, admitted as 'Yes' is"
+            ),
             "events": hedged,
-            "what_it_touches": "these events are read as accepted, as the registry parser reads them",
+            "what_it_touches": (
+                "these events are admitted, each with its comment, or 'Yes?' where it has none, "
+                "as its note"
+            ),
         },
         "s1-clean-archive-output-scope": {
             "status": "open: whether clean_archive is incremental or whole-archive",

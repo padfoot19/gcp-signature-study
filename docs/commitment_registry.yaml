@@ -9694,13 +9694,16 @@ commitments:
     statement: >
       how a hedged ``Yes?`` in the registry's Include column routes — to accepted, to
       accepted-with-note, or to a status of its own.
-    status: absent
+    status: implemented
     symbols:
       - gcpsig.acquisition.registry._INCLUDE_RE
+      - gcpsig.acquisition.registry._parse_include
       - gcpsig.acquisition.registry.EventRecord.include_status
     exercised_by:
       - tests/acquisition/test_registry.py
-    wired_into: []
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - src/gcpsig/acquisition/phase1_run.py
     note: >
       FILED 2026-09-09 (review finding I8, chunk 3 round 3). `Yes?` is a real registry value:
       `tests/fixtures/registry_sample.html` carries `Yes? Post Facto Analysis`, scraped from
@@ -9727,6 +9730,14 @@ commitments:
       registry ROW; this is about the vocabulary of one cell. The delimiter half of I8 was
       plain code and was fixed the same day (`Nope` classified as rejected with note `pe`);
       the `Yes?` semantics are left open. Consequence axis: E1 · verdict · latent.
+
+      DECIDED 2026-12-05 by the owner (amendment 2026-12-05, §4.2): a hedged `Yes?` is an
+      acceptance with a note, admitted as `Yes` is; its comment is its note, or the source's
+      token `Yes?` where it has none, and Phase 1's report lists the hedged events by id.
+      `_parse_include` routes it. The snapshot's one hedged row, #17, already parsed so,
+      and its whole parse is unchanged: tests/acquisition/test_registry.py checks it against the
+      pre-amendment parser, kept verbatim, on the committed fixture and on the snapshot where
+      it is present.
 
   - id: s1-outcome-5-criterion
     study: 1

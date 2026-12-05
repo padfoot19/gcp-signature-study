@@ -415,6 +415,10 @@ the full page is reachable; discarding it means the count can never be taken fro
 registry. Exactly one of the eleven committed rows is hedged (event 17), which is the only
 frequency evidence that exists — the scrape recorded no Include-column counts.
 
+*Decided 2026-12-05 by the owner: a hedged acceptance is an acceptance with a note
+(`docs/amendments.md` 2026-12-05, §4.2). On the 2026-09-26 snapshot the one hedged row is #17,
+whose comment already made it one.*
+
 ---
 
 ## 2026-09-17 — §7.6 directional region: rebuilt on the sign-flip parity, its threshold fixed by argument, its verification pre-committed

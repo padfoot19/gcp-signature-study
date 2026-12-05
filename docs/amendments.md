@@ -12642,3 +12642,47 @@ The central stream's rejection did not replicate, so it is read as the line's ow
 - `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. Its D² reading is on generator (iv) with every second measured (S8 not varied).
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-04.
+
+## 2026-12-05 — §4.2: a hedged acceptance, `Yes?` in the Include column, is an acceptance with a note
+
+**Status of analysis at time of amendment:** none on the archive. The registry snapshot the analysis reads (`pred_formal.html`, 2026-09-26, `gcpsig.acquisition.phase1_run.REGISTRY_SNAPSHOT_SHA256`) has been parsed; no RNG value was read.
+- **Found by:** the `acquisition/` review, chunk 3, round 3 (2026-09-09, finding I8), filed as `s1-hedged-include-verdict` and left for the owner, because §4.2 enumerates its exclusions and says nothing about a hedged verdict.
+- **Decided:** by the owner on 2026-12-05, one option of the three the registry entry names (accepted, accepted with a note, a status of its own).
+
+**The gap.** The registry's Include column holds `Yes`, `No`-prefixed values, and `Yes?`, a hedged acceptance (`tests/fixtures/registry_sample.html` carries `Yes? Post Facto Analysis`, scraped 2026-05-05). The parser keeps the hedge as `EventRecord.include_hedged` but routes on the rest of the cell, so it reads a bare `Yes?` as a plain acceptance, with no note, while a `Yes?` with a comment becomes an acceptance with a note. The Include column enters Phase 4's event set (§4.2, §6.6), so the reading decides admission there and was nowhere stated.
+
+**On the snapshot the analysis reads:** one hedged row, #17 (1998-12-31, before the main set), `Yes? Post Facto Analysis`. It is already an acceptance with a note, "Post Facto Analysis", so this amendment changes no record of the snapshot: no event enters or leaves any set, and the registered calendar (465 events, `7710f01b…`) is unchanged. It fixes how a bare `Yes?` would read if a snapshot carried one.
+
+**Sections affected:**
+- `pre_registration.md` §4.2, its last bullet.
+- **No cascade into `proposal_v2.tex`:** its Phase-4 paragraph names only the events the Include column *rejects*, and a hedged acceptance is not a rejection.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The decision** (the owner, 2026-12-05):
+1. **A hedged acceptance is an acceptance with a note.** `Yes?` is admitted as `Yes` is: no hedge excludes an event, in Phase 4's event set or anywhere else the Include column is read.
+2. **The note.** A `Yes?` with a comment keeps the comment as its note, as now. A bare `Yes?` takes the source's own token, `Yes?`, as its note, so the note holds only what the registry says.
+3. **Reported.** The hedge stays on the record (`include_hedged`), and Phase 1's report lists the hedged events by id, as it does now.
+
+**Why this option.**
+- **Admission:** a hedged verdict is still the registry's acceptance, so a reading that excluded it would be a curation of our own on the registry's verdicts. That is the kind of post-hoc selection §4.2 avoids.
+- **Disclosure:** a hedged verdict is not a plain one, so it should not read as one. With a note, a reader of the event set can see every hedge.
+
+**The new text** (§4.2, appended to the last bullet, after "… since it reproduces GCP's own analysis (§11)."):
+> A hedged acceptance, `Yes?` in place of `Yes`, is an acceptance with a note: it is admitted as `Yes` is, its comment, or the token `Yes?` where it has none, is its note, and the hedged events are reported by id. *(Amendment 2026-12-05: §4.2 said nothing on a hedged verdict, and the parser read a bare `Yes?` as a plain acceptance. On the snapshot the analysis reads, the one hedged row, #17, before the main set, already read as an acceptance with a note.)*
+
+**The original text:** none is replaced; the sentence is appended.
+
+**In the same commit:**
+- **The code.**
+  - `gcpsig.acquisition.registry._parse_include` returns `("accepted_with_note", "Yes?", True)` for a bare `Yes?`. Other cells parse as before.
+  - The comment calling the routing an open question goes, and so does `EventRecord.include_hedged`'s "This field decides nothing".
+  - `gcpsig.acquisition.phase1_run`'s report entry for `s1-hedged-include-verdict` becomes decided, citing this entry.
+- **The tests.**
+  - A bare `Yes?` parses to an acceptance with the note `Yes?`, and is not excluded.
+  - `Yes? Post Facto Analysis` parses as before.
+  - The pinned snapshot's hedged rows are exactly #17, and its parse is byte-identical before and after.
+- **The registry.** `s1-hedged-include-verdict` becomes implemented.
+
+**Measurements affected:** none. No recorded measurement read a bare `Yes?`, and the one hedged row of the snapshot every measurement read parses as it did.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-05.
