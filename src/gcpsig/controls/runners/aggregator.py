@@ -42,7 +42,8 @@ and the pass-through (outcome-demoting) gates, in that order. Each finding is em
 * ``"BLOCKING: ..."`` — blocks lock-in (content gate).
 * ``"WARNING: ..."`` — does **not** block lock-in. Most name a demoted §7.4 outcome (a
   pass-through gate failed or is missing, or the outcome's infrastructure is not built); the
-  rest record a reported finding (§6.8(v), §6.8.5(b)), §6.8(v)(a)'s per-summary breakdown,
+  rest record a reported finding (§6.8(v), §6.8.5(b), §6.8 item 3's generators (i) and (iv)),
+  §6.8(v)(a)'s per-summary breakdown,
   §7.7's attribution caveat for a reachable Outcome 8, a recognised verdict that gates
   nothing, or §6.8.7's period reading, which gates nothing and is reported when it reads and
   warned of when it is missing or does not (amendment 2026-11-30, third entry).
@@ -170,6 +171,8 @@ from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_N_CAL,
     DEFAULT_T_SECONDS,
     EVENT_SET_INJECTION,
+    GENERATOR_I_CONTROL_ID,
+    GENERATOR_I_REPLICATE_FLOOR,
     GENERATOR_III_CONTROL_ID,
     GENERATOR_III_PHASE5_NULL_BAR,
     GENERATOR_III_REPLICATE_FLOOR,
@@ -190,6 +193,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     Outcome8Window,
     derive_generator_battery,
     derive_outcome8_window,
+    generator_i_grid,
     generator_iii_grid,
     interpolate_crossing,
 )
@@ -369,8 +373,16 @@ GENERATOR_III_GRID: Final[list[float]] = [
     float(g) for g in generator_iii_grid(n_eggs=N_CAL, T_seconds=HEADLINE_WINDOW_SECONDS)
 ]
 GENERATOR_IV_GRID_REGISTERED: Final[list[float]] = [float(g) for g in GENERATOR_IV_GRID]
-#: The two generators' ids, registered grids and replicate floors, in one place for the audits.
+#: Generator (i)'s grid, the per-egg mean shift matching each §6.8.7 bracket point's event Z, read
+#: from the producer. **Not registered:** built 2026-12-05 and the owner's to decide (design notes
+#: 2026-12-05, third entry; ``s1-synthetic-injection-monotone-each-generator``). The audit holds a
+#: (i) verdict to it as it holds (iii) and (iv) to theirs, so a decision that moves it moves both.
+GENERATOR_I_GRID: Final[list[float]] = [
+    float(g) for g in generator_i_grid(n_eggs=N_CAL, T_seconds=HEADLINE_WINDOW_SECONDS)
+]
+#: The three generators' ids, grids and replicate floors, in one place for the audits.
 _GENERATOR_BATTERIES: Final[dict[str, tuple[str, list[float], int]]] = {
+    GENERATOR_I_CONTROL_ID: ("i", GENERATOR_I_GRID, GENERATOR_I_REPLICATE_FLOOR),
     GENERATOR_III_CONTROL_ID: ("iii", GENERATOR_III_GRID, GENERATOR_III_REPLICATE_FLOOR),
     GENERATOR_IV_CONTROL_ID: ("iv", GENERATOR_IV_GRID_REGISTERED, GENERATOR_IV_REPLICATE_FLOOR),
 }
@@ -438,6 +450,9 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         PHASE4_ENRICHMENT_CONTROL_ID,
         EVENT_SET_CONTROL_ID,
         OUTCOME8_SET_CONTROL_ID,
+        # §6.8 item 3's generator (i) at set level (2026-12-05): reported, demoting nothing (§10's
+        # map); missing or unreadable, it warns (_warning_entries_for_generator_i).
+        GENERATOR_I_CONTROL_ID,
         GENERATOR_III_CONTROL_ID,
         GENERATOR_IV_CONTROL_ID,
         GENUINENESS_VALIDATION_CONTROL_ID,
@@ -607,6 +622,7 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     },
     # §6.8 item 3's generators (iii) and (iv) at set level (amendment 2026-09-27, third entry): the
     # registered geometry, grid, injection and (iii)'s separation bar, on the echo and on the curve.
+    # Generator (i) is held to the same row (2026-12-05), at its built grid, which is not registered.
     **{
         control_id: {
             **_EVENT_SET_RUN,
@@ -637,6 +653,13 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
             "curve.with_d2": generator == "iv",
         }
         for control_id, generator, injection, grid, bar in (
+            (
+                GENERATOR_I_CONTROL_ID,
+                "i",
+                GENERATOR_INJECTION["i"],
+                GENERATOR_I_GRID,
+                None,
+            ),
             (
                 GENERATOR_III_CONTROL_ID,
                 "iii",
@@ -921,7 +944,8 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # non-relational variance routes a variance effect to Outcome 1 or 4. A missing verdict, an
     # unreadable curve or a Test A that never saw (iii) left the separation unmeasured, and demotes
     # the same set, since a missing verdict never scores better than a failed one (amendment
-    # 2026-09-25, sixth entry). (i) and (iv) demote nothing; (iv)'s findings are reported.
+    # 2026-09-25, sixth entry). (i) and (iv) demote nothing; their findings are reported
+    # (_warning_entries_for_generator_i and _warning_entries_for_generator_iv).
     GENERATOR_III_CONTROL_ID: frozenset({1, 4, 6}),
     GENERATOR_III_CONTROL_ID + ".monotone": frozenset({6}),
     # §6.8(v)'s set-level control missing, or a harness that never rejected: it measured nothing,
@@ -1171,6 +1195,7 @@ def aggregate_verdicts(
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
     findings.extend(_warning_entries_for_outcome8_summary_breakdown(verdicts))
+    findings.extend(_warning_entries_for_generator_i(verdicts))
     findings.extend(_warning_entries_for_generator_iv(verdicts))
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
     findings.extend(_warning_entries_for_battery_attribution(reachable))
@@ -1609,6 +1634,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
             PSEUDORANDOM_CONTROL_ID,
             SHUFFLED_EVENT_CONTROL_ID,
             OUTCOME8_SET_CONTROL_ID,
+            GENERATOR_I_CONTROL_ID,
             GENERATOR_III_CONTROL_ID,
             GENERATOR_IV_CONTROL_ID,
         ):
@@ -2935,7 +2961,7 @@ def _outcome8_grid_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]
 
 
 def _generator_grid_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Refuse a (iii) or (iv) curve whose points are not its registered grid.
+    """Refuse a (i), (iii) or (iv) curve whose points are not its registered (for (i), built) grid.
 
     The flags are re-derived from ``curve.points``, so the points, not only the echo, must be the
     registered grid (as for §6.8(v), :func:`_outcome8_grid_failures`).
@@ -2972,7 +2998,7 @@ def _d2_powers(curve: Mapping[str, Any]) -> list[float] | None:
 def _generator_battery_flags(
     control_id: str, result: Mapping[str, Any]
 ) -> GeneratorBatteryFlags | None:
-    """Re-derive a (iii) or (iv) verdict's flags from its recorded curve; ``None`` if unreadable.
+    """Re-derive a (i), (iii) or (iv) verdict's flags from its recorded curve; ``None`` if unreadable.
 
     The producer's own rule (:func:`derive_generator_battery`) at the registered α, tolerance and
     separation bar, on the curve's points; the stored flags are reports, as for §6.8(v).
@@ -3081,18 +3107,69 @@ def _generator_iii_failures(
             f"{flags.phase5_max_power!r}, above the {GENERATOR_III_PHASE5_NULL_BAR} separation bar: "
             "Phase 5 reads non-relational variance as relational"
         )
+    monotone = _not_monotone(flags)
+    return separation, (
+        f"{GENERATOR_III_CONTROL_ID}: {monotone} (§6.8 item 3)" if monotone is not None else None
+    )
+
+
+def _not_monotone(flags: GeneratorBatteryFlags) -> str | None:
+    """Name the curves of a (i), (iii) or (iv) verdict that step down past the allowance.
+
+    The one reading of §6.8 item 3's "power monotone in each generator's magnitude" for the three
+    batteries: both curves, Test A's and Phase 5's (the owner's decision of 2026-09-27), each read
+    by :func:`~gcpsig.controls.calibration_utils.monotone_within` inside
+    :func:`derive_generator_battery`. ``None`` when both are monotone. What the failure does is
+    each generator's own row of §10: (iii) demotes 6, (i) and (iv) are reported.
+    """
     curves = [
         name
         for name, ok in (("Test A", flags.test_a_monotonic), ("Phase 5", flags.phase5_monotonic))
         if not ok
     ]
-    monotone = (
-        f"{GENERATOR_III_CONTROL_ID}: {' and '.join(curves)} power not monotone in the magnitude "
-        "(§6.8 item 3)"
-        if curves
-        else None
-    )
-    return separation, monotone
+    return f"{' and '.join(curves)} power not monotone in the magnitude" if curves else None
+
+
+def _warning_entries_for_generator_i(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Report generator (i)'s §6.8 item 3 findings; they demote nothing (§10's map).
+
+    §10: "§6.8.3 generators (i) and (iv) | none: (i) is a reference" (amendment 2026-09-25, fourth
+    entry). So a (i) curve not monotone is acted on as (iv)'s is: a reported finding in the lock-in
+    record, beside a missing verdict, an unreadable curve, and a harness that never rejected, since
+    a dead harness's flat curves pass the monotone rule and would leave the check vacuous. Phase 5's
+    M_b joint detecting (i) is reported too. The flags are re-derived from the recorded curve by
+    :func:`derive_generator_battery`. A clean, live, monotone (i) verdict adds nothing.
+
+    Built 2026-12-05 (``s1-synthetic-injection-monotone-each-generator``): until then (i) had no
+    set-level curve, and nothing read its monotonicity.
+    """
+    envelope = verdicts.get(GENERATOR_I_CONTROL_ID)
+    parts: list[str] = []
+    if envelope is None:
+        parts.append(
+            "the set-level (i) verdict is missing, so its monotone measurement is unrecorded"
+        )
+    else:
+        flags = _generator_battery_flags(GENERATOR_I_CONTROL_ID, envelope.get("result", {}))
+        if flags is None:
+            parts.append("its curve does not record Test-A and Phase-5 power at every point")
+        else:
+            if not flags.harness_informative:
+                parts.append(
+                    "no point of Test A's or Phase 5's curve is significantly above alpha on (i), "
+                    "so the harness measured nothing"
+                )
+            monotone = _not_monotone(flags)
+            if monotone is not None:
+                parts.append(monotone)
+            if flags.phase5_detects:
+                parts.append("Phase 5's M_b joint detects (i)")
+    if not parts:
+        return []
+    return [
+        f"{SEVERITY_WARNING}: {GENERATOR_I_CONTROL_ID} — reported finding of §6.8 item 3, "
+        f"demoting nothing: {'; '.join(parts)}"
+    ]
 
 
 def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
@@ -3122,16 +3199,9 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
                     "no point of Test A's or Phase 5's curve is significantly above alpha on (iv), "
                     "so the harness measured nothing"
                 )
-            curves = [
-                name
-                for name, ok in (
-                    ("Test A", flags.test_a_monotonic),
-                    ("Phase 5", flags.phase5_monotonic),
-                )
-                if not ok
-            ]
-            if curves:
-                parts.append(f"{' and '.join(curves)} power not monotone in the magnitude")
+            monotone = _not_monotone(flags)
+            if monotone is not None:
+                parts.append(monotone)
             if flags.phase5_detects:
                 parts.append(
                     "Phase 5's M_b joint detects (iv), as §6.7 expects at larger magnitudes "
