@@ -2303,7 +2303,12 @@ The arithmetic, packs and memory are in the job's header.
 
 **Where it runs.** `scripts/hpc/calibration/study1_level_locus_followup.pbs`, pinned to the commit that holds the harness. Its steps are plan, then the central packs, then the period packs, then summary, and the submit lines are in its header. The job refuses any `src/` or driver that differs from the pin. A cluster run needs a branch push that the owner approves.
 
-**Open forks** (built at the value named; the owner's to change):
+**The forks, decided by the owner on 2026-12-05, before any replicate.** Each was built at the value named below, and the owner kept every one:
+- The period arm runs on Atlas at 200 replicates a cell, as built (fork 1).
+- Generator (ii)'s cell runs now at the provisional ρ* = 4.11 × 10⁻⁴, the value every pre-lock harness uses. It was measured at M = 450, and §9's calibration fixes the 465-event ρ* only at lock. That ρ* was an unlisted seventh fork: the session reviewing this build raised it, and the owner chose to run now rather than wait for K. The diagnostics entry records it as provisional, and a re-run at K's ρ* stays open.
+- Forks 2–6 stand as built.
+
+The forks as built:
 1. **The period arm's size, which is 96% of the cost.** Built: 200 replicates for each of the sixteen cells, about 8,900–14,500 Atlas core-hours. Alternatives:
    - (a) run it on Vanda, about 2,500 core-hours;
    - (b) 100 replicates a cell, half the cost, with a 2-in-100 rate's interval at 0.24–7.0% against 200's 0.55–5.0% for 4 in 200;
