@@ -1859,7 +1859,10 @@ def supplementaries_tie_failures(
     - A1 read **the Phase-5 record's events**, in its order: Phase 5's matches on the same span,
       registry and stream, so its windows are the ones the reported Phase 5 read;
     - A1's period half read its carrier from **the Phase-5 record given here**, by its sha256,
-      where it read one, and that record's carrier;
+      and that record's carrier. A run that read no Phase-5 record is refused: the outcome reads
+      one, so a period half recorded not run for want of it would skip a reading the record given
+      here may carry (the review of 2026-12-05; the job requires the record, so only a hand-run
+      driver reaches this);
     - A1's period half **ran only where Phase 5's period reading carried**: one run when the
       central reading carried is refused; one not run when the period reading carried is read with
       the reason the record states (the record's form requires one,
@@ -1893,9 +1896,12 @@ def supplementaries_tie_failures(
             "A1 read other events than the Phase-5 record's: its matches on the same span, "
             "registry and stream would be Phase 5's"
         )
-    if reading.phase5_record_sha256 is not None and (
-        reading.phase5_record_sha256 != phase5_sha256 or reading.phase5_carrier != phase5_carrier
-    ):
+    if reading.phase5_record_sha256 is None:
+        failures.append(
+            "the supplementaries run read no Phase-5 record, so A1's period half did not follow "
+            f"the carrier of the one given ({phase5_sha256}, {phase5_carrier})"
+        )
+    elif reading.phase5_record_sha256 != phase5_sha256 or reading.phase5_carrier != phase5_carrier:
         failures.append(
             f"A1's period half read the {reading.phase5_carrier} carrier from the Phase-5 record "
             f"{reading.phase5_record_sha256}, not the {phase5_carrier} carrier of the one given "

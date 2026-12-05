@@ -2713,6 +2713,8 @@ So about 53 core-hours at 65 eggs and about 69 at 138, single-threaded; the job'
 
 On Vanda this is about 1.4 times these figures, the factor `docs/phase5_diagnostics.md` 2026-11-27 (second entry) applies to the same load: about 190 to 480 core-hours, more if charged by pack. The supplementaries' run was priced at 53 to 69 workstation core-hours (2026-12-04), most of it Phase 3's prepare. A1 on both multiplies it by about three to six.
 
+*(Added at the build's review the same day.)* The central row, about 5 to 12 core-hours, is below 2026-12-04's 7 to 22 for the same 5,115 windows. The two place the windows' egg counts differently. 2026-12-04 puts every window at 65 or at 138 eggs, timed on a loaded workstation. `docs/phase5_diagnostics.md` 2026-11-27 (second entry), which this entry scales, sums over each window's own roster. The supplementaries' job header keeps 2026-12-04's figure, the larger.
+
 **What this does not establish.**
 - **The period half's cost is the worst case.** It runs only when Phase 5's period reading carries, and the kept positions on the archive are fewer than every tile.
 - **Reading the 139,746 tiles from the archive is not priced.** Phase 3's prepare builds the period tiles in about 1.2 hours (2026-12-04), so it is likely small.

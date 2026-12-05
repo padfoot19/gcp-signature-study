@@ -2,7 +2,7 @@
 #PBS -N s1supp
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=8:mem=32gb
-#PBS -l walltime=168:00:00
+#PBS -l walltime=336:00:00
 #PBS -j oe
 #
 # Study 1's §7.8 supplementaries on the cleaned archive: A1 (lagged correlation, on Phase 5's central
@@ -37,8 +37,11 @@
 #     standardised triple on the period tiles, 44.9 to 91.2, times A1's 2.9 to 3.6), read over
 #     NCPUS = 8 workers: 16 to 41 h of wall if the 465 blocks balance (the largest block bounds it
 #     below, and is not measured).
-# Wall: 69 to 110 h on the workstation, about 97 to 154 h on Vanda, inside the 168-h walltime by
-# 1.09 times at the top (53 to 69 h, 74 to 97 on Vanda, where the central reading carried).
+# Wall: 69 to 110 h on the workstation, about 97 to 154 h on Vanda (53 to 69 h, 74 to 97 on
+# Vanda, where the central reading carried). The walltime is 336 h, about 2.2 times the top: the
+# run is unmeasured at archive scale and the largest block's share is unknown, and an unused
+# walltime costs nothing (raised from 168 h at the 2026-12-05 review, where the top sat 1.09
+# times inside it).
 # Core-hours charged at ncpus=8: about 550 to 880 on the workstation's clock, 780 to 1,240 on
 # Vanda; of those, the seven cores idle through the single-threaded part are about 370 to 480
 # (520 to 680 on Vanda), all of the cores but one where the central reading carried. Every tile is

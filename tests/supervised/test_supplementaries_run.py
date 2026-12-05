@@ -1340,7 +1340,7 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert '--phase5-record "$PHASE5_RECORD"' in code
     # A1's period half over eight workers, one pool (the owner's decision of 2026-12-05).
     text = job.read_text(encoding="utf-8")
-    assert "#PBS -l select=1:ncpus=8:" in text and "#PBS -l walltime=168:00:00" in text
+    assert "#PBS -l select=1:ncpus=8:" in text and "#PBS -l walltime=336:00:00" in text
     assert '--workers "$NCPUS"' in code
     assert 'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT")' in code
     assert "KIND_ARGS=(--synthetic-stand-in)" in code and '"${KIND_ARGS[@]}"' in code

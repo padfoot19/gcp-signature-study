@@ -3164,24 +3164,32 @@ class TestTheSupplementaries:
             mso.compose_outcome_report(world.inputs())
         assert refused.value.source == "supplementaries"
 
-    def test_a1_s_period_half_not_run_where_the_period_reading_carried_reads_the_stated_reason(
+    def test_a_run_that_read_no_phase5_record_is_refused(
         self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A run given no Phase-5 record records the period half not run and says why
-        (:data:`sr.NOT_RUN_A1_PERIOD_NO_PHASE5`); the composer reads the stated reason, by the
-        letter of the decision ("unless the record states why"), though the Phase-5 record given
-        here carries its period reading. The job requires the record, so only the driver run by
-        hand reaches this."""
+        """A run given no Phase-5 record records the period half not run
+        (:data:`sr.NOT_RUN_A1_PERIOD_NO_PHASE5`), though the Phase-5 record the outcome reads
+        carries its period reading here, so the half was skipped where it should have run. The
+        composer refuses the run, whatever reason it states (the review of 2026-12-05). The job
+        requires the record, so only the driver run by hand reaches this."""
         doc = _supplementaries(world, supplementaries, monkeypatch, phase5_given=False)
         assert doc["phase5_record"] is None
-        report = mso.compose_outcome_report(world.inputs())
-        assert report["supplementaries"]["lagged_correlation_period"] == {
-            "phase5_carrier": None,
-            "result": None,
-            "not_run": sr.NOT_RUN_A1_PERIOD_NO_PHASE5,
-        }
-        by_key = {e["key"]: e for e in report["ledger"]["entries"]}
-        assert len(_a1_statistics(by_key["lagged_correlation"])) == 9
+        assert doc["lagged_correlation_period"]["not_run"] == sr.NOT_RUN_A1_PERIOD_NO_PHASE5
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "supplementaries"
+
+    def test_a_run_that_read_no_phase5_record_is_refused_where_the_central_reading_carried(
+        self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The refusal does not depend on which reading carried: a run that did not read the
+        Phase-5 record the outcome reads is not tied to it (the review of 2026-12-05)."""
+        _phase5_central(world)
+        doc = _supplementaries(world, supplementaries, monkeypatch, phase5_given=False)
+        assert doc["phase5_record"] is None
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "supplementaries"
 
     def test_with_neither_half_run_a1_is_listed_not_run_with_the_central_half_s_reason(
         self, world: World, supplementaries: SupplementariesRun, monkeypatch: pytest.MonkeyPatch
